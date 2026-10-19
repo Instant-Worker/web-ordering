@@ -198,7 +198,8 @@ export interface SegmentSummary {
 }
 
 export async function listSegments(db: CrmConn, merchantId: string): Promise<SegmentSummary[]> {
-  const rows = await db.selectFrom("crm_segments").selectAll().where("merchant_id", "=", merchantId).orderBy("name").execute();
+  // A group made for one promo stays with that promo and is not offered again (ADR-069).
+  const rows = await db.selectFrom("crm_segments").selectAll().where("merchant_id", "=", merchantId).where("is_one_off", "=", false).orderBy("name").execute();
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -225,7 +226,7 @@ export async function saveSegment(
   db: CrmConn,
   merchantId: string,
   id: string | null,
-  input: { name: string; description: string | null; rules: SegmentRules },
+  input: { name: string; description: string | null; rules: SegmentRules; /** Made for one promo; hidden from the list (ADR-069). New rows only. */ oneOff?: boolean },
   now = new Date(),
   known?: KnownSegmentIds,
 ): Promise<string> {
@@ -247,7 +248,7 @@ export async function saveSegment(
       : (
           await db
             .insertInto("crm_segments")
-            .values({ merchant_id: merchantId, name, description: input.description?.trim() || null, rules: JSON.stringify(rules) })
+            .values({ merchant_id: merchantId, name, description: input.description?.trim() || null, rules: JSON.stringify(rules), is_one_off: input.oneOff ?? false })
             .returning("id")
             .executeTakeFirstOrThrow()
         ).id;

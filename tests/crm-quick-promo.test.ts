@@ -1,0 +1,255 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import { recordConsent } from "@/server/crm/customers";
+import { applyOrderSnapshot } from "@/server/crm/orders";
+import { listSegments } from "@/server/crm/segments";
+import { listVoucherPrograms } from "@/server/crm/vouchers";
+import {
+  FakeMessageSender,
+  ProviderError,
+  ProviderNotConfigured,
+  cancelCampaign,
+  dispatchDueMessages,
+  inHoldout,
+  runDueCampaigns,
+  runScheduledAutomations,
+  saveAutomation,
+  saveTemplate,
+  type MessageSender,
+  type OutgoingMessage,
+  type SendResult,
+} from "@/server/crm/messaging";
+import { SEND_GRACE_MS, createQuickPromo, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+const day = 86_400_000;
+const T0 = new Date("2026-03-02T04:00:00Z");
+const at = (days: number, minutes = 0) => new Date(T0.getTime() + days * day + minutes * 60_000);
+
+const base = (over: Partial<QuickPromoInput> = {}): QuickPromoInput => ({
+  creationKey: "key-0000000001",
+  name: "Lama tidak datang · Rp10.000",
+  rules: { minOrders: 1 },
+  templateId: "00000000-0000-4000-8000-000000000000",
+  reward: { kind: "amount", amount: 10_000, minSpend: 0 },
+  rewardValidDays: 14,
+  holdoutPercent: 10,
+  attributionDays: 14,
+  sendAt: null,
+  ...over,
+});
+
+describe("one-screen promo input (#400)", () => {
+  it("refuses a missing or odd creation key, a bad reward and a bad window", () => {
+    expect(() => validateQuickPromo(base())).not.toThrow();
+    expect(() => validateQuickPromo(base({ creationKey: "short" }))).toThrow(/Muat ulang/);
+    expect(() => validateQuickPromo(base({ creationKey: "has spaces in it" }))).toThrow(/Muat ulang/);
+    expect(() => validateQuickPromo(base({ reward: { kind: "amount", amount: 500, minSpend: 0 } }))).toThrow(/Rp1\.000/);
+    expect(() => validateQuickPromo(base({ reward: { kind: "amount", amount: 10_000.5, minSpend: 0 } }))).toThrow();
+    expect(() => validateQuickPromo(base({ reward: { kind: "percent", percent: 120, maxDiscount: null, minSpend: 0 } }))).toThrow(/persen/);
+    expect(() => validateQuickPromo(base({ reward: { kind: "free_dish", dishId: "", minSpend: 0 } }))).toThrow(/item menu/);
+    expect(() => validateQuickPromo(base({ rewardValidDays: 0 }))).toThrow(/Masa berlaku/);
+    expect(() => validateQuickPromo(base({ holdoutPercent: 60 }))).toThrow();
+    expect(() => validateQuickPromo(base({ name: " " }))).toThrow();
+  });
+});
+
+/** Claims messages and fails like a provider that timed out: the message may have gone out. */
+class FlakySender implements MessageSender {
+  readonly channels = ["whatsapp"] as const;
+  async send(): Promise<SendResult> {
+    throw new ProviderError("Provider timed out", true);
+  }
+}
+
+/** Claims messages but has no template id yet: nothing reached the provider. */
+class UnconfiguredSender implements MessageSender {
+  readonly channels = ["whatsapp"] as const;
+  readonly seen: OutgoingMessage[] = [];
+  async send(message: OutgoingMessage): Promise<SendResult> {
+    this.seen.push(message);
+    throw new ProviderNotConfigured("Template WhatsApp belum punya ID Qontak.");
+  }
+}
+
+describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", () => {
+  let db: Kysely<DB>;
+  let c: CrmDb;
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    c = crmDb(db);
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  /** A merchant with `n` customers who ordered on day 0 and agreed to WhatsApp promos. */
+  async function merchantWith(slug: string, n: number, prefix: string) {
+    const menu = await seedMerchant(db, slug);
+    const customers: string[] = [];
+    const phones: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const phone = `${prefix}${String(i).padStart(4, "0")}`;
+      const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      await recordConsent(c, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
+      customers.push(r.customerId!);
+      phones.push(phone);
+    }
+    const promoTemplate = await saveTemplate(c, menu.merchantId, null, {
+      name: "Santai",
+      channel: "whatsapp",
+      purpose: "marketing",
+      subject: null,
+      body: "Halo {{nama}}, pakai {{kode_voucher}} untuk {{nilai_voucher}}.",
+      providerTemplateName: "santai_v1",
+    });
+    const known = { segment: { tierIds: new Set<string>(), dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)), storeIds: new Set(menu.storeIds) }, dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)) };
+    return { menu, customers, phones, promoTemplate, known };
+  }
+
+  const messagesOf = (campaignId: string) =>
+    c.selectFrom("crm_messages").select(["customer_id", "status", "suppressed_reason", "voucher_id", "claimed_at"]).where("campaign_id", "=", campaignId).execute();
+
+  it("makes group, one-off voucher and campaign once for a double tap, hidden from the saved lists", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-sekali", 3, "08137000");
+    const input = base({ creationKey: "tap-aaaaaaaaaaaa", templateId: promoTemplate });
+    const [a, b] = await Promise.all([
+      createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
+      createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
+    ]);
+    expect(a.campaignId).toBe(b.campaignId);
+    expect([a.created, b.created].sort()).toEqual([false, true]);
+    const campaigns = await c.selectFrom("crm_campaigns").select(["status", "scheduled_at", "voucher_program_id", "segment_id"]).where("merchant_id", "=", menu.merchantId).execute();
+    expect(campaigns).toHaveLength(1);
+    expect(campaigns[0].status).toBe("scheduled");
+    expect(campaigns[0].scheduled_at!.getTime()).toBe(at(1).getTime() + SEND_GRACE_MS);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(1);
+    expect(await c.selectFrom("crm_voucher_programs").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(1);
+    expect(await listSegments(c, menu.merchantId)).toEqual([]);
+    expect(await listVoucherPrograms(c, menu.merchantId)).toEqual([]);
+  });
+
+  it("makes nothing when one part fails, and refuses another merchant's message or dish", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-gagal", 1, "08137100");
+    const other = await merchantWith("promo-lain", 1, "08137200");
+    // Another merchant's approved message: refused, and the group made before it is rolled back.
+    await expect(createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-bbbbbbbbbbbb", templateId: other.promoTemplate }), known, null, at(1))).rejects.toThrow(/tidak ditemukan/);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(0);
+    const foreignDish = Object.values(other.menu.dishes)[0].id;
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-cccccccccccc", templateId: promoTemplate, reward: { kind: "free_dish", dishId: foreignDish, minSpend: 0 } }), known, null, at(1)),
+    ).rejects.toThrow(/Item menu/);
+    // The same key in another merchant is another promo.
+    const mine = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: promoTemplate }), known, null, at(1));
+    const theirs = await createQuickPromo(c, other.menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: other.promoTemplate }), other.known, null, at(1));
+    expect(mine.created && theirs.created).toBe(true);
+    expect(mine.campaignId).not.toBe(theirs.campaignId);
+  });
+
+  it("caps promos at one per customer per week across promos and promo automations, never account messages", async () => {
+    const { menu, customers, promoTemplate, known } = await merchantWith("promo-batas", 4, "08137300");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-first-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    expect((await messagesOf(first.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued", "queued"]);
+
+    // Same week: a second promo and a promo automation are both held back by the cap.
+    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-second-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(3));
+    await runDueCampaigns(c, at(3, 1));
+    const capped = await messagesOf(second.campaignId);
+    expect(capped.every((m) => m.status === "suppressed" && m.suppressed_reason === "promo_cap" && !m.voucher_id)).toBe(true);
+
+    const info = await saveTemplate(c, menu.merchantId, null, { name: "Info", channel: "whatsapp", purpose: "transactional", subject: null, body: "Poin {{nama}}: {{poin}}", providerTemplateName: "info_v1" });
+    const promoAuto = await saveAutomation(c, menu.merchantId, null, { name: "Kangen", trigger: "inactive", days: 2, templateId: promoTemplate, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    const infoAuto = await saveAutomation(c, menu.merchantId, null, { name: "Info", trigger: "inactive", days: 2, templateId: info, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    await runScheduledAutomations(c, at(4));
+    const byAuto = (id: string) => c.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("automation_id", "=", id).execute();
+    expect((await byAuto(promoAuto)).every((m) => m.suppressed_reason === "promo_cap")).toBe(true);
+    expect((await byAuto(infoAuto)).map((m) => m.status)).toEqual(["queued", "queued", "queued", "queued"]);
+
+    // Eight days after the first promo the next one goes out; with the cap at 0 there is no cap.
+    const later = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-later-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(9));
+    await runDueCampaigns(c, at(9, 1));
+    expect((await messagesOf(later.campaignId)).every((m) => m.status === "queued")).toBe(true);
+    await c.insertInto("crm_programs").values({ merchant_id: menu.merchantId, promo_cap_days: 0 }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ promo_cap_days: 0 })).execute();
+    const uncapped = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-off-00000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(9, 5));
+    await runDueCampaigns(c, at(9, 6));
+    expect((await messagesOf(uncapped.campaignId)).filter((m) => m.status === "queued")).toHaveLength(customers.length);
+  });
+
+  it("can be undone until a message is claimed; a claimed message and its voucher stay", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-batal", 3, "08137400");
+    const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "undo-0000000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ status: "scheduled", undoable: true });
+    await runDueCampaigns(c, at(1, 1));
+    expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ status: "sent", undoable: true, recipients: 3, claimed: 0 });
+
+    // A provider with no template id yet: nothing reached it, so the message is still withdrawable.
+    const unconfigured = new UnconfiguredSender();
+    await dispatchDueMessages(c, unconfigured, at(1, 2), 1);
+    expect(unconfigured.seen).toHaveLength(1);
+    expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ undoable: true, claimed: 0 });
+
+    // The provider timed out on one message: it may have gone out, so it is claimed for good.
+    await c.updateTable("crm_messages").set({ send_after: at(1, 2) }).where("campaign_id", "=", campaignId).execute();
+    await dispatchDueMessages(c, new FlakySender(), at(1, 3), 1);
+    expect(await promoSendState(c, menu.merchantId, campaignId)).toMatchObject({ undoable: false, claimed: 1 });
+
+    await cancelCampaign(c, menu.merchantId, campaignId);
+    const after = await messagesOf(campaignId);
+    const claimed = after.filter((m) => m.claimed_at);
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0].status).toBe("queued");
+    expect(after.filter((m) => !m.claimed_at).every((m) => m.status === "suppressed" && m.suppressed_reason === "campaign_cancelled")).toBe(true);
+    const vouchers = await c.selectFrom("crm_vouchers").select(["id", "status"]).where("merchant_id", "=", menu.merchantId).execute();
+    expect(vouchers.find((v) => v.id === claimed[0].voucher_id)?.status).toBe("active");
+    expect(vouchers.filter((v) => v.id !== claimed[0].voucher_id).every((v) => v.status === "void")).toBe(true);
+    // Cancelled once: a second cancel says so.
+    await expect(cancelCampaign(c, menu.merchantId, campaignId)).rejects.toThrow(/sudah terkirim atau dibatalkan/);
+  });
+
+  it("sends again with the first control group, leaving out who came back or still holds the voucher", async () => {
+    const { menu, customers, phones, promoTemplate, known } = await merchantWith("promo-lagi", 40, "08137500");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "again-first-0001", templateId: promoTemplate, holdoutPercent: 20 }), known, null, at(1));
+    await expect(sendAgain(c, menu.merchantId, first.campaignId, "again-early-0001", null, at(1))).rejects.toThrow(/belum selesai/);
+    await runDueCampaigns(c, at(1, 1));
+    await dispatchDueMessages(c, new FakeMessageSender(), at(1, 2));
+    const firstMessages = await messagesOf(first.campaignId);
+    const held = new Set(firstMessages.filter((m) => m.status === "holdout").map((m) => m.customer_id));
+    expect(held.size).toBeGreaterThan(0);
+    const treated = firstMessages.filter((m) => m.status === "sent").map((m) => m.customer_id);
+
+    // One treated customer comes back; the vouchers of all but three others are used up or void.
+    const returning = treated[0];
+    await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: at(3) }), at(3));
+    const stillHolding = treated.slice(1, 4);
+    await c
+      .updateTable("crm_vouchers")
+      .set({ status: "void" })
+      .where("merchant_id", "=", menu.merchantId)
+      .where("customer_id", "not in", stillHolding)
+      .execute();
+
+    // Ten days on, past the weekly cap.
+    const again = await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10));
+    expect((await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10))).created).toBe(false);
+    await runDueCampaigns(c, at(10, 1));
+    const second = await messagesOf(again.campaignId);
+    const reached = new Set(second.map((m) => m.customer_id));
+    expect(reached.has(returning)).toBe(false);
+    for (const id of stillHolding) expect(reached.has(id)).toBe(false);
+    // Same control group as the first send.
+    expect(new Set(second.filter((m) => m.status === "holdout").map((m) => m.customer_id))).toEqual(
+      new Set([...held].filter((id) => reached.has(id))),
+    );
+    for (const id of reached) expect(inHoldout(first.campaignId, id, 20)).toBe(held.has(id));
+    const row = await c.selectFrom("crm_campaigns").select(["source_campaign_id", "holdout_seed"]).where("id", "=", again.campaignId).executeTakeFirstOrThrow();
+    expect(row).toEqual({ source_campaign_id: first.campaignId, holdout_seed: first.campaignId });
+  });
+});
+

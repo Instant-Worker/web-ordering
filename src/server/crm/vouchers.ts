@@ -112,7 +112,7 @@ export function validateVoucherProgram(input: VoucherProgramInput): void {
 }
 
 /**
- * The merchant's voucher programmes with their numbers. With a scope, programmes valid only at other
+ * The merchant's saved voucher programmes with their numbers. With a scope, programmes valid only at other
  * stores are left out, "issued" counts vouchers of customers who ordered at the scope's stores, and
  * "used" counts redemptions on orders placed at those stores.
  */
@@ -135,6 +135,8 @@ export async function listVoucherPrograms(db: CrmConn, merchantId: string, scope
       ),
     ])
     .where("p.merchant_id", "=", merchantId)
+    // A voucher made on the spot for one promo is part of that promo, not a saved programme (ADR-069).
+    .where("p.is_one_off", "=", false)
     .orderBy("p.is_active", "desc")
     .orderBy("p.created_at", "desc")
     .execute();
@@ -170,6 +172,8 @@ export async function saveVoucherProgram(
   id: string | null,
   input: VoucherProgramInput,
   known?: KnownVoucherIds,
+  /** Made on the spot for one promo; hidden from the saved list (ADR-069). New rows only. */
+  oneOff = false,
 ): Promise<string> {
   validateVoucherProgram(input);
   if (known) {
@@ -209,7 +213,7 @@ export async function saveVoucherProgram(
     }
     const row = await db
       .insertInto("crm_voucher_programs")
-      .values({ ...values, merchant_id: merchantId })
+      .values({ ...values, merchant_id: merchantId, is_one_off: oneOff })
       .returning("id")
       .executeTakeFirstOrThrow();
     return row.id;

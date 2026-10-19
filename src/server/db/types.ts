@@ -178,12 +178,15 @@ export interface CrmCampaigns {
   attribution_days: Generated<number>;
   created_at: Generated<Timestamp>;
   created_by: string | null;
+  creation_key: string | null;
   holdout_percent: Generated<number>;
+  holdout_seed: string | null;
   id: Generated<string>;
   merchant_id: string;
   name: string;
   scheduled_at: Timestamp | null;
   segment_id: string;
+  source_campaign_id: string | null;
   started_at: Timestamp | null;
   status: Generated<string>;
   template_id: string;
@@ -296,6 +299,7 @@ export interface CrmMessages {
   body: string | null;
   campaign_id: string | null;
   channel: string;
+  claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -468,6 +472,7 @@ export interface CrmPrograms {
   nightly_run_at: Timestamp | null;
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
+  promo_cap_days: Generated<number>;
   redeem_requires_verified: Generated<boolean>;
   saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
@@ -485,6 +490,7 @@ export interface CrmSegments {
   created_at: Generated<Timestamp>;
   description: string | null;
   id: Generated<string>;
+  is_one_off: Generated<boolean>;
   member_count: Generated<number>;
   merchant_id: string;
   name: string;
@@ -537,6 +543,7 @@ export interface CrmVoucherPrograms {
   free_dish_id: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_one_off: Generated<boolean>;
   max_discount: Int8 | null;
   merchant_id: string;
   min_spend: Generated<Int8>;

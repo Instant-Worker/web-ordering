@@ -1,0 +1,258 @@
+import { sql } from "kysely";
+import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { CrmError } from "./errors";
+import { getTemplate, validateCampaign } from "./messaging";
+import { checkSegmentIds, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
+import { saveVoucherProgram } from "./vouchers";
+
+/**
+ * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
+ * no longer build a segment, a template and a campaign one by one; this makes the group, a one-off
+ * voucher programme and the campaign in one transaction, keyed by the form's `creationKey` so a
+ * double tap makes one promo. Group and voucher are hidden from the saved lists.
+ */
+
+/** "Kirim" schedules this far ahead; the undo toast lasts until the dispatcher claims a message. */
+export const SEND_GRACE_MS = 10_000;
+
+export type PromoReward =
+  | { kind: "none" }
+  | { kind: "amount"; amount: number; minSpend: number }
+  | { kind: "percent"; percent: number; maxDiscount: number | null; minSpend: number }
+  | { kind: "free_dish"; dishId: string; minSpend: number };
+
+export interface QuickPromoInput {
+  /** Made when the form opens; the same key twice returns the first promo. */
+  creationKey: string;
+  /** Shown in results, such as "Lama tidak datang · Rp10.000". */
+  name: string;
+  /** The group's rules, from one of the screen's group chips. */
+  rules: SegmentRules;
+  /** An approved promo message (a message style's template). */
+  templateId: string;
+  reward: PromoReward;
+  rewardValidDays: number;
+  holdoutPercent: number;
+  attributionDays: number;
+  /** When to send; null is now (after SEND_GRACE_MS). */
+  sendAt: Date | null;
+}
+
+export interface QuickPromoKnown {
+  segment: KnownSegmentIds;
+  dishIds: ReadonlySet<string>;
+}
+
+const CREATION_KEY = /^[A-Za-z0-9_-]{8,80}$/;
+
+export function validateQuickPromo(input: QuickPromoInput): void {
+  if (!CREATION_KEY.test(input.creationKey)) throw new CrmError("Muat ulang halaman, lalu kirim lagi.");
+  // The campaign's own rules on name, control group and measuring window; the group is made here.
+  validateCampaign({ ...input, segmentId: "made-with-the-promo", voucherProgramId: null });
+  const reward = input.reward;
+  const whole = (n: number, min: number) => Number.isInteger(n) && n >= min;
+  if (reward.kind !== "none" && !whole(reward.minSpend, 0)) throw new CrmError("Minimal belanja tidak valid.");
+  if (reward.kind === "amount" && !whole(reward.amount, 1_000)) throw new CrmError("Potongan minimal Rp1.000.");
+  if (reward.kind === "percent" && !(whole(reward.percent, 1) && reward.percent <= 100)) throw new CrmError("Diskon persen antara 1 dan 100.");
+  if (reward.kind === "free_dish" && !reward.dishId) throw new CrmError("Pilih item menu yang digratiskan.");
+  if (!whole(input.rewardValidDays, 1) || input.rewardValidDays > 90) throw new CrmError("Masa berlaku hadiah 1 sampai 90 hari.");
+}
+
+/** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
+function oneOffName(label: string, key: string): string {
+  return `${label.trim().slice(0, 60)} · ${key.slice(0, 12)}`;
+}
+
+async function lockCreationKey(trx: CrmTx, merchantId: string, key: string) {
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:promo:${merchantId}:${key}`}, 0))`.execute(trx);
+}
+
+async function campaignByKey(trx: CrmTx, merchantId: string, key: string): Promise<string | null> {
+  const row = await trx
+    .selectFrom("crm_campaigns")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("creation_key", "=", key)
+    .executeTakeFirst();
+  return row?.id ?? null;
+}
+
+async function marketingTemplate(trx: CrmTx, merchantId: string, templateId: string) {
+  const template = await getTemplate(trx, merchantId, templateId);
+  if (!template) throw new CrmError("Isi pesan tidak ditemukan. Muat ulang halaman.", "not_found");
+  if (template.purpose !== "marketing") throw new CrmError("Kirim promo memakai isi pesan promo.");
+  return template;
+}
+
+/**
+ * Creates and schedules one promo. Returns the campaign and whether this call made it (false for a
+ * repeated tap with the same key).
+ */
+export async function createQuickPromo(
+  db: CrmConn,
+  merchantId: string,
+  input: QuickPromoInput,
+  known: QuickPromoKnown,
+  createdBy: string | null,
+  now = new Date(),
+): Promise<{ campaignId: string; created: boolean }> {
+  validateQuickPromo(input);
+  checkSegmentIds(input.rules, known.segment);
+  if (input.reward.kind === "free_dish" && !known.dishIds.has(input.reward.dishId)) {
+    throw new CrmError("Item menu tidak ditemukan. Muat ulang halaman.");
+  }
+  return inTransaction(db, async (trx) => {
+    await lockCreationKey(trx, merchantId, input.creationKey);
+    const existing = await campaignByKey(trx, merchantId, input.creationKey);
+    if (existing) return { campaignId: existing, created: false };
+    await marketingTemplate(trx, merchantId, input.templateId);
+
+    const name = input.name.trim();
+    const segmentId = await saveSegment(
+      trx,
+      merchantId,
+      null,
+      { name: oneOffName(name, input.creationKey), description: null, rules: input.rules, oneOff: true },
+      now,
+      known.segment,
+    );
+    const reward = input.reward;
+    const voucherProgramId =
+      reward.kind === "none"
+        ? null
+        : await saveVoucherProgram(
+            trx,
+            merchantId,
+            null,
+            {
+              name: oneOffName(name, input.creationKey),
+              discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
+              value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
+              maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,
+              minSpend: reward.minSpend,
+              freeDishId: reward.kind === "free_dish" ? reward.dishId : null,
+              storeIds: null,
+              channels: null,
+              sharedCode: null,
+              validDays: input.rewardValidDays,
+              startsAt: null,
+              endsAt: null,
+              usageLimit: null,
+              perCustomerLimit: 1,
+              pointsCost: null,
+              minTierRank: 0,
+              isActive: true,
+            },
+            { storeIds: new Set(), dishIds: known.dishIds },
+            true,
+          );
+    const sendAt = input.sendAt && input.sendAt.getTime() > now.getTime() + SEND_GRACE_MS ? input.sendAt : new Date(now.getTime() + SEND_GRACE_MS);
+    const row = await trx
+      .insertInto("crm_campaigns")
+      .values({
+        merchant_id: merchantId,
+        name,
+        segment_id: segmentId,
+        template_id: input.templateId,
+        voucher_program_id: voucherProgramId,
+        holdout_percent: input.holdoutPercent,
+        attribution_days: input.attributionDays,
+        status: "scheduled",
+        scheduled_at: sendAt,
+        creation_key: input.creationKey,
+        created_by: createdBy,
+        created_at: now,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { campaignId: row.id, created: true };
+  });
+}
+
+/**
+ * "Kirim lagi": the same group, message, reward and control group as `sourceCampaignId`, sent now.
+ * Customers the first send brought back or who still hold its voucher are left out when it runs
+ * (`sendAgainSkips`).
+ */
+export async function sendAgain(
+  db: CrmConn,
+  merchantId: string,
+  sourceCampaignId: string,
+  creationKey: string,
+  createdBy: string | null,
+  now = new Date(),
+): Promise<{ campaignId: string; created: boolean }> {
+  if (!CREATION_KEY.test(creationKey)) throw new CrmError("Muat ulang halaman, lalu kirim lagi.");
+  return inTransaction(db, async (trx) => {
+    await lockCreationKey(trx, merchantId, creationKey);
+    const existing = await campaignByKey(trx, merchantId, creationKey);
+    if (existing) return { campaignId: existing, created: false };
+    const source = await trx
+      .selectFrom("crm_campaigns")
+      .select(["id", "name", "status", "segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "attribution_days"])
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", sourceCampaignId)
+      .executeTakeFirst();
+    if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
+    if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
+    await marketingTemplate(trx, merchantId, source.template_id);
+    const row = await trx
+      .insertInto("crm_campaigns")
+      .values({
+        merchant_id: merchantId,
+        name: `${source.name.slice(0, 70)} · lagi`,
+        segment_id: source.segment_id,
+        template_id: source.template_id,
+        voucher_program_id: source.voucher_program_id,
+        holdout_percent: source.holdout_percent,
+        holdout_seed: source.holdout_seed ?? source.id,
+        attribution_days: source.attribution_days,
+        source_campaign_id: source.id,
+        status: "scheduled",
+        scheduled_at: new Date(now.getTime() + SEND_GRACE_MS),
+        creation_key: creationKey,
+        created_by: createdBy,
+        created_at: now,
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return { campaignId: row.id, created: true };
+  });
+}
+
+export interface PromoSendState {
+  status: "draft" | "scheduled" | "sending" | "sent" | "cancelled";
+  /** True while "Batalkan" still withdraws the whole promo: nothing has been claimed yet. */
+  undoable: boolean;
+  /** Messages queued or sent so far (not the control group or the suppressed). */
+  recipients: number;
+  claimed: number;
+}
+
+/**
+ * Where a promo stands, for the toast after "Kirim": undoable until the dispatcher claims its first
+ * message, or while it waits for its time (ADR-069).
+ */
+export async function promoSendState(db: CrmConn, merchantId: string, campaignId: string): Promise<PromoSendState | null> {
+  const campaign = await db
+    .selectFrom("crm_campaigns")
+    .select("status")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", campaignId)
+    .executeTakeFirst();
+  if (!campaign) return null;
+  const counts = await db
+    .selectFrom("crm_messages")
+    .select([
+      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
+      sql<string>`count(*) filter (where claimed_at is not null)`.as("claimed"),
+      sql<string>`count(*) filter (where status = 'queued' and claimed_at is null)`.as("unclaimed"),
+    ])
+    .where("merchant_id", "=", merchantId)
+    .where("campaign_id", "=", campaignId)
+    .executeTakeFirstOrThrow();
+  const status = campaign.status as PromoSendState["status"];
+  const claimed = toInt(counts.claimed);
+  const waiting = status === "draft" || status === "scheduled" || status === "sending" || toInt(counts.unclaimed) > 0;
+  return { status, undoable: status !== "cancelled" && claimed === 0 && waiting, recipients: toInt(counts.recipients), claimed };
+}
