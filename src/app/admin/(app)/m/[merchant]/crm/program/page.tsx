@@ -76,11 +76,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             </div>
             <label className="admin-check">
               <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
-              Wajib verifikasi kode WhatsApp untuk masuk dan melihat poin
+              Wajib kode WhatsApp untuk mengumpulkan poin
             </label>
             <p id="redeem-verified-help" className="admin-muted">
-              Mati: tamu bisa masuk dengan nomor HP saja untuk mengumpulkan poin dan melihat saldo. Memakai poin, menukar poin jadi voucher,
-              dan memakai voucher personal selalu butuh kode WhatsApp, apa pun setelan ini.
+              Nyala: tamu memasukkan kode WhatsApp dulu sebelum poin dari pesanannya masuk ke nomornya. Mati: tamu cukup mengetik nomor HP
+              untuk mengumpulkan poin. Saldo, tier, voucher, dan riwayat poin hanya tampil setelah nomor diverifikasi dengan kode WhatsApp.
+              Memakai poin dan voucher juga selalu butuh kode WhatsApp, apa pun setelan ini.
             </p>
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
