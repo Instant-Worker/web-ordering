@@ -1769,3 +1769,35 @@
   min-height: 44px;
   font-weight: 600;
 }
+
+.crm-promo-ask {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+}
+
+.crm-promo-ask label {
+  font-weight: 700;
+}
+
+.crm-promo-ask div {
+  display: flex;
+  gap: 8px;
+}
+
+.crm-promo-ask input {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  font: inherit;
+}
+
+.crm-picked {
+  margin-left: 6px;
+  padding: 1px 8px;
+  color: var(--crm-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--crm-accent-soft);
+  border-radius: 999px;
+}

@@ -129,7 +129,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.<action>` | `merchant_id`, `role` | A Studio form saved (list below). |
 | `studio.action_denied` | `merchant_id`, `role`, `action` | The staff member lacks the permission. |
 | `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
-| `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
+| `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`, `pick_promo`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
 | `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | A menu read by AI or from a CSV file was saved. |
 | `studio.onboarding_profile_saved` | `merchant_id`, `business_type`, `store_band`, `guest_channels` | "Ceritakan usaha" was answered during onboarding. The store name is not sent. |

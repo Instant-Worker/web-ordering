@@ -5,13 +5,20 @@ import { useId, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import type { PromoScreen } from "../_lib/promo";
-import { sendQuickPromo } from "../promo-actions";
+import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
 const CODE_MASK = "••••••";
 const PERCENT = 10;
+
+type Picked = { group?: boolean; reward?: boolean; style?: boolean };
+
+/** "dipilih AI" or "dipilih otomatis" (PM decision 2 of #400), next to what the sentence filled. */
+function PickedTag({ by }: { by: "ai" | "keywords" }) {
+  return <span className="crm-picked">{by === "ai" ? "dipilih AI" : "dipilih otomatis"}</span>;
+}
 
 type RewardChoice = "none" | "amount" | "percent" | "free_dish";
 
@@ -41,6 +48,13 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
   const [styleKey, setStyleKey] = useState<string>("santai");
   const [measure, setMeasure] = useState(true);
   const [sendAt, setSendAt] = useState("");
+  const [amountValue, setAmountValue] = useState(screen.suggested.amount);
+  const [percentValue, setPercentValue] = useState(PERCENT);
+  const [validDaysValue, setValidDaysValue] = useState(screen.suggested.validDays);
+  const [sentence, setSentence] = useState("");
+  const [picked, setPicked] = useState<Picked>({});
+  const [pickedBy, setPickedBy] = useState<"ai" | "keywords">("keywords");
+  const [reading, startReading] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [pending, start] = useTransition();
@@ -50,14 +64,17 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
   const group = screen.groups.find((g) => g.key === groupKey) ?? firstGroup;
   const style = group.styles.find((s) => s.style === styleKey) ?? group.styles[0];
   const audience = measure ? group.audience : group.audience + group.heldOut;
-  const { amount, minSpend, validDays } = screen.suggested;
+  const { minSpend } = screen.suggested;
+  const amount = amountValue;
+  const validDays = validDaysValue;
   const dish = screen.dishes.find((d) => d.id === dishId);
-  const expires = new Date(screen.suggested.expiresAt);
+  // The server's "now" plus the chosen validity, so the preview's date matches the voucher's.
+  const expires = new Date(new Date(screen.suggested.expiresAt).getTime() + (validDays - screen.suggested.validDays) * 86_400_000);
   const program =
     reward === "amount"
       ? { name: "", discountType: "amount", value: amount, maxDiscount: null, minSpend }
       : reward === "percent"
-        ? { name: "", discountType: "percent", value: PERCENT, maxDiscount: null, minSpend }
+        ? { name: "", discountType: "percent", value: percentValue, maxDiscount: null, minSpend }
         : reward === "free_dish" && dish
           ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
           : null;
@@ -83,7 +100,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
           reward === "amount"
             ? { kind: "amount", amount }
             : reward === "percent"
-              ? { kind: "percent", percent: PERCENT }
+              ? { kind: "percent", percent: percentValue }
               : reward === "free_dish"
                 ? { kind: "free_dish", dishId }
                 : { kind: "none" },
@@ -101,11 +118,43 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       else toast.sending(result.campaignId, result.audience);
     });
 
+  const read = () =>
+    startReading(async () => {
+      setError(null);
+      const result = await readPromoSentence(slug, sentence);
+      if (!result.ok) return setError(result.error);
+      const { intent } = result;
+      const next: Picked = {};
+      if (intent.group && screen.groups.some((g) => g.key === intent.group)) {
+        setGroupKey(intent.group);
+        next.group = true;
+      }
+      if (intent.reward && (screen.canReward || intent.reward.kind === "none")) {
+        const r = intent.reward;
+        if (r.kind === "amount") setAmountValue(r.amount);
+        if (r.kind === "percent") setPercentValue(r.percent);
+        if (r.kind === "free_dish") setDishId(r.dishId);
+        setReward(r.kind);
+        next.reward = true;
+      }
+      if (intent.validDays) {
+        setValidDaysValue(intent.validDays);
+        next.reward = true;
+      }
+      if (intent.style) {
+        setStyleKey(intent.style);
+        next.style = true;
+      }
+      setPicked(next);
+      setPickedBy(result.by);
+      if (!next.group && !next.reward && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
+    });
+
   const rewards: { key: RewardChoice; label: string }[] = screen.canReward
     ? [
         { key: "none", label: "Tanpa" },
         { key: "amount", label: formatIdr(amount) },
-        { key: "percent", label: `${PERCENT}%` },
+        { key: "percent", label: `${percentValue}%` },
         ...(screen.dishes.length ? [{ key: "free_dish" as const, label: "Gratis 1 item" }] : []),
       ]
     : [{ key: "none", label: "Tanpa" }];
@@ -118,8 +167,32 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         </p>
       )}
 
+      <form
+        className="crm-card crm-promo-ask"
+        onSubmit={(event) => {
+          event.preventDefault();
+          read();
+        }}
+      >
+        <label htmlFor={ids.more + "-ask"}>Mau kirim apa?</label>
+        <div>
+          <input
+            id={ids.more + "-ask"}
+            value={sentence}
+            onChange={(e) => setSentence(e.target.value)}
+            maxLength={300}
+            placeholder="Contoh: voucher 10 ribu buat yang sebulan nggak datang"
+            disabled={sent}
+          />
+          <button type="submit" className="admin-button" disabled={reading || sent || !sentence.trim()}>
+            {reading ? "Membaca…" : "Siapkan"}
+          </button>
+        </div>
+        <small className="admin-muted">Pilihan yang terisi dari kalimat Anda diberi tanda. Periksa sebelum mengirim.</small>
+      </form>
+
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
-        <legend>Kepada siapa</legend>
+        <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
         <div className="crm-chips">
           {screen.groups.map((g) => (
             <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
@@ -134,7 +207,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       </fieldset>
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.reward}>
-        <legend>Hadiah</legend>
+        <legend>Hadiah {picked.reward && <PickedTag by={pickedBy} />}</legend>
         <div className="crm-chips">
           {rewards.map((r) => (
             <label key={r.key} className={r.key === reward ? "is-on" : undefined}>
@@ -165,7 +238,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       </fieldset>
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.style}>
-        <legend>Isi pesan</legend>
+        <legend>Isi pesan {picked.style && <PickedTag by={pickedBy} />}</legend>
         <div className="crm-chips">
           {group.styles.map((s) => (
             <label key={s.style} className={s.style === style.style ? "is-on" : undefined}>
