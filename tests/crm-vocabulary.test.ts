@@ -72,9 +72,13 @@ function hidden(node: ts.Node): boolean {
   return false;
 }
 
-/** Inside the message of a refusal that Studio shows: `new CrmError("…")`. */
+/**
+ * Inside the message of a refusal that Studio shows: `new CrmError("…")`, or the `reason` of a
+ * refusal returned instead of thrown (`checkVoucher`), which guests read verbatim (review of #503).
+ */
 function refusal(node: ts.Node): boolean {
   for (let p = node.parent; p; p = p.parent) {
+    if (ts.isPropertyAssignment(p) && p.name.getText() === "reason") return p.initializer.getStart() <= node.getStart() && node.getEnd() <= p.initializer.getEnd();
     if (ts.isNewExpression(p))
       return (
         REFUSAL.test(p.getText()) && p.arguments?.[0] !== undefined && p.arguments[0].getStart() <= node.getStart() && node.getEnd() <= p.arguments[0].getEnd()
@@ -132,6 +136,6 @@ describe("CRM screen vocabulary (#400, spec §5)", () => {
   it("reads a server refusal's message, not its SQL or keys", () => {
     const sample = path.join("tests", "fixtures", "crm-vocabulary-server-sample.ts");
     const texts = visibleText(sample, true).map((t) => t.text);
-    expect(texts).toEqual(['"Segmen tidak ditemukan."', "`Tier ${", "} sudah ada.`"]);
+    expect(texts).toEqual(['"Segmen tidak ditemukan."', "`Tier ${", "} sudah ada.`", '"Voucher ini khusus tier yang lebih tinggi."']);
   });
 });

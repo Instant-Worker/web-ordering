@@ -130,20 +130,6 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
                     <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
                   </label>
                 </div>
-                <label className="admin-check">
-                  <input
-                    type="checkbox"
-                    name="redeemRequiresVerified"
-                    defaultChecked={program.redeemRequiresVerified}
-                    aria-describedby="redeem-verified-help"
-                  />{" "}
-                  Wajib kode WhatsApp untuk mengumpulkan poin
-                </label>
-                <p id="redeem-verified-help" className="admin-muted">
-                  Nyala: tamu memasukkan kode WhatsApp dulu sebelum poin dari pesanannya masuk ke nomornya. Mati: tamu cukup mengetik nomor HP untuk
-                  mengumpulkan poin. Saldo, level, voucher, dan riwayat poin hanya tampil setelah nomor diverifikasi dengan kode WhatsApp. Memakai poin dan
-                  voucher juga selalu butuh kode WhatsApp, apa pun setelan ini.
-                </p>
               </div>
             </details>
             {canWrite && <SubmitButton>Simpan aturan</SubmitButton>}

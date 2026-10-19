@@ -31,6 +31,8 @@ export interface StarterHistory {
 }
 
 const UNDO_MS = 6_000;
+/** How many runs Riwayat lists (`listSetupRuns`'s default). */
+const SHOWN_RUNS = 5;
 const OTHER = "";
 
 /**
@@ -169,7 +171,11 @@ export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory
     });
   return (
     <section className="crm-card crm-section crm-starter-runs" aria-labelledby={headingId}>
-      <h2 id={headingId}>Riwayat</h2>
+      <header>
+        <h2 id={headingId}>Riwayat</h2>
+        {/* listSetupRuns returns the newest five; say so instead of letting older runs vanish (review of #503). */}
+        {runs.length >= SHOWN_RUNS && <span className="admin-muted">{SHOWN_RUNS} pengaturan terakhir</span>}
+      </header>
       <ul>
         {runs.map((run) => (
           <li key={run.id}>
