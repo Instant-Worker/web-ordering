@@ -16,7 +16,7 @@ export function SendAgain({ slug, campaignId }: { slug: string; campaignId: stri
       setError(null);
       const result = await sendPromoAgain(slug, campaignId, creationKey);
       if (!result.ok) return setError(result.error);
-      toast.sending(result.campaignId, null);
+      toast.sending(result.campaignId, result.audience);
       setCreationKey(`lagi-${crypto.randomUUID()}`);
     });
   return (

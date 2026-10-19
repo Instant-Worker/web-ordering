@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { CrmError } from "./errors";
-import { AUTOMATION_TRIGGERS, cancelCampaign, inHoldout, promoCapDays, saveAutomation, type TemplateVariable } from "./messaging";
+import { AUTOMATION_TRIGGERS, cancelCampaign, inHoldout, promoCapDays, saveAutomation, sendAgainSkips, type TemplateVariable } from "./messaging";
 import { createQuickPromo } from "./quick-promo";
-import { segmentCondition, type SegmentRules } from "./segments";
+import { getSegment, segmentCondition, type SegmentRules } from "./segments";
 import { automationStyleKey, ensureStyleTemplate } from "./styles";
 import { localDate } from "./time";
 
@@ -105,6 +105,8 @@ export interface AudienceOptions {
   capDays: number;
   holdoutPercent: number;
   seed: string;
+  /** Left out before the control group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
+  exclude?: ReadonlySet<string>;
 }
 
 /**
@@ -165,9 +167,38 @@ export async function promoAudience(
       ),
     )
     .execute();
+  const kept = options.exclude ? rows.filter(({ id }) => !options.exclude!.has(id)) : rows;
   let heldOut = 0;
-  for (const { id } of rows) if (inHoldout(options.seed, id, options.holdoutPercent)) heldOut++;
-  return { audience: rows.length - heldOut, heldOut };
+  for (const { id } of kept) if (inHoldout(options.seed, id, options.holdoutPercent)) heldOut++;
+  return { audience: kept.length - heldOut, heldOut };
+}
+
+/**
+ * How many people a "Kirim lagi" campaign reaches, for its toast (QA smoke of #511): its group, less
+ * whoever `sendAgainSkips` leaves out, with the source's control group. Null for another merchant's.
+ */
+export async function sendAgainAudience(db: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<number | null> {
+  const campaign = await db
+    .selectFrom("crm_campaigns")
+    .select(["id", "segment_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", campaignId)
+    .executeTakeFirst();
+  if (!campaign) return null;
+  const segment = await getSegment(db, merchantId, campaign.segment_id);
+  if (!segment) return null;
+  const [capDays, exclude] = await Promise.all([
+    promoCapDays(db, merchantId),
+    campaign.source_campaign_id ? sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : Promise.resolve(new Set<string>()),
+  ]);
+  const counted = await promoAudience(db, merchantId, segment.rules, now, {
+    purpose: "marketing",
+    capDays,
+    holdoutPercent: campaign.holdout_percent,
+    seed: campaign.holdout_seed ?? campaign.id,
+    exclude,
+  });
+  return counted.audience;
 }
 
 // ---------------------------------------------------------------- Preparing and listing

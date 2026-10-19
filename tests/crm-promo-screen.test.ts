@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { rewardSentence } from "@/lib/crm/reward-sentence";
 import { parseQuickPromoForm, type QuickPromoForm } from "@/server/crm/promo-form";
@@ -64,5 +65,13 @@ describe("the one-off voucher's name and sentence", () => {
     const free = { name: "Gratis Kopi Susu", discountType: "free_dish", value: 0, maxDiscount: null, minSpend: 30_000 };
     expect(rewardSentence(free, { code: "K7PQ", expiresAt })).toMatch(/^Gunakan kode K7PQ untuk gratis Kopi Susu dengan belanja minimal Rp30\.000, berlaku sampai 2 November 2026$/);
     expect(rewardSentence({ ...free, name: "Kopi Susu" }, { code: "K7PQ", expiresAt })).toMatch(/untuk hadiah Kopi Susu/);
+  });
+});
+
+describe("Kirim lagi toast (QA smoke of #511)", () => {
+  it("says how many people the send reaches, like the first send's toast", () => {
+    const source = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/SendAgain.tsx", "utf8");
+    expect(source).toMatch(/toast\.sending\(result\.campaignId, result\.audience\)/);
+    expect(source).not.toMatch(/toast\.sending\([^)]*, null\)/);
   });
 });

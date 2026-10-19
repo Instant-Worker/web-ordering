@@ -23,6 +23,7 @@ import {
   type SendResult,
 } from "@/server/crm/messaging";
 import { SEND_GRACE_MS, createQuickPromo, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { sendAgainAudience } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -274,8 +275,13 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     // Ten days on, past the weekly cap.
     const again = await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10));
     expect((await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10))).created).toBe(false);
+    // The toast's "Mengirim ke N orang" (QA smoke of #511): counted before the send, as the send counts.
+    const expected = await sendAgainAudience(c, menu.merchantId, again.campaignId, at(10, 1));
+    expect(await sendAgainAudience(c, "00000000-0000-4000-8000-000000000000", again.campaignId, at(10, 1))).toBeNull();
     await runDueCampaigns(c, at(10, 1));
     const second = await messagesOf(again.campaignId);
+    expect(second.filter((m) => m.status === "queued").length).toBe(expected);
+    expect(expected).toBeGreaterThan(0);
     const reached = new Set(second.map((m) => m.customer_id));
     expect(reached.has(returning)).toBe(false);
     for (const id of stillHolding) expect(reached.has(id)).toBe(false);

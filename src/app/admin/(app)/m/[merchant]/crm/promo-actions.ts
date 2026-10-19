@@ -8,7 +8,7 @@ import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { createQuickPromo, sendAgain } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
-import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
+import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
 import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -122,7 +122,7 @@ export async function readPromoSentence(slug: string, sentence: string): Promise
  * group, without the customers it brought back or who still hold its voucher. Two taps: this button,
  * then the toast's time to undo.
  */
-export async function sendPromoAgain(slug: string, campaignId: string, creationKey: string): Promise<ReadyResult<{ campaignId: string }>> {
+export async function sendPromoAgain(slug: string, campaignId: string, creationKey: string): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
   const context = await requireMerchant(slug);
   const { access } = context;
   const merchantId = access.merchantId;
@@ -132,9 +132,12 @@ export async function sendPromoAgain(slug: string, campaignId: string, creationK
   }
   if (!/^[0-9a-f-]{36}$/i.test(String(campaignId ?? ""))) return { ok: false, error: "Promo tidak ditemukan." };
   let created: string;
+  let audience: number;
   try {
     if (senderModes().whatsapp === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
-    created = (await sendAgain(crmDb(getDb()), merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
+    const crm = crmDb(getDb());
+    created = (await sendAgain(crm, merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
+    audience = (await sendAgainAudience(crm, merchantId, created, new Date())) ?? 0;
   } catch (error) {
     if (error instanceof CrmError) {
       trackStaffActionRejected("campaign_scheduled", context, "rule");
@@ -144,5 +147,5 @@ export async function sendPromoAgain(slug: string, campaignId: string, creationK
   }
   trackStaffAction("crm", "campaign_scheduled", context);
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
-  return { ok: true, campaignId: created };
+  return { ok: true, campaignId: created, audience };
 }
