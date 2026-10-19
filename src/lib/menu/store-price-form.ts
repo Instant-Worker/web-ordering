@@ -1,3 +1,5 @@
+import { storeFreeConfirmField } from "@/lib/menu/free-price";
+
 /**
  * Reads the item editor's "Harga dan ketersediaan per cabang" form (#188). A store in "all" mode has
  * one price and one "Tersedia" for every channel it lists; a store in "channel" mode has them per
@@ -10,6 +12,8 @@ export interface StorePriceFormRow {
   /** As typed; empty means the item's base price. */
   priceText: string;
   isAvailable: boolean;
+  /** "Gratis?" ticked for this row: its channel's own tick, or the store's when one price covers all. */
+  freeConfirmed: boolean;
 }
 
 export function readStorePriceForm(form: Pick<FormData, "get" | "getAll">): StorePriceFormRow[] | null {
@@ -25,6 +29,7 @@ export function readStorePriceForm(form: Pick<FormData, "get" | "getAll">): Stor
       channel,
       priceText: together ? text(`price:${storeId}`) : text(`price:${key}`),
       isAvailable: (together ? form.get(`available:${storeId}`) : form.get(`available:${key}`)) === "on",
+      freeConfirmed: form.get(together ? storeFreeConfirmField(storeId) : storeFreeConfirmField(storeId, channel)) === "on",
     });
   }
   return rows;
