@@ -717,11 +717,11 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
 // ---------------------------------------------------------------- Automations
 
 export const AUTOMATION_TRIGGERS: readonly { key: AutomationTrigger; name: string; daysLabel: string | null; description: string }[] = [
-  { key: "first_order", name: "Order pertama", daysLabel: null, description: "Terima kasih setelah order pertama selesai." },
+  { key: "first_order", name: "Pesanan pertama", daysLabel: null, description: "Terima kasih setelah pesanan pertama selesai." },
   { key: "birthday", name: "Ulang tahun", daysLabel: null, description: "Dikirim pagi hari di tanggal ulang tahun." },
-  { key: "inactive", name: "Lama tidak order", daysLabel: "Tidak order selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak order." },
+  { key: "inactive", name: "Lama tidak datang", daysLabel: "Tidak datang selama (hari)", description: "Mengajak kembali pelanggan yang lama tidak datang." },
   { key: "points_expiring", name: "Poin akan hangus", daysLabel: "Ingatkan sebelum (hari)", description: "Mengingatkan poin yang akan hangus." },
-  { key: "tier_upgraded", name: "Naik tier", daysLabel: null, description: "Ucapan selamat saat pelanggan naik tier." },
+  { key: "tier_upgraded", name: "Naik level", daysLabel: null, description: "Ucapan selamat saat pelanggan naik level." },
 ];
 
 export interface Automation {

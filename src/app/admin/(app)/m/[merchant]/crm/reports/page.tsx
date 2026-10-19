@@ -17,17 +17,17 @@ import {
 import { listTiers } from "@/server/crm/program";
 import { storesInScope } from "@/server/crm/scope";
 import { getDb } from "@/server/db/client";
-import { ExportLink, ReportPager, ReportSwitch } from "../_ui/ReportParts";
+import { ExportLink, ReportPager } from "../_ui/ReportParts";
 import { avatarColor, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
-export const metadata = { title: "Laporan member · Servana Studio" };
+export const metadata = { title: "Laporan pelanggan · Servana Studio" };
 
 const PAGE_SIZE = 25;
 
 const SORT_LABELS: Record<MemberSort, string> = {
   last_visit: "Terakhir order",
   name: "Nama",
-  tier: "Tier",
+  tier: "Level",
   points: "Poin",
   spend: "Total belanja",
   visits: "Kunjungan",
@@ -90,29 +90,28 @@ export default async function MemberReportPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Laporan member</h1>
+          <h1>Laporan pelanggan</h1>
           <p className="admin-muted">
-            {formatNumber(result.total)} member{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
-            {storeScope && " Hanya member yang pernah order di toko yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua toko."}
+            {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
+            {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua cabang."}
           </p>
         </div>
         <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
       </header>
 
-      <ReportSwitch base={crmBase} current="members" />
 
       {/* Keyed by the filters: a sort header or pager link re-renders this page without remounting it,
           and the fields would otherwise keep the values they had before. */}
-      <form key={href(filters)} className="crm-card crm-report-filters crm-rise" style={{ "--i": 1 } as CSSProperties} action={base} aria-label="Filter laporan member">
+      <form key={href(filters)} className="crm-card crm-report-filters crm-rise" style={{ "--i": 1 } as CSSProperties} action={base} aria-label="Filter laporan pelanggan">
         <div className="crm-toolbar">
           <label className="crm-search">
             Cari
             <input type="search" name="q" defaultValue={filters.search ?? ""} placeholder="Nama, nomor HP, atau email" maxLength={80} />
           </label>
           <label>
-            Tier
+            Level
             <select name="tier" defaultValue={filters.tierId ?? ""}>
-              <option value="">Semua tier</option>
+              <option value="">Semua level</option>
               {tiers.map((t) => (
                 <option key={t.id} value={t.id}>
                   {t.name}
@@ -122,9 +121,9 @@ export default async function MemberReportPage({
           </label>
           {stores.length > 1 && (
             <label>
-              Toko pertama order
+              Cabang pertama memesan
               <select name="store" defaultValue={filters.storeId ?? ""}>
-                <option value="">Semua toko</option>
+                <option value="">Semua cabang</option>
                 {stores.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -197,11 +196,11 @@ export default async function MemberReportPage({
         </div>
       </form>
 
-      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar member">
+      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties} aria-label="Daftar pelanggan">
         {result.items.length === 0 ? (
           <div className="crm-empty">
-            <strong>{filtered ? "Tidak ada member yang cocok" : "Belum ada member"}</strong>
-            <span>{filtered ? "Longgarkan filter, atau hapus filter untuk melihat semua member." : "Member muncul di sini setelah order pertama dengan nomor HP atau email."}</span>
+            <strong>{filtered ? "Tidak ada pelanggan yang cocok" : "Belum ada pelanggan terdaftar"}</strong>
+            <span>{filtered ? "Longgarkan filter, atau hapus filter untuk melihat semua pelanggan." : "Pelanggan muncul di sini setelah pesanan pertama dengan nomor HP atau email."}</span>
           </div>
         ) : (
           <div className="crm-table-scroll">
@@ -238,7 +237,7 @@ export default async function MemberReportPage({
                       )}
                     </td>
                     <td className="crm-num">
-                      <Link href={`${crmBase}/reports/points?member=${m.id}${fullContact ? "&contact=full" : ""}`} aria-label={`${formatNumber(m.pointsBalance)} poin, lihat transaksi poin ${m.name ?? "member ini"}`}>
+                      <Link href={`${crmBase}/reports/points?member=${m.id}${fullContact ? "&contact=full" : ""}`} aria-label={`${formatNumber(m.pointsBalance)} poin, lihat transaksi poin ${m.name ?? "pelanggan ini"}`}>
                         {formatNumber(m.pointsBalance)}
                       </Link>
                     </td>

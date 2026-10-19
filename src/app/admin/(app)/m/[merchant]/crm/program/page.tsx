@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -5,40 +6,77 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
+import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
 
-export const metadata = { title: "Poin dan tier · Servana Studio" };
+export const metadata = { title: "Poin & hadiah · Servana Studio" };
 
+/**
+ * Poin & hadiah (#400, design v47): the points rule first, then vouchers as the main reward. Levels
+ * and scratch cards fold into "Hadiah lainnya", open for a merchant that already uses them.
+ * "Minimal poin ditukar" and "Maksimal dibayar poin" are hidden until guests can pay with points;
+ * their saved values travel with the form unchanged.
+ */
 export default async function ProgramPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  // Reading this page creates nothing: before the first save or the first member order there is no
-  // programme row, and the form shows the defaults that row will get.
-  const [stored, tiers] = await Promise.all([readProgram(crm, access.merchantId), listTiers(crm, access.merchantId)]);
-  const program = stored ?? { merchantId: access.merchantId, ...DEFAULT_PROGRAM };
-  // Points and tiers apply at every store, so staff limited to some stores only view them.
+  // Reading this page creates nothing: before the first save or the first order of a registered
+  // customer there is no programme row, and the form shows the defaults that row will get.
+  const [stored, tiers, winCampaigns] = await Promise.all([
+    readProgram(crm, access.merchantId),
+    listTiers(crm, access.merchantId),
+    listWinCampaigns(crm, access.merchantId, storeScope),
+  ]);
+  const program = stored ?? {
+    merchantId: access.merchantId,
+    ...DEFAULT_PROGRAM,
+  };
+  // Points and levels apply at every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const example = 75_000;
-  const rows = [...tiers.map((t) => ({ ...t, isNew: false })), { id: "", name: "", rank: tiers.length, minSpend: 0, earnMultiplier: 1, benefits: null, color: "#6b5ca5", isNew: true }];
+  const rows = [
+    ...tiers.map((t) => ({ ...t, isNew: false })),
+    {
+      id: "",
+      name: "",
+      rank: tiers.length,
+      minSpend: 0,
+      earnMultiplier: 1,
+      benefits: null,
+      color: "#6b5ca5",
+      isNew: true,
+    },
+  ];
+  const base = `/admin/m/${slug}/crm`;
+  // A merchant who saved a programme has levels in use; one with a scratch card or prize uses those.
+  const othersInUse = (stored !== null && tiers.length > 0) || winCampaigns.length > 0;
 
   return (
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Poin dan tier</h1>
+          <h1>Poin & hadiah</h1>
           <p className="admin-muted">
-            Belanja {formatIdr(example)} memberi {formatNumber(pointsForSpend(example, program.spendPerPoint))} poin, senilai{" "}
-            {formatIdr(pointsForSpend(example, program.spendPerPoint) * program.pointValue)} saat ditukar.
+            Tamu belanja {formatIdr(example)} → dapat {formatNumber(pointsForSpend(example, program.spendPerPoint))} poin.
           </p>
-          {!stored && (
-            <p className="admin-muted">Program poin belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak order member pertama atau saat Anda menyimpan.</p>
+          {hasPermission(access, "promotion.manage") && (
+            <p className="admin-muted">
+              Mau diskon untuk semua tamu? Pakai <Link href={`/admin/m/${slug}/promotions`}>Promo</Link> di Menu.
+            </p>
           )}
-          {storeScope && <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Poin dan tier berlaku untuk semua toko, jadi hanya bisa dilihat.</p>}
+          {!stored && (
+            <p className="admin-muted">
+              Program poin belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak pesanan pertama pelanggan terdaftar atau saat Anda menyimpan.
+            </p>
+          )}
+          {storeScope && (
+            <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Poin dan level berlaku untuk semua cabang, jadi hanya bisa dilihat.</p>
+          )}
         </div>
         <span className="crm-status" data-tone={program.isActive ? "good" : "warn"}>
-          {program.isActive ? "Program aktif" : "Program berhenti"}
+          {program.isActive ? "Poin aktif" : "Poin berhenti"}
         </span>
       </header>
 
@@ -50,42 +88,48 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
           <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }}>
             <div className="crm-fields">
               <label>
-                <span>Belanja untuk 1 poin (Rp)</span>
+                <span>Setiap belanja (Rp) dapat 1 poin</span>
                 <input name="spendPerPoint" inputMode="numeric" defaultValue={program.spendPerPoint} required />
-              </label>
-              <label>
-                <span>Nilai 1 poin saat ditukar (Rp)</span>
-                <input name="pointValue" inputMode="numeric" defaultValue={program.pointValue} required />
               </label>
               <label>
                 <span>Poin berlaku (bulan)</span>
                 <input name="pointsExpiryMonths" inputMode="numeric" defaultValue={program.pointsExpiryMonths} required />
               </label>
-              <label>
-                <span>Minimal poin ditukar</span>
-                <input name="minRedeemPoints" inputMode="numeric" defaultValue={program.minRedeemPoints} required />
-              </label>
-              <label>
-                <span>Maksimal dibayar poin (% order)</span>
-                <input name="maxRedeemPercent" inputMode="numeric" defaultValue={program.maxRedeemPercent} required />
-              </label>
-              <label>
-                <span>Tier dihitung dari belanja (bulan terakhir)</span>
-                <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
-              </label>
             </div>
-            <label className="admin-check">
-              <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
-              Wajib kode WhatsApp untuk mengumpulkan poin
-            </label>
-            <p id="redeem-verified-help" className="admin-muted">
-              Nyala: tamu memasukkan kode WhatsApp dulu sebelum poin dari pesanannya masuk ke nomornya. Mati: tamu cukup mengetik nomor HP
-              untuk mengumpulkan poin. Saldo, tier, voucher, dan riwayat poin hanya tampil setelah nomor diverifikasi dengan kode WhatsApp.
-              Memakai poin dan voucher juga selalu butuh kode WhatsApp, apa pun setelan ini.
-            </p>
+            <input type="hidden" name="minRedeemPoints" value={program.minRedeemPoints} />
+            <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
             </label>
+            <details className="crm-details">
+              <summary>Pengaturan lanjutan</summary>
+              <div className="crm-details-body">
+                <div className="crm-fields">
+                  <label>
+                    <span>Perkiraan nilai 1 poin (untuk laporan, Rp)</span>
+                    <input name="pointValue" inputMode="numeric" defaultValue={program.pointValue} required />
+                  </label>
+                  <label>
+                    <span>Level dihitung dari belanja (bulan terakhir)</span>
+                    <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
+                  </label>
+                </div>
+                <label className="admin-check">
+                  <input
+                    type="checkbox"
+                    name="redeemRequiresVerified"
+                    defaultChecked={program.redeemRequiresVerified}
+                    aria-describedby="redeem-verified-help"
+                  />{" "}
+                  Wajib kode WhatsApp untuk mengumpulkan poin
+                </label>
+                <p id="redeem-verified-help" className="admin-muted">
+                  Nyala: tamu memasukkan kode WhatsApp dulu sebelum poin dari pesanannya masuk ke nomornya. Mati: tamu cukup mengetik nomor HP untuk
+                  mengumpulkan poin. Saldo, level, voucher, dan riwayat poin hanya tampil setelah nomor diverifikasi dengan kode WhatsApp. Memakai poin dan
+                  voucher juga selalu butuh kode WhatsApp, apa pun setelan ini.
+                </p>
+              </div>
+            </details>
             {canWrite && <SubmitButton>Simpan aturan</SubmitButton>}
           </fieldset>
         </ActionForm>
@@ -93,58 +137,97 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 2 } as CSSProperties}>
         <header>
-          <h2>Tier</h2>
-          <span className="admin-muted">Tier pertama mulai dari Rp0. Pelanggan langsung dipindah saat tier diubah.</span>
+          <h2>Voucher: potongan untuk pelanggan tertentu</h2>
+          <Link href={`${base}/vouchers`} className="admin-button admin-button-link">
+            Atur voucher
+          </Link>
         </header>
-        {!stored ? (
-          <p className="crm-hint">
-            Tier bawaan ({DEFAULT_TIERS.map((t) => t.name).join(", ")}) dibuat bersama program poin. Simpan aturan poin di atas dulu, lalu ubah tier di sini.
-          </p>
-        ) : (
-        <ActionForm action={saveTiersAction.bind(null, slug)} className="admin-form">
-          <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }} className="crm-grid">
-            {rows.map((tier, index) => (
-              <div
-                key={tier.id || "new"}
-                className={`crm-details crm-rise${tier.isNew ? " crm-new" : ""}`}
-                style={{ "--i": index + 3, padding: 14 } as CSSProperties}
-              >
-                <input type="hidden" name="tierId" value={tier.id} />
-                {tier.isNew && <p style={{ margin: "0 0 8px", fontWeight: 700, color: "var(--crm-accent)" }}>Tambah tier (isi nama untuk menambah)</p>}
-                <div className="crm-fields">
-                  <label>
-                    <span>Nama</span>
-                    <input name="name" defaultValue={tier.name} maxLength={40} />
-                  </label>
-                  <label>
-                    <span>Minimal belanja (Rp)</span>
-                    <input name="minSpend" inputMode="numeric" defaultValue={tier.isNew ? "" : tier.minSpend} />
-                  </label>
-                  <label>
-                    <span>Pengali poin</span>
-                    <input name="earnMultiplier" inputMode="decimal" defaultValue={tier.earnMultiplier} />
-                  </label>
-                  <label>
-                    <span>Warna</span>
-                    <input type="color" name="color" defaultValue={tier.color} />
-                  </label>
-                </div>
-                <label style={{ display: "grid", gap: 4, marginTop: 10 }}>
-                  <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>Keuntungan (tampil ke pelanggan)</span>
-                  <input name="benefits" defaultValue={tier.benefits ?? ""} maxLength={300} placeholder="Contoh: gratis upsize tiap Jumat" />
-                </label>
-                {!tier.isNew && index > 0 && (
-                  <label className="admin-check">
-                    <input type="checkbox" name="remove" value={index} /> Hapus tier ini
-                  </label>
-                )}
-              </div>
-            ))}
-            {canWrite && <SubmitButton>Simpan tier</SubmitButton>}
-          </fieldset>
-        </ActionForm>
-        )}
+        <p className="admin-muted">Voucher sambutan, hadiah ulang tahun, atau hadiah yang ditukar dengan poin.</p>
       </section>
+
+      <details className="crm-card crm-section crm-rise crm-details" style={{ "--i": 3 } as CSSProperties} open={othersInUse}>
+        <summary>
+          <strong>Hadiah lainnya</strong>
+          <span className="admin-muted">Level pelanggan dan kartu gosok</span>
+        </summary>
+        <div className="crm-details-body">
+          <section className="crm-section" aria-labelledby="judul-kartu-gosok">
+            <header className="crm-head">
+              <h3 id="judul-kartu-gosok">Kartu gosok: hadiah acak setelah pesanan dibayar</h3>
+              <Link href={`${base}/win-campaigns`}>{winCampaigns.length ? "Lihat kartu gosok" : "Buat kartu gosok"}</Link>
+            </header>
+          </section>
+          <section className="crm-section" aria-labelledby="judul-level">
+            <header>
+              <h3 id="judul-level">Level pelanggan</h3>
+              <span className="admin-muted">Level pertama mulai dari Rp0. Pelanggan langsung dipindah saat level diubah.</span>
+            </header>
+            {!stored ? (
+              <p className="crm-hint">
+                Level bawaan ({DEFAULT_TIERS.map((t) => t.name).join(", ")}) dibuat bersama program poin. Simpan aturan poin di atas dulu, lalu ubah level di
+                sini.
+              </p>
+            ) : (
+              <ActionForm action={saveTiersAction.bind(null, slug)} className="admin-form">
+                <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }} className="crm-grid">
+                  {rows.map((tier, index) => (
+                    <div
+                      key={tier.id || "new"}
+                      className={`crm-details crm-rise${tier.isNew ? " crm-new" : ""}`}
+                      style={{ "--i": index + 3, padding: 14 } as CSSProperties}
+                    >
+                      <input type="hidden" name="tierId" value={tier.id} />
+                      {tier.isNew && (
+                        <p
+                          style={{
+                            margin: "0 0 8px",
+                            fontWeight: 700,
+                            color: "var(--crm-accent)",
+                          }}
+                        >
+                          Tambah level (isi nama untuk menambah)
+                        </p>
+                      )}
+                      <div className="crm-fields">
+                        <label>
+                          <span>Nama</span>
+                          <input name="name" defaultValue={tier.name} maxLength={40} />
+                        </label>
+                        <label>
+                          <span>Minimal belanja (Rp)</span>
+                          <input name="minSpend" inputMode="numeric" defaultValue={tier.isNew ? "" : tier.minSpend} />
+                        </label>
+                        <label>
+                          <span>Poin berlipat (×)</span>
+                          <input name="earnMultiplier" inputMode="decimal" defaultValue={tier.earnMultiplier} />
+                        </label>
+                        <label>
+                          <span>Warna</span>
+                          <input type="color" name="color" defaultValue={tier.color} />
+                        </label>
+                      </div>
+                      <label style={{ display: "grid", gap: 4, marginTop: 10 }}>
+                        <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>Keuntungan (tampil ke pelanggan)</span>
+                        <input name="benefits" defaultValue={tier.benefits ?? ""} maxLength={300} placeholder="Contoh: gratis upsize tiap Jumat" />
+                      </label>
+                      {!tier.isNew && index > 0 && (
+                        <label className="admin-check">
+                          <input type="checkbox" name="remove" value={index} /> Hapus level ini
+                        </label>
+                      )}
+                    </div>
+                  ))}
+                  {canWrite && <SubmitButton>Simpan level</SubmitButton>}
+                </fieldset>
+              </ActionForm>
+            )}
+          </section>
+        </div>
+      </details>
+
+      <p className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
+        <Link href={`${base}/reports/points`}>Riwayat poin</Link>
+      </p>
     </>
   );
 }

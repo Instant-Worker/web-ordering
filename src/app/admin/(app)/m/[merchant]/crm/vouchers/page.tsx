@@ -124,7 +124,7 @@ function VoucherForm({
             <input name="pointsCost" inputMode="numeric" defaultValue={p?.pointsCost ?? ""} />
           </label>
           <label>
-            <span>Tier minimal</span>
+            <span>Level minimal</span>
             <select name="minTierRank" defaultValue={p?.minTierRank ?? 0}>
               {tiers.map((t) => (
                 <option key={t.id} value={t.rank}>
@@ -136,7 +136,7 @@ function VoucherForm({
         </div>
         {stores.length > 1 && (
           <fieldset className="crm-choices">
-            <legend>Toko (kosong = semua toko)</legend>
+            <legend>Cabang (kosong = semua cabang)</legend>
             {stores.map(([id, name]) => (
               <label key={id}>
                 <input type="checkbox" name="storeIds" value={id} defaultChecked={p?.storeIds?.includes(id)} /> {name}
@@ -182,12 +182,12 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
         <div>
           <h1>Voucher</h1>
           <p className="admin-muted">
-            Voucher pribadi dibagikan lewat kampanye, otomasi, atau ditukar poin. Kode bersama bisa dipakai siapa saja sampai kuota habis.
+            Voucher pribadi dibagikan lewat kirim promo, pesan otomatis, atau ditukar poin. Kode bersama bisa dipakai siapa saja sampai kuota habis.
           </p>
           {storeScope && (
             <p className="admin-muted">
-              Akun Anda hanya mengelola toko tertentu. Voucher diatur untuk semua toko, jadi hanya bisa dilihat. Yang tampil hanya voucher yang
-              berlaku di toko Anda, dengan angka pemakaian dari toko Anda.
+              Akun Anda hanya mengelola cabang tertentu. Voucher diatur untuk semua cabang, jadi hanya bisa dilihat. Yang tampil hanya voucher yang
+              berlaku di cabang Anda, dengan angka pemakaian dari cabang Anda.
             </p>
           )}
         </div>
@@ -205,7 +205,7 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
       {programs.length === 0 ? (
         <section className="crm-card crm-empty crm-rise">
           <strong>Belum ada voucher</strong>
-          <span>Buat voucher sambutan untuk member baru, atau hadiah yang bisa ditukar poin.</span>
+          <span>Buat voucher sambutan untuk pelanggan baru, atau hadiah yang bisa ditukar poin.</span>
         </section>
       ) : (
         programs.map((p, i) => (

@@ -28,7 +28,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   let filename: string;
   if (report === "members") {
     result = await memberReportCsv(crm, merchantId, parseMemberFilters(search), options);
-    filename = `member-${slug}-${toWibDay(new Date())}.csv`;
+    filename = `pelanggan-${slug}-${toWibDay(new Date())}.csv`;
   } else {
     const filters = parsePointsFilters(search);
     result = await pointLedgerCsv(crm, merchantId, filters, options);

@@ -569,6 +569,19 @@
   font-weight: 600;
 }
 
+/* "Hubungi" next to a guest's request to be contacted (#400). */
+.feedback-comment small.feedback-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback-contact .admin-button {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
 .feedback-show-sm {
   display: none;
 }

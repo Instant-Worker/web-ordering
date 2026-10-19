@@ -19,10 +19,10 @@ import {
 } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { CountUp } from "../../_ui/CountUp";
-import { ExportLink, ReportPager, ReportSwitch } from "../../_ui/ReportParts";
+import { ExportLink, ReportPager } from "../../_ui/ReportParts";
 import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
 
-export const metadata = { title: "Laporan poin · Servana Studio" };
+export const metadata = { title: "Riwayat poin · Servana Studio" };
 
 const PAGE_SIZE = 25;
 
@@ -82,7 +82,7 @@ export default async function PointsReportPage({
   const outstandingCard = {
     label: "Poin beredar",
     value: summary.outstanding,
-    note: `saat ini, ${outstandingValue} · ${formatNumber(summary.membersWithPoints)} member`,
+    note: `saat ini, ${outstandingValue} · ${formatNumber(summary.membersWithPoints)} pelanggan`,
     color: "var(--crm-accent)",
   };
   // The cards count the same transactions as the list below: with a type chosen, only that type.
@@ -108,19 +108,18 @@ export default async function PointsReportPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Laporan poin</h1>
+          <h1>Riwayat poin</h1>
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
-              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. Poin beredar tetap saldo semua member yang cocok saat ini, apa pun jenisnya.`
+              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. Poin beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
               : `Penyesuaian staf ${signed(summary.adjusted)} poin, ditarik karena batal atau refund ${formatNumber(summary.reversed)} poin.`}
-            {storeScope && " Hanya member yang pernah order di toko yang Anda kelola."}
+            {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola."}
           </p>
         </div>
         <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} total={ledger.total} />
       </header>
 
-      <ReportSwitch base={crmBase} current="points" />
 
       <div className="crm-grid crm-kpis">
         {kpis.map((kpi, i) => (
@@ -157,7 +156,7 @@ export default async function PointsReportPage({
             </select>
           </label>
           <label className="crm-search">
-            Member
+            Pelanggan
             <input type="search" name="q" defaultValue={filters.search ?? ""} placeholder="Nama, nomor HP, atau email" maxLength={80} />
           </label>
           {filters.customerId && <input type="hidden" name="member" value={filters.customerId} />}
@@ -166,10 +165,10 @@ export default async function PointsReportPage({
           <button type="submit" className="admin-button">
             Terapkan
           </button>
-          {filters.customerId && <span className="admin-muted">Hanya {pickedMember?.name ?? "satu member"}.</span>}
+          {filters.customerId && <span className="admin-muted">Hanya {pickedMember?.name ?? "satu pelanggan"}.</span>}
           {filters.customerId && (
             <Link href={href({ ...filters, customerId: undefined })}>
-              Tampilkan semua member
+              Tampilkan semua pelanggan
             </Link>
           )}
           {mayShowContact && (
@@ -197,7 +196,7 @@ export default async function PointsReportPage({
               <thead>
                 <tr>
                   <th scope="col">Waktu</th>
-                  <th scope="col">Member</th>
+                  <th scope="col">Pelanggan</th>
                   <th scope="col">Jenis</th>
                   <th scope="col" className="crm-num">
                     Poin
@@ -215,7 +214,7 @@ export default async function PointsReportPage({
                   <tr key={r.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
                     <td className="crm-nowrap">{formatDateTime(r.createdAt)}</td>
                     <td>
-                      <Link href={href({ ...filters, customerId: r.customerId })} className="crm-person" title="Hanya transaksi member ini">
+                      <Link href={href({ ...filters, customerId: r.customerId })} className="crm-person" title="Hanya transaksi pelanggan ini">
                         <span>
                           <strong>{r.name ?? "Tanpa nama"}</strong>
                           <small className="crm-nowrap">{reportContact(r.phone, r.email, fullContact)}</small>

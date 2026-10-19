@@ -51,21 +51,21 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
       {template && <input type="hidden" name="id" value={template.id} />}
       <div className="crm-fields">
         <label>
-          <span>Nama template</span>
+          <span>Nama isi pesan</span>
           <input name="name" defaultValue={template?.name ?? ""} maxLength={80} required />
         </label>
         <label>
           <span>Tujuan</span>
           <select name="purpose" defaultValue={template?.purpose ?? "marketing"}>
             <option value="marketing">Promo (butuh izin pelanggan)</option>
-            <option value="transactional">Info akun (poin, tier, terima kasih)</option>
+            <option value="transactional">Info akun (poin, level, terima kasih)</option>
           </select>
         </label>
         {provider === "qontak" ? (
           <>
             <label>
               <span>
-                ID template Qontak <small>khusus WhatsApp</small>
+                ID Qontak <small>khusus WhatsApp</small>
               </span>
               <input
                 name="providerTemplateName"
@@ -77,12 +77,12 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
                 aria-describedby={`qontak-id-hint-${key}`}
               />
               <small id={`qontak-id-hint-${key}`} className="admin-muted">
-                Salin dari template yang sudah disetujui di Qontak. Tanpa ID ini, pesan WhatsApp menunggu di antrean.
+                Salin dari pesan yang sudah disetujui di Qontak. Tanpa ID ini, pesan WhatsApp menunggu di antrean.
               </small>
             </label>
             <label>
               <span>
-                Urutan variabel di template Qontak <small>khusus WhatsApp</small>
+                Urutan variabel di Qontak <small>khusus WhatsApp</small>
               </span>
               <input
                 name="providerVariables"
@@ -94,14 +94,14 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
                 aria-describedby={`qontak-vars-hint-${key}`}
               />
               <small id={`qontak-vars-hint-${key}`} className="admin-muted">
-                Variabel untuk {"{{1}}"}, {"{{2}}"}, dan seterusnya di template Qontak. Kosongkan untuk memakai urutan di isi pesan.
+                Variabel untuk {"{{1}}"}, {"{{2}}"}, dan seterusnya di Qontak. Kosongkan untuk memakai urutan di isi pesan.
               </small>
             </label>
           </>
         ) : (
           <label>
             <span>
-              Nama template WhatsApp <small>yang disetujui Meta, jika ada</small>
+              Nama pesan WhatsApp <small>yang disetujui Meta, jika ada</small>
             </span>
             <input name="providerTemplateName" defaultValue={template?.providerTemplateName ?? ""} maxLength={80} />
           </label>
@@ -114,7 +114,7 @@ function TemplateForm({ slug, template, aiDraft, provider }: { slug: string; tem
         defaultSubject={template?.subject ?? ""}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
-      <SubmitButton>{template ? "Simpan template" : "Buat template"}</SubmitButton>
+      <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>
     </ActionForm>
   );
 }
@@ -128,23 +128,23 @@ function ReportView({ report }: { report: CampaignReport }) {
           <small className="admin-muted">Menerima pesan</small>
           <strong>{formatPercent(report.treated.conversionRate, 1)}</strong>
           <small className="admin-muted">
-            {formatNumber(report.treated.converted)} dari {formatNumber(report.treated.customers)} order lagi · {formatIdr(report.treated.revenue)}
+            {formatNumber(report.treated.converted)} dari {formatNumber(report.treated.customers)} datang lagi · {formatIdr(report.treated.revenue)}
           </small>
         </div>
         <div>
-          <small className="admin-muted">Grup pembanding (tidak dikirimi)</small>
+          <small className="admin-muted">Sengaja tidak dikirimi</small>
           <strong>{formatPercent(report.holdout.conversionRate, 1)}</strong>
           <small className="admin-muted">
-            {formatNumber(report.holdout.converted)} dari {formatNumber(report.holdout.customers)} order lagi
+            {formatNumber(report.holdout.converted)} dari {formatNumber(report.holdout.customers)} datang lagi
           </small>
         </div>
       </div>
       <p className="crm-hint">
         {lift === null
-          ? "Selisih dengan grup pembanding muncul setelah kedua grup punya anggota."
+          ? "Selisih dengan yang tidak dikirimi muncul setelah kedua kelompok punya anggota."
           : lift > 0
-            ? `Kampanye menambah ${lift.toFixed(1)} poin persentase pelanggan yang order lagi.`
-            : "Belum terlihat tambahan dibanding grup pembanding."}{" "}
+            ? `Promo ini menambah ${lift.toFixed(1)} poin persentase pelanggan yang datang lagi.`
+            : "Belum terlihat tambahan dibanding yang tidak dikirimi."}{" "}
         Dihitung sampai {formatDate(report.windowEndsAt)}. Voucher dipakai {formatNumber(report.vouchersUsed)} dari {formatNumber(report.vouchersIssued)}.
         {report.cost > 0 && ` Biaya kirim ${formatIdr(report.cost)}.`}
       </p>
@@ -190,29 +190,29 @@ function CampaignRow({
       </summary>
       <div className="crm-details-body">
         {!showResults && campaign.status !== "draft" && (
-          <p className="admin-muted">Hasil kampanye mencakup pelanggan semua toko, jadi hanya tampil untuk akun yang mengelola semua toko.</p>
+          <p className="admin-muted">Hasil promo mencakup pelanggan semua cabang, jadi hanya tampil untuk akun yang mengelola semua cabang.</p>
         )}
         {showResults && campaign.status !== "draft" && (
           <Meters
             rows={[
-              { label: "Antre", value: c.queued, display: formatNumber(c.queued), color: "var(--crm-warn)" },
+              { label: "Menunggu dikirim", value: c.queued, display: formatNumber(c.queued), color: "var(--crm-warn)" },
               { label: "Terkirim", value: c.sent, display: formatNumber(c.sent), color: "var(--crm-accent)" },
               { label: "Sampai", value: c.delivered, display: formatNumber(c.delivered), color: "var(--crm-good)" },
               { label: "Dibaca", value: c.read, display: formatNumber(c.read), color: "var(--crm-good)" },
               { label: "Gagal", value: c.failed, display: formatNumber(c.failed), color: "var(--crm-bad)" },
-              { label: "Tanpa izin/kontak", value: c.suppressed, display: formatNumber(c.suppressed), color: "var(--crm-muted)" },
-              { label: "Pembanding", value: c.holdout, display: formatNumber(c.holdout), color: "var(--crm-warm)" },
+              { label: "Tidak dikirim", value: c.suppressed, display: formatNumber(c.suppressed), color: "var(--crm-muted)" },
+              { label: "Sengaja tidak dikirimi", value: c.holdout, display: formatNumber(c.holdout), color: "var(--crm-warm)" },
             ]}
           />
         )}
         {showResults && report && campaign.startedAt && <ReportView report={report} />}
         <p className="admin-muted">
-          Grup pembanding {campaign.holdoutPercent}% · atribusi {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
+          Ukur hasilnya {campaign.holdoutPercent}% · hitung yang kembali dalam {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
         </p>
         {canSend && ["draft", "scheduled", "sending"].includes(campaign.status) && (
-          <ActionForm action={cancelCampaignAction.bind(null, slug)} confirm={`Batalkan kampanye "${campaign.name}"?`} announceSaved={false}>
+          <ActionForm action={cancelCampaignAction.bind(null, slug)} confirm={`Batalkan promo "${campaign.name}"?`} announceSaved={false}>
             <input type="hidden" name="id" value={campaign.id} />
-            <SubmitButton variant="danger">Batalkan kampanye</SubmitButton>
+            <SubmitButton variant="danger">Batalkan promo</SubmitButton>
           </ActionForm>
         )}
       </div>
@@ -254,17 +254,17 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Pesan WhatsApp dan email</h1>
+          <h1>Kirim pesan</h1>
           <p className="admin-muted">Promo hanya dikirim ke pelanggan yang setuju menerima. Sebagian kecil sengaja tidak dikirimi, supaya hasilnya bisa dibandingkan.</p>
           {storeScope && (
-            <p className="admin-muted">Akun Anda hanya mengelola toko tertentu. Pesan dikirim ke pelanggan semua toko, jadi template, kampanye, dan otomasi hanya bisa dilihat.</p>
+            <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Pesan dikirim ke pelanggan semua cabang, jadi isi pesan, promo, dan pesan otomatis hanya bisa dilihat.</p>
           )}
         </div>
       </header>
 
       {offChannels.length > 0 && (
         <p className="crm-hint crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
-          Pengirim {channelNames(offChannels)} belum tersambung. Pesannya disiapkan dan menunggu di antrean sampai penyedia dipasang.
+          Pengirim {channelNames(offChannels)} belum tersambung. Pesannya disiapkan dan menunggu dikirim sampai penyedia dipasang.
         </p>
       )}
       {fakeChannels.length > 0 && (
@@ -275,19 +275,19 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
 
       <section className="crm-section crm-rise" style={{ "--i": 2, marginTop: 0 } as CSSProperties}>
         <header className="crm-head">
-          <h2 style={{ margin: 0 }}>Kampanye</h2>
+          <h2 style={{ margin: 0 }}>Kirim promo</h2>
         </header>
         {canSend && (
           <details className="crm-details crm-new" style={{ marginBottom: 10 }}>
-            <summary>+ Kampanye baru</summary>
+            <summary>+ Kirim promo baru</summary>
             <div className="crm-details-body">
               {segments.length === 0 || marketing.length === 0 ? (
-                <p className="admin-muted">Buat dulu {segments.length === 0 ? "segmen penerima" : ""}{segments.length === 0 && marketing.length === 0 ? " dan " : ""}{marketing.length === 0 ? "template promo" : ""}.</p>
+                <p className="admin-muted">Buat dulu {segments.length === 0 ? "kelompok pelanggan" : ""}{segments.length === 0 && marketing.length === 0 ? " dan " : ""}{marketing.length === 0 ? "isi pesan promo" : ""}.</p>
               ) : (
                 <ActionForm action={saveCampaignAction.bind(null, slug)} className="admin-form" resetOnSave>
                   <div className="crm-fields">
                     <label>
-                      <span>Nama kampanye</span>
+                      <span>Nama promo</span>
                       <input name="name" maxLength={80} required placeholder="Contoh: Promo gajian Oktober" />
                     </label>
                     <label>
@@ -301,7 +301,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                       </select>
                     </label>
                     <label>
-                      <span>Template</span>
+                      <span>Isi pesan</span>
                       <select name="templateId" required>
                         {marketing.map((t) => (
                           <option key={t.id} value={t.id}>
@@ -322,11 +322,11 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                       </select>
                     </label>
                     <label>
-                      <span>Grup pembanding (%)</span>
+                      <span>Ukur hasilnya (%)</span>
                       <input name="holdoutPercent" inputMode="numeric" defaultValue={10} />
                     </label>
                     <label>
-                      <span>Hitung hasil selama (hari)</span>
+                      <span>Hitung yang kembali dalam (hari)</span>
                       <input name="attributionDays" inputMode="numeric" defaultValue={7} />
                     </label>
                   </div>
@@ -345,7 +345,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                       <input type="datetime-local" name="scheduledAt" aria-label="Tanggal dan jam kirim (WIB)" />
                     </label>
                   </fieldset>
-                  <SubmitButton>Simpan kampanye</SubmitButton>
+                  <SubmitButton>Simpan promo</SubmitButton>
                 </ActionForm>
               )}
             </div>
@@ -353,8 +353,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         )}
         {campaigns.length === 0 ? (
           <div className="crm-card crm-empty">
-            <strong>Belum ada kampanye</strong>
-            <span>Kirim promo ke satu segmen, lalu lihat berapa yang kembali order dibanding grup pembanding.</span>
+            <strong>Belum ada promo</strong>
+            <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
           campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} index={i} />)
@@ -363,7 +363,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
 
       <section className="crm-section crm-rise" style={{ "--i": 3 } as CSSProperties}>
         <header className="crm-head">
-          <h2 style={{ margin: 0 }}>Otomasi</h2>
+          <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
         <div className="crm-grid crm-two">
@@ -379,7 +379,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 </header>
                 <p className="admin-muted" style={{ margin: "0 0 8px" }}>
                   {trigger.name}
-                  {trigger.daysLabel && ` · ${a.days} hari`} · {a.templateName} · jeda {a.cooldownDays} hari · {formatNumber(a.sentCount)} terkirim
+                  {trigger.daysLabel && ` · ${a.days} hari`} · {a.templateName} · jangan kirim lagi sebelum {a.cooldownDays} hari · {formatNumber(a.sentCount)} terkirim
                 </p>
                 {canSend && (
                   <ActionForm action={toggleAutomationAction.bind(null, slug)} announceSaved={false}>
@@ -394,7 +394,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         </div>
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
-            <summary>+ Otomasi baru</summary>
+            <summary>+ Pesan otomatis baru</summary>
             <div className="crm-details-body">
               <ActionForm action={saveAutomationAction.bind(null, slug)} className="admin-form" resetOnSave>
                 <div className="crm-fields">
@@ -403,7 +403,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                     <input name="name" maxLength={80} required placeholder="Contoh: Ucapan ulang tahun" />
                   </label>
                   <label>
-                    <span>Pemicu</span>
+                    <span>Dikirim saat</span>
                     <select name="trigger">
                       {AUTOMATION_TRIGGERS.map((t) => (
                         <option key={t.key} value={t.key}>
@@ -419,7 +419,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                     <input name="days" inputMode="numeric" defaultValue={30} />
                   </label>
                   <label>
-                    <span>Template</span>
+                    <span>Isi pesan</span>
                     <select name="templateId" required>
                       {templates.map((t) => (
                         <option key={t.id} value={t.id}>
@@ -440,14 +440,14 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                     </select>
                   </label>
                   <label>
-                    <span>Jeda minimal antar pesan (hari)</span>
+                    <span>Jangan kirim lagi sebelum (hari)</span>
                     <input name="cooldownDays" inputMode="numeric" defaultValue={30} />
                   </label>
                 </div>
                 <label className="admin-check">
                   <input type="checkbox" name="isActive" defaultChecked /> Langsung aktif
                 </label>
-                <SubmitButton>Buat otomasi</SubmitButton>
+                <SubmitButton>Buat pesan otomatis</SubmitButton>
               </ActionForm>
             </div>
           </details>
@@ -456,12 +456,12 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
 
       <section className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
         <header className="crm-head">
-          <h2 style={{ margin: 0 }}>Template</h2>
+          <h2 style={{ margin: 0 }}>Isi pesan</h2>
           <span className="admin-muted">Variabel diisi otomatis per pelanggan.</span>
         </header>
         {canSend && (
           <details className="crm-details crm-new">
-            <summary>+ Template baru</summary>
+            <summary>+ Isi pesan baru</summary>
             <div className="crm-details-body">
               <TemplateForm slug={slug} template={null} aiDraft={aiDraft} provider={provider} />
             </div>
@@ -474,7 +474,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 <strong>{t.name}</strong>
                 <span className="crm-summary-meta">
                   {t.channel === "whatsapp" ? "WhatsApp" : "Email"} · {t.purpose === "marketing" ? "Promo" : "Info akun"}
-                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Belum ada ID template Qontak, pesan menunggu"}
+                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Belum ada ID Qontak, pesan menunggu"}
                 </span>
               </span>
             </summary>

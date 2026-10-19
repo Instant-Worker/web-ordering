@@ -58,7 +58,7 @@ describe("CRM rules that need no database", () => {
 
   it("lets only staff of every store change merchant-wide settings", () => {
     expect(() => requireAllStores(null, "voucher")).not.toThrow();
-    expect(() => requireAllStores(["a"], "voucher")).toThrow("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah voucher untuk semua toko.");
+    expect(() => requireAllStores(["a"], "voucher")).toThrow("Akun Anda hanya mengelola cabang tertentu, jadi tidak bisa mengubah voucher untuk semua cabang.");
   });
 
   it("shows a voucher programme to limited staff only when it is valid at one of their stores", () => {

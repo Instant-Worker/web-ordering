@@ -11,6 +11,8 @@ vi.mock("server-only", () => ({}));
 
 const {
   FeedbackError,
+  NEEDS_ACTION,
+  contactLink,
   feedbackCsvLines,
   feedbackSummary,
   getFeedbackSettings,
@@ -99,6 +101,22 @@ describe("the Studio feedback filter", () => {
     expect(values).toEqual({ store: "", rating: "", from: "", to: "" });
     expect(parseFeedbackQuery({ rating: "0" }, stores).filter.rating).toBeNull();
     expect(parseFeedbackQuery({ rating: ["5", "1"] }, stores).filter.rating).toBe(5);
+  });
+
+  it("reads Studio's default view, ratings 1-3, and still means every rating when the rating is empty (#400)", () => {
+    const { filter, values } = parseFeedbackQuery({ rating: NEEDS_ACTION }, stores);
+    expect(filter).toMatchObject({ rating: null, maxRating: 3 });
+    expect(values.rating).toBe(NEEDS_ACTION);
+    expect(parseFeedbackQuery({ rating: "" }, stores).filter).not.toHaveProperty("maxRating");
+  });
+
+  it("links Hubungi to a WhatsApp chat or an email, and to nothing it cannot read", () => {
+    expect(contactLink("whatsapp", "0812-3456-7801")).toBe("https://wa.me/6281234567801");
+    expect(contactLink("whatsapp", "+62 812 3456 7801")).toBe("https://wa.me/6281234567801");
+    expect(contactLink("whatsapp", "12")).toBeNull();
+    expect(contactLink("email", " rani@example.com ")).toBe("mailto:rani@example.com");
+    expect(contactLink("email", "bukan email")).toBeNull();
+    expect(contactLink("sms", "0812345678")).toBeNull();
   });
 });
 
@@ -284,6 +302,8 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
 
     // Filters: rating, store, date range (to is exclusive).
     expect((await listFeedback(db, ids.nostro, { rating: 5 }, null, { page: 1, pageSize: 25 })).total).toBe(1);
+    // "Perlu ditindak": ratings 1-3 only.
+    expect((await listFeedback(db, ids.nostro, { maxRating: 3 }, null, { page: 1, pageSize: 25 })).items.map((row) => row.rating)).toEqual([2]);
     expect((await listFeedback(db, ids.nostro, { storeId: ids.kemang }, null, { page: 1, pageSize: 25 })).total).toBe(1);
     expect((await listFeedback(db, ids.nostro, { from: at(2), to: at(3) }, null, { page: 1, pageSize: 25 })).total).toBe(1);
     // Asking for another merchant's store under this merchant finds nothing.
