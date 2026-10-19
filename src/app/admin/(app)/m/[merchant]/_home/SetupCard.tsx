@@ -4,6 +4,7 @@ import type { MerchantAccess } from "@/server/auth/service";
 import { hasPermission } from "@/server/auth/policy";
 import type { Checklist, StepKey } from "@/server/onboarding/checklist";
 import { deleteTestOrdersAction, hideSetupCardAction, startTestOrderAction, switchToPayPerOrderAction } from "./setup-actions";
+import { CardVisibilityButton } from "./CardVisibilityButton";
 import { SwitchPayButton } from "./SwitchPayButton";
 import { TryAsGuestButton } from "./TryAsGuestButton";
 
@@ -155,11 +156,7 @@ export function SetupCard({
             ? "Kartu ini hilang sendiri setelah semua langkah selesai. Kalau disembunyikan, kartu hilang untuk semua staf dan bisa ditampilkan lagi dari Ringkasan."
             : "Kartu ini hilang sendiri setelah semua langkah selesai."}
         </span>
-        {businessWide && (
-          <form action={hideSetupCardAction.bind(null, slug)}>
-            <button type="submit">Sembunyikan</button>
-          </form>
-        )}
+        {businessWide && <CardVisibilityButton action={hideSetupCardAction.bind(null, slug)} label="Sembunyikan" />}
       </div>
     </section>
   );
