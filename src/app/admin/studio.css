@@ -74,6 +74,13 @@
 
 /* ---------------------------------------------------------------- header and shell */
 
+/* The breadcrumb is the main way back to Menu on a phone, so each link is a 48 px target (#422). */
+.admin-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
 .admin-header {
   position: sticky;
   top: 0;
@@ -1332,6 +1339,10 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   .studio-preview-close,
   .studio-preview-scrim {
     display: none;
+  }
+
+  .studio-save-status {
+    top: 88px;
   }
 
   /* Below Studio's sticky header, and short enough that the whole phone fits beside the forms. */
@@ -4528,7 +4539,11 @@ details[open] > :not(summary) {
 
 .studio-dish-steps a {
   flex: none;
-  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  /* A 48 px touch target on a phone (#422). */
+  min-height: 48px;
+  padding: 6px 14px;
   border: 1px solid var(--studio-border);
   border-radius: 999px;
   background: var(--studio-surface);
@@ -7012,10 +7027,13 @@ fieldset.studio-dish-tags {
 
 /* ---------------------------------------------------------------- item editor: autosave, rule, history */
 
-/* Always visible while editing: the design's "Tersimpan" status. */
+/*
+ * Always visible while editing: the design's "Tersimpan" status. It sticks below Studio's sticky
+ * header (about 58 px on a phone), not under it (#422).
+ */
 .studio-save-status {
   position: sticky;
-  top: 8px;
+  top: 72px;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;

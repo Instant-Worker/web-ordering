@@ -11,7 +11,7 @@ import { FreePriceConfirm } from "@/components/admin/FreePriceConfirm";
 import type { ActionState } from "@/components/admin/action-state";
 import { quickAddDraft, type FormEntries } from "@/lib/menu/dish-preview";
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE as TOO_LARGE, photoTooLarge } from "@/lib/menu/photo-upload";
-import { formatPriceInput } from "@/lib/menu/price-input";
+import { formatPriceInput, PRICE_TOO_HIGH } from "@/lib/menu/price-input";
 import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { GuestLook } from "@/server/brand/guest-look";
 
@@ -239,7 +239,7 @@ export function QuickAddForm({
             onChange={(event) => {
               const next = formatPriceInput(event.target.value);
               // Too many digits: keep the price as it was rather than cut the number short.
-              setPriceError(next === null ? "Harga terlalu besar. Paling tinggi Rp999.999.999; harga sebelumnya tetap." : null);
+              setPriceError(next === null ? `${PRICE_TOO_HIGH} Harga sebelumnya tetap.` : null);
               if (next !== null) setPrice(next);
             }}
             aria-invalid={priceError ? true : undefined}

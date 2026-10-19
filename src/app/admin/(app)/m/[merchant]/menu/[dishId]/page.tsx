@@ -688,9 +688,15 @@ function StorePrices({
           ? "Harga dan ketersediaan per cabang"
           : "Ketersediaan per cabang"}
       </h2>
-      {showPrice && (
+      {showPrice && canPrice && (
         <p className="admin-muted">
           Kosongkan harga untuk memakai harga dasar {formatIdr(basePrice)}.
+        </p>
+      )}
+      {showPrice && !canPrice && (
+        <p className="admin-muted">
+          Harga di sini hanya bisa dilihat. Perlu izin “Ubah harga dasar dan
+          harga per toko” untuk mengubahnya.
         </p>
       )}
       {stores.size === 0 ? (
@@ -941,14 +947,14 @@ export default async function DishPage({
               className="admin-details admin-span studio-pos-codes"
               open={Boolean(dish.sku || dish.plu) || undefined}
             >
-              <summary>Kode kasir &amp; POS (PLU, SKU)</summary>
+              <summary>Kode kasir &amp; POS</summary>
               <p className="admin-muted">
                 Isi kalau toko memakai mesin kasir atau POS lain, misalnya ESB.
                 Kodenya harus sama persis dengan kode menu di POS itu supaya
                 pesanan masuk ke menu yang benar. Boleh dikosongkan.
               </p>
               <div className="admin-form-grid">
-                <label htmlFor="dish-plu">PLU (kode menu di POS)</label>
+                <label htmlFor="dish-plu">Kode menu di POS</label>
                 <input
                   id="dish-plu"
                   name="plu"
@@ -957,7 +963,7 @@ export default async function DishPage({
                   autoComplete="off"
                   placeholder="Contoh: KSU-001"
                 />
-                <label htmlFor="dish-sku">SKU (kode barang, opsional)</label>
+                <label htmlFor="dish-sku">Kode barang (opsional)</label>
                 <input
                   id="dish-sku"
                   name="sku"
