@@ -4,6 +4,8 @@ import { useEffect, useId, useState, useTransition } from "react";
 import { cancelGivenVoucher, giveVoucherNow } from "../voucher-actions";
 
 const UNDO_MS = 6_000;
+/** PM CRM's sentence after the gift (#511): where the voucher went, and how the guest uses it. */
+const GIVEN = "Voucher sudah masuk ke akun pelanggan ini. Mereka bisa memakainya saat pesan dengan no. HP yang sama.";
 
 type Choice = "amount" | "percent" | "free_dish";
 
@@ -57,7 +59,7 @@ export function GiveVoucher({
         return;
       }
       setOpen(false);
-      setToast({ voucherId: result.voucherId, text: `Voucher ${picked} diberikan ke ${firstName}.` });
+      setToast({ voucherId: result.voucherId, text: GIVEN });
     });
 
   const undo = (voucherId: string) =>

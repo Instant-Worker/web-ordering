@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -52,6 +53,14 @@ describe("customer page sentences (#400 unit 9)", () => {
     expect(giveReward("amount", null)).toEqual({ kind: "amount", amount: 10_000, minSpend: 0 });
     expect(giveReward("percent", null)).toEqual({ kind: "percent", percent: 10, maxDiscount: null, minSpend: 0 });
     expect(() => giveReward("free_dish", null)).toThrow(/Pilih item/);
+  });
+});
+
+describe("Beri voucher toast (PM CRM on #511)", () => {
+  it("says where the voucher went and how the guest uses it, in PM CRM's words", () => {
+    const source = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/GiveVoucher.tsx", "utf8");
+    expect(source).toContain('"Voucher sudah masuk ke akun pelanggan ini. Mereka bisa memakainya saat pesan dengan no. HP yang sama."');
+    expect(source).not.toMatch(/diberikan ke \$\{firstName\}/);
   });
 });
 
