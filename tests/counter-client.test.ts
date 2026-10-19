@@ -3,7 +3,7 @@ import { CounterApiError, CounterClient, newUuid } from "@/lib/counter/api";
 import { brandPalette } from "@/lib/brand/palette";
 import { brandVars, readBrand } from "@/lib/counter/brand";
 import { addLine, discountValue, indexMenu, orderItems, pickLabels, setQty, unitPrice, type CartLine } from "@/lib/counter/cart";
-import { quickCash } from "@/lib/counter/cash";
+import { methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import { LocalJournal } from "@/lib/counter/storage";
 import type { SnapshotDish } from "@/lib/counter/types";
 import type { JournalJob } from "@/lib/printing/spooler";
@@ -246,5 +246,26 @@ describe("Counter brand", () => {
 
   it("keeps the brand fill and its text colour together", () => {
     expect(brandVars(readBrand({ palette: { primary: "#2f5d50" } }))).toEqual({});
+  });
+});
+
+describe("Counter method range", () => {
+  // The pay sheet's warning for cash, card and QRIS alike, the rule the server applies (review of #194).
+  const qris = { minAmount: 60_000, maxAmount: 120_000 };
+
+  it("warns above the maximum, even for the payment that clears the bill", () => {
+    expect(methodRangeProblem(qris, 150_000, 150_000)).toEqual({ kind: "max", limit: 120_000 });
+  });
+
+  it("warns below the minimum unless the payment clears the bill", () => {
+    expect(methodRangeProblem(qris, 50_000, 150_000)).toEqual({ kind: "min", limit: 60_000 });
+    expect(methodRangeProblem(qris, 50_000, 50_000)).toBeNull();
+  });
+
+  it("says nothing inside the range, or when the store set none or the server sent none", () => {
+    expect(methodRangeProblem(qris, 60_000, 150_000)).toBeNull();
+    expect(methodRangeProblem(qris, 120_000, 150_000)).toBeNull();
+    expect(methodRangeProblem({ minAmount: null, maxAmount: null }, 5_000, 150_000)).toBeNull();
+    expect(methodRangeProblem(undefined, 5_000, 150_000)).toBeNull();
   });
 });

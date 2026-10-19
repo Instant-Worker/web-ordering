@@ -177,9 +177,9 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
   });
 
   it("offers QRIS at the counter only while the merchant's gateway and QRIS method are on", async () => {
-    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true });
+    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true, minAmount: null, maxAmount: null });
     await db.updateTable("merchant_payment_methods").set({ is_enabled: false }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").execute();
-    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: false });
+    expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: false, minAmount: null, maxAmount: null });
     const orderId = await newOrder();
     const refused = await qris({ orderId }, 50_000);
     expect(refused.status).toBe(422);
@@ -235,6 +235,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     const paid = await data(call("GET", `payments/${id}`, { now: new Date(later.getTime() + 10_000) }));
     expect(paid.payment).toMatchObject({ status: "paid", qrString: null });
     expect(paid.order).toMatchObject({ paymentStatus: "paid", outstanding: 0 });
+    // This store has no receipt printer: the counter is told why nothing printed.
+    expect(paid.printError).toBe("Belum ada printer struk untuk perangkat ini.");
     expect(await paymentRow(id)).toMatchObject({ verified_via: "status_check", provider_transaction_id: `tx-${id}` });
     const shift = await data(call("GET", `shifts/${shiftId}`));
     expect(shift.payments.find((p: Loose) => p.method === "qris")).toMatchObject({ type: "qris", count: 1, amount: 50_000 });
@@ -372,6 +374,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       ])
       .execute();
     try {
+      // The pay sheet gets the range too, to warn before it asks for a code.
+      expect((await data(call("GET", "sync/pull"))).counterQris).toEqual({ available: true, minAmount: 60_000, maxAmount: 120_000 });
       const created = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [{ id: randomUUID(), dishId: dish, qty: 3 }], printKitchen: false } }));
       const orderId = created.order.id as string;
       const below = await qris({ orderId }, 50_000);
@@ -414,6 +418,46 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
     // Once the QR is cancelled, the bill changes again.
     await data(call("POST", `payments/${id}/cancel`));
     await data(call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 1 }], printKitchen: false } }));
+  });
+
+  it("queues the receipt once when a QRIS clears the bill, on the counter that made it (review of #194)", async () => {
+    const printer = await db.insertInto("printers").values({ store_id: STORE, name: "Struk QRIS", role: "receipt", connection: "lan" }).returning("id").executeTakeFirstOrThrow();
+    const receipts = (orderId: string) => db.selectFrom("print_jobs").select(["printer_id", "device_id", "type"]).where("order_id", "=", orderId).where("type", "=", "receipt").execute();
+    try {
+      // A part of the bill prints nothing; the QRIS that clears it prints the receipt, once.
+      const created = await data(call("POST", "orders", { body: { id: randomUUID(), channel: "takeaway", items: [{ id: randomUUID(), dishId: dish, qty: 2 }], printKitchen: false } }));
+      const orderId = created.order.id as string;
+      const part = randomUUID();
+      await data(qris({ orderId }, 40_000, part));
+      midtrans.set(part, "settlement");
+      expect((await handleMidtransNotification(db, notification(part, 40_000, "settlement"), deps(), NOON)).outcome).toBe("paid");
+      expect(await receipts(orderId)).toHaveLength(0);
+      expect((await data(call("GET", `payments/${part}`))).printError).toBeNull();
+
+      const last = randomUUID();
+      await data(qris({ orderId }, 60_000, last));
+      midtrans.set(last, "settlement");
+      expect((await handleMidtransNotification(db, notification(last, 60_000, "settlement"), deps(), NOON)).outcome).toBe("paid");
+      // The same notification again, and the counter's own check, queue nothing more.
+      await handleMidtransNotification(db, notification(last, 60_000, "settlement"), deps(), NOON);
+      const answer = await data(call("GET", `payments/${last}`, { now: new Date(NOON.getTime() + 10_000) }));
+      expect(answer).toMatchObject({ payment: { status: "paid" }, order: { paymentStatus: "paid" }, printError: null });
+      const device = await paymentRow(last);
+      expect(await receipts(orderId)).toEqual([{ printer_id: printer.id, device_id: device.device_id, type: "receipt" }]);
+
+      // A store that prints no takeaway receipt: nothing queued, and the answer says why.
+      await db.updateTable("merchant_settings").set({ print_takeaway_receipt: false }).where("merchant_id", "=", MERCHANT).execute();
+      const skippedOrder = await newOrder();
+      const skipped = randomUUID();
+      await data(qris({ orderId: skippedOrder }, 50_000, skipped));
+      midtrans.set(skipped, "settlement");
+      await handleMidtransNotification(db, notification(skipped, 50_000, "settlement"), deps(), NOON);
+      expect(await receipts(skippedOrder)).toHaveLength(0);
+      expect(await data(call("GET", `payments/${skipped}`))).toMatchObject({ printError: null, printSkipped: "takeaway_receipt_off" });
+    } finally {
+      await db.updateTable("merchant_settings").set({ print_takeaway_receipt: true }).where("merchant_id", "=", MERCHANT).execute();
+      await db.updateTable("printers").set({ is_active: false }).where("id", "=", printer.id).execute();
+    }
   });
 
   it("never shows one store's QRIS to another store's counter", async () => {
