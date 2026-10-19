@@ -171,7 +171,7 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
     // In the owner's words: "Nostro Tebet: QR meja diatur Open bill, …" (PM, 19 Okt 2026).
     const name = `${ownerChannelName(channel.channel, channel.dineInMode)} diatur ${paymentTimingLabel(channel.paymentTiming)}`;
     if ((channel.paymentTiming === "pay_at_counter" || channel.paymentTiming === "open_bill") && !till) {
-      const fix = keptOffTill ? " Tunai atau EDC toko ini tidak dipakai di Kasir: nyalakan Tunai di Kasir, atau salin ulang dari cabang." : "";
+      const fix = keptOffTill ? " Tunai atau EDC toko ini tidak dipakai di Kasir: pilih “Ikut semua toko” di Pembayaran toko ini, atau salin ulang dari cabang." : "";
       throw new PaymentConfigError(`${storeName}: ${name}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.${fix}`);
     }
     if (channel.paymentTiming !== "pay_per_order") continue;
