@@ -182,7 +182,7 @@ export function PickupPicker({
  */
 function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   const online = payment === "online";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const signedIn = memberReady(loyalty);
@@ -237,7 +237,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode });
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId });
     if (result.ok) {
       setQuote(result.value);
       setQuoteState("ready");
@@ -247,7 +247,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode]);
+  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());
