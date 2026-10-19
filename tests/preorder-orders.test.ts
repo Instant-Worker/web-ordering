@@ -18,6 +18,7 @@ const { listTables } = await import("@/server/counter/tables");
 const { printKitchenTickets } = await import("@/server/counter/printing");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { takeawayPickupSlots } = await import("@/server/order/schedule");
+const { takePayment } = await import("@/server/counter/payments");
 type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
@@ -191,10 +192,22 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     }
   });
 
+  /** The guest pays at the till, in full, at `at` (#442: a guest order paid at the counter reaches the kitchen once paid). */
+  async function payAtTill(orderId: string, at: Date = NOW) {
+    const ctx = await till();
+    const total = Number((await orderRow(orderId)).grand_total);
+    await takePayment(
+      { ...ctx, now: at, at, actor: { ...ctx.actor, permissions: new Set(["order.create", "payment.take"]) } },
+      { id: randomUUID(), orderId, method: "cash_at_counter", amount: total, tendered: total },
+    );
+  }
+
   it("holds the kitchen ticket and the POS push until 30 minutes before pickup, then sends each once", async () => {
     const { order } = await place(TOMORROW_9);
-    // Placement asked for the tickets; none were queued, and the POS job waits for the release time.
+    await payAtTill(order.id);
+    // Paid well before pickup: no tickets yet, and the POS job waits for the release time.
     expect(await printJobs(order.id)).toEqual([]);
+    expect(await orderRow(order.id)).toMatchObject({ payment_status: "paid", kitchen_awaits_payment: false, kitchen_released_at: null });
     const job = await jobOf(order.id);
     expect(job.next_run_at.toISOString()).toBe(RELEASE.toISOString());
 
@@ -227,6 +240,8 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
   it("releases two orders at once in one pass, each once", async () => {
     const first = (await place("2026-10-08T05:00:00.000Z")).order;
     const second = (await place("2026-10-08T05:00:00.000Z")).order;
+    await payAtTill(first.id);
+    await payAtTill(second.id);
     const at = new Date("2026-10-08T04:30:00.000Z");
     const [a, b] = await Promise.all([releaseScheduledKitchenTickets(db, at), releaseScheduledKitchenTickets(db, at)]);
     const mine = [...a.released, ...b.released].filter((id) => id === first.id || id === second.id);
@@ -235,21 +250,39 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await printJobs(second.id)).toHaveLength(1);
   });
 
-  it("never releases a cancelled order, or one still waiting for its online payment", async () => {
+  it("never releases a cancelled order, one still waiting for its online payment, or one not yet paid at the counter", async () => {
     const cancelled = (await place("2026-10-08T06:00:00.000Z")).order;
-    await db.updateTable("orders").set({ status: "cancelled", cancelled_at: NOW }).where("id", "=", cancelled.id).execute();
+    await db.updateTable("orders").set({ status: "cancelled", cancelled_at: NOW, kitchen_awaits_payment: false }).where("id", "=", cancelled.id).execute();
     // As a paid-first order is saved: waiting for payment, nothing queued.
     const unpaid = (await place("2026-10-08T06:00:00.000Z")).order;
     await db.deleteFrom("integration_jobs").where("entity_id", "=", unpaid.id).execute();
-    await db.updateTable("orders").set({ status: "pending_payment", payment_status: "pending" }).where("id", "=", unpaid.id).execute();
+    await db.updateTable("orders").set({ status: "pending_payment", payment_status: "pending", kitchen_awaits_payment: false }).where("id", "=", unpaid.id).execute();
+    // Paid at the counter and not paid yet (#442): `pay_at_counter` alone no longer lets it through.
+    const atCounter = (await place("2026-10-08T06:00:00.000Z")).order;
+    expect(await orderRow(atCounter.id)).toMatchObject({ payment_status: "pay_at_counter", kitchen_awaits_payment: true });
 
     const at = new Date("2026-10-08T05:30:00.000Z");
     const pass = await releaseScheduledKitchenTickets(db, at);
     expect(pass.released).not.toContain(cancelled.id);
     expect(pass.released).not.toContain(unpaid.id);
+    expect(pass.released).not.toContain(atCounter.id);
     expect(await printJobs(cancelled.id)).toEqual([]);
     expect(await printJobs(unpaid.id)).toEqual([]);
+    expect(await printJobs(atCounter.id)).toEqual([]);
+    expect(await ingredientsOf(atCounter.id)).toEqual([]);
+    expect((await orderRow(atCounter.id)).kitchen_released_at).toBeNull();
     await expect(enqueueOrderPush(db, unpaid.id)).rejects.toThrow(/after payment/);
+    expect(await enqueueOrderPush(db, atCounter.id)).toBeNull();
+
+    // Paid at the till after its release time: it goes at the payment, once, and later passes add nothing.
+    const later = new Date(at.getTime() + 10 * 60_000);
+    await payAtTill(atCounter.id, later);
+    expect(await orderRow(atCounter.id)).toMatchObject({ payment_status: "paid", kitchen_awaits_payment: false });
+    expect((await orderRow(atCounter.id)).kitchen_released_at?.toISOString()).toBe(later.toISOString());
+    expect(await printJobs(atCounter.id)).toHaveLength(1);
+    expect(await ingredientsOf(atCounter.id)).toHaveLength(1);
+    expect((await releaseScheduledKitchenTickets(db, later)).released).not.toContain(atCounter.id);
+    expect(await printJobs(atCounter.id)).toHaveLength(1);
 
     // Paid before pickup: its push is due at the release time, and the next pass sends the ticket.
     await db.updateTable("orders").set({ status: "placed", payment_status: "paid", paid_at: at }).where("id", "=", unpaid.id).execute();
@@ -356,8 +389,10 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     await expect(row({ scheduled_at: new Date(TOMORROW_9), kitchen_release_at: RELEASE })).resolves.toBeDefined();
   });
 
-  it("sends an order for now to the kitchen at once, as before", async () => {
+  it("sends an order for now paid at the counter to the kitchen as soon as it is paid (#442)", async () => {
     const { order } = await place(null);
+    expect(await printJobs(order.id)).toEqual([]);
+    await payAtTill(order.id);
     expect(await printJobs(order.id)).toHaveLength(1);
     expect((await jobOf(order.id)).next_run_at.getTime()).toBeLessThanOrEqual(Date.now());
   });

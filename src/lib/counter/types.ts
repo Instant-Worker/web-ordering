@@ -219,6 +219,10 @@ export interface OrderView {
   scheduledAt?: string | null;
   /** When its kitchen ticket and POS push go, while they still wait. */
   kitchenHeldUntil?: string | null;
+  /** A guest order paid at the counter, still waiting for its payment before the kitchen gets it (#442). */
+  kitchenAwaitsPayment?: boolean;
+  /** While it waits: dishes the store's stock no longer covers; a warning before payment, never a block (#442). */
+  stockShort?: string[];
   items: OrderItemView[];
   /** The server's time when it answered, for counting `pinFree.until` down (#363). */
   serverNow?: string;

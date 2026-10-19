@@ -105,7 +105,9 @@ export async function listKitchenItems(
   } else {
     query = query
       .where("oi.kitchen_status", "in", filter.statuses ?? ["queued", "preparing", "ready"])
-      .where("o.status", "not in", ["cancelled", "expired", "pending_payment"]);
+      .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
+      // A guest order paid at the counter reaches the kitchen once paid (#442).
+      .where("o.kitchen_awaits_payment", "=", false);
   }
   const rows = await query.orderBy("o.placed_at").orderBy("oi.sort_order").limit(500).execute();
   if (!rows.length) return [];
