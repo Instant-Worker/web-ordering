@@ -22,6 +22,7 @@ import {
   Percent,
   QrCode,
   Receipt,
+  RotateCcw,
   ScanSearch,
   ShieldCheck,
   SlidersHorizontal,
@@ -55,6 +56,7 @@ const ICONS: Record<StudioNavIcon, typeof Store> = {
   profit: TrendingUp,
   costs: HandCoins,
   payments: Wallet,
+  refunds: RotateCcw,
   charges: Percent,
   crm: Users,
   brand: Palette,
@@ -77,6 +79,17 @@ const GROUP_ICONS: Record<StudioNavGroupIcon, typeof Store> = {
   more: Ellipsis,
 };
 
+/** A count shown on a section; screen readers hear it as part of the link's name ("Refund menunggu, 3 menunggu"). */
+function Badge({ count }: { count?: number }) {
+  if (!count) return null;
+  return (
+    <>
+      <span className="studio-nav-badge" aria-hidden="true">{count > 99 ? "99+" : count}</span>
+      <span className="admin-visually-hidden">, {count} menunggu</span>
+    </>
+  );
+}
+
 function NavList({
   items,
   currentHref,
@@ -97,6 +110,7 @@ function NavList({
             <Link href={item.href} aria-current={item.href === currentHref ? "page" : undefined} onClick={onNavigate}>
               <Icon size={18} aria-hidden="true" />
               {item.label}
+              <Badge count={item.badge} />
             </Link>
           </li>
         );
@@ -134,6 +148,7 @@ function TabBar({ groups, currentHref }: { groups: StudioNavGroup[]; currentHref
                   <Link href={g.items[0].href} aria-current={current ? "page" : undefined} data-current={current || undefined}>
                     <Icon size={22} aria-hidden="true" />
                     <span>{g.label}</span>
+                    <Badge count={g.badge} />
                   </Link>
                 </li>
               );
@@ -149,6 +164,7 @@ function TabBar({ groups, currentHref }: { groups: StudioNavGroup[]; currentHref
                 >
                   <Icon size={22} aria-hidden="true" />
                   <span>{g.label}</span>
+                  <Badge count={g.badge} />
                   {current && <span className="admin-visually-hidden"> (halaman ini)</span>}
                 </button>
               </li>
