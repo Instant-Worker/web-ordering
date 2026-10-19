@@ -423,13 +423,26 @@ export async function findConsent(db: Kysely<DB>, token: string, now = new Date(
 /** The recipient's answer. The link works once; false when it no longer does. */
 export async function answerConsent(db: Kysely<DB>, token: string, accept: boolean, now = new Date()): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return false;
-  const row = await db
-    .updateTable("owner_summary_recipients")
-    .set({ status: accept ? "active" : "declined", answered_at: now, consent_token_hash: null })
-    .where("consent_token_hash", "=", hashToken(token))
-    .where("consent_expires_at", ">", now)
-    .where("removed_at", "is", null)
-    .returning("id")
-    .executeTakeFirst();
-  return Boolean(row);
+  return db.transaction().execute(async (trx) => {
+    const row = await trx
+      .updateTable("owner_summary_recipients")
+      .set({ status: accept ? "active" : "declined", answered_at: now, consent_token_hash: null })
+      .where("consent_token_hash", "=", hashToken(token))
+      .where("consent_expires_at", ">", now)
+      .where("removed_at", "is", null)
+      .returning(["id", "merchant_id"])
+      .executeTakeFirst();
+    if (!row) return false;
+    // The number has answered, so a confirmation still waiting to go is not sent: after a "no" it would
+    // ask again, after a "yes" it is no longer needed, and its link no longer works (review of #251).
+    await trx
+      .updateTable("owner_summary_messages")
+      .set({ status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim." })
+      .where("merchant_id", "=", row.merchant_id)
+      .where("recipient_id", "=", row.id)
+      .where("kind", "=", "consent")
+      .where("status", "=", "queued")
+      .execute();
+    return true;
+  });
 }

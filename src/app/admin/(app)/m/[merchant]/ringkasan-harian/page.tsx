@@ -10,7 +10,7 @@ import { getDb } from "@/server/db/client";
 import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
-import { listRecipients, MAX_RECIPIENTS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
+import { listRecipients, MAX_RECIPIENTS, MAX_RESENDS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
 import { requireSummaryAccess } from "./access";
 import {
   addOwnSummaryNumberAction,
@@ -34,7 +34,7 @@ const STATUS: Record<SummaryRecipient["status"], { text: string; tone: string }>
 };
 
 /** A number that never answered its confirmation and every resend (ADR-054). */
-const LOCKED = { text: "Terkunci: belum menjawab 4 undangan", tone: "bad" };
+const LOCKED = { text: `Terkunci: belum menjawab ${MAX_RESENDS + 1} undangan`, tone: "bad" };
 
 /**
  * The recipient's only way out of the lock: a wa.me link to the merchant's WhatsApp number with the
