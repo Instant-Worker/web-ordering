@@ -538,11 +538,12 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
     it("PM decision on the lock: the activation link goes to the sender number with the keyword, and only a locked number gets one", async () => {
       expect(ACTIVATION_KEYWORD).toBe("AKTIFKAN RINGKASAN");
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      // The text names the merchant by its slug (PM decision of 19 Oct 2026).
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20NOSTRO");
+      expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
       // No number, or not a phone number: no link is made up.
-      expect(activationLink({})).toBeNull();
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
+      expect(activationLink("nostro", {})).toBeNull();
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
 
       const locked = { left: 0, availableAt: null };
       expect(isLocked({ status: "pending", resend: locked })).toBe(true);

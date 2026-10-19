@@ -67,12 +67,19 @@ After the first confirmation and three resends go unanswered, ADR-054 locks a nu
    - `docs/INTEGRATIONS.md`: the Qontak setup step.
    - `.env.example`: `QONTAK_WEBHOOK_SECRET`.
 
+## Added after the PM decision of 19 Oct 2026
+
+- **Slug in the text.** The wa.me text is `AKTIFKAN RINGKASAN <SLUG>` (`activationText`). `parseActivation` returns the slug, lowercased, or `null` for the bare keyword. In `decide`, a slug picks the locked row whose merchant slug matches, ignoring case; none is `unknown_merchant`. The bare keyword activates only when the phone is locked at one merchant; several is `ambiguous`. Test: "lets the merchant's slug in the text choose" in `tests/owner-summary-reply.test.ts`.
+- **No reply message.** The Qontak adapter sends approved templates only, so the PM's optional reply ("Kodenya kurang. …") is skipped and noted in ADR-065.
+- **Retention.** `pruneInboundEvents` in the CRM tick (step `inbound_retention`): events that activated nothing go after 90 days; activations lose `payload` after 90 days and go 90 days after the recipient is removed or declines. Migration 0070 (unapplied) makes `payload` nullable, adds `unknown_merchant` and indexes `received_at`. Test: "keeps raw events 90 days, and a consent record …".
+
 ## Definition of Done
 
 - [ ] A request without the right secret is refused (401), and nothing is stored. Without `QONTAK_WEBHOOK_SECRET` the route answers 503.
 - [ ] Every authenticated event is stored once per provider message id, with the secret and any non-keyword text redacted. A replay changes nothing.
-- [ ] `AKTIFKAN RINGKASAN` (any case or spacing) from a number locked at exactly one merchant activates that row (`active`, `answered_at`, token cleared) and drops its queued confirmations.
-- [ ] A number that is not locked, other text, another channel, or a number locked at several merchants changes no recipient. The event records why.
+- [ ] `AKTIFKAN RINGKASAN <SLUG>` (any case or spacing) picks the merchant where the number is locked; the bare keyword works when the number is locked at exactly one merchant. Either activates that row (`active`, `answered_at`, token cleared) and drops its queued confirmations.
+- [ ] A number that is not locked, other text, another channel, the bare keyword from a number locked at several merchants, or a slug that matches none changes no recipient. The event records why.
+- [ ] Inbound events are pruned per the retention rule in ADR-065, from the CRM tick.
 - [ ] The Studio button shows only when `activationByReply(env)` is true.
 - [ ] ADR-065, ADR-054, INTEGRATIONS.md and .env.example say all of this, with the Qontak details marked as assumptions.
 - [ ] Each new test fails without its change.

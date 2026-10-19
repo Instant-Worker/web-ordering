@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 import { MASKED, parseQontakInbound, qontakWebhookSecret, redactQontakInbound, verifyQontakWebhookToken } from "@/server/crm/providers/qontak-inbound";
-import { activationByReply, isActivationKeyword } from "@/server/owner-summary/activation";
+import { activationByReply, activationText, parseActivation } from "@/server/owner-summary/activation";
 
 const SECRET = "whk-0123456789abcdef0123456789";
 const CHANNEL = "11111111-2222-4333-8444-555555555555";
@@ -60,12 +60,17 @@ describe("Qontak inbound webhook adapter (ADR-065, #330)", () => {
     expect((redactQontakInbound(inbound(), true) as Record<string, unknown>).text).toBe("AKTIFKAN RINGKASAN");
   });
 
-  it("takes the keyword as people type it, and nothing else", () => {
+  it("reads the keyword and the merchant slug as people type them, and nothing else", () => {
+    expect(activationText("kopi-tiga")).toBe("AKTIFKAN RINGKASAN KOPI-TIGA");
     for (const text of ["AKTIFKAN RINGKASAN", "aktifkan ringkasan", "  Aktifkan   Ringkasan  ", "AKTIFKAN RINGKASAN!", "aktifkan ringkasan ."]) {
-      expect(isActivationKeyword(text)).toBe(true);
+      expect(parseActivation(text)).toEqual({ slug: null });
     }
-    for (const text of ["AKTIFKAN", "RINGKASAN", "jangan aktifkan ringkasan", "AKTIFKAN RINGKASAN TOKO", ""]) {
-      expect(isActivationKeyword(text)).toBe(false);
+    for (const text of ["AKTIFKAN RINGKASAN NOSTRO", "aktifkan ringkasan nostro", "Aktifkan  Ringkasan  Nostro!"]) {
+      expect(parseActivation(text)).toEqual({ slug: "nostro" });
+    }
+    expect(parseActivation(activationText("kopi-tiga"))).toEqual({ slug: "kopi-tiga" });
+    for (const text of ["AKTIFKAN", "RINGKASAN", "jangan aktifkan ringkasan", "AKTIFKAN RINGKASAN TOKO SAYA", "AKTIFKAN RINGKASAN -nostro", "AKTIFKANRINGKASAN", ""]) {
+      expect(parseActivation(text)).toBeNull();
     }
   });
 

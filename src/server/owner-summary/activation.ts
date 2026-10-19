@@ -22,12 +22,28 @@ export const ACTIVATION_KEYWORD = "AKTIFKAN RINGKASAN";
  * would send a message nobody reads, so Studio shows the lock without the button.
  */
 export function activationByReply(env: Env = process.env): boolean {
-  return whatsAppProvider(env) === "qontak" && qontakConfig(env) !== null && qontakWebhookSecret(env) !== null && activationLink(env) !== null;
+  return whatsAppProvider(env) === "qontak" && qontakConfig(env) !== null && qontakWebhookSecret(env) !== null && senderNumber(env) !== null;
 }
 
-/** The keyword as people type it: any case, extra spaces, a full stop or "!" at the end. */
-export function isActivationKeyword(text: string): boolean {
-  return text.trim().replace(/[.!]+$/, "").trim().replace(/\s+/g, " ").toUpperCase() === ACTIVATION_KEYWORD;
+/**
+ * The text the link fills in: the keyword and the merchant's slug (PM decision of 19 Oct 2026), so a
+ * number locked at two merchants of this deployment can say which one it means.
+ */
+export function activationText(merchantSlug: string): string {
+  return `${ACTIVATION_KEYWORD} ${merchantSlug.toUpperCase()}`;
+}
+
+/**
+ * Reads a reply as people type it: any case, extra spaces, a full stop or "!" at the end. Null when it
+ * is not the keyword; otherwise the slug that follows it, or null for the bare keyword.
+ */
+export function parseActivation(text: string): { slug: string | null } | null {
+  const words = text.trim().replace(/[.!]+$/, "").trim().replace(/\s+/g, " ").toUpperCase();
+  if (words === ACTIVATION_KEYWORD) return { slug: null };
+  if (!words.startsWith(`${ACTIVATION_KEYWORD} `)) return null;
+  const slug = words.slice(ACTIVATION_KEYWORD.length + 1);
+  // A slug is one word of letters, digits and hyphens; anything else is not the text the link sent.
+  return /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(slug) ? { slug: slug.toLowerCase() } : null;
 }
 
 /** True when the number got its first confirmation and every resend without answering. */
@@ -35,13 +51,17 @@ export function isLocked(r: Pick<SummaryRecipient, "status" | "resend">): boolea
   return r.status !== "active" && r.resend.left === 0 && r.resend.availableAt === null;
 }
 
+/** The merchant's WhatsApp sender number (`QONTAK_WHATSAPP_NUMBER`, behind `QONTAK_CHANNEL_INTEGRATION_ID`). */
+function senderNumber(env: Env): string | null {
+  return normalizePhone(env.QONTAK_WHATSAPP_NUMBER);
+}
+
 /**
- * The wa.me link to the merchant's WhatsApp sender number (`QONTAK_WHATSAPP_NUMBER`, the number behind
- * `QONTAK_CHANNEL_INTEGRATION_ID`) with the keyword filled in. Null while the number is not set or is
- * not a phone number: no link is made up.
+ * The wa.me link to the sender number with the merchant's activation text filled in. Null while the
+ * number is not set or is not a phone number: no link is made up.
  */
-export function activationLink(env: Env = process.env): string | null {
-  const phone = normalizePhone(env.QONTAK_WHATSAPP_NUMBER);
+export function activationLink(merchantSlug: string, env: Env = process.env): string | null {
+  const phone = senderNumber(env);
   if (!phone) return null;
-  return `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(ACTIVATION_KEYWORD)}`;
+  return `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(activationText(merchantSlug))}`;
 }

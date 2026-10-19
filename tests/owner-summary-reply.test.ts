@@ -5,7 +5,7 @@ import type { DB } from "@/server/db/types";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-import { handleQontakInbound } from "@/server/owner-summary/reply";
+import { handleQontakInbound, pruneInboundEvents } from "@/server/owner-summary/reply";
 import { listRecipients } from "@/server/owner-summary/settings";
 
 const SECRET = "whk-0123456789abcdef0123456789";
@@ -131,6 +131,69 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     expect((await status(m.kopi, atKopi)).status).toBe("pending");
     expect((await status(m.teh, atTeh)).status).toBe("declined");
     expect(await event(message.id)).toMatchObject({ outcome: "ambiguous", merchant_id: null, recipient_id: null });
+  });
+
+  it("lets the merchant's slug in the text choose, and changes nothing for a slug that matches none", async () => {
+    const atKopi = await recipient(m.kopi, "+6281200000108", { sent: 4 });
+    const atTeh = await recipient(m.teh, "+6281200000108", { sent: 4 });
+    // The link's text for Teh Dua: only that row is activated.
+    const chosen = text("+6281200000108", "Aktifkan Ringkasan TEH-DUA");
+    expect(await send(chosen)).toEqual({ status: 200, outcome: "activated" });
+    expect((await status(m.teh, atTeh)).status).toBe("active");
+    expect((await status(m.kopi, atKopi)).status).toBe("pending");
+    expect(await event(chosen.id)).toMatchObject({ merchant_id: m.teh, recipient_id: atTeh });
+
+    // A slug that is not a merchant this number is locked at: nothing, even with only one lock left.
+    expect(await send(text("+6281200000108", "AKTIFKAN RINGKASAN NOSTRO"))).toEqual({ status: 200, outcome: "unknown_merchant" });
+    expect((await status(m.kopi, atKopi)).status).toBe("pending");
+    // With one lock left, the bare keyword is enough.
+    expect(await send(text("+6281200000108"))).toEqual({ status: 200, outcome: "activated" });
+    expect((await status(m.kopi, atKopi)).status).toBe("active");
+  });
+
+  it("keeps raw events 90 days, and a consent record while the number receives summaries plus 90 days", async () => {
+    const day = 86_400_000;
+    const old = new Date(at(200).getTime() - 91 * day);
+    const recent = new Date(at(200).getTime() - 10 * day);
+    const keeping = await recipient(m.kopi, "+6281200000110", { status: "active" });
+    const stopped = await recipient(m.kopi, "+6281200000111", { status: "active" });
+    const stoppedRecently = await recipient(m.kopi, "+6281200000112", { status: "active" });
+    await db.updateTable("owner_summary_recipients").set({ removed_at: old }).where("id", "=", stopped).execute();
+    await db.updateTable("owner_summary_recipients").set({ removed_at: recent }).where("id", "=", stoppedRecently).execute();
+    const row = (id: string, outcome: string, receivedAt: Date, recipientId: string | null = null) => ({
+      provider: "qontak",
+      provider_message_id: id,
+      from_phone: "+6281200000110",
+      payload: JSON.stringify({ id, text: "AKTIFKAN RINGKASAN" }),
+      outcome,
+      merchant_id: recipientId ? m.kopi : null,
+      recipient_id: recipientId,
+      received_at: receivedAt,
+    });
+    await db
+      .insertInto("whatsapp_inbound_events")
+      .values([
+        row("ret-old-chat", "not_keyword", old),
+        row("ret-new-chat", "not_keyword", recent),
+        row("ret-old-consent", "activated", old, keeping),
+        row("ret-new-consent", "activated", recent, keeping),
+        row("ret-stopped", "activated", old, stopped),
+        row("ret-stopped-recently", "activated", old, stoppedRecently),
+      ])
+      .execute();
+
+    expect(await pruneInboundEvents(db, at(200))).toEqual({ deleted: 2, trimmed: 2 });
+    const left = await db.selectFrom("whatsapp_inbound_events").select(["provider_message_id", "payload", "from_phone", "merchant_id", "received_at"]).where("provider_message_id", "like", "ret-%").orderBy("provider_message_id").execute();
+    expect(left.map((e) => [e.provider_message_id, e.payload === null])).toEqual([
+      ["ret-new-chat", false],
+      ["ret-new-consent", false],
+      // The consent record outlives its raw body: number, merchant, when and the message id stay.
+      ["ret-old-consent", true],
+      ["ret-stopped-recently", true],
+    ]);
+    expect(left.find((e) => e.provider_message_id === "ret-old-consent")).toMatchObject({ from_phone: "+6281200000110", merchant_id: m.kopi, received_at: old });
+    // Running again changes nothing.
+    expect(await pruneInboundEvents(db, at(200))).toEqual({ deleted: 0, trimmed: 0 });
   });
 
   it("keeps a body it cannot read, once, so the real shape can be checked", async () => {

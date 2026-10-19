@@ -2123,7 +2123,7 @@ export interface WhatsappInboundEvents {
   id: Generated<string>;
   merchant_id: string | null;
   outcome: string;
-  payload: Json;
+  payload: Json | null;
   provider: string;
   provider_message_id: string;
   received_at: Generated<Timestamp>;
