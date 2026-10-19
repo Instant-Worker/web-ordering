@@ -271,6 +271,15 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(late.status).toBe(401);
   });
 
+  // The lockout window rolls (LOCKOUT_WINDOW_MS), so the answer gives no fixed wait (#384 review 5568918238).
+  it("answers a locked sign-in with the shared lockout sentence and reason 'locked'", async () => {
+    const { LOCKOUT_MESSAGE } = await import("@/server/auth/policy");
+    const login = () => call("POST", "auth/login", { body: { email: "terkunci@nostro.test", password: "salah-password" }, session: null, device: deviceToken });
+    for (let i = 0; i < 5; i++) expect((await login()).body.error?.details).toMatchObject({ reason: "invalid" });
+    const locked = (await login()).body.error;
+    expect(locked).toMatchObject({ code: "unauthorized", message: LOCKOUT_MESSAGE, details: { reason: "locked" } });
+  });
+
   it("signs a cashier in with email and password on the paired device", async () => {
     const login = (email: string, password: string, device = deviceToken) =>
       call("POST", "auth/login", { body: { email, password }, session: null, device });
