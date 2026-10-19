@@ -246,14 +246,14 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
 
     it("refuses stores and dishes that are not the merchant's", async () => {
       const known = { storeIds: new Set(menu.storeIds), dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)) };
-      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko lain", storeIds: [other.storeIds[0]] }, known)).rejects.toThrow(/Toko/);
-      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko palsu", storeIds: ["bukan-uuid"] }, known)).rejects.toThrow(/Toko/);
+      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko lain", storeIds: [other.storeIds[0]] }, known)).rejects.toThrow(/Cabang/);
+      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko palsu", storeIds: ["bukan-uuid"] }, known)).rejects.toThrow(/Cabang/);
       await expect(
         saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Menu lain", discountType: "free_dish", value: 0, freeDishId: other.dishes.Croissant.id }, known),
       ).rejects.toThrow(/Menu gratis/);
       // Limited staff: only their own stores count as known.
       const limited = { ...known, storeIds: storesInScope(menu.storeIds, [menu.storeIds[0]]) };
-      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko tetangga", storeIds: [menu.storeIds[1]] }, limited)).rejects.toThrow(/Toko/);
+      await expect(saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko tetangga", storeIds: [menu.storeIds[1]] }, limited)).rejects.toThrow(/Cabang/);
       expect(await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Toko sendiri", storeIds: [menu.storeIds[0]] }, limited)).toBeTruthy();
     });
 
@@ -281,7 +281,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       const save = (name: string, rules: object) => saveSegment(crm, menu.merchantId, null, { name, description: null, rules }, at(6), known);
       await expect(save("Tier lain", { tierIds: [otherTier.id] })).rejects.toThrow(/Level/);
       await expect(save("Menu lain", { boughtDishIds: [other.dishes.Croissant.id] })).rejects.toThrow(/Menu/);
-      await expect(save("Toko lain", { storeIds: [other.storeIds[0]] })).rejects.toThrow(/Toko/);
+      await expect(save("Toko lain", { storeIds: [other.storeIds[0]] })).rejects.toThrow(/Cabang/);
       expect(await save("Pembeli croissant", { boughtDishIds: [menu.dishes.Croissant.id], storeIds: [menu.storeIds[0]], tierIds: [tiers[0].id] })).toBeTruthy();
     });
 
