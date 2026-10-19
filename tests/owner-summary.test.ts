@@ -572,6 +572,27 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       await removeRecipient(db, c.merchant, manager(c.owner), rina, at(721));
     });
 
+    it("review of #251: a confirmation still waiting is not sent once the number has declined", async () => {
+      const phone = "0812-0000-0068";
+      const tari = await addRecipient(db, c.merchant, manager(c.owner), { name: "Tari", phone }, T0);
+      await deliver("+6281200000068", T0);
+      // A resend waits in the outbox (say the provider timed out and will retry), and Tari says no.
+      await resendConsent(db, c.merchant, manager(c.owner), tari, at(25));
+      expect(await answerConsent(db, await tokenFor(tari), false, at(26))).toBe(true);
+      // The tick runs: nothing goes to Tari.
+      const sender = new FakeMessageSender();
+      const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", tari).execute();
+      expect(await dispatchOwnerSummaryMessages(db, sender, at(27), ENV, { ids: queued.map((m) => m.id) })).toEqual({ sent: 0, failed: 0, waiting: 0 });
+      expect(sender.sent).toHaveLength(0);
+      const rows = await db.selectFrom("owner_summary_messages").select(["status", "error"]).where("recipient_id", "=", tari).orderBy("idempotency_key").execute();
+      expect(rows).toEqual([
+        { status: "sent", error: null },
+        { status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim." },
+      ]);
+      expect((await row(tari)).status).toBe("declined");
+      await removeRecipient(db, c.merchant, manager(c.owner), tari, at(28));
+    });
+
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
       // Each confirmation reaches the provider right away (only accepted ones count, third review of #251).
       const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);

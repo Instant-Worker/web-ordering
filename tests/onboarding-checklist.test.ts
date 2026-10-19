@@ -151,9 +151,13 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
       .select(["changed_by", "new_value"])
       .where("merchant_id", "=", merchantId)
       .where("table_name", "=", "merchant_settings")
-      .where(sql<boolean>`new_value ? 'setupCardHidden'`)
+      .select("old_value")
+      .where(sql<boolean>`new_value ? 'setupCardHiddenAt'`)
       .orderBy("id")
       .execute();
-    expect(log.map((row) => (row.new_value as { setupCardHidden: boolean }).setupCardHidden)).toEqual([false, true, false]);
+    // The key that really moves, merchant_settings.extra.setupCardHiddenAt: a timestamp, or null while shown (review of #338).
+    const at = (value: unknown) => (value as { setupCardHiddenAt: string | null }).setupCardHiddenAt;
+    expect(log.map((row) => [at(row.old_value) === null ? null : "time", at(row.new_value) === null ? null : "time"])).toEqual([["time", null], [null, "time"], ["time", null]]);
+    expect(Number.isNaN(Date.parse(at(log[1].new_value)!))).toBe(false);
   });
 });

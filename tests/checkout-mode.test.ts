@@ -40,6 +40,13 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     expect(html).toContain(">Sambungkan QRIS<");
     expect(html).toContain('role="note"');
   });
+
+  it("says the account is still in test mode when sandbox keys are saved, with the same link (review of #338)", () => {
+    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", reason: "sandbox" }));
+    expect(html).toContain("Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.");
+    expect(html).not.toContain("belum tersambung");
+    expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
+  });
 });
 
 describe("The line under 'Bayar tiap pesan' while no gateway is on (ADR-034)", () => {

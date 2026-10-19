@@ -68,8 +68,8 @@ function detectDelimiter(firstLine: string): string {
 
 /**
  * A price cell as whole rupiah, or null when it cannot be read as one. "Rp 25.000", "25000", "25,000",
- * "Rp 25.000,00", "25,000.00", "25rb" and "25k" are 25000; "25" stays 25 and is flagged for the owner to
- * confirm.
+ * "Rp 25.000,00", "25,000.00", "Rp 25.000,-", "25rb" and "25k" are 25000; "25" stays 25 and is flagged
+ * for the owner to confirm.
  */
 export function parseCsvPrice(raw: string): number | null {
   let cell = raw
@@ -81,9 +81,10 @@ export function parseCsvPrice(raw: string): number | null {
   const thousands = /^(\d+)(rb|k|ribu)$/.exec(cell);
   if (thousands) return Number(thousands[1]) * 1000;
   // A cell formatted as currency exports with a ",00" or ".00" tail: "25.000,00" (Indonesian settings) or
-  // "25,000.00" (English). Drop the tail, then read the rest. The tail's separator must not also appear in
-  // the rest, so "25.000.00" stays unread instead of being guessed.
-  const decimals = /^(.+)([.,])00$/.exec(cell);
+  // "25,000.00" (English). A ",-" tail ("Rp 25.000,-") is the Indonesian way of writing "no cents". Drop the
+  // tail, then read the rest. The tail's separator must not also appear in the rest, so "25.000.00" stays
+  // unread instead of being guessed.
+  const decimals = /^(.+)([.,])(?:00|-)$/.exec(cell);
   if (decimals) {
     if (decimals[1].includes(decimals[2])) return null;
     cell = decimals[1];

@@ -147,15 +147,22 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
   });
 
   it("3. tells Studio until a gateway is on, then pays the same channel online with no change to it", async () => {
-    expect(await onlinePaymentFallback(db, MERCHANT)).toBe(true);
+    expect(await onlinePaymentFallback(db, MERCHANT)).toBe("none");
     // Another merchant's state is its own.
-    expect(await onlinePaymentFallback(db, randomUUID())).toBe(false);
+    expect(await onlinePaymentFallback(db, randomUUID())).toBeNull();
 
     await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "qris" }).onConflict((oc) => oc.doNothing()).execute();
     await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").execute();
     await saveMidtransAccount(db, OWNER, { enabled: true, environment: "sandbox", clientKey: "SB-Mid-client-TESTONLY12345678", serverKey: "SB-Mid-server-TESTONLYabcdWXYZ", merchantCode: "" });
 
-    expect(await onlinePaymentFallback(db, MERCHANT)).toBe(false);
+    expect(await onlinePaymentFallback(db, MERCHANT)).toBeNull();
+    // A production build does not take payment on sandbox keys (#336): Studio says why, not "belum tersambung" (review of #338).
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect(await onlinePaymentFallback(db, MERCHANT)).toBe("sandbox");
+    } finally {
+      vi.unstubAllEnvs();
+    }
     const page = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
     expect(page?.tenant.guestPayment).toMatchObject({ TAKEAWAY: "online" });
     expect(page?.tenant.onlinePayment).toBeDefined();
@@ -165,7 +172,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
 
     // Switched off again: back to the counter, still without touching the channel.
     await saveMidtransAccount(db, OWNER, { enabled: false, environment: "sandbox", clientKey: "SB-Mid-client-TESTONLY12345678", serverKey: "", merchantCode: "" });
-    expect(await onlinePaymentFallback(db, MERCHANT)).toBe(true);
+    expect(await onlinePaymentFallback(db, MERCHANT)).toBe("none");
     expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.guestPayment).toMatchObject({ TAKEAWAY: "counter" });
   });
 });
