@@ -24,6 +24,7 @@ import {
   type Actor,
   type DishInput,
 } from "@/server/menu/service";
+import { FREE_CONFIRM_MESSAGE } from "@/lib/menu/free-price";
 import { readEnglishField } from "@/server/menu/validation";
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -142,6 +143,23 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     const group = await createGroup(db, actor, toast, { name: "Selai", minSelect: 0, maxSelect: 1 });
     const optionId = await addOption(db, actor, group, { newModifier: { name: "Coklat", basePrice: 0 } }, option);
     await expect(updateOption(db, actor, optionId, { ...option, priceDelta: 3000 }, noPrice)).rejects.toThrow(/izin/);
+  });
+
+  it("asks Gratis? in the full editor before an item's price becomes Rp0, as quick add does", async () => {
+    const may = { canChangePrice: true };
+    const kue = await createDish(db, actor, dish("Kue Lapis", { basePrice: 18000 }), []);
+    const price = async () => (await getDishDetail(db, actor.merchantId, kue))?.basePrice;
+    await expect(updateDish(db, actor, kue, dish("Kue Lapis", { basePrice: 0 }), [], { ...may, freeConfirmed: false })).rejects.toThrow(
+      FREE_CONFIRM_MESSAGE,
+    );
+    expect(await price()).toBe(18000);
+    await updateDish(db, actor, kue, dish("Kue Lapis", { basePrice: 0 }), [], { ...may, freeConfirmed: true });
+    expect(await price()).toBe(0);
+    // Already free: renaming it does not ask again.
+    await updateDish(db, actor, kue, dish("Kue Lapis Legit", { basePrice: 0 }), [], { ...may, freeConfirmed: false });
+    // A modifier's own price is usually Rp0, so it is never asked.
+    const shot = await createDish(db, actor, dish("Extra shot", { kind: "modifier", basePrice: 8000 }), []);
+    await updateDish(db, actor, shot, dish("Extra shot", { kind: "modifier", basePrice: 0 }), [], { ...may, freeConfirmed: false });
   });
 
   it("refuses to delete a dish that is still an option, then deletes it once removed", async () => {
