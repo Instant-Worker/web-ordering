@@ -387,6 +387,8 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
     .where("kitchen_released_at", "is", null)
     .where("status", "in", PUSHABLE_ORDER_STATUS)
     .where("payment_status", "in", PUSHABLE_PAYMENT)
+    // A guest order paid at the counter and not paid yet (#442) waits for its payment, which releases it.
+    .where("kitchen_awaits_payment", "=", false)
     .orderBy("kitchen_release_at")
     .limit(limit)
     .execute();
@@ -400,6 +402,7 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
           .set({ kitchen_released_at: now })
           .where("id", "=", order.id)
           .where("kitchen_released_at", "is", null)
+          .where("kitchen_awaits_payment", "=", false)
           .returning("id")
           .executeTakeFirst();
         if (!claimed) return;
@@ -419,9 +422,11 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
   // The wall clock for `today`: origin.at is the device clock of an offline command, and a ticket
   // does not print the day label anyway.
   const order = await getOrder(origin.db, origin.storeId, orderId);
-  // A scheduled order's first tickets wait for its release time (ADR-043); a reprint is a person's call.
+  // A scheduled order's first tickets wait for its release time (ADR-043), and a guest order paid at
+  // the counter's for its payment (#442); a reprint ("Cetak ulang dapur") is a person's call.
   if (!reprint) {
-    const held = await origin.db.selectFrom("orders").select("kitchen_release_at").where("id", "=", order.id).executeTakeFirstOrThrow();
+    const held = await origin.db.selectFrom("orders").select(["kitchen_release_at", "kitchen_awaits_payment"]).where("id", "=", order.id).executeTakeFirstOrThrow();
+    if (held.kitchen_awaits_payment) return { jobs: [] as PrintJobView[], unroutedItemIds: [] as string[], heldUntil: null };
     if (held.kitchen_release_at && held.kitchen_release_at.getTime() > origin.at.getTime()) {
       return { jobs: [] as PrintJobView[], unroutedItemIds: [] as string[], heldUntil: held.kitchen_release_at };
     }

@@ -33,13 +33,14 @@ PM decision R-ORD-5-04 (QA round 2). A guest order paid per order at the counter
 
 ## Definition of Done
 
-- [ ] Placing a pay-at-counter guest order queues no kitchen ticket, takes no stock or ingredients, queues no ESB job.
-- [ ] A partial payment releases nothing; the settling payment releases everything once.
-- [ ] A double settle is a no-op.
-- [ ] Table bill, test and Rp0 guest orders go to the kitchen when sent.
-- [ ] A scheduled one, once paid, waits for its release; the tick never releases an unpaid held order.
-- [ ] The correction window is held until payment, then 2 minutes from the release.
-- [ ] ADR amended.
+- [x] Placing a pay-at-counter guest order queues no kitchen ticket, takes no stock or ingredients, queues no ESB job.
+- [x] A partial payment releases nothing; the settling payment releases everything once.
+- [x] A double settle is a no-op.
+- [x] Table bill, test and Rp0 guest orders go to the kitchen when sent.
+- [x] A scheduled one, once paid, waits for its release; the tick never releases an unpaid held order.
+- [x] The correction window is held until payment, then 2 minutes from the release.
+- [x] ADR amended.
+- [x] The guest's checkout copy no longer says the order goes straight to the kitchen (`payAtCounterBody`, id and en, and the pickup variant).
 
 ## Verification
 

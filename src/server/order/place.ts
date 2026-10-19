@@ -1291,6 +1291,10 @@ export async function placeGuestOrder(
   // checkout counts only without a session.
   const customerPhone = member?.phone ?? cart.customerPhone;
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
+  // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
+  // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
+  // order and an order with nothing to pay go to the kitchen when sent.
+  const awaitsPayment = !online && !onBill && !test && totals.grandTotal > 0;
   const orderId = randomUUID();
   let replayOf: string | null = null;
   try {
@@ -1340,6 +1344,7 @@ export async function placeGuestOrder(
           // Business date stays the day it was placed (ADR-043); the kitchen and POS wait until the release time.
           scheduled_at: schedule?.at ?? null,
           kitchen_release_at: schedule?.releaseAt ?? null,
+          kitchen_awaits_payment: awaitsPayment,
           ...(test ? testOrderColumns(now) : {}),
         })
         .execute();
@@ -1398,11 +1403,13 @@ export async function placeGuestOrder(
       if (online) return;
       // A test order takes no stock and never reaches the POS (ADR-058); Counter and the kitchen still get it.
       if (test) return;
+      // Waiting for the money at the counter: Counter's settle releases it once (counter/payments.ts).
+      if (awaitsPayment) return;
       await recordGuestSaleStock(trx, storeId, lines, catalog);
-      // Placed means it goes to the kitchen, so its recipes' ingredients go too (ADR-051).
+      // It goes to the kitchen now, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
-      // Paid at the counter or on the bill, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
+      // On the bill, or with nothing to pay, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
@@ -1452,11 +1459,14 @@ export async function placeGuestOrder(
   }
 
   // After commit, so the kitchen never prints an order that was rolled back. A failure here leaves the
-  // order saved; Counter shows it and the cashier can print the ticket from there.
-  try {
-    await queueKitchenTicketsForOrder(db, storeId, orderId, now);
-  } catch (error) {
-    console.error(`kitchen tickets for guest order ${orderId} were not queued`, error);
+  // order saved; Counter shows it and the cashier can print the ticket from there. An order waiting for
+  // its payment at the counter gets its tickets when it is paid.
+  if (!awaitsPayment) {
+    try {
+      await queueKitchenTicketsForOrder(db, storeId, orderId, now);
+    } catch (error) {
+      console.error(`kitchen tickets for guest order ${orderId} were not queued`, error);
+    }
   }
   return { order: (await getGuestOrder(db, merchant.id, orderId))!, created: true };
 }

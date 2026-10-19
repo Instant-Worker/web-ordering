@@ -23,7 +23,8 @@ import { offlineColumns } from "./stock";
  * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
  * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
  * longer open to a void without PIN after the food was served. Items enter an order only when it is
- * placed, so the order is when the item came in; a scheduled order (ADR-043) comes in at its release.
+ * placed, so the order is when the item came in; a scheduled order (ADR-043) comes in at its release,
+ * and a guest order paid per order at the counter at its payment (#442).
  *
  * One clock per measurement (reviews of #305). An order placed online has the server's `placed_at`,
  * and the window runs to the server's `ctx.now` when the void arrives; a void that arrives late
@@ -48,8 +49,13 @@ export interface WindowOrder {
   device_id: string | null;
   /** A scheduled order's planned release (ADR-043): its kitchen tickets wait at least until then. */
   kitchen_release_at: Date | null;
-  /** When the server released it to the kitchen; null while it is still held. */
+  /**
+   * When the server released it to the kitchen: a scheduled order at its release, a guest order paid
+   * at the counter at its payment (#442); null while it is still held.
+   */
   kitchen_released_at: Date | null;
+  /** A guest order paid at the counter, not paid yet: nothing has reached the kitchen (#442). */
+  kitchen_awaits_payment: boolean;
 }
 
 /** What the window reads of an item. */
@@ -73,6 +79,9 @@ export interface VoidClock {
  * and null for an order that came through sync, whose window only the tablet's own clock can measure.
  */
 export function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
+  // A guest order paid at the counter reaches the kitchen when it is paid (R-ORD-5-04, #442): until
+  // then a slip is fixed without a PIN however long it waits, whatever its release time says.
+  if (order.kitchen_awaits_payment) return "held";
   // A scheduled order reaches the kitchen when the server releases it (`kitchen_released_at`), not
   // when it was placed or when its release was planned (reviews of #305): the tick can be late, and a
   // pay-first order waits for its payment. Until then a slip is fixed without a PIN however long ago
@@ -81,6 +90,8 @@ export function correctionWindowEnd(order: WindowOrder): Date | "held" | null {
     if (!order.kitchen_released_at) return "held";
     return new Date(order.kitchen_released_at.getTime() + VOID_CORRECTION_WINDOW_MS);
   }
+  // Paid at the counter and released then (#442): the 2 minutes run from the payment, on the server's clock.
+  if (order.kitchen_released_at) return new Date(order.kitchen_released_at.getTime() + VOID_CORRECTION_WINDOW_MS);
   if (!order.synced_at) return new Date(order.placed_at.getTime() + VOID_CORRECTION_WINDOW_MS);
   return null;
 }
