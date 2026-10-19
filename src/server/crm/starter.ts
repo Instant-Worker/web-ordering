@@ -333,7 +333,7 @@ async function removeOrSwitchOffVoucherProgram(trx: CrmTx, merchantId: string, i
 
 /** The merchant's runs, newest first, for Riwayat. */
 export async function listSetupRuns(db: CrmConn, merchantId: string, limit = 5): Promise<SetupRun[]> {
-  const rows = await db.selectFrom("crm_setup_runs").selectAll().where("merchant_id", "=", merchantId).orderBy("created_at", "desc").limit(limit).execute();
+  const rows = await db.selectFrom("crm_setup_runs").selectAll().where("merchant_id", "=", merchantId).orderBy("created_at", "desc").orderBy("id", "desc").limit(limit).execute();
   return rows.map(toRun);
 }
 

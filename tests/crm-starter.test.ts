@@ -61,6 +61,8 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
   let menu: Menu;
   let other: Menu;
   const NOW = new Date("2026-10-19T03:00:00Z");
+  /** The second apply comes later than the first, as it does for a person: Riwayat lists the newest first. */
+  const LATER = new Date(NOW.getTime() + 60_000);
   const preset = STARTER_PRESETS.points;
   const allReady = new Set(MESSAGE_STYLES.map((s) => s.key));
   const names = (m: Menu) => ({ dishNames: new Map(Object.entries(m.dishes).map(([name, d]) => [d.id, name])) });
@@ -121,12 +123,13 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
     expect(await counts(menu.merchantId)).toEqual({ automations: [], rewards: [] });
     expect((await undoSetupRun(crm, menu.merchantId, run.id, null, NOW)).undoneAt).toEqual(undone.undoneAt);
     // With the programme undone, the pack can be applied again.
-    await applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0004"), names(menu), NOW);
+    await applyStarterPack(crm, menu.merchantId, input(menu, "starter-key-0004"), names(menu), LATER);
     expect(await readSavedProgram(crm, menu.merchantId)).not.toBeNull();
   });
 
   it("switches off instead of deleting what was used before the undo", async () => {
     const [run] = await listSetupRuns(crm, menu.merchantId);
+    expect(run.undoneAt).toBeNull();
     await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081380000001", name: "Rina", lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW);
     const customerId = (await identifyCustomer(crm, menu.merchantId, { phone: "081380000001" }, NOW))!.customerId;
     await inTransaction(crm, (trx) => issueVoucher(trx, { merchantId: menu.merchantId, programId: run.applied.voucherProgramId, customerId, reason: "reward", now: NOW }));
@@ -143,7 +146,7 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
         dedupe_key: "starter-test",
       })
       .execute();
-    await undoSetupRun(crm, menu.merchantId, run.id, null, NOW);
+    await undoSetupRun(crm, menu.merchantId, run.id, null, LATER);
     const after = await counts(menu.merchantId);
     expect(after.rewards).toEqual([expect.objectContaining({ is_active: false })]);
     expect(after.automations).toEqual([expect.objectContaining({ is_active: false })]);
