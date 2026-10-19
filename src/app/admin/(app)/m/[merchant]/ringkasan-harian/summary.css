@@ -85,11 +85,13 @@
   display: none;
 }
 
-.summary-outbox details {
+.summary-outbox details,
+.summary-activation {
   flex-basis: 100%;
 }
 
-.summary-outbox summary {
+.summary-outbox summary,
+.summary-activation summary {
   min-height: 48px;
   display: flex;
   align-items: center;
@@ -139,4 +141,56 @@
 
 .summary-consent .admin-button {
   min-height: 48px;
+}
+
+/* "Owner" next to the owner's own number (#247). */
+.summary-tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--crm-soft);
+  color: var(--crm-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.summary-form h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.summary-activation-body {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+.summary-activation-body p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.summary-activation-qr {
+  width: min(12rem, 100%);
+  padding: 8px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.summary-activation-qr svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.summary-activation-body a {
+  overflow-wrap: anywhere;
+  color: var(--crm-accent);
+  font-weight: 600;
+}
+
+.summary-activation summary:focus-visible,
+.summary-activation-body a:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
 }

@@ -5,8 +5,9 @@ import { FakeMessageSender } from "@/server/crm/sender";
 import type { DB } from "@/server/db/types";
 import { isoWeekday } from "@/lib/owner-summary/schedule";
 import { loadSummaryFacts, merchantClock } from "@/server/owner-summary/facts";
-import { mayUseSummary, summaryAllowed } from "@/server/owner-summary/access";
+import { mayUseSummary, summaryActor, summaryAllowed } from "@/server/owner-summary/access";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
+import { ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
 import { dispatchOwnerSummaryMessages, listOutbox, queueSample, runOwnerSummaries } from "@/server/owner-summary/job";
 import {
   addRecipient,
@@ -16,7 +17,11 @@ import {
   removeRecipient,
   resendConsent,
   saveSetting,
+  MAX_RESENDS,
+  recipientRights,
+  resendState,
   SummaryError,
+  type SummaryActor,
 } from "@/server/owner-summary/settings";
 import { NOT_AT_TILL, NOT_COUNTED, REACHED_TILL, salesReport } from "@/server/reports/sales";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
@@ -28,6 +33,9 @@ const LAST_WEEK = "2026-10-08";
 /** 22:05 WIB on DAY: five minutes after the default send time. */
 const AT_SEND = new Date("2026-10-15T15:05:00Z");
 const ENV = { NODE_ENV: "test", STUDIO_BASE_URL: "https://studio.servana.test" };
+/** The owner or a role with staff.manage, and someone with report.read only (#247). */
+const manager = (membershipId: string | null): SummaryActor => ({ membershipId, canManageAll: true });
+const reader = (membershipId: string): SummaryActor => ({ membershipId, canManageAll: false });
 
 /**
  * Nostro on a Thursday at three stores: Tebet steady, RSPI Bintaro down a third, Kemang marked closed,
@@ -181,14 +189,14 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
   });
 
   it("refuses a number that is not a phone, and the same number twice", async () => {
-    await expect(addRecipient(db, a.merchant, a.owner, { name: "Jamal", phone: "12345" })).rejects.toBeInstanceOf(SummaryError);
-    await expect(addRecipient(db, a.merchant, a.owner, { name: " ", phone: "0812-3456-7890" })).rejects.toThrow(/nama/);
-    const id = await addRecipient(db, a.merchant, a.owner, { name: "Jamal", phone: "0812-3456-7890" });
-    await expect(addRecipient(db, a.merchant, a.owner, { name: "Jamal lagi", phone: "+62 812 3456 7890" })).rejects.toThrow(/sudah ada/);
+    await expect(addRecipient(db, a.merchant, manager(a.owner), { name: "Jamal", phone: "12345" })).rejects.toBeInstanceOf(SummaryError);
+    await expect(addRecipient(db, a.merchant, manager(a.owner), { name: " ", phone: "0812-3456-7890" })).rejects.toThrow(/nama/);
+    const id = await addRecipient(db, a.merchant, manager(a.owner), { name: "Jamal", phone: "0812-3456-7890" });
+    await expect(addRecipient(db, a.merchant, manager(a.owner), { name: "Jamal lagi", phone: "+62 812 3456 7890" })).rejects.toThrow(/sudah ada/);
     const [jamal] = await listRecipients(db, a.merchant);
     expect(jamal).toMatchObject({ id, phone: "+6281234567890", status: "pending" });
     // The other merchant may add the same number for itself.
-    await addRecipient(db, b.merchant, null, { name: "Jamal", phone: "081234567890" });
+    await addRecipient(db, b.merchant, manager(null), { name: "Jamal", phone: "081234567890" });
   });
 
   it("records consent only through the confirmation link, once", async () => {
@@ -213,14 +221,14 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(await answerConsent(db, token, false)).toBe(false); // used
     expect(await findConsent(db, token)).toBeNull();
     expect((await listRecipients(db, a.merchant)).find((r) => r.id === jamal.id)?.status).toBe("active");
-    await expect(resendConsent(db, a.merchant, jamal.id)).rejects.toThrow(/sudah setuju/);
+    await expect(resendConsent(db, a.merchant, manager(a.owner), jamal.id)).rejects.toThrow(/sudah setuju/);
     // Sari is added but never answers, so she gets no summary.
-    await addRecipient(db, a.merchant, a.owner, { name: "Sari", phone: "0813-1111-2222" });
+    await addRecipient(db, a.merchant, manager(a.owner), { name: "Sari", phone: "0813-1111-2222" });
   });
 
   it("puts nothing in the outbox while the summary is off", async () => {
     await db.deleteFrom("owner_summary_messages").execute();
-    await saveSetting(db, a.merchant, a.owner, { enabled: false, sendTime: null });
+    await saveSetting(db, a.merchant, manager(a.owner), { enabled: false, sendTime: null });
     const report = await runOwnerSummaries(db, new FakeMessageSender(), AT_SEND, ENV);
     expect(report.built).toBe(0);
     expect(await db.selectFrom("owner_summaries").select("id").execute()).toHaveLength(0);
@@ -228,7 +236,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
   });
 
   it("waits for the send time, then builds and sends once however many ticks run", async () => {
-    await saveSetting(db, a.merchant, a.owner, { enabled: true, sendTime: null });
+    await saveSetting(db, a.merchant, manager(a.owner), { enabled: true, sendTime: null });
     const sender = new FakeMessageSender();
     expect((await runOwnerSummaries(db, sender, new Date("2026-10-15T14:55:00Z"), ENV)).built).toBe(0);
     const ticks = await Promise.all([1, 2, 3].map(() => runOwnerSummaries(db, sender, AT_SEND, ENV)));
@@ -280,11 +288,11 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
   it("drops a removed recipient's queued messages", async () => {
     const sari = (await listRecipients(db, a.merchant)).find((r) => r.name === "Sari")!;
-    await resendConsent(db, a.merchant, sari.id);
-    await removeRecipient(db, a.merchant, sari.id);
+    await resendConsent(db, a.merchant, manager(a.owner), sari.id, new Date(Date.now() + 25 * 3_600_000));
+    await removeRecipient(db, a.merchant, manager(a.owner), sari.id);
     const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", sari.id).where("status", "=", "queued").execute();
     expect(queued).toHaveLength(0);
-    await expect(removeRecipient(db, b.merchant, sari.id)).rejects.toThrow(/tidak ditemukan/);
+    await expect(removeRecipient(db, b.merchant, manager(null), sari.id)).rejects.toThrow(/tidak ditemukan/);
   });
 
   it("previews exactly the message the job stored, and tells whether WhatsApp is really connected", async () => {
@@ -334,5 +342,274 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(summaryAllowed({ permissions: new Set(["menu.manage"]) }, null)).toBe(false);
     // A platform admin without a membership is not limited.
     expect(await mayUseSummary(db, { merchantId: a.merchant, membershipId: null, isPlatformAdmin: true, permissions: new Set() })).toBe(true);
+  });
+
+  describe("who changes what, and how often a confirmation goes again (#247)", () => {
+    const T0 = new Date("2026-10-20T03:00:00Z"); // 10.00 WIB on a Tuesday
+    const at = (hours: number) => new Date(T0.getTime() + hours * 3_600_000);
+    const c = { merchant: "", owner: "", manager: "", reader: "", budi: "" };
+    const readOnly = new Set(["report.read"]);
+
+    async function tokenFor(recipientId: string) {
+      const row = await db
+        .selectFrom("owner_summary_messages")
+        .select("variables")
+        .where("recipient_id", "=", recipientId)
+        .where("kind", "=", "consent")
+        .orderBy("created_at", "desc")
+        .executeTakeFirstOrThrow();
+      return (row.variables as Record<string, string>).tautan.match(/setuju\/([A-Za-z0-9_-]+)$/)![1];
+    }
+    const row = async (id: string) => (await listRecipients(db, c.merchant)).find((r) => r.id === id)!;
+    /** Hands every queued confirmation for `phone` to the fake WhatsApp sender, so it counts as sent. */
+    async function deliver(phone: string, now: Date) {
+      const queued = await db
+        .selectFrom("owner_summary_messages")
+        .select("id")
+        .where("merchant_id", "=", c.merchant)
+        .where("to_phone", "=", phone)
+        .where("kind", "=", "consent")
+        .where("status", "=", "queued")
+        .execute();
+      await dispatchOwnerSummaryMessages(db, new FakeMessageSender(), now, ENV, { ids: queued.map((m) => m.id) });
+    }
+
+    beforeAll(async () => {
+      c.merchant = (await one(sql<{ id: string }>`INSERT INTO merchants (name, slug) VALUES ('Kopi Tiga', 'kopi-tiga') RETURNING id`)).id;
+      const user = await one(sql<{ id: string }>`INSERT INTO users (email, full_name) VALUES ('owner@kopi-tiga.test', 'Jamal') RETURNING id`);
+      const role = await one(sql<{ id: string }>`INSERT INTO roles (merchant_id, name, is_system) VALUES (${c.merchant}, 'Owner', true) RETURNING id`);
+      c.owner = (await one(sql<{ id: string }>`INSERT INTO memberships (user_id, merchant_id, role_id, status) VALUES (${user.id}, ${c.merchant}, ${role.id}, 'active') RETURNING id`)).id;
+      c.manager = await member(c.merchant, "Manajer");
+      c.reader = await member(c.merchant, "Akuntan");
+      c.budi = await member(c.merchant, "Budi");
+    });
+
+    it("QA-153-09/11: report.read only views; the owner's number is removed only by that owner", async () => {
+      // The page's actor: the system Owner role, or staff.manage; report.read alone changes nothing else.
+      expect(await summaryActor(db, { merchantId: c.merchant, membershipId: c.owner, permissions: readOnly })).toEqual(manager(c.owner));
+      expect(await summaryActor(db, { merchantId: c.merchant, membershipId: c.manager, permissions: new Set(["report.read", "staff.manage"]) })).toEqual(
+        manager(c.manager),
+      );
+      expect(await summaryActor(db, { merchantId: c.merchant, membershipId: c.reader, permissions: readOnly })).toEqual(reader(c.reader));
+
+      await expect(saveSetting(db, c.merchant, reader(c.reader), { enabled: true, sendTime: "22:00" }, T0)).rejects.toThrow(/Hanya owner/);
+      await expect(addRecipient(db, c.merchant, reader(c.reader), { name: "Teman", phone: "0812-0000-0001" }, T0)).rejects.toThrow(/Hanya owner/);
+      expect(await listRecipients(db, c.merchant)).toHaveLength(0);
+      expect(await db.selectFrom("owner_summary_settings").select("merchant_id").where("merchant_id", "=", c.merchant).execute()).toHaveLength(0);
+
+      const own = await addRecipient(db, c.merchant, manager(c.owner), { name: "Jamal", phone: "0812-0000-0010", self: true }, T0);
+      const sari = await addRecipient(db, c.merchant, manager(c.manager), { name: "Sari", phone: "0812-0000-0011" }, T0);
+      expect(await row(own)).toMatchObject({ membershipId: c.owner, ownerNumber: true });
+      expect(await row(sari)).toMatchObject({ membershipId: null, ownerNumber: false });
+
+      await expect(removeRecipient(db, c.merchant, reader(c.reader), sari, T0)).rejects.toThrow(/nomor Anda sendiri/);
+      await expect(resendConsent(db, c.merchant, reader(c.reader), sari, at(30))).rejects.toThrow(/nomor Anda sendiri/);
+      await expect(removeRecipient(db, c.merchant, reader(c.reader), own, T0)).rejects.toThrow(/owner itu sendiri/);
+      // staff.manage is not enough for the owner's number.
+      expect(recipientRights(manager(c.manager), await row(own)).remove).toBe(false);
+      await expect(removeRecipient(db, c.merchant, manager(c.manager), own, T0)).rejects.toThrow(/owner itu sendiri/);
+      expect(recipientRights(manager(c.owner), await row(own)).remove).toBe(true);
+
+      await saveSetting(db, c.merchant, manager(c.manager), { enabled: true, sendTime: "22:00" }, T0);
+      await removeRecipient(db, c.merchant, manager(c.manager), sari, T0);
+      await removeRecipient(db, c.merchant, manager(c.owner), own, T0);
+      expect(await listRecipients(db, c.merchant)).toHaveLength(0);
+    });
+
+    it("QA-153-10: staff with report.read stop and join again for their own number only", async () => {
+      const mine = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0020", self: true }, T0);
+      expect(await row(mine)).toMatchObject({ membershipId: c.reader, status: "pending" });
+      expect(recipientRights(reader(c.reader), await row(mine))).toEqual({ remove: true, resend: true });
+      await expect(addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0021", self: true }, T0)).rejects.toThrow(/Nomor Anda sudah ada/);
+      // A number in the list is not theirs to take over, so not theirs to remove.
+      const sari = await addRecipient(db, c.merchant, manager(c.manager), { name: "Sari", phone: "0812-0000-0022" }, T0);
+      await expect(addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: "0812-0000-0022", self: true }, T0)).rejects.toThrow(/sudah ada/);
+      expect((await row(sari)).membershipId).toBeNull();
+      // A manager may mark a number they added as their own.
+      expect(await addRecipient(db, c.merchant, manager(c.manager), { name: "Manajer", phone: "0812-0000-0022", self: true }, T0)).toBe(sari);
+      expect((await row(sari)).membershipId).toBe(c.manager);
+
+      await removeRecipient(db, c.merchant, reader(c.reader), mine, at(1));
+      const again = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone: "0812-0000-0020", self: true }, at(25));
+      expect(await row(again)).toMatchObject({ membershipId: c.reader, status: "pending" });
+      await removeRecipient(db, c.merchant, reader(c.reader), again, at(3));
+      await removeRecipient(db, c.merchant, manager(c.manager), sari, at(3));
+    });
+
+    it("QA-153-12: nobody else asks someone who declined again; only they sign up again", async () => {
+      const budi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Budi", phone: "0812-0000-0030" }, T0);
+      expect(await answerConsent(db, await tokenFor(budi), false, at(1))).toBe(true);
+      const declined = await row(budi);
+      expect(declined.status).toBe("declined");
+      expect(recipientRights(manager(c.owner), declined)).toEqual({ remove: true, resend: false });
+      await expect(resendConsent(db, c.merchant, manager(c.owner), budi, at(48))).rejects.toThrow(/sudah menolak/);
+      const before = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", budi).execute();
+      expect(before).toHaveLength(1);
+
+      // The admin still removes the number, and cannot add it back.
+      await removeRecipient(db, c.merchant, manager(c.owner), budi, at(48));
+      await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Budi", phone: "+62 812 0000 0030" }, at(72))).rejects.toThrow(/sudah menolak/);
+
+      // Budi signs up again himself, declines again, and asks again himself.
+      const self = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: "0812-0000-0030", self: true }, at(72));
+      expect(await answerConsent(db, await tokenFor(self), false, at(73))).toBe(true);
+      expect(recipientRights(reader(c.budi), await row(self)).resend).toBe(true);
+      await resendConsent(db, c.merchant, reader(c.budi), self, at(97));
+      expect((await row(self)).status).toBe("pending");
+      await removeRecipient(db, c.merchant, reader(c.budi), self, at(98));
+    });
+
+    it("review of #251 (C1-C5): a declined number cannot be claimed as someone's own and asked again", async () => {
+      const sari = await addRecipient(db, c.merchant, manager(c.owner), { name: "Sari", phone: "0812-0000-0060" }, T0);
+      expect(await answerConsent(db, await tokenFor(sari), false, at(1))).toBe(true); // C1: Sari declines
+      // C2: the manager types Sari's number into "Nomor saya": refused, the row stays Sari's and declined.
+      await expect(addRecipient(db, c.merchant, manager(c.manager), { name: "Manajer", phone: "0812-0000-0060", self: true }, at(30))).rejects.toThrow(/sudah ada/);
+      expect(await row(sari)).toMatchObject({ membershipId: null, status: "declined", name: "Sari" });
+      // C3-C5: so nobody but Sari may ask again.
+      expect(recipientRights(manager(c.manager), await row(sari)).resend).toBe(false);
+      await expect(resendConsent(db, c.merchant, manager(c.manager), sari, at(30))).rejects.toThrow(/sudah menolak/);
+      expect((await row(sari)).status).toBe("declined");
+      await removeRecipient(db, c.merchant, manager(c.owner), sari, at(31));
+    });
+
+    it("review of #251 (minor): a claimed number takes the name of the person who claims it", async () => {
+      const added = await addRecipient(db, c.merchant, manager(c.owner), { name: "Nomor kantor", phone: "0812-0000-0061" }, T0);
+      expect(await addRecipient(db, c.merchant, manager(c.manager), { name: "Manajer", phone: "0812-0000-0061", self: true }, at(1))).toBe(added);
+      expect(await row(added)).toMatchObject({ membershipId: c.manager, name: "Manajer" });
+      await removeRecipient(db, c.merchant, manager(c.manager), added, at(2));
+    });
+
+    it("review of #251 (B): removing and re-adding one's own number resets neither the 24 hours nor the three", async () => {
+      const phone = "0812-0000-0062";
+      const outcomes: string[] = [];
+      // Six rounds, 25 hours apart: add own number, then remove it.
+      for (let round = 0; round < 6; round++) {
+        try {
+          const id = await addRecipient(db, c.merchant, reader(c.reader), { name: "Akuntan", phone, self: true }, at(round * 25));
+          outcomes.push("sent");
+          await deliver("+6281200000062", at(round * 25));
+          await removeRecipient(db, c.merchant, reader(c.reader), id, at(round * 25 + 1));
+        } catch (error) {
+          outcomes.push(String((error as Error).message));
+        }
+      }
+      // One first confirmation and three more, then refused.
+      expect(outcomes.slice(0, 4)).toEqual(["sent", "sent", "sent", "sent"]);
+      expect(outcomes[4]).toMatch(/kali/);
+      expect(outcomes[5]).toMatch(/kali/);
+      const consents = await db.selectFrom("owner_summary_messages").select("id").where("merchant_id", "=", c.merchant).where("to_phone", "=", "+6281200000062").where("kind", "=", "consent").execute();
+      expect(consents).toHaveLength(4);
+      // Within the hour: refused on the 24 hours, for one's own number too.
+      const other = "0812-0000-0063";
+      const id = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, T0);
+      await deliver("+6281200000063", T0);
+      await removeRecipient(db, c.merchant, reader(c.budi), id, at(1));
+      await expect(addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone: other, self: true }, at(2))).rejects.toThrow(/baru dikirimi konfirmasi/);
+    });
+
+    it("second review of #251: confirmations that never went out use up neither limit", async () => {
+      // Four rounds of add, then remove before the dispatcher took anything: every row ends failed.
+      const phone = "0812-0000-0064";
+      for (let round = 0; round < 4; round++) {
+        const id = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, at(round * 25));
+        await removeRecipient(db, c.merchant, manager(c.owner), id, at(round * 25 + 1));
+      }
+      const rows = await db.selectFrom("owner_summary_messages").select(["status", "sent_at"]).where("merchant_id", "=", c.merchant).where("to_phone", "=", "+6281200000064").execute();
+      expect(rows).toHaveLength(4);
+      expect(rows.every((m) => m.status === "failed" && m.sent_at === null)).toBe(true);
+      // The number can still be added, by the owner and an hour after the last removal: nothing was sent.
+      // Its new confirmation has not gone out either, so it starts no 24 hours (third review of #251).
+      const back = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, at(77));
+      expect((await row(back)).resend).toEqual({ left: 3, availableAt: new Date(0) });
+      await removeRecipient(db, c.merchant, manager(c.owner), back, at(78));
+    });
+
+    it("second review of #251: answering restarts the 24 hours as well as the count", async () => {
+      const phone = "0812-0000-0065";
+      const mine = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone, self: true }, T0);
+      await deliver("+6281200000065", T0);
+      expect(await answerConsent(db, await tokenFor(mine), true, at(1))).toBe(true);
+      await removeRecipient(db, c.merchant, reader(c.budi), mine, at(2));
+      // Two hours after agreeing and then stopping, he joins again without waiting for the 24 hours.
+      const again = await addRecipient(db, c.merchant, reader(c.budi), { name: "Budi", phone, self: true }, at(3));
+      expect(await row(again)).toMatchObject({ status: "pending" });
+      await removeRecipient(db, c.merchant, reader(c.budi), again, at(4));
+    });
+
+    it("PM decision on the lock: the activation link goes to the sender number with the keyword, and only a locked number gets one", async () => {
+      expect(ACTIVATION_KEYWORD).toBe("AKTIFKAN RINGKASAN");
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      // No number, or not a phone number: no link is made up.
+      expect(activationLink({})).toBeNull();
+      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
+
+      const locked = { left: 0, availableAt: null };
+      expect(isLocked({ status: "pending", resend: locked })).toBe(true);
+      expect(isLocked({ status: "declined", resend: locked })).toBe(true);
+      expect(isLocked({ status: "active", resend: locked })).toBe(false);
+      expect(isLocked({ status: "pending", resend: { left: 1, availableAt: at(24) } })).toBe(false);
+      // A new number is not locked.
+      const fresh = await addRecipient(db, c.merchant, manager(c.owner), { name: "Wati", phone: "0812-0000-0066" }, T0);
+      expect(isLocked(await row(fresh))).toBe(false);
+      await removeRecipient(db, c.merchant, manager(c.owner), fresh, at(1));
+    });
+
+    it("third review of #251: confirmations still queued use up neither limit, and only the newest one waits", async () => {
+      // No consent template, so nothing dispatches: one add, then three resends 25 hours apart.
+      const phone = "0812-0000-0067";
+      const rina = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, T0);
+      for (const hours of [25, 50, 75]) await resendConsent(db, c.merchant, manager(c.owner), rina, at(hours));
+      // Still askable a month later, with every resend left: nothing reached the phone.
+      expect((await row(rina)).resend).toEqual({ left: 3, availableAt: new Date(0) });
+      expect(isLocked(await row(rina))).toBe(false);
+      await resendConsent(db, c.merchant, manager(c.owner), rina, at(720));
+      // Only the newest confirmation waits; the earlier ones were dropped, so a late template sends one link.
+      const rows = await db.selectFrom("owner_summary_messages").select(["status", "error"]).where("recipient_id", "=", rina).orderBy("created_at").execute();
+      expect(rows.map((m) => m.status)).toEqual(["failed", "failed", "failed", "failed", "queued"]);
+      expect(rows[0].error).toBe("Diganti konfirmasi yang lebih baru.");
+      await removeRecipient(db, c.merchant, manager(c.owner), rina, at(721));
+    });
+
+    it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {
+      // Each confirmation reaches the provider right away (only accepted ones count, third review of #251).
+      const dewi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, T0);
+      await deliver("+6281200000040", T0);
+      await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(1))).rejects.toThrow("Konfirmasi baru bisa dikirim ulang lagi Rabu, 21 Okt pukul 10.00 WIB.");
+      // Two tabs at once: the row lock orders them, and only one confirmation is left to go; the other is
+      // dropped as superseded before anything was sent (third review of #251).
+      const both = await Promise.allSettled([resendConsent(db, c.merchant, manager(c.owner), dewi, at(25)), resendConsent(db, c.merchant, manager(c.owner), dewi, at(25))]);
+      expect(both.filter((r) => r.status === "fulfilled")).toHaveLength(2);
+      const waiting = await db.selectFrom("owner_summary_messages").select("status").where("recipient_id", "=", dewi).where("status", "=", "queued").execute();
+      expect(waiting).toHaveLength(1);
+      await deliver("+6281200000040", at(25));
+      // Once that one went out, the 24 hours hold.
+      await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(26))).rejects.toThrow(/baru bisa dikirim ulang lagi Kamis, 22 Okt pukul 11\.00 WIB/);
+      await resendConsent(db, c.merchant, manager(c.owner), dewi, at(50));
+      await deliver("+6281200000040", at(50));
+      await resendConsent(db, c.merchant, manager(c.owner), dewi, at(75));
+      await deliver("+6281200000040", at(75));
+      await expect(resendConsent(db, c.merchant, manager(c.owner), dewi, at(200))).rejects.toThrow(`dikirim ulang ${MAX_RESENDS} kali`);
+      expect((await row(dewi)).resend).toEqual({ left: 0, availableAt: null });
+      // Locked: Studio shows "Terkunci" and no resend goes, the owner's included (ADR-054).
+      expect(isLocked(await row(dewi))).toBe(true);
+      // Four went out (the first and three resends); the double click's extra one was dropped unsent.
+      const sent = await db.selectFrom("owner_summary_messages").select(["idempotency_key", "status"]).where("recipient_id", "=", dewi).orderBy("idempotency_key").execute();
+      expect(sent.map((m) => m.status)).toEqual(["sent", "failed", "sent", "sent", "sent"]);
+      expect(sent.map((m) => m.idempotency_key)).toEqual([1, 2, 3, 4, 5].map((n) => `consent:${dewi}:${n}`));
+
+      // Removing and adding the number again resets nothing: four confirmations delivered without an answer,
+      // and the number gets no more, within the 24 hours or after (the 24 hours alone: the self case above).
+      await removeRecipient(db, c.merchant, manager(c.owner), dewi, at(76));
+      for (const hours of [80, 100]) {
+        await expect(addRecipient(db, c.merchant, manager(c.owner), { name: "Dewi", phone: "0812-0000-0040" }, at(hours))).rejects.toThrow(
+          "Nomor ini sudah 4 kali dikirimi konfirmasi tanpa jawaban",
+        );
+      }
+
+      expect(resendState(1, T0)).toEqual({ left: 3, availableAt: at(24) });
+      expect(resendState(4, T0)).toEqual({ left: 0, availableAt: null });
+      expect(resendState(0, null)).toEqual({ left: 3, availableAt: new Date(0) });
+    });
   });
 });

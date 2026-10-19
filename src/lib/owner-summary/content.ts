@@ -187,10 +187,11 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
       }
     : { text: "Tidak ada pesanan atau item yang dibatalkan.", link: null, linkPriority: 0 };
 
-  // 4. Cashier shifts worth a look: store and time only, never who.
+  // 4. Cashier shifts worth a look: store and time, and "Kasir N" only to tell two alike apart; never a name.
+  const labels = shiftLabels(facts.flaggedShifts);
   const shifts: Line = facts.flaggedShifts.length
     ? {
-        text: `${facts.flaggedShifts.length} shift perlu dilihat: ${names(shiftLabels(facts.flaggedShifts))}.`,
+        text: `${facts.flaggedShifts.length} shift perlu dilihat: ${names(labels)}.`,
         link: page(`anomalies?${range}`),
         linkPriority: 5,
       }
@@ -207,16 +208,20 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   }
   if (facts.soldOut.length) stockParts.push(`habis: ${names(facts.soldOut.map((s) => `${s.dish} (${s.store})`))}`);
   if (facts.lowIngredients.length) stockParts.push(`${facts.lowIngredients.length} bahan menipis`);
-  const stockIssue = facts.soldOut.length > 0 || facts.lowIngredients.length > 0;
   const stock: Line = {
     text: stockParts.length ? `${capitalize(stockParts.join("; "))}.` : "Stok: tidak ada menu habis atau bahan menipis.",
-    // Stock first when something ran out; otherwise the food cost figure links to the ingredients and
-    // their costs, the Studio page it is computed from (no food cost report page exists yet).
-    link: stockIssue ? page("stock") : fc.itemSales > 0 ? page("stock/ingredients") : null,
+    // The link goes where the issue is. A sold-out dish takes priority (Stok barang jadi), since the line
+    // can link only one page; a low ingredient goes to Bahan & resep. Otherwise the food cost figure links
+    // to the ingredients and their costs, the page it is computed from (no food cost report page yet).
+    link: facts.soldOut.length
+      ? page("stock")
+      : facts.lowIngredients.length || fc.itemSales > 0
+        ? page("stock/ingredients")
+        : null,
     linkPriority: 1,
   };
 
-  const suggestion: Line = { text: suggest(facts, { moved, silent }), link: null, linkPriority: 0 };
+  const suggestion: Line = { text: suggest(facts, { moved, silent }, labels), link: null, linkPriority: 0 };
 
   return fit(`${oneLine(facts.merchantName)} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion]);
 }
@@ -243,10 +248,11 @@ function capitalize(text: string): string {
 function suggest(
   facts: SummaryFacts,
   found: { moved: { store: SummaryStoreFacts; change: number }[]; silent: SummaryStoreFacts[] },
+  /** The shift line's own labels, so the suggestion names the first shift the same way. */
+  shiftNames: readonly string[],
 ): string {
   const weekday = weekdayOf(facts.businessDate);
-  const shift = facts.flaggedShifts[0];
-  if (shift) return `Saran: buka shift ${shiftLabels(facts.flaggedShifts)[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
+  if (shiftNames.length) return `Saran: buka shift ${shiftNames[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
   const silent = found.silent[0];
   if (silent) return `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.`;
   const drop = found.moved.find((m) => m.change < 0);
