@@ -261,6 +261,28 @@ describe.skipIf(!testDatabaseUrl)("void events against PostgreSQL", () => {
     expect(await discountTotal()).toBe(0);
   });
 
+  it("keeps a dish promo on an order that a void of every item or a cancel ends, so its kept totals add up on the reprint (review 5565726091)", async () => {
+    const addsUp = (o: { subtotal: number; discountTotal: number; grandTotal: number; discounts: { amount: number }[]; charges: { amount: number; isInclusive: boolean }[] }) => {
+      expect(o.discounts.reduce((sum, d) => sum + d.amount, 0)).toBe(o.discountTotal);
+      const onTop = o.charges.filter((c) => !c.isInclusive).reduce((sum, c) => sum + c.amount, 0);
+      expect(o.subtotal - o.discountTotal + onTop).toBe(o.grandTotal);
+    };
+    for (const end of ["void", "cancel"] as const) {
+      const order = await newOrder(false);
+      await db.insertInto("order_discounts").values({ order_id: order.id, order_item_id: order.nasi, name: "Promo Nasi Goreng", amount: 30_000, applied_by: member.budi }).execute();
+      await repriceOrder(db, order.id);
+      // A plate goes first: the promo is cut to two thirds and the order repriced with it.
+      data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 1 }], reason: "Tamu batal" } }));
+      const ended =
+        end === "void"
+          ? data(await call("POST", `orders/${order.id}/void`, { body: { lines: [{ itemId: order.nasi, qty: 2 }, { itemId: order.croissant, qty: 2 }], reason: "Tamu batal" } })).order
+          : data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu pergi" } }));
+      expect(ended).toMatchObject({ status: "cancelled", discountTotal: 20_000 });
+      expect(ended.discounts).toEqual([expect.objectContaining({ name: "Promo Nasi Goreng", amount: 20_000 })]);
+      addsUp(ended);
+    }
+  });
+
   it("asks 'sudah dibuat?' per line on a cancel: made food goes to waste, queued food comes back (review of #222)", async () => {
     const stock = await croissantStock();
     const order = await newOrder(true);

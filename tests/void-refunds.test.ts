@@ -319,6 +319,29 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(p2.refunds - p1.refunds).toBe(order.order.subtotal);
   });
 
+  it("brings the P&L back to where it was when every item of a half-paid order is voided (review 5565726091)", async () => {
+    const date = String((await shift()).businessDate).slice(0, 10);
+    const pnl = async () =>
+      (await profitAndLoss(db, { merchantId: MERCHANT, storeIds: null }, { storeId: STORE, from: date, to: date, channel: null })).stores.find((s) => s.storeId === STORE)!;
+    const p0 = await pnl();
+    const order = await newOrder(false);
+    const half = Math.round(order.order.grandTotal / 2);
+    await pay(order.id, half);
+    const lines = [
+      { itemId: order.nasi, qty: 3 },
+      { itemId: order.croissant, qty: 2 },
+    ];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    // The guest gets back the half they paid; the order keeps its totals and owes nothing.
+    expect(done.order).toMatchObject({ status: "cancelled", grandTotal: order.order.grandTotal, outstanding: 0, refundTotal: half });
+    const p2 = await pnl();
+    // The sale is in gross and wholly back out as its refund: no profit from money never taken.
+    expect(p2.gross - p0.gross).toBe(order.order.subtotal);
+    expect(p2.refunds - p0.refunds).toBe(order.order.subtotal);
+    expect(p2.net).toBe(p0.net);
+  });
+
   it("shows a pending card refund on the shift apart from money given back, and keeps it in bersih (review of #312)", async () => {
     const before = await shift();
     const card = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "edc_debit") ?? { amount: 0, refunded: 0, refundPending: 0 };

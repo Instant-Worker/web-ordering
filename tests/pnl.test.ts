@@ -375,6 +375,16 @@ describe.skipIf(!testDatabaseUrl)("profit and loss against PostgreSQL (migration
     const report = await profitAndLoss(db, full, { ...october, storeId: kota });
     expect(report.stores.find((s) => s.storeId === kota)).toMatchObject({ gross: 100_000, discounts: 10_000, refunds: 90_000, net: 0 });
   });
+
+  it("reads an older cancelled order whose totals were already 0 from its refunds, so a past period keeps them (Hermes 6256763978)", async () => {
+    // Before #312 a cancel repriced the order to 0. Paid 50.000 and refunded in full, it is read as a
+    // sale of the money refunded and the same refund: in gross and refunds, net 0. No row is changed.
+    const lama = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "LMA", name: "Nostro Cafe Lama" }).returning("id").executeTakeFirstOrThrow()).id;
+    const c = await order({ store: lama, status: "cancelled", subtotal: 0 });
+    await pay({ order: c.id }, 50_000, [50_000]);
+    const report = await profitAndLoss(db, full, { ...october, storeId: lama });
+    expect(report.stores.find((s) => s.storeId === lama)).toMatchObject({ gross: 50_000, discounts: 0, refunds: 50_000, net: 0 });
+  });
 });
 
 describe("the P&L period from the query string", () => {
