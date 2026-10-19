@@ -8,6 +8,8 @@ import { crmOverview } from "@/server/crm/reports";
 import { DailyChart, Meters, StackBar } from "./_ui/Charts";
 import { CountUp } from "./_ui/CountUp";
 import { SOURCE_LABELS, formatIdr, formatNumber, formatPercent } from "./_ui/format";
+import { loadReadyCards } from "./_lib/suggestions";
+import { ReadySuggestions } from "./_ui/ReadySuggestions";
 
 export const metadata = { title: "Ringkasan pelanggan · Servana Studio" };
 
@@ -20,9 +22,10 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const crm = crmDb(getDb());
   const now = new Date();
   const from = new Date(now.getTime() - PERIOD_DAYS * 86_400_000);
-  const [overview, reco] = await Promise.all([
+  const [overview, reco, ready] = await Promise.all([
     crmOverview(crm, access.merchantId, from, now, storeScope),
     recommendationPerformance(crm, access.merchantId, from, storeScope),
+    loadReadyCards(slug, access, storeScope, now),
   ]);
   const base = `/admin/m/${slug}/crm`;
 
@@ -69,6 +72,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
           Kirim promo
         </Link>
       </header>
+
+      <ReadySuggestions slug={slug} data={ready} />
 
       <div className="crm-grid crm-kpis">
         {kpis.map((kpi, i) => (

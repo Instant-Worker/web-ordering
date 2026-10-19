@@ -33,6 +33,11 @@ export interface QuickPromoInput {
   reward: PromoReward;
   rewardValidDays: number;
   holdoutPercent: number;
+  /**
+   * Fixes who lands in the holdout. A suggestion passes its own seed so the
+   * people it promised to hold back are the same people the send holds back.
+   */
+  holdoutSeed?: string;
   attributionDays: number;
   /** When to send; null is now (after SEND_GRACE_MS). */
   sendAt: Date | null;
@@ -156,6 +161,7 @@ export async function createQuickPromo(
         template_id: input.templateId,
         voucher_program_id: voucherProgramId,
         holdout_percent: input.holdoutPercent,
+        holdout_seed: input.holdoutSeed ?? null,
         attribution_days: input.attributionDays,
         status: "scheduled",
         scheduled_at: sendAt,

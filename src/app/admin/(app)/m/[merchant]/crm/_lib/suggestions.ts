@@ -1,0 +1,115 @@
+import "server-only";
+import { hasPermission } from "@/server/auth/policy";
+import type { MerchantAccess } from "@/server/auth/service";
+import { loadSenderNames } from "@/server/crm-bridge";
+import { crmDb } from "@/server/crm/db";
+import { formatDateId, promoCapDays, rewardSentence, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import type { StoreScope } from "@/server/crm/scope";
+import { senderNameFor } from "@/server/crm/sender-names";
+import { STYLE_LABELS, findStyle, promoStyleKey, readyStyleKeys, type PromoStyle } from "@/server/crm/styles";
+import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, type Suggestion } from "@/server/crm/suggestions";
+import { CRM_TIME_ZONE } from "@/server/crm/time";
+import { getDb } from "@/server/db/client";
+import { feedbackSummary } from "@/server/feedback/feedback";
+import { formatIdr, formatNumber } from "../_ui/format";
+import type { ReadyCard, ReadyCards } from "../_ui/ReadySuggestions";
+
+/** Ratings that need the owner's attention: the feedback page's default view (#400 unit 2). */
+const LOW_RATING_MAX = 3;
+/** Shown in place of each customer's own voucher code in a preview. */
+const CODE_MASK = "••••••";
+
+/**
+ * The "Yang bisa Anda lakukan sekarang" cards for one staff member (#400 unit 6, spec §10 A): ready
+ * promos and the points reminder for staff who may send them, low ratings of the last 7 days for
+ * everyone who reads CRM. At most three. Ready promos are merchant-wide, so staff limited to some
+ * stores see only the ratings card, counted in their stores.
+ */
+export async function loadReadyCards(slug: string, access: MerchantAccess, storeScope: StoreScope, now = new Date()): Promise<ReadyCards> {
+  const db = getDb();
+  // The last 7 Jakarta days, today included: the same whole days the feedback page's filter shows.
+  const fromDay = new Intl.DateTimeFormat("en-CA", { timeZone: CRM_TIME_ZONE }).format(new Date(now.getTime() - 6 * 86_400_000));
+  const crm = crmDb(db);
+  const merchantId = access.merchantId;
+  const mode = senderModes().whatsapp;
+  const whatsAppReady = mode !== "off";
+  // A voucher in the message needs crm.write as well (a campaign-only role sends reward "Tanpa").
+  const maySend = !storeScope && hasPermission(access, "crm.campaign") && hasPermission(access, "crm.write");
+  const mayRemind = !storeScope && hasPermission(access, "crm.campaign");
+  const [suggestions, ratings] = await Promise.all([
+    maySend || mayRemind ? listSuggestions(crm, merchantId, now) : Promise.resolve([] as Suggestion[]),
+    feedbackSummary(db, merchantId, { from: new Date(`${fromDay}T00:00:00+07:00`) }, storeScope),
+  ]);
+  const cards: ReadyCard[] = [];
+  const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
+  const [ready, names, capDays] = needs
+    ? await Promise.all([
+        readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
+        loadSenderNames(db, merchantId),
+        promoCapDays(crm, merchantId),
+      ])
+    : [new Set<string>(), null, 0];
+  for (const s of suggestions) {
+    const promoKind = SUGGESTION_PROMO_KIND[s.kind];
+    if (promoKind && maySend && s.reward && names) {
+      const name = (await previewName(crm, merchantId, s.rules, now)) ?? "Kak";
+      const expiresAt = new Date(now.getTime() + s.reward.validDays * 86_400_000);
+      const hadiah = rewardSentence(
+        { name: "", discountType: "amount", value: s.reward.amount, maxDiscount: null, minSpend: s.reward.minSpend },
+        { code: CODE_MASK, expiresAt },
+      );
+      const vars = { nama: name, cabang: senderNameFor(names, null), hadiah, berlaku_sampai: formatDateId(expiresAt) };
+      const birthday = s.kind === "birthday_week";
+      cards.push({
+        id: s.id,
+        kind: "promo",
+        tag: birthday ? "Ulang tahun" : "Saran siap kirim",
+        title: birthday ? `${formatNumber(s.audience)} pelanggan ulang tahun minggu ini` : `${formatNumber(s.audience)} pelanggan setia lama tidak datang`,
+        detail: `Voucher ${formatIdr(s.reward.amount)} sudah disiapkan.`,
+        button: birthday ? "Kirim ucapan" : "Kirim ajakan",
+        sheet: {
+          title: birthday ? "Ucapkan selamat ulang tahun" : "Ajak kembali pelanggan setia",
+          to: birthday ? `${formatNumber(s.audience)} pelanggan` : `${formatNumber(s.audience)} pelanggan setia`,
+          toNote: birthday ? "ulang tahun dalam 7 hari" : "belum datang 30+ hari",
+          reward: `Voucher ${formatIdr(s.reward.amount)}`,
+          rewardNote: `belanja minimal ${formatIdr(s.reward.minSpend)}, berlaku ${s.reward.validDays} hari`,
+          audience: s.audience,
+          filterNote:
+            `${formatNumber(s.audience)} orang sudah disaring: setuju terima promo, punya nomor` +
+            (capDays > 0 ? `, belum dapat promo ${capDays} hari terakhir.` : ".") +
+            (s.heldOut > 0 ? ` ${formatNumber(s.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : "") +
+            " Kode voucher berbeda untuk tiap orang.",
+          styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
+            const key = promoStyleKey(promoKind, style);
+            return { key, label: STYLE_LABELS[style], parts: previewParts(findStyle(key)!.body, vars), ready: ready.has(key) };
+          }),
+        },
+      });
+    } else if (!promoKind && mayRemind) {
+      cards.push({
+        id: s.id,
+        kind: "remind",
+        tag: "Poin",
+        title: `Poin ${formatNumber(s.audience)} pelanggan hangus dalam 7 hari`,
+        detail: "Pengingat poin sudah disiapkan. Ingatkan menyalakan pesan otomatis “Poin akan hangus”.",
+        button: "Ingatkan",
+      });
+    }
+  }
+  const low = ratings.perRating.filter((r) => r.rating <= LOW_RATING_MAX).reduce((sum, r) => sum + r.count, 0);
+  if (low > 0) {
+    cards.push({
+      id: "ratings",
+      kind: "ratings",
+      tag: "Penilaian tamu",
+      title: `${formatNumber(low)} penilaian rendah minggu ini`,
+      detail: `Nilai 1 sampai ${LOW_RATING_MAX} dari tamu dalam 7 hari terakhir.`,
+      button: "Lihat",
+    });
+  }
+  return {
+    cards: cards.slice(0, 3),
+    whatsAppReady,
+    feedbackHref: `/admin/m/${slug}/crm/feedback?rating=low&from=${fromDay}`,
+  };
+}

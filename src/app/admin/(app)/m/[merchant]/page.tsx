@@ -13,6 +13,7 @@ import { CardVisibilityButton } from "./_home/CardVisibilityButton";
 import { showSetupCardAction } from "./_home/setup-actions";
 import { orderBaseUrl } from "./order-base-url";
 import { TodayCard } from "./_home/TodayCard";
+import { CustomersCard } from "./_home/CustomersCard";
 import "./crm/crm.css";
 import "./_home/home.css";
 import "../../../onboarding.css";
@@ -76,6 +77,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
         </CardVisibilityButton>
       )}
       <TodayCard slug={slug} today={performance.today} />
+      <CustomersCard slug={slug} access={access} />
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );

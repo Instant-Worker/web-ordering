@@ -4,6 +4,7 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import type { SenderNames, SenderNamesLookup } from "./contracts";
 import { CrmError } from "./errors";
+import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
 import { senderNameForCustomer } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
@@ -20,8 +21,8 @@ export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
 export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
 
-/** Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM. */
-export const CRM_TIME_ZONE = "Asia/Jakarta";
+// Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM.
+export { CRM_TIME_ZONE, localDate };
 
 export const TEMPLATE_VARIABLES = [
   { key: "nama", label: "Nama depan pelanggan", example: "Rani" },
@@ -74,12 +75,6 @@ export function formatDateId(date: Date): string {
   return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CRM_TIME_ZONE }).format(date);
 }
 
-/** The calendar date in CRM_TIME_ZONE as { year, month, day }. */
-export function localDate(now: Date): { year: number; month: number; day: number } {
-  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: CRM_TIME_ZONE }).formatToParts(now);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
 
 // ---------------------------------------------------------------- Sender
 
