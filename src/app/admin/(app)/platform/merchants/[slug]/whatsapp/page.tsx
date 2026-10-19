@@ -119,7 +119,7 @@ export default async function PlatformWhatsAppPage({ params }: { params: Promise
       <section className="studio-section" aria-labelledby="wa-styles">
         <h2 id="wa-styles">Gaya pesan</h2>
         <ul className="platform-wa-list">
-          {styles.map(({ style, providerTemplateName, providerVariables }) => (
+          {styles.map(({ style, body, providerTemplateName, providerVariables }) => (
             <li key={style.key}>
               <details>
                 <summary>
@@ -133,7 +133,7 @@ export default async function PlatformWhatsAppPage({ params }: { params: Promise
                   merchantId={merchant.id}
                   styleKey={style.key}
                   templateId=""
-                  body={style.body}
+                  body={body}
                   providerTemplateName={providerTemplateName}
                   providerVariables={providerVariables}
                   qontak={qontak}

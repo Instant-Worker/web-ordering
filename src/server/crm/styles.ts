@@ -168,6 +168,11 @@ export async function ensureStyleTemplate(db: CrmConn, merchantId: string, key: 
 export interface StyleSetup {
   style: MessageStyle;
   templateId: string | null;
+  /**
+   * The body saved for this merchant, which is what was registered with Qontak; the catalogue's body
+   * until the style is first used. A later catalogue change never rewrites a saved row (#438 review).
+   */
+  body: string;
   /** The Qontak template id the technical admin entered; null until then. */
   providerTemplateName: string | null;
   providerVariables: string[] | null;
@@ -177,14 +182,20 @@ export interface StyleSetup {
 export async function listStyleSetup(db: CrmConn, merchantId: string): Promise<StyleSetup[]> {
   const rows = await db
     .selectFrom("crm_message_templates")
-    .select(["id", "style_key", "provider_template_name", "provider_variables"])
+    .select(["id", "style_key", "body", "provider_template_name", "provider_variables"])
     .where("merchant_id", "=", merchantId)
     .where("style_key", "is not", null)
     .execute();
   const byKey = new Map(rows.map((r) => [r.style_key!, r]));
   return MESSAGE_STYLES.map((style) => {
     const row = byKey.get(style.key);
-    return { style, templateId: row?.id ?? null, providerTemplateName: row?.provider_template_name ?? null, providerVariables: row?.provider_variables ?? null };
+    return {
+      style,
+      templateId: row?.id ?? null,
+      body: row?.body ?? style.body,
+      providerTemplateName: row?.provider_template_name ?? null,
+      providerVariables: row?.provider_variables ?? null,
+    };
   });
 }
 
@@ -246,16 +257,20 @@ export async function setProviderTemplate(
   options: { requireUuid: boolean },
 ): Promise<ProviderChange> {
   const name = providerTemplateName?.trim() || null;
-  if (name && options.requireUuid && !UUID.test(name)) throw new CrmError("ID template Qontak berbentuk UUID, salin dari halaman template di Qontak.");
+  if (name && options.requireUuid && !UUID.test(name)) throw new CrmError("ID Qontak berbentuk UUID, salin dari pesan yang sudah disetujui di Qontak.");
   const template =
     "styleKey" in target ? await ensureStyleTemplate(db, merchantId, target.styleKey) : await getTemplate(db, merchantId, target.templateId);
-  if (!template || template.channel !== "whatsapp") throw new CrmError("Template WhatsApp tidak ditemukan.", "not_found");
+  if (!template || template.channel !== "whatsapp") throw new CrmError("Isi pesan WhatsApp tidak ditemukan.", "not_found");
   const variables = providerVariables?.length ? providerVariables : null;
   validateTemplate({ ...template, providerTemplateName: name, providerVariables: variables });
   if (variables) {
+    // Exactly the variables the body uses, each once (validateTemplate refuses a repeat): Qontak fills
+    // {{1}}…{{n}} in this order, so a missing one leaves a gap and an extra one shifts every value after it (#438 review).
     const used = new Set(templateVariables(template.body));
     const missing = [...used].filter((key) => !variables.includes(key));
     if (missing.length) throw new CrmError(`Urutan variabel belum memuat ${missing.map((k) => `{{${k}}}`).join(", ")} yang dipakai di isi pesan.`);
+    const extra = [...new Set(variables.filter((key) => !used.has(key)))];
+    if (extra.length) throw new CrmError(`Urutan variabel memuat ${extra.map((k) => `{{${k}}}`).join(", ")} yang tidak dipakai di isi pesan.`);
   }
   const before = { providerTemplateName: template.providerTemplateName, providerVariables: template.providerVariables };
   await db

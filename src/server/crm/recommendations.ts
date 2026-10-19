@@ -529,19 +529,19 @@ export function validateOfferRule(
   if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama aturan wajib diisi, maksimal 80 karakter.");
   if (!OFFER_TYPES.includes(input.offerType)) throw new CrmError("Jenis penawaran tidak dikenal.");
   if (!input.headline.trim() || input.headline.trim().length > 80) throw new CrmError("Judul penawaran wajib diisi, maksimal 80 karakter.");
-  if (input.triggerDishId && input.triggerCategoryId) throw new CrmError("Pilih pemicu menu atau kategori, bukan keduanya.");
-  if (input.triggerDishId && !known.dishIds.has(input.triggerDishId)) throw new CrmError("Menu pemicu tidak ditemukan.");
-  if (input.triggerCategoryId && !known.categoryIds.has(input.triggerCategoryId)) throw new CrmError("Kategori pemicu tidak ditemukan.");
+  if (input.triggerDishId && input.triggerCategoryId) throw new CrmError("Pilih menu atau kategori di keranjang, bukan keduanya.");
+  if (input.triggerDishId && !known.dishIds.has(input.triggerDishId)) throw new CrmError("Menu di keranjang tidak ditemukan.");
+  if (input.triggerCategoryId && !known.categoryIds.has(input.triggerCategoryId)) throw new CrmError("Kategori di keranjang tidak ditemukan.");
   if (!known.dishIds.has(input.offerDishId)) throw new CrmError("Menu yang ditawarkan tidak ditemukan.");
   if (input.offerType === "upsize") {
-    if (!input.triggerDishId) throw new CrmError("Upsize perlu menu pemicu.");
+    if (!input.triggerDishId) throw new CrmError("Upsize perlu menu di keranjang.");
     if (!input.offerOptionId || !known.optionIds.has(input.offerOptionId)) throw new CrmError("Upsize perlu pilihan ukuran yang ditawarkan.");
     if (input.offerDishId !== input.triggerDishId) throw new CrmError("Upsize menawarkan ukuran lain dari menu yang sama.");
   } else if (input.offerOptionId) {
     throw new CrmError("Pilihan kustomisasi hanya untuk upsize.");
   }
   if (input.offerType !== "upsize" && input.triggerDishId === input.offerDishId) {
-    throw new CrmError("Menu yang ditawarkan harus berbeda dari menu pemicu.");
+    throw new CrmError("Menu yang ditawarkan harus berbeda dari menu di keranjang.");
   }
   if (!Number.isInteger(input.minCartTotal) || input.minCartTotal < 0) throw new CrmError("Minimal belanja tidak valid.");
   if (input.specialPrice !== null && (!Number.isInteger(input.specialPrice) || input.specialPrice < 0)) {

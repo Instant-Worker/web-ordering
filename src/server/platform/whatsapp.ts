@@ -30,7 +30,7 @@ export async function setWhatsAppTemplate(db: Kysely<DB>, adminId: string, merch
   } else if (isUuid(form.templateId)) {
     target = { templateId: form.templateId };
   } else {
-    throw new PlatformError("Template WhatsApp tidak ditemukan.");
+    throw new PlatformError("Isi pesan WhatsApp tidak ditemukan.");
   }
   await db.transaction().execute(async (trx) => {
     const merchant = await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).where("deleted_at", "is", null).executeTakeFirst();

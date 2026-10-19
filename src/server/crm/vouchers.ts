@@ -112,7 +112,7 @@ export function validateVoucherProgram(input: VoucherProgramInput): void {
 }
 
 /**
- * The merchant's voucher programmes with their numbers. With a scope, programmes valid only at other
+ * The merchant's saved voucher programmes with their numbers. With a scope, programmes valid only at other
  * stores are left out, "issued" counts vouchers of customers who ordered at the scope's stores, and
  * "used" counts redemptions on orders placed at those stores.
  */
@@ -135,6 +135,8 @@ export async function listVoucherPrograms(db: CrmConn, merchantId: string, scope
       ),
     ])
     .where("p.merchant_id", "=", merchantId)
+    // A voucher made on the spot for one promo is part of that promo, not a saved programme (ADR-069).
+    .where("p.is_one_off", "=", false)
     .orderBy("p.is_active", "desc")
     .orderBy("p.created_at", "desc")
     .execute();
@@ -170,10 +172,12 @@ export async function saveVoucherProgram(
   id: string | null,
   input: VoucherProgramInput,
   known?: KnownVoucherIds,
+  /** Made on the spot for one promo; hidden from the saved list (ADR-069). New rows only. */
+  oneOff = false,
 ): Promise<string> {
   validateVoucherProgram(input);
   if (known) {
-    checkKnownIds(input.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+    checkKnownIds(input.storeIds, known.storeIds, "Cabang yang dipilih tidak ditemukan. Muat ulang halaman.");
     if (input.discountType === "free_dish") checkKnownIds(input.freeDishId ? [input.freeDishId] : [], known.dishIds, "Menu gratis tidak ditemukan.");
   }
   const values = {
@@ -209,7 +213,7 @@ export async function saveVoucherProgram(
     }
     const row = await db
       .insertInto("crm_voucher_programs")
-      .values({ ...values, merchant_id: merchantId })
+      .values({ ...values, merchant_id: merchantId, is_one_off: oneOff })
       .returning("id")
       .executeTakeFirstOrThrow();
     return row.id;
@@ -328,11 +332,11 @@ export async function redeemReward(
       if (earlier && bought) return { voucherId: bought.id, code: bought.code, pointsSpent: -earlier.points, expiresAt: bought.expires_at, duplicate: true };
     }
     if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
-      throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
+      throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
     }
-    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
+    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk level yang lebih tinggi.", "tier_too_low");
     if (input.storeId && program.storeIds && !program.storeIds.includes(input.storeId)) {
-      throw new CrmError("Hadiah ini tidak berlaku di toko ini.", "store");
+      throw new CrmError("Hadiah ini tidak berlaku di cabang ini.", "store");
     }
     if (program.startsAt && program.startsAt > now) throw new CrmError("Hadiah ini belum bisa ditukar.", "not_started");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });
@@ -449,13 +453,13 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
   if (program.startsAt && program.startsAt > now) return { ok: false, reason: "Voucher ini belum bisa dipakai.", code: "not_started" };
   if (program.endsAt && program.endsAt <= now) return { ok: false, reason: "Voucher ini sudah berakhir.", code: "ended" };
   if (program.storeIds && !program.storeIds.includes(ctx.storeId)) {
-    return { ok: false, reason: "Voucher ini tidak berlaku di toko ini.", code: "store" };
+    return { ok: false, reason: "Voucher ini tidak berlaku di cabang ini.", code: "store" };
   }
   if (program.channels && !program.channels.includes(ctx.channel)) {
     return { ok: false, reason: "Voucher ini tidak berlaku untuk jenis pesanan ini.", code: "channel" };
   }
   if (program.minTierRank > 0 && (ctx.customerTierRank ?? 0) < program.minTierRank) {
-    return { ok: false, reason: "Voucher ini khusus tier yang lebih tinggi.", code: "tier" };
+    return { ok: false, reason: "Voucher ini khusus level pelanggan yang lebih tinggi.", code: "tier" };
   }
   if (ctx.subtotal < program.minSpend) {
     return {
