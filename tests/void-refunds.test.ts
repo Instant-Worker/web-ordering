@@ -15,6 +15,7 @@ import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
 import { profitAndLoss } from "@/server/pnl/report";
 import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
+import { shiftSummary } from "@/server/counter/shifts";
 import { setOwnPin } from "@/server/staff/pin";
 
 /*
@@ -340,6 +341,43 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     expect(p2.gross - p0.gross).toBe(order.order.subtotal);
     expect(p2.refunds - p0.refunds).toBe(order.order.subtotal);
     expect(p2.net).toBe(p0.net);
+  });
+
+  it("puts a cash refund on the shift that gave it back, not on the one that took the payment (review 5566116602)", async () => {
+    const cash = (s: Loose) => s.payments.find((p: { method: string }) => p.method === "cash_at_counter") ?? { count: 0, amount: 0, refunded: 0 };
+    const b0 = await shift();
+    // Shift A took the payment and closed; shift B is open on the device when the money goes back.
+    const order = await newOrder(false);
+    await pay(order.id, order.order.grandTotal);
+    const a = (
+      await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, opened_by: member.budi, closed_by: member.budi, status: "closed", opening_cash: 0, expected_cash: order.order.grandTotal, business_date: b0.businessDate, opened_at: later(-120), closed_at: later(-60) })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    await db.updateTable("payments").set({ shift_id: a }).where("order_id", "=", order.id).execute();
+    await db.updateTable("orders").set({ shift_id: a }).where("id", "=", order.id).execute();
+    const a0 = await shiftSummary(db, STORE, a);
+
+    const lines = [{ itemId: order.croissant, qty: 1 }];
+    const approval = data(await approve({ action: "void", orderId: order.id, lines }));
+    const done = data(await call("POST", `orders/${order.id}/void`, { session: rina, body: { lines, reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const back = done.refunds[0].amount as number;
+    expect(back).toBeGreaterThan(0);
+    expect((await refundsOf(order.id))[0]).toMatchObject({ status: "succeeded", shift_id: b0.id });
+
+    // A's sheet is as it closed: its cash row is the payment, nothing given back, and it adds up to its expected cash.
+    const a1 = await shiftSummary(db, STORE, a);
+    expect(cash(a1)).toMatchObject({ count: 1, amount: order.order.grandTotal, refunded: 0 });
+    expect(a1.cashRefunds).toBe(0);
+    expect(cash(a1).amount - cash(a1).refunded).toBe(a1.expectedCash - a1.openingCash);
+    expect(cash(a1)).toEqual(cash(a0));
+    // B carries the refund, once: in the drawer, not on a method row for a payment it never took.
+    const b1 = await shift();
+    expect(b1.cashRefunds - b0.cashRefunds).toBe(back);
+    expect(b1.expectedCash - b0.expectedCash).toBe(-back);
+    expect(cash(b1)).toEqual(cash(b0));
   });
 
   it("shows a pending card refund on the shift apart from money given back, and keeps it in bersih (review of #312)", async () => {
