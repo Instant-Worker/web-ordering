@@ -465,6 +465,28 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           expect(view.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([null, null]);
         });
 
+        it("ends when a ticket queued before 0077 names no items and goes to the printer (review 5569461243 of #380)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          // As the previous app version queued it during a rolling deploy.
+          await db.updateTable("print_jobs").set({ order_item_ids: null }).where("id", "=", job.id).execute();
+          const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
+          expect(claim.claimed).toBe(true);
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+          refusedForPin(await cancel(order.id, at(20)));
+        });
+
+        it("stamps a legacy ticket's items when the device reports it printed, too", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          await db.updateTable("print_jobs").set({ order_item_ids: null }).where("id", "=", job.id).execute();
+          const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
+          // Unstamped again, as if the claim had come from the previous version.
+          await db.updateTable("order_items").set({ kitchen_sent_at: null }).where("order_id", "=", order.id).execute();
+          data(await call("PATCH", `print-jobs/${job.id}`, { session: dewi, body: { attempt: claim.attempt, outcome: "printed" }, now: at(15) }));
+          expect(await sentAt(order.id)).toEqual([at(15).getTime(), at(15).getTime()]);
+        });
+
         it("ends with a manual \"Cetak ulang dapur\" of items that never had a ticket (PM, #363)", async () => {
           const order = await newOrder(false);
           await queueTicket(order.id, at(10), true);
