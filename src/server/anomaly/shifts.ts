@@ -794,6 +794,9 @@ export function parseThreshold(signal: Signal, value: unknown): number {
   return n;
 }
 
+/** Why an account limited to some stores sees the thresholds but cannot change them. */
+export const THRESHOLDS_LIMITED_MESSAGE = "Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah ambang peringatan yang berlaku untuk semua toko.";
+
 /**
  * Changes the merchant's thresholds (null = back to the default), records each change and rescores
  * the last 30 days. Only values that differ from the one in force are written, so saving the same
@@ -801,11 +804,14 @@ export function parseThreshold(signal: Signal, value: unknown): number {
  */
 export async function setThresholds(
   db: Kysely<DB>,
-  actor: Pick<LabelActor, "merchantId" | "membershipId" | "canLabel">,
+  actor: Pick<LabelActor, "merchantId" | "storeIds" | "membershipId" | "canLabel">,
   next: Partial<Record<Signal, number | null>>,
   now = new Date(),
 ): Promise<Signal[]> {
   if (!actor.canLabel || !actor.membershipId) throw new AnomalyError("Akun Anda tidak punya izin mengubah ambang peringatan.");
+  // The thresholds apply to every store and the change rescores every store, so only an account
+  // that manages all stores may change them (#498).
+  if (actor.storeIds !== null) throw new AnomalyError(THRESHOLDS_LIMITED_MESSAGE);
   const run = async (trx: Kysely<DB>) => {
     // Two owners saving at once: one after the other, so each "from" is the value really in force.
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`anomaly-thresholds:${actor.merchantId}`}, 0))`.execute(trx);

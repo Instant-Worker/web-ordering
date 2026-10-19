@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { cashierNumbers, listFlaggedShifts, shortDate, thresholdPanel } from "@/server/anomaly/shifts";
+import { cashierNumbers, listFlaggedShifts, shortDate, THRESHOLDS_LIMITED_MESSAGE, thresholdPanel } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { parseReportFilter } from "@/server/reports/filters";
 import { storesFor, todayFor } from "@/server/reports/scope";
@@ -153,7 +153,12 @@ export default async function ShiftAnomaliesPage({
         </ul>
       )}
 
-      <ThresholdPanel slug={slug} panel={thresholds} canEdit={canLabel} />
+      <ThresholdPanel
+        slug={slug}
+        panel={thresholds}
+        canEdit={canLabel && scope.storeIds === null}
+        lockedReason={canLabel && scope.storeIds !== null ? THRESHOLDS_LIMITED_MESSAGE : undefined}
+      />
 
       <section className="crm-card crm-section anomaly-about crm-rise" style={{ "--i": 13 } as CSSProperties} aria-labelledby="anomaly-about">
         <h2 id="anomaly-about">Cara kerja tanda ini</h2>
