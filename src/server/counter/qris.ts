@@ -91,7 +91,7 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
   if (!row) throw notFound("Pembayaran QRIS");
   const ctx: CounterContext = { db, device, actor, now, at: now, offline: false, orderBaseUrl: null };
   const bill = await paymentResult(ctx, targetOf(row), row.id);
-  const print = await receiptOutcome(ctx, row);
+  const print = await receiptOutcome(ctx, row, now);
   return {
     payment: {
       id: row.id,
@@ -110,14 +110,26 @@ async function answer(db: Kysely<DB>, device: CounterDevice, actor: CounterActor
   };
 }
 
+/** How long after settlement a missing receipt job is taken as "not queued yet" rather than "not queued". */
+export const RECEIPT_QUEUE_GRACE_MS = 5_000;
+
 /**
  * What became of the receipt of a paid QRIS, for the counter's answer: nothing to say unless this QRIS
- * cleared the bill (its orders were paid at the same moment); then the receipt (the bill, for a table)
- * was queued at settlement, skipped by the store's takeaway setting, or why it was not.
+ * cleared the bill; then the receipt (the bill, for a table) was queued at settlement, skipped by the
+ * store's takeaway setting, or why it was not. The job is written just after the payment commits, so
+ * within RECEIPT_QUEUE_GRACE_MS of settlement, with a printer in place, the answer is "not known yet"
+ * (`printPending`), neither sent nor failed; the counter asks again after the window (reviews of #356, #358).
  */
-async function receiptOutcome(ctx: CounterContext, row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null }): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off" }> {
+async function receiptOutcome(
+  ctx: CounterContext,
+  row: { status: string; paid_at: Date | null; order_id: string | null; table_session_id: string | null },
+  now: Date,
+): Promise<{ printError: string | null; printSkipped?: "takeaway_receipt_off"; printPending?: true }> {
   if (row.status !== "paid" || !row.paid_at) return { printError: null };
   const target = targetOf(row);
+  // "This QRIS cleared the bill" is read as "its orders were paid at the moment it was": the settle path
+  // in applyCounterQrisStatus stamps payments.paid_at and, through contextFor's `at`, orders.paid_at
+  // with the same `now`. Change one and change the other.
   const cleared = await ctx.db
     .selectFrom("orders")
     .select("channel")
@@ -138,7 +150,11 @@ async function receiptOutcome(ctx: CounterContext, row: { status: string; paid_a
   if (target.kind === "order" && cleared.channel === "takeaway" && !(await loadPrintSettings(ctx.db, ctx.device.merchantId, ctx.device.storeId)).takeawayReceipt) {
     return { printError: null, printSkipped: "takeaway_receipt_off" };
   }
-  return { printError: (await receiptPrinterProblem(ctx)) ?? "Struk belum masuk antrean cetak." };
+  const problem = await receiptPrinterProblem(ctx);
+  if (problem) return { printError: problem };
+  // Measured from settlement (the payment's own stamp), so polling again does not extend it.
+  if (now.getTime() - new Date(row.paid_at).getTime() < RECEIPT_QUEUE_GRACE_MS) return { printError: null, printPending: true };
+  return { printError: "Struk belum masuk antrean cetak." };
 }
 
 /**
@@ -448,6 +464,7 @@ export async function applyCounterQrisStatus(
       const wasPending = payment.status === "pending";
       await trx
         .updateTable("payments")
+        // The same `now` as orders.paid_at in settle() below (contextFor's `at`); receiptOutcome relies on it.
         .set({ ...provider, status: "paid", paid_at: now, provider_transaction_id: status.transactionId, verified_via: source })
         .where("id", "=", payment.id)
         .execute();
