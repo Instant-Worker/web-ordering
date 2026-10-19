@@ -45,11 +45,11 @@ export function FeaturedPicker({ action, storeId, dishes, initial, inherited, ma
   const dirty = ids.join() !== initial.join();
 
   return (
-    <ActionForm action={action} className="admin-form studio-featured" aria-label="Dish unggulan">
+    <ActionForm action={action} className="admin-form studio-featured" aria-label="Item unggulan">
       <input type="hidden" name="storeId" value={storeId} />
       <input type="hidden" name="dishIds" value={JSON.stringify(ids)} />
       {ids.length === 0 ? (
-        <p className="studio-empty">Belum ada dish unggulan. Tamu melihat menu sesuai urutan kategori.</p>
+        <p className="studio-empty">Belum ada item unggulan. Tamu melihat menu sesuai urutan kategori.</p>
       ) : (
         <ol className="studio-featured-list">
           {ids.map((id, index) => {
@@ -98,10 +98,10 @@ export function FeaturedPicker({ action, storeId, dishes, initial, inherited, ma
       {!disabled && ids.length < max && (
         <div className="studio-featured-add">
           <label>
-            Tambah dish unggulan
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama dish atau kategori" />
+            Tambah item unggulan
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Cari nama item atau kategori" />
           </label>
-          <ul className="studio-featured-matches" aria-label="Dish yang bisa ditambahkan">
+          <ul className="studio-featured-matches" aria-label="Item yang bisa ditambahkan">
             {matches.map((dish) => (
               <li key={dish.id}>
                 <button type="button" onClick={() => setIds((current) => [...current, dish.id])} aria-label={`Jadikan ${dish.name} unggulan`}>

@@ -80,7 +80,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           </span>
           <div>
             <h2 id="stores-title">Toko</h2>
-            <p>Buka toko di Studio untuk mengatur channel, jam buka, meja, perangkat Counter dan pengaturannya.</p>
+            <p>Buka toko di Studio untuk mengatur cara pesan, jam buka, meja, perangkat Counter dan pengaturannya.</p>
           </div>
         </header>
         <ul className="platform-stores">
@@ -111,7 +111,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                         {CHANNEL_NAMES[channel] ?? channel}
                       </span>
                     ))
-                  : "Belum ada channel aktif"}
+                  : "Belum ada cara pesan aktif"}
               </p>
               <p className="studio-card-meta">
                 <span>{store.tableCount} meja</span>

@@ -386,7 +386,7 @@ export default async function StorePage({
             <h2 id="judul-mode">Mode pesanan</h2>
             <p>
               Cara pesan khusus cabang ini dengan link dan QR sendiri, misalnya room service yang menanyakan nomor kamar. Mode ikut harga
-              dan cara bayar channel dasarnya. <Link href={`/admin/m/${slug}/forms`}>Atur form pesanan</Link>
+              dan cara bayar dari cara pesan dasarnya. <Link href={`/admin/m/${slug}/forms`}>Atur form pesanan</Link>
             </p>
           </div>
         </header>
@@ -567,7 +567,7 @@ export default async function StorePage({
           )}
           {!pos.configError && !pos.priceChannelEnabled && (
             <p>
-              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
+              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti cara pesan harga POS.
             </p>
           )}
           <p>{menuPush.text}</p>

@@ -331,7 +331,7 @@ const TIMING_NAMES: Record<string, string> = {
   open_bill: "open bill",
 };
 const channelName = (channel: string) => (CHANNEL_NAMES[channel] ?? channel).toLowerCase();
-const channelList = (channels: readonly string[] | null) => (channels ? channels.map(channelName).join(", ") : "semua channel");
+const channelList = (channels: readonly string[] | null) => (channels ? channels.map(channelName).join(", ") : "semua cara pesan");
 /** A rate as the charges page writes it: "7,5%", "10%", "100%". */
 export const percentText = (rate: string) => `${canonicalRate(rate).replace(".", ",")}%`;
 const rupiah = (value: string | number) => formatIdr(Number(value));
@@ -415,7 +415,7 @@ const channels: GroupOps<ChannelConfig[]> = {
       ];
       return { key: c.channel, label: CHANNEL_NAMES[c.channel], value: parts.filter(Boolean).join(", "), fallback: "nonaktif" };
     }),
-  empty: "Tidak ada channel",
+  empty: "Tidak ada cara pesan",
   records: (state) => state.map((c) => ({ table: "store_channels", key: c.channel, value: c })),
   write: async (trx, ctx, state) => {
     for (const config of state) {
@@ -831,12 +831,12 @@ const prices: GroupOps<PricesState> = {
     })),
     ...state.options.map((o) => ({
       key: `option:${o.option_id}:${o.channel ?? ""}`,
-      label: `${o.name} (${o.channel ? channelName(o.channel) : "semua channel"})`,
+      label: `${o.name} (${o.channel ? channelName(o.channel) : "semua cara pesan"})`,
       value: signedRupiah(o.price_delta),
       fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
     })),
   ],
-  empty: "Harga dasar, semua dish tersedia",
+  empty: "Harga dasar, semua item tersedia",
   records: (state) => [
     ...state.dishes.map((d) => ({ table: "store_dish_prices", key: `${d.dish_id}:${d.channel}`, value: { price: d.price, isAvailable: d.is_available } })),
     ...state.options.map((o) => ({ table: "option_price_overrides", key: `${o.option_id}:${o.channel ?? "all"}`, value: { priceDelta: o.price_delta } })),
@@ -922,7 +922,7 @@ const menuDisplay: GroupOps<MenuState> = {
     refuseForeign(
       schedules.filter((s) => (s.category_merchant ?? s.dish_merchant) !== merchantId).length +
         featured.filter((f) => f.merchant_id !== merchantId).length,
-      "Jadwal dan dish unggulan",
+      "Jadwal dan item unggulan",
       store,
     );
     return {
@@ -956,11 +956,11 @@ const menuDisplay: GroupOps<MenuState> = {
     const { inherited, dishes } = state.featured;
     if (dishes.length) {
       const names = dishes.map((f) => f.name).join(", ");
-      rows.push({ key: "featured", label: "Dish unggulan", value: inherited ? `${names} (ikut semua toko)` : names, fallback: "tidak ada" });
+      rows.push({ key: "featured", label: "Item unggulan", value: inherited ? `${names} (ikut semua toko)` : names, fallback: "tidak ada" });
     }
     return rows;
   },
-  empty: "Jadwal menu dan dish unggulan mengikuti semua toko",
+  empty: "Jadwal menu dan item unggulan mengikuti semua toko",
   records: (state, ctx) => {
     const schedules = new Map<string, unknown[]>();
     // eslint-disable-next-line @typescript-eslint/no-unused-vars -- name is for the preview, not a column

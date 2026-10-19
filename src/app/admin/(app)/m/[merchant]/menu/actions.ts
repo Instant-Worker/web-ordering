@@ -121,7 +121,7 @@ function readDishInput(formData: FormData): { input: DishInput; categoryIds: str
   const kind: DishKind = field(formData, "kind") === "modifier" ? "modifier" : "item";
   return {
     input: {
-      name: take(parseName(field(formData, "name"), "Nama dish")),
+      name: take(parseName(field(formData, "name"), "Nama item")),
       description: take(parseOptionalText(field(formData, "description"), DESCRIPTION_MAX_LENGTH, "Deskripsi")),
       nameEn: english(formData, "nameEn", "Nama (English)"),
       descriptionEn: english(formData, "descriptionEn", "Deskripsi (English)", DESCRIPTION_MAX_LENGTH),
@@ -375,10 +375,10 @@ export async function addOptionAction(slug: string, _prev: ActionState, formData
     const newName = field(formData, "newName");
     let child: OptionChild;
     if (existingDishId && newName.trim()) {
-      throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru, jangan keduanya.");
+      throw new InputError("Pilih item yang sudah ada atau tulis nama pilihan baru, jangan keduanya.");
     } else if (existingDishId) {
       if (field(formData, "newNameEn").trim()) {
-        throw new InputError("Nama English di sini untuk pilihan baru. Untuk dish yang sudah ada, isi nama English di halaman dish itu.");
+        throw new InputError("Nama English di sini untuk pilihan baru. Untuk item yang sudah ada, isi nama English di halaman item itu.");
       }
       child = { existingDishId };
     } else if (newName.trim()) {
@@ -390,7 +390,7 @@ export async function addOptionAction(slug: string, _prev: ActionState, formData
         },
       };
     } else {
-      throw new InputError("Pilih dish yang sudah ada atau tulis nama pilihan baru.");
+      throw new InputError("Pilih item yang sudah ada atau tulis nama pilihan baru.");
     }
     await addOption(getDb(), actor, id(formData, "groupId"), child, input);
   });
@@ -464,7 +464,7 @@ export async function aiSuggestAction(slug: string, dishId: string): Promise<AiS
       ai.dish.existingGroups.map((g) => g.name),
     );
     trackAiUse(ai.context, "suggest_customizations", groups.length > 0 ? { ok: true } : { ok: false, reason: "empty" });
-    return groups.length > 0 ? { groups } : { error: "AI tidak punya saran kustomisasi untuk dish ini." };
+    return groups.length > 0 ? { groups } : { error: "AI tidak punya saran kustomisasi untuk item ini." };
   } catch (error) {
     if (ai && error instanceof MenuAssistantError) trackAiUse(ai.context, "suggest_customizations", { ok: false, reason: "provider" });
     if (error instanceof InputError || error instanceof MenuAssistantError) return { error: error.message };

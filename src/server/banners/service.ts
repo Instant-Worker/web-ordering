@@ -314,7 +314,7 @@ async function checkTargets(trx: Transaction<DB>, actor: Actor, input: BannerInp
       .where("kind", "=", "item")
       .where("deleted_at", "is", null)
       .executeTakeFirst();
-    if (!dish) throw new BannerError("Dish tujuan tidak ditemukan.");
+    if (!dish) throw new BannerError("Item tujuan tidak ditemukan.");
   } else if (input.link?.kind === "category") {
     const category = await trx
       .selectFrom("categories")
