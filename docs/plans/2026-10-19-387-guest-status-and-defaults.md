@@ -24,7 +24,8 @@ The PM's final review of the guest ORD flows: a refunded order shows its raw sta
 
 ## Definition of Done
 
-- [ ] Each acceptance criterion of #387, with its test.
+- [x] Each acceptance criterion of #387, with its test.
+- [x] Review round 1: a refunded or partly refunded order keeps "Total" on its total row and its lead line says the money came back, never "bayar di kasir".
 
 ## Verification
 

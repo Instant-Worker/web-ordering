@@ -204,6 +204,8 @@ const id = {
   orderReceivedPaid: "Pembayaran sudah kami terima. Pesananmu diteruskan ke dapur.",
   /** An order that went to the kitchen when it was placed, then paid at the counter or on the bill (#387). */
   orderPaidAtCounter: "Pembayaran sudah kami terima.",
+  orderRefunded: "Pembayaran sudah kami kembalikan.",
+  orderPartlyRefunded: "Sebagian pembayaran sudah kami kembalikan.",
   itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
@@ -703,6 +705,8 @@ const en: OrderingCopy = {
   paidAfterCancelBody: "Your payment came in after the shop cancelled this order, so it wasn't sent to the kitchen. Show this order number at the cashier to get your money back.",
   orderReceivedPaid: "We've received your payment. Your order is on its way to the kitchen.",
   orderPaidAtCounter: "We've received your payment.",
+  orderRefunded: "We've returned your payment.",
+  orderPartlyRefunded: "We've returned part of your payment.",
   itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",

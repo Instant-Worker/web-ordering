@@ -90,4 +90,22 @@ describe("the guest's order status page", () => {
     show(placed({ paymentStatus: "paid", payment: { paymentId: "p1", status: "paid" } as PlacedOrder["payment"] }));
     expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Pembayaran sudah kami terima. Pesananmu diteruskan ke dapur.");
   });
+
+  it.each([
+    ["refunded", "refunded", "Dikembalikan"],
+    ["completed", "partially_refunded", "Sebagian dikembalikan"],
+  ] as const)("keeps \"Total\" on the total row of a %s order with payment %s", (status, paymentStatus, word) => {
+    show(placed({ status, paymentStatus }));
+    expect(host.textContent).toContain("TotalRp50.000");
+    expect(host.textContent).not.toContain(`${word}Rp50.000`);
+  });
+
+  it.each([
+    ["refunded", "refunded", "Pembayaran sudah kami kembalikan."],
+    ["completed", "partially_refunded", "Sebagian pembayaran sudah kami kembalikan."],
+  ] as const)("tells a %s guest with payment %s the money came back, never to pay at the cashier", (status, paymentStatus, lead) => {
+    show(placed({ status, paymentStatus }));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe(lead);
+    expect(host.textContent).not.toContain("bayar di kasir");
+  });
 });

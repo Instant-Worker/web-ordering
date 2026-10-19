@@ -56,9 +56,13 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             order.payment
             ? copy.orderReceivedPaid
             : copy.orderPaidAtCounter
-          : onBill && order.tableCode
-            ? copy.orderReceivedBill(order.tableCode)
-            : copy.orderReceivedCounter}
+          : order.paymentStatus === "refunded"
+            ? copy.orderRefunded
+            : order.paymentStatus === "partially_refunded"
+              ? copy.orderPartlyRefunded
+              : onBill && order.tableCode
+                ? copy.orderReceivedBill(order.tableCode)
+                : copy.orderReceivedCounter}
       </p>
       {order.pickup ? (
         <p className="success-screen__pickup">
@@ -74,7 +78,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        <OrderBill order={order} copy={copy} totalLabel={copy.paymentStatus[order.paymentStatus] ?? copy.total} />
+        <OrderBill order={order} copy={copy} totalLabel={billTotalLabel(order.paymentStatus, copy)} />
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
       {/* Only once the server has the order as paid; the card asks the server whether it may play. */}
@@ -143,6 +147,12 @@ const BillRows = ({ rows, className }: { rows: readonly OrderBillRow[]; classNam
  * Where the total comes from (#288): the rows that add up to it, the total, then any charge already
  * inside the prices, apart so the rows above still add up (review of #291).
  */
+/** The total row's label: a payment word like "Lunas", but "Total" once money went back, since the row still shows the full amount (#387). */
+function billTotalLabel(paymentStatus: string, copy: OrderingCopy): string {
+  if (paymentStatus === "refunded" || paymentStatus === "partially_refunded") return copy.total;
+  return copy.paymentStatus[paymentStatus] ?? copy.total;
+}
+
 export function OrderBill({ order, copy, totalLabel }: { order: OrderBillInput & { grandTotal: number }; copy: OrderingCopy; totalLabel: string }) {
   const bill = orderBill(order, copy);
   return (
