@@ -12,6 +12,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { publicGatewayState } from "@/server/payments/gateway";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { isUuid } from "@/server/menu/validation";
 import { storePosPanel, type MenuPushStatus } from "@/server/pos/menu-jobs";
 import {
@@ -437,6 +438,8 @@ export default async function StorePage({
     publicGatewayState(db, access.merchantId),
     getBranchCopyRecord(db, access.merchantId, storeId),
   ]);
+  // Whether this store's till takes money (Tunai or EDC), for the preview's pay-first channels (#201).
+  const tillOn = (await storesTakingCounterMoney(db, access.merchantId, [storeId])).has(storeId);
   // What "Salin dari cabang X" brought when this store was made, as saved then (review of #202); shown
   // for the store's first two weeks, while its setup is being checked.
   const newCopy = branchCopy && now.getTime() - branchCopy.createdAt.getTime() < BRANCH_COPY_NOTICE_DAYS * 86_400_000 ? branchCopy : null;
@@ -460,6 +463,8 @@ export default async function StorePage({
     draft: savedDraft(store, channels, settings.effective.web_ordering_mode),
     inherited: { web_ordering_mode: settings.merchant.web_ordering_mode },
     status: initialStatus(state),
+    gatewayOn: Boolean(gateway.gateway),
+    tillOn,
   };
 
   return (

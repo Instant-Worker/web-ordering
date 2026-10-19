@@ -1,5 +1,5 @@
 import "server-only";
-import type { Transaction } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
@@ -22,9 +22,14 @@ export class CounterCashError extends Error {}
 
 export const COUNTER_CASH_REFUSED = "Toko ini belum bisa menerima bayar di kasir. Minta Owner mengaktifkan Tunai di Pembayaran dulu, lalu simpan lagi.";
 
-/** True when the store already takes a method Counter can use (Tunai or an EDC card, no gateway). */
-async function tillTakesMoney(trx: Transaction<DB>, merchantId: string, storeId: string): Promise<boolean> {
-  const methods = await trx
+/**
+ * The stores, of those asked, whose till can take money right now: the merchant has Tunai or an EDC card
+ * on (no gateway), and a store with its own method list has one of them on it for Counter. The same rule
+ * Counter's payment check applies (`loadMethod` in src/server/counter/payments.ts). Read-only.
+ */
+export async function storesTakingCounterMoney(db: Kysely<DB> | Transaction<DB>, merchantId: string, storeIds: readonly string[]): Promise<Set<string>> {
+  if (!storeIds.length) return new Set();
+  const methods = await db
     .selectFrom("merchant_payment_methods as m")
     .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
     .select("m.id")
@@ -34,12 +39,25 @@ async function tillTakesMoney(trx: Transaction<DB>, merchantId: string, storeId:
     .where("p.is_active", "=", true)
     .where("p.type", "in", ["cash", "card_present"])
     .execute();
-  if (!methods.length) return false;
-  const own = await trx.selectFrom("store_payment_methods").select(["merchant_payment_method_id", "is_enabled", "sources"]).where("store_id", "=", storeId).execute();
-  // A store without rows of its own follows the merchant.
-  if (!own.length) return true;
+  if (!methods.length) return new Set();
   const ids = new Set(methods.map((m) => m.id));
-  return own.some((row) => ids.has(row.merchant_payment_method_id) && row.is_enabled && (!row.sources || row.sources.includes("console")));
+  const own = await db
+    .selectFrom("store_payment_methods")
+    .select(["store_id", "merchant_payment_method_id", "is_enabled", "sources"])
+    .where("store_id", "in", [...storeIds])
+    .execute();
+  return new Set(
+    storeIds.filter((storeId) => {
+      const rows = own.filter((row) => row.store_id === storeId);
+      // A store without rows of its own follows the merchant.
+      return !rows.length || rows.some((row) => ids.has(row.merchant_payment_method_id) && row.is_enabled && (!row.sources || row.sources.includes("console")));
+    }),
+  );
+}
+
+/** True when the store already takes a method Counter can use (Tunai or an EDC card, no gateway). */
+async function tillTakesMoney(trx: Transaction<DB>, merchantId: string, storeId: string): Promise<boolean> {
+  return (await storesTakingCounterMoney(trx, merchantId, [storeId])).has(storeId);
 }
 
 /**

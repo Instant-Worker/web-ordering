@@ -11,6 +11,12 @@ export function isLocale(value: unknown): value is Locale {
   return value === "id" || value === "en";
 }
 
+/**
+ * The guest's answer when a store has no way to take payment yet: no gateway, and no Tunai or EDC at
+ * the till (review 5566073407 of #201, PM 19 Okt 2026). Placement refuses with it; the menu says it.
+ */
+export const NO_PAYMENT_MESSAGE = "Toko ini belum menerima pesanan online. Silakan pesan langsung di kasir.";
+
 const id = {
   languageName: "Bahasa Indonesia",
   switchLanguage: "Switch to English",
@@ -230,6 +236,7 @@ const id = {
     paused: { title: "Pesanan online sedang dijeda", body: "Menu tetap bisa dilihat. Untuk sekarang, pesan langsung ke kasir, ya." },
     closed_day: { title: "Toko tutup hari ini", body: "Menu tetap bisa dilihat, tapi pesanan belum bisa dikirim." },
     outside_hours: { title: "Toko sedang tutup", body: "Menu tetap bisa dilihat. Pesanan bisa dikirim lagi saat toko buka." },
+    no_payment: { title: "Toko ini belum menerima pesanan online", body: "Silakan pesan langsung di kasir." },
   },
   notTakingOrders: "Belum bisa dipesan",
   orderError: {
@@ -240,6 +247,7 @@ const id = {
     table_unavailable: "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.",
     store_unavailable: "Toko ini sudah tidak aktif. Pilih toko lain.",
     online_payment_unavailable: "Pembayaran online belum tersedia di toko ini.",
+    no_payment: NO_PAYMENT_MESSAGE,
     payment_method_unavailable: "Cara bayar ini tidak bisa dipakai untuk pesanan ini. Pilih cara lain.",
     payment_unavailable: "Pembayaran belum bisa dibuka. Belum ada uang yang ditarik. Coba lagi.",
     payment_in_progress: "Pembayaran sedang disiapkan. Coba lagi sebentar lagi.",
@@ -723,6 +731,7 @@ const en: OrderingCopy = {
     paused: { title: "Online orders are paused", body: "You can still browse the menu. For now, please order at the cashier." },
     closed_day: { title: "Closed today", body: "You can still browse the menu, but orders can't be sent." },
     outside_hours: { title: "Closed right now", body: "You can still browse the menu. Orders open again when the store does." },
+    no_payment: { title: "This store isn't taking online orders yet", body: "Please order at the cashier." },
   },
   notTakingOrders: "Not taking orders",
   orderError: {
@@ -733,6 +742,7 @@ const en: OrderingCopy = {
     table_unavailable: "This table's QR code is no longer active. Ask the cashier for a new one.",
     store_unavailable: "This store is no longer open. Pick another store.",
     online_payment_unavailable: "Online payment isn't available at this store yet.",
+    no_payment: "This store isn't taking online orders yet. Please order at the cashier.",
     payment_method_unavailable: "This way to pay can't be used for this order. Pick another one.",
     payment_unavailable: "The payment couldn't be opened. No money was taken. Try again.",
     payment_in_progress: "The payment is being set up. Try again in a moment.",

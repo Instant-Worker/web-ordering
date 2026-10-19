@@ -36,6 +36,9 @@ export interface StorePreviewSetup {
   inherited: { web_ordering_mode: unknown };
   /** The store's state now: open, paused or closed and why. */
   status: PreviewStatus;
+  /** Whether the gateway takes payments and the store's till takes money, as the guest page reads them (#201). */
+  gatewayOn: boolean;
+  tillOn: boolean;
 }
 
 const ENTRIES: { value: PreviewEntry; label: string }[] = [
@@ -71,6 +74,9 @@ export function previewNotes(model: GuestPreviewModel): string[] {
     notes.push("Toko ini menerima makan di tempat lewat QR di kasir, jadi tidak ada QR meja. Tamu dibawa ke link toko.");
   } else if (model.fallback === "channel_off") {
     notes.push(`${ENTRY_NAMES[model.entry][0].toUpperCase()}${ENTRY_NAMES[model.entry].slice(1)} tidak bisa dipakai karena channel-nya mati. Tamu dibawa ke link toko.`);
+  }
+  if (model.block === "no_payment") {
+    notes.push("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai di Pembayaran, atau sambungkan payment gateway.");
   }
   if (model.serviceModes.length === 0) notes.push("Tidak ada channel yang bisa dipesan lewat link ini, jadi tamu hanya melihat menu.");
   else if (model.serviceModes.length > 1) notes.push(`Tamu bisa memilih ${model.serviceModes.map((mode) => MODE_NAMES[mode]).join(" atau ")} lewat tombol di bawah nama toko.`);
@@ -231,7 +237,7 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
     [setup.draft, setup.inherited],
   );
 
-  const model = guestPreview(draft, { entry, status, serviceMode });
+  const model = guestPreview(draft, { entry, status, serviceMode, gatewayOn: setup.gatewayOn, tillOn: setup.tillOn });
 
   return (
     <PreviewShell
