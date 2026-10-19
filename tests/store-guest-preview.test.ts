@@ -153,6 +153,35 @@ describe("guestPreview", () => {
     expect(guestPreview(draft, { entry: "takeaway", status: "open" }).resolvedEntry).toBe("link");
   });
 
+  // "Hanya di kasir" (store_channels.guest_ordering, PM decision on #355): on for Counter, not for guests.
+  it("reads 'Hanya di kasir' from a channel card; without it guests may order", () => {
+    const off = applyFormToDraft(nostroKemang(), channelForm("takeaway", { isEnabled: "on", guestOff: "on" }), MERCHANT);
+    expect(off.channels.takeaway).toMatchObject({ isEnabled: true, guestOrdering: false });
+    const back = applyFormToDraft(off, channelForm("takeaway", { isEnabled: "on" }), MERCHANT);
+    expect(back.channels.takeaway.guestOrdering).toBe(true);
+    expect(sameDraft(off, back)).toBe(false);
+  });
+
+  it("keeps a counter-only channel off every guest link", () => {
+    const draft = nostroKemang();
+    draft.channels.takeaway.guestOrdering = false;
+    expect(guestPreview(draft, onLink).serviceModes).toEqual([]);
+    expect(guestPreview(draft, { entry: "takeaway", status: "open" })).toMatchObject({ resolvedEntry: "link", fallback: "channel_off" });
+    draft.channels.dine_in.guestOrdering = false;
+    expect(guestPreview(draft, atTable)).toMatchObject({ tableQrOffered: false, resolvedEntry: "link", fallback: "channel_off" });
+  });
+
+  it("reads 'Hanya di kasir' from the saved rows, guests ordering when the row does not say", () => {
+    const rows = [
+      { channel: "dine_in", isEnabled: true, guestOrdering: false, paymentTiming: "pay_at_counter", dineInMode: "counter", minOrderAmount: 0 },
+      { channel: "takeaway", isEnabled: true, paymentTiming: "pay_at_counter", dineInMode: null, minOrderAmount: 0 },
+    ];
+    const draft = savedDraft({ name: "Kemang", is_active: true }, rows, "order");
+    expect(draft.channels.dine_in.guestOrdering).toBe(false);
+    expect(draft.channels.takeaway.guestOrdering).toBe(true);
+    expect(guestPreview(draft, onLink).serviceModes).toEqual(["TAKEAWAY"]);
+  });
+
   it("shows the e-menu when no channel is open on the link", () => {
     const draft = nostroKemang();
     draft.channels.takeaway.isEnabled = false;

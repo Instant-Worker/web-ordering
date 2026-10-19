@@ -1856,6 +1856,7 @@ export interface StoreChannels {
   delivery_radius_km: Numeric | null;
   dine_in_mode: string | null;
   form_template_id: string | null;
+  guest_ordering: Generated<boolean>;
   is_enabled: Generated<boolean>;
   max_days_ahead: Generated<number>;
   min_order_amount: Generated<Int8>;

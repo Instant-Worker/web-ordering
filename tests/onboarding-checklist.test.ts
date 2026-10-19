@@ -57,7 +57,7 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
 
   it("starts with nothing done and checks each step from real data", async () => {
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ doneCount: 0, finished: false, gatewayOn: false, counterChannels: 0 });
-    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile({ businessType: "warung", storeBand: "1", guestChannels: ["table_qr", "takeaway"], firstStoreName: "Pasar Minggu" }));
+    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile({ businessType: "warung", storeBand: "1", guestChannels: ["table_qr"], firstStoreName: "Pasar Minggu" }));
     const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).execute();
     await db.insertInto("dishes").values({ merchant_id: merchantId, name: "Es Teh", kind: "item", base_price: 5000 }).execute();
     await db.insertInto("dining_tables").values({ store_id: store.id, code: "1", qr_token: "qr-onboarding-1" }).execute();
