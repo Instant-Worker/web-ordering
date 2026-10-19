@@ -177,7 +177,13 @@ export default async function StoreTablesPage({ params }: { params: Promise<{ me
         </section>
       )}
 
-      {!qr.dineIn ? (
+      {qr.dineInCashierOnly ? (
+        // Saying "belum aktif" here would send the owner to a switch that is already on (review 5566771694).
+        <p className="studio-empty admin-no-print">
+          Makan di tempat diatur Hanya di kasir: tamu tidak memesan dari QR meja, kasir tetap bisa mencatat pesanan makan di tempat. Matikan
+          Hanya di kasir di tab <Link href={`${base}/${storeId}?tab=cara-pesan`}>Cara pesan</Link> untuk memakai QR meja.
+        </p>
+      ) : !qr.dineIn ? (
         <p className="studio-empty admin-no-print">
           Scan QR di meja belum aktif di cabang ini. Nyalakan di tab <Link href={`${base}/${storeId}?tab=cara-pesan`}>Cara pesan</Link> untuk membuat QR meja.
         </p>
