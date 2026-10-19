@@ -91,15 +91,15 @@ export async function saveDishStorePrices(
   {
     canChangePrice,
     canChangeAvailability,
-    freeConfirmedStores,
+    freeConfirmed,
   }: {
     canChangePrice: boolean;
     canChangeAvailability: boolean;
     /**
-     * Stores whose "Gratis?" tick was sent. Required, so a caller cannot skip the Rp0 question by
-     * leaving it out; one that changes no price passes `[]`.
+     * The rows (`<storeId>:<channel>`) whose "Gratis?" tick was sent. Required, so a caller cannot
+     * skip the Rp0 question by leaving it out; one that changes no price passes `[]`.
      */
-    freeConfirmedStores: readonly string[];
+    freeConfirmed: readonly string[];
   },
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
@@ -133,7 +133,7 @@ export async function saveDishStorePrices(
         needsFreeConfirmation({
           price: 0,
           canPrice: canChangePrice,
-          confirmed: freeConfirmedStores.includes(row.storeId),
+          confirmed: freeConfirmed.includes(`${row.storeId}:${row.channel}`),
           kind: dish.kind === "modifier" ? "modifier" : "item",
           previousPrice: before.price ?? Number(dish.base_price),
         })
@@ -268,6 +268,6 @@ export async function setDishSoldOut(
     actor,
     dishId,
     rows.map((row) => ({ storeId: row.storeId, channel: row.channel, price: row.price, isAvailable: !soldOut })),
-    { canChangePrice: false, canChangeAvailability, freeConfirmedStores: [] },
+    { canChangePrice: false, canChangeAvailability, freeConfirmed: [] },
   );
 }

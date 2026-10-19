@@ -18,7 +18,7 @@ const JOB_LABEL: Record<string, string> = {
   kitchen_ticket: "Tiket dapur",
   void_ticket: "Tiket batal",
   table_checker: "Table Checker",
-  availability_notice: "Info menu habis",
+  availability_notice: "Info item habis",
   bill: "Bill",
   table_qr: "QR meja",
   shift_report: "Laporan shift",

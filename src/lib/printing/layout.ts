@@ -413,7 +413,7 @@ function availabilityNotice(sheet: Sheet, doc: AvailabilityNoticeDocument, opts:
   sheet.text(doc.available ? "TERSEDIA LAGI" : "HABIS", { align: "center", bold: true, size: "large" });
   sheet.rule("=");
   sheet.text(doc.dishName, { bold: true, size: "tall" });
-  if (doc.channels) sheet.text(`Channel: ${doc.channels.map((c) => CHANNELS[c] ?? c).join(", ")}`);
+  if (doc.channels) sheet.text(`Cara pesan: ${doc.channels.map((c) => CHANNELS[c] ?? c).join(", ")}`);
   sheet.text(doc.storeName);
   sheet.text(formatDateTime(doc.changedAt, opts.timeZone));
   sheet.text(`Oleh: ${doc.changedBy ?? "staf"} (${doc.via === "counter" ? "Counter" : "Studio"})`);
