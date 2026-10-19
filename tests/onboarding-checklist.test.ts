@@ -57,7 +57,7 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
 
   it("starts with nothing done and checks each step from real data", async () => {
     expect(await getOnboardingChecklist(db, merchantId)).toMatchObject({ doneCount: 0, finished: false, gatewayOn: false, counterChannels: 0 });
-    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile({ businessType: "warung", storeBand: "1", guestChannels: ["table_qr"], firstStoreName: "Pasar Minggu" }));
+    await saveBusinessProfile(db, { merchantId, membershipId }, parseBusinessProfile({ businessType: "warung", storeBand: "1", guestChannels: ["table_qr", "takeaway"], firstStoreName: "Pasar Minggu" }));
     const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).execute();
     await db.insertInto("dishes").values({ merchant_id: merchantId, name: "Es Teh", kind: "item", base_price: 5000 }).execute();
     await db.insertInto("dining_tables").values({ store_id: store.id, code: "1", qr_token: "qr-onboarding-1" }).execute();
@@ -104,8 +104,9 @@ describe.skipIf(!testDatabaseUrl)("'Siap terima pesanan' against PostgreSQL (#15
     expect(await switchToPayPerOrder(db, { merchantId, membershipId })).toBe(0);
     expect((await getOnboardingChecklist(db, merchantId)).counterChannels).toBe(0);
     expect((await timings(otherId)).map((c) => c.payment_timing)).toEqual(["pay_at_counter", "pay_at_counter"]);
-    const audits = await db.selectFrom("settings_audit_log").select("record_id").where("merchant_id", "=", merchantId).where("table_name", "=", "store_channels").execute();
-    expect(audits).toHaveLength(2);
+    // Only the switch's own records: "Ceritakan usaha" logs its channel change under the same table (#206 follow-up).
+    const audits = await db.selectFrom("settings_audit_log").select("new_value").where("merchant_id", "=", merchantId).where("table_name", "=", "store_channels").execute();
+    expect(audits.filter((a) => (a.new_value as { paymentTiming?: string } | null)?.paymentTiming === "pay_per_order")).toHaveLength(2);
   });
 
   it("rolls the switch back when a store would have no method the gateway can take", async () => {

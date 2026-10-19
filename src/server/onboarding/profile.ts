@@ -36,6 +36,25 @@ export class ProfileError extends Error {}
 
 export const menuViewFor = (band: StoreBand): "table" | "cards" => (band === "6-20" || band === "21+" ? "table" : "cards");
 
+/**
+ * What the "how do guests order" answer does to the first store's channels: the one rule the save
+ * applies and the tests read back through the guest page (review 5566300215 of #206). A channel the
+ * owner did not pick is switched off for the whole store, Counter included, as a new branch's form does
+ * (`src/server/stores/create-branch.ts`). "Pesan di kasir saja" keeps both on, because the cashier rings
+ * every order there; guests only read the menu (`web_ordering_mode = 'view_only'`).
+ */
+export interface ChannelState {
+  dineIn: boolean;
+  takeaway: boolean;
+  dineInMode: "table_qr" | "counter";
+}
+
+export function channelStateFor(guestChannels: readonly GuestChannel[]): ChannelState {
+  if (guestChannels.includes("counter_only")) return { dineIn: true, takeaway: true, dineInMode: "counter" };
+  const dineIn = guestChannels.includes("table_qr");
+  return { dineIn, takeaway: guestChannels.includes("takeaway"), dineInMode: dineIn ? "table_qr" : "counter" };
+}
+
 const oneOf = <T extends string>(list: readonly T[], value: unknown): T | null =>
   typeof value === "string" && (list as readonly string[]).includes(value) ? (value as T) : null;
 
@@ -103,8 +122,8 @@ async function writeOnboarding(trx: Db, merchantId: string, value: StoredProfile
 }
 
 /**
- * Saves the answers and applies them to the first store: its name, whether dine-in guests order from
- * a table QR, and whether guests may order online at all ("Pesan di kasir saja" makes the guest page
+ * Saves the answers and applies them to the first store: its name, which channels it runs and whether
+ * dine-in guests order from a table QR (`channelStateFor`), and whether guests may order online at all ("Pesan di kasir saja" makes the guest page
  * a menu to read). Saving again overwrites; nothing is added twice. Staff limited to some stores may
  * not answer for the whole business.
  */
@@ -140,14 +159,28 @@ export async function saveBusinessProfile(db: Kysely<DB>, actor: Actor, profile:
     if (store.name !== profile.firstStoreName) {
       await trx.updateTable("stores").set({ name: profile.firstStoreName, updated_at: now }).where("id", "=", store.id).where("merchant_id", "=", actor.merchantId).execute();
     }
+    const channels = channelStateFor(profile.guestChannels);
+    const before = await trx
+      .selectFrom("store_channels")
+      .select(["channel", "is_enabled", "dine_in_mode"])
+      .where("store_id", "=", store.id)
+      .where("channel", "in", ["dine_in", "takeaway"])
+      .orderBy("channel")
+      .execute();
     await trx
       .updateTable("store_channels")
-      .set({ dine_in_mode: profile.guestChannels.includes("table_qr") ? "table_qr" : "counter" })
+      .set({ is_enabled: channels.dineIn, dine_in_mode: channels.dineInMode })
       .where("store_id", "=", store.id)
       .where("channel", "=", "dine_in")
       .execute();
+    await trx.updateTable("store_channels").set({ is_enabled: channels.takeaway }).where("store_id", "=", store.id).where("channel", "=", "takeaway").execute();
+    const dineInBefore = before.find((row) => row.channel === "dine_in");
+    const takeawayBefore = before.find((row) => row.channel === "takeaway");
+    const channelsChanged =
+      dineInBefore?.is_enabled !== channels.dineIn || dineInBefore?.dine_in_mode !== channels.dineInMode || takeawayBefore?.is_enabled !== channels.takeaway;
     await audit(trx, actor, "merchant_settings", actor.merchantId, previous ?? undefined, { onboarding: stored, web_ordering_mode: webOrderingMode });
     if (store.name !== profile.firstStoreName) await audit(trx, actor, "stores", store.id, { name: store.name }, { name: profile.firstStoreName });
+    if (channelsChanged) await audit(trx, actor, "store_channels", store.id, before, channels);
   });
 }
 
