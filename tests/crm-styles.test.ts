@@ -32,6 +32,7 @@ import {
   styleVariables,
 } from "@/server/crm/styles";
 import { saveSegment } from "@/server/crm/segments";
+import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
 import { setWhatsAppTemplate } from "@/server/platform/whatsapp";
 import { PlatformError } from "@/server/platform/merchants";
@@ -129,6 +130,23 @@ describe("{{hadiah}}: the reward in one sentence", () => {
   });
 });
 
+describe("sender names read once per run (#438 review)", () => {
+  it("reads each merchant once, and tries again after a failed read", async () => {
+    let calls = 0;
+    const load = vi.fn(async (merchantId: string) => {
+      calls++;
+      if (merchantId === "rusak" && calls === 3) throw new Error("down");
+      return { fallback: merchantId, byStore: {} };
+    });
+    const names = oncePerMerchant(load);
+    await Promise.all([names("a"), names("a"), names("b")]);
+    expect(load).toHaveBeenCalledTimes(2);
+    await expect(names("rusak")).rejects.toThrow("down");
+    expect(await names("rusak")).toEqual({ fallback: "rusak", byStore: {} });
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+});
+
 describe("{{cabang}}: who the message is from (PM answer 1 of #400)", () => {
   const one = [{ id: "s1", name: "Nostro Tebet", brandName: null }];
   const two = [...one, { id: "s2", name: "Nostro Blok M", brandName: null }];
@@ -203,13 +221,27 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["nama", "hadiah"], { requireUuid: true })).rejects.toThrow(
       /\{\{cabang\}\}/,
     );
+    // Exactly the body's variables: an extra or a repeated one would shift Qontak's {{1}}…{{n}} (#438 review).
+    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "poin"], { requireUuid: true })).rejects.toThrow(
+      /\{\{poin\}\} yang tidak dipakai/,
+    );
+    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "nama"], { requireUuid: true })).rejects.toThrow(
+      /\{\{nama\}\} lebih dari sekali/,
+    );
     const change = await setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah"], { requireUuid: true });
     expect(change.before).toEqual({ providerTemplateName: null, providerVariables: null });
     expect(change.after).toEqual({ providerTemplateName: QONTAK_ID, providerVariables: ["cabang", "nama", "hadiah"] });
     expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(true);
     expect((await readyStyleKeys(crm, other.merchantId, true)).has(key)).toBe(false);
     const setup = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
-    expect(setup).toMatchObject({ templateId: change.templateId, providerTemplateName: QONTAK_ID });
+    expect(setup).toMatchObject({ templateId: change.templateId, providerTemplateName: QONTAK_ID, body: findStyle(key)!.body });
+    // The page shows what was registered with Qontak: the saved row's body, even after the catalogue changes.
+    await crm.updateTable("crm_message_templates").set({ body: "Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}." }).where("id", "=", change.templateId).execute();
+    const saved = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
+    expect(saved.body).toBe("Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}.");
+    // A style not used yet shows the catalogue's body.
+    const unused = (await listStyleSetup(crm, other.merchantId)).find((s) => s.style.key === key)!;
+    expect(unused).toMatchObject({ templateId: null, body: findStyle(key)!.body });
     // Another merchant's template id is not found from here.
     await expect(setProviderTemplate(crm, other.merchantId, { templateId: change.templateId }, QONTAK_ID, null, { requireUuid: true })).rejects.toThrow(
       /tidak ditemukan/,
