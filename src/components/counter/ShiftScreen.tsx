@@ -1,7 +1,7 @@
 "use client";
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
-import { useRef, useState, type FormEvent } from "react";
+import { Fragment, useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { edcTerminalLabel } from "@/lib/printing/layout";
 import { useCounter } from "./CounterProvider";
@@ -35,7 +35,7 @@ export function ShiftScreen() {
             <dd>{rupiah(shift.openingCash)}</dd>
           </div>
           <div>
-            <dt>Penjualan tunai</dt>
+            <dt>Tunai diterima</dt>
             <dd>{rupiah(shift.cashSales)}</dd>
           </div>
           <div>
@@ -64,8 +64,15 @@ export function ShiftScreen() {
             <dt>Pesanan</dt>
             <dd>{shift.orderCount}</dd>
           </div>
+          {shift.cancelledOrderCount ? (
+            <div>
+              <dt>Dibatalkan</dt>
+              <dd>{shift.cancelledOrderCount}</dd>
+            </div>
+          ) : null}
           <div>
-            <dt>Total penjualan</dt>
+            {/* Net: cancelled orders left out, each order at its total after voids (QA round 1). */}
+            <dt>Penjualan bersih</dt>
             <dd>{rupiah(shift.salesTotal)}</dd>
           </div>
         </dl>
@@ -87,6 +94,43 @@ export function ShiftScreen() {
         <p className="c-muted">Hanya supervisor yang bisa mencatat kas dan menutup shift.</p>
       )}
     </div>
+  );
+}
+
+/**
+ * Under a way of paying, what went back on its payments: "dikembalikan" is money that left (cash from the
+ * drawer, or marked done in Studio), "menunggu dikembalikan" still waits in Studio "Refund menunggu" (EDC,
+ * QRIS) and is not taken off "bersih" until it goes (QA round 1, review of #312).
+ */
+function RefundRows({ amount, refunded, pending }: { amount: number; refunded: number; pending: number }) {
+  if (!refunded && !pending) return null;
+  return (
+    <>
+      {refunded ? (
+        <tr className="c-method-sub">
+          <th scope="row">Dikembalikan</th>
+          <td />
+          <td>−{rupiah(refunded)}</td>
+          <td />
+        </tr>
+      ) : null}
+      {pending ? (
+        <tr className="c-method-sub">
+          <th scope="row">Menunggu dikembalikan</th>
+          <td />
+          <td>{rupiah(pending)}</td>
+          <td />
+        </tr>
+      ) : null}
+      {refunded ? (
+        <tr className="c-method-sub">
+          <th scope="row">Bersih</th>
+          <td />
+          <td>{rupiah(amount - refunded)}</td>
+          <td />
+        </tr>
+      ) : null}
+    </>
   );
 }
 
@@ -147,7 +191,11 @@ function CashMovement() {
  * Kartu split per EDC machine so each machine's settlement slip can be matched. Only cash has a difference.
  */
 function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number | null }) {
-  const sum = (rows: ShiftSummary["payments"]) => rows.reduce((a, p) => ({ count: a.count + p.count, amount: a.amount + p.amount }), { count: 0, amount: 0 });
+  const sum = (rows: ShiftSummary["payments"]) =>
+    rows.reduce(
+      (a, p) => ({ count: a.count + p.count, amount: a.amount + p.amount, refunded: a.refunded + (p.refunded ?? 0), pending: a.pending + (p.refundPending ?? 0) }),
+      { count: 0, amount: 0, refunded: 0, pending: 0 },
+    );
   const typeOf = (p: ShiftSummary["payments"][number]) => p.type ?? (p.method === "cash_at_counter" ? "cash" : p.method.startsWith("edc") ? "card_present" : "other");
   const cash = sum(shift.payments.filter((p) => typeOf(p) === "cash"));
   const card = sum(shift.payments.filter((p) => typeOf(p) === "card_present"));
@@ -176,6 +224,7 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
             <td>{rupiah(cash.amount)}</td>
             <td className={difference === null ? "c-muted" : difference === 0 ? "c-ok" : "c-bad"}>{difference === null ? "—" : signed(difference)}</td>
           </tr>
+          <RefundRows amount={cash.amount} refunded={cash.refunded} pending={cash.pending} />
           {counted !== null ? (
             <tr className="c-method-sub">
               <th scope="row">Dihitung di laci</th>
@@ -195,6 +244,7 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
               <td className="c-muted">—</td>
             </tr>
           ) : null}
+          {qris.count > 0 ? <RefundRows amount={qris.amount} refunded={qris.refunded} pending={qris.pending} /> : null}
           <tr>
             <th scope="row">
               Kartu <span className="c-muted">cocokkan struk EDC</span>
@@ -211,13 +261,17 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
               <td />
             </tr>
           ))}
+          <RefundRows amount={card.amount} refunded={card.refunded} pending={card.pending} />
           {others.map((p) => (
-            <tr key={p.method}>
-              <th scope="row">{p.name}</th>
-              <td>{p.count}</td>
-              <td>{rupiah(p.amount)}</td>
-              <td className="c-muted">—</td>
-            </tr>
+            <Fragment key={p.method}>
+              <tr>
+                <th scope="row">{p.name}</th>
+                <td>{p.count}</td>
+                <td>{rupiah(p.amount)}</td>
+                <td className="c-muted">—</td>
+              </tr>
+              <RefundRows amount={p.amount} refunded={p.refunded ?? 0} pending={p.refundPending ?? 0} />
+            </Fragment>
           ))}
         </tbody>
         <tfoot>

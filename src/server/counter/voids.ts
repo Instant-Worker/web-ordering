@@ -163,6 +163,12 @@ export async function voidLines(
   const voided: string[] = [];
   const lineIds: string[] = [];
   const eventIds: string[] = [];
+  // This call voids every live line in full, so it ends the order (a cancel, or a void of the last
+  // items). The order then keeps the totals of its last reprice (ADR-057), and its dish promos stay as
+  // they were with them, so the reprint's discounts add up to the kept discount total.
+  const asked = new Map<string, number>();
+  for (const line of lines) asked.set(line.itemId, (asked.get(line.itemId) ?? 0) + line.qty);
+  const ends = items.filter((item) => item.depth === 0 && !item.voided_at).every((item) => (asked.get(item.id) ?? 0) >= item.qty);
 
   for (const line of lines) {
     const top = items.find((item) => item.id === line.itemId)!;
@@ -234,7 +240,7 @@ export async function voidLines(
       })
       .execute();
 
-    await cutLineDiscounts(ctx, orderId, top.id, line.qty, top.qty);
+    if (!ends) await cutLineDiscounts(ctx, orderId, top.id, line.qty, top.qty);
     await settleIngredients(ctx, orderId, eventId, pairs, { before, own: line.qty, units, wasted });
     await settleStock(ctx, pairs, { before, own: line.qty, units, wasted });
     voided.push(...pairs.map((pair) => pair.target));
@@ -247,7 +253,8 @@ export async function voidLines(
 /**
  * A dish promo sits on its line (ADR-044). It goes with the line when the whole line is voided, and a
  * part void takes the voided units' share off it, so what stays is discounted for what stays: a
- * Rp30.000 promo on 3 plates is Rp20.000 after one plate is voided and Rp10.000 after two.
+ * Rp30.000 promo on 3 plates is Rp20.000 after one plate is voided and Rp10.000 after two. Not called
+ * when the void ends the order: a cancelled order keeps its promos with its totals.
  */
 async function cutLineDiscounts(ctx: CounterContext, orderId: string, itemId: string, voidedQty: number, lineQty: number) {
   const discounts = await ctx.db

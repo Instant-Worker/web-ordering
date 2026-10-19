@@ -295,7 +295,8 @@ export function OrderSheet({
   const title = order ? `${order.isTest ? "Uji · " : ""}${orderWhere(order)} · ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}` : "Pesanan";
   const paid = order ? keptByMethod(order).length > 0 : false;
   // Cancelling gives money back only when the payments keep more than the rest of the bill owes.
-  const cancelRefunds = order ? moneyBack(order, order.grandTotal) > 0 : false;
+  const cancelBack = order ? moneyBack(order, order.grandTotal) : 0;
+  const cancelRefunds = cancelBack > 0;
   // A completed order was paid and served: only giving the money back can still change it (#158).
   const closed = order ? ["cancelled", "expired", "refunded"].includes(order.status) || (order.status === "completed" && !paid) : true;
   const live = order?.items.filter((i) => !i.voided) ?? [];
@@ -345,7 +346,7 @@ export function OrderSheet({
                 onClick={() =>
                   void changeWithApproval<OrderView>(
                     (result) => `Pesanan dibatalkan.${refundNotice(result.refunds ?? [])}`,
-                    { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}` },
+                    { action: "cancel", orderId: order.id, reason, summary: `Batalkan pesanan ${order.orderNo} · ${orderWhere(order)}${cancelRefunds ? ` · kembalikan ${rupiah(cancelBack)}` : ""}` },
                     (approvalId) =>
                       client.send<OrderView>("POST", `orders/${order.id}/cancel`, {
                         reason,
@@ -499,10 +500,24 @@ export function OrderSheet({
                 <dd>{rupiah(order.roundingAmount)}</dd>
               </div>
             ) : null}
-            <div className="c-grand">
-              <dt>Total</dt>
-              <dd>{rupiah(order.grandTotal)}</dd>
-            </div>
+            {order.status === "cancelled" ? (
+              <>
+                {/* A cancelled order keeps what it was sold for; what it now comes to is Rp0 (QA round 1). */}
+                <div>
+                  <dt>Total semula</dt>
+                  <dd>{rupiah(order.grandTotal)}</dd>
+                </div>
+                <div className="c-grand">
+                  <dt>Total setelah batal</dt>
+                  <dd>{rupiah(0)}</dd>
+                </div>
+              </>
+            ) : (
+              <div className="c-grand">
+                <dt>Total</dt>
+                <dd>{rupiah(order.grandTotal)}</dd>
+              </div>
+            )}
             {order.paidTotal ? (
               <div>
                 <dt>Dibayar</dt>
@@ -534,7 +549,7 @@ export function OrderSheet({
                   />
                 ))
               )}
-              {cancelRefunds ? <RefundNote order={order} names={names} /> : null}
+              {cancelRefunds ? <RefundNote order={order} names={names} amount={cancelBack} /> : null}
             </>
           ) : null}
         </>

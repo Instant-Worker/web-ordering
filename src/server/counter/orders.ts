@@ -817,7 +817,6 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   const lines = resolveMadeAnswers(items, asked, input.wasted);
 
   const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
-  await repriceOrder(ctx.db, order.id);
 
   const remaining = await ctx.db
     .selectFrom("order_items")
@@ -826,6 +825,10 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
     .where("depth", "=", 0)
     .where("voided_at", "is", null)
     .executeTakeFirst();
+  // A cancelled order keeps the totals it had, whichever way it was cancelled (review of #312): they
+  // are the record of what was sold, which the P&L prices like any order. Voiding the last item is a
+  // cancel, so the totals stay as before that void; screens show "Rp0 setelah batal" from the status.
+  if (remaining) await repriceOrder(ctx.db, order.id);
   if (!remaining) await setOrderStatus(ctx, order.id, order.status, "cancelled", `Semua item di-void: ${input.reason}`);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
 
@@ -1214,7 +1217,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     roundingAmount: Number(order.rounding_amount),
     grandTotal: Number(order.grand_total),
     paidTotal,
-    outstanding: order.table_session_id ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
+    // A cancelled order keeps its totals as the record of what was sold, but owes nothing.
+    outstanding: order.table_session_id || order.status === "cancelled" ? 0 : Math.max(Number(order.grand_total) - paidTotal, 0),
     placedAt: order.placed_at,
     /** Pickup time of a scheduled takeaway order (ADR-043); null = as soon as ready. */
     scheduledAt: order.scheduled_at,

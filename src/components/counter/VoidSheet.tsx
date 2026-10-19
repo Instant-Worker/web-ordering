@@ -92,11 +92,6 @@ export function keptByMethod(order: Pick<OrderView, "payments" | "refunds">): { 
 }
 
 /**
- * What a change that lowers the order's total by `released` would give back: what the payments keep
- * less what the order (or its bill) would still owe (review of #236). Zero on an order that still
- * owes more than was paid, so the sheet promises no refund the server will not make.
- */
-/**
  * What voiding `amount` of lines releases from the order's total: the lines and their share of every
  * charge added on top (tax, service), which scale with the subtotal (review of #236). Approximate when a
  * charge does not scale (a fixed fee) or a discount changes the base; the notice after the change
@@ -107,21 +102,39 @@ export function releasedBy(order: Pick<OrderView, "subtotal" | "charges">, amoun
   return order.subtotal > 0 ? amount + Math.round((amount * added) / order.subtotal) : amount;
 }
 
+/**
+ * What a change that lowers the order's total by `released` would give back: what the payments keep
+ * less what the order (or its bill) would still owe (review of #236). Zero on an order that still
+ * owes more than was paid, so the sheet promises no refund the server will not make.
+ */
 export function moneyBack(order: Pick<OrderView, "payments" | "refunds" | "grandTotal" | "keptTotal" | "owedTotal">, released: number): number {
   const kept = order.keptTotal ?? keptByMethod(order).reduce((sum, p) => sum + p.kept, 0);
   const owed = Math.max((order.owedTotal ?? order.grandTotal) - released, 0);
   return Math.max(kept - owed, 0);
 }
 
-/** "Kembalikan uang": how the money goes back, said before the PIN (design vd-2; QRIS and cards by hand in Studio). */
-export function RefundNote({ order, names }: { order: Pick<OrderView, "payments" | "refunds">; names: Record<string, string> }) {
+/**
+ * What the void sheet will do with `amount` of lines: the money it gives back (the line, its share of
+ * tax and service, less what the order or its bill still owes) and the button that says so.
+ */
+export function voidDecision(order: Pick<OrderView, "subtotal" | "charges" | "payments" | "refunds" | "grandTotal" | "keptTotal" | "owedTotal">, amount: number, qty: number) {
+  const back = moneyBack(order, releasedBy(order, amount));
+  return { back, label: back > 0 ? "Batalkan dan kembalikan uang" : `Batalkan ${qty} item` };
+}
+
+/**
+ * "Kembalikan uang": how much goes back and how, said before the PIN (design vd-2; QA round 1 asked
+ * for the amount; QRIS and cards by hand in Studio). `amount` is the sheet's estimate; the notice after
+ * the change states the exact refund.
+ */
+export function RefundNote({ order, names, amount }: { order: Pick<OrderView, "payments" | "refunds">; names: Record<string, string>; amount: number }) {
   const kept = keptByMethod(order);
   if (kept.length === 0) return null;
   const cash = kept.some((p) => p.method === "cash_at_counter");
   const other = [...new Set(kept.filter((p) => p.method !== "cash_at_counter").map((p) => names[p.method] ?? METHOD_NAME[p.method] ?? p.method))];
   return (
     <div className="c-alert c-alert-decision" role="note">
-      <h3>Pesanan ini sudah dibayar: uangnya dikembalikan</h3>
+      <h3>Pesanan ini sudah dibayar: {rupiah(amount)} dikembalikan</h3>
       <p>
         Selisih total dikembalikan sesuai struk, pajak dan biaya ikut, mulai dari pembayaran terakhir.
         {cash ? " Tunai dari laci kasir: langsung selesai, kas shift ini berkurang sebesar itu." : ""}
@@ -160,7 +173,8 @@ export function VoidSheet({
   const approval = useApproval();
   const amount = Math.round((lineAmount(item) * qty) / item.qty);
   const sent = Boolean(item.sentToKitchen);
-  const paid = moneyBack(order, releasedBy(order, amount)) > 0;
+  const decision = voidDecision(order, amount, qty);
+  const paid = decision.back > 0;
   const names = Object.fromEntries((snapshot?.paymentMethods ?? []).map((m) => [m.code, m.name]));
   const ready = Boolean(reason) && (!sent || wasted !== null);
 
@@ -168,7 +182,7 @@ export function VoidSheet({
     const lines = [{ itemId: item.id, qty }];
     const body = { lines, reason, ...(sent ? { wasted } : {}) };
     const done = await guard(() =>
-      approval.run({ action: "void", orderId: order.id, reason, lines, summary: `Batalkan ${qty}× ${item.name} · ${where}` }, (approvalId) =>
+      approval.run({ action: "void", orderId: order.id, reason, lines, summary: `Batalkan ${qty}× ${item.name} · ${where}${paid ? ` · kembalikan ${rupiah(decision.back)}` : ""}` }, (approvalId) =>
         client.send<{ refunds?: { amount: number; status: string }[] }>("POST", `orders/${order.id}/void`, { ...body, ...(approvalId ? { approvalId } : {}) }),
       ),
     );
@@ -190,7 +204,7 @@ export function VoidSheet({
           </button>
           <button type="button" className="c-btn c-btn-danger c-btn-xl" disabled={busy || !ready} onClick={() => void submit()}>
             {busy ? <ServingSpinner /> : null}
-            {paid ? "Batalkan dan kembalikan uang" : `Batalkan ${qty} item`}
+            {decision.label}
           </button>
         </>
       }
@@ -222,7 +236,7 @@ export function VoidSheet({
       ) : null}
       <ReasonPicker reasons={VOID_REASONS} label="Alasan" onChange={setReason} />
       {sent ? <WastedPicker value={wasted} onChange={setWasted} /> : null}
-      {paid ? <RefundNote order={order} names={names} /> : null}
+      {paid ? <RefundNote order={order} names={names} amount={decision.back} /> : null}
     </Sheet>
   );
 }
