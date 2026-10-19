@@ -1,5 +1,5 @@
 import "server-only";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { costOf, isPriceStale, priceJumps, type IngredientUnit } from "@/lib/costing/quantity";
 import type { DB } from "@/server/db/types";
 import { pickPrice, type IngredientPrice } from "./report";
@@ -99,6 +99,31 @@ export function ingredientState(onHandMilli: number, lowStockMilli: number | nul
   if (onHandMilli === 0) return "out";
   if (lowStockMilli !== null && onHandMilli <= lowStockMilli) return "low";
   return "ok";
+}
+
+/**
+ * The active stores the account manages where at least one live ingredient is below zero (#455):
+ * sales took more than was recorded, so the shelf needs counting. For Home and the Stock pages, so an
+ * owner sees it without opening every branch's ingredient page.
+ */
+export async function negativeStockStores(db: Kysely<DB>, actor: Actor): Promise<{ storeId: string; storeName: string; count: number }[]> {
+  const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (allowed && allowed.size === 0) return [];
+  const rows = await db
+    .selectFrom("ingredient_stock as s")
+    .innerJoin("stores as st", (join) => join.onRef("st.id", "=", "s.store_id").onRef("st.merchant_id", "=", "s.merchant_id"))
+    .innerJoin("ingredients as i", (join) => join.onRef("i.id", "=", "s.ingredient_id").onRef("i.merchant_id", "=", "s.merchant_id"))
+    .select(["st.id", "st.name", (eb) => eb.fn.countAll<string>().as("n")])
+    .where("s.merchant_id", "=", actor.merchantId)
+    .where(sql<boolean>`s.qty_on_hand_milli < 0`)
+    .where("i.deleted_at", "is", null)
+    .where("st.is_active", "=", true)
+    .where("st.deleted_at", "is", null)
+    .$if(allowed !== null, (query) => query.where("st.id", "in", [...allowed!]))
+    .groupBy(["st.id", "st.name"])
+    .orderBy("st.name")
+    .execute();
+  return rows.map((row) => ({ storeId: row.id, storeName: row.name, count: Number(row.n) }));
 }
 
 /** The merchant's ingredients, by name, with what one store has on hand. */

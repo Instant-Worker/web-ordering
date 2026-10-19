@@ -127,7 +127,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
         {refunds.length === 0 ? (
           <p className="admin-muted">Tidak ada refund yang menunggu.</p>
         ) : (
-          <div className="studio-stock-history-wrap">
+          <div className="studio-stock-history-wrap" tabIndex={0} role="region" aria-labelledby="judul-refund">
             <table className="studio-stock-history">
               <thead>
                 <tr>

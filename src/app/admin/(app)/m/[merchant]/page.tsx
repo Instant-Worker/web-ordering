@@ -1,7 +1,9 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
 import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
+import { negativeStockStores } from "@/server/costing/ingredients";
 import { getDb } from "@/server/db/client";
 import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { homePerformance } from "@/server/reports/performance";
@@ -45,6 +47,8 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   // Roles can be renamed, so the test is the permissions those roles hold.
   const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
   const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
+  // Ingredients below zero at any branch this person manages (#455).
+  const minus = hasPermission(access, "stock.manage") ? await negativeStockStores(getDb(), { merchantId: access.merchantId, membershipId: access.membershipId }) : [];
   const stores = performance.stores;
   const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
@@ -60,6 +64,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
         </div>
       </header>
       {fallback && <PaymentFallbackBanner slug={slug} fallback={fallback} />}
+      <NegativeStockNotice slug={slug} stores={minus} />
       {checklist && !checklist.finished && (
         <SetupCard
           slug={slug}

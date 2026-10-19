@@ -8,7 +8,8 @@ import { formatQuantity, formatQuantityNumber } from "@/lib/costing/quantity";
 import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
-import { listIngredientMovements, listIngredients, type IngredientRow } from "@/server/costing/ingredients";
+import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
+import { listIngredientMovements, listIngredients, negativeStockStores, type IngredientRow } from "@/server/costing/ingredients";
 import { getDb } from "@/server/db/client";
 import { MOVEMENT_LABELS, STOCK_OUT_REASONS } from "@/server/menu/stock";
 import { listStores } from "@/server/stores/config";
@@ -63,12 +64,18 @@ export default async function IngredientsPage({
     );
   }
 
-  const [rows, movements] = await Promise.all([listIngredients(db, actor, store.id), listIngredientMovements(db, actor, store.id, 20)]);
+  const [rows, movements, minus] = await Promise.all([
+    listIngredients(db, actor, store.id),
+    listIngredientMovements(db, actor, store.id, 20),
+    negativeStockStores(db, actor),
+  ]);
   const record = recordIngredientStockAction.bind(null, slug);
 
   return (
     <>
       {header}
+
+      <NegativeStockNotice slug={slug} stores={minus} exceptStoreId={store.id} />
 
       {stores.length > 1 && (
         <nav aria-label="Pilih cabang" className="studio-segments studio-stock-stores">
@@ -181,7 +188,7 @@ export default async function IngredientsPage({
         {movements.length === 0 ? (
           <p className="admin-muted">Belum ada catatan bahan di {store.name}.</p>
         ) : (
-          <div className="studio-stock-history-wrap">
+          <div className="studio-stock-history-wrap" tabIndex={0} role="region" aria-labelledby="ingredient-history-title">
             <table className="studio-stock-history">
               <thead>
                 <tr>

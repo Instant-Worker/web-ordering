@@ -4817,6 +4817,11 @@ details[open] > :not(summary) {
   overflow-x: auto;
 }
 
+.studio-stock-history-wrap:focus-visible {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: 2px;
+}
+
 .studio-stock-history {
   width: 100%;
   border-collapse: collapse;
