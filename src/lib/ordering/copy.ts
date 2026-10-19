@@ -211,6 +211,9 @@ const id = {
   orderRefunded: "Pembayaran sudah kami kembalikan.",
   orderPartlyRefunded: "Sebagian pembayaran sudah kami kembalikan.",
   orderRefundPending: "Pengembalian dana sedang kami proses. Tanyakan ke kasir dengan nomor pesanan ini.",
+  /** The refund checks stopped after half an hour (#483 review); the button checks again. */
+  refundCheckPaused: "Status pengembalian dana tidak diperbarui otomatis lagi.",
+  refundCheckReload: "Muat ulang",
   itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
@@ -722,6 +725,8 @@ const en: OrderingCopy = {
   orderRefunded: "We've returned your payment.",
   orderPartlyRefunded: "We've returned part of your payment.",
   orderRefundPending: "We're processing your refund. Ask the cashier, with this order number.",
+  refundCheckPaused: "The refund status no longer updates on its own.",
+  refundCheckReload: "Reload",
   itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",
