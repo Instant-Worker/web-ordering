@@ -72,10 +72,9 @@ export function BusinessForm({ action, initial }: { action: (state: ProfileState
             </label>
           ))}
         </div>
+        {/* Said only to an owner it is true for (review 5566300215 of #206); the live region stays mounted. */}
         <p className="onb-note" aria-live="polite">
-          {band === "6-20" || band === "21+"
-            ? "Lebih dari 5 cabang: editor menu dibuka dalam mode tabel. Bisa diganti kapan saja."
-            : "Lebih dari 5 cabang: editor menu dibuka dalam mode tabel."}
+          {band === "6-20" || band === "21+" ? "Lebih dari 5 cabang: editor menu dibuka dalam mode tabel. Bisa diganti kapan saja." : null}
         </p>
       </fieldset>
 
@@ -116,6 +115,12 @@ export function BusinessForm({ action, initial }: { action: (state: ProfileState
             </label>
           );
         })}
+        {/* The answer switches channels off for the whole store, Counter included (channelStateFor). */}
+        <p className="onb-note" aria-live="polite">
+          {channels.length === 1 && channels[0] !== "counter_only"
+            ? "Cara yang tidak dipilih dimatikan di cabang ini, juga di kasir. Bisa dinyalakan lagi di halaman cabang."
+            : null}
+        </p>
       </fieldset>
 
       <div className="onb-foot">
