@@ -21,6 +21,9 @@ export class SummaryError extends Error {
 }
 
 export const MAX_RECIPIENTS = 5;
+
+/** What a confirmation replaced by a newer one says in the outbox: not a failure (#501). */
+export const SUPERSEDED_CONSENT = "Diganti konfirmasi yang lebih baru.";
 /** How long a confirmation link works. */
 export const CONSENT_DAYS = 7;
 /** Resends after the first confirmation, for someone who has not answered (#247). */
@@ -346,7 +349,7 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
   // not run) is dropped, so a backlog never sends several links when the template arrives.
   await trx
     .updateTable("owner_summary_messages")
-    .set({ status: "failed", error: "Diganti konfirmasi yang lebih baru." })
+    .set({ status: "failed", error: SUPERSEDED_CONSENT })
     .where("merchant_id", "=", merchantId)
     .where("recipient_id", "=", recipientId)
     .where("kind", "=", "consent")

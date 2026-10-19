@@ -1,17 +1,20 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { PLATFORM_PATH_HEADER } from "@/lib/auth/platform-path";
+import { PLATFORM_PATH_HEADER, REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 
 /**
- * Marks a platform console request for the Studio layout (#508): the console must be a 404 for
- * anyone who is not a platform admin, signed out included, so its pages cannot be told apart from
- * addresses that do not exist. Nothing else runs here.
+ * Tells Studio's layout and session helpers which page a request is for (they cannot see the path):
+ * the platform console is a 404 for anyone who is not a platform admin, signed out included (#508),
+ * and the login redirect keeps the page to come back to (#501). Nothing else runs here.
  */
 export function proxy(request: NextRequest) {
   const headers = new Headers(request.headers);
-  headers.set(PLATFORM_PATH_HEADER, "1");
+  const { pathname, search } = request.nextUrl;
+  headers.set(REQUEST_PATH_HEADER, `${pathname}${search}`);
+  if (pathname === "/admin/platform" || pathname.startsWith("/admin/platform/")) headers.set(PLATFORM_PATH_HEADER, "1");
+  else headers.delete(PLATFORM_PATH_HEADER);
   return NextResponse.next({ request: { headers } });
 }
 
 export const config = {
-  matcher: ["/admin/platform", "/admin/platform/:path*"],
+  matcher: ["/admin/:path*"],
 };

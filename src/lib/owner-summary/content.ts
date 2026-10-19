@@ -183,7 +183,8 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     if (unpaidOnly.length) storeParts.push(names(unpaidOnly.map((s) => `${s.name} ${s.unpaidOrders} pesanan belum dibayar`)));
     if (silent.length) storeParts.push(`${names(silent.map((s) => s.name))} buka tanpa penjualan, perlu dicek (kasir atau internet)`);
     const selling = open.filter((s) => s.orders > 0);
-    if (fresh.length && fresh.length === selling.length) storeParts.push(`Belum ada pembanding ${weekday} lalu`);
+    // After a semicolon the sentence goes on in lower case (#501).
+    if (fresh.length && fresh.length === selling.length) storeParts.push(`${storeParts.length ? "belum" : "Belum"} ada pembanding ${weekday} lalu`);
     else if (fresh.length) storeParts.push(`${names(fresh.map((s) => s.name))} belum ada pembanding ${weekday} lalu`);
     // Reached only when every store sold today and last week, each within the band.
     if (!storeParts.length) storeParts.push(`Semua ${facts.stores.length} cabang dalam ±${STORE_CHANGE_PERCENT}% dari ${weekday} lalu`);
@@ -218,7 +219,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   const stockParts: string[] = [];
   if (fc.costedSales > 0) {
     const coverage = fc.itemSales > 0 ? Math.round((fc.costedSales * 100) / fc.itemSales) : 0;
-    stockParts.push(`Food cost ${Math.round((fc.foodCost * 100) / fc.costedSales)}% dari penjualan berresep (resep mencakup ${coverage}% penjualan)`);
+    stockParts.push(`Food cost ${Math.round((fc.foodCost * 100) / fc.costedSales)}% dari penjualan menu yang punya resep (resep mencakup ${coverage}% penjualan)`);
   } else if (fc.itemSales > 0) {
     stockParts.push(`Food cost belum dihitung: ${fc.uncostedItems > 0 ? `${fc.uncostedItems} item terjual` : "item terjual"} belum punya resep`);
   }

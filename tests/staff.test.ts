@@ -38,11 +38,18 @@ describe("staff input", () => {
     expect(() => parseRoleInput({ name: "x".repeat(41), permissions: ["menu.read"] })).toThrow(/40 karakter/);
   });
 
-  it("only lets an invite page follow sign-in", () => {
+  it("lets only an invite page or a merchant's Studio page follow sign-in", () => {
     expect(safeNext("/admin/invite/abcdefghijklmnopqrstuvwxyz0123456789")).toBe("/admin/invite/abcdefghijklmnopqrstuvwxyz0123456789");
     expect(safeNext("https://evil.example/admin/invite/abcdefghijklmnopqrstuvwxyz")).toBe("/admin");
     expect(safeNext("//evil.example")).toBe("/admin");
-    expect(safeNext("/admin/m/nostro/staff")).toBe("/admin");
+    // #501: a link from the daily summary opens its page after sign-in.
+    expect(safeNext("/admin/m/nostro/staff")).toBe("/admin/m/nostro/staff");
+    expect(safeNext("/admin/m/grup-qa-dua/sales?from=2026-10-19&to=2026-10-19")).toBe("/admin/m/grup-qa-dua/sales?from=2026-10-19&to=2026-10-19");
+    expect(safeNext("/admin/m/nostro//evil.example")).toBe("/admin");
+    expect(safeNext("/admin/m/nostro/../../evil")).toBe("/admin");
+    expect(safeNext("/admin/m/nostro/sales\\evil")).toBe("/admin");
+    expect(safeNext("/admin/m/nostro/sales?next=https://evil.example")).toBe("/admin");
+    expect(safeNext("/admin/platform")).toBe("/admin");
   });
 });
 
