@@ -216,6 +216,31 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir");
     await expect(saveStoreMethods(db, OWNER, STORE, [...qrisOnly, { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }])).resolves.toBeUndefined();
   });
+
+  it("keeps a store method's sources when Pembayaran saves the list without them (#411)", async () => {
+    // "Salin dari cabang" can leave a row limited to some sources; Pembayaran's editor does not carry them.
+    const sourcesOf = async (code: string) =>
+      (
+        await db
+          .selectFrom("store_payment_methods as sp")
+          .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
+          .select("sp.sources")
+          .where("sp.store_id", "=", STORE)
+          .where("m.merchant_id", "=", MERCHANT)
+          .where("m.payment_method_code", "=", code)
+          .executeTakeFirstOrThrow()
+      ).sources;
+    const list = [
+      { code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null },
+      { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null },
+    ];
+    await saveStoreMethods(db, OWNER, STORE, list);
+    const qris = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+    await db.updateTable("store_payment_methods").set({ sources: ["kiosk"] }).where("store_id", "=", STORE).where("merchant_payment_method_id", "=", qris.id).execute();
+    await saveStoreMethods(db, OWNER, STORE, list);
+    expect(await sourcesOf("qris")).toEqual(["kiosk"]);
+    expect(await sourcesOf("cash_at_counter")).toBeNull();
+  });
 });
 
 /*
@@ -262,7 +287,7 @@ describe.skipIf(!testDatabaseUrl)("guest-hidden and till-blocked channels compos
     expect(page?.ordering).toMatchObject({ open: false, reason: "no_payment" });
     expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
     await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, line("takeaway"), NOON)).rejects.toMatchObject({ code: "no_payment" });
-    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toBeDefined();
+    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toMatchObject({ code: "table_unavailable" });
 
     await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" }).execute();
     const open = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
@@ -270,7 +295,7 @@ describe.skipIf(!testDatabaseUrl)("guest-hidden and till-blocked channels compos
     expect(open?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
     await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, line("takeaway"), NOON)).resolves.toBeDefined();
     // Hidden from guests whatever the till holds.
-    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toBeDefined();
+    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toMatchObject({ code: "table_unavailable" });
     expect(await db.selectFrom("orders").select("channel").where("store_id", "=", STORE).execute()).toEqual([{ channel: "takeaway" }]);
   });
 

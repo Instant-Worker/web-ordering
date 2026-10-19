@@ -3,7 +3,7 @@
 import { ArrowLeftRight, Clock, ConciergeBell, Minus, PauseCircle, Plus, ReceiptText, ShoppingBag, Store, Trash2, UtensilsCrossed } from "lucide-react";
 import { dishRoom, findPlainLine, formatIdr } from "@/lib/ordering/cart";
 import type { GuestPayment, MenuItem, MenuSnapshot, ServiceMode } from "@/types/ordering";
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
 import { flyToCart } from "./motion";
 import { useOrder } from "./OrderProvider";
 import { PreviewArtwork } from "./PreviewArtwork";
@@ -111,6 +111,9 @@ export function ServiceModeChip() {
   );
 }
 
+/** A second add of the same dish from its card sooner than this is the same tap twice, not a second portion. */
+export const QUICK_ADD_REPEAT_MS = 300;
+
 /**
  * The add button on a dish. Dishes without customizations go straight into the
  * cart and then show a stepper; dishes with customizations open their sheet.
@@ -125,10 +128,16 @@ export function DishAddControl({
   onCustomize: (menuItem: MenuItem) => void;
 }) {
   const { cart, copy, quickAdd, quickRemove, orderingBlock, entry } = useOrder();
+  // When this dish was last added from its card. "Tambah" turns into the stepper under the finger, so a
+  // double tap lands its second tap on "+"; that repeat is dropped, a deliberate second tap is not (#376).
+  const lastAddRef = useRef(Number.NEGATIVE_INFINITY);
   if (!menuItem.available || orderingBlock) return null;
 
   const needsChoices = menuItem.modifierGroups.length > 0;
   const add = (button: HTMLElement) => {
+    const now = Date.now();
+    if (now - lastAddRef.current < QUICK_ADD_REPEAT_MS) return;
+    lastAddRef.current = now;
     quickAdd(menu, menuItem);
     flyToCart(button, menuItem.imageSrc);
   };

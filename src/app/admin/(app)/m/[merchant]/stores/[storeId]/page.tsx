@@ -3,11 +3,12 @@ import { notFound } from "next/navigation";
 import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
-import { ChannelCard } from "@/components/admin/ChannelCard";
+import { ChannelCard, type TemplateOption } from "@/components/admin/ChannelCard";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { hasPermission } from "@/server/auth/policy";
+import { lockedSettingKeys } from "@/server/settings/fields";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { publicGatewayState } from "@/server/payments/gateway";
@@ -96,7 +97,6 @@ const CLOSED_REASON: Record<string, string> = {
   paused: "Pesanan dijeda",
 };
 
-type TemplateOption = { id: string; name: string };
 
 /** One order mode: its name, base channel, form and switch, with the link guests open. */
 function ModeCard({
@@ -386,7 +386,7 @@ export default async function StorePage({
             <h2 id="judul-mode">Mode pesanan</h2>
             <p>
               Cara pesan khusus cabang ini dengan link dan QR sendiri, misalnya room service yang menanyakan nomor kamar. Mode ikut harga
-              dan cara bayar channel dasarnya. <Link href={`/admin/m/${slug}/forms`}>Atur form pesanan</Link>
+              dan cara bayar dari cara pesan dasarnya. <Link href={`/admin/m/${slug}/forms`}>Atur form pesanan</Link>
             </p>
           </div>
         </header>
@@ -530,6 +530,7 @@ export default async function StorePage({
           storeId={storeId}
           version={settings.version}
           disabled={!canWrite}
+          locked={lockedSettingKeys((code) => hasPermission(access, code))}
         />
       </section>
       )}
@@ -567,7 +568,7 @@ export default async function StorePage({
           )}
           {!pos.configError && !pos.priceChannelEnabled && (
             <p>
-              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti channel harga POS.
+              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti cara pesan harga POS.
             </p>
           )}
           <p>{menuPush.text}</p>

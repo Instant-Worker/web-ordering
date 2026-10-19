@@ -11,6 +11,7 @@ import { getBrand } from "@/server/brand/brand";
 import { getDb } from "@/server/db/client";
 import { studioNavFor } from "@/server/studio/nav-access";
 import { summaryAllowed } from "@/server/owner-summary/access";
+import { countPendingRefunds } from "@/server/payments/refunds";
 import { listStores } from "@/server/stores/config";
 import { storeReach } from "@/server/stores/reach";
 
@@ -22,15 +23,17 @@ export default async function MerchantLayout({
   const { user, access } = await requireMerchant(slug);
   const base = `/admin/m/${slug}`;
   const db = getDb();
-  const [brand, merchants, stores, reach] = await Promise.all([
+  const [brand, merchants, stores, reach, pendingRefunds] = await Promise.all([
     getBrand(db, access.merchantId),
     getMerchantAccess(user),
     hasPermission(access, "store.read") ? listStores(db, access.merchantId, access.membershipId) : Promise.resolve([]),
     storeReach(access.merchantId, access.membershipId),
+    // "Refund menunggu" under Hari ini, counted in the stores this login can access (#366); 0 without payment.config.
+    countPendingRefunds(db, { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions }),
   ]);
   // The WhatsApp summary covers every store, so staff limited to some stores get a 404 there (ADR-054).
   const summary = hasPermission(access, "report.read") && summaryAllowed(access, reach);
-  const groups = studioNavFor(base, access, { summary });
+  const groups = studioNavFor(base, access, { summary, pendingRefunds });
   // Staff limited to some stores see which ones under their role, so a store login names its store. The
   // store list already holds those stores when the login may read them; only without it ask for the names.
   const reachNames =

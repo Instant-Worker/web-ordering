@@ -244,7 +244,8 @@ async function guestBill(db: Kysely<DB>, storeId: string, tableId: string): Prom
     status: session.status as GuestTableBill["status"],
     rounds: rounds.map((order) => ({
       id: order.id,
-      label: order.queueNumber ? `#${order.queueNumber}` : order.orderNo,
+      // The order number the guest saw when ordering, not "#<queue number>" (#387).
+      label: order.orderNo,
       placedAt: new Date(order.placedAt).toISOString(),
       items: order.items
         .filter((item) => !item.voided)

@@ -104,7 +104,7 @@ describe.skipIf(!testDatabaseUrl)("featured dishes, pairings and menu schedules 
 
     await expect(highlights.saveFeatured(db, limited, null, [dish.Croissant])).rejects.toThrow(/toko tertentu/);
     await expect(highlights.saveFeatured(db, limited, tebet, [dish.Croissant])).rejects.toThrow(/Toko tidak ditemukan/);
-    await expect(highlights.saveFeatured(db, owner, null, [dish["Extra Shot"]])).rejects.toThrow(/bukan dish menu/);
+    await expect(highlights.saveFeatured(db, owner, null, [dish["Extra Shot"]])).rejects.toThrow(/bukan item menu/);
     await expect(highlights.saveFeatured(db, other, null, [dish.Croissant])).rejects.toThrow(/tidak ditemukan/);
     await expect(highlights.saveFeatured(db, owner, null, [dish.Croissant, dish.Croissant])).rejects.toThrow(/tidak valid/);
     await expect(highlights.saveFeatured(db, owner, null, Array.from({ length: 13 }, () => dish.Croissant))).rejects.toThrow(/12/);

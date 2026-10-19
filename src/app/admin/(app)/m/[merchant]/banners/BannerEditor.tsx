@@ -96,7 +96,7 @@ export async function BannerEditor({ slug, bannerId }: { slug: string; bannerId:
       </header>
       {banner?.link && !banner.link.id && (
         <p className="studio-notice" data-tone="warning">
-          {banner.link.kind === "dish" ? "Dish" : "Kategori"} tujuan banner ini sudah dihapus, jadi tamu melihat gambarnya tanpa tautan. Pilih
+          {banner.link.kind === "dish" ? "Item" : "Kategori"} tujuan banner ini sudah dihapus, jadi tamu melihat gambarnya tanpa tautan. Pilih
           tujuan baru di bawah, atau simpan dengan &ldquo;Tidak membuka apa pun&rdquo;.
         </p>
       )}

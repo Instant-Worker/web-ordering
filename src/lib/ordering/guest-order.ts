@@ -75,13 +75,14 @@ export function requestQuote(
   merchantSlug: string,
   serviceMode: ServiceMode,
   lines: readonly CartLine[],
-  options: { customerPhone?: string | null; voucherCode?: string | null } = {},
+  options: { customerPhone?: string | null; voucherCode?: string | null; storeId?: string } = {},
 ) {
   return post<OrderQuote>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/quote`,
     {
       channel: channelOf[serviceMode],
       items: cartItems(lines),
+      storeId: options.storeId,
       ...(options.customerPhone ? { customerPhone: options.customerPhone } : {}),
       voucherCode: options.voucherCode ?? undefined,
     },
@@ -93,6 +94,8 @@ export function sendOrder(
   merchantSlug: string,
   input: {
     idempotencyKey: string;
+    /** The store the cart was filled at; the server refuses the order when its link now points elsewhere (#417). */
+    storeId: string;
     serviceMode: ServiceMode;
     lines: readonly CartLine[];
     customerName: string;
@@ -111,6 +114,7 @@ export function sendOrder(
     `/order/${encodeURIComponent(merchantSlug)}/orders`,
     {
       idempotencyKey: input.idempotencyKey,
+      storeId: input.storeId,
       channel: channelOf[input.serviceMode],
       items: cartItems(input.lines),
       customerName: input.customerName.trim() || undefined,

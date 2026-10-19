@@ -351,7 +351,7 @@ async function checkChannel(ctx: CounterContext, channel: string) {
     .where("d.id", "=", ctx.device.id)
     .executeTakeFirst();
   if (!row?.is_enabled || (row.allowed_channels && !row.allowed_channels.includes(channel))) {
-    throw new CounterError("unprocessable", "Channel ini tidak aktif untuk kasir di toko ini.", { channel });
+    throw new CounterError("unprocessable", "Cara pesan ini tidak aktif untuk kasir di toko ini.", { channel });
   }
 }
 
@@ -375,7 +375,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   if (!pickup.ok) {
     throw new CounterError(
       "unprocessable",
-      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk channel ini di toko ini.",
+      pickup.reason === "slot_gone" ? "Jam ambil ini sudah tidak tersedia. Pilih jam lain." : "Pesan untuk nanti tidak aktif untuk cara pesan ini di toko ini.",
       {
         reason: pickup.reason,
         scheduledFor: input.scheduledFor?.toISOString(),

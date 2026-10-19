@@ -211,6 +211,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       const holds = await Promise.all(
         vouchers.map((voucher, i) =>
           holdVoucherForOrder(crm, {
+            holdUntil: null,
             merchantId: menu.merchantId,
             code: voucher.code,
             customerId: guests[i],

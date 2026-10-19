@@ -2,6 +2,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import { MenuError, type Actor } from "./service";
 
 /** One store and channel where a dish can be sold. No saved row means base price and available. */
@@ -87,12 +88,24 @@ export async function saveDishStorePrices(
   actor: Actor,
   dishId: string,
   input: StoreDishPriceInput[],
-  { canChangePrice, canChangeAvailability }: { canChangePrice: boolean; canChangeAvailability: boolean },
+  {
+    canChangePrice,
+    canChangeAvailability,
+    freeConfirmedStores,
+  }: {
+    canChangePrice: boolean;
+    canChangeAvailability: boolean;
+    /**
+     * Stores whose "Gratis?" tick was sent. Required, so a caller cannot skip the Rp0 question by
+     * leaving it out; one that changes no price passes `[]`.
+     */
+    freeConfirmedStores: readonly string[];
+  },
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const dish = await trx
       .selectFrom("dishes")
-      .select(["id", "name"])
+      .select(["id", "name", "kind", "base_price"])
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", dishId)
       .where("deleted_at", "is", null)
@@ -113,6 +126,20 @@ export async function saveDishStorePrices(
       const availabilityChanged = before.isAvailable !== row.isAvailable;
       if (!priceChanged && !availabilityChanged) continue;
       if (priceChanged && !canChangePrice) throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
+      // A store price changing to Rp0 makes the item free there: asked like the base price (#433).
+      if (
+        priceChanged &&
+        row.price === 0 &&
+        needsFreeConfirmation({
+          price: 0,
+          canPrice: canChangePrice,
+          confirmed: freeConfirmedStores.includes(row.storeId),
+          kind: dish.kind === "modifier" ? "modifier" : "item",
+          previousPrice: before.price ?? Number(dish.base_price),
+        })
+      ) {
+        throw new MenuError(FREE_CONFIRM_MESSAGE);
+      }
       if (availabilityChanged && !canChangeAvailability) {
         throw new MenuError("Akun Anda tidak punya izin mengubah ketersediaan.");
       }
@@ -241,6 +268,6 @@ export async function setDishSoldOut(
     actor,
     dishId,
     rows.map((row) => ({ storeId: row.storeId, channel: row.channel, price: row.price, isAvailable: !soldOut })),
-    { canChangePrice: false, canChangeAvailability },
+    { canChangePrice: false, canChangeAvailability, freeConfirmedStores: [] },
   );
 }

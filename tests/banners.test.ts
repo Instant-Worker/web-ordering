@@ -364,7 +364,7 @@ describe.skipIf(!testDatabaseUrl)("banners against PostgreSQL", () => {
     await expect(banners.saveBanner(db, storage, other, nostroBanner.id, input(), null)).rejects.toThrow(/tidak ditemukan/);
     await expect(banners.deleteBanner(db, storage, other, nostroBanner.id)).rejects.toThrow(/tidak ditemukan/);
     await expect(banners.saveBanner(db, storage, other, null, input({ storeScope: "selected", storeIds: [tebet] }), await jpeg(600, 600))).rejects.toThrow(/Toko tidak ditemukan/);
-    await expect(banners.saveBanner(db, storage, owner, null, input({ link: `dish:${otherDishId}` }), await jpeg(600, 600))).rejects.toThrow(/Dish tujuan/);
+    await expect(banners.saveBanner(db, storage, owner, null, input({ link: `dish:${otherDishId}` }), await jpeg(600, 600))).rejects.toThrow(/Item tujuan/);
     await expect(banners.saveBanner(db, storage, other, null, input({ link: `category:${categoryId}` }), await jpeg(600, 600))).rejects.toThrow(/Kategori tujuan/);
   });
 

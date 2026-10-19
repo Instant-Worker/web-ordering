@@ -77,6 +77,9 @@ const id = {
     other: "Pembatalan belum terkirim. Coba lagi.",
   } as Record<string, string>,
   newReservation: "Buat reservasi lain",
+  notFoundTitle: "Reservasi tidak ditemukan.",
+  notFoundBody: "Periksa lagi link reservasimu. Mungkin ada bagian yang terpotong atau berubah.",
+  makeReservation: "Buat reservasi",
 };
 
 export type ReservationCopy = typeof id;
@@ -155,6 +158,9 @@ const en: ReservationCopy = {
     other: "The cancellation wasn't sent. Try again.",
   },
   newReservation: "Make another booking",
+  notFoundTitle: "Booking not found.",
+  notFoundBody: "Check your booking link again. Part of it may be cut off or changed.",
+  makeReservation: "Book a table",
 };
 
 export function reservationCopy(locale: Locale): ReservationCopy {

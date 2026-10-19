@@ -5,6 +5,7 @@ import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { StoreAccessError, accessibleStoreIds, lockStore } from "./access";
 import { nextTableCodes } from "./qr";
+import { dineInModeOf } from "@/lib/stores/channel-rules";
 
 /** One limit for the new-store form and "Tambah meja" (review of #202). */
 export const TABLES_PER_ADD_MAX = TABLES_ON_CREATE_MAX;
@@ -54,8 +55,6 @@ export function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
 
-/** A stored NULL is table QR, as everywhere else in Studio (`getStoreChannels`, the preview); review 5567058994. */
-const modeOf = (mode: string | null): "table_qr" | "counter" => (mode === "counter" ? "counter" : "table_qr");
 
 /** Active stores of the merchant this membership manages, with their QR; `onlyStoreId` narrows it to one. */
 export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null, onlyStoreId?: string): Promise<StoreQr[]> {
@@ -96,11 +95,11 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
       id: store.id,
       code: store.code,
       name: store.name,
-      dineIn: own.some((c) => c.channel === "dine_in" && modeOf(c.dine_in_mode) === "table_qr"),
+      dineIn: own.some((c) => c.channel === "dine_in" && dineInModeOf(c.dine_in_mode) === "table_qr"),
       dineInEnabled: own.some((c) => c.channel === "dine_in"),
       takeaway: own.some((c) => c.channel === "takeaway"),
       dineInCashierOnly: cashierOnly.some((c) => c.channel === "dine_in"),
-      dineInMode: dineInRow ? modeOf(dineInRow.dine_in_mode) : null,
+      dineInMode: dineInRow ? dineInModeOf(dineInRow.dine_in_mode) : null,
       tables: tables
         .filter((t) => t.store_id === store.id)
         .map((t) => ({ id: t.id, code: t.code, qrToken: t.qr_token, area: t.area, capacity: t.capacity, isActive: t.is_active }))
