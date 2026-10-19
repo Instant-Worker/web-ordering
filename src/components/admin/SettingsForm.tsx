@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActionForm, SubmitButton } from "./ActionForm";
 import type { ActionState } from "./action-state";
 import {
+  lockedSettingNote,
   overMaxHint,
-  SETTING_FIELDS,
   SETTING_GROUPS,
+  SHOWN_FIELDS,
+  SHOWN_STORE_FIELDS,
   type SettingField,
   type SettingKey,
   type SettingValue,
@@ -24,6 +26,8 @@ interface SettingsFormProps {
   storeId?: string;
   version?: number;
   disabled?: boolean;
+  /** Settings this viewer may see but not change (`lockedSettingKeys`); the server refuses them too. */
+  locked?: readonly SettingKey[];
 }
 
 function describe(field: SettingField, value: SettingValue): string {
@@ -173,9 +177,11 @@ function countChanges(before: Map<string, string>, after: Map<string, string>): 
  * hold its own value; the rows a store overrides are tinted so staff see at a glance what differs.
  * A bar at the bottom counts unsaved changes and stays in reach while scrolling.
  */
-export function SettingsForm({ action, merchant, overrides, storeId, version, disabled }: SettingsFormProps) {
+export function SettingsForm({ action, merchant, overrides, storeId, version, disabled, locked = [] }: SettingsFormProps) {
   const perStore = overrides !== undefined;
-  const fields = perStore ? SETTING_FIELDS.filter((field) => !field.merchantOnly) : SETTING_FIELDS;
+  // Settings no code reads yet are not shown (#368); the save reads the same list, so their values stay.
+  const fields = perStore ? SHOWN_STORE_FIELDS : SHOWN_FIELDS;
+  const groups = SETTING_GROUPS.filter((group) => fields.some((field) => field.group === group.id));
   const [own, setOwn] = useState<Set<SettingKey>>(() => new Set(Object.keys(overrides ?? {}) as SettingKey[]));
   const [changes, setChanges] = useState(0);
   const anchor = useRef<HTMLDivElement>(null);
@@ -209,15 +215,14 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
         {storeId && <input type="hidden" name="storeId" value={storeId} />}
         {version !== undefined && <input type="hidden" name="version" value={version} />}
         <ul className="studio-anchor-nav" aria-label="Kelompok pengaturan">
-          {SETTING_GROUPS.map((group) => (
+          {groups.map((group) => (
             <li key={group.id}>
               <a href={`#grup-${group.id}`}>{group.title}</a>
             </li>
           ))}
         </ul>
-        {SETTING_GROUPS.map((group) => {
+        {groups.map((group) => {
           const inGroup = fields.filter((field) => field.group === group.id);
-          if (inGroup.length === 0) return null;
           return (
             <section key={group.id} id={`grup-${group.id}`} className="studio-section studio-settings-group" aria-labelledby={`judul-${group.id}`}>
               <header>
@@ -225,6 +230,7 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
               </header>
               {inGroup.map((field) => {
                 const isOwn = perStore && own.has(field.key);
+                const fieldDisabled = disabled || locked.includes(field.key);
                 const value = perStore ? (isOwn ? (overrides?.[field.key] ?? merchant[field.key]) : merchant[field.key]) : merchant[field.key];
                 return (
                   <div key={field.key} className="studio-setting" data-overridden={isOwn}>
@@ -233,6 +239,7 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
                         {field.label}
                       </label>
                       {field.help && <small>{field.help}</small>}
+                      {!disabled && locked.includes(field.key) && <small className="admin-muted">{lockedSettingNote(field)}</small>}
                       {perStore && (
                         <span className="studio-source">
                           <input type="hidden" name={`mode:${field.key}`} value={isOwn ? "own" : "inherit"} />
@@ -240,7 +247,7 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
                             type="button"
                             className="studio-source-toggle"
                             aria-pressed={isOwn}
-                            disabled={disabled}
+                            disabled={fieldDisabled}
                             onClick={() =>
                               setOwn((current) => {
                                 const next = new Set(current);
@@ -261,7 +268,7 @@ export function SettingsForm({ action, merchant, overrides, storeId, version, di
                           {describe(field, merchant[field.key])}
                         </p>
                       ) : (
-                        <Control field={field} value={value} disabled={disabled} />
+                        <Control field={field} value={value} disabled={fieldDisabled} />
                       )}
                     </div>
                   </div>

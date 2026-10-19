@@ -363,7 +363,7 @@ export async function setDeviceEnabled(db: Kysely<DB>, actor: Actor, deviceId: s
 export async function setDeviceChannels(db: Kysely<DB>, actor: Actor, deviceId: string, channels: string[]): Promise<void> {
   const unique = [...new Set(channels)];
   if (!unique.length) throw new DeviceConfigError("Pilih minimal satu channel untuk perangkat ini.");
-  if (unique.some((c) => !(DEVICE_CHANNELS as readonly string[]).includes(c))) throw new DeviceConfigError("Channel tidak dikenal.");
+  if (unique.some((c) => !(DEVICE_CHANNELS as readonly string[]).includes(c))) throw new DeviceConfigError("Cara pesan tidak dikenal.");
   const value = unique.length === DEVICE_CHANNELS.length ? null : unique.sort();
   await db.transaction().execute(async (trx) => {
     const device = await lockDevice(trx, actor, deviceId);

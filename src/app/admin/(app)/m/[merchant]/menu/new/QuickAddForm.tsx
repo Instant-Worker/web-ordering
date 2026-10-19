@@ -7,6 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { DishPhone, dishNotes } from "@/components/admin/DishPreview";
 import { formEntries } from "@/components/admin/PreviewShell";
 import { ReusableGroupPicker } from "@/components/admin/ReusableGroupPicker";
+import { FreePriceConfirm } from "@/components/admin/FreePriceConfirm";
 import type { ActionState } from "@/components/admin/action-state";
 import { quickAddDraft, type FormEntries } from "@/lib/menu/dish-preview";
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE as TOO_LARGE, photoTooLarge } from "@/lib/menu/photo-upload";
@@ -248,10 +249,7 @@ export function QuickAddForm({
           {canPrice ? "Harga jual dalam rupiah. Wajib diisi." : "Hanya akun dengan izin harga yang bisa mengisi harga."}
         </p>
         {canPrice && free && (
-          <label className="admin-check studio-quick-free">
-            <input type="checkbox" name="confirmFree" checked={freeConfirmed} onChange={(event) => setFreeConfirmed(event.target.checked)} /> Gratis? Ya,
-            item ini Rp0
-          </label>
+          <FreePriceConfirm checked={freeConfirmed} onChange={setFreeConfirmed} />
         )}
 
         <fieldset className="studio-quick-section">

@@ -57,8 +57,9 @@ export interface ApprovalEntry {
   cashier: string;
   manager: string;
   managerId: string;
-  orderId: string;
-  orderNo: string;
+  /** Null for a new order's discount approval that was never spent: the order was not sent (#281). */
+  orderId: string | null;
+  orderNo: string | null;
 }
 
 const ACTION_LABEL: Record<ApprovalKind, string> = { discount: "Diskon", void: "Batalkan item", cancel: "Batalkan pesanan" };
@@ -78,7 +79,8 @@ async function readApprovals(
   if (stores && stores.length === 0) return [];
   let query = db
     .selectFrom("manager_approvals as a")
-    .innerJoin("orders as o", (join) => join.onRef("o.id", "=", "a.order_id").onRef("o.merchant_id", "=", "a.merchant_id"))
+    // Left: a discount approved for a new order the cashier then never sent has no order (#281).
+    .leftJoin("orders as o", (join) => join.onRef("o.id", "=", "a.order_id").onRef("o.merchant_id", "=", "a.merchant_id"))
     .innerJoin("memberships as rm", (join) => join.onRef("rm.id", "=", "a.requested_by").onRef("rm.merchant_id", "=", "a.merchant_id"))
     .innerJoin("users as ru", "ru.id", "rm.user_id")
     .innerJoin("memberships as am", (join) => join.onRef("am.id", "=", "a.approved_by").onRef("am.merchant_id", "=", "a.merchant_id"))

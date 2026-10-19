@@ -187,9 +187,9 @@ export async function getDishTagIds(db: Db, merchantId: string, dishId: string):
 
 /** Replaces the labels on a menu dish. At most TAGS_PER_DISH_MAX, all of the actor's merchant. */
 export async function setDishTags(db: Kysely<DB>, actor: Actor, dishId: string, tagIds: string[]): Promise<void> {
-  if (!isUuid(dishId)) throw new TagError("Dish tidak ditemukan.");
+  if (!isUuid(dishId)) throw new TagError("Item menu tidak ditemukan.");
   if (!tagIds.every(isUuid) || new Set(tagIds).size !== tagIds.length) throw new TagError("Label tidak ditemukan. Muat ulang halaman.");
-  if (tagIds.length > TAGS_PER_DISH_MAX) throw new TagError(`Paling banyak ${TAGS_PER_DISH_MAX} label per dish, supaya semuanya tampil di kartu menu.`);
+  if (tagIds.length > TAGS_PER_DISH_MAX) throw new TagError(`Paling banyak ${TAGS_PER_DISH_MAX} label per item, supaya semuanya tampil di kartu menu.`);
   await db.transaction().execute(async (trx) => {
     const dish = await trx
       .selectFrom("dishes")
@@ -199,7 +199,7 @@ export async function setDishTags(db: Kysely<DB>, actor: Actor, dishId: string, 
       .where("deleted_at", "is", null)
       .forUpdate()
       .executeTakeFirst();
-    if (!dish) throw new TagError("Dish tidak ditemukan.");
+    if (!dish) throw new TagError("Item menu tidak ditemukan.");
     if (dish.kind !== "item" && tagIds.length) throw new TagError("Label hanya untuk dish yang tampil di menu, bukan pilihan seperti topping.");
     if (tagIds.length) {
       // FOR SHARE holds the labels until this transaction ends, so a label deleted meanwhile is either

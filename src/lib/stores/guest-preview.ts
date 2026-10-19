@@ -1,5 +1,5 @@
 import { orderingBlock, type OrderingBlock } from "@/lib/ordering/availability";
-import { channelComboProblem, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
+import { channelComboProblem, dineInModeOf, guestTiming, isPaymentTiming, type DineInMode, type PaymentTiming } from "@/lib/stores/channel-rules";
 import type { GuestPayment, OrderingAvailability, ServiceMode } from "@/types/ordering";
 
 /**
@@ -63,6 +63,11 @@ export interface GuestPreviewModel {
   serviceMode: ServiceMode | null;
   ordering: OrderingAvailability;
   block: OrderingBlock | null;
+  /**
+   * Whether connecting the gateway would open a link that has no way to pay (`block` "no_payment"): only
+   * when one of its channels is set to "bayar tiap pesan", as `onlinePaymentFallback` decides for the banner.
+   */
+  gatewayHelps: boolean;
   /**
    * How the shown service mode is paid, as the guest page carries it whether or not ordering is open
    * (`block` says that). Null when the link has no channel, or the channel's settings would be refused.
@@ -165,6 +170,7 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
           ...(view.status === "open" ? {} : { reason: view.status }),
         };
   const block = orderingBlock(ordering);
+  const gatewayHelps = linked.some((channel) => draft.channels[channel].paymentTiming === "pay_per_order");
 
   const problems = (Object.keys(draft.channels) as PreviewChannel[]).flatMap((channel) => {
     const config = draft.channels[channel];
@@ -199,6 +205,7 @@ export function guestPreview(draft: StoreDraft, view: PreviewView): GuestPreview
     serviceMode,
     ordering,
     block,
+    gatewayHelps,
     payment,
     minOrderAmount: config ? config.minOrderAmount : null,
     problems,
@@ -218,7 +225,7 @@ export function savedDraft(
       isEnabled: row?.isEnabled ?? false,
       guestOrdering: row?.guestOrdering !== false,
       paymentTiming: isPaymentTiming(timing) ? timing : "pay_per_order",
-      dineInMode: name === "dine_in" ? (row?.dineInMode === "counter" ? "counter" : "table_qr") : null,
+      dineInMode: name === "dine_in" ? dineInModeOf(row?.dineInMode) : null,
       minOrderAmount: row?.minOrderAmount ?? 0,
     };
   };

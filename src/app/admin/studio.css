@@ -2387,6 +2387,35 @@ details[open] > :not(summary) {
   content: none;
 }
 
+/* A count of what waits behind a section, such as Refund menunggu (#366). */
+.studio-nav-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin-inline-start: auto;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.studio-nav .studio-tabbar a,
+.studio-nav .studio-tabbar button {
+  position: relative;
+}
+
+.studio-nav .studio-tabbar .studio-nav-badge {
+  position: absolute;
+  top: 2px;
+  left: calc(50% + 6px);
+  margin: 0;
+}
+
 @media (max-width: 959px) {
   .studio-shell[data-tabbar] {
     --studio-tabbar-h: calc(65px + env(safe-area-inset-bottom));

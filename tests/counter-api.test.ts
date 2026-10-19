@@ -271,6 +271,15 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(late.status).toBe(401);
   });
 
+  // The lockout window rolls (LOCKOUT_WINDOW_MS), so the answer gives no fixed wait (#384 review 5568918238).
+  it("answers a locked sign-in with the shared lockout sentence and reason 'locked'", async () => {
+    const { LOCKOUT_MESSAGE } = await import("@/server/auth/policy");
+    const login = () => call("POST", "auth/login", { body: { email: "terkunci@nostro.test", password: "salah-password" }, session: null, device: deviceToken });
+    for (let i = 0; i < 5; i++) expect((await login()).body.error?.details).toMatchObject({ reason: "invalid" });
+    const locked = (await login()).body.error;
+    expect(locked).toMatchObject({ code: "unauthorized", message: LOCKOUT_MESSAGE, details: { reason: "locked" } });
+  });
+
   it("signs a cashier in with email and password on the paired device", async () => {
     const login = (email: string, password: string, device = deviceToken) =>
       call("POST", "auth/login", { body: { email, password }, session: null, device });
@@ -383,6 +392,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     const routed = data(await call("PUT", `printers/${printer.bar}/routes`, { session: budi, body: { categoryIds: [category["Cold · Specialties"]], dishIds: [] } }));
     expect(routed.routes.categoryIds).toEqual([category["Cold · Specialties"]]);
 
+    // Today is a closure date in Studio (#368): guests cannot order, Counter still sells and says so.
+    expect(data(await call("GET", "sync/pull")).closedToday).toBe(false);
+    await db.insertInto("store_closures").values({ store_id: STORE, closed_on: DAY as unknown as Date, reason: "Acara internal" }).execute();
+    expect(data(await call("GET", "sync/pull")).closedToday).toBe(true);
+
     takeawayId = randomUUID();
     const reply = await call("POST", "orders", {
       body: {
@@ -395,6 +409,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       },
     });
     const { order, printJobs, unroutedItemIds } = data(reply);
+    await db.deleteFrom("store_closures").where("store_id", "=", STORE).execute();
     // Kopi 2 x (20.000 + oat 8.000 + extra oat 3.000 + 2 shots x 6.000) = 86.000, croissant 32.000.
     expect(order).toMatchObject({
       orderNo: "A001",
@@ -490,7 +505,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   });
 
   it("refuses more of one dish than the store's maximum, counted across the order's lines (#272)", async () => {
-    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio): 12 plain + 9 with a note is 21.
+    // The merchant's default is 20 ("Jumlah maksimal per item" in Studio): 12 plain + 9 with a note is 21.
     const id = randomUUID();
     const over = await call("POST", "orders", {
       body: { id, channel: "takeaway", items: [plain("Rice", 12), { ...plain("Rice", 9), note: "pisah" }], printKitchen: false },
@@ -663,6 +678,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("voids an item with a reason, reprices the order and tells the kitchen", async () => {
     const order = data(await call("GET", `orders/${round1}`));
     const fettucini = order.items.find((i: { name: string }) => i.name === "Fettucini Alfredo with Chicken");
+    // Placing the order queued its kitchen ticket. A ticket only queued leaves the 2-minute window open
+    // (#363), so a cashier could still take the pasta off without a PIN here; once the ticket has
+    // printed, the kitchen has it. (The print path itself is covered in manager-pin.test.ts.)
+    await db.updateTable("order_items").set({ kitchen_sent_at: new Date() }).where("id", "=", fettucini.id).execute();
     expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal", wasted: false } })).status).toBe(403);
 
     // Placing the order sent it to the kitchen, so its 120 g of pasta went then (Rp3.600 at Rp30 per g).
@@ -1878,7 +1897,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
       const id = randomUUID();
       const item = plain("Fettucini Alfredo with Chicken", 1);
       data(await as("POST", "orders", { body: { id, channel: "takeaway", items: [item], printKitchen: false } }));
-      await db.updateTable("order_items").set({ kitchen_printed_at: late }).where("id", "=", item.id).execute();
+      await db.updateTable("order_items").set({ kitchen_printed_at: late, kitchen_sent_at: late }).where("id", "=", item.id).execute();
       const [job] = data(await as("POST", `orders/${id}/void`, { body: { itemIds: [item.id], reason: "Salah input", wasted: false } })).printJobs;
       expect(job).toMatchObject({ type: "void_ticket", isReprint: false, document: { kind: "void_ticket", reprint: false } });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { channelComboProblem } from "@/lib/stores/channel-rules";
+import { channelComboProblem, dineInModeOf } from "@/lib/stores/channel-rules";
 import {
   applyFormToDraft,
   guestPreview,
@@ -297,6 +297,20 @@ describe("savedDraft", () => {
   it("treats a channel without a row as off", () => {
     const draft = savedDraft({ name: "Nostro Kemang", is_active: true }, [], "order");
     expect(draft.channels.takeaway).toEqual({ isEnabled: false, guestOrdering: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 });
+    expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
+  });
+});
+
+// One reading of a stored dine-in mode for every reader: NULL (and anything unknown) is table QR, only
+// "counter" is the counter QR (review of #392).
+describe("dineInModeOf", () => {
+  it("reads NULL, a missing row's value and table_qr as table QR, and only counter as counter", () => {
+    expect([null, undefined, "table_qr", "x"].map(dineInModeOf)).toEqual(["table_qr", "table_qr", "table_qr", "table_qr"]);
+    expect(dineInModeOf("counter")).toBe("counter");
+  });
+
+  it("is what the preview reads from a saved row with no mode", () => {
+    const draft = savedDraft({ name: "Kemang", is_active: true }, [{ channel: "dine_in", isEnabled: true, paymentTiming: "pay_per_order", dineInMode: null, minOrderAmount: 0 }], "order");
     expect(draft.channels.dine_in.dineInMode).toBe("table_qr");
   });
 });

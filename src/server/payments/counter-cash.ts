@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
+import { TILL_TYPES, takesMoneyAtTill } from "@/lib/payments/till";
 import { audit, type Actor } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
 
@@ -37,7 +38,7 @@ export async function storesTakingCounterMoney(db: Kysely<DB> | Transaction<DB>,
     .where("m.is_enabled", "=", true)
     .where("m.integration_id", "is", null)
     .where("p.is_active", "=", true)
-    .where("p.type", "in", ["cash", "card_present"])
+    .where("p.type", "in", [...TILL_TYPES])
     .execute();
   if (!methods.length) return new Set();
   const ids = new Set(methods.map((m) => m.id));
@@ -50,7 +51,8 @@ export async function storesTakingCounterMoney(db: Kysely<DB> | Transaction<DB>,
     storeIds.filter((storeId) => {
       const rows = own.filter((row) => row.store_id === storeId);
       // A store without rows of its own follows the merchant.
-      return !rows.length || rows.some((row) => ids.has(row.merchant_payment_method_id) && row.is_enabled && (!row.sources || row.sources.includes("console")));
+      // The merchant query above already keeps only Tunai and EDC methods, so every id here has a till type.
+      return !rows.length || rows.some((row) => ids.has(row.merchant_payment_method_id) && takesMoneyAtTill({ isEnabled: row.is_enabled, type: "cash", sources: row.sources }));
     }),
   );
 }

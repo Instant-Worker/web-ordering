@@ -12,7 +12,7 @@ const ORDER_HEADER = [
   "Toko",
   "No. order",
   "No. antrean",
-  "Channel",
+  "Cara pesan",
   "Sumber",
   "Status order",
   "Status bayar",

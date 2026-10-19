@@ -1,6 +1,7 @@
 import { randomInt } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { LOCKOUT_MESSAGE } from "@/server/auth/policy";
 import { authenticate, type RequestMeta } from "@/server/auth/service";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import { ensureSupportMembership } from "@/server/platform/support";
@@ -264,7 +265,7 @@ export async function signIn(
     throw new CounterError(
       "unauthorized",
       result.reason === "locked"
-        ? "Terlalu banyak percobaan gagal. Coba lagi 15 menit lagi."
+        ? LOCKOUT_MESSAGE
         : "Email atau password salah.",
       { reason: result.reason },
     );

@@ -4,7 +4,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { FormRuleError, checkFormAnswers, parseAnswerInput, type FormAnswer, type FormField } from "@/lib/ordering/forms";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { PaymentLineItem } from "@/lib/integrations/payment-provider";
 import { amountInRange } from "@/lib/ordering/cart";
 import { retryOnDeadlock } from "@/server/db/retry";
@@ -22,7 +22,6 @@ import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
-import { loadStoreSchedules } from "@/server/menu/highlights";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
@@ -38,10 +37,10 @@ import { NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
-import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
+import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
 import { findTestPass, testOrderColumns } from "./test-orders";
 
@@ -163,7 +162,7 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: 4, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: 10, depth: GUEST_MAX_DEPTH, note: 140, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
 
@@ -309,35 +308,15 @@ function withLineIds(items: readonly GuestItemInput[]): ItemInput[] {
 
 /** Top-level dishes must be on the guest menu right now: in a category that is on schedule, and on their own schedule. */
 async function checkSchedules(db: Kysely<DB>, catalog: Catalog, lines: readonly OrderLine[], timezone: string, now: Date) {
-  const schedules = await loadStoreSchedules(db, catalog.merchantId, catalog.storeId);
-  const clock = localClock(now, timezone);
-  const onSchedule = (ranges: Parameters<typeof rangesContain>[0] | undefined) => !ranges?.length || rangesContain(ranges, clock);
-  for (const line of lines.filter((l) => l.depth === 0)) {
-    const dish = catalog.dishes.get(line.dishId);
-    const listed = dish?.categoryIds.some((categoryId) => onSchedule(schedules.categories.get(categoryId)));
-    if (!dish || !listed || !onSchedule(schedules.dishes.get(dish.id))) {
-      throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
-    }
-  }
-}
-
-/** How many of each stock-tracked dish the order takes. */
-function stockNeeded(lines: readonly OrderLine[], catalog: Catalog): Map<string, number> {
-  const needed = new Map<string, number>();
-  for (const line of lines) {
-    if (catalog.dishes.get(line.dishId)?.trackStock) needed.set(line.dishId, (needed.get(line.dishId) ?? 0) + line.qty);
-  }
-  return needed;
+  const line = await offScheduleLine(db, catalog, lines, timezone, now);
+  if (line) throw new GuestOrderError("unavailable", `${line.name} sedang tidak tersedia.`, { dishId: line.dishId });
 }
 
 function checkStock(needed: ReadonlyMap<string, number>, stock: ReadonlyMap<string, { onHand: number; autoSoldOut: boolean }>, catalog: Catalog) {
-  for (const [dishId, qty] of needed) {
-    const row = stock.get(dishId);
-    const onHand = row?.onHand ?? 0;
-    if ((row?.autoSoldOut ?? true) && onHand < qty) {
-      const name = catalog.dishes.get(dishId)?.name ?? "Menu";
-      throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
-    }
+  const short = shortStock(needed, stock, catalog);
+  if (short) {
+    const { dishId, name, onHand } = short;
+    throw new GuestOrderError("unavailable", onHand > 0 ? `Stok ${name} tinggal ${onHand}.` : `${name} sudah habis.`, { dishId, onHand });
   }
 }
 
@@ -696,7 +675,7 @@ async function prepareGuestOrder(
   const onBill = timing === "open_bill" && entry.table !== null;
 
   const catalog = await loadCatalog(db, merchantId, storeId);
-  // The store's "Jumlah maksimal per dish" (#216), counted per dish over every line of the order, as
+  // The store's "Jumlah maksimal per item" (#216), counted per dish over every line of the order, as
   // Counter's own orders count it (#272). Checked on every quote, save and repricing before a new
   // payment, since the page's own cap is only a convenience; an order past it is refused, never trimmed.
   const over = firstDishOverLimit(cart.items, runtime.maxQtyPerItem);
@@ -725,11 +704,7 @@ async function prepareGuestOrder(
   }
   await checkSchedules(db, catalog, lines, store.timezone, now);
   // Checked again under a lock when the order is saved; this tells the guest before they send it.
-  checkStock(
-    stockNeeded(lines, catalog),
-    new Map([...catalog.dishes.values()].map((d) => [d.id, { onHand: d.qtyOnHand ?? 0, autoSoldOut: d.autoSoldOut }])),
-    catalog,
-  );
+  checkStock(stockNeeded(lines, catalog), catalogStock(catalog), catalog);
 
   // The phone the order is saved under: the guest session's, else the one typed at checkout. Member
   // promos and per-guest limits count that same phone, so a guest cannot dodge a limit by typing another.
@@ -1289,9 +1264,12 @@ export async function placeGuestOrder(
     test,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
+  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
+  // dine in from a table QR at a counter dine-in store (#139); takeaway from it is not (`contactExempt`).
   // A test order is never contacted and keeps no number (ADR-058).
-  if (!entry.table && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  // Either way a table QR was scanned, so the order stays a QR order, also without a table.
+  const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
+  if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1335,7 +1313,8 @@ export async function placeGuestOrder(
           id: orderId,
           merchant_id: merchant.id,
           store_id: storeId,
-          source: entry.table ? "qr_table" : "web",
+          // A table QR at a counter dine-in store stays a QR order, with no table (#139).
+          source: scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,

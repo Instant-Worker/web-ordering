@@ -219,7 +219,7 @@ async function checkOwnership(db: Db, merchantId: string, input: PromotionInput)
       : [],
   ]);
   if (stores.length !== (input.storeIds?.length ?? 0)) fail("Toko tidak ditemukan.");
-  if (dishes.length !== new Set(dishIds).size) fail("Dish tidak ditemukan.");
+  if (dishes.length !== new Set(dishIds).size) fail("Item menu tidak ditemukan.");
   if (categories.length !== input.targetCategoryIds.length) fail("Kategori tidak ditemukan.");
 }
 

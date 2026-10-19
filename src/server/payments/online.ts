@@ -10,6 +10,7 @@ import { promotionsOverLimit } from "@/server/promotions/runtime";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
 import { takeOrderIngredients } from "@/server/costing/deduction";
+import { revalidateLateOrder } from "@/server/order/late-payment";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
@@ -368,6 +369,13 @@ async function applyIn(
       if (!revivable) {
         const why = payment.order_status === "cancelled" ? "Pesanan dibatalkan toko sebelum pembayaran online ini masuk." : "Pesanan tidak menunggu pembayaran lagi saat pembayaran online ini masuk.";
         return flagRefund(amount, why, "needs_refund");
+      }
+      // The order stopped waiting before the money came (expired, or ended by its payment), so it was not
+      // a reservation: it is revived only if the store takes orders now and every item is still sold at
+      // its saved price (#366). Otherwise the payment stays paid and its whole amount waits for a refund.
+      if (payment.order_status !== "pending_payment") {
+        const check = await revalidateLateOrder(trx, merchantId, payment.order_id, now);
+        if (!check.ok) return flagRefund(amount, check.message, "needs_refund");
       }
       // What the order still owes: its total less what its other payments keep (cash or EDC taken at the
       // counter after it took the order over, net of their refunds).

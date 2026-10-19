@@ -61,6 +61,8 @@ export interface TenantConfig {
   testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
   contact?: { nameRequired: boolean; phoneRequired: boolean };
+  /** Service modes on which `contact` does not apply: dine in from a table QR at a counter dine-in store (#139). */
+  contactExemptModes?: ServiceMode[];
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
@@ -86,7 +88,7 @@ export interface OrderEntry {
   /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
   tableService?: TableServiceOptions;
   /**
-   * "Jumlah maksimal per dish" at this store: the most of one dish across the cart. The server refuses more (#216);
+   * "Jumlah maksimal per item" at this store: the most of one dish across the cart. The server refuses more (#216);
    * the page caps its buttons so the guest never gets that far. Absent on the demo menu: no cap.
    */
   maxQtyPerItem?: number;
@@ -153,6 +155,11 @@ export interface ModifierOption {
   name: string;
   nameEn?: string;
   priceDeltaRupiah: number;
+  /**
+   * The groups of the option's own dish (level 2 and deeper), shown under the option once it is picked.
+   * Absent when there are none. The server sends them only as deep as a guest order may go (#364).
+   */
+  modifierGroups?: ModifierGroup[];
 }
 
 export interface ModifierGroup {
@@ -240,6 +247,8 @@ export interface SelectedModifierOption {
   modifierOptionId: string;
   modifierOptionName: string;
   priceDeltaRupiah: number;
+  /** The options this one was picked under, outermost first; absent at level 1 (#364). */
+  parentOptionIds?: string[];
 }
 
 export interface AmountRange {

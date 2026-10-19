@@ -3,7 +3,7 @@
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
 import { normalizePhone } from "@/lib/contact";
-import { CounterApiError } from "@/lib/counter/api";
+import { CounterApiError, staleCartMessage } from "@/lib/counter/api";
 import { buttonColors } from "@/lib/counter/button-color";
 import {
   addLine,
@@ -20,6 +20,7 @@ import {
   type CartLine,
 } from "@/lib/counter/cart";
 import type { Channel, OrderView, SnapshotDish } from "@/lib/counter/types";
+import { approvalMessage, useApproval } from "./ApprovalSheet";
 import { useCounter } from "./CounterProvider";
 import { DishSheet, newDraft, type DishDraft } from "./DishSheet";
 import { PaySheet, type PayTarget } from "./PaySheet";
@@ -38,6 +39,12 @@ interface Checkout {
   key: string;
   body: Record<string, unknown> & { id: string };
   session: { id: string; key: string; tableId: string } | null;
+  /** The cart's discount as sent, so a manager approves exactly that (#281). */
+  discount: { amount?: number; percent?: string; reason: string } | null;
+  /** The cart subtotal sent with the order; a new order's approval is given for exactly this basket. */
+  subtotal: number;
+  /** A manager's approval for that discount, asked for this order's id before it was sent. */
+  approvalId?: string;
 }
 
 export function PosScreen() {
@@ -57,6 +64,7 @@ export function PosScreen() {
   const [cartOpen, setCartOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const checkout = useRef<Checkout | null>(null);
+  const approval = useApproval();
 
   // A member's number, so CRM credits the points; stored as E.164, and a typo blocks the order instead of losing them.
   const phone = customerPhone.trim() ? normalizePhone(customerPhone) : null;
@@ -148,6 +156,8 @@ export function PosScreen() {
         : [];
       checkout.current = {
         signature,
+        discount: discounts[0] ?? null,
+        subtotal: totals.subtotal,
         key: client.newId(),
         session: onTable && table && !table.session ? { id: client.newId(), key: client.newId(), tableId: table.id } : null,
         body: {
@@ -168,18 +178,45 @@ export function PosScreen() {
         await client.send("POST", "table-sessions", { id: c.session.id, tableId: c.session.tableId }, c.session.key);
         sessionId = c.session.id;
       }
-      const answer = await client.send<{ order: OrderView }>("POST", "orders", { ...c.body, ...(sessionId ? { tableSessionId: sessionId } : {}) }, c.key);
+      const answer = await client.send<{ order: OrderView }>(
+        "POST",
+        "orders",
+        { ...c.body, ...(sessionId ? { tableSessionId: sessionId } : {}), ...(c.approvalId ? { approvalId: c.approvalId } : {}) },
+        c.key,
+      );
       setOnline(true);
       void syncPrints().catch(() => undefined);
       return answer.order;
     } catch (e) {
+      const stale = staleCartMessage(e);
       if (e instanceof CounterApiError && e.isNetwork) {
         setOnline(false);
         notify("error", "Koneksi terputus. Tekan lagi untuk mengirim pesanan yang sama; tidak akan dobel.");
-      } else if (e instanceof CounterApiError && (e.code === "price_changed" || e.code === "unavailable")) {
+      } else if (approvalMessage(e) && e instanceof CounterApiError && e.details?.action === "discount" && c.discount && !c.approvalId) {
+        // A discount over the store's limit: the manager types their PIN now, for this order's id, and
+        // the same order goes again with the approval (#281). The cart stays as it is if they go back.
+        const d = c.discount;
+        const approvalId = await approval.ask(
+          {
+            action: "discount",
+            orderId: c.body.id,
+            newOrder: true,
+            subtotal: c.subtotal,
+            reason: d.reason,
+            summary: `Diskon ${d.amount !== undefined ? rupiah(d.amount) : `${d.percent}%`} · pesanan baru`,
+            ...(d.amount !== undefined ? { amount: d.amount } : { percent: d.percent }),
+          },
+          e.message,
+        );
+        if (!approvalId) return null;
+        c.approvalId = approvalId;
+        return placeOrder();
+      } else if (stale) {
+        // Prices moved (or a dish sold out) since the cart was priced, perhaps after a manager's PIN: reprice
+        // and let the cashier send again, which asks for a new PIN if one is needed (#401).
         checkout.current = null;
         await refresh().catch(() => undefined);
-        notify("error", e.code === "price_changed" ? "Harga berubah. Keranjang sudah dihitung ulang; periksa total lalu kirim lagi." : e.message);
+        notify("error", stale);
       } else {
         checkout.current = null;
         notify("error", e instanceof Error ? e.message : "Pesanan gagal dibuat.");
@@ -489,6 +526,9 @@ export function PosScreen() {
           }}
         />
       ) : null}
+
+      {/* "Butuh izin manajer" for a discount over the store's limit, above the cart or the pay sheet. */}
+      {approval.sheet}
     </div>
   );
 }

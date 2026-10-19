@@ -49,11 +49,12 @@ function requireRefundPermission(actor: RefundActor) {
   }
 }
 
-/** Pending refunds of the merchant's stores the actor manages, oldest first. */
-export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Promise<PendingRefund[]> {
-  requireRefundPermission(actor);
-  const stores = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
-  if (stores && stores.size === 0) return [];
+/**
+ * The pending refunds of the merchant's stores in `stores` (null: every store), joined as the Studio
+ * list shows them. The list and the "Hari ini" badge read the same rows; the list shows the oldest 200
+ * of them, while the badge counts them all.
+ */
+function pendingRefunds(db: Kysely<DB>, merchantId: string, stores: ReadonlySet<string> | null) {
   let query = db
     .selectFrom("refunds as r")
     .innerJoin("orders as o", "o.id", "r.order_id")
@@ -64,25 +65,48 @@ export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Pr
     .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
     .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
     .innerJoin("stores as s", (join) => join.onRef("s.id", "=", "o.store_id").onRef("s.merchant_id", "=", "o.merchant_id"))
-    .select([
-      "r.id",
-      "r.amount",
-      "r.reason",
-      "r.created_at",
-      "o.id as order_id",
-      "o.order_no",
-      "o.store_id",
-      "s.name as store_name",
-      "s.timezone",
-      "p.provider_ref",
-      "p.provider_transaction_id",
-      "p.integration_id",
-      "p.reference_no",
-      "pm.display_name as method",
-    ])
-    .where("o.merchant_id", "=", actor.merchantId)
+    .where("o.merchant_id", "=", merchantId)
     .where("r.status", "=", "pending");
   if (stores) query = query.where("o.store_id", "in", [...stores]);
+  return query;
+}
+
+/**
+ * How many refunds wait in the stores the actor manages, for Studio's "Hari ini" badge (#366): the full
+ * total, not capped at the 200 rows listPendingRefunds shows, so a backlog is never under-reported. Zero for
+ * staff without `payment.config`, who cannot open the list, rather than an error: the badge is on every page.
+ */
+export async function countPendingRefunds(db: Kysely<DB>, actor: RefundActor): Promise<number> {
+  if (!hasPermission(actor, "payment.config")) return 0;
+  const stores = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (stores && stores.size === 0) return 0;
+  const row = await pendingRefunds(db, actor.merchantId, stores)
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
+}
+
+/** Pending refunds of the merchant's stores the actor manages, oldest first. */
+export async function listPendingRefunds(db: Kysely<DB>, actor: RefundActor): Promise<PendingRefund[]> {
+  requireRefundPermission(actor);
+  const stores = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (stores && stores.size === 0) return [];
+  const query = pendingRefunds(db, actor.merchantId, stores).select([
+    "r.id",
+    "r.amount",
+    "r.reason",
+    "r.created_at",
+    "o.id as order_id",
+    "o.order_no",
+    "o.store_id",
+    "s.name as store_name",
+    "s.timezone",
+    "p.provider_ref",
+    "p.provider_transaction_id",
+    "p.integration_id",
+    "p.reference_no",
+    "pm.display_name as method",
+  ]);
   const rows = await query.orderBy("r.created_at").orderBy("r.id").limit(200).execute();
   return rows.map((row) => ({
     id: row.id,

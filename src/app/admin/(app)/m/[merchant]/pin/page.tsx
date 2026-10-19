@@ -10,7 +10,7 @@ export const metadata = { title: "PIN persetujuan · Servana Studio" };
 
 const WHAT: Record<keyof typeof APPROVAL_PERMISSION, string> = {
   void: "membatalkan item yang sudah dikirim ke dapur",
-  cancel: "membatalkan pesanan",
+  cancel: "membatalkan pesanan yang sudah dikirim ke dapur",
   discount: "memberi diskon manual",
 };
 

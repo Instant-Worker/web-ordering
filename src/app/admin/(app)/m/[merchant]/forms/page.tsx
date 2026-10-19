@@ -51,7 +51,7 @@ export default async function FormsPage({ params }: { params: Promise<{ merchant
               <p>
                 {template.usedBy.length
                   ? `Dipakai di ${template.usedBy.join(", ")}. Perubahan berlaku untuk pesanan berikutnya; pesanan lama tetap menyimpan jawabannya.`
-                  : "Belum dipasang di channel atau mode pesanan mana pun."}
+                  : "Belum dipasang di cara pesan atau mode pesanan mana pun."}
               </p>
             </div>
           </header>
