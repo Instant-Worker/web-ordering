@@ -527,12 +527,15 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .filter((item) => item.depth === 0)
       .map((item) => {
         const options = live.filter((o) => o.depth > 0 && topOf.get(o.id) === item.id);
+        const indexOf = new Map(options.map((o, index) => [o.id, index]));
         const hasEnglish = item.name_en !== null || options.some((o) => o.name_en !== null);
         return {
           name: item.name_snapshot,
           qty: item.qty,
           lineTotal: Number(item.line_total) + options.reduce((sum, o) => sum + Number(o.line_total), 0),
           options: options.map((o) => o.name_snapshot),
+          // Display only: which option each one was picked under, so nested picks read nested (#364).
+          optionParents: options.map((o) => (o.parent_order_item_id ? (indexOf.get(o.parent_order_item_id) ?? null) : null)),
           note: item.note,
           en: hasEnglish
             ? { name: item.name_en ?? item.name_snapshot, options: options.map((o) => o.name_en ?? o.name_snapshot) }
