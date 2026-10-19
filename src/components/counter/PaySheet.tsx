@@ -29,6 +29,9 @@ interface QrisAnswer {
   payment: { id: string; status: "pending" | "paid" | "expired" | "failed" | "cancelled"; amount: number; qrString: string | null; expiresAt: string | null };
   order: { outstanding: number } | null;
   tableSession: { outstanding: number } | null;
+  /** For the QRIS that cleared the bill: why its receipt did not print. */
+  printError?: string | null;
+  printSkipped?: "takeaway_receipt_off";
 }
 
 interface QrisState {
@@ -210,7 +213,10 @@ export function PaySheet({
       setPaid((list) => (list.some((x) => x.id === p.id) ? list : [...list, { id: p.id, name: "QRIS", amount: p.amount }]));
       setOutstanding(left);
       setAmountText("");
-      if (left === 0) setFinished({ change: 0, printError: null, printSkipped: false, qris: true });
+      if (left === 0) {
+        setFinished({ change: 0, printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off", qris: true });
+        void syncPrints().catch(() => undefined);
+      }
       else {
         setSplit(true);
         notify("success", `QRIS ${rupiah(p.amount)} lunas. Sisa ${rupiah(left)}.`);
@@ -339,12 +345,10 @@ export function PaySheet({
             <p className="c-error" role="alert">
               Struk tidak tercetak: {finished.printError} Cetak dari menu Pesanan setelah printer siap.
             </p>
-          ) : finished.qris ? (
-            <p>QRIS lunas, dikonfirmasi Midtrans. Cetak struk dari menu Pesanan kalau tamu minta.</p>
           ) : finished.printSkipped ? (
             <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>
           ) : (
-            <p>Struk dikirim ke printer kasir.</p>
+            <p>{finished.qris ? "QRIS lunas, dikonfirmasi Midtrans. " : ""}Struk dikirim ke printer kasir.</p>
           )}
         </div>
       </Sheet>
