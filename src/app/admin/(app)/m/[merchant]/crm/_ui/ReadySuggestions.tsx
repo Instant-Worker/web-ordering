@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
-import { cancelReadySend, readySendState, sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
+import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
+import { useSendToast } from "./SendToast";
 
 /** A piece of a message preview; `filled` pieces are highlighted. */
 export interface PreviewPiece {
@@ -34,11 +35,7 @@ export interface ReadyCards {
 }
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
-const POLL_MS = 2_500;
-const DONE_MS = 6_000;
 const NO_WHATSAPP = "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.";
-
-type Toast = { kind: "sending"; campaignId: string; audience: number; error?: string } | { kind: "done"; text: string };
 
 /**
  * "Yang bisa Anda lakukan sekarang" (#400 unit 6, spec §10 A): at most three cards with one button
@@ -47,33 +44,10 @@ type Toast = { kind: "sending"; campaignId: string; audience: number; error?: st
  */
 export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan sekarang" }: { slug: string; data: ReadyCards; heading?: string }) {
   const [open, setOpen] = useState<Extract<ReadyCard, { kind: "promo" }> | null>(null);
-  const [toast, setToast] = useState<Toast | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const headingId = useId();
-
-  // Polls the send until the system claims it: "Batalkan" is offered exactly as long as it works.
-  useEffect(() => {
-    if (toast?.kind !== "sending") return;
-    let stopped = false;
-    const timer = window.setInterval(async () => {
-      const result = await readySendState(slug, toast.campaignId);
-      if (stopped || !result.ok) return;
-      if (result.state === "sent")
-        setToast({ kind: "done", text: `Terkirim ke ${count(result.recipients || toast.audience)} orang. Hasilnya muncul di Kirim pesan.` });
-      if (result.state === "cancelled") setToast({ kind: "done", text: "Dibatalkan. Tidak ada pesan yang terkirim." });
-    }, POLL_MS);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [slug, toast]);
-
-  useEffect(() => {
-    if (toast?.kind !== "done") return;
-    const timer = window.setTimeout(() => setToast(null), DONE_MS);
-    return () => window.clearTimeout(timer);
-  }, [toast]);
+  const toast = useSendToast(slug);
 
   if (!data.cards.length) return null;
 
@@ -82,15 +56,7 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
       setError(null);
       const result = await switchOnReminder(slug, id);
       if (!result.ok) setError(result.error);
-      else setToast({ kind: "done", text: "Pengingat poin menyala. Pelanggan diingatkan 7 hari sebelum poinnya hangus." });
-    });
-
-  const cancel = (campaignId: string, audience: number) =>
-    start(async () => {
-      const result = await cancelReadySend(slug, campaignId);
-      setToast(
-        result.ok ? { kind: "done", text: "Dibatalkan. Tidak ada pesan yang terkirim." } : { kind: "sending", campaignId, audience, error: result.error },
-      );
+      else toast.done("Pengingat poin menyala. Pelanggan diingatkan 7 hari sebelum poinnya hangus.");
     });
 
   return (
@@ -134,27 +100,11 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
           onClose={() => setOpen(null)}
           onSent={(campaignId, audience) => {
             setOpen(null);
-            setToast({ kind: "sending", campaignId, audience });
+            toast.sending(campaignId, audience);
           }}
         />
       )}
-      {toast && (
-        <div className="crm-ready-toast" role="status" aria-live="polite">
-          {toast.kind === "sending" ? (
-            <>
-              <span>
-                Mengirim ke {count(toast.audience)} orang…
-                <small>{toast.error ?? "Bisa dibatalkan sampai pesan diambil sistem"}</small>
-              </span>
-              <button type="button" onClick={() => cancel(toast.campaignId, toast.audience)} disabled={pending}>
-                Batalkan
-              </button>
-            </>
-          ) : (
-            <span>{toast.text}</span>
-          )}
-        </div>
-      )}
+      {toast.element}
     </section>
   );
 }

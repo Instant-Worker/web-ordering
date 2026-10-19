@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { getTemplate, validateCampaign } from "./messaging";
@@ -46,6 +47,19 @@ export interface QuickPromoInput {
 export interface QuickPromoKnown {
   segment: KnownSegmentIds;
   dishIds: ReadonlySet<string>;
+  /** Names of the menu's dishes, so a free item's voucher is called "Gratis Kopi Susu". */
+  dishNames?: ReadonlyMap<string, string>;
+}
+
+/**
+ * What the one-off voucher is called where the guest sees it ("Poin saya", the cashier) and in
+ * {{hadiah}}: the reward itself, not the promo's internal name.
+ */
+export function rewardName(reward: PromoReward, dishName: string | null): string {
+  if (reward.kind === "amount") return `Potongan ${formatIdr(reward.amount)}`;
+  if (reward.kind === "percent") return `Diskon ${reward.percent}%`;
+  if (reward.kind === "free_dish") return `Gratis ${dishName?.trim() || "1 item"}`;
+  return "Tanpa hadiah";
 }
 
 const CREATION_KEY = /^[A-Za-z0-9_-]{8,80}$/;
@@ -130,7 +144,7 @@ export async function createQuickPromo(
             merchantId,
             null,
             {
-              name: oneOffName(name, input.creationKey),
+              name: rewardName(reward, reward.kind === "free_dish" ? (known.dishNames?.get(reward.dishId) ?? null) : null).slice(0, 80),
               discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
               value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
               maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,

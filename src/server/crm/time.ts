@@ -1,5 +1,7 @@
 /** CRM's calendar: birthdays, daily suggestions and dates in messages follow Jakarta's day. */
-export const CRM_TIME_ZONE = "Asia/Jakarta";
+import { CRM_TIME_ZONE } from "@/lib/crm/reward-sentence";
+
+export { CRM_TIME_ZONE };
 
 /** The calendar date in CRM_TIME_ZONE as { year, month, day }. */
 export function localDate(now: Date): { year: number; month: number; day: number } {

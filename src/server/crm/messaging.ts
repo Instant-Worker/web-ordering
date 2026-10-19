@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
+import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import type { SenderNames, SenderNamesLookup } from "./contracts";
 import { CrmError } from "./errors";
@@ -49,32 +50,8 @@ export function renderTemplate(body: string, vars: Partial<Record<TemplateVariab
   return body.replace(PLACEHOLDER, (_, key: string) => vars[key as TemplateVariable] ?? "").replace(/[ \t]{2,}/g, " ");
 }
 
-/** {{hadiah}} for a message without a reward: an invitation, so the sentence around it still reads. */
-export const NO_REWARD_SENTENCE = "Kunjungi kami kapan saja";
-
-/**
- * {{hadiah}}: the reward in one sentence, without a closing full stop (the styles add it). Amounts
- * are integer rupiah; the code and the date are the voucher's own.
- */
-export function rewardSentence(
-  program: { name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number } | null,
-  voucher: { code: string; expiresAt: Date } | null,
-): string {
-  if (!program || !voucher) return NO_REWARD_SENTENCE;
-  const what =
-    program.discountType === "percent"
-      ? `diskon ${program.value}%${program.maxDiscount ? ` (maksimal ${formatIdr(program.maxDiscount)})` : ""}`
-      : program.discountType === "amount"
-        ? `potongan ${formatIdr(program.value)}`
-        : `hadiah ${program.name.trim()}`;
-  const minimum = program.minSpend > 0 ? ` dengan belanja minimal ${formatIdr(program.minSpend)}` : "";
-  return `Gunakan kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
-}
-
-export function formatDateId(date: Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CRM_TIME_ZONE }).format(date);
-}
-
+// {{hadiah}}: one pure module, so the promo screen's preview and the sent message use the same words.
+export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 
 // ---------------------------------------------------------------- Sender
 
