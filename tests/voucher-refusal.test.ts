@@ -29,7 +29,7 @@ const alerts = (html: string) =>
 describe("a voucher refused at checkout", () => {
   it("without a WhatsApp sender: one sentence about the voucher, and no way into a sheet that cannot send a code", () => {
     const html = render({ code: "verification_required", message: SERVER_MESSAGE }, false);
-    expect(copy.loyalty.voucherNeedsVerification).toBe("Voucher butuh nomor yang sudah diverifikasi. Verifikasi belum aktif di toko ini.");
+    expect(copy.loyalty.voucherNeedsVerification).toBe("Voucher butuh nomor yang sudah diverifikasi. Verifikasi belum aktif di cabang ini.");
     expect(alerts(html)).toEqual([copy.loyalty.voucherNeedsVerification]);
     expect(html).not.toContain(SERVER_MESSAGE);
     expect(html).not.toContain(copy.loyalty.spendUnavailable);
