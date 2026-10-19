@@ -142,7 +142,7 @@ route("POST", "auth/logout", async (env, _params, { device, actor }) => {
 });
 
 route("GET", "sync/pull", async (env, _params, { device, actor }) => {
-  const snapshot = await buildSnapshot(env.db, device, actor, env.url.searchParams.get("cursor"));
+  const snapshot = await buildSnapshot(env.db, device, actor, env.url.searchParams.get("cursor"), env.now);
   await recordPull(env.db, device, snapshot.cursor, env.request.headers.get("x-app-version"), env.now);
   return ok(snapshot);
 });
