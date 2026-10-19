@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
@@ -13,6 +13,7 @@ const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import(
 const { loadOrderPage } = await import("@/server/order/menu");
 const { onlinePaymentFallback } = await import("@/server/payments/fallback");
 const { saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
+const { saveMidtransAccount } = await import("@/server/payments/gateway");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
@@ -214,5 +215,78 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     await setChannel("dine_in", "pay_per_order");
     await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir");
     await expect(saveStoreMethods(db, OWNER, STORE, [...qrisOnly, { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }])).resolves.toBeUndefined();
+  });
+});
+
+/*
+ * After #355: `guest_ordering` and the till rule narrow the same list of channels (Hermes's note on #201,
+ * comment 6259592120). A channel hidden from guests is never offered, a till-blocked one is refused, and
+ * what the page ships (first menu, payment methods) follows the channel the guest can order on (nit of
+ * review 5566869963).
+ */
+describe.skipIf(!testDatabaseUrl)("guest-hidden and till-blocked channels compose on the guest page (#201, #355)", () => {
+  let db: Kysely<DB>;
+  let dishId = "";
+  const CHOSEN = { kind: "chosen", storeCode: "TBT" } as const;
+  const TABLE = { kind: "table", qrToken: "dev-table-1" } as const;
+  const OWNER = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.config", "integration.manage"]) };
+  const line = (channel: "dine_in" | "takeaway") =>
+    parseGuestOrderInput({ idempotencyKey: randomUUID(), channel, items: [{ dishId, qty: 1, note: null, options: [] }], customerName: "Rina", expectedGrandTotal: 20_000 });
+  const setChannel = (channel: "dine_in" | "takeaway", values: Record<string, unknown>) =>
+    db.updateTable("store_channels").set(values).where("store_id", "=", STORE).where("channel", "=", channel).execute();
+
+  beforeAll(async () => {
+    process.env.PAYMENT_SECRETS_KEY = randomBytes(32).toString("base64");
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.query("UPDATE merchant_settings SET require_phone = false");
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+    dishId = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Susu", base_price: 20_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Kopi", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: dishId, sort_order: 0 }).execute();
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("never offers a channel hidden from guests, and still refuses a till-blocked one", async () => {
+    // Dine in is the cashier's alone; takeaway is paid at the till, and the till takes nothing yet.
+    await setChannel("dine_in", { guest_ordering: false, payment_timing: "pay_at_counter" });
+    await setChannel("takeaway", { payment_timing: "pay_at_counter" });
+    const page = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
+    expect(page?.ordering).toMatchObject({ open: false, reason: "no_payment" });
+    expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, line("takeaway"), NOON)).rejects.toMatchObject({ code: "no_payment" });
+    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toBeDefined();
+
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" }).execute();
+    const open = await loadOrderPage(db, "nostro-cafe", TAKEAWAY);
+    expect(open?.ordering.reason).not.toBe("no_payment");
+    expect(open?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, line("takeaway"), NOON)).resolves.toBeDefined();
+    // Hidden from guests whatever the till holds.
+    await expect(placeGuestOrder(db, "nostro-cafe", TABLE, line("dine_in"), NOON)).rejects.toBeDefined();
+    expect(await db.selectFrom("orders").select("channel").where("store_id", "=", STORE).execute()).toEqual([{ channel: "takeaway" }]);
+  });
+
+  it("ships the payment methods of the channel the guest can order on, not of a blocked first one", async () => {
+    // Saved while the till is still on: the save checks every channel's coverage, and the blocked state is set after.
+    await saveMidtransAccount(db, OWNER, { enabled: true, environment: "sandbox", clientKey: "SB-Mid-client-TESTONLY12345678", serverKey: "SB-Mid-server-TESTONLYabcdWXYZ", merchantCode: "" });
+    await db.deleteFrom("merchant_payment_methods").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
+    // The store link offers dine in (counter QR, paid at the till: blocked) first, then takeaway paid online.
+    await setChannel("dine_in", { guest_ordering: true, dine_in_mode: "counter", payment_timing: "pay_at_counter" });
+    await setChannel("takeaway", { payment_timing: "pay_per_order" });
+    const qris = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+    // QRIS is offered on takeaway only, so dine in would ship no method at all.
+    await db.insertInto("store_payment_methods").values({ store_id: STORE, merchant_payment_method_id: qris.id, is_enabled: true, channels: ["takeaway"], sort_order: 0 }).execute();
+    const page = await loadOrderPage(db, "nostro-cafe", CHOSEN);
+    expect(page?.tenant.serviceModes).toEqual(["TAKEAWAY"]);
+    expect(page?.tenant.guestPayment).toEqual({ TAKEAWAY: "online" });
+    expect(page?.tenant.paymentChannels).toContain("QRIS");
   });
 });

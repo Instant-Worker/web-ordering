@@ -166,6 +166,17 @@ describe("previewNotes", () => {
     expect(html).toContain('data-disabled="true"');
   });
 
+  it("offers the gateway only when it would open the link, as the banner does (review 5567253271)", () => {
+    const perOrder = previewNotes(guestPreview(kemang(), { ...atTable, gatewayOn: false, tillOn: false }));
+    expect(perOrder).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.");
+    const draft = kemang();
+    draft.channels.dine_in.paymentTiming = "pay_at_counter";
+    draft.channels.takeaway.paymentTiming = "pay_at_counter";
+    const atTill = previewNotes(guestPreview(draft, { ...atTable, gatewayOn: true, tillOn: false }));
+    expect(atTill).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai atau EDC di Pembayaran.");
+    expect(atTill.join(" ")).not.toContain("payment gateway");
+  });
+
   it("says nothing extra for an ordinary table QR", () => {
     expect(previewNotes(guestPreview(kemang(), atTable))).toEqual([]);
   });
