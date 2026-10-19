@@ -462,6 +462,9 @@ export function OrderSheet({
                   {item.note ? <span>“{item.note}”</span> : null}
                   {item.openPrice ? <OpenPriceNote item={item} range={item.openPrice} /> : null}
                   {item.voided ? <span>Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}</span> : null}
+                  {/* No `key` here: the label keeps counting across answers. Its interval stops for good at 0:00,
+                      which is safe: by then the server sends `pinFree: null` and the label unmounts, and any new
+                      answer brings a new `receivedAt`, which restarts the interval (Hermes on #427). */}
                   {!item.voided && changeable ? (
                     <PinFreeLabel pinFree={item.pinFree} serverNow={order.serverNow} receivedAt={receivedAt} scope={wholeOrderPinFree ? "order" : "item"} />
                   ) : null}

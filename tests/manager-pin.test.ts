@@ -490,6 +490,17 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
           refusedForPin(await cancel(order.id, at(20)));
         });
 
+        it("treats a ticket whose item list is empty as one that names no items (Hermes on #427)", async () => {
+          const order = await newOrder(false);
+          const [job] = await queueTicket(order.id, at(5));
+          // 0077's trigger matches nothing in an empty list, so only the legacy path can stamp these items.
+          await db.updateTable("print_jobs").set({ order_item_ids: [] }).where("id", "=", job.id).execute();
+          const claim = data(await call("POST", `print-jobs/${job.id}/claim`, { session: dewi, body: {}, now: at(10) }));
+          expect(claim.claimed).toBe(true);
+          expect(await sentAt(order.id)).toEqual([at(10).getTime(), at(10).getTime()]);
+          refusedForPin(await cancel(order.id, at(20)));
+        });
+
         it("stamps a legacy ticket's items when the device reports it printed, too", async () => {
           const order = await newOrder(false);
           const [job] = await queueTicket(order.id, at(5));
