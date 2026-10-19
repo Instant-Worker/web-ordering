@@ -21,6 +21,7 @@ export type StudioNavIcon =
   | "profit"
   | "costs"
   | "payments"
+  | "refunds"
   | "charges"
   | "crm"
   | "brand"
@@ -40,6 +41,8 @@ export interface StudioNavItem {
   href: string;
   label: string;
   icon: StudioNavIcon;
+  /** How many things wait there, shown as a count (only when above zero). */
+  badge?: number;
 }
 
 export interface StudioNavGroup {
@@ -47,6 +50,8 @@ export interface StudioNavGroup {
   label: string;
   icon: StudioNavGroupIcon;
   items: StudioNavItem[];
+  /** The sum of its items' badges, for the phone's tab bar button, which hides the items. */
+  badge?: number;
 }
 
 type Entry = StudioNavItem & { when: boolean };
@@ -55,15 +60,18 @@ type Entry = StudioNavItem & { when: boolean };
  * `can` answers whether the signed-in staff member holds a permission code. `allow` carries what a
  * permission alone does not decide: `summary` is the WhatsApp daily summary, which also needs reach
  * over every store (ADR-054, `summaryAllowed`); `stock` is the Stok page, which `menu.availability`
- * alone also opens for its "Habis" switches (`stockPageAccess`, review of #205).
+ * alone also opens for its "Habis" switches (`stockPageAccess`, review of #205); `pendingRefunds` is the
+ * count of refunds waiting in the staff member's stores (`countPendingRefunds`), listed under "Hari ini"
+ * as "Refund menunggu" while any wait, for staff with `payment.config` who can act on them (#366).
  */
 export function studioNavGroups(
   base: string,
   can: (permission: string) => boolean,
-  allow: { summary?: boolean; stock?: boolean } = {},
+  allow: { summary?: boolean; stock?: boolean; pendingRefunds?: number } = {},
 ): StudioNavGroup[] {
   const reports = can("report.read");
   const stores = can("store.read");
+  const refunds = can("payment.config") ? (allow.pendingRefunds ?? 0) : 0;
   const groups: { id: string; label: string; icon: StudioNavGroupIcon; entries: Entry[] }[] = [
     {
       id: "today",
@@ -79,6 +87,8 @@ export function studioNavGroups(
         { href: `${base}/crm`, label: "Pelanggan", icon: "crm", when: can("crm.read") },
         { href: `${base}/reservations`, label: "Reservasi", icon: "reservations", when: stores },
         { href: `${base}/closures`, label: "Tutup sementara", icon: "closures", when: stores },
+        // The list itself is a section of Pembayaran; the entry is here so a waiting refund is seen today.
+        { href: `${base}/payments#judul-refund`, label: "Refund menunggu", icon: "refunds", when: refunds > 0, badge: refunds },
       ],
     },
     {
@@ -132,7 +142,11 @@ export function studioNavGroups(
     },
   ];
   return groups
-    .map(({ entries, ...group }) => ({ ...group, items: entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon })) }))
+    .map(({ entries, ...group }) => {
+      const items: StudioNavItem[] = entries.filter((e) => e.when).map((e) => ({ href: e.href, label: e.label, icon: e.icon, ...(e.badge ? { badge: e.badge } : {}) }));
+      const badge = items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
+      return { ...group, items, ...(badge > 0 ? { badge } : {}) };
+    })
     .filter((group) => group.items.length > 0);
 }
 

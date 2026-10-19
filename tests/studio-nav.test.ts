@@ -60,6 +60,26 @@ describe("Studio navigation groups (#188)", () => {
     expect(labels(studioNavFor(BASE, kasir, { summary: false }))).not.toContain("Pelanggan");
   });
 
+  it("puts Refund menunggu under Hari ini with its count, only for payment.config and only while refunds wait (#366)", () => {
+    const today = (can: (code: string) => boolean, pendingRefunds?: number) => studioNavGroups(BASE, can, { pendingRefunds }).find((g) => g.id === "today");
+    const owner = today(every, 3)!;
+    expect(owner.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara", "Refund menunggu"]);
+    expect(owner.items.at(-1)).toMatchObject({ href: `${BASE}/payments#judul-refund`, icon: "refunds", badge: 3 });
+    // The group carries the total, for the phone's tab bar button.
+    expect(owner.badge).toBe(3);
+    // Nothing waiting: no entry and no badge.
+    expect(today(every, 0)!.items.map((i) => i.label)).not.toContain("Refund menunggu");
+    expect(today(every, 0)!.badge).toBeUndefined();
+    expect(today(every)!.items.map((i) => i.label)).not.toContain("Refund menunggu");
+    // Without payment.config the count is never shown, even if one was passed.
+    expect(today(only("report.read"), 3)!.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan"]);
+    expect(today(only("report.read"), 3)!.badge).toBeUndefined();
+    // A cashier with payment.config alone still gets the group, holding just the refunds.
+    expect(today(only("payment.config"), 2)).toMatchObject({ items: [{ label: "Refund menunggu", badge: 2 }], badge: 2 });
+    // studioNavFor passes the count through.
+    expect(studioNavFor(BASE, { permissions: new Set(["payment.config"]) }, { summary: false, pendingRefunds: 4 }).find((g) => g.id === "today")?.badge).toBe(4);
+  });
+
   it("lists Saran tambahan under Menu for anyone who may read CRM, and nowhere else (#400)", () => {
     const crm = studioNavGroups(BASE, only("crm.read"));
     expect(crm.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
@@ -87,7 +107,7 @@ describe("merchant layout nav wiring (review of #280)", () => {
     const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:"'])\/\/.*$/gm, "$1");
-    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary \}\);/);
+    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary, pendingRefunds \}\);/);
     expect(layout).not.toMatch(/studioNavGroups/);
     expect(layout).not.toMatch(/"stock\.manage"/);
   });
