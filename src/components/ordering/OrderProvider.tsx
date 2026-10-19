@@ -398,6 +398,7 @@ export function OrderProvider({
     const result = await sendOrder(tenant.slug, {
       idempotencyKey: attemptRef.current.key,
       storeId: entry.storeId,
+      tableId: entry.table?.id ?? null,
       serviceMode,
       lines: cart.lines,
       customerName: input.customerName,
@@ -420,7 +421,7 @@ export function OrderProvider({
       }
     }
     return result;
-  }, [cart, cartKey, entry.storeId, tenant.serviceModes, tenant.slug, voucherCode]);
+  }, [cart, cartKey, entry.storeId, entry.table?.id, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 

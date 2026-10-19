@@ -246,7 +246,7 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId });
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId, tableId: entry.table?.id ?? null });
     if (result.ok) {
       applyQuote(result.value);
       setQuoteState("ready");
@@ -256,7 +256,7 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId]);
+  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId, entry.table?.id]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());

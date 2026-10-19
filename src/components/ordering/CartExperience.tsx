@@ -203,7 +203,7 @@ function useCartPromotions(): OrderQuote | null {
     if (!priced || !serviceMode || !cart.lines.length) return;
     let current = true;
     const timer = window.setTimeout(async () => {
-      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId });
+      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId, tableId: entry.table?.id ?? null });
       // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
       if (current && result.ok) setQuoted({ signature, quote: result.value });
     }, 400);
@@ -212,6 +212,6 @@ function useCartPromotions(): OrderQuote | null {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [priced, tenant.slug, serviceMode, signature, entry.storeId]);
+  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id]);
   return quoted && quoted.signature === signature && quoted.quote.discountTotal > 0 ? quoted.quote : null;
 }
