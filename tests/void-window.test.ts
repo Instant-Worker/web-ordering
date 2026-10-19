@@ -64,6 +64,12 @@ describe("the PIN-free countdown and the PIN rule agree (#363)", () => {
     expect(kitchenHasItem(item({ kitchen_printed_at: at(5), kitchen_sent_at: at(8) }), order(), online(at(40)))).toBe(true);
   });
 
+  it("promises nothing while the payments keep money, since a refund always needs a PIN (review 5569195150)", () => {
+    expect(pinFreeVoid(item(), order(), at(40), { moneyKept: true })).toBeNull();
+    expect(pinFreeVoid(item(), order({ kitchen_release_at: at(3600) }), at(40), { moneyKept: true })).toBeNull();
+    expect(pinFreeVoid(item(), order(), at(40), { moneyKept: false })).toEqual({ until: at(120) });
+  });
+
   it("shows nothing for a voided line", () => {
     expect(pinFreeVoid(item({ voided_at: at(10) }), order(), at(20))).toBeNull();
   });

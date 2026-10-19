@@ -124,12 +124,19 @@ export function kitchenHasItem(
  * Until when the item can still be taken off online without a PIN, for the countdown on Counter's
  * order sheet (#363): the same rule as `kitchenHasItem` for a void that arrives online at `now`. Null
  * when it already needs a PIN; `{ until: null }` while a scheduled order is held, with no end yet.
+ *
+ * `moneyKept`: the order's payments, or its bill's, still keep money. A void or cancel may then give
+ * some back, and giving money back always needs a manager's PIN (`refundPinRule`, ADR-057), so the
+ * sheet promises nothing (review 5569195150 of #380). This errs towards no label: a part-paid order
+ * whose void would refund nothing also shows none.
  */
 export function pinFreeVoid(
   item: KitchenItem & { voided_at: Date | null },
   order: WindowOrder,
   now: Date,
+  money: { moneyKept: boolean } = { moneyKept: false },
 ): { until: Date | null } | null {
+  if (money.moneyKept) return null;
   if (item.voided_at || kitchenTookItem(item, order)) return null;
   const end = correctionWindowEnd(order);
   if (end === "held") return { until: null };

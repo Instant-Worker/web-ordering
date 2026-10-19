@@ -1172,6 +1172,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     target.kind === "session" ? db.selectFrom("table_sessions").select("grand_total").where("id", "=", target.id).executeTakeFirst() : undefined,
   ]);
 
+  // What the payments keep, the order's or its bill's: a void or cancel may give some of it back (#158).
+  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
   const nodes = new Map<string, OrderItemView>();
   const roots: OrderItemView[] = [];
   // A closed order has nothing left to take off.
@@ -1195,7 +1197,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       voidReason: row.void_reason,
       openPrice,
       outsideOpenPrice: outsideOpenPrice(Number(row.unit_price), openPrice),
-      pinFree: row.depth === 0 && !closedStatus ? pinFreeVoid(row, order, now) : null,
+      pinFree: row.depth === 0 && !closedStatus ? pinFreeVoid(row, order, now, { moneyKept: keptTotal > 0 }) : null,
       options: [],
     };
     nodes.set(row.id, node);
@@ -1205,8 +1207,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
 
   // The order's own payments; a bill's are counted on the bill.
   const paidTotal = payments.filter((p) => p.status === "paid" && p.order_id === orderId).reduce((sum, p) => sum + Number(p.amount), 0);
-  // What a void or cancel could give back: what the payments keep less what the order (or its bill) owes.
-  const keptTotal = payments.filter((p) => p.status === "paid").reduce((sum, p) => sum + Math.max(Number(p.kept), 0), 0);
+  // What a void or cancel could give back: what the payments keep (above) less what the order (or its bill) owes.
   const owedTotal = bill ? Number(bill.grand_total) : order.status === "cancelled" ? 0 : Number(order.grand_total);
   return {
     id: order.id,

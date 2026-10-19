@@ -494,6 +494,20 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
         });
       });
 
+      it("promises no PIN-free cancel on a paid order inside the window, where giving the money back needs a PIN (review 5569195150)", async () => {
+        const order = await newOrder(false);
+        const qris = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow();
+        await db
+          .insertInto("payments")
+          .values({ order_id: order.id, merchant_payment_method_id: qris.id, amount: 38_000, status: "paid", idempotency_key: `test:${randomUUID()}`, provider_ref: `SRV-${order.id.slice(0, 8)}`, paid_at: at(10), created_at: at(10) })
+          .execute();
+        const view = data(await call("GET", `orders/${order.id}`, { now: at(30) }));
+        expect(view.keptTotal).toBeGreaterThan(0);
+        expect(view.items.map((i: { pinFree: unknown }) => i.pinFree)).toEqual([null, null]);
+        // And the server asks for that PIN, as the missing label says.
+        expect((await cancel(order.id, at(30))).body.error?.details).toMatchObject({ reason: "approval_required" });
+      });
+
       it("tells Counter until when each line can go without a PIN, from the server's clock", async () => {
         const order = await newOrder(false);
         const early = data(await call("GET", `orders/${order.id}`, { now: at(40) }));
