@@ -65,6 +65,8 @@ export async function latestPaymentSession(db: Db, merchantId: string, orderId: 
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
     .where("p.integration_id", "is not", null)
+    // A QRIS shown at the counter (device_id set) is the counter's (counter/qris.ts), not the guest's.
+    .where("p.device_id", "is", null)
     // The open payment first (there is at most one), then the one that paid, then the newest.
     .orderBy(sql`CASE p.status WHEN 'pending' THEN 0 WHEN 'paid' THEN 1 ELSE 2 END`)
     .orderBy("p.created_at", "desc")
@@ -498,6 +500,8 @@ export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, or
     .where("o.merchant_id", "=", merchantId)
     .where("p.status", "=", "pending")
     .where("p.integration_id", "is not", null)
+    // A QRIS shown at the counter (device_id set) is the counter's (counter/qris.ts), not the guest's.
+    .where("p.device_id", "is", null)
     .where("p.expires_at", "<=", new Date(now.getTime() - EXPIRY_GRACE_MS))
     .executeTakeFirst();
   if (!payment?.integration_id) return;
@@ -576,6 +580,8 @@ export async function checkOrderPayment(
     .where("o.merchant_id", "=", merchantId)
     .where("p.status", "=", "pending")
     .where("p.integration_id", "is not", null)
+    // A QRIS shown at the counter (device_id set) is the counter's (counter/qris.ts), not the guest's.
+    .where("p.device_id", "is", null)
     .executeTakeFirst();
   if (payment?.integration_id) {
     // Claims the check, so many open tabs or fast polling cost one gateway call per interval.
@@ -606,6 +612,8 @@ export async function sweepExpiredPayments(db: Kysely<DB>, deps: PaymentDeps = {
     .select(["p.id", "p.integration_id", "p.expires_at", "o.merchant_id"])
     .where("p.status", "=", "pending")
     .where("p.integration_id", "is not", null)
+    // A QRIS shown at the counter (device_id set) is the counter's (counter/qris.ts), not the guest's.
+    .where("p.device_id", "is", null)
     .where("p.expires_at", "<=", now)
     .orderBy("p.expires_at")
     .limit(limit)

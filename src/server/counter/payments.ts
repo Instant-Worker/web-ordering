@@ -6,7 +6,7 @@ import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
-import { refuseWhilePayingOnline } from "./online-payment";
+import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { getOrder, setOrderStatus } from "./orders";
 import { printKitchenTickets } from "./printing";
 import { recountClosedShift } from "./shifts";
@@ -105,9 +105,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
 
   // The range set for this method in Studio applies to each payment, so a split can bring a part into
   // range. The minimum is checked below, once the balance is known.
-  if (method.range.max !== null && input.amount > method.range.max) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(method.range.max)}.`, { max: method.range.max });
-  }
+  checkMethodRange(method.range, input.amount);
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
   // No money is taken for a test order (ADR-058); the database refuses it too.
@@ -127,11 +125,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   if (input.amount > outstanding) {
     throw new CounterError("unprocessable", "Jumlah bayar melebihi sisa tagihan.", { outstanding });
   }
-  // A payment that clears the bill is never below the minimum: otherwise the last part of a split
-  // could not be paid with this method at all.
-  if (method.range.min !== null && input.amount < method.range.min && input.amount !== outstanding) {
-    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(method.range.min)}.`, { min: method.range.min, outstanding });
-  }
+  checkMethodRange(method.range, input.amount, outstanding);
 
   await ctx.db
     .insertInto("payments")
@@ -219,7 +213,7 @@ async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcT
   }
 }
 
-async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
   if (target.kind === "order") {
     const order = await ctx.db
       .selectFrom("orders")
@@ -250,6 +244,7 @@ async function balance(ctx: CounterContext, target: { kind: "order" | "session";
   if (session.status !== "open" && session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
+  await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
 }
 
@@ -260,7 +255,7 @@ async function paidAmount(ctx: CounterContext, column: "order_id" | "table_sessi
 }
 
 /** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */
-async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+export async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
   const orders = await ctx.db
     .selectFrom("orders")
     .select(["id", "status"])
@@ -302,7 +297,7 @@ export async function allServed(ctx: CounterContext, orderId: string): Promise<b
   return !pending;
 }
 
-async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
+export async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
   const payment = await ctx.db
     .selectFrom("payments")
     .select(["id", "amount", "amount_tendered", "change_amount", "reference_no", "edc_terminal_id"])
@@ -362,3 +357,17 @@ export async function listCounterPaymentMethods(ctx: Pick<CounterContext, "db" |
 }
 
 const rupiah = (amount: number) => `Rp${amount.toLocaleString("id-ID")}`;
+
+/**
+ * The range set for a method in Studio, for every counter payment: cash, card and QRIS (review of #194).
+ * The maximum always applies; the minimum once the outstanding amount is known, and never to a payment
+ * that clears the bill, or the last part of a split could not be paid with this method at all.
+ */
+export function checkMethodRange(range: { min: number | null; max: number | null }, amount: number, outstanding?: number) {
+  if (range.max !== null && amount > range.max) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini maksimal ${rupiah(range.max)}.`, { max: range.max });
+  }
+  if (outstanding !== undefined && range.min !== null && amount < range.min && amount !== outstanding) {
+    throw new CounterError("unprocessable", `Pembayaran dengan metode ini minimal ${rupiah(range.min)}.`, { min: range.min, outstanding });
+  }
+}

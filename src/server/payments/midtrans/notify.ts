@@ -5,6 +5,7 @@ import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, gatewayFrom, loadCredentials, type ProviderFactory } from "../gateway";
+import { syncCounterQris } from "@/server/counter/qris";
 import { syncPayment } from "../online";
 import { parseMidtransGrossAmount } from "./money";
 import { MidtransNotificationError, parseMidtransNotification, redactMidtransPayload } from "./notification";
@@ -52,9 +53,10 @@ export async function handleMidtransNotification(
   const payment = UUID.test(notification.orderId)
     ? await db
         .selectFrom("payments as p")
-        .innerJoin("orders as o", "o.id", "p.order_id")
-        .innerJoin("integrations as i", (join) => join.onRef("i.id", "=", "p.integration_id").onRef("i.merchant_id", "=", "o.merchant_id"))
-        .select(["p.id", "p.amount", "p.integration_id", "o.merchant_id"])
+        // The integration is the merchant's own; a guest's payment belongs to an order and a counter QRIS
+        // (device_id set, #154) to an order or a table's bill, so the merchant comes from the integration.
+        .innerJoin("integrations as i", "i.id", "p.integration_id")
+        .select(["p.id", "p.amount", "p.integration_id", "p.device_id", "i.merchant_id"])
         .where("p.provider_ref", "=", notification.orderId.toLowerCase())
         .where("i.provider_code", "=", "midtrans")
         .executeTakeFirst()
@@ -131,7 +133,9 @@ export async function handleMidtransNotification(
 
   try {
     const gateway = gatewayFrom(integrationId, credentials, deps.providerFactory ?? defaultProviderFactory);
-    const outcome = await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now, { reportMismatch: !reportedMismatch });
+    const outcome = payment.device_id
+      ? await syncCounterQris(db, gateway, payment.merchant_id, payment.id, "notification", now)
+      : await syncPayment(db, gateway, payment.merchant_id, payment.id, "notification", now, { reportMismatch: !reportedMismatch });
     if (outcome === "rejected_mismatch") {
       // Midtrans says the guest paid, but not what this payment asked for. Answering 200 would stop
       // Midtrans resending it while the money sits unmatched, so the event stays unprocessed (the

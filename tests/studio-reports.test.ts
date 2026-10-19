@@ -317,6 +317,19 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(result.items.find((o) => o.orderNo === "TBT-0004")?.paymentMethods).toBeNull();
     });
 
+    it("leaves a cancelled order out of the list's total tagihan, though it keeps its own total (review 5566116602)", async () => {
+      // A cancel keeps the order's totals (ADR-057): the row shows them beside its status badge, while the
+      // heading's sum is what the listed orders were billed, without the cancelled ones.
+      const result = await listStudioOrders(db, owner(), orderFilter());
+      const cancelled = result.items.filter((o) => o.status === "cancelled");
+      expect(cancelled.map((o) => o.orderNo)).toEqual(["TBT-0003"]);
+      expect(cancelled[0].grandTotal).toBeGreaterThan(0);
+      const billed = result.items.filter((o) => o.status !== "cancelled").reduce((sum, o) => sum + o.grandTotal, 0);
+      expect(result.totalAmount).toBe(billed);
+      // Picking the cancelled status still lists them and counts them, at Rp0 billed.
+      expect(await listStudioOrders(db, owner(), orderFilter({ status: "cancelled" }))).toMatchObject({ total: 1, totalAmount: 0 });
+    });
+
     it("filters by status, payment status, method, channel and order number", async () => {
       const numbers = async (extra: Record<string, string>) => (await listStudioOrders(db, owner(), orderFilter(extra))).items.map((o) => o.orderNo);
       expect(await numbers({ status: "cancelled" })).toEqual(["TBT-0003"]);

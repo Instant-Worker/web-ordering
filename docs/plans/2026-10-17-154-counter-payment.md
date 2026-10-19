@@ -59,6 +59,13 @@ PR2:
 - **Approved EDC design** (f1-bayar, canvas v42): code 4 to 8 letters or digits, optional last 4 card digits (`payments.card_last4`), warning on a code reused on the same machine (QA-154-03), no-machine messages for manager and cashier.
 - **Shift close per way of paying** (board f1-tutup-shift): Tunai with drawer count and difference, QRIS, Kartu split per machine, "Semua".
 
+### Built in PR2
+
+- Port: `createQrisCharge` and `cancel` on `PaymentProvider`; Midtrans Core API adapter (shapes assumed, see ADR-055).
+- Server: `src/server/counter/qris.ts` (start, check, cancel, sync from notification, sweep from the payments tick), routes `POST payments/qris`, `GET payments/:id`, `POST payments/:id/cancel`; guest payment paths skip rows with a `device_id`.
+- Counter: QRIS tab on the payment sheet with the code, countdown, "Kode kedaluwarsa" with "Cek status" before "Buat kode baru", "QRIS belum aktif" and "Perlu internet" when it cannot be used.
+- Tests: `tests/counter-qris.test.ts` (one code per payment id, paid only from a verified gateway status, reused transaction refused, split bill with cash, late settlement to refund, cancel race, expiry, Midtrans retry and refusal, store scoping, never offline) and `tests/midtrans-qris.test.ts` (adapter mapping).
+
 ## Definition of Done
 
 - [ ] Studio lists, adds, renames and deactivates EDC terminals per store; staff limited to some stores manage only theirs.

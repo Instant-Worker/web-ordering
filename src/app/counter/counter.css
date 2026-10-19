@@ -2652,6 +2652,86 @@ select.c-input {
   }
 }
 
+/* QRIS shown at the counter (#154, board f1-bayar): the code beside its status and actions. */
+.c-qris {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+.c-qris-code {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 12px;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px var(--c-line);
+}
+
+.c-qris-code img {
+  width: 100%;
+  height: auto;
+  image-rendering: pixelated;
+}
+
+.c-qris-side {
+  display: grid;
+  gap: 8px;
+}
+
+.c-qris-side p {
+  margin: 0;
+}
+
+.c-qris-wait::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--c-brand);
+  animation: c-qris-pulse var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+@keyframes c-qris-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .c-qris-wait::before {
+    animation: none;
+  }
+}
+
+.c-qris-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.c-qris-actions .c-btn {
+  flex: 1 1 140px;
+  min-height: 48px;
+}
+
+@media (max-width: 560px) {
+  .c-qris {
+    grid-template-columns: 1fr;
+  }
+
+  .c-qris-code {
+    max-width: 280px;
+    width: 100%;
+    margin: 0 auto;
+  }
+}
+
 .c-gate-help {
   margin: 16px 0 0;
   font-size: 14px;
