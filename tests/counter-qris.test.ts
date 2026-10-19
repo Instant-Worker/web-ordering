@@ -457,14 +457,8 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
 
       // A table's bill: cash for a part, QRIS for the rest; the bill (not a receipt) is queued, once.
       const bills = (sessionId: string) => db.selectFrom("print_jobs").select(["printer_id", "device_id", "type"]).where("table_session_id", "=", sessionId).where("type", "=", "bill").execute();
-      const takenTables = await db.selectFrom("table_sessions").select("table_id").where("status", "in", ["open", "bill_requested"]).execute();
-      const freeTable = (await db
-        .selectFrom("dining_tables")
-        .select("id")
-        .where("store_id", "=", STORE)
-        .where("id", "not in", [tableId, ...takenTables.map((t) => t.table_id)])
-        .orderBy("code")
-        .executeTakeFirstOrThrow()).id;
+      // A table of its own: the seed has two, and earlier cases keep both taken.
+      const freeTable = (await db.insertInto("dining_tables").values({ store_id: STORE, code: "Q3", area: "Indoor", qr_token: `qris-receipt-${randomUUID()}` }).returning("id").executeTakeFirstOrThrow()).id;
       const sessionId = randomUUID();
       await data(call("POST", "table-sessions", { body: { id: sessionId, tableId: freeTable, guestCount: 2 } }));
       await data(call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 2 }], printKitchen: false } }));
