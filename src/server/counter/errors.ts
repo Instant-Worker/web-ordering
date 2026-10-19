@@ -33,3 +33,6 @@ const STATUS = {
 export type CounterErrorCode = keyof typeof STATUS;
 
 export const notFound = (what: string) => new CounterError("not_found", `${what} tidak ditemukan.`);
+
+/** A test order is deleted, never voided, cancelled, discounted or approved (ADR-058). */
+export const TEST_ORDER_UNCHANGEABLE = "Pesanan uji tidak bisa diubah. Hapus pesanan ini, lalu buat pesanan uji baru.";

@@ -372,9 +372,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect((await quote()).code).toBe("below_minimum");
     await setChannel("takeaway", { min_order_amount: 0 });
 
-    // Paid online first: the gateway is not connected, so nothing goes to the kitchen unpaid.
+    // Paid online first without a connected gateway: paid at the counter for now (ADR-034).
     await setChannel("takeaway", { payment_timing: "pay_per_order" });
-    expect((await quote()).code).toBe("online_payment_unavailable");
+    expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON)).payment).toBe("counter");
 
     // Dine in is not on a takeaway link.
     expect((await quote(NOON, TAKEAWAY, { channel: "dine_in", items: [plainItem("Ice Americano")] })).code).toBe("channel_unavailable");
@@ -488,6 +488,29 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     } finally {
       await db.updateTable("store_settings").set({ max_qty_per_item: null }).where("store_id", "=", STORE).execute();
     }
+  });
+
+  it("counts the maximum per dish over every line of the dish, whatever the note or choices (#216)", async () => {
+    // Merchant default 20: 12 plain plus 9 "tanpa es" is 21 of one dish, though each line is under 20.
+    const iced = (qty: number, note: string | null) => ({ ...plainItem("Ice Americano", qty), note });
+    const split = { channel: "takeaway" as const, items: [iced(12, null), iced(9, "tanpa es")] };
+    expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, split, NOON))).toMatchObject({
+      code: "qty_limit",
+      details: { dishId: dish["Ice Americano"], qty: 21, maxQty: 20 },
+    });
+    const atLimit = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { ...split, items: [iced(12, null), iced(8, "tanpa es")] }, NOON);
+    const over = order(split.items, atLimit.grandTotal);
+    expect((await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, over, NOON))).code).toBe("qty_limit");
+    expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", over.idempotencyKey).execute()).toHaveLength(0);
+
+    // Two lines of one dish with different choices count together too; another dish has its own count.
+    const kopiOat = kopi(10);
+    const kopiPlain = kopi(11, { options: [{ optionId: option["Less sugar"], qty: 1, options: [] }] });
+    expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopiOat, kopiPlain] }, NOON))).toMatchObject({
+      code: "qty_limit",
+      details: { dishId: dish["Kopi Susu Gula Aren"], qty: 21 },
+    });
+    expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items: [kopiOat, plainItem("Ice Americano", 20)] }, NOON)).grandTotal).toBeGreaterThan(0);
   });
 
   it("refuses an order without the name or phone the store requires, and saves nothing (#164)", async () => {

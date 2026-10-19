@@ -1,5 +1,5 @@
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -171,6 +171,9 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
     tebet = await config.createStore(db, owner, input("TBT", "Tebet"));
     kemang = await config.createStore(db, owner, input("KMG", "Kemang"));
     await config.createStore(db, other, input("X", "Lain"));
+
+    // These stores are paid per order, as stores added after the payment gateway is on (#159 defaults to the counter before).
+    await db.updateTable("store_channels").set({ payment_timing: "pay_per_order" }).where("store_id", "in", [tebet, kemang]).execute();
 
     const user = await db.insertInto("users").values({ email: "manajer@nostro.test", full_name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
     const role = await db.insertInto("roles").values({ merchant_id: a.id, name: "Manajer" }).returning("id").executeTakeFirstOrThrow();
@@ -418,5 +421,145 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
 
     await charges.saveStoreChargeOverride(db, owner, tebet, "service", { ...rule(), rate: "5", isActive: false });
     expect((await total(tebet, "dine_in")).charges.map((c) => c.code)).toEqual(["pb1"]);
+  });
+
+  describe("a rule past orders were charged under (#138, ADR-061)", () => {
+    let orderSeq = 0;
+    /** A placed order at the store whose charge line points at the rule, as checkout writes it. */
+    async function chargedOrder(storeId: string, ruleId: string, conn: Kysely<DB> = db) {
+      const order = await conn
+        .insertInto("orders")
+        .values({ merchant_id: owner.merchantId, store_id: storeId, channel: "takeaway", business_date: "2026-10-01", order_no: `C138-${++orderSeq}`, status: "completed", rounding_mode: "none" })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      await conn
+        .insertInto("order_charges")
+        .values({ order_id: order.id, charge_rule_id: ruleId, type: "packaging", code: "kemasan", rounding: "round", name: "Kemasan lama", sequence: 90, base: "subtotal", base_amount: 50_000, amount: 1000 })
+        .execute();
+    }
+    const byId = (id: string) => db.selectFrom("charge_rules").select(["id", "code", "is_active", "archived_at", "store_id"]).where("id", "=", id).executeTakeFirst();
+    /** Resolves once a session of this database waits on a lock while deleting from charge_rules. */
+    async function waitForBlockedDelete() {
+      for (let tries = 0; tries < 500; tries++) {
+        const { rows } = await sql<{ n: number }>`
+          SELECT count(*)::int AS n FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE 'delete from "charge_rules"%'`.execute(db);
+        if (rows[0].n > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      throw new Error("the delete never blocked on the rule's row lock");
+    }
+    const live = (storeId: string | null, code: string) =>
+      db
+        .selectFrom("charge_rules")
+        .select(["id", "is_active", "fixed_amount"])
+        .where("merchant_id", "=", owner.merchantId)
+        .where("code", "=", code)
+        .where("archived_at", "is", null)
+        .$if(storeId === null, (q) => q.where("store_id", "is", null))
+        .$if(storeId !== null, (q) => q.where("store_id", "=", storeId!))
+        .executeTakeFirst();
+    const packaging = (code: string, fixedAmount = 1000) => rule({ type: "packaging", code, name: "Kemasan", base: "subtotal", rate: null, fixedAmount });
+    const overrideOf = (fixedAmount: number, isActive = true) => ({ ...rule(), name: "Kemasan toko", rate: null, fixedAmount, isActive });
+    const charged = async (storeId: string, code: string) => {
+      const pricing = await loadStorePricing(db, owner.merchantId, storeId, "takeaway");
+      return computeOrderTotals({ lines: [{ lineTotal: 50_000, taxCategoryId: null }], discount: 0, ...pricing }).charges.find((c) => c.code === code)?.amount ?? 0;
+    };
+
+    it("archives the used rows on delete, deletes the rest, and frees the code", async () => {
+      const id = await charges.createChargeRule(db, owner, packaging("kemasan_lama"));
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_lama", overrideOf(1200));
+      await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_lama", overrideOf(1500));
+      const tebetRow = (await live(tebet, "kemasan_lama"))!.id;
+      await chargedOrder(kemang, id);
+      await chargedOrder(tebet, tebetRow);
+
+      expect(await charges.deleteChargeRule(db, owner, id)).toEqual({ kept: true });
+      // The used merchant row and Tebet's used row stay as archived history; Kemang's unused row goes.
+      for (const archivedId of [id, tebetRow]) {
+        const row = await byId(archivedId);
+        expect(row).toMatchObject({ is_active: false, code: `kemasan_lama~${archivedId}` });
+        expect(row!.archived_at).not.toBeNull();
+      }
+      expect(await db.selectFrom("charge_rules").select("id").where("code", "=", "kemasan_lama").execute()).toEqual([]);
+      // Studio and pricing no longer see it anywhere.
+      expect((await charges.listChargeRules(db, owner.merchantId)).some((r) => r.code.startsWith("kemasan_lama"))).toBe(false);
+      expect(await charged(tebet, "kemasan_lama")).toBe(0);
+      expect(await charged(kemang, "kemasan_lama")).toBe(0);
+      const logged = await db
+        .selectFrom("settings_audit_log")
+        .select("new_value")
+        .where("merchant_id", "=", owner.merchantId)
+        .where("record_id", "=", id)
+        .orderBy("id", "desc")
+        .executeTakeFirstOrThrow();
+      expect(logged.new_value).toMatchObject({ archivedForOrders: true });
+
+      // The code can be used for a new rule straight away (review of #274, finding 2).
+      const again = await charges.createChargeRule(db, owner, packaging("kemasan_lama", 2000));
+      expect(again).not.toBe(id);
+      expect(await charged(tebet, "kemasan_lama")).toBe(2000);
+      await charges.deleteChargeRule(db, owner, again);
+
+      const unused = await charges.createChargeRule(db, owner, packaging("kemasan_baru"));
+      expect(await charges.deleteChargeRule(db, owner, unused)).toEqual({ kept: false });
+      expect(await byId(unused)).toBeUndefined();
+    });
+
+    it("archives a used store version on reset, so the store follows the all-stores rule from then on", async () => {
+      const id = await charges.createChargeRule(db, owner, packaging("kemasan_reset"));
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_reset", overrideOf(1200));
+      const tebetRow = (await live(tebet, "kemasan_reset"))!.id;
+      await chargedOrder(tebet, tebetRow);
+      expect(await charged(tebet, "kemasan_reset")).toBe(1200);
+
+      expect(await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_reset", null)).toEqual({ kept: true });
+      expect(await byId(tebetRow)).toMatchObject({ is_active: false, code: `kemasan_reset~${tebetRow}` });
+      expect(await live(tebet, "kemasan_reset")).toBeUndefined();
+      expect(await charged(tebet, "kemasan_reset")).toBe(1000);
+      // It follows later changes of the all-stores rule, switching it off included (review of #274, finding 1).
+      await charges.updateChargeRule(db, owner, id, packaging("kemasan_reset", 1300));
+      expect(await charged(tebet, "kemasan_reset")).toBe(1300);
+      await charges.updateChargeRule(db, owner, id, { ...packaging("kemasan_reset", 1300), isActive: false });
+      expect(await charged(tebet, "kemasan_reset")).toBe(0);
+      // The store can have its own version again.
+      await charges.saveStoreChargeOverride(db, owner, tebet, "kemasan_reset", overrideOf(1100));
+      expect(await charged(tebet, "kemasan_reset")).toBe(1100);
+
+      // An unused store version is still deleted, and switching a charge off at one store still works.
+      await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_reset", overrideOf(0, false));
+      await charges.updateChargeRule(db, owner, id, packaging("kemasan_reset", 1300));
+      expect(await charged(kemang, "kemasan_reset")).toBe(0);
+      expect(await charges.saveStoreChargeOverride(db, owner, kemang, "kemasan_reset", null)).toEqual({ kept: false });
+      expect(await live(kemang, "kemasan_reset")).toBeUndefined();
+      expect(await charged(kemang, "kemasan_reset")).toBe(1300);
+    });
+
+    it("answers a delete that loses a race with checkout with a message, not a database error", async () => {
+      const id = await charges.createChargeRule(db, owner, packaging("kemasan_balap"));
+      const other = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 1 }) }) });
+      let outcome: Promise<unknown> = Promise.resolve(null);
+      try {
+        // Checkout holds the rule row while it writes its order: the delete sees no order yet and waits on the row.
+        await other.transaction().execute(async (trx) => {
+          await trx.selectFrom("charge_rules").select("id").where("id", "=", id).forUpdate().execute();
+          outcome = charges.deleteChargeRule(db, owner, id).then(
+            () => "deleted",
+            (error: unknown) => error,
+          );
+          // Wait until the delete has reached its DELETE and is blocked on the row lock (review of #274:
+          // a fixed sleep could let the order land before the delete's own check on a busy runner).
+          await waitForBlockedDelete();
+          await chargedOrder(tebet, id, trx as unknown as Kysely<DB>);
+        });
+        const result = await outcome;
+        expect(result).toBeInstanceOf(charges.ChargeConfigError);
+        expect((result as Error).message).toMatch(/baru saja dipakai pesanan/);
+        expect(await live(null, "kemasan_balap")).toMatchObject({ id });
+      } finally {
+        await outcome;
+        await other.destroy();
+      }
+    });
   });
 });

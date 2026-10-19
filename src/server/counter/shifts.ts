@@ -1,6 +1,7 @@
 import { sql, type Kysely } from "kysely";
 import { scoreClosedShiftSafely } from "@/server/anomaly/shifts";
 import type { DB } from "@/server/db/types";
+import { realOrder } from "@/server/order/test-orders";
 import { requirePermission } from "./auth";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
@@ -111,7 +112,7 @@ export async function recountClosedShift(db: Kysely<DB>, storeId: string, shiftI
   const summary = await shiftSummary(db, storeId, shiftId);
   await db
     .updateTable("cashier_shifts")
-    .set({ expected_cash: summary.openingCash + summary.cashSales + summary.cashIn - summary.cashOut })
+    .set({ expected_cash: summary.openingCash + summary.cashSales + summary.cashIn - summary.cashOut - summary.cashRefunds })
     .where("id", "=", shiftId)
     .where("store_id", "=", storeId)
     .where("status", "=", "closed")
@@ -130,7 +131,14 @@ export async function currentShift(ctx: Pick<CounterContext, "db" | "device">) {
   return shift ? shiftSummary(ctx.db, ctx.device.storeId, shift.id) : null;
 }
 
-/** True when `p` is the first paid till payment (one with a shift) on its order or bill. */
+/**
+ * True when `p` is the first paid till payment (one with a shift) on its order or bill. "First" is by
+ * `paid_at`, which for an offline payment is the device clock (CounterContext.at); `created_at` is the
+ * same value and payment ids come from the device, so the server holds no receipt order to use instead.
+ * That is acceptable: it only decides which shift's report carries the sale, never the cash each shift
+ * expects; an offline payment older than the offline window is refused, which bounds any skew; and the
+ * tiebreak on `id` makes the answer stable across reads.
+ */
 function firstTillPayment(column: "order_id" | "table_session_id") {
   const ref = sql.ref(`p2.${column}`);
   return sql<boolean>`NOT EXISTS (
@@ -167,7 +175,7 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     .executeTakeFirst();
   if (!shift) throw notFound("Shift");
 
-  const [methods, movements, orders] = await Promise.all([
+  const [methods, terminals, movements, orders, otherShift, refunds] = await Promise.all([
     db
       .selectFrom("payments as p")
       .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -183,6 +191,22 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
       .where("p.status", "=", "paid")
       .groupBy(["pm.code", "pm.display_name", "pm.type"])
       .orderBy("pm.code")
+      .execute(),
+    // Card payments per EDC machine, so each machine's settlement slip can be checked (ADR-055).
+    db
+      .selectFrom("payments as p")
+      .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
+      .innerJoin("payment_methods as pm", "pm.code", "mpm.payment_method_code")
+      .leftJoin("store_edc_terminals as t", "t.id", "p.edc_terminal_id")
+      .select(["t.id", "t.bank", "t.name", sql<number>`count(*)::int`.as("count"), sql<string>`sum(p.amount)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where("pm.type", "=", "card_present")
+      .where("p.integration_id", "is", null)
+      .groupBy(["t.id", "t.bank", "t.name"])
+      .orderBy(sql`t.id IS NULL`)
+      .orderBy("t.bank")
+      .orderBy("t.name")
       .execute(),
     db
       .selectFrom("cash_movements")
@@ -231,6 +255,34 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
               .where(firstTillPayment("table_session_id")),
           ),
       )
+      // A test order (ADR-058) never counts in a shift.
+      .where(realOrder("orders"))
+      .executeTakeFirstOrThrow(),
+    // Money this shift took for orders that count in another shift (taken there, or paid there first),
+    // so the screen can say why the cash is here while the order and the sale are not.
+    db
+      .selectFrom("payments as p")
+      .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(p.amount), 0)`.as("amount")])
+      .where("p.shift_id", "=", shiftId)
+      .where("p.status", "=", "paid")
+      .where(
+        sql<boolean>`NOT EXISTS (
+          SELECT 1 FROM orders o
+          WHERE o.store_id = ${storeId}
+            AND ((p.order_id IS NOT NULL AND o.id = p.order_id) OR (p.table_session_id IS NOT NULL AND o.table_session_id = p.table_session_id))
+            AND (o.shift_id = ${shiftId} OR (o.shift_id IS NULL AND (
+              (p.order_id IS NOT NULL AND ${firstTillPayment("order_id")}) OR (p.table_session_id IS NOT NULL AND ${firstTillPayment("table_session_id")})
+            )))
+        )`,
+      )
+      .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
+      .executeTakeFirstOrThrow(),
+    // Cash given back out of this drawer for a void or cancel after payment (#158).
+    db
+      .selectFrom("refunds")
+      .select([sql<number>`count(*)::int`.as("count"), sql<string>`coalesce(sum(amount), 0)`.as("amount")])
+      .where("shift_id", "=", shiftId)
+      .where("status", "=", "succeeded")
       .executeTakeFirstOrThrow(),
   ]);
 
@@ -238,7 +290,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
   const cashIn = Number(movements.find((m) => m.type === "cash_in")?.amount ?? 0);
   const cashOut = Number(movements.find((m) => m.type === "cash_out")?.amount ?? 0);
   const openingCash = Number(shift.opening_cash);
-  const liveExpected = openingCash + cashSales + cashIn - cashOut;
+  const cashRefunds = Number(refunds.amount);
+  const liveExpected = openingCash + cashSales + cashIn - cashOut - cashRefunds;
 
   return {
     id: shift.id,
@@ -254,6 +307,8 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cashSales,
     cashIn,
     cashOut,
+    cashRefunds,
+    cashRefundCount: refunds.count,
     expectedCash: shift.status === "closed" ? Number(shift.expected_cash) : liveExpected,
     countedCash: shift.counted_cash === null ? null : Number(shift.counted_cash),
     cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
@@ -261,7 +316,11 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cancelledOrderCount: orders.cancelled,
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
-    payments: methods.map((m) => ({ method: m.code, name: m.display_name, count: m.count, amount: Number(m.amount) })),
+    payments: methods.map((m) => ({ method: m.code, name: m.display_name, type: m.type, count: m.count, amount: Number(m.amount) })),
+    /** Card payments per EDC machine; `terminalId` null holds card payments taken without one. */
+    edcTerminals: terminals.map((t) => ({ terminalId: t.id, bank: t.bank, name: t.name, count: t.count, amount: Number(t.amount) })),
+    /** Payments this shift took for orders that count in another shift; already inside `payments`. */
+    otherShiftPayments: { count: otherShift.count, amount: Number(otherShift.amount) },
   };
 }
 

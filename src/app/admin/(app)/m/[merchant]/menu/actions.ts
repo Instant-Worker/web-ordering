@@ -6,6 +6,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { undoLastDishChange } from "@/server/menu/history";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { AI_LIMIT_MESSAGE, MenuAssistantError } from "@/server/ai/menu-assistant";
 import { consumeRate } from "@/server/limits";
@@ -36,6 +37,7 @@ import {
   type OptionChild,
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
+import { readStorePriceForm } from "@/lib/menu/store-price-form";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -50,7 +52,7 @@ import {
   parseSelectionRange,
   type Parsed,
 } from "@/server/menu/validation";
-import { PhotoError, processDishPhoto } from "@/server/menu/photo";
+import { PHOTO_MAX_BYTES, PhotoError, processDishPhoto } from "@/server/menu/photo";
 import { copyGroupsToDish, hideDish, quickAddDish } from "@/server/menu/quick-add";
 import { deleteAllDishPhotos, deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
 import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
@@ -200,6 +202,8 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
     if (categoryIds.length === 0 && !newCategory) throw new InputError("Pilih kategori atau buat kategori baru supaya item ini tampil ke tamu.");
     // The camera and the gallery are two inputs; the page empties one when the other is used.
     const file = formData.getAll("photo").find((value): value is File => value instanceof File && value.size > 0);
+    // Refused before it is read, with a sentence; the body limit is above this so it gets here (#263).
+    if (file && file.size > PHOTO_MAX_BYTES) throw new InputError("Foto terlalu besar. Maksimal 10 MB, atau ambil ulang dengan kamera.");
     const tidy = formData.get("tidy") === "on";
     const storage = file ? photoStorage() : null;
     const photo = file ? await processDishPhoto(new Uint8Array(await file.arrayBuffer()), { tidy }) : null;
@@ -247,6 +251,13 @@ export async function updateDishAction(slug: string, dishId: string, _prev: Acti
     await updateDish(getDb(), actor, dishId, input, categoryIds, {
       canChangePrice: hasPermission(access, "menu.price"),
     });
+  });
+}
+
+export async function undoDishChangeAction(slug: string, dishId: string, changeId: string) {
+  return run("dish_change_undone", slug, "menu.write", async ({ actor, access }) => {
+    if (!isUuid(dishId) || !/^\d{1,19}$/.test(changeId)) throw new InputError("Perubahan tidak ditemukan.");
+    await undoLastDishChange(getDb(), actor, dishId, changeId, { canChangePrice: hasPermission(access, "menu.price") });
   });
 }
 
@@ -489,14 +500,15 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
     if (!canChangePrice && !canChangeAvailability) {
       throw new InputError("Akun Anda tidak punya izin mengubah harga atau ketersediaan.");
     }
-    const rows = formData.getAll("row").map((value) => {
-      const key = String(value);
-      const [storeId, channel] = key.split(":");
-      if (!storeId || !channel || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
-      const priceText = field(formData, `price:${key}`);
-      const price = priceText.trim() === "" ? null : take(parseRupiah(priceText));
-      return { storeId, channel, price, isAvailable: formData.get(`available:${key}`) === "on" };
-    });
+    // A store set "untuk semua cara pesan" sends one price and one "Tersedia" for all its channels (#188).
+    const read = readStorePriceForm(formData);
+    if (!read || read.some((row) => !isUuid(row.storeId))) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+    const rows = read.map(({ storeId, channel, priceText, isAvailable }) => ({
+      storeId,
+      channel,
+      price: priceText.trim() === "" ? null : take(parseRupiah(priceText)),
+      isAvailable,
+    }));
     await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability });
   });
 }
@@ -514,6 +526,7 @@ export async function uploadPhotoAction(slug: string, dishId: string, _prev: Act
     if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
     const file = formData.get("photo");
     if (!(file instanceof File) || file.size === 0) throw new InputError("Pilih foto dulu.");
+    if (file.size > PHOTO_MAX_BYTES) throw new InputError("Foto terlalu besar. Maksimal 10 MB.");
     const bytes = new Uint8Array(await file.arrayBuffer());
     await uploadDishPhoto(getDb(), photoStorage(), actor, dishId, bytes, { tidy: formData.get("tidy") === "on" });
   });

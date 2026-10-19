@@ -161,7 +161,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
 
   it("asks for a manager once the kitchen has the item, and counts a wrong PIN even though it is refused", async () => {
     const order = await newOrder(true);
-    const refused = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal" } });
+    const refused = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false } });
     expect(refused.status).toBe(403);
     expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
 
@@ -173,6 +173,205 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect((await db.selectFrom("memberships").select("pin_failed_count").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_failed_count).toBe(1);
   });
 
+  describe("the correction window without a PIN (#301)", () => {
+    // Orders are placed at NOON; the window is the first 2 minutes after it.
+    const at = (seconds: number) => new Date(NOON.getTime() + seconds * 1000);
+    const voidOne = (orderId: string, itemId: string, now: Date, approvalId?: string) =>
+      call("POST", `orders/${orderId}/void`, { body: { itemIds: [itemId], reason: "Salah input", ...(approvalId ? { approvalId } : {}) }, now });
+    const events = (orderId: string) =>
+      db.selectFrom("order_item_voids").select(["approval_id", "after_kitchen", "voided_by"]).where("order_id", "=", orderId).orderBy("created_at").execute();
+
+    it("takes an item off with no PIN up to 2 minutes after it was added, and records the void", async () => {
+      const order = await newOrder(false);
+      data(await voidOne(order.id, order.items[1], at(120)));
+      expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      expect(await db.selectFrom("manager_approvals").select("id").where("order_id", "=", order.id).execute()).toEqual([]);
+    });
+
+    it("asks for a manager after 2 minutes in a store without a kitchen printer, for a void and a cancel", async () => {
+      const order = await newOrder(false);
+      const refused = await voidOne(order.id, order.items[0], at(121));
+      expect(refused.status).toBe(403);
+      expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+      const cancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" }, now: at(180) });
+      expect(cancel.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.cancel" });
+      expect(await events(order.id)).toEqual([]);
+
+      // With the PIN it goes through, and the void names the approval.
+      const approval = data(await approve({ action: "void", orderId: order.id, itemIds: [order.items[0]] }, at(150)));
+      data(await voidOne(order.id, order.items[0], at(180), approval.approvalId));
+      // Past the window the kitchen has it, whether or not a ticket printed.
+      expect(await events(order.id)).toEqual([{ approval_id: approval.approvalId, after_kitchen: true, voided_by: member.rina }]);
+      // A holder of `order.void` acts in their own name, as after a printed ticket.
+      data(await call("POST", `orders/${order.id}/void`, { session: budi, body: { itemIds: [order.items[1]], reason: "Salah input" }, now: at(600) }));
+    });
+
+    it("measures the window on the server's clock, so an offline void dated before the order still needs a PIN (review of #305)", async () => {
+      const offlineVoid = (orderId: string, itemId: string, serverNow: Date) =>
+        call("POST", "sync/push", {
+          now: serverNow,
+          body: {
+            commands: [{
+              commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+              // A device clock set back: a minute before the order was placed.
+              deviceCreatedAt: at(-60).toISOString(),
+              payload: { orderId, itemIds: [itemId], reason: "Salah input" },
+            }],
+          },
+        });
+      const order = await newOrder(false);
+      const late = data(await offlineVoid(order.id, order.items[0], at(300)));
+      expect(late.results[0].status).toBe("rejected");
+      expect(late.results[0].error.message).toBe(OFFLINE_APPROVAL_MESSAGE.void);
+      expect(await events(order.id)).toEqual([]);
+      // Synced inside the window by the server's clock, it is still a slip fixed without a PIN.
+      const early = data(await offlineVoid(order.id, order.items[1], at(90)));
+      expect(early.results[0].status).toBe("applied");
+      expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+    });
+
+    describe("on an order placed offline, the tablet's clock against itself (review 5564827832 of #305)", () => {
+      // Each order is placed at real NOON on a tablet whose clock is off by `skew` seconds, so its
+      // `placed_at` is tablet time; the server got it through sync at `syncedAt` (server time).
+      const offlineOrder = async (skew: number, syncedAt: number) => {
+        const order = await newOrder(false);
+        await db
+          .updateTable("orders")
+          .set({ placed_at: at(skew), device_created_at: at(skew), synced_at: at(syncedAt) })
+          .where("id", "=", order.id)
+          .execute();
+        return order;
+      };
+      /** A void the tablet made offline, stamped with its clock, reaching the server at `serverNow`. */
+      const pushVoid = async (orderId: string, itemId: string, tabletTime: number, serverNow: number) =>
+        data(
+          await call("POST", "sync/push", {
+            now: at(serverNow),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(tabletTime).toISOString(),
+                payload: { orderId, itemIds: [itemId], reason: "Salah input" },
+              }],
+            },
+          }),
+        ).results[0];
+
+      it("lets a slow tablet fix a slip 10 seconds after the order with no PIN", async () => {
+        // 5 minutes slow: the order reads NOON-5:00, the void NOON-4:50, both sent in one sync at NOON+0:20.
+        const order = await offlineOrder(-300, 20);
+        const result = await pushVoid(order.id, order.items[1], -290, 20);
+        expect(result.status).toBe("applied");
+        expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+
+      it("asks a fast tablet for a manager 10 real minutes after the order", async () => {
+        // 9 minutes fast: the order reads NOON+9:00 and synced at once; the void reads NOON+9:20 but
+        // reached the server at NOON+10:00. Measured from the tablet's order time it would look like 1 minute.
+        const order = await offlineOrder(540, 0);
+        const result = await pushVoid(order.id, order.items[1], 560, 600);
+        expect(result.status).toBe("rejected");
+        expect(result.error.message).toBe(OFFLINE_APPROVAL_MESSAGE.void);
+        expect(await events(order.id)).toEqual([]);
+        // The same tablet, both stamps in one sync 20 seconds apart: inside the window on its own clock.
+        const fresh = await offlineOrder(540, 600);
+        expect((await pushVoid(fresh.id, fresh.items[1], 560, 600)).status).toBe("applied");
+        // A tablet clock set back between the order and the void does not reopen it.
+        const back = await offlineOrder(540, 600);
+        expect((await pushVoid(back.id, back.items[1], 500, 600)).status).toBe("rejected");
+      });
+
+      it("asks for a manager on a void made online once the offline order has synced", async () => {
+        // The server cannot tell how long the order sat on the tablet before it synced.
+        const order = await offlineOrder(0, 20);
+        const refused = await voidOne(order.id, order.items[0], at(30));
+        expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+      });
+    });
+
+    describe("on a scheduled pre-order, held until its release (ADR-043, review 5565417893 of #305)", () => {
+      // Placed at NOON for a pickup that evening: the kitchen gets it at NOON+11:00.
+      const held = async (releasedAt?: number) => {
+        const order = await newOrder(false);
+        await db
+          .updateTable("orders")
+          .set({ scheduled_at: at(11.5 * 3600), kitchen_release_at: at(11 * 3600), kitchen_released_at: releasedAt === undefined ? null : at(releasedAt) })
+          .where("id", "=", order.id)
+          .execute();
+        return order;
+      };
+
+      it("fixes a slip with no PIN 3 minutes and 10 hours after it was placed, before the release, online and offline", async () => {
+        const order = await held();
+        data(await voidOne(order.id, order.items[0], at(180)));
+        data(await voidOne(order.id, order.items[1], at(10 * 3600)));
+        expect(await events(order.id)).toEqual([
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+        ]);
+        // Offline the same: no "Internet putus" refusal for food the kitchen does not have.
+        const offline = await held();
+        const pushed = data(
+          await call("POST", "sync/push", {
+            now: at(3 * 3600),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(3 * 3600 - 30).toISOString(),
+                payload: { orderId: offline.id, itemIds: [offline.items[0]], reason: "Salah input" },
+              }],
+            },
+          }),
+        );
+        expect(pushed.results[0].status).toBe("applied");
+        expect(await events(offline.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+
+      it("keeps the window open past the planned release until the server releases the order (review 5565575954 of #305)", async () => {
+        // The tick is late, or a pay-first order waits for its payment: 30 minutes past the release time, no ticket queued.
+        const order = await held();
+        data(await voidOne(order.id, order.items[0], at(11 * 3600 + 1800)));
+        const pushed = data(
+          await call("POST", "sync/push", {
+            now: at(11 * 3600 + 1900),
+            body: {
+              commands: [{
+                commandId: randomUUID(), type: "order.void_items", membershipId: member.rina,
+                deviceCreatedAt: at(11 * 3600 + 1850).toISOString(),
+                payload: { orderId: order.id, itemIds: [order.items[1]], reason: "Salah input" },
+              }],
+            },
+          }),
+        );
+        expect(pushed.results[0].status).toBe("applied");
+        expect(await events(order.id)).toEqual([
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+          { approval_id: null, after_kitchen: false, voided_by: member.rina },
+        ]);
+      });
+
+      it("runs the 2 minutes from the release, then asks for a manager", async () => {
+        const order = await held(11 * 3600);
+        data(await voidOne(order.id, order.items[0], at(11 * 3600 + 120)));
+        const refused = await voidOne(order.id, order.items[1], at(11 * 3600 + 121));
+        expect(refused.body.error?.details).toMatchObject({ reason: "approval_required", permission: "order.void" });
+        expect(await events(order.id)).toEqual([{ approval_id: null, after_kitchen: false, voided_by: member.rina }]);
+      });
+    });
+
+    it("asks for a manager inside the 2 minutes once the item or its order moved on from the queue", async () => {
+      const item = await newOrder(false);
+      await db.updateTable("order_items").set({ kitchen_status: "preparing" }).where("id", "=", item.items[0]).execute();
+      expect((await voidOne(item.id, item.items[0], at(30))).body.error?.details).toMatchObject({ reason: "approval_required" });
+      // The other item of the same order is still queued and inside the window.
+      data(await voidOne(item.id, item.items[1], at(30)));
+
+      const order = await newOrder(false);
+      await db.updateTable("orders").set({ status: "ready" }).where("id", "=", order.id).execute();
+      expect((await voidOne(order.id, order.items[1], at(30))).body.error?.details).toMatchObject({ reason: "approval_required" });
+    });
+  });
+
   it("spends a right PIN's approval once, only on the change it was given for", async () => {
     const order = await newOrder(true);
     const approval = data(await approve({ action: "void", orderId: order.id, itemIds: [order.items[0]] }));
@@ -180,34 +379,34 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // A right PIN resets the count of wrong ones.
     expect((await db.selectFrom("memberships").select("pin_failed_count").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_failed_count).toBe(0);
 
-    const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", approvalId: approval.approvalId } });
+    const other = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(other.body.error?.details).toMatchObject({ reason: "approval_mismatch" });
-    const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: approval.approvalId } });
-    expect(asCancel.body.error?.details).toMatchObject({ reason: "approval_invalid" });
-    const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", approvalId: approval.approvalId } });
-    expect(byAndi.body.error?.details).toMatchObject({ reason: "approval_invalid" });
+    const asCancel = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(asCancel.body.error).toMatchObject({ message: "Izin manajer ini untuk tindakan lain. Minta lagi.", details: { reason: "approval_invalid" } });
+    const byAndi = await call("POST", `orders/${order.id}/void`, { session: andi, body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
+    expect(byAndi.body.error).toMatchObject({ message: "Izin manajer ini bukan untuk pesanan atau kasir ini.", details: { reason: "approval_invalid" } });
 
-    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", approvalId: approval.approvalId } }));
+    const voided = data(await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } }));
     expect(voided.order.items.find((i: { id: string }) => i.id === order.items[0]).voided).toBe(true);
     const row = await db.selectFrom("manager_approvals").selectAll().where("id", "=", approval.approvalId).executeTakeFirstOrThrow();
     expect(row).toMatchObject({ action: "void", order_id: order.id, requested_by: member.rina, approved_by: member.budi, reason: "Tamu batal" });
     expect(row.used_at).not.toBeNull();
 
     // Used once: the same approval does not void the other item, even if asked for it.
-    const again = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0], order.items[1]], reason: "Tamu batal", approvalId: approval.approvalId } });
+    const again = await call("POST", `orders/${order.id}/void`, { body: { itemIds: [order.items[0], order.items[1]], reason: "Tamu batal", wasted: false, approvalId: approval.approvalId } });
     expect(again.status).toBe(403);
   });
 
   it("refuses a used or expired approval", async () => {
     const order = await newOrder(true);
     const first = data(await approve({ action: "cancel", orderId: order.id }));
-    const late = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: first.approvalId }, now: later(6) });
+    const late = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: first.approvalId }, now: later(6) });
     expect(late.body.error?.details).toMatchObject({ reason: "approval_expired" });
 
     const second = data(await approve({ action: "cancel", orderId: order.id }, later(6)));
-    expect(data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", approvalId: second.approvalId }, now: later(7) })).status).toBe("cancelled");
+    expect(data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) })).status).toBe("cancelled");
     const other = await newOrder(true);
-    const reused = await call("POST", `orders/${other.id}/cancel`, { body: { reason: "Tamu batal", approvalId: second.approvalId }, now: later(7) });
+    const reused = await call("POST", `orders/${other.id}/cancel`, { body: { reason: "Tamu batal", wasted: false, approvalId: second.approvalId }, now: later(7) });
     expect(reused.body.error?.details).toMatchObject({ reason: "approval_invalid" });
   });
 
@@ -229,6 +428,11 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     // Another cashier cannot take Rina's approved discount off (review of #213).
     const byAndi = await call("DELETE", `orders/${order.id}/discounts/${discountId}`, { session: andi });
     expect(byAndi.status).toBe(403);
+    // It says who can, not just "no" (review of #213).
+    expect(byAndi.body.error).toMatchObject({
+      message: "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya.",
+      details: { reason: "manager_required" },
+    });
     expect(await db.selectFrom("order_discounts").select("id").where("id", "=", discountId).executeTakeFirst()).toBeDefined();
     // Rina typed the wrong amount: she takes her approved discount off again without a PIN.
     expect((await call("DELETE", `orders/${order.id}/discounts/${discountId}`)).status).toBe(200);
@@ -259,12 +463,26 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(outcomes).toEqual(["not_allowed", "not_allowed", "no_pin"]);
   });
 
+  it("keeps PIN attempts for 90 days per device, so requests that are never limited cannot grow the table", async () => {
+    const order = await newOrder(true);
+    // Any request prunes, even one that is never limited: asking a cashier to approve.
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(30))).status).toBe(403);
+    const recent = await db.selectFrom("manager_pin_attempts").selectAll().orderBy("id", "desc").executeTakeFirstOrThrow();
+    const row = { ...recent, id: undefined };
+    const days = (n: number) => new Date(later(30).getTime() - n * 24 * 60 * 60 * 1000);
+    const old = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(91) }).returning("id").executeTakeFirstOrThrow();
+    const kept = await db.insertInto("manager_pin_attempts").values({ ...row, created_at: days(89) }).returning("id").executeTakeFirstOrThrow();
+    expect((await approve({ action: "cancel", orderId: order.id, managerId: member.andi }, later(31))).status).toBe(403);
+    const ids = (await db.selectFrom("manager_pin_attempts").select("id").where("id", "in", [old.id, kept.id]).execute()).map((r) => r.id);
+    expect(ids).toEqual([kept.id]);
+  });
+
   it("offline, refuses with what the cashier can do; a manager signed in acts in their own name", async () => {
     const order = await newOrder(true);
     const pushed = data(
       await call("POST", "sync/push", {
         body: {
-          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.rina, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal" } }],
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.rina, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
         },
       }),
     );
@@ -275,7 +493,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
       await call("POST", "sync/push", {
         session: budi,
         body: {
-          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.budi, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal" } }],
+          commands: [{ commandId: randomUUID(), type: "order.cancel", membershipId: member.budi, deviceCreatedAt: later(-1).toISOString(), payload: { orderId: order.id, reason: "Tamu batal", wasted: false } }],
         },
       }),
     );
@@ -296,7 +514,7 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     await clearMemberPin(db, { merchantId: MERCHANT, membershipId: member.owner }, member.budi);
     expect((await db.selectFrom("memberships").select("pin_hash").where("id", "=", member.budi).executeTakeFirstOrThrow()).pin_hash).toBeNull();
     const order = await newOrder(true);
-    const refused = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" } });
+    const refused = await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal", wasted: false } });
     expect(refused.body.error).toMatchObject({ message: NO_MANAGER_PIN_MESSAGE, details: { reason: "no_manager_pin" } });
   });
 

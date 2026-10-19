@@ -56,6 +56,7 @@ export interface SummaryRecipient {
   phone: string;
   status: "pending" | "active" | "declined";
   consentExpiresAt: Date | null;
+  /** When the number last agreed or declined; kept when a new confirmation goes, since the limits count from it. */
   answeredAt: Date | null;
   /** The staff member whose own number this is; null for a number someone else added. */
   membershipId: string | null;
@@ -87,6 +88,11 @@ export function recipientRights(actor: SummaryActor, r: Pick<SummaryRecipient, "
     remove: own || (actor.canManageAll && !r.ownerNumber),
     resend: r.status !== "active" && (own || (actor.canManageAll && r.status === "pending")),
   };
+}
+
+/** Whether a number already in the list may become someone's own: never one whose owner declined. */
+export function mayAdopt(r: { status: string }): boolean {
+  return r.status !== "declined";
 }
 
 /** "Jumat, 16 Okt pukul 22.05 WIB", in the merchant's zone. */
@@ -121,18 +127,37 @@ const OWNER_NUMBER = sql<boolean>`EXISTS (
   SELECT 1 FROM memberships om JOIN roles ro ON ro.id = om.role_id AND ro.merchant_id = om.merchant_id
   WHERE om.id = r.membership_id AND om.merchant_id = r.merchant_id AND om.status = 'active' AND ro.is_system AND ro.name = 'Owner')`;
 
-/** Confirmations queued so far for each recipient, and when the last one was. */
-async function consentCounts(db: Kysely<DB>, merchantId: string, recipientIds: string[]) {
-  if (recipientIds.length === 0) return new Map<string, { sent: number; last: Date | null }>();
-  const rows = await db
-    .selectFrom("owner_summary_messages")
-    .select(["recipient_id", (eb) => eb.fn.countAll<string>().as("n"), (eb) => eb.fn.max("created_at").as("last")])
-    .where("merchant_id", "=", merchantId)
-    .where("recipient_id", "in", recipientIds)
-    .where("kind", "=", "consent")
-    .groupBy("recipient_id")
-    .execute();
-  return new Map(rows.map((r) => [r.recipient_id, { sent: Number(r.n), last: r.last ? new Date(r.last) : null }]));
+/**
+ * Confirmations sent to each phone at the merchant, over every row it has had (review of #251): the
+ * limits key on the number, so removing and adding it again, by anyone, resets nothing. Only messages
+ * the provider accepted count (`sent`), and the 24 hours run from the last of those (`sent_at`): a row
+ * still `queued` (no template yet, or the tick has not run) or `failed` never reached the phone, so it
+ * uses up neither limit and starts no clock (third review of #251). A backlog cannot pile up instead:
+ * queueing a confirmation drops the recipient's earlier ones that are still queued. Both are taken since
+ * the number last answered, so answering restarts the count and the 24 hours alike.
+ */
+async function phoneConsents(db: Kysely<DB>, merchantId: string, phones: string[]) {
+  const counts = new Map<string, { sent: number; last: Date | null }>();
+  if (phones.length === 0) return counts;
+  const { rows } = await sql<{ phone: string; n: number; last: Date | null }>`
+    SELECT m.to_phone AS phone,
+           count(*)::int AS n,
+           max(m.sent_at) AS last
+      FROM owner_summary_messages m
+      LEFT JOIN LATERAL (
+        SELECT max(r.answered_at) AS answered FROM owner_summary_recipients r WHERE r.merchant_id = m.merchant_id AND r.phone = m.to_phone
+      ) a ON true
+     WHERE m.merchant_id = ${merchantId} AND m.kind = 'consent' AND m.to_phone IN (${sql.join(phones)})
+       AND m.status = 'sent'
+       AND m.created_at > coalesce(a.answered, '-infinity'::timestamptz)
+     GROUP BY m.to_phone`.execute(db);
+  for (const r of rows) counts.set(r.phone, { sent: Number(r.n), last: r.last ? new Date(r.last) : null });
+  return counts;
+}
+
+async function phoneResendState(db: Kysely<DB>, merchantId: string, phone: string): Promise<ResendState> {
+  const count = (await phoneConsents(db, merchantId, [phone])).get(phone);
+  return resendState(count?.sent ?? 0, count?.last ?? null);
 }
 
 export async function getSetting(db: Kysely<DB>, merchantId: string): Promise<SummarySetting> {
@@ -171,7 +196,7 @@ export async function listRecipients(db: Kysely<DB>, merchantId: string): Promis
     .where("r.removed_at", "is", null)
     .orderBy("r.created_at")
     .execute();
-  const counts = await consentCounts(db, merchantId, rows.map((r) => r.id));
+  const counts = await phoneConsents(db, merchantId, [...new Set(rows.map((r) => r.phone))]);
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -181,7 +206,7 @@ export async function listRecipients(db: Kysely<DB>, merchantId: string): Promis
     answeredAt: r.answered_at,
     membershipId: r.membership_id,
     ownerNumber: r.owner_number,
-    resend: resendState(counts.get(r.id)?.sent ?? 0, counts.get(r.id)?.last ?? null),
+    resend: resendState(counts.get(r.phone)?.sent ?? 0, counts.get(r.phone)?.last ?? null),
   }));
 }
 
@@ -211,7 +236,7 @@ export async function addRecipient(
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`owner-summary:recipients:${merchantId}`}, 0))`.execute(trx);
     const current = await trx
       .selectFrom("owner_summary_recipients")
-      .select(["id", "phone", "membership_id"])
+      .select(["id", "phone", "membership_id", "status"])
       .where("merchant_id", "=", merchantId)
       .where("removed_at", "is", null)
       .execute();
@@ -220,10 +245,16 @@ export async function addRecipient(
     }
     const same = current.find((r) => r.phone === phone);
     if (same) {
-      // The owner or a manager may mark a number they added before as their own; nobody else may take
-      // over a number in the list, since their own number is one they may remove.
-      if (self && same.membership_id === null && actor.canManageAll) {
-        await trx.updateTable("owner_summary_recipients").set({ membership_id: actor.membershipId }).where("merchant_id", "=", merchantId).where("id", "=", same.id).execute();
+      // The owner or a manager may mark a number they added before as their own, under their own name;
+      // nobody else may take over a number in the list, since their own number is one they may remove
+      // and ask again. A number whose owner declined is never adopted: only that person signs up again.
+      if (self && same.membership_id === null && actor.canManageAll && mayAdopt(same)) {
+        await trx
+          .updateTable("owner_summary_recipients")
+          .set({ membership_id: actor.membershipId, name })
+          .where("merchant_id", "=", merchantId)
+          .where("id", "=", same.id)
+          .execute();
         return same.id;
       }
       throw new SummaryError("Nomor ini sudah ada di daftar penerima.", "phone");
@@ -241,18 +272,14 @@ export async function addRecipient(
       if (last?.status === "declined") {
         throw new SummaryError('Pemilik nomor ini sudah menolak. Nomornya hanya bisa ikut lagi kalau ia sendiri mendaftar lewat "Nomor saya".', "phone");
       }
-      // Removing and adding a number again is not a way around the 24-hour limit on resends.
-      const recent = await trx
-        .selectFrom("owner_summary_messages")
-        .select((eb) => eb.fn.max("created_at").as("last"))
-        .where("merchant_id", "=", merchantId)
-        .where("to_phone", "=", phone)
-        .where("kind", "=", "consent")
-        .executeTakeFirst();
-      const nextAt = recent?.last ? new Date(new Date(recent.last).getTime() + RESEND_GAP_MS) : null;
-      if (nextAt && nextAt > now) {
-        throw new SummaryError(`Nomor ini baru dikirimi konfirmasi. Bisa ditambahkan lagi ${whenText(nextAt, await merchantZone(trx, merchantId))}.`, "phone");
-      }
+    }
+    // Removing and adding a number again, one's own included, resets neither the 24 hours nor the total.
+    const state = await phoneResendState(trx, merchantId, phone);
+    if (!state.availableAt) {
+      throw new SummaryError(`Nomor ini sudah ${MAX_RESENDS + 1} kali dikirimi konfirmasi tanpa jawaban. Tidak bisa dikirimi lagi.`, "phone");
+    }
+    if (state.availableAt > now) {
+      throw new SummaryError(`Nomor ini baru dikirimi konfirmasi. Bisa ditambahkan lagi ${whenText(state.availableAt, await merchantZone(trx, merchantId))}.`, "phone");
     }
     const row = await trx
       .insertInto("owner_summary_recipients")
@@ -268,14 +295,14 @@ export async function addRecipient(
 async function lockRecipient(trx: Kysely<DB>, merchantId: string, recipientId: string) {
   const row = await trx
     .selectFrom("owner_summary_recipients as r")
-    .select(["r.status", "r.membership_id", OWNER_NUMBER.as("owner_number")])
+    .select(["r.status", "r.phone", "r.membership_id", OWNER_NUMBER.as("owner_number")])
     .where("r.merchant_id", "=", merchantId)
     .where("r.id", "=", recipientId)
     .where("r.removed_at", "is", null)
     .forUpdate()
     .executeTakeFirst();
   if (!row) throw new SummaryError("Penerima tidak ditemukan.");
-  return { status: row.status as SummaryRecipient["status"], membershipId: row.membership_id, ownerNumber: row.owner_number };
+  return { status: row.status as SummaryRecipient["status"], phone: row.phone, membershipId: row.membership_id, ownerNumber: row.owner_number };
 }
 
 /**
@@ -292,8 +319,7 @@ export async function resendConsent(db: Kysely<DB>, merchantId: string, actor: S
         row.status === "declined" ? "Penerima ini sudah menolak. Hanya ia sendiri yang bisa ikut lagi." : "Anda hanya bisa mengirim ulang konfirmasi ke nomor Anda sendiri.",
       );
     }
-    const count = (await consentCounts(trx, merchantId, [recipientId])).get(recipientId);
-    const blocked = resendBlockedReason(resendState(count?.sent ?? 0, count?.last ?? null), now, await merchantZone(trx, merchantId));
+    const blocked = resendBlockedReason(await phoneResendState(trx, merchantId, row.phone), now, await merchantZone(trx, merchantId));
     if (blocked) throw new SummaryError(blocked);
     await queueConsent(trx, merchantId, recipientId, now);
   });
@@ -302,7 +328,7 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
   const token = randomBytes(24).toString("base64url");
   const recipient = await trx
     .updateTable("owner_summary_recipients")
-    .set({ status: "pending", consent_token_hash: hashToken(token), consent_expires_at: new Date(now.getTime() + CONSENT_DAYS * 86_400_000), answered_at: null })
+    .set({ status: "pending", consent_token_hash: hashToken(token), consent_expires_at: new Date(now.getTime() + CONSENT_DAYS * 86_400_000) })
     .where("merchant_id", "=", merchantId)
     .where("id", "=", recipientId)
     .returning(["name", "phone"])
@@ -315,6 +341,16 @@ async function queueConsent(trx: Kysely<DB>, merchantId: string, recipientId: st
     .where("recipient_id", "=", recipientId)
     .where("kind", "=", "consent")
     .executeTakeFirstOrThrow();
+  // Only the newest confirmation may go: an older one still waiting (no template yet, or the tick has
+  // not run) is dropped, so a backlog never sends several links when the template arrives.
+  await trx
+    .updateTable("owner_summary_messages")
+    .set({ status: "failed", error: "Diganti konfirmasi yang lebih baru." })
+    .where("merchant_id", "=", merchantId)
+    .where("recipient_id", "=", recipientId)
+    .where("kind", "=", "consent")
+    .where("status", "=", "queued")
+    .execute();
   const base = studioBaseUrl();
   // Without an address for the link the confirmation cannot work; it waits with the reason instead.
   const link = base ? `${base}/admin/ringkasan-harian/setuju/${token}` : "";

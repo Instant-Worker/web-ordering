@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
+import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
 import { getDb } from "@/server/db/client";
+import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { homePerformance } from "@/server/reports/performance";
 import { storeReach } from "@/server/stores/reach";
+import { getOnboardingChecklist } from "@/server/onboarding/checklist";
 import { PerformanceCard } from "./_home/PerformanceCard";
+import { SetupCard } from "./_home/SetupCard";
+import { showSetupCardAction } from "./_home/setup-actions";
+import { orderBaseUrl } from "./order-base-url";
+import { TodayCard } from "./_home/TodayCard";
 import "./crm/crm.css";
 import "./_home/home.css";
+import "../../../onboarding.css";
 
 export const metadata = { title: "Ringkasan · Servana Studio" };
 
@@ -24,8 +32,18 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
     if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
     redirect(`${base}/setup`);
   }
+  // "Siap terima pesanan" for staff who can act on it, until every step is done (#159).
+  // Counted in the stores this person manages, the same scope "Hapus pesanan uji" deletes in.
+  const reach = hasPermission(access, "store.write") ? await storeReach(access.merchantId, access.membershipId) : null;
+  const checklist = hasPermission(access, "store.write")
+    ? await getOnboardingChecklist(getDb(), access.merchantId, reach ? [...reach] : null)
+    : null;
+  const baseUrl = checklist && !checklist.finished ? await orderBaseUrl() : null;
+  // Owners and managers learn that guests pay at the counter while no gateway is on (ADR-034).
+  const canAct = hasPermission(access, "payment.config") || hasPermission(access, "store.write");
+  const fallback = canAct && (await onlinePaymentFallback(getDb(), access.merchantId));
   const stores = performance.stores;
-  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} toko` : "";
+  const where = stores.length === 1 ? ` di ${stores[0].name}` : stores.length > 1 ? ` di ${stores.length} cabang` : "";
 
   return (
     <div className="crm home">
@@ -38,6 +56,26 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           </p>
         </div>
       </header>
+      {fallback && <PaymentFallbackBanner slug={slug} />}
+      {checklist && !checklist.finished && (
+        <SetupCard
+          slug={slug}
+          access={access}
+          checklist={checklist}
+          businessWide={reach === null}
+          guestUrl={baseUrl ? `${baseUrl.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null}
+        />
+      )}
+      {/* Hidden with steps left: the card holds the only way to a test order, so it can come back (#332). */}
+      {checklist && checklist.hidden && checklist.doneCount < checklist.steps.length && reach === null && (
+        <form className="setup-card-restore" action={showSetupCardAction.bind(null, slug)}>
+          <span className="admin-muted">Kartu &ldquo;Siap terima pesanan&rdquo; disembunyikan.</span>
+          <button type="submit" className="setup-go-quiet">
+            Tampilkan lagi
+          </button>
+        </form>
+      )}
+      <TodayCard slug={slug} today={performance.today} />
       <PerformanceCard slug={slug} performance={performance} />
     </div>
   );

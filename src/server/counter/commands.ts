@@ -25,7 +25,7 @@ import {
   type Parser,
 } from "./input";
 import { updateKitchenStatus } from "./kitchen";
-import { applyDiscount, cancelOrder, createOrder, removeDiscount, voidItems, type OptionInput } from "./orders";
+import { applyDiscount, cancelOrder, createOrder, deleteTestOrderAtCounter, removeDiscount, voidItems, type OptionInput } from "./orders";
 import { takePayment } from "./payments";
 import { loadPrintSettings } from "@/server/printing/settings";
 import { trackCounterCommand, trackCounterCommandFailed } from "@/server/telemetry/counter";
@@ -188,15 +188,25 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       return { order: created, printJobs: kitchen?.jobs ?? [], unroutedItemIds: kitchen?.unroutedItemIds ?? [] };
     },
   }),
-  "order.void_items": define(object({ orderId: uuid, itemIds: array(uuid, { min: 1, max: 200 }), reason, approvalId: optional(uuid) }), {
-    table: "order_items",
-    recordId: (i) => i.orderId,
-    run: async (ctx, input) => {
-      const order = await voidItems(ctx, input);
-      const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, input);
-      return { order, printJobs };
+  "order.void_items": define(
+    object({
+      orderId: uuid,
+      itemIds: optional(array(uuid, { min: 1, max: 200 })),
+      lines: optional(array(object({ itemId: uuid, qty: int({ min: 1, max: 9999 }), wasted: optional(boolean) }), { min: 1, max: 200 })),
+      reason,
+      wasted: optional(boolean),
+      approvalId: optional(uuid),
+    }),
+    {
+      table: "order_items",
+      recordId: (i) => i.orderId,
+      run: async (ctx, input) => {
+        const { order, voidedItemIds, refunds } = await voidItems(ctx, input);
+        const printJobs = ctx.offline ? [] : await printVoidTickets(ctx, { orderId: input.orderId, itemIds: voidedItemIds, reason: input.reason });
+        return { order, printJobs, refunds };
+      },
     },
-  }),
+  ),
   "order.discount": define(object({ orderId: uuid, id: uuid, name: optional(string({ max: 80 })), amount: optional(positiveRupiah), percent: optional(percent), reason, approvalId: optional(uuid) }), {
     table: "order_discounts",
     recordId: (i) => i.id,
@@ -207,10 +217,25 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.discountId,
     run: removeDiscount,
   }),
-  "order.cancel": define(object({ orderId: uuid, reason, approvalId: optional(uuid) }), {
+  "order.cancel": define(
+    object({
+      orderId: uuid,
+      reason,
+      wasted: optional(boolean),
+      lines: optional(array(object({ itemId: uuid, wasted: boolean }), { min: 1, max: 200 })),
+      approvalId: optional(uuid),
+    }),
+    {
+      table: "orders",
+      recordId: (i) => i.orderId,
+      run: cancelOrder,
+    },
+  ),
+  "order.delete_test": define(object({ orderId: uuid }), {
+    onlineOnly: true,
     table: "orders",
     recordId: (i) => i.orderId,
-    run: cancelOrder,
+    run: deleteTestOrderAtCounter,
   }),
   "payment.create": define(object({
       id: uuid,
@@ -220,6 +245,9 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
       amount: positiveRupiah,
       tendered: optional(positiveRupiah),
       referenceNo: optional(string({ max: 64 })),
+      edcTerminalId: optional(uuid),
+      cardLast4: optional(string({ max: 4 })),
+      confirmDuplicateReference: optional(boolean),
       printReceipt: optional(boolean),
       shiftId: optional(uuid),
     }), {

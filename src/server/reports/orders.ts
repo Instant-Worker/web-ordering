@@ -29,6 +29,8 @@ export interface OrderRow {
   customerName: string | null;
   subtotal: number;
   discountTotal: number;
+  /** Each discount on the order as staff read it: a cashier's discount by its reason, a promo or voucher by its name. Null without one. */
+  discountNotes: string | null;
   chargeTotal: number;
   roundingAmount: number;
   grandTotal: number;
@@ -41,6 +43,16 @@ const PAID_PAYMENTS = sql`
   JOIN payment_methods pm ON pm.code = mpm.payment_method_code
   WHERE p.status = 'paid'
     AND (p.order_id = o.id OR (o.table_session_id IS NOT NULL AND p.table_session_id = o.table_session_id))`;
+
+/**
+ * "Diskon kasir: Teman owner", or the promo's name; a cashier's discount without a reason says so. A
+ * member voucher given twice says "(Voucher terpakai ganda)" (#145, ADR-062).
+ * A per-line promo has one row per line, so the notes are distinct: the amounts are in Diskon.
+ */
+const DISCOUNT_NOTE = sql`CASE WHEN d.applied_by IS NOT NULL AND d.promotion_id IS NULL
+  THEN d.name || ': ' || coalesce(nullif(btrim(d.reason), ''), 'tanpa alasan')
+  WHEN d.double_used_at IS NOT NULL THEN d.name || ' (Voucher terpakai ganda)'
+  ELSE d.name END`;
 
 function orderListWhere(scope: ReportScope, filter: OrderFilter): RawBuilder<SqlBool> {
   const parts: RawBuilder<unknown>[] = [ordersWhere(scope, filter)];
@@ -73,6 +85,7 @@ function orderRows(db: Kysely<DB>, scope: ReportScope, filter: OrderFilter) {
       "o.customer_name",
       "o.subtotal",
       "o.discount_total",
+      sql<string | null>`(SELECT string_agg(DISTINCT ${DISCOUNT_NOTE}, '; ' ORDER BY ${DISCOUNT_NOTE}) FROM order_discounts d WHERE d.order_id = o.id)`.as("discount_notes"),
       "o.charge_total",
       "o.rounding_amount",
       "o.grand_total",
@@ -100,6 +113,7 @@ function toOrderRow(row: RawRow): OrderRow {
     customerName: row.customer_name,
     subtotal: Number(row.subtotal),
     discountTotal: Number(row.discount_total),
+    discountNotes: row.discount_notes,
     chargeTotal: Number(row.charge_total),
     roundingAmount: Number(row.rounding_amount),
     grandTotal: Number(row.grand_total),
@@ -164,7 +178,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   const found = await query.executeTakeFirst();
   if (!found) return null;
 
-  const [order, history, methods] = await Promise.all([
+  const [order, history, methods, doubleUsed, afterKitchen] = await Promise.all([
     getOrder(db, found.store_id, orderId),
     db
       .selectFrom("order_status_history as h")
@@ -178,13 +192,41 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .orderBy("h.id")
       .execute(),
     db.selectFrom("payment_methods").select(["code", "display_name"]).execute(),
+    // A member voucher whose discount was given twice (#145, ADR-062).
+    db.selectFrom("order_discounts").select("id").where("order_id", "=", orderId).where("double_used_at", "is not", null).execute(),
+    // Lines voided once the kitchen had them (#299, #301). The gate's stored answer also covers a void
+    // past the 2-minute window with no ticket, so `in_kitchen` tells "Setelah ke dapur" (a ticket
+    // printed, or the item or its order moved on before the void) from "Lewat 2 menit" (review of #305).
+    db
+      .selectFrom("order_item_voids as v")
+      .innerJoin("order_items as oi", "oi.id", "v.order_item_id")
+      .select([
+        "v.order_item_id",
+        sql<boolean>`(coalesce(oi.kitchen_printed_at <= v.created_at, false)
+          OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= v.created_at, false)
+          OR EXISTS (SELECT 1 FROM order_status_history h
+                     WHERE h.order_id = v.order_id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= v.created_at))`.as("in_kitchen"),
+      ])
+      .where("v.order_id", "=", orderId)
+      .where("v.merchant_id", "=", scope.merchantId)
+      .where("v.store_id", "=", found.store_id)
+      .where("v.after_kitchen", "=", true)
+      .execute(),
   ]);
+  const doubleUsedIds = new Set(doubleUsed.map((d) => d.id));
   const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
   return {
     ...order,
+    discounts: order.discounts.map((d) => ({ ...d, doubleUsed: doubleUsedIds.has(d.id) })),
+    storeId: found.store_id,
     storeName: found.store_name,
     timezone: found.timezone,
     payments: order.payments.map((p) => ({ ...p, methodName: methodName.get(p.method) ?? p.method })),
+    refunds: order.refunds.map((r) => ({ ...r, methodName: methodName.get(r.method) ?? r.method })),
+    /** Voided once the kitchen had it: its ticket printed, or it or its order moved on ("Setelah ke dapur"). */
+    voidedAfterKitchen: [...new Set(afterKitchen.filter((v) => v.in_kitchen).map((v) => v.order_item_id))],
+    /** Voided past the 2-minute window although the kitchen never showed it had it ("Lewat 2 menit"). */
+    voidedAfterWindow: [...new Set(afterKitchen.filter((v) => !v.in_kitchen).map((v) => v.order_item_id))],
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

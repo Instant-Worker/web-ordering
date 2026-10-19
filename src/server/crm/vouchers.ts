@@ -393,6 +393,17 @@ export function computeDiscount(
   return Math.min(unit, subtotal);
 }
 
+/** What a guest reads when their personal voucher is held by another order still waiting for payment (#145). */
+export const VOUCHER_HELD_MESSAGE = "Voucher ini sedang dipakai di pesanan lain yang belum dibayar.";
+
+/**
+ * A redemption that still holds its voucher: the predicate of crm_voucher_redemptions_voucher_uq
+ * (db/migrations/0020_crm.sql:315). checkVoucher refuses a personal voucher another order holds by this
+ * predicate, and tests/crm-core.test.ts asserts the index is built from it, so the check and the index
+ * cannot drift apart without a failing test (reviews of #271 and #283).
+ */
+export const LIVE_REDEMPTION = { column: "status", op: "<>", value: "released" } as const;
+
 /** Checks a code against a cart. Never changes anything. */
 export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<VoucherCheck> {
   const now = ctx.now ?? new Date();
@@ -412,6 +423,17 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
     }
     if (personal.status === "used") return { ok: false, reason: "Voucher ini sudah dipakai.", code: "used" };
     if (personal.status !== "active" || personal.expires_at <= now) return { ok: false, reason: "Voucher ini sudah tidak berlaku.", code: "expired" };
+    // A hold writes only a redemption row; the voucher stays active until the payment commits it. Any
+    // live redemption means another order has it, so this order cannot take it (#145).
+    const live = await db
+      .selectFrom("crm_voucher_redemptions")
+      .select("id")
+      .where("merchant_id", "=", ctx.merchantId)
+      .where("voucher_id", "=", personal.id)
+      .where(LIVE_REDEMPTION.column, LIVE_REDEMPTION.op, LIVE_REDEMPTION.value)
+      .$if(Boolean(ctx.orderId), (q) => q.where("source_order_id", "<>", ctx.orderId!))
+      .executeTakeFirst();
+    if (live) return { ok: false, reason: VOUCHER_HELD_MESSAGE, code: "held" };
     program = await getVoucherProgram(db, ctx.merchantId, personal.program_id);
   } else {
     const row = await db
@@ -482,11 +504,18 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
  * Checks the code again and holds it for one order. Only one voucher of a programme per order;
  * holding again replaces the earlier hold.
  *
+ * The hold lasts until `holdUntil`: for an order paid online first, its payment's time plus a margin
+ * (ADR-062), and each payment opened later moves it (`holdOrderVouchersUntil`). The payment ending,
+ * paid or not, settles it first; `holdUntil` is only the backstop for a payment nobody ends.
+ *
  * The programme row is locked before the quota is counted. A lock on the code alone is not enough:
  * each personal voucher has its own code, so two guests with different codes of one programme could
  * both count the quota before either hold is written and go over `usage_limit` together.
  */
-export async function holdVoucherForOrder(db: CrmConn, ctx: VoucherContext & { orderId: string }): Promise<VoucherCheck & { redemptionId?: string }> {
+export async function holdVoucherForOrder(
+  db: CrmConn,
+  ctx: VoucherContext & { orderId: string; holdUntil?: Date },
+): Promise<VoucherCheck & { redemptionId?: string }> {
   const now = ctx.now ?? new Date();
   const code = ctx.code.trim().toUpperCase();
   return inTransaction(db, async (trx) => {
@@ -524,13 +553,29 @@ export async function holdVoucherForOrder(db: CrmConn, ctx: VoucherContext & { o
         source_order_id: ctx.orderId,
         discount_amount: check.discount,
         status: "held",
-        hold_expires_at: new Date(now.getTime() + POINT_HOLD_MINUTES * 60_000),
+        hold_expires_at: ctx.holdUntil ?? new Date(now.getTime() + POINT_HOLD_MINUTES * 60_000),
         created_at: now,
       })
       .returning("id")
       .executeTakeFirstOrThrow();
     return { ...check, redemptionId: row.id };
   });
+}
+
+/**
+ * Keeps an order's open voucher holds until `until`, when a payment for it opens (ADR-062). Never
+ * shortens one: a hold runs to the latest payment's time.
+ */
+export async function holdOrderVouchersUntil(trx: CrmTx, merchantId: string, orderId: string, until: Date): Promise<number> {
+  const result = await trx
+    .updateTable("crm_voucher_redemptions")
+    .set({ hold_expires_at: until })
+    .where("merchant_id", "=", merchantId)
+    .where("source_order_id", "=", orderId)
+    .where("status", "=", "held")
+    .where((eb) => eb.or([eb("hold_expires_at", "is", null), eb("hold_expires_at", "<", until)]))
+    .executeTakeFirst();
+  return Number(result.numUpdatedRows);
 }
 
 /** Makes an order's voucher holds final (paid) or gives them up (expired, cancelled). */
@@ -576,7 +621,9 @@ export async function settleVoucherHolds(trx: CrmTx, merchantId: string, orderId
  * a redemption the order was priced with (`pricedWith`, from its discounts) that was released since is
  * committed again: its hold lapsed, or its payment expired and then settled late, and either way the
  * guest paid the discounted total. It stays released when the same voucher, or the same programme on
- * this order, has been redeemed again since; those are returned as `conflicts` to report.
+ * this order, has been redeemed again since; those are returned as `conflicts` to report. A personal
+ * voucher another order has taken is also returned in `doubleUsed` (its redemption ids): the guest
+ * paid with its discount, so the discount was given twice (#145, ADR-062).
  *
  * The programme rows are locked first, as holdVoucherForOrder does, so a new hold cannot take the
  * voucher between the check and the commit. A usage limit reached meanwhile does not stop it: the
@@ -588,7 +635,7 @@ export async function commitOrderVouchers(
   orderId: string,
   pricedWith: readonly string[],
   now: Date,
-): Promise<{ committed: number; conflicts: number }> {
+): Promise<{ committed: number; conflicts: number; doubleUsed: string[] }> {
   const rows = await trx
     .selectFrom("crm_voucher_redemptions")
     .select(["id", "program_id", "voucher_id", "status"])
@@ -598,7 +645,7 @@ export async function commitOrderVouchers(
       eb.or([eb("status", "=", "held"), ...(pricedWith.length ? [eb.and([eb("status", "=", "released"), eb("id", "in", [...pricedWith])])] : [])]),
     )
     .execute();
-  if (!rows.length) return { committed: 0, conflicts: 0 };
+  if (!rows.length) return { committed: 0, conflicts: 0, doubleUsed: [] };
   await trx
     .selectFrom("crm_voucher_programs")
     .select("id")
@@ -609,11 +656,12 @@ export async function commitOrderVouchers(
     .execute();
   let committed = 0;
   let conflicts = 0;
+  const doubleUsed: string[] = [];
   for (const row of rows) {
     if (row.status === "released") {
       const taken = await trx
         .selectFrom("crm_voucher_redemptions")
-        .select("id")
+        .select(["id", "voucher_id", "source_order_id"])
         .where("merchant_id", "=", merchantId)
         .where("status", "<>", "released")
         .where("id", "<>", row.id)
@@ -626,6 +674,7 @@ export async function commitOrderVouchers(
         .executeTakeFirst();
       if (taken) {
         conflicts += 1;
+        if (row.voucher_id && taken.voucher_id === row.voucher_id && taken.source_order_id !== orderId) doubleUsed.push(row.id);
         continue;
       }
     }
@@ -646,7 +695,7 @@ export async function commitOrderVouchers(
         .execute();
     }
   }
-  return { committed, conflicts };
+  return { committed, conflicts, doubleUsed };
 }
 
 /** After a paid order is cancelled or fully refunded, its vouchers can be used again if still valid. */

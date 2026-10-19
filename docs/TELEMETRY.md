@@ -18,7 +18,7 @@ Both tools are optional. With no keys set, neither SDK starts and every telemetr
 | `NEXT_PUBLIC_POSTHOG_HOST` | build and runtime | PostHog region or a reverse proxy on the merchant-facing domain. Default `https://us.i.posthog.com`. |
 | `POSTHOG_SECRET_KEY` | runtime, server, secret | Optional. Lets the server evaluate flags locally instead of asking PostHog on each check. |
 
-`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables.
+`NEXT_PUBLIC_*` values are built into browser code, so the Docker build needs them as build arguments, not only as container variables. On production, `scripts/deploy-coolify.sh` reads them from the running container and passes them as build arguments: the Sentry DSN and environment are required, while `SENTRY_AUTH_TOKEN`, `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST` are passed when set. A new value therefore takes effect only on a deploy that runs after the app has restarted with it: set it on the Coolify app, let the app restart, then deploy again. `POSTHOG_SECRET_KEY` is read only by the server at runtime, so it stays a container variable and must not be added to the build-argument list, where it would end up in the image's build history. The key lists live in `scripts/build-args.sh` (`DEFAULT_BUILD_ARG_KEYS`, `DEFAULT_OPTIONAL_BUILD_ARG_KEYS`).
 
 Browser errors are sent to `/monitoring` on the app's own domain, so ad blockers do not drop them. The route handler (`src/app/monitoring/route.ts`) forwards an envelope only when it names our own DSN, and refuses bodies over 1 MB, so it cannot relay events into another Sentry project.
 
@@ -98,7 +98,7 @@ Sent by `POST /order/{merchant}/orders` with a non-person id (`anonymous:<order 
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). |
+| `order.order_saved` | `order_id`, `merchant_slug`, `channel`, `payment_status`, `item_count`, `total_rupiah`, `replay`, `test` | An order is saved, or a retry with the same idempotency key returns it (`replay: true`). `test: true` is a test order from Studio's "Coba" (ADR-058). |
 | `order.order_refused` | `merchant_slug`, `error_code` | The order is refused for a business reason (`GuestOrderError`). Server errors go to Sentry. |
 | `order.payment_started` | `order_id`, `payment_id`, `provider`, `total_rupiah` | A gateway payment (Midtrans Snap) is opened for an order paid online first (ADR-034). Sent as `system:payments`. |
 | `order.payment_verified` | `order_id`, `payment_id`, `source` (`notification`, `status_check`) | The server verified the payment with the gateway and the order went to the kitchen. Sent as `system:payments`. |
@@ -131,7 +131,9 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 | `studio.action_rejected` | `merchant_id`, `role`, `action`, `reason` (`input`, `rule`, `storage`) | Invalid input, a business rule, or photo storage failed. The message shown to staff is not sent. |
 | `studio.ai_used` | `merchant_id`, `feature` (`describe_dish`, `suggest_customizations`, `extract_menu`, `draft_message`), `ok`, `reason` (`provider`, `unreadable`, `empty`), `dish_count`, `file_count` | An AI helper was called. |
 | `studio.invite_accepted` | `new_account` | Someone joined a merchant through an invite link. |
-| `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | An AI-read menu was saved. |
+| `studio.menu_imported` | `merchant_id`, `dish_count`, `category_count` | A menu read by AI or from a CSV file was saved. |
+| `studio.onboarding_profile_saved` | `merchant_id`, `business_type`, `store_band`, `guest_channels` | "Ceritakan usaha" was answered during onboarding. The store name is not sent. |
+| `studio.test_order_started` | `merchant_id` | "Coba pesan sebagai tamu" opened the guest page with a test pass (ADR-058). |
 | `studio.platform_action` | `action` (a `platform_audit_log` action, such as `merchant_created`) | A platform admin changed something in the platform console. |
 | `studio.platform_action_rejected` | `action` | The platform console refused a change for bad input or a platform rule. |
 | `studio.platform_admin_joined` | `new_account` | Someone became a platform admin through an invite link. |
@@ -140,7 +142,7 @@ Servana's own marketing pages (`/`, `/en`, `/produk/*`, `/integrasi`, `/demo`) t
 Studio form actions, each sent as `studio.<action>`:
 
 - menu: `category_created`, `category_renamed`, `category_deleted`, `category_moved`, `category_dishes_added`
-- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
+- menu: `dish_quick_added` (every new item, from quick add; it replaced `dish_created`), `dish_quick_add_undone`, `dish_change_undone` ("Batalkan" in the item editor), `dish_updated`, `dish_deleted`, `dish_counter_settings_saved`
 - menu: `customization_group_created`, `customization_group_updated`, `customization_group_deleted`, `customization_group_unshared` (one item leaves a shared group, ADR-056), `customization_group_moved`, `customization_groups_reused`
 - menu: `customization_option_added`, `customization_option_updated`, `customization_option_removed`, `customization_option_moved`
 - menu: `suggested_group_added`, `store_prices_saved`
@@ -150,6 +152,7 @@ Studio form actions, each sent as `studio.<action>`:
 - menu: `banner_saved`, `banner_deleted`
 - stock: `dish_stock_tracking_changed`, `stock_recorded`, `stock_settings_saved`
 - ingredients and recipes: `ingredient_saved`, `ingredient_archived`, `ingredient_stock_recorded`, `ingredient_store_price_saved`, `recipe_saved`
+- operating costs: `operating_cost_saved`, `operating_cost_deleted`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `store_setup_copied`
@@ -159,11 +162,11 @@ Studio form actions, each sent as `studio.<action>`:
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
-- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`
+- charges and payments: `merchant_payment_methods_saved`, `store_payment_methods_saved`, `store_payment_order_saved`, `payment_gateway_saved`, `payment_refund_marked`, `store_edc_terminal_saved`
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
 
@@ -211,6 +214,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.discount` | `counter.discount_applied` |
 | `order.remove_discount` | `counter.discount_removed` |
 | `order.cancel` | `counter.order_cancelled` |
+| `order.delete_test` | `counter.test_order_deleted` |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |

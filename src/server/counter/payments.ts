@@ -30,6 +30,12 @@ export interface PaymentInput {
   tendered?: number;
   /** EDC approval code. */
   referenceNo?: string;
+  /** The store's EDC machine the card went through (ADR-055). */
+  edcTerminalId?: string;
+  /** Last four digits of the card, optional. */
+  cardLast4?: string;
+  /** The cashier saw the warning that this approval code was already used and takes it anyway. */
+  confirmDuplicateReference?: boolean;
   /** The shift the payment was taken in; see requireShift. */
   shiftId?: string;
 }
@@ -81,6 +87,21 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
     if (!input.referenceNo) throw new CounterError("invalid_input", "referenceNo: kode approval EDC wajib diisi");
     if (input.tendered !== undefined) throw new CounterError("invalid_input", "tendered: hanya untuk tunai");
   }
+  if (method.type !== "card_present" && (input.edcTerminalId || input.cardLast4)) throw new CounterError("invalid_input", "edcTerminalId, cardLast4: hanya untuk EDC");
+  if (input.cardLast4 !== undefined && !/^\d{4}$/.test(input.cardLast4)) {
+    // Offline the card was charged already: an unreadable last four is dropped rather than the sale refused.
+    if (!ctx.offline) throw new CounterError("invalid_input", "cardLast4: harus 4 angka", { field: "cardLast4" });
+    input = { ...input, cardLast4: undefined };
+  }
+  // An approval code is 4 to 8 letters or digits, kept in capitals (ADR-055). Offline the card was charged
+  // already, so an older build's code is kept as typed.
+  if (method.type === "card_present" && !ctx.offline) {
+    const code = (input.referenceNo ?? "").trim().toUpperCase();
+    if (!/^[A-Z0-9]{4,8}$/.test(code)) throw new CounterError("invalid_input", "referenceNo: kode approval 4 sampai 8 huruf atau angka", { field: "referenceNo" });
+    input = { ...input, referenceNo: code };
+  }
+  const edcTerminalId = method.type === "card_present" ? await resolveEdcTerminal(ctx, input.edcTerminalId) : null;
+  if (method.type === "card_present" && !ctx.offline && !input.confirmDuplicateReference) await warnReusedApproval(ctx, input.referenceNo!, edcTerminalId, shift.businessDate);
 
   // The range set for this method in Studio applies to each payment, so a split can bring a part into
   // range. The minimum is checked below, once the balance is known.
@@ -89,6 +110,16 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   }
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
+  // No money is taken for a test order (ADR-058); the database refuses it too.
+  if (input.orderId) {
+    const order = await ctx.db
+      .selectFrom("orders")
+      .select("is_test")
+      .where("id", "=", input.orderId)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .executeTakeFirst();
+    if (order?.is_test) throw new CounterError("invalid_state", "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.");
+  }
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
   const outstanding = grandTotal - paid;
@@ -112,6 +143,8 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
       amount: input.amount,
       amount_tendered: method.type === "cash" ? (input.tendered ?? input.amount) : null,
       reference_no: input.referenceNo ?? null,
+      edc_terminal_id: edcTerminalId,
+      card_last4: input.cardLast4 ?? null,
       status: "paid",
       // The payment id is its idempotency key: a replay of the same payment cannot be stored twice.
       idempotency_key: `counter:${input.id}`,
@@ -128,6 +161,62 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   if (paid + input.amount === grandTotal) await settle(ctx, target);
   if (shift.status === "closed") await recountClosedShift(ctx.db, ctx.device.storeId, shift.id, ctx.device.merchantId);
   return paymentResult(ctx, target, input.id);
+}
+
+/**
+ * The EDC machine of a card payment. A machine of another store is always refused. Online, a store
+ * that lists machines needs one, and an active one. Offline the card was charged already, so a
+ * replay keeps a machine switched off since, and one from an older Counter build may have none.
+ */
+async function resolveEdcTerminal(ctx: CounterContext, terminalId: string | undefined): Promise<string | null> {
+  if (terminalId) {
+    const terminal = await ctx.db
+      .selectFrom("store_edc_terminals")
+      .select(["id", "is_active"])
+      .where("id", "=", terminalId)
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .where("store_id", "=", ctx.device.storeId)
+      .executeTakeFirst();
+    if (!terminal) throw new CounterError("unprocessable", "Mesin EDC ini tidak terdaftar di toko ini.", { reason: "edc_terminal_unknown" });
+    if (!terminal.is_active && !ctx.offline) {
+      throw new CounterError("unprocessable", "Mesin EDC ini sudah dinonaktifkan di Studio. Pilih mesin lain.", { reason: "edc_terminal_inactive" });
+    }
+    return terminal.id;
+  }
+  if (ctx.offline) return null;
+  const listed = await ctx.db
+    .selectFrom("store_edc_terminals")
+    .select("id")
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("is_active", "=", true)
+    .executeTakeFirst();
+  if (listed) throw new CounterError("invalid_input", "edcTerminalId: pilih mesin EDC yang dipakai", { field: "edcTerminalId", reason: "edc_terminal_required" });
+  return null;
+}
+
+/**
+ * An approval code is printed once per card transaction, so the same code on the same machine on one
+ * business day (the shift's, as Counter attributes money) is usually a slip read twice. The cashier is warned and may take it anyway (two cards can share
+ * a code across machines or days). Online only: offline the card was charged already.
+ */
+async function warnReusedApproval(ctx: CounterContext, referenceNo: string, edcTerminalId: string | null, businessDate: string) {
+  const used = await ctx.db
+    .selectFrom("payments as p")
+    .innerJoin("cashier_shifts as s", "s.id", "p.shift_id")
+    .select("p.id")
+    .where("s.store_id", "=", ctx.device.storeId)
+    .where("p.status", "=", "paid")
+    .where("p.integration_id", "is", null)
+    .where(sql<boolean>`upper(btrim(p.reference_no)) = upper(btrim(${referenceNo}))`)
+    .where(sql<boolean>`p.edc_terminal_id IS NOT DISTINCT FROM ${edcTerminalId}::uuid`)
+    .where(sql<boolean>`s.business_date = ${businessDate}::date`)
+    .executeTakeFirst();
+  if (used) {
+    throw new CounterError("invalid_state", "Kode approval ini sudah dipakai untuk pembayaran lain hari ini di mesin yang sama. Periksa struk EDC; kalau memang benar, terima tetap.", {
+      reason: "edc_reference_used",
+    });
+  }
 }
 
 async function balance(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
@@ -216,7 +305,7 @@ export async function allServed(ctx: CounterContext, orderId: string): Promise<b
 async function paymentResult(ctx: CounterContext, target: { kind: "order" | "session"; id: string }, paymentId: string) {
   const payment = await ctx.db
     .selectFrom("payments")
-    .select(["id", "amount", "amount_tendered", "change_amount", "reference_no"])
+    .select(["id", "amount", "amount_tendered", "change_amount", "reference_no", "edc_terminal_id"])
     .where("id", "=", paymentId)
     .executeTakeFirstOrThrow();
   return {
@@ -226,6 +315,7 @@ async function paymentResult(ctx: CounterContext, target: { kind: "order" | "ses
       tendered: payment.amount_tendered === null ? null : Number(payment.amount_tendered),
       change: payment.change_amount === null ? null : Number(payment.change_amount),
       referenceNo: payment.reference_no,
+      edcTerminalId: payment.edc_terminal_id,
     },
     order: target.kind === "order" ? await getOrder(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,
     tableSession: target.kind === "session" ? await getTableSession(ctx.db, ctx.device.storeId, target.id, ctx.now) : null,

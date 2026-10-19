@@ -11,10 +11,10 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { capQuantity, exceedsMaxQty, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines } from "@/lib/ordering/cart";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineQuantity } from "@/lib/ordering/cart";
 import { cartStorageKey, restoreCart, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
-import { createDemoOrder } from "@/lib/ordering/demo-payment";
+import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
@@ -23,6 +23,16 @@ import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
 const NO_MENUS: Partial<Record<ServiceMode, MenuSnapshot>> = {};
+
+/** The language the guest picked on an earlier visit, or the default when there is none or storage is blocked. */
+function storedLocale(): Locale {
+  try {
+    const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    return isLocale(stored) ? stored : defaultLocale;
+  } catch {
+    return defaultLocale;
+  }
+}
 
 interface OrderContextValue {
   tenant: TenantConfig;
@@ -119,6 +129,14 @@ export function OrderProvider({
   // already placed, never a second one. It is kept with the cart, so this holds across a reload too.
   const attemptRef = useRef<StoredCheckout | null>(null);
 
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimeoutRef = useRef<number | null>(null);
+  const showToast = useCallback((message: string) => {
+    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
+    setToastMessage(message);
+    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
+  }, []);
+
   // The cart survives a reload in this browser (#164). It is read after the first render, so the server
   // page and the first client render agree, and saved only once it was read.
   const cartKey = cartStorageKey(tenant.id, entry.storeId, entry.table?.id);
@@ -139,6 +157,13 @@ export function OrderProvider({
       if (restored) {
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
+        // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
+        // says so when it loads rather than at checkout, naming every dish over it (#267, #272). The
+        // guest's language is read here: `locale` is still the default until its own effect has run.
+        const over = dishesOverLimit(restored.cart.lines, entry.maxQtyPerItem);
+        if (over.length && entry.maxQtyPerItem !== undefined) {
+          showToast(getOrderingCopy(storedLocale()).qtyOver(entry.maxQtyPerItem, over.map((dish) => dish.name)));
+        }
       }
       setCartRestored(true);
     });
@@ -156,14 +181,11 @@ export function OrderProvider({
   }, [cart, cartKey, cartRestored]);
 
   useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
-      if (isLocale(stored)) {
-        const frame = window.requestAnimationFrame(() => setLocaleState(stored));
-        return () => window.cancelAnimationFrame(frame);
-      }
-    } catch {
-      // Storage can be blocked; the default language still works.
+    // Storage can be blocked; the default language still works.
+    const stored = storedLocale();
+    if (stored !== defaultLocale) {
+      const frame = window.requestAnimationFrame(() => setLocaleState(stored));
+      return () => window.cancelAnimationFrame(frame);
     }
   }, []);
 
@@ -195,9 +217,7 @@ export function OrderProvider({
       // Keep the choice for this visit only.
     }
   }, [locale]);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [demoOrder, setDemoOrder] = useState<DemoOrder | null>(null);
-  const toastTimeoutRef = useRef<number | null>(null);
 
   const setServiceMode = useCallback((serviceMode: ServiceMode) => {
     if (cart.serviceMode !== serviceMode) track("order.service_mode_changed", { from: cart.serviceMode, to: serviceMode });
@@ -205,16 +225,17 @@ export function OrderProvider({
     setCart((current) => ({ ...current, serviceMode, lines: priced ? repriceCartLines(current.lines, priced) : current.lines }));
   }, [cart.serviceMode, menus]);
 
-  const showToast = useCallback((message: string) => {
-    if (toastTimeoutRef.current) window.clearTimeout(toastTimeoutRef.current);
-    setToastMessage(message);
-    toastTimeoutRef.current = window.setTimeout(() => setToastMessage(null), 3200);
-  }, []);
   const maxQty = entry.maxQtyPerItem;
 
   const addLine = useCallback((line: Omit<CartLine, "id">, method: "quick" | "sheet") => {
-    // The store's "Jumlah maksimal per dish" (#216): the line stops there and the guest is told why.
-    if (maxQty !== undefined && exceedsMaxQty(cart.lines, line, maxQty)) showToast(getOrderingCopy(locale).qtyLimit(maxQty));
+    // The store's "Jumlah maksimal per dish" (#216), counted over every line of the dish: an add past it
+    // is refused whole, never trimmed, and the guest is told why. An add that fills it exactly is a
+    // success; the disabled "+" and its note say the rest (#267).
+    const refused = refusedAddNotice(cart.lines, line, maxQty, getOrderingCopy(locale));
+    if (refused) {
+      showToast(refused);
+      return;
+    }
     track("order.cart_item_added", {
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
@@ -273,13 +294,7 @@ export function OrderProvider({
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line && quantity < 1) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
     else if (line && quantity !== line.quantity) track("order.cart_quantity_changed", { dish_id: line.menuItemId, from: line.quantity, to: quantity });
-    setCart((current) => ({
-      ...current,
-      lines:
-        quantity < 1
-          ? current.lines.filter((line) => line.id !== lineId)
-          : current.lines.map((line) => (line.id === lineId ? { ...line, quantity: capQuantity(quantity, maxQty) } : line)),
-    }));
+    setCart((current) => ({ ...current, lines: setLineQuantity(current.lines, lineId, quantity, maxQty) }));
   }, [cart.lines, maxQty]);
 
   const removeLine = useCallback((lineId: string) => {
@@ -298,11 +313,14 @@ export function OrderProvider({
   }, []);
 
   const completeDemoPayment = useCallback((paymentChannel: PaymentChannel) => {
+    // A simulated payment must never reach a real guest (#162): the demo is a development aid only.
+    if (process.env.NODE_ENV === "production") return null;
     const amountRupiah = getCartTotal(cart.lines);
     if (!amountRupiah) return null;
 
     const nextDemoOrder = createDemoOrder({
-      id: `NSTRO-DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
+      // The merchant's own prefix, never another merchant's (#162). Demo orders exist only in development.
+      id: `${demoPrefix(tenant.slug)}-DEMO-${crypto.randomUUID().slice(0, 8).toUpperCase()}`,
       tenantId: tenant.id,
       amountRupiah,
       paymentChannel,
@@ -313,7 +331,7 @@ export function OrderProvider({
     setCart((current) => ({ ...current, lines: [] }));
     setLastAddedMenuItemId(null);
     return nextDemoOrder;
-  }, [cart.lines, tenant.id]);
+  }, [cart.lines, tenant.id, tenant.slug]);
 
   const clearDemoOrder = useCallback(() => setDemoOrder(null), []);
 

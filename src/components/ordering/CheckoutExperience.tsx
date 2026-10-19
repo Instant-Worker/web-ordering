@@ -5,10 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
+import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
 import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/ordering/pickup";
+import { orderBill, quoteBillInput } from "@/lib/ordering/order-bill";
 import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
@@ -395,6 +397,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
     quoteState === "ready" && quote !== null && !voucherRefused && (!online || Boolean(selectedChannel)) && (!scheduled || Boolean(slotAt));
   // The one reason the button waits that is not shown next to it: a pickup time still to pick.
   const waitingForSlot = scheduled && !slotAt && quoteState === "ready";
+  const bill = quote ? orderBill(quoteBillInput(quote), copy) : null;
 
   return (
     <>
@@ -493,7 +496,7 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
             aria-describedby="customer-phone-hint"
           />
           <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
-            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : copy.phoneHint}
+            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : tenant.testMode === "on" ? copy.testPhoneHint : copy.phoneHint}
           </small>
         </label>
         )}
@@ -508,6 +511,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
                 <button className="icon-button icon-button--plain" type="button" onClick={removeVoucher} aria-label={copy.loyalty.removeVoucher(voucherCode)}><X size={18} aria-hidden="true" /></button>
               </div>
               {quote?.voucherError ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{locale === "id" ? quote.voucherError.message : copy.orderError.voucher_unavailable}</p> : null}
+              {/* A personal voucher from a number signed in without a code: the sheet sends the code (ADR-064). */}
+              {quote?.voucherError?.code === "verification_required" ? <button className="secondary-button" type="button" aria-haspopup="dialog" onClick={() => setLoyaltyOpen(true)}>{copy.loyalty.verifyForVoucher}</button> : null}
             </div>
           ) : signedIn ? (
             <div className="voucher-field">
@@ -553,12 +558,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
         {quoteState === "failed" && !failure ? <div className="checkout-bill__loading"><p>{copy.quoteFailed}</p><button className="secondary-button" type="button" onClick={() => void loadQuote()}>{copy.retry}</button></div> : null}
         {quote ? (
           <dl className={quoteState === "loading" ? "checkout-bill__rows checkout-bill__rows--stale" : "checkout-bill__rows"}>
-            <div><dt>{copy.subtotal}</dt><dd>{formatIdr(quote.subtotal)}</dd></div>
-            {quote.discounts.map((discount, index) => <div className="checkout-bill__discount" key={`${index}-${discount.name}`}><dt>{discount.name}</dt><dd>−{formatIdr(discount.amount)}</dd></div>)}
-            {quote.discount ? <div className="checkout-bill__discount"><dt>{copy.discountRow(quote.discount.name)}</dt><dd>−{formatIdr(quote.discount.amount)}</dd></div> : null}
-            {quote.charges.map((charge) => <div key={charge.name}><dt>{charge.isInclusive ? copy.includedCharge(charge.name) : charge.name}</dt><dd>{formatIdr(charge.amount)}</dd></div>)}
-            {quote.roundingAmount ? <div><dt>{copy.rounding}</dt><dd>{formatIdr(quote.roundingAmount)}</dd></div> : null}
+            {/* The same rows as the guest's order screens (#288): they add up to the total; a charge already inside the prices comes after it. */}
+            {bill?.rows.map((row, index) => <div className={row.kind === "discount" ? "checkout-bill__discount" : undefined} key={`${index}-${row.label}`}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}
             <div className="checkout-bill__total"><dt>{copy.total}</dt><dd><AnimatedRupiah value={quote.grandTotal} /></dd></div>
+            {bill?.included.map((row, index) => <div className="checkout-bill__included" key={`${index}-${row.label}`}><dt>{row.label}</dt><dd>{row.amount}</dd></div>)}
           </dl>
         ) : null}
         {quote?.discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(quote.discountTotal))}</p> : null}
@@ -597,9 +600,12 @@ export function CheckoutExperience() {
   const router = useMotionRouter();
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
-  const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
-  // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is connected; otherwise the demo.
-  const serverPayment = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && tenant.onlinePayment) ? guestPayment : null;
+  // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is
+  // connected; without one the guest pays at the counter (ADR-034). The demo is for the fixture menu in
+  // development only (#162).
+  const mode = checkoutMode(tenant, serviceMode, process.env.NODE_ENV);
+  const serverPayment = mode.kind === "server" ? mode.payment : null;
+  const demoCheckout = mode.kind === "demo";
   const total = getCartTotal(cart.lines);
   // Channels where no method's range in Studio covers this total are left out.
   const paymentChannels = tenant.paymentChannels.filter((channel) => {
@@ -637,7 +643,15 @@ export function CheckoutExperience() {
         <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
-      {serverPayment ? <ServerCheckout payment={serverPayment} /> : <>
+      {serverPayment ? <ServerCheckout payment={serverPayment} /> : !demoCheckout ? (
+        <section className="checkout-section" aria-labelledby="checkout-off-heading">
+          <div className="empty-state empty-state--checkout" role="status">
+            <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>
+            <p>{copy.checkoutOffBody}</p>
+            <button className="secondary-button" type="button" onClick={() => router.push(menuHref)}>{copy.browseMenu}</button>
+          </div>
+        </section>
+      ) : <>
       <section className="checkout-section" aria-labelledby="payment-method-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.chooseDemoMethod}</h2><p>{copy.demoMethodsNote}</p></div>
         {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}<div className="payment-options">{paymentChannels.map((channel) => { const PaymentIcon = channelIcons[channel]; return <label className="payment-option" key={channel}><span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span><span><strong>{copy.channelTitle[channel]}</strong><small>{copy.channelSubtitle[channel]}</small></span><input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setSelectedChannel(channel); }} /></label>; })}</div>

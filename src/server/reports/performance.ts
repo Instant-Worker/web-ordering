@@ -3,6 +3,7 @@ import { percentChange, type Change } from "@/lib/reports/change";
 import type { MerchantAccess } from "@/server/auth/service";
 import { hasPermission } from "@/server/auth/policy";
 import type { DB } from "@/server/db/types";
+import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
 import { COUNTED } from "./sales";
@@ -62,23 +63,95 @@ function averageChange(current: PeriodTotals, previous: PeriodTotals): Change {
   return percentChange(current.orders ? current.net / current.orders : 0, previous.orders ? previous.net / previous.orders : 0);
 }
 
-/** `stores` is the viewer's store list (`listReportStores` with the same scope); `today` the business date. */
-export async function weeklyPerformance(db: Kysely<DB>, scope: ReportScope, stores: readonly ReportStore[], today: string): Promise<WeeklyPerformance> {
-  const { current, previous } = performancePeriods(today);
+/**
+ * Stores read with one window. `shift` moves their business dates onto the anchor store's calendar, so a
+ * store a day ahead of the anchor lands its "yesterday" on the anchor's "yesterday". `exclude` keeps the
+ * other segments' stores out of a segment that reads the whole scope.
+ */
+interface Segment {
+  scope: ReportScope;
+  exclude: readonly string[];
+  today: string;
+  shift: number;
+}
+
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * One window per business date the viewer's stores are on (#140). With a moment (`now`), each store's
+ * 14 days end at its own yesterday, from its own timezone and cut-off, like the sales report for that
+ * store; the card's dates are the first store's, as it links to its report. With a date, every store
+ * uses it.
+ */
+function segmentsFor(scope: ReportScope, stores: readonly ReportStore[], today: string | Date): { anchor: string; segments: Segment[] } {
+  if (typeof today === "string") return { anchor: today, segments: [{ scope, exclude: [], today, shift: 0 }] };
+  const anchor = todayFor(stores, null, today);
+  const byDate = new Map<string, string[]>();
+  for (const store of stores) {
+    const day = businessDateAt(today, store.timezone, store.cutoff);
+    byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
+  }
+  const others = [...byDate].filter(([day]) => day !== anchor);
+  // The anchor's segment keeps the whole scope, so orders of a store no longer listed (deleted) still count as before.
+  const segments: Segment[] = [{ scope, exclude: others.flatMap(([, ids]) => ids), today: anchor, shift: 0 }];
+  for (const [day, storeIds] of others) segments.push({ scope: { merchantId: scope.merchantId, storeIds }, exclude: [], today: day, shift: daysBetween(day, anchor) });
+  return { anchor, segments };
+}
+
+function segmentWhere(segment: Segment, period: Period) {
+  const where = ordersWhere(segment.scope, filterFor(period));
+  return segment.exclude.length ? sql`${where} AND NOT (o.store_id = ANY(${[...segment.exclude]}::uuid[]))` : where;
+}
+
+type GroupedRow = { date: string; store_id: string; channel: string; orders: number; net: string };
+type DishRow = { dish_id: string; name: string; qty: string };
+
+async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): Promise<{ grouped: GroupedRow[]; dishes: DishRow[] }> {
+  const { current, previous } = performancePeriods(segment.today);
   const [grouped, dish] = await Promise.all([
-    sql<{ date: string; store_id: string; channel: string; orders: number; net: string }>`
+    sql<GroupedRow>`
       SELECT o.business_date::text AS date, o.store_id, o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
         FROM orders o
-       WHERE ${ordersWhere(scope, filterFor({ from: previous.from, to: current.to }))} AND ${COUNTED}
+       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${COUNTED}
        GROUP BY 1, 2, 3`.execute(db),
-    sql<{ dish_id: string; name: string; qty: string }>`
+    // With several segments every dish is read, so their quantities can be added up before picking the top one.
+    sql<DishRow>`
       SELECT oi.dish_id, min(oi.name_snapshot) AS name, sum(oi.qty) AS qty
         FROM orders o JOIN order_items oi ON oi.order_id = o.id
-       WHERE ${ordersWhere(scope, filterFor(current))} AND ${COUNTED} AND oi.depth = 0 AND oi.voided_at IS NULL
+       WHERE ${segmentWhere(segment, current)} AND ${COUNTED} AND oi.depth = 0 AND oi.voided_at IS NULL
        GROUP BY oi.dish_id
        ORDER BY qty DESC, name
-       LIMIT 1`.execute(db),
+       ${single ? sql`LIMIT 1` : sql``}`.execute(db),
   ]);
+  return { grouped: grouped.rows.map((r) => ({ ...r, date: addDays(r.date, segment.shift) })), dishes: dish.rows };
+}
+
+/** The top dish over several segments' rows: most sold, then by name, as the single query orders them. */
+function topDishOf(rows: readonly DishRow[]): DishRow | undefined {
+  const merged = new Map<string, { dish_id: string; name: string; qty: number }>();
+  for (const r of rows) {
+    const m = merged.get(r.dish_id);
+    merged.set(r.dish_id, { dish_id: r.dish_id, name: m && m.name < r.name ? m.name : r.name, qty: (m?.qty ?? 0) + Number(r.qty) });
+  }
+  const top = [...merged.values()].sort((x, y) => y.qty - x.qty || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))[0];
+  return top && { ...top, qty: String(top.qty) };
+}
+
+/**
+ * `stores` is the viewer's store list (`listReportStores` with the same scope). `today` is either the
+ * business date every store uses, or the moment, so each store is read on its own business date.
+ */
+export async function weeklyPerformance(
+  db: Kysely<DB>,
+  scope: ReportScope,
+  stores: readonly ReportStore[],
+  today: string | Date,
+): Promise<WeeklyPerformance> {
+  const { anchor, segments } = segmentsFor(scope, stores, today);
+  const { current, previous } = performancePeriods(anchor);
+  const read = await Promise.all(segments.map((segment) => readSegment(db, segment, segments.length === 1)));
+  const grouped = { rows: read.flatMap((r) => r.grouped) };
+  const dish = { rows: segments.length === 1 ? read[0].dishes : [topDishOf(read.flatMap((r) => r.dishes))].filter((r): r is DishRow => Boolean(r)) };
 
   const sum = (rows: typeof grouped.rows) =>
     rows.reduce((acc, r) => ({ orders: acc.orders + r.orders, net: acc.net + Number(r.net) }), { orders: 0, net: 0 });
@@ -132,8 +205,43 @@ export async function weeklyPerformance(db: Kysely<DB>, scope: ReportScope, stor
   };
 }
 
+export interface DaySales {
+  /** The business date. */
+  date: string;
+  orders: number;
+  net: number;
+}
+
+/** Orders and net sales so far on one business date, counted like the sales report for the same day. */
+export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
+  const { rows } = await sql<{ orders: number; net: string }>`
+    SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
+      FROM orders o
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${COUNTED}`.execute(db);
+  return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
+}
+
 /**
- * The card for the signed-in staff member, or null without `report.read`: then nothing is read, not
+ * Today's sales across the viewer's stores, each store on its own business date: stores in another
+ * timezone or with another cut-off can be on a different day (review of #204). `date` is the first
+ * store's, as the card links to it.
+ */
+export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: readonly ReportStore[], now: Date): Promise<DaySales> {
+  const date = todayFor(stores, null, now);
+  if (stores.length === 0) return daySales(db, scope, date);
+  const byDate = new Map<string, string[]>();
+  for (const store of stores) {
+    const day = businessDateAt(now, store.timezone, store.cutoff);
+    byDate.set(day, [...(byDate.get(day) ?? []), store.id]);
+  }
+  const parts = await Promise.all([...byDate].map(([day, storeIds]) => daySales(db, { merchantId: scope.merchantId, storeIds }, day)));
+  return { date, orders: parts.reduce((sum, p) => sum + p.orders, 0), net: parts.reduce((sum, p) => sum + p.net, 0) };
+}
+
+export type HomePerformance = WeeklyPerformance & { today: DaySales };
+
+/**
+ * The cards for the signed-in staff member, or null without `report.read`: then nothing is read, not
  * even their store list. `reach` lets the page share the layout's request-cached store access.
  */
 export async function homePerformance(
@@ -141,10 +249,11 @@ export async function homePerformance(
   access: Pick<MerchantAccess, "merchantId" | "membershipId" | "permissions">,
   reach?: () => Promise<ReadonlySet<string> | null>,
   now = new Date(),
-): Promise<WeeklyPerformance | null> {
+): Promise<HomePerformance | null> {
   if (!hasPermission(access, "report.read")) return null;
   const ids = await (reach ? reach() : accessibleStoreIds(db, access.merchantId, access.membershipId));
   const scope: ReportScope = { merchantId: access.merchantId, storeIds: ids ? [...ids] : null };
   const stores = await listReportStores(db, scope);
-  return weeklyPerformance(db, scope, stores, todayFor(stores, null, now));
+  const [weekly, sales] = await Promise.all([weeklyPerformance(db, scope, stores, now), todaySales(db, scope, stores, now)]);
+  return { ...weekly, today: sales };
 }

@@ -6,7 +6,9 @@ import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import { audit } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { freeSlug, seedMerchant } from "@/server/onboarding/service";
+import { starterChannels, starterTiming } from "@/server/stores/starter-channels";
 import { slugify } from "@/server/onboarding/slug";
+import { realOrder } from "@/server/order/test-orders";
 import { INVITE_TTL_MS } from "@/server/staff/staff";
 import { StoreConfigError, parseStoreInput, type StoreInput } from "@/server/stores/config";
 import { platformAudit } from "./audit";
@@ -96,6 +98,7 @@ export async function listPlatformMerchants(db: Kysely<DB>, filter: MerchantFilt
         .whereRef("o.merchant_id", "=", "m.id")
         .where("o.placed_at", ">=", since)
         .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
         .as("orders_7d"),
       eb
         .selectFrom("orders as o")
@@ -103,11 +106,13 @@ export async function listPlatformMerchants(db: Kysely<DB>, filter: MerchantFilt
         .whereRef("o.merchant_id", "=", "m.id")
         .where("o.placed_at", ">=", since)
         .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
         .as("sales_7d"),
       eb
         .selectFrom("orders as o")
         .select((e) => e.fn.max("o.placed_at").as("n"))
         .whereRef("o.merchant_id", "=", "m.id")
+        .where(realOrder("o"))
         .as("last_order_at"),
     ])
     .where("m.deleted_at", "is", null)
@@ -196,6 +201,7 @@ export async function platformOverview(db: Kysely<DB>, now = new Date()): Promis
       .select((eb) => [eb.fn.countAll<string>().as("n"), eb.fn.coalesce(eb.fn.sum<string>("grand_total"), sql<string>`0`).as("total")])
       .where("placed_at", ">=", since)
       .where("status", "in", SALE_STATUSES)
+      .where(realOrder("orders"))
       .executeTakeFirstOrThrow(),
   ]);
   const count = (status: MerchantStatus) => Number(merchants.find((m) => m.status === status)?.n ?? 0);
@@ -290,6 +296,7 @@ export async function getPlatformMerchant(db: Kysely<DB>, slug: string, now = ne
           .whereRef("o.store_id", "=", "s.id")
           .where("o.placed_at", ">=", since)
           .where("o.status", "in", SALE_STATUSES)
+        .where(realOrder("o"))
           .as("orders_7d"),
       ])
       .where("s.merchant_id", "=", merchant.id)
@@ -484,6 +491,20 @@ export async function renameMerchant(db: Kysely<DB>, adminId: string, merchantId
       .executeTakeFirst();
     if (!before) throw new PlatformError("Merchant tidak ditemukan.");
     if (before.name === name) return;
+    // A main brand with no name of its own shows the merchant's, so the new name must not be another
+    // brand's (#146, review of #287). Same lock as the brand writers and the triggers of 0061/0064.
+    if (name.trim().toLowerCase() !== before.name.trim().toLowerCase()) {
+      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`brand_names:${merchantId}`}, 0))`.execute(trx);
+      const taken = await trx
+        .selectFrom("brands as b")
+        .leftJoin("merchant_brand as mb", "mb.merchant_id", "b.merchant_id")
+        .select("b.id")
+        .where("b.merchant_id", "=", merchantId)
+        .where("mb.brand_name", "is", null)
+        .where(sql<boolean>`lower(btrim(b.brand_name)) = lower(btrim(${name}))`)
+        .executeTakeFirst();
+      if (taken) throw new PlatformError(`Nama "${name}" sudah dipakai brand lain di merchant ini, dan brand utamanya memakai nama merchant.`);
+    }
     await trx.updateTable("merchants").set({ name, updated_at: now }).where("id", "=", merchantId).execute();
     await platformAudit(trx, adminId, { action: "merchant_updated", merchantId, detail: { from: before.name, to: name } }, now);
   });
@@ -654,10 +675,7 @@ export async function createPlatformStore(
         .executeTakeFirstOrThrow();
       await trx
         .insertInto("store_channels")
-        .values([
-          { store_id: store.id, channel: "dine_in", payment_timing: "pay_per_order", dine_in_mode: "table_qr" },
-          { store_id: store.id, channel: "takeaway", payment_timing: "pay_per_order" },
-        ])
+        .values(starterChannels(store.id, await starterTiming(trx, merchantId)))
         .execute();
       await audit(trx, { merchantId, membershipId }, "stores", store.id, undefined, input);
       await platformAudit(trx, adminId, { action: "store_created", merchantId, storeId: store.id, detail: { code: input.code, name: input.name } }, now);

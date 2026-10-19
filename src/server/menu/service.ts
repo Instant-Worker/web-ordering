@@ -578,6 +578,9 @@ export async function addDishesToCategory(db: Kysely<DB>, actor: Actor, category
       .where("id", "in", dishIds)
       .where("kind", "=", "item")
       .where("deleted_at", "is", null)
+      // Locked like updateDish locks its item, so an undo of the item waits for this or sees it.
+      .orderBy("id")
+      .forUpdate()
       .execute();
     if (owned.length !== new Set(dishIds).size) throw new MenuError("Menu tidak ditemukan. Muat ulang halaman.");
     const present = new Set(
@@ -600,7 +603,14 @@ export async function updateDish(
   dishId: string,
   input: DishInput,
   categoryIds: string[],
-  { canChangePrice }: { canChangePrice: boolean },
+  {
+    canChangePrice,
+    beforeWrite,
+  }: {
+    canChangePrice: boolean;
+    /** Runs once the item row is locked, before anything is written: the undo's "nothing newer" check. */
+    beforeWrite?: (trx: Transaction<DB>) => Promise<void>;
+  },
 ): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
@@ -613,9 +623,18 @@ export async function updateDish(
         .forUpdate()
         .executeTakeFirst();
       if (!before) throw new MenuError("Dish tidak ditemukan.");
+      if (beforeWrite) await beforeWrite(trx);
       if (!canChangePrice && toNumber(before.base_price) !== input.basePrice) {
         throw new MenuError("Akun Anda tidak punya izin mengubah harga.");
       }
+      // The categories before the save go in the audit row too, so "Batalkan" can put them back.
+      const beforeCategories = await trx
+        .selectFrom("category_dishes as cd")
+        .innerJoin("categories as c", "c.id", "cd.category_id")
+        .select("cd.category_id")
+        .where("c.merchant_id", "=", actor.merchantId)
+        .where("cd.dish_id", "=", dishId)
+        .execute();
       await trx
         .updateTable("dishes")
         .set({
@@ -635,7 +654,7 @@ export async function updateDish(
         .where("id", "=", dishId)
         .execute();
       await replaceDishCategories(trx, actor.merchantId, dishId, input.kind === "item" ? categoryIds : []);
-      await audit(trx, actor, "dishes", dishId, before, { ...input, categoryIds });
+      await audit(trx, actor, "dishes", dishId, { ...before, categoryIds: beforeCategories.map((row) => row.category_id) }, { ...input, categoryIds });
     });
   } catch (error) {
     friendlyDbError(error);
@@ -855,7 +874,21 @@ async function lockFamily(trx: Transaction<DB>, merchantId: string, groupId: str
     const group = rows.find((row) => row.id === groupId);
     if (!group) throw new MenuError("Grup kustomisasi tidak ditemukan.");
     if (group.shared_group_id !== seen.shared_group_id) continue;
-    return { group, copies: rows.filter((row) => row.id !== groupId).map((row) => row.id) };
+    if (group.shared_group_id) {
+      // A copy linked while this statement waited for its locks is not in `rows` (the statement saw
+      // the family as it was when it started). Read the members again; if one was added, lock again,
+      // so a rule edit never misses a copy (review of #189).
+      const members = await trx
+        .selectFrom("customization_groups")
+        .select("id")
+        .where("merchant_id", "=", merchantId)
+        .where("shared_group_id", "=", group.shared_group_id)
+        .execute();
+      const locked = new Set(rows.map((row) => row.id));
+      if (members.some((member) => !locked.has(member.id))) continue;
+    }
+    // A member that left meanwhile is no longer a copy.
+    return { group, copies: rows.filter((row) => row.id !== groupId && row.shared_group_id === group.shared_group_id && row.shared_group_id !== null).map((row) => row.id) };
   }
   throw new MenuError("Grup ini sedang diubah di tempat lain. Coba simpan lagi.");
 }
@@ -1303,7 +1336,7 @@ export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: strin
       // An optional group (min_select 0) may drop to no options; a required one may not.
       const group = await trx
         .selectFrom("customization_groups")
-        .select(["id", "min_select"])
+        .select(["id", "min_select", "parent_dish_id"])
         .where("merchant_id", "=", actor.merchantId)
         .where("id", "=", before.group_id)
         .executeTakeFirstOrThrow();
@@ -1324,8 +1357,16 @@ export async function removeOption(db: Kysely<DB>, actor: Actor, optionId: strin
           `Grup ini wajib dipilih ${group.min_select}, jadi pilihan ini tidak bisa dihapus. Kurangi jumlah wajibnya dulu, atau hapus grupnya.`,
         );
       }
+      // The option's name is its dish's: kept in the row so the history can say which option went (#268).
+      const child = await trx
+        .selectFrom("dishes")
+        .select(["name"])
+        .where("merchant_id", "=", actor.merchantId)
+        .where("id", "=", before.child_dish_id)
+        .executeTakeFirst();
       await trx.deleteFrom("customization_options").where("merchant_id", "=", actor.merchantId).where("id", "=", optionId).execute();
-      await audit(trx, actor, "customization_options", optionId, before, undefined);
+      // The item goes in the row, so the item's history still finds the removal once the option row is gone.
+      await audit(trx, actor, "customization_options", optionId, { ...before, dishId: group.parent_dish_id, name: child?.name ?? null }, undefined);
     });
   } catch (error) {
     friendlyDbError(error);

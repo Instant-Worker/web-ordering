@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -14,7 +14,7 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { startGuestSession } from "@/server/crm/guest";
 import { adjustPoints, holdPointsForOrder } from "@/server/crm/points";
 import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
-import { issueVoucher, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
+import { issueVoucher, releaseExpiredVoucherHolds, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
 vi.mock("server-only", () => ({}));
 
@@ -28,6 +28,7 @@ const { applyProviderStatus, checkOverduePayment, sweepExpiredPayments, EXPIRY_G
 const { takePayment } = await import("@/server/counter/payments");
 const { cancelOrder } = await import("@/server/counter/orders");
 const { registerCounterDevice } = await import("@/server/counter/auth");
+const { scoreShifts } = await import("@/server/anomaly/shifts");
 const { relayOrderEvents } = await import("@/server/crm-bridge");
 const { loadPromotionUsage } = await import("@/server/promotions/runtime");
 
@@ -156,6 +157,8 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
     db.selectFrom("payments").selectAll().where("order_id", "=", orderId).where("integration_id", "is not", null).orderBy("created_at").executeTakeFirstOrThrow();
   const redemptions = (orderId: string) =>
     db.selectFrom("crm_voucher_redemptions").select(["status", "discount_amount"]).where("source_order_id", "=", orderId).orderBy("created_at").execute();
+  const doubleUsed = (orderId: string) =>
+    db.selectFrom("order_discounts").select(["amount", "double_used_at"]).where("order_id", "=", orderId).where("crm_voucher_redemption_id", "is not", null).execute();
   const voucherStatus = async (code: string) => (await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status;
   const pastGrace = async (orderId: string) => new Date(new Date((await paymentOf(orderId)).expires_at!).getTime() + EXPIRY_GRACE_MS);
   const settled = (paymentId: string, amount: number): ProviderPaymentStatus => ({
@@ -311,6 +314,95 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await applyProviderStatus(db, MERCHANT, secondPayment.id, settled(secondPayment.id, second.grandTotal), "notification", minutes(18))).toMatchObject({ outcome: "paid" });
       expect(await redemptions(second.id)).toEqual([{ status: "committed", discount_amount: "10000" }]);
       expect(await voucherStatus(member.code!)).toBe("used");
+
+      // The PM decision on #145: the late order stays paid at what the guest paid, and its discount is
+      // recorded on it as "Voucher terpakai ganda". The order that kept the voucher is not marked.
+      expect(await orderRow(first.id)).toMatchObject({ grand_total: String(first.grandTotal), payment_status: "paid" });
+      expect(await doubleUsed(first.id)).toEqual([{ amount: "10000", double_used_at: minutes(17) }]);
+      expect(await doubleUsed(second.id)).toEqual([{ amount: "10000", double_used_at: null }]);
+      const notes = await db.selectFrom("order_status_history").select("note").where("order_id", "=", first.id).execute();
+      expect(notes.map((n) => n.note).filter((n) => n?.includes("Voucher terpakai ganda"))).toHaveLength(1);
+    });
+
+    it("flags the shift it counts for when the late payment settles after that shift was scored (review of #307)", async () => {
+      // A cashier's shift in the afternoon, apart from the other tests' times, that ran from before the orders
+      // until after the late payment, and was closed and scored before the payment settled.
+      const user = await db.insertInto("users").values({ email: `kasir-${randomUUID()}@nostro.test`, full_name: "Kasir Pagi" }).returning("id").executeTakeFirstOrThrow();
+      const membership = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).returning("id").executeTakeFirstOrThrow();
+      const { deviceId } = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: `POS-${phoneSeq}`, name: "Kasir sore" }, minutes(100));
+      const shift = await db
+        .insertInto("cashier_shifts")
+        .values({ store_id: STORE, device_id: deviceId, opened_by: membership.id, opened_at: minutes(120), status: "closed", closed_by: membership.id, closed_at: minutes(230) })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      try {
+        const member = await guest();
+        const first = await place(member, 2, minutes(200));
+        const firstPayment = await paymentOf(first.id);
+        await sweepExpiredPayments(db, deps(), minutes(215));
+        await place(member, 2, minutes(216));
+        // The shift closed at minutes(230) and was scored then: nothing to see yet.
+        expect(await scoreShifts(db, MERCHANT, [shift.id], minutes(230))).toBe(1);
+        const anomaly = () => db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "computed_at"]).where("shift_id", "=", shift.id).executeTakeFirstOrThrow();
+        // Earlier tests' guest orders with no shift open at their time count for the next shift to open: this one.
+        const before = await anomaly();
+        const count = (row: { metrics: unknown }) => (row.metrics as { voucherDoubleUseCount?: number }).voucherDoubleUseCount ?? 0;
+
+        // The first order's payment settles late, after the shift was scored; the double use falls in the shift.
+        expect(await applyProviderStatus(db, MERCHANT, firstPayment.id, settled(firstPayment.id, first.grandTotal), "notification", minutes(225))).toMatchObject({ outcome: "paid" });
+        expect((await doubleUsed(first.id))[0].double_used_at).toEqual(minutes(225));
+        // Scored again by the settlement, with this double use in it, and flagged.
+        const after = await anomaly();
+        expect(after.computed_at).toEqual(minutes(225));
+        expect(count(after)).toBe(count(before) + 1);
+        expect(after.flagged).toBe(true);
+        expect((after.reasons as { signal: string }[]).map((r) => r.signal)).toContain("voucher_double_use");
+      } finally {
+        await db.deleteFrom("shift_anomalies").where("shift_id", "=", shift.id).execute();
+        await db.deleteFrom("cashier_shifts").where("id", "=", shift.id).execute();
+      }
+    });
+
+    it("stays held for as long as its payment waits, past the old 15 minutes (#145 decision)", async () => {
+      await sql`INSERT INTO store_settings (store_id, payment_timeout_min) VALUES (${STORE}, 30) ON CONFLICT (store_id) DO UPDATE SET payment_timeout_min = 30`.execute(db);
+      try {
+        const member = await guest();
+        const first = await place(member);
+        expect((await paymentOf(first.id)).expires_at).toEqual(minutes(30));
+
+        // The CRM tick at 25 minutes: the payment still waits, so the voucher stays with its order.
+        await releaseExpiredVoucherHolds(crm, minutes(25));
+        expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+        const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+        const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, minutes(25), member.token);
+        expect(quote.voucherError).toEqual({ code: "held", message: "Voucher ini sedang dipakai di pesanan lain yang belum dibayar." });
+
+        // The payment runs out, and the voucher comes back with it.
+        await sweepExpiredPayments(db, deps(), minutes(30));
+        expect(await orderRow(first.id)).toMatchObject({ status: "expired" });
+        expect(await redemptions(first.id)).toEqual([{ status: "released", discount_amount: "10000" }]);
+        expect(await voucherStatus(member.code!)).toBe("active");
+      } finally {
+        await sql`UPDATE store_settings SET payment_timeout_min = NULL WHERE store_id = ${STORE}`.execute(db);
+      }
+    });
+
+    it("is held for the payment a guest opens later, when the first one never opened", async () => {
+      const member = await guest();
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
+      midtrans.snapDown = true;
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({ code: "payment_unavailable" });
+      midtrans.snapDown = false;
+      // The guest taps again ten minutes later; the payment opens then and runs for the store's timeout.
+      const { order } = await placeGuestOrder(db, SLUG, TAKEAWAY, input, minutes(10), { providerFactory, memberToken: member.token });
+      const opened = await db.selectFrom("payments").select("expires_at").where("order_id", "=", order.id).where("status", "=", "pending").executeTakeFirstOrThrow();
+      expect(opened.expires_at).toEqual(minutes(25));
+
+      await releaseExpiredVoucherHolds(crm, minutes(20));
+      expect(await redemptions(order.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+      await sweepExpiredPayments(db, deps(), minutes(25));
+      expect(await redemptions(order.id)).toEqual([{ status: "released", discount_amount: "10000" }]);
     });
 
     it("is given back when the counter ends the payment, and committed once the counter is paid", async () => {
@@ -368,6 +460,61 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
       expect(await orderRow(order.id)).toMatchObject({ status: "cancelled" });
       expect(await redemptions(order.id)).toEqual([{ status: "released", discount_amount: "10000" }]);
       expect(await voucherStatus(member.code!)).toBe("active");
+    });
+
+    it("is not quoted or accepted on a second order while the first still waits for payment (#145)", async () => {
+      const member = await guest();
+      const first = await place(member);
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+      expect(await voucherStatus(member.code!)).toBe("active");
+
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, minutes(1), member.token);
+      expect(quote.voucherError).toEqual({ code: "held", message: "Voucher ini sedang dipakai di pesanan lain yang belum dibayar." });
+      expect(quote.grandTotal).toBe(50_000);
+
+      // A guest who still sends the discounted total gets a voucher message, not a server error.
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: 40_000, paymentChannel: "QRIS", voucherCode: member.code });
+      await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, minutes(1), { providerFactory, memberToken: member.token })).rejects.toMatchObject({
+        code: "voucher_unavailable",
+        message: "Voucher ini sedang dipakai di pesanan lain yang belum dibayar.",
+      });
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirst()).toBeUndefined();
+      expect(await redemptions(first.id)).toEqual([{ status: "held", discount_amount: "10000" }]);
+    });
+
+    it("answers voucher_unavailable, not a 500, when the hold's insert hits the voucher index anyway (#271 review)", async () => {
+      const member = await guest();
+      const items = [{ dishId: kopi, qty: 2, note: null, options: [] }];
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: member.code }, NOON, member.token);
+      expect(quote.voucherError).toBeNull();
+      // The check and the hold's insert can only disagree if something writes a live redemption between
+      // them. This trigger plays that writer: it slips in another order's hold just before ours is inserted.
+      const decoy = randomUUID();
+      await sql`
+        CREATE FUNCTION test_steal_voucher() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+          IF NEW.source_order_id <> ${sql.lit(decoy)}::uuid AND NEW.voucher_id IS NOT NULL THEN
+            INSERT INTO crm_voucher_redemptions (merchant_id, program_id, voucher_id, customer_id, source_order_id, discount_amount, status)
+            VALUES (NEW.merchant_id, NEW.program_id, NEW.voucher_id, NEW.customer_id, ${sql.lit(decoy)}::uuid, NEW.discount_amount, 'held');
+          END IF;
+          RETURN NEW;
+        END $$`.execute(db);
+      await sql`CREATE TRIGGER test_steal_voucher BEFORE INSERT ON crm_voucher_redemptions FOR EACH ROW EXECUTE FUNCTION test_steal_voucher()`.execute(db);
+      try {
+        const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items, customerName: "Rani", expectedGrandTotal: quote.grandTotal, paymentChannel: "QRIS", voucherCode: member.code });
+        await expect(placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { providerFactory, memberToken: member.token })).rejects.toMatchObject({
+          code: "voucher_unavailable",
+          message: "Voucher ini sedang dipakai di pesanan lain yang belum dibayar.",
+          details: { reason: "held" },
+        });
+        // Nothing was saved, the decoy included: the placement rolled back as one transaction.
+        expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).executeTakeFirst()).toBeUndefined();
+        expect(await redemptions(decoy)).toEqual([]);
+      } finally {
+        await sql`DROP TRIGGER test_steal_voucher ON crm_voucher_redemptions`.execute(db);
+        await sql`DROP FUNCTION test_steal_voucher()`.execute(db);
+      }
     });
   });
 

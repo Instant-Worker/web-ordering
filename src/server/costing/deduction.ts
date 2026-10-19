@@ -31,7 +31,8 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
            -round((r.qty_milli * oi.qty)::numeric * coalesce(sp.pack_cost, i.pack_cost) / coalesce(sp.pack_qty_milli, i.pack_qty_milli))::bigint,
            o.id, oi.id
       FROM order_items oi
-      JOIN orders o ON o.id = oi.order_id AND o.merchant_id = ${merchantId}
+      -- A test order (ADR-058) takes no ingredients.
+      JOIN orders o ON o.id = oi.order_id AND o.merchant_id = ${merchantId} AND NOT o.is_test
       JOIN recipe_lines r ON r.dish_id = oi.dish_id AND r.merchant_id = o.merchant_id
       JOIN ingredients i ON i.id = r.ingredient_id AND i.merchant_id = o.merchant_id
       LEFT JOIN ingredient_store_prices sp ON sp.store_id = o.store_id AND sp.ingredient_id = i.id AND sp.merchant_id = o.merchant_id
@@ -43,6 +44,9 @@ export async function takeOrderIngredients(trx: Kysely<DB>, merchantId: string, 
 }
 
 /**
+ * Counter voids no longer use this (#158): they settle per void event in src/server/counter/voids.ts,
+ * where made food becomes waste. Kept for whole items that never reached the kitchen.
+ *
  * Gives back what the given order items still have out, at the value they were taken at, once per
  * item and ingredient, but only for items the kitchen has not been sent yet: neither the item nor
  * the item it customizes has `kitchen_printed_at`. Food already sent to the kitchen was made, so its

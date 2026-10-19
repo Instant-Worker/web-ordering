@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import Link from "next/link";
+import QRCode from "qrcode";
 import type { CSSProperties } from "react";
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { dayLabel } from "@/lib/owner-summary/content";
 import { chosenOffset, offsetLabel, zoneLabel } from "@/lib/owner-summary/schedule";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
+import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { listRecipients, MAX_RECIPIENTS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
@@ -30,6 +32,32 @@ const STATUS: Record<SummaryRecipient["status"], { text: string; tone: string }>
   active: { text: "Setuju", tone: "good" },
   declined: { text: "Menolak", tone: "bad" },
 };
+
+/** A number that never answered its confirmation and every resend (ADR-054). */
+const LOCKED = { text: "Terkunci: belum menjawab 4 undangan", tone: "bad" };
+
+/**
+ * The recipient's only way out of the lock: a wa.me link to the merchant's WhatsApp number with the
+ * keyword, which the owner shares outside Servana (ADR-054). The QR is the same link.
+ */
+async function ActivationShare({ id, name, link }: { id: string; name: string; link: string }) {
+  const svg = await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
+  return (
+    <details className="summary-activation">
+      <summary>Bagikan link aktivasi</summary>
+      <div id={`summary-activation-${id}`} className="summary-activation-body">
+        <p>
+          Kirim link ini ke {name} lewat WhatsApp atau tunjukkan QR-nya. Begitu {name} mengirim pesan {ACTIVATION_KEYWORD} dari nomor ini, nomornya mulai menerima ringkasan.
+        </p>
+        {/* The SVG comes from the qrcode library for our own link. */}
+        <div className="summary-activation-qr" role="img" aria-label={`QR link aktivasi untuk ${name}`} dangerouslySetInnerHTML={{ __html: svg }} />
+        <a href={link} target="_blank" rel="noopener noreferrer">
+          {link}
+        </a>
+      </div>
+    </details>
+  );
+}
 
 const KIND: Record<OutboxRow["kind"], string> = { summary: "Ringkasan", consent: "Konfirmasi", sample: "Contoh" };
 
@@ -75,6 +103,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   const fmt = clock(preview.timeZone);
   const now = new Date();
   const full = recipients.length >= MAX_RECIPIENTS;
+  const activation = ACTIVATION_BY_REPLY ? activationLink() : null;
   const sendText = preview.setting.sendTime
     ? `${offsetLabel(chosenOffset(preview.setting.sendTime))} ${zone}`
     : `30 menit setelah toko terakhir tutup (${dayLabel(preview.next.date)}: ${offsetLabel(preview.next.offset)} ${zone})`;
@@ -176,6 +205,9 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
               const rights = recipientRights(actor, r);
               const wait = rights.resend ? resendBlockedReason(r.resend, now, preview.timeZone) : null;
               const reasonId = `summary-resend-${r.id}`;
+              const locked = isLocked(r);
+              const status = locked ? LOCKED : STATUS[r.status];
+              const share = locked && activation && (own || actor.canManageAll) ? activation : null;
               return (
                 <li key={r.id}>
                   <div>
@@ -187,8 +219,8 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
                     <small>{formatPhone(r.phone)}</small>
                     {wait && <small id={reasonId}>{wait}</small>}
                   </div>
-                  <span className="crm-status" data-tone={STATUS[r.status].tone}>
-                    {STATUS[r.status].text}
+                  <span className="crm-status" data-tone={status.tone}>
+                    {status.text}
                   </span>
                   <div className="summary-row-actions">
                     {rights.resend && (
@@ -210,6 +242,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
                       </ActionForm>
                     )}
                   </div>
+                  {share && <ActivationShare id={r.id} name={r.name} link={share} />}
                 </li>
               );
             })}
