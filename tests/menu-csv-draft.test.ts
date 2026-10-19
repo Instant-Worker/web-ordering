@@ -88,6 +88,11 @@ describe("menu from a CSV file (#159)", () => {
     ["Rp1.250.000,00", 1250000],
     ["25.000.00", null],
     ["25.000,50", null],
+    // The Indonesian ",-" tail for whole rupiah (#337 review).
+    ["Rp 25.000,-", 25000],
+    ["25.000,-", 25000],
+    ["1.500,-", 1500],
+    ["25.000.-", null],
     ["25.5", null],
     ["-5000", null],
     ["", null],
