@@ -1,7 +1,7 @@
 "use client";
 
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { useBusy } from "./useBusy";
@@ -30,7 +30,18 @@ interface DayReport {
   cashExpected: number;
   cashCounted: number;
   cashDifference: number;
-  payments: { method: string; name: string; count: number; amount: number }[];
+  /** Money that went back on the day's refunds (0071: a cash refund on the day of the drawer that gave it). */
+  refundTotal: number;
+  payments: DayPayment[];
+}
+
+/** One way of paying on the day report: what it took, and what went back on it that day. */
+export interface DayPayment {
+  method: string;
+  name: string;
+  count: number;
+  amount: number;
+  refundAmount: number;
 }
 
 export function DayCloseButton() {
@@ -129,21 +140,7 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
               </div>
             ) : null}
           </dl>
-          {shown.payments.length ? (
-            <>
-              <h3>Pembayaran</h3>
-              <dl className="c-totals c-totals-plain">
-                {shown.payments.map((p) => (
-                  <div key={p.method}>
-                    <dt>
-                      {p.name} ({p.count})
-                    </dt>
-                    <dd>{rupiah(p.amount)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </>
-          ) : null}
+          <DayPayments payments={shown.payments} refundTotal={shown.refundTotal} />
           {shown.shiftCount ? (
             <dl className="c-totals c-totals-plain">
               <div>
@@ -176,5 +173,45 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
         </>
       )}
     </Sheet>
+  );
+}
+
+/**
+ * The day's money per way of paying. Under a method, "dikembalikan" is what went back on its payments
+ * that day, as on the shift screen; a cash refund given today for an earlier day's payment is today's
+ * (0071, ADR-057). A method with only refunds today has no "(0) Rp0" line, just what went back.
+ */
+export function DayPayments({ payments, refundTotal }: { payments: DayPayment[]; refundTotal: number }) {
+  if (!payments.length) return null;
+  return (
+    <>
+      <h3>Pembayaran</h3>
+      <dl className="c-totals c-totals-plain">
+        {payments.map((p) => (
+          <Fragment key={p.method}>
+            {p.count || p.amount ? (
+              <div>
+                <dt>
+                  {p.name} ({p.count})
+                </dt>
+                <dd>{rupiah(p.amount)}</dd>
+              </div>
+            ) : null}
+            {p.refundAmount ? (
+              <div className="c-totals-sub">
+                <dt>{p.name} dikembalikan</dt>
+                <dd>−{rupiah(p.refundAmount)}</dd>
+              </div>
+            ) : null}
+          </Fragment>
+        ))}
+        {refundTotal ? (
+          <div>
+            <dt>Uang dikembalikan</dt>
+            <dd>−{rupiah(refundTotal)}</dd>
+          </div>
+        ) : null}
+      </dl>
+    </>
   );
 }
