@@ -7238,3 +7238,11 @@ fieldset.studio-dish-tags {
     min-height: 48px;
   }
 }
+
+/* "12 item belum ada resep" on the Menu page: a link that filters the list (#455), 48 px on a phone. */
+.studio-recipe-filter {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  font-weight: 650;
+}

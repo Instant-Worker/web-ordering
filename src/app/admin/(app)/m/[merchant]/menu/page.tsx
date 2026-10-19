@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { CalendarClock, ImageUp, Plus, Tags } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { foodCostBadge, foodCostBasisNote, itemsWithoutRecipe, type SellingPrice } from "@/lib/costing/badge";
+import { WITHOUT_RECIPE_FILTER, foodCostBadge, foodCostBasisNote, itemsWithoutRecipe, menuFilterHref, withoutRecipeLabel, withoutRecipeOnly, type SellingPrice } from "@/lib/costing/badge";
 import { formatIdr } from "@/lib/ordering/cart";
 import { dishFoodCosts, dishSellingPrices, type DishFoodCost } from "@/server/costing/report";
 import { costStore } from "@/server/costing/ingredients";
@@ -99,10 +99,12 @@ function DishRow({
 
 export default async function MenuPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ merchant: string }>;
+  searchParams: Promise<{ resep?: string }>;
 }) {
-  const { merchant: slug } = await params;
+  const [{ merchant: slug }, { resep }] = await Promise.all([params, searchParams]);
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "menu.read")) {
     return (
@@ -141,6 +143,14 @@ export default async function MenuPage({
   // Items on the menu without a recipe, counted once instead of a badge on every row (#254).
   const withoutRecipe = costs ? itemsWithoutRecipe(menuDishes, costs.foodCosts) : 0;
   const withoutEnglish = remindEnglish ? menuDishes.filter((d) => !d.hasEnglish).length : 0;
+  // "12 item belum ada resep" filters the list to those items (#455): one count, no tag on every row.
+  const onlyWithoutRecipe = Boolean(costs) && resep === WITHOUT_RECIPE_FILTER;
+  const shown = <T extends { id: string; kind: string }>(dishes: readonly T[]): readonly T[] =>
+    onlyWithoutRecipe && costs ? withoutRecipeOnly(dishes, costs.foodCosts) : dishes;
+  const uncategorized = shown(menu.uncategorized);
+  const categories = onlyWithoutRecipe
+    ? menu.categories.map((c) => ({ ...c, dishes: shown(c.dishes) })).filter((c) => c.dishes.length > 0)
+    : menu.categories;
 
   return (
     <>
@@ -156,7 +166,23 @@ export default async function MenuPage({
         </p>
         {costs && (
           <p className="admin-muted" data-testid="food-cost-basis">
-            {foodCostBasisNote(costs.branchName, withoutRecipe)}
+            {foodCostBasisNote(costs.branchName, 0)}
+            {withoutRecipe > 0 && !onlyWithoutRecipe && (
+              <>
+                {" "}
+                <Link href={menuFilterHref(slug, true)} className="studio-recipe-filter">
+                  {withoutRecipeLabel(withoutRecipe)}
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {onlyWithoutRecipe && (
+          <p className="studio-store-notice" role="status">
+            Menampilkan {withoutRecipeLabel(withoutRecipe)}. Isi resepnya di halaman tiap item.{" "}
+            <Link href={menuFilterHref(slug, false)} className="studio-recipe-filter">
+              Tampilkan semua menu
+            </Link>
           </p>
         )}
         {withoutEnglish > 0 && (
@@ -195,7 +221,7 @@ export default async function MenuPage({
         )}
       </div>
 
-      {menu.uncategorized.length > 0 && (
+      {uncategorized.length > 0 && (
         <section aria-labelledby="uncategorized-title" className="admin-panel">
           <h2 id="uncategorized-title">Belum tampil di menu tamu</h2>
           <p className="admin-muted">
@@ -204,7 +230,7 @@ export default async function MenuPage({
             dan centang kategorinya.
           </p>
           <ul className="admin-list">
-            {menu.uncategorized.map((dish) => (
+            {uncategorized.map((dish) => (
               <DishRow key={dish.id} slug={slug} dish={dish} costs={costs} uncategorized remindEnglish={remindEnglish} />
             ))}
           </ul>
@@ -213,10 +239,10 @@ export default async function MenuPage({
 
       <section aria-labelledby="categories-title">
         <h2 id="categories-title">Kategori</h2>
-        {menu.categories.length === 0 && (
-          <p className="admin-muted">Belum ada kategori.</p>
+        {categories.length === 0 && (
+          <p className="admin-muted">{onlyWithoutRecipe ? "Tidak ada item tanpa resep di kategori." : "Belum ada kategori."}</p>
         )}
-        {menu.categories.map((category, index) => (
+        {categories.map((category, index) => (
           <article
             key={category.id}
             className="admin-panel"
@@ -232,7 +258,8 @@ export default async function MenuPage({
                   </span>
                 )}
               </h3>
-              {canWrite && (
+              {/* Reordering needs the whole list in view, so not while it is filtered. */}
+              {canWrite && !onlyWithoutRecipe && (
                 <div className="admin-actions">
                   <ActionForm
                     action={moveCategoryAction.bind(null, slug)}
@@ -254,7 +281,7 @@ export default async function MenuPage({
                         ↑
                       </SubmitButton>
                     )}
-                    {index < menu.categories.length - 1 && (
+                    {index < categories.length - 1 && (
                       <SubmitButton
                         variant="quiet"
                         name="direction"
@@ -378,6 +405,7 @@ export default async function MenuPage({
         )}
       </section>
 
+      {!onlyWithoutRecipe && (
       <section aria-labelledby="modifiers-title" className="admin-panel">
         <h2 id="modifiers-title">Isi pilihan tamu</h2>
         <p className="admin-muted">
@@ -395,6 +423,7 @@ export default async function MenuPage({
           </ul>
         )}
       </section>
+      )}
     </>
   );
 }

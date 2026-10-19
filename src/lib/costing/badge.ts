@@ -91,6 +91,24 @@ export function itemsWithoutRecipe(dishes: readonly { id: string; kind: string }
   return dishes.filter((dish) => dish.kind === "item" && !costed.has(dish.id)).length;
 }
 
+/** The Menu list's `?resep=` value that keeps only items without a recipe (#455). */
+export const WITHOUT_RECIPE_FILTER = "belum";
+
+/** The tappable count above the Menu list (#455, PM 19 Okt 2026: one count, no tag on every row). */
+export function withoutRecipeLabel(count: number): string {
+  return `${count} item belum ada resep`;
+}
+
+/** The Menu list, filtered to items without a recipe or not. */
+export function menuFilterHref(slug: string, withoutRecipe: boolean): string {
+  return withoutRecipe ? `/admin/m/${slug}/menu?resep=${WITHOUT_RECIPE_FILTER}` : `/admin/m/${slug}/menu`;
+}
+
+/** The menu items (not customization choices) that have no recipe yet, in the order given. */
+export function withoutRecipeOnly<T extends { id: string; kind: string }>(dishes: readonly T[], costed: ReadonlySet<string> | ReadonlyMap<string, unknown>): T[] {
+  return dishes.filter((dish) => dish.kind === "item" && !costed.has(dish.id));
+}
+
 /**
  * The line above the menu list: whose prices the food cost uses, and how many items have no recipe.
  * The share divides by the branch's own price for a dish, or the base price where the branch sets
