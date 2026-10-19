@@ -88,6 +88,8 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    // The till takes cash, so orders paid at the counter can be placed (review 5566249844 of #201).
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
     // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
     await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
@@ -119,6 +121,7 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
     // A second merchant with its own store and dish, to prove promos never cross merchants.
     await db.insertInto("merchants").values({ id: OTHER_MERCHANT, name: "Kopi Lain", slug: "kopi-lain" }).execute();
     await db.insertInto("merchant_settings").values({ merchant_id: OTHER_MERCHANT }).execute();
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: OTHER_MERCHANT, payment_method_code: "cash_at_counter" }).execute();
     await db.insertInto("stores").values({ id: OTHER_STORE, merchant_id: OTHER_MERCHANT, code: "KMG", name: "Kopi Lain Kemang" }).execute();
     await db.insertInto("store_channels").values({ store_id: OTHER_STORE, channel: "takeaway", payment_timing: "pay_at_counter" }).execute();
     await db

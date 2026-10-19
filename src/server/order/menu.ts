@@ -15,7 +15,8 @@ import { storeOrderingState, type OrderingState } from "@/server/stores/availabi
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
-import { effectiveTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import type {
   AmountRange,
   GuestPayment,
@@ -176,11 +177,13 @@ export interface ResolvedEntry extends OrderEntry {
   mode: { id: string; name: string; formTemplateId: string } | null;
   /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
   staleChoice?: boolean;
+  /** A table QR at a store whose dine in runs on the counter QR: the store's link, on purpose without the table. */
+  tableQrAtCounter?: true;
 }
 
 /**
- * Turns the link into a store and the channels a guest may order on. A table QR always means dine in
- * at that table. A takeaway link means takeaway at that store. A store picked on the merchant's link
+ * Turns the link into a store and the channels a guest may order on. A table QR means dine in at that
+ * table, unless the store takes dine in on the counter QR, where it opens the store's link. A takeaway link means takeaway at that store. A store picked on the merchant's link
  * opens that store with the channels that need no table. The plain link (or a QR that was rotated or
  * switched off, or a picked store that closed) opens the merchant's first store the same way.
  */
@@ -195,12 +198,18 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     const table = await stores
       .innerJoin("dining_tables as t", "t.store_id", "s.id")
       .innerJoin("store_channels as c", (join) => join.onRef("c.store_id", "=", "s.id").on("c.channel", "=", "dine_in"))
-      .select(["s.id as storeId", "s.code as storeCode", "s.name as storeName", "t.id as tableId", "t.code as tableCode", "t.area"])
+      .select(["s.id as storeId", "s.code as storeCode", "s.name as storeName", "t.id as tableId", "t.code as tableCode", "t.area", "c.dine_in_mode"])
       .where("t.qr_token", "=", request.qrToken)
       .where("t.is_active", "=", true)
       .where("c.is_enabled", "=", true)
       .where("c.guest_ordering", "=", true)
       .executeTakeFirst();
+    // A store that moved dine in to the counter QR keeps its old table QRs on the tables. They open the
+    // store's own link, as the Studio preview shows (#139): counter dine in, no table, no open bill.
+    if (table?.dine_in_mode === "counter") {
+      const storeLink = await resolveEntry(db, merchantId, { kind: "chosen", storeCode: table.storeCode });
+      return storeLink && { ...storeLink, tableQrAtCounter: true };
+    }
     if (table) {
       return {
         storeId: table.storeId,
@@ -707,17 +716,35 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   menuChannels.forEach((channel, index) => {
     menus[serviceModeOf[channel]] = menuList[index];
   });
-  // No channel this link can order through: the menu is still shown, as an e-menu.
-  const ordering: OrderingState = entry.channels.length ? storeState : { ...storeState, mode: "view_only" };
   // Open bill needs the table's QR; from any other link the guest pays at the counter.
   const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
-  for (const channel of entry.channels) {
-    // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034).
+  // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034).
+  // A channel paid at the till, either way, needs a till that can take money; otherwise the guest cannot
+  // order on it (guestTiming, #201).
+  const storedTiming = (channel: GuestChannel) => {
     const stored = channelRows.find((row) => row.channel === channel)?.payment_timing;
-    const timing = effectiveTiming(isPaymentTiming(stored) ? stored : "pay_per_order", Boolean(gateway));
+    return isPaymentTiming(stored) ? stored : "pay_per_order";
+  };
+  // Every channel that ends up paid at the till needs it; only channels paid online first do not.
+  const tillOn =
+    gateway && entry.channels.every((channel) => storedTiming(channel) === "pay_per_order")
+      ? true
+      : (await storesTakingCounterMoney(db, merchant.id, [entry.storeId])).has(entry.storeId);
+  const orderable: GuestChannel[] = [];
+  for (const channel of entry.channels) {
+    const timing = guestTiming(storedTiming(channel), Boolean(gateway), tillOn);
+    if (timing === null) continue;
+    orderable.push(channel);
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
+  // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
+  // channels but none can take payment, it says so (the guest is told to order at the cashier).
+  const ordering: OrderingState = !entry.channels.length
+    ? { ...storeState, mode: "view_only" }
+    : !orderable.length
+      ? { mode: storeState.mode, open: false, reason: "no_payment" }
+      : storeState;
   // The questions checkout asks on each mode: the order mode's form, else the channel's own (ADR-038).
   const forms: Partial<Record<ServiceMode, FormField[]>> = {};
   for (const channel of entry.channels) {
@@ -745,7 +772,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       locationName: entry.storeName,
       currency: "IDR",
       theme,
-      serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
+      // A channel guests cannot pay on is not offered while another one can be ordered on (#201).
+      serviceModes: (orderable.length ? orderable : entry.channels).map((channel) => serviceModeOf[channel]),
       paymentChannels: payment.channels,
       paymentLimits: payment.limits,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).

@@ -33,7 +33,9 @@ import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import { storeOrderingState } from "@/server/stores/availability";
-import { effectiveTiming } from "@/lib/stores/channel-rules";
+import { effectiveTiming, guestTiming } from "@/lib/stores/channel-rules";
+import { NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
@@ -69,6 +71,7 @@ export type GuestOrderErrorCode =
   | "form_unavailable"
   | "store_unavailable"
   | "online_payment_unavailable"
+  | "no_payment"
   | "payment_method_unavailable"
   | "payment_unavailable"
   | "payment_in_progress"
@@ -95,6 +98,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   form_unavailable: 503,
   store_unavailable: 409,
   online_payment_unavailable: 409,
+  no_payment: 409,
   payment_method_unavailable: 409,
   payment_unavailable: 502,
   payment_in_progress: 409,
@@ -604,8 +608,9 @@ export async function findMerchant(db: Kysely<DB>, merchantSlug: string) {
 export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest: EntryRequest) {
   const entry = await resolveEntry(db, merchantId, entryRequest);
   if (!entry) throw new GuestOrderError("not_found", "Toko tidak ditemukan.");
-  // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently drop the table.
-  if (entryRequest.kind === "table" && !entry.table) {
+  // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently
+  // drop the table. At a counter dine-in store it is dropped on purpose: the page opened as the store link (#139).
+  if (entryRequest.kind === "table" && !entry.table && !entry.tableQrAtCounter) {
     throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   }
   // The same for an order mode: ordering without it would drop the room number the kitchen needs.
@@ -678,9 +683,14 @@ async function prepareGuestOrder(
   // Paid online first needs the merchant's own gateway account; without one the channel is paid at the
   // counter for now (effectiveTiming), so the order is kept and nothing reaches the kitchen as paid. A test
   // order is always taken at the counter and never paid (ADR-058).
-  const timing: PaymentTiming = test
-    ? "pay_at_counter"
-    : effectiveTiming(channel.paymentTiming, channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId)));
+  // Without a gateway, and without a till that can take the money either, the order is refused rather
+  // than placed at the counter with no way to settle it (guestTiming; review 5566073407 of #201).
+  const gatewayOn = channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
+  // Only a channel paid online first can do without the till.
+  const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
+  const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
+  if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
+  const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
   const online = timing === "pay_per_order";
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;

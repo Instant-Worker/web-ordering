@@ -147,7 +147,8 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
   });
 
   it("3. tells Studio until a gateway is on, then pays the same channel online with no change to it", async () => {
-    expect(await onlinePaymentFallback(db, MERCHANT)).toBe("none");
+    // Tunai is on (beforeAll), so guests pay at the counter on both of the seed's pay-first channels.
+    expect(await onlinePaymentFallback(db, MERCHANT)).toMatchObject({ state: "counter", reason: "none", all: true });
     // Another merchant's state is its own.
     expect(await onlinePaymentFallback(db, randomUUID())).toBeNull();
 
@@ -159,7 +160,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     // A production build does not take payment on sandbox keys (#336): Studio says why, not "belum tersambung" (review of #338).
     vi.stubEnv("NODE_ENV", "production");
     try {
-      expect(await onlinePaymentFallback(db, MERCHANT)).toBe("sandbox");
+      expect(await onlinePaymentFallback(db, MERCHANT)).toMatchObject({ state: "counter", reason: "sandbox" });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -172,7 +173,7 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
 
     // Switched off again: back to the counter, still without touching the channel.
     await saveMidtransAccount(db, OWNER, { enabled: false, environment: "sandbox", clientKey: "SB-Mid-client-TESTONLY12345678", serverKey: "", merchantCode: "" });
-    expect(await onlinePaymentFallback(db, MERCHANT)).toBe("none");
+    expect(await onlinePaymentFallback(db, MERCHANT)).toMatchObject({ state: "counter", reason: "none" });
     expect((await loadOrderPage(db, "nostro-cafe", TAKEAWAY))?.tenant.guestPayment).toMatchObject({ TAKEAWAY: "counter" });
   });
 });
