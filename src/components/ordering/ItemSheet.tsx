@@ -19,6 +19,7 @@ import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
 import { DishTagList } from "./DishTags";
 import { NoteField } from "./NoteField";
+import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 
 export function ItemSheet({
@@ -46,6 +47,7 @@ export function ItemSheet({
   const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
   // Set once the dish is in the cart: a second tap while the sheet slides away adds nothing (#376).
   const addedRef = useRef(false);
 
@@ -67,18 +69,23 @@ export function ItemSheet({
 
   useEffect(() => {
     if (inline) return;
+    // The "Lihat …" button that opened the sheet gets focus back when it closes (#377).
+    const opener = currentFocus();
     closeButtonRef.current?.focus();
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    function closeOnEscape(event: KeyboardEvent) {
+    function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") closeRef.current();
+      // aria-modal: Tab stays inside the sheet while it is open (#377).
+      else trapTab(event, sheetRef.current);
     }
 
-    window.addEventListener("keydown", closeOnEscape);
+    window.addEventListener("keydown", onKey);
     return () => {
       document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
+      window.removeEventListener("keydown", onKey);
+      restoreFocus(opener);
     };
   }, [inline]);
 
@@ -131,6 +138,7 @@ export function ItemSheet({
 
   const sheet = (
       <section
+        ref={sheetRef}
         className={closing ? "item-sheet item-sheet--closing" : inline ? "item-sheet item-sheet--inline" : "item-sheet"}
         role={inline ? undefined : "dialog"}
         aria-modal={inline ? undefined : true}

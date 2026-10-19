@@ -1,5 +1,5 @@
 import "server-only";
-import { takesMoneyAtTill } from "@/lib/payments/till";
+import { TILL_TYPES, takesMoneyAtTill } from "@/lib/payments/till";
 import { ownerChannelName, paymentTimingLabel } from "@/lib/stores/owner-words";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -163,12 +163,16 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
   // can take (review 5566249844 of #201): without one the order reaches the kitchen and is never settled.
   const tillTypes = new Map((await listCatalog(db)).map((m) => [m.code, m.type]));
   const till = methods.some((m) => takesMoneyAtTill({ isEnabled: m.isEnabled, type: tillTypes.get(m.code), sources: m.sources }));
+  // A till method that is on but kept off Counter by its sources (copied by "Salin dari cabang") is not
+  // widened here; Pembayaran cannot show sources, so the refusal names the fix (review 5573832242 of #425).
+  const keptOffTill = methods.some((m) => m.isEnabled && TILL_TYPES.has(tillTypes.get(m.code) ?? "") && m.sources && !m.sources.includes("console"));
   for (const channel of channels) {
     if (!channel.isEnabled) continue;
     // In the owner's words: "Nostro Tebet: QR meja diatur Open bill, …" (PM, 19 Okt 2026).
     const name = `${ownerChannelName(channel.channel, channel.dineInMode)} diatur ${paymentTimingLabel(channel.paymentTiming)}`;
     if ((channel.paymentTiming === "pay_at_counter" || channel.paymentTiming === "open_bill") && !till) {
-      throw new PaymentConfigError(`${storeName}: ${name}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.`);
+      const fix = keptOffTill ? " Tunai atau EDC toko ini tidak dipakai di Kasir: nyalakan Tunai di Kasir, atau salin ulang dari cabang." : "";
+      throw new PaymentConfigError(`${storeName}: ${name}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.${fix}`);
     }
     if (channel.paymentTiming !== "pay_per_order") continue;
     const online = methods.some(
