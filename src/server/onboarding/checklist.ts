@@ -3,6 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
 import { PaymentConfigError, checkMerchantCoverage } from "@/server/payments/methods";
+import { getGatewayAccount } from "@/server/payments/gateway";
 import { isGatewayOn } from "@/server/payments/providers";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { countTestOrders } from "@/server/order/test-orders";
@@ -29,6 +30,8 @@ export interface Checklist {
   /** Stores with the gateway on that still take a channel at the counter: the one-tap switch is offered. */
   counterChannels: number;
   gatewayOn: boolean;
+  /** The gateway is on with a sandbox (test) account: it takes no real money, so the step is not done (#332). */
+  gatewaySandbox: boolean;
   /** Test orders still on Counter (ADR-058), for "Hapus pesanan uji". */
   testOrders: number;
   hidden: boolean;
@@ -65,7 +68,7 @@ export async function getOnboardingChecklist(
       .executeTakeFirstOrThrow(),
     db.selectFrom("merchant_brand").select(["logo_url", "mark_url"]).where("merchant_id", "=", merchantId).executeTakeFirst(),
     db.selectFrom("orders").select("id").where("merchant_id", "=", merchantId).limit(1).executeTakeFirst(),
-    isGatewayOn(db, merchantId),
+    liveGateway(db, merchantId),
     db
       .selectFrom("store_channels as sc")
       .innerJoin("stores as s", "s.id", "sc.store_id")
@@ -84,7 +87,7 @@ export async function getOnboardingChecklist(
   const steps: ChecklistStep[] = [
     { key: "account", done: profile !== null },
     { key: "menu", done: dishCount > 0 },
-    { key: "payment", done: gateway !== null },
+    { key: "payment", done: gateway.live },
     { key: "brand", done: Boolean(brand?.logo_url || brand?.mark_url) },
     { key: "tables", done: tableCount > 0 },
     // A test order counts: trying the guest page is the step (ADR-058).
@@ -97,12 +100,24 @@ export async function getOnboardingChecklist(
     doneCount,
     dishCount,
     tableCount,
-    counterChannels: gateway ? Number(counter.n) : 0,
-    gatewayOn: gateway !== null,
+    counterChannels: gateway.live ? Number(counter.n) : 0,
+    gatewayOn: gateway.on,
+    gatewaySandbox: gateway.on && !gateway.live,
     testOrders,
     hidden,
     finished: hidden || doneCount === steps.length,
   };
+}
+
+/**
+ * Whether the gateway is on, and on with a production account. A sandbox account is "on" for the
+ * guest page (ADR-034) but takes no real money, so the card neither ticks it nor offers the switch.
+ */
+async function liveGateway(db: Kysely<DB>, merchantId: string): Promise<{ on: boolean; live: boolean }> {
+  const on = await isGatewayOn(db, merchantId);
+  if (!on) return { on: false, live: false };
+  const account = await getGatewayAccount(db, merchantId);
+  return { on: true, live: account?.environment === "production" };
 }
 
 export class SwitchError extends Error {}
@@ -117,8 +132,12 @@ export async function switchToPayPerOrder(db: Kysely<DB>, actor: Actor): Promise
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new SwitchError("Akun Anda hanya mengelola cabang tertentu. Minta pemilik usaha mengganti cara bayar.");
   }
-  if (!(await isGatewayOn(db, actor.merchantId))) {
+  const gateway = await liveGateway(db, actor.merchantId);
+  if (!gateway.on) {
     throw new SwitchError("Pembayaran online belum tersambung. Sambungkan dulu di Pembayaran.");
+  }
+  if (!gateway.live) {
+    throw new SwitchError("Akun Midtrans masih mode uji coba, jadi tamu belum bisa bayar sungguhan. Simpan kunci production dulu di Pembayaran.");
   }
   try {
     return await db.transaction().execute(async (trx) => {

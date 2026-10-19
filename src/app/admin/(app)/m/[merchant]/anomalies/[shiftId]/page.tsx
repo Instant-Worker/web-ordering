@@ -127,7 +127,7 @@ export default async function ShiftAnomalyPage({
       </section>
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="voids">
-        <h2 id="voids">Item dibatalkan setelah tercetak ({shift.voids.length})</h2>
+        <h2 id="voids">Item dibatalkan ({shift.voids.length})</h2>
         {shift.voids.length === 0 ? (
           <p className="admin-muted">Tidak ada.</p>
         ) : (
@@ -155,6 +155,7 @@ export default async function ShiftAnomalyPage({
                         {time.format(v.voidedAt)}
                         {named && v.voidedBy && ` · oleh ${v.voidedBy}`}
                         {v.guestOrder && " · pesanan tamu (QR)"}
+                        {v.inWindow && " · dalam masa koreksi 2 menit, tanpa PIN"}
                         <span className="anomaly-show-sm">{v.reason && ` · ${v.reason}`}</span>
                       </small>
                     </span>

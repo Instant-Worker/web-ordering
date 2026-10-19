@@ -10,6 +10,7 @@ import { todayFor } from "@/server/reports/scope";
 import { requireReportAccess } from "../../_reports/access";
 import { refundRow } from "../../_reports/approval-amount";
 import { ApprovalLog } from "../../_reports/ApprovalLog";
+import { VoidTag } from "../../_reports/VoidTag";
 import { formatIdr } from "../../crm/_ui/format";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
@@ -41,6 +42,7 @@ export default async function OrderDetailPage({
   const showApprovals = canSeeApprovals(access, scope, order.storeId);
   const approvals = showApprovals ? await listOrderApprovals(db, scope, order.id) : [];
   const afterKitchen = new Set(order.voidedAfterKitchen);
+  const afterWindow = new Set(order.voidedAfterWindow);
 
   // Back to the list with the filters the viewer came from.
   const store = typeof query.store === "string" ? query.store : null;
@@ -131,7 +133,7 @@ export default async function OrderDetailPage({
                     {item.voided && (
                       <li>
                         Dibatalkan{item.voidReason ? `: ${item.voidReason}` : ""}
-                        {afterKitchen.has(item.id) && <span className="reports-tag">Setelah ke dapur</span>}
+                        <VoidTag itemId={item.id} afterKitchen={afterKitchen.has(item.id)} afterWindow={afterWindow.has(item.id)} />
                       </li>
                     )}
                   </ul>

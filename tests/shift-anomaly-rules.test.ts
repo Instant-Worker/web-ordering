@@ -3,14 +3,17 @@ import {
   APPROVED_DISCOUNT_WEIGHT_PERCENT,
   DEFAULT_THRESHOLDS,
   FLAG_AT,
+  POINTS,
   formatThreshold,
   fence,
   formatBasisPoints,
   quartiles,
   relaxedSignals,
+  RULES_VERSION,
   scoreShift,
   SIGNALS,
   signalValue,
+  THRESHOLD_SIGNALS,
   weightedDiscount,
   type Baselines,
   type ShiftMetrics,
@@ -121,9 +124,9 @@ describe("scoring a shift against six weeks of normal shifts", () => {
     expect(result.flagged).toBe(true);
     const reason = result.reasons.find((r) => r.signal === "void_after_print")!;
     expect(reason.points).toBeGreaterThanOrEqual(FLAG_AT);
-    expect(reason.text).toContain("6 item dibatalkan setelah tiket dapur, bill atau struknya tercetak: Rp228.000, 7,1% dari nilai pesanan shift.");
+    expect(reason.text).toContain("6 item dibatalkan setelah sampai di dapur atau tercetak: Rp228.000, 7,1% dari nilai pesanan shift.");
     expect(reason.text).toMatch(/Biasanya \(median 28 hari\) 0,0% di cabang ini dan 0,0% untuk kasir ini\./);
-    expect(reason.short).toBe("item batal setelah cetak 7,1% (biasanya 0,0%)");
+    expect(reason.short).toBe("item batal 7,1% (biasanya 0,0%)");
     for (const r of result.reasons) expect(r.text).not.toMatch(/curang|mencuri|pelaku|salah kasir/i);
   });
 
@@ -182,7 +185,12 @@ describe("the owner's warning thresholds", () => {
 });
 
 describe("a store without history", () => {
-  const empty: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+  const empty: Baselines = {
+    void_after_print: { store: [], cashier: [] },
+    manual_discount: { store: [], cashier: [] },
+    cash_difference: { store: [], cashier: [] },
+    void_in_window: { store: [], cashier: [] },
+  };
 
   it("flags only large amounts, and says the history is too short", () => {
     const small = scoreShift({ ...quiet, cashDifference: -45_000 }, empty);
@@ -214,7 +222,7 @@ describe("owner labels", () => {
 });
 
 describe("#191: voids counted in portions, large voids judged under the item threshold", () => {
-  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] }, void_in_window: { store: [], cashier: [] } };
 
   it("flags QA's 8× Nasi Goreng voided after the ticket at a store without history", () => {
     const result = scoreShift({ ...quiet, rungUp: 396_000, subtotal: 220_000, voidAfterPrintCount: 8, voidAfterPrintValue: 176_000, cashDifference: -30_000 }, none);
@@ -239,7 +247,7 @@ describe("manual discounts a manager approved (#158 hook)", () => {
   });
 
   it("names the approved part in the reason", () => {
-    const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+    const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] }, void_in_window: { store: [], cashier: [] } };
     const m = { ...quiet, subtotal: 400_000, manualDiscountCount: 2, manualDiscountValue: 400_000, manualDiscountApprovedValue: 100_000 };
     const reason = scoreShift(m, none).reasons.find((r) => r.signal === "manual_discount")!;
     expect(reason.text).toContain("Rp100.000 disetujui manajer, dihitung 50%");
@@ -247,8 +255,52 @@ describe("manual discounts a manager approved (#158 hook)", () => {
   });
 });
 
+describe("voids in the 2-minute correction window (#301)", () => {
+  // The store's other cashiers fix a slip or two on most shifts: 0-2 dishes of Rp28.000-48.000.
+  const next = rng(301);
+  const pick = (min: number, max: number) => min + Math.floor(next() * (max - min + 1));
+  const history = normalShifts(1).map((row) => {
+    const fixes = pick(0, 2);
+    return { ...row, metrics: { ...row.metrics, voidInWindowCount: fixes, voidInWindowValue: fixes * pick(28, 48) * 1000 } };
+  });
+  // Cashier 2's own history is left out: the window is judged against the other cashiers only.
+  const others: Baselines = { ...baselinesFrom(history, 2), void_in_window: { store: baselinesFrom(history.filter((r) => r.cashier !== 2), 2).void_in_window.store, cashier: [] } };
+  const withFixes = (count: number, each = 38_000) => ({ ...quiet, voidInWindowCount: count, voidInWindowValue: count * each });
+
+  it("does not raise the score for slips fixed as often as the other cashiers fix theirs", () => {
+    const usual = scoreShift(withFixes(3), others);
+    expect(usual.reasons).toEqual([]);
+    expect(usual.score).toBe(scoreShift(quiet, others).score);
+    // Not even against a cashier's own quiet history: there is no own-habit rule for this signal.
+    expect(scoreShift(withFixes(4), { ...others, void_in_window: { store: others.void_in_window.store, cashier: [0, 0, 0, 0, 0, 0] } }).reasons).toEqual([]);
+    // Nor at a store without other cashiers' shifts, however much it is.
+    const alone = { ...others, void_in_window: { store: [], cashier: [] } };
+    expect(scoreShift(withFixes(20, 48_000), alone).reasons).toEqual([]);
+  });
+
+  it("adds a little to the score when a cashier's slips are far above the other cashiers'", () => {
+    const outlier = withFixes(12, 45_000);
+    const result = scoreShift(outlier, others);
+    const reason = result.reasons.find((r) => r.signal === "void_in_window")!;
+    expect(reason).toMatchObject({ points: POINTS.inWindow, count: 12, amount: 540_000, cashierMedian: null });
+    expect(reason.text).toMatch(/^12 item dibatalkan dalam masa koreksi 2 menit, tanpa PIN: Rp540\.000, 16,9% dari nilai pesanan shift\. Biasanya \(median 28 hari\) \d+,\d% untuk kasir lain di cabang ini\.$/);
+    // Lighter than a void after the kitchen: on its own it does not flag the shift.
+    expect(POINTS.inWindow).toBeLessThan(POINTS.store);
+    expect(result).toMatchObject({ score: POINTS.inWindow, flagged: false });
+    // With a cash shortage that alone flags, it raises the score.
+    const short = { ...outlier, cashDifference: -75_000 };
+    expect(scoreShift(short, others).score).toBe(scoreShift({ ...short, voidInWindowCount: 0, voidInWindowValue: 0 }, others).score + POINTS.inWindow);
+    // Fixes never count as voids after the kitchen.
+    expect(signalValue("void_after_print", outlier)).toBe(0);
+  });
+
+  it("is not a threshold the owner sets in Studio", () => {
+    expect(THRESHOLD_SIGNALS).not.toContain("void_in_window");
+  });
+});
+
 describe("a member voucher used twice (#145, PM decision 18 Oct 2026)", () => {
-  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] } };
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] }, void_in_window: { store: [], cashier: [] } };
   const history = normalShifts(145);
 
   it("always flags the shift, with or without history, and names the numbers", () => {
@@ -268,7 +320,17 @@ describe("a member voucher used twice (#145, PM decision 18 Oct 2026)", () => {
     expect(scoreShift({ ...quiet, voucherDoubleUseCount: 0, voucherDoubleUseValue: 0 }, none).reasons).toEqual([]);
   });
 
+  it("counts next to the correction-window voids on the same shift (rules 5)", () => {
+    const both = { ...quiet, voucherDoubleUseCount: 1, voucherDoubleUseValue: 10_000, voidInWindowCount: 12, voidInWindowValue: 540_000 };
+    const others: Baselines = { ...none, void_in_window: { store: Array.from({ length: 20 }, () => 0), cashier: [] } };
+    const result = scoreShift(both, others);
+    expect(result.reasons.map((r) => r.signal).sort()).toEqual(["void_in_window", "voucher_double_use"]);
+    expect(result).toMatchObject({ score: FLAG_AT + POINTS.inWindow, flagged: true });
+    expect(RULES_VERSION).toBe(5);
+  });
+
   it("is not a threshold the owner sets", () => {
     expect(SIGNALS).not.toContain("voucher_double_use");
+    expect(THRESHOLD_SIGNALS).not.toContain("voucher_double_use");
   });
 });

@@ -27,7 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
-import { normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
+import { kitchenHasItem, normalizeVoidLines, setVoidApproval, voidLines, type VoidLine } from "./voids";
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -804,18 +804,19 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
   const order = await lockOrder(ctx, input.orderId);
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status"])
     .where("order_id", "=", order.id)
     .execute();
   const asked = normalizeVoidLines(items, input);
   if (asked.length === 0) return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: [], refunds: [] };
   const paid = await assertChangeable(ctx, order, "void");
-  // Taking off an item the kitchen never got is still editing the order (owner decision, ADR-057);
-  // once a ticket went out it needs `order.void` or a manager's approval, and an answer to "was it made?".
-  const sent = asked.some((line) => items.find((item) => item.id === line.itemId)?.kitchen_printed_at);
+  // Taking off an item the kitchen does not have yet is still editing the order (owner decision, ADR-057).
+  // Once it has it (a ticket, the order moving on, or two minutes, #301) it needs `order.void` or a
+  // manager's approval; only a printed ticket also asks "was it made?" (resolveMadeAnswers).
+  const sent = asked.some((line) => kitchenHasItem(items.find((item) => item.id === line.itemId)!, order, ctx));
   const lines = resolveMadeAnswers(items, asked, input.wasted);
 
-  const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
+  const { itemIds: voided, lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
 
   const remaining = await ctx.db
     .selectFrom("order_items")
@@ -962,7 +963,7 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const paid = await assertChangeable(ctx, order, "void");
   const items = await ctx.db
     .selectFrom("order_items")
-    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "sort_order"])
+    .select(["id", "depth", "qty", "voided_at", "kitchen_printed_at", "kitchen_status", "sort_order"])
     .where("order_id", "=", order.id)
     .execute();
   const open = items.filter((item) => item.depth === 0 && !item.voided_at).sort((a, b) => a.sort_order - b.sort_order);
@@ -976,10 +977,10 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
   const asked = open.length
     ? normalizeVoidLines(items, { lines: open.map((item) => ({ itemId: item.id, qty: item.qty, wasted: answers.get(item.id) })) })
     : [];
-  // As with a void: an order the kitchen never got can be dropped like a cart.
-  const sent = open.some((item) => item.kitchen_printed_at);
+  // As with a void: an order the kitchen does not have yet (#301) can be dropped like a cart.
+  const sent = open.some((item) => kitchenHasItem(item, order, ctx));
   const lines = resolveMadeAnswers(items, asked, input.wasted);
-  const { lineIds, eventIds } = await voidLines(ctx, order.id, lines, { reason: input.reason, wasted: false, approvalId: null });
+  const { lineIds, eventIds } = await voidLines(ctx, order, lines, { reason: input.reason, wasted: false, approvalId: null });
   await ctx.db
     .updateTable("orders")
     .set({ cancelled_at: ctx.at, cancel_reason: input.reason, payment_status: order.table_session_id ? "on_bill" : "unpaid" })

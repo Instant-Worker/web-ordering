@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { StudioAction } from "@/lib/telemetry/events";
-import { SIGNALS, type Signal } from "@/lib/anomaly/rules";
+import { THRESHOLD_SIGNALS, type ThresholdSignal } from "@/lib/anomaly/rules";
 import {
   AnomalyError,
   labelShift,
@@ -66,8 +66,8 @@ export async function recomputeShiftsAction(slug: string, _prev: ActionState, fo
 }
 
 export async function saveThresholdsAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
-  const next: Partial<Record<Signal, number>> = {};
-  for (const signal of SIGNALS) {
+  const next: Partial<Record<ThresholdSignal, number>> = {};
+  for (const signal of THRESHOLD_SIGNALS) {
     try {
       next[signal] = parseThreshold(signal, formData.get(signal));
     } catch (error) {
@@ -83,6 +83,6 @@ export async function saveThresholdsAction(slug: string, _prev: ActionState, for
 
 export async function resetThresholdsAction(slug: string): Promise<ActionState> {
   return run("shift_anomaly_thresholds_reset", slug, async (actor) => {
-    await setThresholds(getDb(), actor, Object.fromEntries(SIGNALS.map((s) => [s, null])));
+    await setThresholds(getDb(), actor, Object.fromEntries(THRESHOLD_SIGNALS.map((s) => [s, null])));
   });
 }

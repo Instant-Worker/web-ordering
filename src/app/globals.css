@@ -4150,6 +4150,11 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   margin-top: 6px;
 }
 
+/* The block's own margin spaces it; the note inside adds none (review of #331). */
+.loyalty-sheet__verify .loyalty-sheet__note {
+  margin-top: 0;
+}
+
 .loyalty-form {
   display: grid;
 }

@@ -7,12 +7,6 @@ vi.mock("server-only", () => ({}));
 const { SMALL_FORM_MAX_BYTES, declaredTooLarge } = await import("@/server/http/form-size");
 
 /**
- * The "use server" directives in a source file, with their line numbers, read by the TypeScript
- * parser: the directive prologue of the module (module-level) and of every function body (inline).
- * A comment, a string, a template literal or a regular expression holding the words is not a
- * directive. A file the parser cannot read cleanly fails the test instead of being skipped.
- */
-/**
  * The parser's syntax errors for a parsed file. parseDiagnostics is not in the public typings, but
  * it is where the parser keeps them; if a TypeScript upgrade drops or renames it, this says so
  * instead of every file reading as unparsable (Hermes review 5564224018 on #314).
@@ -25,6 +19,12 @@ function parseErrors(file: ts.SourceFile): readonly ts.Diagnostic[] {
   return errors as readonly ts.Diagnostic[];
 }
 
+/**
+ * The "use server" directives in a source file, with their line numbers, read by the TypeScript
+ * parser: the directive prologue of the module (module-level) and of every function body (inline).
+ * A comment, a string, a template literal or a regular expression holding the words is not a
+ * directive. A file the parser cannot read cleanly fails the test instead of being skipped.
+ */
 function serverDirectives(source: string, fileName = "source.tsx"): { line: number; kind: "module-level" | "inline" }[] {
   const file = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true);
   const errors = parseErrors(file);
@@ -91,8 +91,8 @@ describe("forms without files, reachable without a Studio session", () => {
   it("reads the parser's syntax errors, and says so if TypeScript stops keeping them there", () => {
     expect(parseErrors(ts.createSourceFile("ok.ts", "export const x = 1;", ts.ScriptTarget.Latest, true))).toEqual([]);
     expect(parseErrors(ts.createSourceFile("bad.ts", "const doc = `never closed", ts.ScriptTarget.Latest, true)).length).toBeGreaterThan(0);
-    const without = ts.createSourceFile("ok.ts", "export const x = 1;", ts.ScriptTarget.Latest, true);
-    delete (without as unknown as { parseDiagnostics?: unknown }).parseDiagnostics;
+    // A fake file, so the test does not depend on whether the real property can be deleted (review of #321).
+    const without = { parseDiagnostics: undefined } as unknown as ts.SourceFile;
     expect(() => parseErrors(without)).toThrow(/no longer keeps a source file's syntax errors in parseDiagnostics/);
   });
 

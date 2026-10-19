@@ -32,8 +32,10 @@ function dayCloseOwnerProblems(migrations: readonly MigrationFile[]): string[] {
  * The SQL with only its code kept: one pass over the text that tracks where it is, so an opener inside
  * a comment or a string is never read as one (review of #325). Strings ('…' with the '' escape) become
  * '', `$tag$` bodies become $$, `--` comments and block comments (nested, as PostgreSQL allows) become a
- * space, and quoted identifiers stay as they are. E'…' backslash escapes are not handled; no migration
- * uses them.
+ * space, and quoted identifiers stay as they are (a doubled "" inside one closes it and opens the next
+ * at once, so the scan stays in step). An unterminated body or string runs to the end of the file: every
+ * definer after it is unseen, so the guard over-reports rather than hides one. E'…' backslash escapes
+ * are not handled; no migration uses them.
  */
 function statementsOnly(sql: string): string {
   let out = "";
@@ -164,6 +166,8 @@ describe("db/migrations", () => {
       `SELECT '-- not a comment'; ${definer}`,
       `SELECT 'it''s $$ text'; ${definer}`,
       `SELECT '/* not a block'; ${definer} /* end */`,
+      // A doubled quote inside a quoted identifier keeps the scan in step (review of #333).
+      `SELECT 1 AS "a""--b"; ${definer}`,
     ]) {
       expect(definesFunction(sql, "close_business_day"), sql).toBe(true);
     }
