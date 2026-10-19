@@ -290,6 +290,11 @@ type SystemEvents = {
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
+  /** One call to Qontak's inbound webhook and what it decided (ADR-065); never the message itself. */
+  "crm.whatsapp_inbound": {
+    outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured";
+    status: number;
+  };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
   "pos.menu_pushed": { provider: string; attempt: number; item_count: number; warning_count: number };
