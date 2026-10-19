@@ -3,7 +3,7 @@ import { normalizePhone } from "@/lib/contact";
 import { whatsAppProvider } from "@/server/crm/providers";
 import { qontakConfig } from "@/server/crm/providers/qontak";
 import { qontakWebhookSecret } from "@/server/crm/providers/qontak-inbound";
-import type { SummaryRecipient } from "./settings";
+import { MAX_RESENDS, type SummaryRecipient } from "./settings";
 
 type Env = Record<string, string | undefined>;
 
@@ -67,4 +67,20 @@ export function activationLink(merchantSlug: string, env: Env = process.env): st
   const phone = senderNumber(env);
   if (!phone) return null;
   return `https://wa.me/${phone.slice(1)}?text=${encodeURIComponent(activationText(merchantSlug))}`;
+}
+
+/**
+ * Why a staff member cannot send the sample to their own number yet, and what they can do about it
+ * (#259, review of #344). Each state names the action the page really offers: a pending number has a
+ * confirmation waiting in WhatsApp, a declined one asks again with "Ikut lagi", and a locked one gets
+ * nothing more by message, so only the activation link opens it. Until the link can be shown
+ * (`activationShown`), a locked number has no way out to point at.
+ */
+export function ownNumberGuidance(r: Pick<SummaryRecipient, "status" | "resend">, activationShown: boolean): string {
+  if (isLocked(r)) {
+    const locked = `Nomor Anda terkunci karena belum menjawab ${MAX_RESENDS + 1} undangan.`;
+    return activationShown ? `${locked} Buka "Bagikan link aktivasi" di nomor Anda, lalu kirim pesannya dari WhatsApp Anda.` : locked;
+  }
+  if (r.status === "declined") return 'Nomor Anda menolak ringkasan. Tekan "Ikut lagi" untuk meminta konfirmasi baru.';
+  return "Nomor Anda belum setuju. Setujui lewat pesan konfirmasi di WhatsApp Anda dulu.";
 }

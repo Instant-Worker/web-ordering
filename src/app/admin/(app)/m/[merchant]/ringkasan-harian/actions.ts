@@ -73,14 +73,20 @@ export async function sendSummarySampleAction(slug: string, _prev: ActionState, 
   if (!isUuid(recipientId)) return { error: "Pilih penerima yang sudah setuju.", field: "recipient" };
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return { error: "Muat ulang halaman, lalu coba lagi." };
   return run("owner_summary_sample_sent", slug, async ({ access, actor }) => {
-    if (!actor.canManageAll) throw new SummaryError("Hanya owner atau peran yang boleh mengelola staf yang bisa mengirim contoh.");
+    // Someone else's number is for the owner or staff.manage; anyone else only their own confirmed number (#259).
+    if (!actor.canManageAll && !actor.membershipId) throw new SummaryError("Anda hanya bisa mengirim contoh ke nomor Anda sendiri.", "recipient");
     // After the access check in run(): someone who may not use the page learns nothing about WhatsApp.
     const notReady = sampleBlockedReason(whatsAppConnection());
     if (notReady) throw new SummaryError(notReady);
     const db = getDb();
     const preview = await summaryPreview(db, access.merchantId);
-    const id = await queueSample(db, access.merchantId, recipientId, preview.content, nonce);
-    if (!id) throw new SummaryError("Contoh ini sudah dikirim, atau penerima belum setuju.", "recipient");
+    const id = await queueSample(db, access.merchantId, recipientId, preview.content, nonce, new Date(), actor.canManageAll ? undefined : actor.membershipId!);
+    if (!id) {
+      throw new SummaryError(
+        actor.canManageAll ? "Contoh ini sudah dikirim, atau penerima belum setuju." : "Contoh hanya bisa dikirim ke nomor Anda sendiri yang sudah setuju.",
+        "recipient",
+      );
+    }
     await dispatchOwnerSummaryMessages(db, configuredSender(), new Date(), process.env, { ids: [id] });
   });
 }
