@@ -86,6 +86,15 @@ describe("message styles (#400, ADR-069)", () => {
     for (const style of MESSAGE_STYLES.filter((s) => s.key.startsWith("auto."))) expect(style.purpose).toBe("transactional");
   });
 
+  it("addresses the customer the same way within a style: Kakak, no pronoun, or Anda (PM review on #438)", () => {
+    for (const style of MESSAGE_STYLES) {
+      const tone = style.key.split(".").at(-1);
+      if (tone === "santai") expect(style.body, style.key).not.toMatch(/\b(Anda|kamu)\b|\b(?!ketemu\b)\w+mu\b/);
+      if (tone === "singkat") expect(style.body, style.key).not.toMatch(/\b(Anda|Kakak|kamu)\b/);
+      if (tone === "formal") expect(style.body, style.key).not.toMatch(/\b(Kakak|kamu|nggak|makasih)\b/);
+    }
+  });
+
   it("numbers the variables for Qontak in order of first use, or in the order the admin set", () => {
     const body = "Halo {{nama}}, dari {{cabang}}. {{hadiah}}. Salam {{nama}}.";
     expect(styleVariables({ key: "x.y.z", label: "", purpose: "marketing", body })).toEqual(["nama", "cabang", "hadiah"]);
@@ -99,18 +108,18 @@ describe("{{hadiah}}: the reward in one sentence", () => {
   const program = { name: "Promo", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0 };
 
   it("says the code, the amount in rupiah, any minimum and the last day", () => {
-    expect(rewardSentence(program, voucher)).toBe("Pakai kode K7PQ-3XMA untuk potongan Rp10.000, berlaku sampai 2 November 2026");
+    expect(rewardSentence(program, voucher)).toBe("Gunakan kode K7PQ-3XMA untuk potongan Rp10.000, berlaku sampai 2 November 2026");
     expect(rewardSentence({ ...program, minSpend: 30_000 }, voucher)).toBe(
-      "Pakai kode K7PQ-3XMA untuk potongan Rp10.000 dengan belanja minimal Rp30.000, berlaku sampai 2 November 2026",
+      "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 dengan belanja minimal Rp30.000, berlaku sampai 2 November 2026",
     );
   });
 
   it("says a percentage with its cap, and a free dish by its name", () => {
     expect(rewardSentence({ ...program, discountType: "percent", value: 10, maxDiscount: 25_000 }, voucher)).toBe(
-      "Pakai kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000), berlaku sampai 2 November 2026",
+      "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000), berlaku sampai 2 November 2026",
     );
-    expect(rewardSentence({ ...program, discountType: "free_dish", name: "1 Kopi Susu gratis", value: 0 }, voucher)).toBe(
-      "Pakai kode K7PQ-3XMA untuk 1 Kopi Susu gratis, berlaku sampai 2 November 2026",
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk hadiah Gratis 1 Kopi Susu, berlaku sampai 2 November 2026",
     );
   });
 
@@ -300,11 +309,11 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     const byCustomer = new Map(sent.map((m) => [m.customer_id, m]));
     const first = byCustomer.get(customers[0])!;
     const second = byCustomer.get(customers[1])!;
-    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Pakai kode \S+ untuk potongan Rp10\.000 dengan belanja minimal Rp30\.000, berlaku sampai \d+ \w+ 2026\. Kami tunggu kedatangan Anda\.$/);
+    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \S+ untuk potongan Rp10\.000 dengan belanja minimal Rp30\.000, berlaku sampai \d+ \w+ 2026\. Kami tunggu kedatangan Anda\.$/);
     expect(second.body).toContain("berkunjung ke Bakmi Nostro.");
     // The values for Qontak's numbered parameters are stored with the message.
     const vars = (typeof first.variables === "string" ? JSON.parse(first.variables) : first.variables) as Record<string, string>;
     expect(vars).toMatchObject({ nama: "Rani", cabang: "Nostro Cafe" });
-    expect(vars.hadiah).toMatch(/^Pakai kode /);
+    expect(vars.hadiah).toMatch(/^Gunakan kode /);
   });
 });

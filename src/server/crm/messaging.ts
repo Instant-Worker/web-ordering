@@ -33,7 +33,7 @@ export const TEMPLATE_VARIABLES = [
   { key: "poin_hangus", label: "Poin yang akan hangus", example: "300" },
   // Message styles (#400, ADR-069): who the message is from, and the reward as one sentence.
   { key: "cabang", label: "Nama pengirim: cabang, merchant, atau brand", example: "Nostro Cafe" },
-  { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Pakai kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
+  { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
 ] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
 const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));
@@ -49,7 +49,7 @@ export function renderTemplate(body: string, vars: Partial<Record<TemplateVariab
 }
 
 /** {{hadiah}} for a message without a reward: an invitation, so the sentence around it still reads. */
-export const NO_REWARD_SENTENCE = "Mampir lagi kapan saja";
+export const NO_REWARD_SENTENCE = "Kunjungi kami kapan saja";
 
 /**
  * {{hadiah}}: the reward in one sentence, without a closing full stop (the styles add it). Amounts
@@ -65,9 +65,9 @@ export function rewardSentence(
       ? `diskon ${program.value}%${program.maxDiscount ? ` (maksimal ${formatIdr(program.maxDiscount)})` : ""}`
       : program.discountType === "amount"
         ? `potongan ${formatIdr(program.value)}`
-        : program.name.trim();
+        : `hadiah ${program.name.trim()}`;
   const minimum = program.minSpend > 0 ? ` dengan belanja minimal ${formatIdr(program.minSpend)}` : "";
-  return `Pakai kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
+  return `Gunakan kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
 }
 
 export function formatDateId(date: Date): string {

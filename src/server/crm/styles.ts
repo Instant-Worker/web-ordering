@@ -8,7 +8,8 @@ import { getTemplate, templateVariables, validateTemplate, type AutomationTrigge
  * owner does not write a promo; they pick a style, and the name, sender, reward and dates fill the
  * blanks. Each style below is one template that must be registered word for word in the merchant's
  * Qontak account; the technical admin then enters its Qontak id on the platform's WhatsApp set-up
- * page. Copy reviewed by the PM CRM in the PR that added it (#400, answer 3).
+ * page. Copy reviewed by the PM CRM in the PR that added it (#400, answer 3; review on #438): final
+ * for Qontak registration. Santai says "Kakak", Singkat uses no pronoun, Formal says "Anda".
  *
  * Variables: {{nama}} first name, {{cabang}} sender name (store, merchant or brand; ADR-069),
  * {{hadiah}} one sentence about the reward or an invitation without one (always after a full stop or
@@ -41,22 +42,22 @@ export const STYLE_LABELS: Record<PromoStyle, string> = { santai: "Santai", sing
 const PROMO_BODIES: Record<PromoKind, Record<PromoStyle, string>> = {
   lapsed: {
     santai: "Halo {{nama}}, sudah lama nggak mampir ke {{cabang}}. Kami kangen! {{hadiah}}. Ditunggu ya.",
-    singkat: "Hai {{nama}}, kangen {{cabang}}? {{hadiah}}. Sampai ketemu.",
+    singkat: "Hai {{nama}}, sudah lama tidak ke {{cabang}}. {{hadiah}}. Sampai ketemu lagi ya.",
     formal: "Halo {{nama}}, sudah beberapa waktu Anda belum berkunjung ke {{cabang}}. {{hadiah}}. Kami tunggu kedatangan Anda.",
   },
   loyal: {
     santai: "Halo {{nama}}, makasih sudah sering mampir ke {{cabang}}. {{hadiah}}. Sampai ketemu lagi ya.",
-    singkat: "Hai {{nama}}, makasih jadi pelanggan setia {{cabang}}. {{hadiah}}. Sampai ketemu.",
+    singkat: "Hai {{nama}}, makasih sudah jadi pelanggan setia {{cabang}}. {{hadiah}}. Sampai ketemu lagi ya.",
     formal: "Halo {{nama}}, terima kasih atas kunjungan Anda selama ini di {{cabang}}. {{hadiah}}. Sampai jumpa.",
   },
   birthday: {
-    santai: "Selamat ulang tahun, {{nama}}! Salam hangat dari {{cabang}}. {{hadiah}}. Semoga harimu menyenangkan.",
-    singkat: "Selamat ulang tahun, {{nama}}! {{hadiah}}. Salam dari {{cabang}} untuk Anda.",
+    santai: "Selamat ulang tahun, {{nama}}! Salam hangat dari {{cabang}}. {{hadiah}}. Semoga hari Kakak menyenangkan.",
+    singkat: "Selamat ulang tahun, {{nama}}, dari {{cabang}}! {{hadiah}}. Sampai ketemu.",
     formal: "Selamat ulang tahun, {{nama}}. Kami di {{cabang}} turut berbahagia. {{hadiah}}. Sampai jumpa.",
   },
   everyone: {
-    santai: "Halo {{nama}}, ada kabar dari {{cabang}}. {{hadiah}}. Ditunggu ya.",
-    singkat: "Hai {{nama}}, salam dari {{cabang}}. {{hadiah}}. Sampai ketemu.",
+    santai: "Halo {{nama}}, ada kabar baru dari {{cabang}}. {{hadiah}}. Ditunggu ya.",
+    singkat: "Hai {{nama}}, ada kabar baru dari {{cabang}}. {{hadiah}}. Sampai ketemu lagi ya.",
     formal: "Halo {{nama}}, kami dari {{cabang}} ingin berbagi kabar. {{hadiah}}. Terima kasih.",
   },
 };
@@ -85,8 +86,8 @@ const ACCOUNT_BODIES: Record<AccountTrigger, { label: string; bodies: Record<Aut
   tier_upgraded: {
     label: "Naik level",
     bodies: {
-      santai: "Selamat {{nama}}, sekarang Kakak level {{tier}} di {{cabang}}. Makasih sudah sering mampir.",
-      formal: "Selamat {{nama}}, Anda kini berada di level {{tier}} di {{cabang}}. Terima kasih atas kunjungan Anda.",
+      santai: "Selamat, {{nama}}! Sekarang Kakak sudah level {{tier}} di {{cabang}}. Makasih sudah sering mampir.",
+      formal: "Selamat, {{nama}}. Anda kini berada di level {{tier}} di {{cabang}}. Terima kasih atas kunjungan Anda.",
     },
   },
 };
