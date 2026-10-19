@@ -44,20 +44,21 @@ export { SOURCE_LABELS } from "@/lib/reports/labels";
 export { LEDGER_LABELS } from "@/server/crm/labels";
 
 export const MESSAGE_STATUS: Record<string, { label: string; tone: string }> = {
-  queued: { label: "Antre", tone: "warn" },
+  queued: { label: "Menunggu dikirim", tone: "warn" },
   sent: { label: "Terkirim", tone: "accent" },
   delivered: { label: "Sampai", tone: "good" },
   read: { label: "Dibaca", tone: "good" },
   failed: { label: "Gagal", tone: "bad" },
   suppressed: { label: "Tidak dikirim", tone: "" },
-  holdout: { label: "Grup pembanding", tone: "" },
+  holdout: { label: "Sengaja tidak dikirimi", tone: "" },
 };
 
 export const SUPPRESSED_REASONS: Record<string, string> = {
-  no_consent: "belum setuju menerima promo",
-  no_address: "tidak ada nomor/email",
+  no_consent: "tidak setuju terima promo",
+  no_address: "tanpa nomor atau email",
   customer_inactive: "profil tidak aktif",
-  template_not_approved: "template belum disetujui",
+  template_not_approved: "isi pesan belum disetujui",
   voucher_unavailable: "voucher tidak aktif",
-  campaign_cancelled: "kampanye dibatalkan",
+  campaign_cancelled: "promo dibatalkan",
+  promo_cap: "sudah menerima promo minggu ini",
 };

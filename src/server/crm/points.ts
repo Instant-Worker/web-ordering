@@ -280,7 +280,7 @@ export async function holdPointsForOrder(
     if (!program.isActive) throw new CrmError("Program poin sedang tidak aktif.", "program_inactive");
     await lockCustomer(trx, input.merchantId, input.customerId);
     if (program.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
-      throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
+      throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
     }
     // A new hold for the same order replaces the old one.
     const previous = await trx

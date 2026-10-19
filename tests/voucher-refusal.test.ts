@@ -1,7 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { getOrderingCopy } from "@/lib/ordering/copy";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { getOrderingCopy, VOUCHER_REFUSAL_CODES } from "@/lib/ordering/copy";
 
 vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => ({}) }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => {} }) }));
@@ -12,6 +14,9 @@ const { VoucherRefusal } = await import("@/components/ordering/CheckoutExperienc
 const copy = getOrderingCopy("id");
 
 /*
+ * Reachable only when the programme's switch is off: with it on and no sender, loyaltyView sets
+ * `available` false and checkout shows no voucher section at all (src/server/order/loyalty.ts).
+ *
  * A voucher refused at checkout (ADR-064, ADR-067). A voucher needs a number verified by WhatsApp code:
  * with a sender the guest gets "Verifikasi nomor", which opens the sheet that sends the code. Without
  * one (Qontak not set up) the guest reads one voucher sentence, never the server's "verify with a code"
@@ -43,6 +48,28 @@ describe("a voucher refused at checkout", () => {
     const html = render({ code: "verification_required", message: SERVER_MESSAGE }, true);
     expect(alerts(html)).toEqual([SERVER_MESSAGE]);
     expect(buttons(html)).toEqual([copy.loyalty.verifyForVoucher]);
+  });
+
+  it("in English: the reason for each refusal the server names, and the general sentence for one it does not (#424 review)", async () => {
+    const en = getOrderingCopy("en");
+    const reason = (code: string) => alerts(render({ code, message: "Pesan server dalam bahasa Indonesia." }, true, "en"))[0];
+    expect(reason("min_spend")).toBe(en.voucherReasons.min_spend);
+    expect(reason("expired")).toBe(en.voucherReasons.expired);
+    expect(reason("per_customer")).toBe(en.voucherReasons.per_customer);
+    expect(reason("verification_required")).toBe(en.voucherReasons.verification_required);
+    expect(reason("something_new")).toBe(en.orderError.voucher_unavailable);
+    // Every refusal code the server can send has an English sentence, and none says the Indonesian one.
+    for (const code of VOUCHER_REFUSAL_CODES) {
+      expect(en.voucherReasons[code], code).toBeTruthy();
+      expect(reason(code)).not.toContain("Pesan server");
+    }
+    // The list holds every code the server refuses a voucher with, so a new one gets its English sentence.
+    const sources = await Promise.all(["src/server/crm/vouchers.ts", "src/server/order/place.ts"].map((file) => readFile(path.join(process.cwd(), file), "utf8")));
+    const serverCodes = new Set(sources.flatMap((source) => [...source.matchAll(/ok: false,[\s\S]{0,200}?code: "(\w+)"/g)].map((m) => m[1])));
+    expect([...serverCodes].filter((code) => !(VOUCHER_REFUSAL_CODES as readonly string[]).includes(code))).toEqual([]);
+    expect(serverCodes.has("min_spend")).toBe(true);
+    // In Indonesian the server's own sentence stays, since it can carry amounts such as the minimum spend.
+    expect(alerts(render({ code: "min_spend", message: "Minimal belanja Rp50.000 untuk voucher ini." }, true))).toEqual(["Minimal belanja Rp50.000 untuk voucher ini."]);
   });
 
   it("any other refusal: the server's sentence alone, whether or not codes can be sent", () => {

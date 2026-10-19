@@ -11,7 +11,7 @@ import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_u
 export const metadata = { title: "Daftar pelanggan · Servana Studio" };
 
 const SORTS: { value: NonNullable<CustomerListQuery["sort"]>; label: string }[] = [
-  { value: "recent", label: "Terakhir order" },
+  { value: "recent", label: "Terakhir datang" },
   { value: "spend", label: "Belanja terbesar" },
   { value: "points", label: "Poin terbanyak" },
   { value: "new", label: "Baru bergabung" },
@@ -53,7 +53,7 @@ export default async function CustomersPage({
           <h1>Pelanggan</h1>
           <p className="admin-muted">
             {formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.
-            {storeScope && " Hanya pelanggan yang pernah order di toko yang Anda kelola. Order, total belanja, dan poin mereka dihitung dari semua toko."}
+            {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Pesanan, total belanja, dan poin mereka dihitung dari semua cabang."}
           </p>
         </div>
       </header>
@@ -64,9 +64,9 @@ export default async function CustomersPage({
           <input type="search" name="q" defaultValue={query.q ?? ""} placeholder="Nama, nomor HP, atau email" />
         </label>
         <label>
-          Tier
+          Level
           <select name="tier" defaultValue={tierId ?? ""}>
-            <option value="">Semua tier</option>
+            <option value="">Semua level</option>
             {tiers.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -93,25 +93,25 @@ export default async function CustomersPage({
         {result.items.length === 0 ? (
           <div className="crm-empty">
             <strong>{query.q ? "Tidak ada yang cocok" : "Belum ada pelanggan"}</strong>
-            <span>{query.q ? "Coba nomor HP tanpa 0 di depan, atau sebagian nama." : "Pelanggan muncul di sini setelah order pertama dengan nomor HP atau email."}</span>
+            <span>{query.q ? "Coba nomor HP tanpa 0 di depan, atau sebagian nama." : "Pelanggan muncul di sini setelah pesanan pertama dengan nomor HP atau email."}</span>
           </div>
         ) : (
           <table className="crm-table">
             <thead>
               <tr>
                 <th scope="col">Pelanggan</th>
-                <th scope="col">Tier</th>
+                <th scope="col">Level</th>
                 <th scope="col" className="crm-num">
                   Poin
                 </th>
                 <th scope="col" className="crm-num crm-hide-sm">
-                  Order
+                  Pesanan
                 </th>
                 <th scope="col" className="crm-num crm-hide-sm">
                   Total belanja
                 </th>
                 <th scope="col" className="crm-hide-sm">
-                  Terakhir order
+                  Terakhir datang
                 </th>
               </tr>
             </thead>

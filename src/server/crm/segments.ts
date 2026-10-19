@@ -114,9 +114,9 @@ export interface KnownSegmentIds {
 }
 
 export function checkSegmentIds(rules: SegmentRules, known: KnownSegmentIds): void {
-  checkKnownIds(rules.tierIds, known.tierIds, "Tier yang dipilih tidak ditemukan. Muat ulang halaman.");
+  checkKnownIds(rules.tierIds, known.tierIds, "Level yang dipilih tidak ditemukan. Muat ulang halaman.");
   checkKnownIds(rules.boughtDishIds, known.dishIds, "Menu yang dipilih tidak ditemukan. Muat ulang halaman.");
-  checkKnownIds(rules.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+  checkKnownIds(rules.storeIds, known.storeIds, "Cabang yang dipilih tidak ditemukan. Muat ulang halaman.");
 }
 
 /**
@@ -198,7 +198,8 @@ export interface SegmentSummary {
 }
 
 export async function listSegments(db: CrmConn, merchantId: string): Promise<SegmentSummary[]> {
-  const rows = await db.selectFrom("crm_segments").selectAll().where("merchant_id", "=", merchantId).orderBy("name").execute();
+  // A group made for one promo stays with that promo and is not offered again (ADR-069).
+  const rows = await db.selectFrom("crm_segments").selectAll().where("merchant_id", "=", merchantId).where("is_one_off", "=", false).orderBy("name").execute();
   return rows.map((row) => ({
     id: row.id,
     name: row.name,
@@ -225,12 +226,12 @@ export async function saveSegment(
   db: CrmConn,
   merchantId: string,
   id: string | null,
-  input: { name: string; description: string | null; rules: SegmentRules },
+  input: { name: string; description: string | null; rules: SegmentRules; /** Made for one promo; hidden from the list (ADR-069). New rows only. */ oneOff?: boolean },
   now = new Date(),
   known?: KnownSegmentIds,
 ): Promise<string> {
   const name = input.name.trim();
-  if (!name || name.length > 80) throw new CrmError("Nama segmen wajib diisi, maksimal 80 karakter.");
+  if (!name || name.length > 80) throw new CrmError("Nama kelompok pelanggan wajib diisi, maksimal 80 karakter.");
   const rules = parseSegmentRules(input.rules);
   if (known) checkSegmentIds(rules, known);
   try {
@@ -247,15 +248,15 @@ export async function saveSegment(
       : (
           await db
             .insertInto("crm_segments")
-            .values({ merchant_id: merchantId, name, description: input.description?.trim() || null, rules: JSON.stringify(rules) })
+            .values({ merchant_id: merchantId, name, description: input.description?.trim() || null, rules: JSON.stringify(rules), is_one_off: input.oneOff ?? false })
             .returning("id")
             .executeTakeFirstOrThrow()
         ).id;
-    if (!segmentId) throw new CrmError("Segmen tidak ditemukan.", "not_found");
+    if (!segmentId) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
     await refreshSegment(db, merchantId, segmentId, now);
     return segmentId;
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "23505") throw new CrmError("Nama segmen ini sudah dipakai.");
+    if (error instanceof Error && "code" in error && error.code === "23505") throw new CrmError("Nama kelompok pelanggan ini sudah dipakai.");
     throw error;
   }
 }
@@ -267,7 +268,7 @@ export async function deleteSegment(db: CrmConn, merchantId: string, segmentId: 
     .where("merchant_id", "=", merchantId)
     .where("segment_id", "=", segmentId)
     .executeTakeFirst();
-  if (used) throw new CrmError("Segmen ini dipakai kampanye, jadi tidak bisa dihapus.");
+  if (used) throw new CrmError("Kelompok pelanggan ini dipakai promo, jadi tidak bisa dihapus.");
   await db.deleteFrom("crm_segments").where("merchant_id", "=", merchantId).where("id", "=", segmentId).execute();
 }
 
@@ -281,7 +282,7 @@ export async function refreshSegment(db: CrmConn, merchantId: string, segmentId:
       .where("id", "=", segmentId)
       .forUpdate()
       .executeTakeFirst();
-    if (!segment) throw new CrmError("Segmen tidak ditemukan.", "not_found");
+    if (!segment) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
     const rules = parseSegmentRules(segment.rules);
     await trx.deleteFrom("crm_segment_members").where("merchant_id", "=", merchantId).where("segment_id", "=", segmentId).execute();
     await trx

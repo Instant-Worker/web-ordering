@@ -202,6 +202,8 @@ export async function submitGuestFeedback(
 export interface FeedbackFilter {
   storeId?: string | null;
   rating?: number | null;
+  /** Ratings up to this one: 3 for Studio's "Perlu ditindak (nilai 1-3)" (#400). */
+  maxRating?: number | null;
   /** Inclusive start. */
   from?: Date | null;
   /** Exclusive end. */
@@ -214,6 +216,23 @@ export interface FeedbackQuery {
   rating: string;
   from: string;
   to: string;
+}
+
+/** The `rating` query value for ratings below the review-link threshold, Studio's default view (#400). */
+export const NEEDS_ACTION = "low";
+
+/**
+ * A link that opens a chat or an email to a guest who asked to be contacted: wa.me for WhatsApp
+ * (an Indonesian 0 becomes 62), mailto for email. Null when the value cannot be one.
+ */
+export function contactLink(channel: string, value: string): string | null {
+  if (channel === "whatsapp") {
+    let digits = value.replace(/\D/g, "");
+    if (digits.startsWith("0")) digits = `62${digits.slice(1)}`;
+    return /^\d{8,15}$/.test(digits) ? `https://wa.me/${digits}` : null;
+  }
+  if (channel === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? `mailto:${value.trim()}` : null;
+  return null;
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -237,13 +256,14 @@ export function parseFeedbackQuery(query: Record<string, string | string[] | und
     return (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
   };
   const store = storeIds.has(one("store")) ? one("store") : "";
-  const rating = /^[1-5]$/.test(one("rating")) ? one("rating") : "";
+  const rating = /^[1-5]$/.test(one("rating")) || one("rating") === NEEDS_ACTION ? one("rating") : "";
   const from = wibDay(one("from"));
   const to = wibDay(one("to"));
   return {
     filter: {
       storeId: store || null,
-      rating: rating ? Number(rating) : null,
+      rating: rating && rating !== NEEDS_ACTION ? Number(rating) : null,
+      ...(rating === NEEDS_ACTION ? { maxRating: HIGH_RATING - 1 } : {}),
       from,
       to: to ? new Date(to.getTime() + 86_400_000) : null,
     },
@@ -257,6 +277,7 @@ function scoped(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scop
   if (scope) query = scope.length ? query.where("f.store_id", "in", [...scope]) : query.where(sql<boolean>`false`);
   if (filter.storeId) query = query.where("f.store_id", "=", filter.storeId);
   if (withRating && filter.rating) query = query.where("f.rating", "=", filter.rating);
+  if (withRating && filter.maxRating) query = query.where("f.rating", "<=", filter.maxRating);
   if (filter.from) query = query.where("f.created_at", ">=", filter.from);
   if (filter.to) query = query.where("f.created_at", "<", filter.to);
   return query;
@@ -365,7 +386,7 @@ const wib = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "
 export async function feedbackCsvLines(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope): Promise<string[]> {
   const found = (await rows(db, merchantId, filter, scope).limit(FEEDBACK_EXPORT_MAX).execute()).map(toRow);
   return [
-    csvLine(["Waktu (WIB)", "Toko", "No. pesanan", "Cara pesan", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
+    csvLine(["Waktu (WIB)", "Cabang", "No. pesanan", "Cara pesan", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
     ...found.map((row) =>
       csvLine([
         wib.format(row.createdAt),

@@ -81,6 +81,17 @@
     transform var(--motion-fast) var(--crm-ease);
 }
 
+/* A label with a second line, such as "Kirim pesan / lewat WhatsApp". */
+.crm-tab-label {
+  display: grid;
+  line-height: 1.15;
+}
+
+.crm-tab-label small {
+  font-size: 0.72rem;
+  font-weight: 500;
+}
+
 .crm-tabs a:hover {
   background: var(--crm-surface);
   color: var(--crm-ink);
@@ -100,11 +111,10 @@
 /* The current tab's own pages, as a quieter second row. */
 .crm-subtabs {
   display: flex;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 0 4px;
   margin: -12px -4px 16px;
   padding: 0 4px 4px;
-  overflow-x: auto;
-  scrollbar-width: none;
   border-bottom: 1px solid var(--crm-line);
 }
 
@@ -569,6 +579,19 @@
   font-weight: 600;
 }
 
+/* "Hubungi" next to a guest's request to be contacted (#400). */
+.feedback-comment small.feedback-contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback-contact .admin-button {
+  min-height: 44px;
+  font-size: 0.9rem;
+}
+
 .feedback-show-sm {
   display: none;
 }
@@ -966,39 +989,6 @@
 
 /* ---------------------------------------------------------------- Reports */
 
-.crm-report-switch {
-  display: inline-flex;
-  gap: 4px;
-  margin-bottom: 14px;
-  padding: 4px;
-  border: 1px solid var(--crm-line);
-  border-radius: 999px;
-  background: var(--crm-surface);
-}
-
-.crm-report-switch a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  color: var(--crm-muted);
-  font-weight: 600;
-  text-decoration: none;
-  transition:
-    background-color var(--motion-fast) var(--crm-ease),
-    color var(--motion-fast) var(--crm-ease);
-}
-
-.crm-report-switch a:hover {
-  color: var(--crm-ink);
-}
-
-.crm-report-switch a[aria-current="page"] {
-  background: var(--crm-accent-soft);
-  color: var(--crm-accent);
-}
-
 .crm-report-filters {
   display: grid;
   gap: 12px;
@@ -1275,4 +1265,133 @@
   to {
     background-position: -200% 0;
   }
+}
+
+/* Starter pack (#400 unit 8): one card, one tap; the toast keeps "Batalkan" for 6 seconds. */
+.crm-starter {
+  display: grid;
+  gap: 12px;
+}
+
+.crm-starter h2 {
+  margin: 0;
+}
+
+.crm-starter-lines {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+.crm-starter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.crm-starter-chips label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--crm-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.crm-starter-chips label.is-on {
+  color: var(--crm-accent);
+  font-weight: 700;
+  background: var(--crm-accent-soft);
+  border-color: var(--crm-accent);
+}
+
+.crm-starter-chips label:focus-within {
+  outline: 3px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+.crm-starter-chips input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.crm-starter-other {
+  display: grid;
+  gap: 4px;
+  max-width: 360px;
+  margin-top: 8px;
+}
+
+.crm-starter-other select {
+  min-height: 48px;
+}
+
+.crm-starter-wait {
+  color: var(--crm-warn);
+}
+
+.crm-starter-apply {
+  justify-self: start;
+  min-height: 48px;
+}
+
+.crm-starter-note,
+.crm-starter-own {
+  margin: 0;
+}
+
+.crm-starter-toast {
+  position: fixed;
+  z-index: 70;
+  left: 50%;
+  bottom: calc(var(--studio-tabbar-h, 0px) + 16px);
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 10px 10px 18px;
+  color: #fff;
+  background: var(--studio-ink, #1d1c1a);
+  border-radius: 16px;
+  box-shadow: var(--crm-shadow);
+  transform: translateX(-50%);
+}
+
+.crm-starter-toast button {
+  min-height: 48px;
+  padding: 0 16px;
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  background: transparent;
+  border: 2px solid rgb(255 255 255 / 60%);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.crm-starter-toast button:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.crm-starter-runs ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.crm-starter-runs li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  align-items: center;
+  justify-content: space-between;
 }

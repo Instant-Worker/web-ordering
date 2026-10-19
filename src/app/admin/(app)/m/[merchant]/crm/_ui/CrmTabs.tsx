@@ -8,7 +8,8 @@ import { currentCrmTab, type CrmTab } from "@/lib/studio/crm-tabs";
 /**
  * The five CRM tabs, and the current tab's own sections under them. On a phone the tabs scroll
  * sideways; the strip starts at the tab left of the current one, so the current tab and a hint of
- * where it sits are always in view (design v45).
+ * where it sits are always in view (design v45). The sections wrap instead of scrolling, so none is
+ * cut off or hidden past the edge of a phone (#407 persona test).
  */
 export function CrmTabs({ tabs }: { tabs: CrmTab[] }) {
   const pathname = usePathname();
@@ -28,7 +29,14 @@ export function CrmTabs({ tabs }: { tabs: CrmTab[] }) {
       <nav ref={stripRef} className="crm-tabs" aria-label="Bagian pelanggan">
         {tabs.map((tab) => (
           <Link key={tab.href} href={tab.href} aria-current={current?.tab.href === tab.href ? "page" : undefined}>
-            {tab.label}
+            {tab.hint ? (
+              <span className="crm-tab-label">
+                {tab.label}
+                <small>{tab.hint}</small>
+              </span>
+            ) : (
+              tab.label
+            )}
           </Link>
         ))}
       </nav>

@@ -178,12 +178,15 @@ export interface CrmCampaigns {
   attribution_days: Generated<number>;
   created_at: Generated<Timestamp>;
   created_by: string | null;
+  creation_key: string | null;
   holdout_percent: Generated<number>;
+  holdout_seed: string | null;
   id: Generated<string>;
   merchant_id: string;
   name: string;
   scheduled_at: Timestamp | null;
   segment_id: string;
+  source_campaign_id: string | null;
   started_at: Timestamp | null;
   status: Generated<string>;
   template_id: string;
@@ -296,6 +299,7 @@ export interface CrmMessages {
   body: string | null;
   campaign_id: string | null;
   channel: string;
+  claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -466,9 +470,11 @@ export interface CrmPrograms {
   max_redeem_percent: Generated<number>;
   merchant_id: string;
   min_redeem_points: Generated<number>;
+  mode: Generated<string>;
   nightly_run_at: Timestamp | null;
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
+  promo_cap_days: Generated<number>;
   redeem_requires_verified: Generated<boolean>;
   saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
@@ -486,12 +492,27 @@ export interface CrmSegments {
   created_at: Generated<Timestamp>;
   description: string | null;
   id: Generated<string>;
+  is_one_off: Generated<boolean>;
   member_count: Generated<number>;
   merchant_id: string;
   name: string;
   refreshed_at: Timestamp | null;
   rules: Generated<Json>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface CrmSetupRuns {
+  applied: Json;
+  before: Json;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  creation_key: string;
+  id: Generated<string>;
+  merchant_id: string;
+  mode: string;
+  preset: string;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
 }
 
 export interface CrmTierChanges {
@@ -538,6 +559,7 @@ export interface CrmVoucherPrograms {
   free_dish_id: string | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  is_one_off: Generated<boolean>;
   max_discount: Int8 | null;
   merchant_id: string;
   min_spend: Generated<Int8>;
@@ -1384,6 +1406,7 @@ export interface Orders {
   id: Generated<string>;
   idempotency_key: string | null;
   is_test: Generated<boolean>;
+  kitchen_awaits_payment: Generated<boolean>;
   kitchen_release_at: Timestamp | null;
   kitchen_released_at: Timestamp | null;
   merchant_id: string;
@@ -2189,6 +2212,7 @@ export interface DB {
   crm_programs: CrmPrograms;
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
+  crm_setup_runs: CrmSetupRuns;
   crm_tier_changes: CrmTierChanges;
   crm_tiers: CrmTiers;
   crm_tracking_sessions: CrmTrackingSessions;
