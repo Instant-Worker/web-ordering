@@ -245,7 +245,7 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     const cash = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
     await db.updateTable("store_payment_methods").set({ sources: ["kiosk"] }).where("store_id", "=", STORE).where("merchant_payment_method_id", "=", cash.id).execute();
     await expect(saveStoreMethods(db, OWNER, STORE, list)).rejects.toThrow(
-      "Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir. Tunai atau EDC toko ini tidak dipakai di Kasir: nyalakan Tunai di Kasir, atau salin ulang dari cabang.",
+      "Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir. Tunai atau EDC toko ini tidak dipakai di Kasir: pilih “Ikut semua toko” di Pembayaran toko ini, atau salin ulang dari cabang.",
     );
     expect(await sourcesOf("cash_at_counter")).toEqual(["kiosk"]);
   });
