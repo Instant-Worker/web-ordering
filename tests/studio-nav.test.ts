@@ -48,6 +48,18 @@ describe("Studio navigation groups (#188)", () => {
     expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Laba rugi", "Shift kasir"]);
   });
 
+  it("shows Pelanggan in Hari ini only to roles that may read CRM, so a cashier never sees it (#400, PM ordering)", () => {
+    const labels = (groups: ReturnType<typeof studioNavGroups>) => groups.flatMap((g) => g.items.map((i) => i.label));
+    const today = (groups: ReturnType<typeof studioNavGroups>) => groups.find((g) => g.id === "today")?.items.map((i) => i.label);
+    expect(today(studioNavGroups(BASE, only("report.read", "crm.read")))).toEqual(["Ringkasan", "Pesanan", "Pelanggan"]);
+    // Every permission but CRM's: no Pelanggan anywhere.
+    expect(labels(studioNavGroups(BASE, (code) => !code.startsWith("crm."), { summary: true }))).not.toContain("Pelanggan");
+    // The starter Kasir role, as the merchant layout builds it.
+    const kasir = { permissions: new Set(STARTER_ROLES.find((r) => r.name === "Kasir")!.permissions) };
+    expect(kasir.permissions.has("crm.read")).toBe(false);
+    expect(labels(studioNavFor(BASE, kasir, { summary: false }))).not.toContain("Pelanggan");
+  });
+
   it("lists Saran tambahan under Menu for anyone who may read CRM, and nowhere else (#400)", () => {
     const crm = studioNavGroups(BASE, only("crm.read"));
     expect(crm.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([
