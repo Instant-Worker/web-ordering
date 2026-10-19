@@ -90,13 +90,15 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
 const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "Asia/Jakarta" });
 const dayOfMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", timeZone: "Asia/Jakarta" });
 
-/** "1-19 Oktober, dibanding 1-19 September": the two spans of the Ringkasan numbers. */
+/** "1–19 September": the days a period covers, named as the owner reads them (PM CRM on #511). */
+export function periodLabel(p: { from: Date; to: Date }): string {
+  const lastDay = dayOfMonth.format(new Date(Math.max(p.from.getTime(), p.to.getTime() - 1)));
+  return `${lastDay === "1" ? "1" : `1\u2013${lastDay}`} ${monthName.format(p.from)}`;
+}
+
+/** "1–19 Oktober, dibanding 1–19 September": the two spans of the Ringkasan numbers. */
 export function monthHeading(periods: MonthNumbers["periods"]): string {
-  const span = (p: { from: Date; to: Date }) => {
-    const lastDay = dayOfMonth.format(new Date(Math.max(p.from.getTime(), p.to.getTime() - 1)));
-    return `${lastDay === "1" ? "1" : `1-${lastDay}`} ${monthName.format(p.from)}`;
-  };
-  return `${span(periods.current)}, dibanding ${span(periods.previous)}`;
+  return `${periodLabel(periods.current)}, dibanding ${periodLabel(periods.previous)}`;
 }
 
 export interface MonthCard {
@@ -104,16 +106,16 @@ export interface MonthCard {
   label: string;
   value: number;
   format: "number" | "percent" | "rupiah";
-  /** "+12 dari bulan lalu"; the tone says whether the change is good news. */
+  /** "+12 dibanding 1–19 September"; the tone says whether the change is good news. */
   change: string;
   tone: "good" | "warn" | "";
   sentence: string;
 }
 
-function change(current: number, previous: number, show: (n: number) => string): { change: string; tone: MonthCard["tone"] } {
+function change(current: number, previous: number, show: (n: number) => string, against: string): { change: string; tone: MonthCard["tone"] } {
   const diff = current - previous;
-  if (diff === 0) return { change: "sama dengan bulan lalu", tone: "" };
-  return { change: `${diff > 0 ? "+" : "\u2212"}${show(Math.abs(diff))} dari bulan lalu`, tone: diff > 0 ? "good" : "warn" };
+  if (diff === 0) return { change: `sama dengan ${against}`, tone: "" };
+  return { change: `${diff > 0 ? "+" : "\u2212"}${show(Math.abs(diff))} dibanding ${against}`, tone: diff > 0 ? "good" : "warn" };
 }
 
 /**
@@ -123,8 +125,9 @@ function change(current: number, previous: number, show: (n: number) => string):
  */
 export function monthCards(numbers: MonthNumbers): MonthCard[] {
   const { current, previous } = numbers;
+  const against = periodLabel(numbers.periods.previous);
   const rate = (f: MonthNumbers["current"]) => (f.buyers ? Math.round((f.returning / f.buyers) * 100) : 0);
-  const newChange = change(current.newMembers, previous.newMembers, formatNumber);
+  const newChange = change(current.newMembers, previous.newMembers, formatNumber, against);
   const cards: MonthCard[] = [
     {
       key: "new",
@@ -134,7 +137,7 @@ export function monthCards(numbers: MonthNumbers): MonthCard[] {
       ...newChange,
       sentence:
         newChange.tone === "warn"
-          ? "Lebih sedikit tamu mendaftar dari bulan lalu. Ingatkan kasir menanyakan nomor HP saat membayar."
+          ? "Lebih sedikit tamu mendaftar dibanding bulan lalu. Ingatkan kasir menanyakan nomor HP saat membayar."
           : "Tamu yang mengisi nomor HP atau email saat memesan.",
     },
     {
@@ -142,7 +145,7 @@ export function monthCards(numbers: MonthNumbers): MonthCard[] {
       label: "datang lagi",
       value: rate(current) / 100,
       format: "percent",
-      ...change(rate(current), rate(previous), (n) => `${n}%`),
+      ...change(rate(current), rate(previous), (n) => `${n}%`, against),
       sentence: current.buyers
         ? `${formatNumber(current.returning)} dari ${formatNumber(current.buyers)} pelanggan yang memesan bulan ini sudah pernah datang sebelumnya.`
         : "Belum ada pelanggan terdaftar yang memesan bulan ini.",
@@ -152,7 +155,7 @@ export function monthCards(numbers: MonthNumbers): MonthCard[] {
       label: "belanja pelanggan terdaftar",
       value: current.memberRevenue,
       format: "rupiah",
-      ...change(current.memberRevenue, previous.memberRevenue, formatIdr),
+      ...change(current.memberRevenue, previous.memberRevenue, formatIdr, against),
       sentence: "Dari pesanan selesai pelanggan terdaftar, setelah refund.",
     },
   ];
@@ -162,7 +165,7 @@ export function monthCards(numbers: MonthNumbers): MonthCard[] {
       label: "poin beredar",
       value: current.pointsValue,
       format: "rupiah",
-      ...change(current.pointsValue, previous.pointsValue, formatIdr),
+      ...change(current.pointsValue, previous.pointsValue, formatIdr, against),
       // More points out is neither good nor bad by itself.
       tone: "",
       sentence: "Poin yang belum ditukar pelanggan, dihitung dengan perkiraan nilai 1 poin.",

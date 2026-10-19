@@ -21,6 +21,13 @@ const figures = (over: Partial<MonthFigures> = {}): MonthFigures => ({
 });
 
 describe("Ringkasan month numbers, pure (#400 unit 9)", () => {
+  it("names the dates each change compares with, even on the first of the month", () => {
+    const first = comparablePeriods(new Date("2026-10-01T03:00:00Z"));
+    expect(monthHeading(first)).toBe("1 Oktober, dibanding 1 September");
+    const cards = monthCards({ periods: first, current: figures({ newMembers: 1 }), previous: figures() });
+    expect(cards[0].change).toBe("+1 dibanding 1 September");
+  });
+
   it("compares this month so far with the same days of last month, in Jakarta time", () => {
     const p = comparablePeriods(now);
     expect(p.current.from.toISOString()).toBe("2026-09-30T17:00:00.000Z");
@@ -30,8 +37,8 @@ describe("Ringkasan month numbers, pure (#400 unit 9)", () => {
     // On 31 March, February ends first: the comparison stops at the end of February.
     const march = comparablePeriods(new Date("2026-03-31T10:00:00Z"));
     expect(march.previous.to.toISOString()).toBe(march.current.from.toISOString());
-    expect(monthHeading(march)).toBe("1-31 Maret, dibanding 1-28 Februari");
-    expect(monthHeading(p)).toBe("1-19 Oktober, dibanding 1-19 September");
+    expect(monthHeading(march)).toBe("1–31 Maret, dibanding 1–28 Februari");
+    expect(monthHeading(p)).toBe("1–19 Oktober, dibanding 1–19 September");
   });
 
   it("gives each number a change against last month and one sentence", () => {
@@ -42,10 +49,10 @@ describe("Ringkasan month numbers, pure (#400 unit 9)", () => {
     };
     const cards = monthCards(numbers);
     expect(cards.map((c) => [c.key, c.change, c.tone])).toEqual([
-      ["new", "+12 dari bulan lalu", "good"],
-      ["returning", "−3% dari bulan lalu", "warn"],
-      ["revenue", "sama dengan bulan lalu", ""],
-      ["points", "+Rp20.000 dari bulan lalu", ""],
+      ["new", "+12 dibanding 1–19 September", "good"],
+      ["returning", "−3% dibanding 1–19 September", "warn"],
+      ["revenue", "sama dengan 1–19 September", ""],
+      ["points", "+Rp20.000 dibanding 1–19 September", ""],
     ]);
     expect(cards[1].value).toBeCloseTo(0.31);
     expect(cards[1].sentence).toBe("31 dari 100 pelanggan yang memesan bulan ini sudah pernah datang sebelumnya.");
