@@ -1102,7 +1102,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const staff = { merchantId: MERCHANT, membershipId: null, permissions: new Set(["payment.config"]) };
     const error = await saveMidtransAccount(db, staff, { enabled: false, environment: "sandbox", clientKey: CLIENT_KEY, serverKey: "SB-Mid-server-TESTONLYotherQRST", merchantCode: "" }).catch((e) => e);
     expect(error).toBeInstanceOf(PaymentConfigError);
-    expect(error.message).toContain("izin mengatur koneksi payment gateway");
+    expect(error.message).toContain("tidak punya izin mengubah akun Midtrans");
     expect(await getGatewayAccount(db, MERCHANT)).toEqual(before);
     expect((await db.selectFrom("integration_secrets").select("ciphertext").executeTakeFirstOrThrow()).ciphertext).toBe(secret.ciphertext);
     // Payment methods stay under payment.config alone.

@@ -246,7 +246,7 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
     }
     const percent = parseFeePercent(input.feePercent);
     if (isCash(input.code) && (input.feeFixed > 0 || Number(percent) > 0 || input.feeChargedToCustomer)) {
-      throw new PaymentConfigError("Tunai di kasir tidak punya biaya payment gateway.");
+      throw new PaymentConfigError("Tunai di kasir tidak punya biaya.");
     }
   }
 
@@ -273,8 +273,10 @@ export async function saveMerchantMethods(db: Kysely<DB>, actor: Actor, inputs: 
         integration_id: gateway && gatewayCanTake(gateway.provider_code, input.code) ? gateway.id : null,
       };
       const existing = before.find((m) => m.code === input.code);
-      // A method never switched on needs no row; leaving it out keeps the table to what the merchant uses.
-      if (!existing && !input.isEnabled) continue;
+      // A method never switched on needs no row, unless a fee was typed for it: that is kept for when it
+      // is switched on, instead of being dropped after "Tersimpan" (#492).
+      const typedFee = input.feeFixed > 0 || Number(values.fee_percent) > 0 || input.feeChargedToCustomer;
+      if (!existing && !input.isEnabled && !typedFee) continue;
       await trx
         .insertInto("merchant_payment_methods")
         .values({ merchant_id: actor.merchantId, payment_method_code: input.code, ...values })

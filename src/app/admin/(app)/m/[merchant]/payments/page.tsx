@@ -262,7 +262,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
             <p className="admin-muted">
               {canManageGateway
                 ? "Akun Anda hanya mengelola toko tertentu, jadi akun Midtrans hanya bisa dilihat."
-                : "Akun Anda tidak punya izin mengatur koneksi payment gateway, jadi akun Midtrans hanya bisa dilihat."}
+                : "Akun Anda tidak punya izin mengubah akun Midtrans, jadi akun ini hanya bisa dilihat."}
             </p>
           )}
         </ActionForm>
@@ -274,7 +274,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <span className="studio-icon-tile" aria-hidden="true"><Wallet size={20} /></span>
           <div>
             <h2 id="judul-metode">Metode untuk semua toko</h2>
-            <p>Biaya payment gateway dipakai untuk laporan; kalau dibebankan ke tamu, biaya tampil di checkout.</p>
+            <p>Biaya tiap metode pembayaran dipakai untuk laporan; kalau dibebankan ke tamu, biaya tampil di checkout.</p>
           </div>
         </header>
         <ActionForm action={saveMerchantMethodsAction.bind(null, slug)} className="admin-form studio-pay-merchant" aria-label="Metode untuk semua toko">
@@ -299,7 +299,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                         {method.name}
                       </label>
                       {cash ? (
-                        <span className="admin-muted">Tanpa biaya gateway</span>
+                        <span className="admin-muted">Tanpa biaya</span>
                       ) : (
                         <details className="studio-fee">
                           <summary>

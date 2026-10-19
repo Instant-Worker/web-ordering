@@ -34,7 +34,7 @@ async function run(action: StudioAction, slug: string, change: (actor: GatewayAc
   }
   if (!hasPermission(access, permission)) {
     trackStaffActionDenied(action, context);
-    return { error: "Akun Anda tidak punya izin mengatur koneksi payment gateway." };
+    return { error: "Akun Anda tidak punya izin mengubah akun Midtrans." };
   }
   try {
     const actor: GatewayActor = { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions };
