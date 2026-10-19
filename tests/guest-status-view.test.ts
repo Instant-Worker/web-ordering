@@ -11,6 +11,11 @@ describe("guest status view (#366)", () => {
     expect(guestStatusView({ status: "expired", paymentStatus: "unpaid", payment: { status: "paid" } })).toBe("paid_after_expiry");
   });
 
+  it("does not say the shop cancelled an order that its own payment ended, when the late payment waits for a refund", () => {
+    expect(guestStatusView({ status: "cancelled", paymentStatus: "unpaid", payment: { status: "paid" }, cancellation: { by: "payment" } })).toBe("paid_after_payment_end");
+    expect(guestStatusView({ status: "cancelled", paymentStatus: "unpaid", payment: { status: "paid" }, cancellation: { by: "store" } })).toBe("paid_after_cancel");
+  });
+
   it("keeps the other screens as they were", () => {
     expect(guestStatusView({ status: "expired", paymentStatus: "unpaid", payment: { status: "expired" } })).toBe("ended");
     expect(guestStatusView({ status: "expired", paymentStatus: "unpaid", payment: null })).toBe("ended");

@@ -141,13 +141,15 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
 
   // The guest's payment arrived after the payment time ran out and the order could not be revived (#366):
   // it waits for a refund, so the page never offers to pay again.
-  if (view === "paid_after_expiry") {
+  // The same when the order was ended by its own payment rather than by the shop: worded without blaming the shop.
+  if (view === "paid_after_expiry" || view === "paid_after_payment_end") {
+    const expired = view === "paid_after_expiry";
     return (
       <main className="success-screen success-screen--empty">
         <XCircle size={36} aria-hidden="true" />
-        <h1>{copy.paidAfterExpiryTitle}</h1>
+        <h1>{expired ? copy.paidAfterExpiryTitle : copy.paidAfterPaymentEndTitle}</h1>
         <p className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</p>
-        <p>{copy.paidAfterExpiryBody}</p>
+        <p>{expired ? copy.paidAfterExpiryBody : copy.paidAfterPaymentEndBody}</p>
       </main>
     );
   }

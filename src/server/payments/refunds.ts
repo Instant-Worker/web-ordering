@@ -51,8 +51,8 @@ function requireRefundPermission(actor: RefundActor) {
 
 /**
  * The pending refunds of the merchant's stores in `stores` (null: every store), joined as the Studio
- * list shows them. The list and the "Hari ini" badge read the same rows, so the badge never counts a
- * refund the list leaves out.
+ * list shows them. The list and the "Hari ini" badge read the same rows; the list shows the oldest 200
+ * of them, while the badge counts them all.
  */
 function pendingRefunds(db: Kysely<DB>, merchantId: string, stores: ReadonlySet<string> | null) {
   let query = db
@@ -72,7 +72,8 @@ function pendingRefunds(db: Kysely<DB>, merchantId: string, stores: ReadonlySet<
 }
 
 /**
- * How many refunds wait in the stores the actor manages, for Studio's "Hari ini" badge (#366). Zero for
+ * How many refunds wait in the stores the actor manages, for Studio's "Hari ini" badge (#366): the full
+ * total, not capped at the 200 rows listPendingRefunds shows, so a backlog is never under-reported. Zero for
  * staff without `payment.config`, who cannot open the list, rather than an error: the badge is on every page.
  */
 export async function countPendingRefunds(db: Kysely<DB>, actor: RefundActor): Promise<number> {
