@@ -2118,6 +2118,18 @@ export interface WebhookEvents {
   signature_valid: boolean;
 }
 
+export interface WhatsappInboundEvents {
+  from_phone: string | null;
+  id: Generated<string>;
+  merchant_id: string | null;
+  outcome: string;
+  payload: Json;
+  provider: string;
+  provider_message_id: string;
+  received_at: Generated<Timestamp>;
+  recipient_id: string | null;
+}
+
 export interface DB {
   brands: Brands;
   cash_movements: CashMovements;
@@ -2267,4 +2279,5 @@ export interface DB {
   user_sessions: UserSessions;
   users: Users;
   webhook_events: WebhookEvents;
+  whatsapp_inbound_events: WhatsappInboundEvents;
 }
