@@ -19,6 +19,7 @@ export type RateKind =
   | "guest_feedback_ip"
   | "payment_notification_ip"
   | "payment_notification_order"
+  | "whatsapp_inbound_ip"
   | "reservation_ip"
   | "reservation_store"
   | "reservation_cancel_ip"
@@ -67,6 +68,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Midtrans sends every merchant's notifications from its own few addresses, so the per-address limit
   // is only a backstop against a flood. Midtrans retries a notification that is refused.
   if (kind === "payment_notification_ip") return { limit: 6000, windowMs: 60 * 1000 };
+  // Qontak sends every inbound WhatsApp message to the business number from its own few addresses, so
+  // this is only a backstop against a flood before the secret is checked (ADR-065).
+  if (kind === "whatsapp_inbound_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above

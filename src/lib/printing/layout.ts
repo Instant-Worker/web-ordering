@@ -184,6 +184,15 @@ function storeHeader(sheet: Sheet, doc: StoreHeader) {
   if (doc.phone) sheet.text(doc.phone, { align: "center" });
 }
 
+/** A cancelled order's money back: "dikembalikan" once it left, "menunggu dikembalikan" while Studio still holds it. */
+function cancelRefunds(sheet: Sheet, doc: ReceiptDocument) {
+  for (const r of doc.refunds ?? []) {
+    // The method on its own line: "Menunggu dikembalikan" and a card's name do not fit one 58 mm row.
+    sheet.row(r.pending ? "Menunggu dikembalikan" : "Dikembalikan", formatRupiah(r.pending ? r.amount : -r.amount));
+    sheet.text(`  ${r.method}`);
+  }
+}
+
 function reprintMark(sheet: Sheet, reprint: boolean) {
   if (reprint) sheet.text("*** CETAK ULANG ***", { align: "center", bold: true });
 }
@@ -276,7 +285,10 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
   const dividerBefore = blocks.slice(0, Math.max(itemsAt, 0)).map((b) => b.type).lastIndexOf("divider");
   const answersAt = dividerBefore >= 0 ? dividerBefore : itemsAt;
   blocks.forEach((block, index) => {
-    if (index === Math.max(markAt, 0)) reprintMark(sheet, doc.reprint);
+    if (index === Math.max(markAt, 0)) {
+      reprintMark(sheet, doc.reprint);
+      if (doc.cancelled) sheet.text("*** DIBATALKAN ***", { align: "center", bold: true });
+    }
     if (index === answersAt) for (const answer of doc.formAnswers ?? []) sheet.text(`${answer.label}: ${answer.value}`);
     switch (block.type) {
       case "image": {
@@ -301,11 +313,19 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
         break;
       case "items":
         receiptItems(sheet, doc.items, { size: block.size, showOptions: block.showOptions, showNotes: block.showNotes });
+        if (doc.cancelled && doc.items.length === 0) sheet.text("Semua item dibatalkan");
         break;
       case "totals":
         sheet.row("Subtotal", formatRupiah(doc.subtotal));
         adjustments(sheet, doc.discounts, doc.charges);
         if (doc.roundingAmount) sheet.row("Pembulatan", formatRupiah(doc.roundingAmount));
+        if (doc.cancelled) {
+          // What it was sold for, then what it comes to now (QA round 1, review of #312).
+          sheet.row("Total semula", formatRupiah(doc.grandTotal));
+          sheet.row("TOTAL SETELAH BATAL", formatRupiah(0), { bold: true, size: block.totalSize });
+          if (!hasPayments) cancelRefunds(sheet, doc);
+          break;
+        }
         sheet.row("TOTAL", formatRupiah(doc.grandTotal), { bold: true, size: block.totalSize });
         if (!hasPayments && doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
         break;
@@ -314,6 +334,7 @@ function receipt(sheet: Sheet, doc: ReceiptDocument, opts: LayoutOptions) {
           sheet.rule();
           payments(sheet, doc.payments);
         }
+        if (doc.cancelled) cancelRefunds(sheet, doc);
         if (doc.outstanding > 0) sheet.row("BELUM DIBAYAR", formatRupiah(doc.outstanding), { bold: true });
         break;
       case "qr": {
@@ -458,9 +479,11 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
   if (s.closedAt) sheet.row("Tutup", formatDateTime(s.closedAt, opts.timeZone));
   sheet.rule();
   sheet.row("Kas awal", formatRupiah(s.openingCash));
-  sheet.row("Penjualan tunai", formatRupiah(s.cashSales));
+  sheet.row("Tunai diterima", formatRupiah(s.cashSales));
   sheet.row("Kas masuk", formatRupiah(s.cashIn));
   sheet.row("Kas keluar", formatRupiah(-s.cashOut));
+  // Cash given back from this drawer: without the row the paper did not add up to "Kas seharusnya" (QA round 1).
+  if (s.cashRefunds) sheet.row("Uang dikembalikan", formatRupiah(-s.cashRefunds));
   sheet.row("Kas seharusnya", formatRupiah(s.expectedCash), { bold: true });
   if (s.countedCash !== null) sheet.row("Kas dihitung", formatRupiah(s.countedCash), { bold: true });
   if (s.cashDifference !== null) sheet.row("Selisih", formatRupiah(s.cashDifference), { bold: true });
@@ -468,11 +491,18 @@ function shiftReport(sheet: Sheet, doc: ShiftReportDocument, opts: LayoutOptions
     sheet.rule();
     sheet.row("Pesanan", String(s.orderCount));
     if (s.cancelledOrderCount) sheet.row("Dibatalkan", String(s.cancelledOrderCount));
-    sheet.row("Penjualan", formatRupiah(s.salesTotal));
+    sheet.row("Penjualan bersih", formatRupiah(s.salesTotal));
     if (s.discountTotal) sheet.row("Diskon", formatRupiah(-s.discountTotal));
     if (s.payments.length) {
       sheet.rule();
-      for (const p of s.payments) sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+      for (const p of s.payments) {
+        sheet.row(`${p.name} (${p.count})`, formatRupiah(p.amount));
+        // "dikembalikan" is money that left; what still waits in Studio is printed apart and not taken
+        // off "bersih" (review of #312).
+        if (p.refunded) sheet.row(`  dikembalikan`, formatRupiah(-p.refunded));
+        if (p.refundPending) sheet.row(`  menunggu dikembalikan`, formatRupiah(p.refundPending));
+        if (p.refunded) sheet.row(`  bersih`, formatRupiah(p.amount - p.refunded));
+      }
     }
     if (s.edcTerminals?.length) {
       sheet.rule();

@@ -186,6 +186,12 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
         "pm.type",
         sql<number>`count(*)::int`.as("count"),
         sql<string>`sum(p.amount)`.as("amount"),
+        // Given back since on these payments (QA round 1: gross and net side by side, labelled). Only a
+        // `succeeded` refund is money that left; a `pending` one (EDC, QRIS) still waits in Studio "Refund
+        // menunggu" (ADR-057) and is counted apart, never taken off the net (review of #312). Both read
+        // `refunds_payment` (0069).
+        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')), 0)`.as("refunded"),
+        sql<string>`coalesce(sum((SELECT sum(r.amount) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'pending')), 0)`.as("refund_pending"),
       ])
       .where("p.shift_id", "=", shiftId)
       .where("p.status", "=", "paid")
@@ -316,7 +322,21 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
     cancelledOrderCount: orders.cancelled,
     salesTotal: Number(orders.sales),
     discountTotal: Number(orders.discounts),
-    payments: methods.map((m) => ({ method: m.code, name: m.display_name, type: m.type, count: m.count, amount: Number(m.amount) })),
+    /**
+     * Per method, what the shift's payments took (`amount`, gross, counting a payment for an order later
+     * cancelled), what was given back on them since (`refunded`, money that left: `succeeded`) and what
+     * still waits in Studio "Refund menunggu" (`refundPending`, EDC and QRIS; review of #312). `salesTotal`
+     * is net: it leaves out cancelled orders and counts each order at its total after voids.
+     */
+    payments: methods.map((m) => ({
+      method: m.code,
+      name: m.display_name,
+      type: m.type,
+      count: m.count,
+      amount: Number(m.amount),
+      refunded: Number(m.refunded),
+      refundPending: Number(m.refund_pending),
+    })),
     /** Card payments per EDC machine; `terminalId` null holds card payments taken without one. */
     edcTerminals: terminals.map((t) => ({ terminalId: t.id, bank: t.bank, name: t.name, count: t.count, amount: Number(t.amount) })),
     /** Payments this shift took for orders that count in another shift; already inside `payments`. */

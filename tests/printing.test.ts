@@ -349,6 +349,29 @@ describe("layout", () => {
     expect(renderText(blocks, 80)).toContain("M E J A   T 1");
   });
 
+  it("marks a reprinted cancelled receipt and adds up its money: total semula, Rp0 after the cancel, what went back (review of #312)", () => {
+    const doc: ReceiptDocument = {
+      ...receipt,
+      reprint: true,
+      items: [],
+      cancelled: true,
+      refunds: [
+        { method: "Tunai", amount: 29_800, pending: false },
+        { method: "Kartu debit (EDC)", amount: 100_000, pending: true },
+      ],
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toContain("*** DIBATALKAN ***");
+    expect(text).toContain("Semua item dibatalkan");
+    expect(text).toMatch(/Total semula\s+129\.800/);
+    expect(text).toMatch(/TOTAL SETELAH BATAL\s+0/);
+    expect(text).toMatch(/Dikembalikan\s+-29\.800\n\s*Tunai/);
+    expect(text).toMatch(/Menunggu dikembalikan\s+100\.000\n\s*Kartu debit \(EDC\)/);
+    expect(text).not.toMatch(/^TOTAL\s+129\.800/m);
+    // A live order prints as before.
+    expect(renderText(layoutDocument(receipt, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).not.toContain("DIBATALKAN");
+  });
+
   it("shows the cash count on a closed shift report", () => {
     const doc: ShiftReportDocument = {
       kind: "shift_report",
@@ -384,15 +407,64 @@ describe("layout", () => {
     expect(text).toMatch(/Kas dihitung\s+378\.000/);
     expect(text).toMatch(/Selisih\s+-700/);
     expect(text).toMatch(/EDC Debit \(1\)\s+45\.000/);
-    expect(text).toMatch(/Penjualan\s+243\.700/);
+    expect(text).toMatch(/Penjualan bersih\s+243\.700/);
 
     // The store prints the cash count only (Studio, #122): the drawer section stays, the sales go.
     const cashOnly = renderText(layoutDocument({ ...doc, salesInfo: false }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
-    expect(cashOnly).toMatch(/Penjualan tunai\s+198\.700/);
+    expect(cashOnly).toMatch(/Tunai diterima\s+198\.700/);
     expect(cashOnly).toMatch(/Kas seharusnya\s+378\.700/);
     expect(cashOnly).toMatch(/Selisih\s+-700/);
-    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan\s+\d/m);
+    expect(cashOnly).not.toMatch(/Pesanan|Dibatalkan|Diskon|EDC Debit|Tunai \(3\)|^Penjualan bersih/m);
     expect(renderText(layoutDocument({ ...doc, salesInfo: true }, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58)).toBe(text);
+  });
+
+  it("adds up on paper after cash went back: received, refunded and expected, gross and net labelled (QA round 1)", () => {
+    // QA's shift: four cash payments took Rp122.000; Rp6.000 and Rp26.000 went back for A002, which
+    // was then cancelled. Three orders remain at Rp90.000, and the drawer holds 200.000 + 122.000 - 32.000.
+    const doc: ShiftReportDocument = {
+      kind: "shift_report",
+      ...header,
+      reprint: false,
+      shift: {
+        businessDate: "2026-10-17",
+        openedBy: { name: "Kasir QA Prod" },
+        openedAt: "2026-10-17T01:00:00.000Z",
+        closedAt: null,
+        status: "open",
+        openingCash: 200_000,
+        cashSales: 122_000,
+        cashIn: 0,
+        cashOut: 0,
+        cashRefunds: 32_000,
+        expectedCash: 290_000,
+        countedCash: null,
+        cashDifference: null,
+        orderCount: 3,
+        cancelledOrderCount: 1,
+        salesTotal: 90_000,
+        discountTotal: 0,
+        payments: [{ name: "Tunai", count: 4, amount: 122_000, refunded: 32_000 }],
+      },
+    };
+    const text = renderText(layoutDocument(doc, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
+    expect(text).toMatch(/Tunai diterima\s+122\.000/);
+    expect(text).toMatch(/Uang dikembalikan\s+-32\.000/);
+    expect(text).toMatch(/Kas seharusnya\s+290\.000/);
+    expect(text).toMatch(/Penjualan bersih\s+90\.000/);
+    expect(text).toMatch(/Tunai \(4\)\s+122\.000/);
+    expect(text).toMatch(/dikembalikan\s+-32\.000\n\s*bersih\s+90\.000/);
+
+    // A card refund still waiting in Studio prints apart and stays in "bersih" (review of #312).
+    const card = renderText(
+      layoutDocument(
+        { ...doc, shift: { ...doc.shift, payments: [{ name: "Kartu debit (EDC)", count: 1, amount: 60_000, refunded: 0, refundPending: 60_000 }] } },
+        { paperWidthMm: 58, timeZone: "Asia/Jakarta" },
+      ),
+      58,
+    );
+    expect(card).toMatch(/menunggu dikembalikan\s+60\.000/);
+    expect(card).not.toMatch(/^\s*dikembalikan/m);
+    expect(card).not.toMatch(/^\s*bersih/m);
   });
 });
 
