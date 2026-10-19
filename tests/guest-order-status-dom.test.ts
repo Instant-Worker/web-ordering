@@ -42,6 +42,7 @@ const placed = (over: Partial<PlacedOrder>): PlacedOrder => ({
   placedAt: "2026-10-19T05:00:00.000Z",
   pickup: null,
   payment: null,
+  refundPending: 0,
   ...over,
 });
 
@@ -107,5 +108,22 @@ describe("the guest's order status page", () => {
     show(placed({ status, paymentStatus }));
     expect(host.querySelector(".success-screen__lead")!.textContent).toBe(lead);
     expect(host.textContent).not.toContain("bayar di kasir");
+  });
+
+  it.each([
+    ["refunded", "refunded"],
+    ["completed", "partially_refunded"],
+  ] as const)("says the refund is being processed, not returned, while a %s order's refund with payment %s is pending", (status, paymentStatus) => {
+    show(placed({ status, paymentStatus, refundPending: 20_000 }));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Pengembalian dana sedang kami proses. Tanyakan ke kasir dengan nomor pesanan ini.");
+    expect(host.textContent).not.toContain("sudah kami kembalikan");
+  });
+
+  it("labels the total row from the bill words, which have no refund word (#387)", () => {
+    const copy = getOrderingCopy("id");
+    expect(copy.billLabel.paid).toBe("Lunas");
+    expect(Object.keys(copy.billLabel)).not.toContain("refunded");
+    expect(Object.keys(copy.billLabel)).not.toContain("partially_refunded");
+    expect("paymentStatus" in copy).toBe(false);
   });
 });
