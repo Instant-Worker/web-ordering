@@ -518,7 +518,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
   });
 
   it("refuses a line above the store's maximum per dish, in the quote and when saving, and saves nothing (#216)", async () => {
-    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio).
+    // The merchant's default is 20 ("Jumlah maksimal per item" in Studio).
     const cart = (qty: number) => ({ channel: "takeaway" as const, items: [plainItem("Ice Americano", qty)] });
     const atLimit = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(20), NOON);
     expect(await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart(21), NOON))).toMatchObject({

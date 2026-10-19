@@ -209,7 +209,7 @@ function DeviceCard({
         <ActionForm
           action={deviceChannelsAction.bind(null, slug)}
           className="admin-form studio-device-channels"
-          aria-label={`Channel ${device.name}`}
+          aria-label={`Cara pesan ${device.name}`}
         >
           <input type="hidden" name="deviceId" value={device.id} />
           <fieldset>
@@ -223,7 +223,7 @@ function DeviceCard({
               ))}
             </div>
           </fieldset>
-          <SubmitButton variant="quiet">Simpan channel</SubmitButton>
+          <SubmitButton variant="quiet">Simpan cara pesan</SubmitButton>
         </ActionForm>
       )}
 

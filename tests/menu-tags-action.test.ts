@@ -49,7 +49,7 @@ describe("dish label cap in the Studio action", () => {
     const form = new FormData();
     for (const id of LABELS) form.append("tagIds", id);
     const result = await saveDishTagsAction("nostro", DISH, {}, form);
-    expect(result).toEqual({ error: "Paling banyak 3 label per dish, supaya semuanya tampil di kartu menu." });
+    expect(result).toEqual({ error: "Paling banyak 3 label per item, supaya semuanya tampil di kartu menu." });
     expect(touched).not.toHaveBeenCalled();
   });
 });

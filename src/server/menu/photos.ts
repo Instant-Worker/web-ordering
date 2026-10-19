@@ -95,7 +95,7 @@ export async function insertDishPhotoRow(
     .where("deleted_at", "is", null)
     .forUpdate()
     .executeTakeFirst();
-  if (!locked) throw new MenuError("Dish tidak ditemukan.");
+  if (!locked) throw new MenuError("Item menu tidak ditemukan.");
   const existing = await trx
     .selectFrom("dish_images")
     .select((eb) => [eb.fn.countAll<string>().as("count"), eb.fn.max("sort_order").as("last")])
@@ -148,7 +148,7 @@ export async function uploadDishPhoto(
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
     .executeTakeFirst();
-  if (!dish) throw new MenuError("Dish tidak ditemukan.");
+  if (!dish) throw new MenuError("Item menu tidak ditemukan.");
   if ((await photoCount(db, dishId)) >= PHOTOS_PER_DISH) throw tooMany();
 
   const stored = await putDishPhoto(storage, actor.merchantId, dishId, await processDishPhoto(file, options));

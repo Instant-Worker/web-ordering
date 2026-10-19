@@ -59,7 +59,7 @@ export function parseHandle(value: string | undefined, site: "instagram" | "tikt
   v = v.replace(host, "").replace(/^@/, "").replace(/[/?#].*$/, "");
   const pattern = site === "instagram" ? /^[A-Za-z0-9._]{1,30}$/ : /^[A-Za-z0-9._]{2,24}$/;
   if (!pattern.test(v)) {
-    throw new BrandError(site === "instagram" ? "Akun Instagram tidak valid. Contoh: @nostrocafe" : "Akun TikTok tidak valid. Contoh: @nostrocafe");
+    throw new BrandError(site === "instagram" ? "Akun Instagram tidak valid. Contoh: @namabrand" : "Akun TikTok tidak valid. Contoh: @namabrand");
   }
   return v;
 }

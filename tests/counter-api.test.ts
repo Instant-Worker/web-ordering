@@ -505,7 +505,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   });
 
   it("refuses more of one dish than the store's maximum, counted across the order's lines (#272)", async () => {
-    // The merchant's default is 20 ("Jumlah maksimal per dish" in Studio): 12 plain + 9 with a note is 21.
+    // The merchant's default is 20 ("Jumlah maksimal per item" in Studio): 12 plain + 9 with a note is 21.
     const id = randomUUID();
     const over = await call("POST", "orders", {
       body: { id, channel: "takeaway", items: [plain("Rice", 12), { ...plain("Rice", 9), note: "pisah" }], printKitchen: false },

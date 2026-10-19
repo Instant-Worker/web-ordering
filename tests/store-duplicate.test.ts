@@ -468,8 +468,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     await config.saveStoreSettings(db, owner, rspi, { max_qty_per_item: 5 }, (await config.getStoreSettings(db, owner.merchantId, rspi)).version);
     const preview = await duplicate.previewStoreCopy(db, owner, all, request(["settings"], tebet, rspi), now);
     const settings = group(preview, "settings");
-    expect(settings.before).toContain("Jumlah maksimal per dish: 5");
-    expect(settings.after).toContain("Jumlah maksimal per dish: ikut semua toko (20) (dihapus dari toko ini)");
+    expect(settings.before).toContain("Jumlah maksimal per item: 5");
+    expect(settings.after).toContain("Jumlah maksimal per item: ikut semua toko (20) (dihapus dari toko ini)");
     expect(settings.after).toContain("Batas waktu bayar: 45 menit");
     await duplicate.copyStoreConfig(db, owner, all, { ...request(["settings"], tebet, rspi), fingerprint: preview.fingerprint }, now);
     expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).not.toHaveProperty("max_qty_per_item");

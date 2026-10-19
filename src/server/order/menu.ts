@@ -660,7 +660,7 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
  * The store's rules for a guest's checkout, from Studio:
  * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
  *   default since 0053);
- * - "Jumlah maksimal per dish", so the page caps its buttons with the same number the server checks (#216).
+ * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216).
  */
 export async function guestCheckoutRules(db: Kysely<DB>, storeId: string): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null }> {
   const row = await db

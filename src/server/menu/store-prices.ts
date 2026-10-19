@@ -98,7 +98,7 @@ export async function saveDishStorePrices(
       .where("deleted_at", "is", null)
       .forUpdate()
       .executeTakeFirst();
-    if (!dish) throw new MenuError("Dish tidak ditemukan.");
+    if (!dish) throw new MenuError("Item menu tidak ditemukan.");
 
     // Only the stores this staff member may manage are loaded, so a row for any other store is refused below.
     const current = await getDishStorePrices(trx, actor.merchantId, dishId, actor.membershipId);
@@ -108,7 +108,7 @@ export async function saveDishStorePrices(
     for (const row of input) {
       const before = byKey.get(`${row.storeId}:${row.channel}`);
       // Only this staff member's stores of this merchant with the channel enabled are offered.
-      if (!before) throw new MenuError("Toko atau channel tidak ditemukan. Muat ulang halaman.");
+      if (!before) throw new MenuError("Toko atau cara pesan tidak ditemukan. Muat ulang halaman.");
       const priceChanged = before.price !== row.price;
       const availabilityChanged = before.isAvailable !== row.isAvailable;
       if (!priceChanged && !availabilityChanged) continue;

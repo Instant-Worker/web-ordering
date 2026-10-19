@@ -118,7 +118,7 @@ export function mergeCartLine(
 
 /**
  * How many of one dish the cart holds across all its lines, whatever their choices or note: the store's
- * "Jumlah maksimal per dish" counts the dish, not the line (#216). `exceptLineId` leaves one line out.
+ * "Jumlah maksimal per item" counts the dish, not the line (#216). `exceptLineId` leaves one line out.
  */
 export function dishQuantity(lines: CartLine[], menuItemId: string, exceptLineId?: string): number {
   return lines.reduce((sum, line) => (line.menuItemId === menuItemId && line.id !== exceptLineId ? sum + line.quantity : sum), 0);
