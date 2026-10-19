@@ -476,17 +476,18 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   });
 
   it("shows a settings combination the copy would break in the preview and refuses the copy", async () => {
-    // Saved before a rule existed: Tebet no longer asks for a phone number but still sends receipts by WhatsApp.
-    await db.updateTable("store_settings").set({ require_phone: false }).where("store_id", "=", tebet).execute();
+    // Saved before a rule existed: Tebet no longer asks for a phone number but still verifies it by OTP.
+    // (The WhatsApp-receipt rule this used is off while "Kirim struk digital lewat" is hidden, #368.)
+    await db.updateTable("store_settings").set({ require_phone: false, require_otp: true }).where("store_id", "=", tebet).execute();
     try {
       const preview = await duplicate.previewStoreCopy(db, owner, all, request(["settings"], tebet, rspi), now);
-      expect(group(preview, "settings").problem).toMatch(/WhatsApp/);
+      expect(group(preview, "settings").problem).toMatch(/OTP/);
       await expect(
         duplicate.copyStoreConfig(db, owner, all, { ...request(["settings"], tebet, rspi), fingerprint: preview.fingerprint }, now),
-      ).rejects.toThrow(/WhatsApp/);
+      ).rejects.toThrow(/OTP/);
       expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).not.toHaveProperty("require_phone");
     } finally {
-      await db.updateTable("store_settings").set({ require_phone: null }).where("store_id", "=", tebet).execute();
+      await db.updateTable("store_settings").set({ require_phone: null, require_otp: null }).where("store_id", "=", tebet).execute();
     }
   });
 
