@@ -219,7 +219,8 @@ export interface OrderView {
   /** The server's time when it answered, for counting `pinFree.until` down (#363). */
   serverNow?: string;
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
-  discounts: { id: string; name: string; amount: number; reason: string | null }[];
+  /** `manual`: typed in at the till, so it can be removed again (#413); promos and vouchers are not. */
+  discounts: { id: string; name: string; amount: number; reason: string | null; manual?: boolean }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
   payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number; orderId?: string | null }[];
   /** What the payments keep, and what the order (or its bill) owes: a void gives back the difference. */

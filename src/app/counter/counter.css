@@ -991,6 +991,18 @@
   font-weight: 600;
 }
 
+/* A manual discount on a saved order can be taken off again (#413). */
+.c-totals .c-discount-amount {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.counter .c-discount-remove {
+  min-height: var(--tap);
+  padding: 0 12px;
+}
+
 .c-totals .c-grand {
   padding-top: 6px;
   font-size: 22px;

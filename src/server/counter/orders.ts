@@ -1329,7 +1329,14 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       amount: Number(c.amount),
       isInclusive: c.is_inclusive,
     })),
-    discounts: discounts.map((d) => ({ id: d.id, name: d.name, amount: Number(d.amount), reason: d.reason })),
+    discounts: discounts.map((d) => ({
+      id: d.id,
+      name: d.name,
+      amount: Number(d.amount),
+      reason: d.reason,
+      // Typed in at the till (#413): the order sheet offers "Hapus"; a promo or a voucher it does not.
+      manual: d.applied_by !== null && d.promotion_id === null && d.crm_voucher_redemption_id === null,
+    })),
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,
