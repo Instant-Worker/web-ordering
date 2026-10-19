@@ -40,7 +40,7 @@ import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
 import { findTestPass, testOrderColumns } from "./test-orders";
@@ -1289,9 +1289,12 @@ export async function placeGuestOrder(
     test,
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
-  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough.
+  // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
+  // dine in from a table QR at a counter dine-in store (#139); takeaway from it is not (`contactExempt`).
   // A test order is never contacted and keeps no number (ADR-058).
-  if (!entry.table && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  // Either way a table QR was scanned, so the order stays a QR order, also without a table.
+  const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
+  if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1335,7 +1338,8 @@ export async function placeGuestOrder(
           id: orderId,
           merchant_id: merchant.id,
           store_id: storeId,
-          source: entry.table ? "qr_table" : "web",
+          // A table QR at a counter dine-in store stays a QR order, with no table (#139).
+          source: scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,

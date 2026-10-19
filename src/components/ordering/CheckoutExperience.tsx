@@ -194,8 +194,10 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const [customerPhone, setCustomerPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
   // Required by the store (#164); the server refuses the order without them too.
-  const nameRequired = tenant.contact?.nameRequired ?? false;
-  const phoneRequired = !signedIn && (tenant.contact?.phoneRequired ?? false);
+  // Not on a mode the server exempts, such as dine in from a table QR at a counter dine-in store (#139).
+  const contactExempt = Boolean(serviceMode && tenant.contactExemptModes?.includes(serviceMode));
+  const nameRequired = !contactExempt && (tenant.contact?.nameRequired ?? false);
+  const phoneRequired = !contactExempt && !signedIn && (tenant.contact?.phoneRequired ?? false);
   const [nameMissing, setNameMissing] = useState(false);
   const [phoneMissing, setPhoneMissing] = useState(false);
   // The phone the quote was priced with: member-only and per-guest promos depend on it.

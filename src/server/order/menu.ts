@@ -293,6 +293,16 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
 }
 
 /**
+ * Whether an order on this entry and channel skips the store's "Wajib isi nama / nomor HP" (ADR-018
+ * amendment): a guest at a table, or dine in from a table QR at a counter dine-in store (#139), whom the
+ * store can see in the room. Takeaway from that same link is not: the QR identifies nothing about who
+ * collects it, and the WhatsApp receipt and CRM need the phone (review 5569016274 of #382).
+ */
+export function contactExempt(entry: Pick<ResolvedEntry, "table" | "tableQrAtCounter">, channel: GuestChannel): boolean {
+  return entry.table !== null || (entry.tableQrAtCounter === true && channel === "dine_in");
+}
+
+/**
  * The channels a guest can order on from a store's link with no table, given the store's channel rows
  * that are enabled and open to guests (`is_enabled` and `guest_ordering`). Dine in at a table-QR store needs the table's QR, so only counter dine in counts.
  * The store picker uses the same rule, so a store it shows as open is one the guest can order from.
@@ -779,6 +789,11 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // The same settings placement enforces.
       // At a table QR both are optional, whatever the store set (ADR-018 amendment).
       contact: entry.table ? { nameRequired: false, phoneRequired: false } : { nameRequired: contact.name, phoneRequired: contact.phone },
+      // A table QR at a counter dine-in store opens the store link (#139): dine in there is exempt as at a
+      // table, takeaway is not, so the exemption goes per mode (`contactExempt`, as placement checks it).
+      ...(entry.tableQrAtCounter
+        ? { contactExemptModes: entry.channels.filter((channel) => contactExempt(entry, channel)).map((channel) => serviceModeOf[channel]) }
+        : {}),
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,
