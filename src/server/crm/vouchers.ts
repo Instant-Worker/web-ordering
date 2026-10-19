@@ -4,7 +4,7 @@ import type { CartLine } from "./contracts";
 import { isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { debitPoints, POINT_HOLD_MINUTES } from "./points";
+import { debitPoints } from "./points";
 import { ensureProgram } from "./program";
 import { assertCustomerInScope, checkKnownIds, programInScope, type StoreScope } from "./scope";
 
@@ -506,7 +506,9 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
  *
  * The hold lasts until `holdUntil`: for an order paid online first, its payment's time plus a margin
  * (ADR-062), and each payment opened later moves it (`holdOrderVouchersUntil`). The payment ending,
- * paid or not, settles it first; `holdUntil` is only the backstop for a payment nobody ends.
+ * paid or not, settles it first; `holdUntil` is only the backstop for a payment nobody ends. `null` is
+ * no backstop, for an order whose voucher is committed in the same transaction (pay at counter, open
+ * bill). There is no default: a hold never runs on a timer of its own, apart from its order (#387).
  *
  * The programme row is locked before the quota is counted. A lock on the code alone is not enough:
  * each personal voucher has its own code, so two guests with different codes of one programme could
@@ -514,7 +516,7 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
  */
 export async function holdVoucherForOrder(
   db: CrmConn,
-  ctx: VoucherContext & { orderId: string; holdUntil?: Date },
+  ctx: VoucherContext & { orderId: string; holdUntil: Date | null },
 ): Promise<VoucherCheck & { redemptionId?: string }> {
   const now = ctx.now ?? new Date();
   const code = ctx.code.trim().toUpperCase();
@@ -553,7 +555,7 @@ export async function holdVoucherForOrder(
         source_order_id: ctx.orderId,
         discount_amount: check.discount,
         status: "held",
-        hold_expires_at: ctx.holdUntil ?? new Date(now.getTime() + POINT_HOLD_MINUTES * 60_000),
+        hold_expires_at: ctx.holdUntil,
         created_at: now,
       })
       .returning("id")

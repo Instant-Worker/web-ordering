@@ -12,6 +12,7 @@ import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
+import { PickedOptions } from "./PickedOptions";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { useMotionRouter } from "./RouteTransition";
@@ -86,11 +87,7 @@ export function CartExperience() {
                     <div className="cart-line__top">
                       <div>
                         <h3>{line.menuItemName}</h3>
-                        <p>
-                          {line.selectedModifierOptions.length
-                            ? line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")
-                            : copy.noChoices}
-                        </p>
+                        <PickedOptions options={line.selectedModifierOptions} empty={copy.noChoices} as="p" />
                       </div>
                       {menuItem?.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
                     </div>
@@ -196,7 +193,7 @@ export function CartExperience() {
  * it never shows one the server would not apply. A quote for an older cart is dropped.
  */
 function useCartPromotions(): OrderQuote | null {
-  const { tenant, cart } = useOrder();
+  const { tenant, cart, entry } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
   const priced = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && Boolean(tenant.onlinePayment));
@@ -206,7 +203,7 @@ function useCartPromotions(): OrderQuote | null {
     if (!priced || !serviceMode || !cart.lines.length) return;
     let current = true;
     const timer = window.setTimeout(async () => {
-      const result = await requestQuote(tenant.slug, serviceMode, cart.lines);
+      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId });
       // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
       if (current && result.ok) setQuoted({ signature, quote: result.value });
     }, 400);
@@ -215,6 +212,6 @@ function useCartPromotions(): OrderQuote | null {
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [priced, tenant.slug, serviceMode, signature]);
+  }, [priced, tenant.slug, serviceMode, signature, entry.storeId]);
   return quoted && quoted.signature === signature && quoted.quote.discountTotal > 0 ? quoted.quote : null;
 }

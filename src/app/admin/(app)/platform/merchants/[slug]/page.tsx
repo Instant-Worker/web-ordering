@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ExternalLink, History, MonitorSmartphone, Plus, Store, UserPlus, Users } from "lucide-react";
+import { ArrowLeft, ExternalLink, History, MessageCircle, MonitorSmartphone, Plus, Store, UserPlus, Users } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
@@ -60,6 +60,9 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           <Link href={`${studio}/staff`} className="admin-button admin-button-quiet">
             <Users size={16} aria-hidden="true" /> Staf dan peran
           </Link>
+          <Link href={`/admin/platform/merchants/${merchant.slug}/whatsapp`} className="admin-button admin-button-quiet">
+            <MessageCircle size={16} aria-hidden="true" /> Penyiapan WhatsApp
+          </Link>
           <a href={`/order/${encodeURIComponent(merchant.slug)}`} className="admin-button admin-button-quiet" target="_blank" rel="noreferrer">
             <ExternalLink size={16} aria-hidden="true" /> Halaman tamu
           </a>
@@ -80,7 +83,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
           </span>
           <div>
             <h2 id="stores-title">Toko</h2>
-            <p>Buka toko di Studio untuk mengatur channel, jam buka, meja, perangkat Counter dan pengaturannya.</p>
+            <p>Buka toko di Studio untuk mengatur cara pesan, jam buka, meja, perangkat Counter dan pengaturannya.</p>
           </div>
         </header>
         <ul className="platform-stores">
@@ -111,7 +114,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
                         {CHANNEL_NAMES[channel] ?? channel}
                       </span>
                     ))
-                  : "Belum ada channel aktif"}
+                  : "Belum ada cara pesan aktif"}
               </p>
               <p className="studio-card-meta">
                 <span>{store.tableCount} meja</span>

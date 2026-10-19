@@ -34,7 +34,7 @@ export default async function FormsPage({ params }: { params: Promise<{ merchant
         <p className="studio-eyebrow">Form pesanan</p>
         <h1>Form pesanan</h1>
         <p>
-          Pertanyaan yang diisi tamu saat checkout, misalnya nomor kamar dan nomor bed untuk room service. Pasang form di channel
+          Pertanyaan yang diisi tamu saat checkout, misalnya nomor kamar dan nomor bed untuk room service. Pasang form di cara pesan
           atau mode pesanan di <Link href={`/admin/m/${slug}/stores`}>halaman toko</Link>. Jawaban tamu tampil di Counter, tiket
           dapur, struk dan catatan pesanan di POS.
         </p>
