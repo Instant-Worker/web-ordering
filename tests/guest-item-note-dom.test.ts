@@ -140,6 +140,24 @@ describe("the item note on the guest page", () => {
     expect(button(host, `Ubah catatan untuk ${dish.name}`)).toBeUndefined();
   });
 
+  it("lets the guest remove a note already in the cart when the store turned notes off, but not change it (#428)", () => {
+    const ctx = context({ itemNotes: false }, [line]);
+    order.value = ctx;
+    show(createElement(CartExperience));
+    expect(host.textContent).toContain("Tidak pedas");
+    expect(button(host, `Ubah catatan untuk ${dish.name}`)).toBeUndefined();
+    const remove = button(host, `Hapus catatan untuk ${dish.name}`)!;
+    expect(remove.textContent).toContain("Hapus catatan");
+    act(() => remove.click());
+    expect(ctx.updateLineNote).toHaveBeenCalledWith("line-1", "");
+  });
+
+  it("offers no remove button while notes are on, where the editor clears a note (#428)", () => {
+    order.value = context({}, [line]);
+    show(createElement(CartExperience));
+    expect(button(host, `Hapus catatan untuk ${dish.name}`)).toBeUndefined();
+  });
+
   it("reads \"Lanjut\" on the cart's button, however the guest pays", () => {
     order.value = context({}, [line]);
     show(createElement(CartExperience));

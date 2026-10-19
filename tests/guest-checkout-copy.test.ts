@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { formatIdr } from "@/lib/ordering/cart";
 import { checkoutButtonText } from "@/lib/ordering/checkout-mode";
-import { getOrderingCopy } from "@/lib/ordering/copy";
+import { getOrderingCopy, NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
 import { reservationCopy } from "@/lib/ordering/reservation-copy";
 
 /*
@@ -40,11 +42,11 @@ describe("the guest's store words", () => {
     expect(id.storePicker.title).toBe("Pilih cabang");
   });
 
-  it("never says \"store\" anywhere in the Indonesian guest copy, the reservation page included", () => {
+  it("never says \"store\" or \"toko\" anywhere in the Indonesian guest copy, the reservation page included (#428)", () => {
     const found: string[] = [];
     const walk = (value: unknown, path: string) => {
       if (typeof value === "string") {
-        if (/\bstore\b/i.test(value)) found.push(`${path}: ${value}`);
+        if (/\b(store|toko)\b/i.test(value)) found.push(`${path}: ${value}`);
       } else if (typeof value === "function") {
         // Every phrase built from arguments, filled with a stand-in for each.
         let text: unknown;
@@ -60,6 +62,18 @@ describe("the guest's store words", () => {
     };
     walk(id, "copy");
     walk(reservationCopy("id"), "reservation");
+    walk(NO_PAYMENT_MESSAGE, "NO_PAYMENT_MESSAGE");
+    expect(found).toEqual([]);
+  });
+
+  it("never says \"toko\" in the messages the guest order and table services send back (#428)", () => {
+    const found: string[] = [];
+    for (const file of ["src/server/order/place.ts", "src/server/order/table-service.ts"]) {
+      const source = readFileSync(join(process.cwd(), file), "utf8");
+      for (const literal of source.match(/"(?:[^"\\\n]|\\.)*"/g) ?? []) {
+        if (/\btoko\b/i.test(literal)) found.push(`${file}: ${literal}`);
+      }
+    }
     expect(found).toEqual([]);
   });
 
