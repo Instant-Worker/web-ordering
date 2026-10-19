@@ -105,7 +105,7 @@ export function checkPromotionInput(input: PromotionInput): PromotionInput {
   if (storeIds && !storeIds.every(isUuid)) fail("Toko tidak dikenal.");
 
   for (const [value, label] of [[input.usageLimit, "Kuota"], [input.perCustomerLimit, "Batas per tamu"]] as const) {
-    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 1_000_000)) fail(`${label} harus angka bulat 1 atau lebih.`);
+    if (value !== null && (!Number.isInteger(value) || value < 1 || value > 1_000_000)) fail(`${label} harus angka bulat 1 sampai 1.000.000.`);
   }
 
   return { ...input, name, daysOfWeek, channels, storeIds, targetDishIds, targetCategoryIds, buyQty, getQty, rewardDishId };
