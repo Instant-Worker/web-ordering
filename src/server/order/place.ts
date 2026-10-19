@@ -40,7 +40,7 @@ import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain } from "@/server/stores/hours";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { pickupSlots } from "./schedule";
 import { findTestPass, testOrderColumns } from "./test-orders";
@@ -1293,10 +1293,11 @@ export async function placeGuestOrder(
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
-  // a table QR at a counter dine-in store, which opens the store link without the table (#139).
+  // dine in from a table QR at a counter dine-in store (#139); takeaway from it is not (`contactExempt`).
   // A test order is never contacted and keeps no number (ADR-058).
+  // Either way a table QR was scanned, so the order stays a QR order, also without a table.
   const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
-  if (!scannedTableQr && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
