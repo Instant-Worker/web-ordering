@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag } from "lucide-react";
+import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
@@ -141,6 +141,22 @@ export function CartExperience() {
                           >
                             <PencilLine size={15} aria-hidden="true" />
                             {line.note ? copy.editNote : copy.addNote}
+                          </button>
+                        ) : line.note ? (
+                          // Notes turned off after the guest wrote one: the server would refuse it, so the guest can take it out (#428).
+                          <button
+                            className="cart-line__note-edit"
+                            type="button"
+                            aria-label={copy.removeNoteFor(line.menuItemName)}
+                            onClick={(event) => {
+                              // The button leaves with the note; keep focus on the same line's controls.
+                              const actions = event.currentTarget.closest(".cart-line")?.querySelector<HTMLElement>(".cart-line__actions button");
+                              updateLineNote(line.id, "");
+                              window.requestAnimationFrame(() => actions?.focus());
+                            }}
+                          >
+                            <X size={15} aria-hidden="true" />
+                            {copy.removeNote}
                           </button>
                         ) : null}
                       </>

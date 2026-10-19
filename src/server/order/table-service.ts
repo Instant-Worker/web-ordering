@@ -68,7 +68,7 @@ async function findGuestTable(db: Kysely<DB>, merchantSlug: string, entry: Entry
   const resolved = await resolveEntry(db, merchant.id, entry);
   // A store that takes dine in at the counter opens its table QRs as the store link (#139): there is no
   // table to send staff to, and the QR itself still works for ordering, so say that, not "not active".
-  if (resolved?.tableQrAtCounter) throw new TableServiceError("disabled", "Toko ini belum menerima permintaan dari meja. Silakan ke kasir.");
+  if (resolved?.tableQrAtCounter) throw new TableServiceError("disabled", "Cabang ini belum menerima permintaan dari meja. Silakan ke kasir.");
   if (!resolved?.table) throw new TableServiceError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
   const channel = await db
     .selectFrom("store_channels")
@@ -125,7 +125,7 @@ export async function requestTableService(
   if (!enabled) {
     throw new TableServiceError(
       "disabled",
-      type === "call_waiter" ? "Toko ini belum menerima panggilan dari meja." : "Toko ini belum menerima permintaan bill dari meja.",
+      type === "call_waiter" ? "Cabang ini belum menerima panggilan dari meja." : "Cabang ini belum menerima permintaan bill dari meja.",
     );
   }
   if (!(await consumeRate(db, "table_service_table", table.tableId, undefined, now))) {

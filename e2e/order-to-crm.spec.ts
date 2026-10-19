@@ -442,7 +442,7 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
 
   // The server refuses the cart that was already open.
   await guest.getByRole("button", { name: "Lanjut", exact: true }).click();
-  await expect(guest.locator(".checkout-alert[role=alert]")).toContainText("Toko sedang tidak menerima pesanan online");
+  await expect(guest.locator(".checkout-alert[role=alert]")).toContainText("Cabang sedang tidak menerima pesanan online");
 
   // A guest who opens the menu now is told first, and has nothing to add.
   const { page: late } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
