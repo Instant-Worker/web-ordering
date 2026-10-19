@@ -29,6 +29,7 @@ import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { releaseIfNothingDue } from "./payments";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
+import { formatPercent } from "@/lib/counter/percent";
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -572,7 +573,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
         discounts.map((d) => ({
           id: d.id,
           order_id: input.id,
-          name: d.name ?? (d.percent ? `Diskon ${d.percent}%` : "Diskon manual"),
+          name: d.name ?? (d.percent ? `Diskon ${formatPercent(d.percent)}%` : "Diskon manual"),
           amount: d.value,
           applied_by: ctx.actor.membershipId,
           reason: d.reason,
@@ -937,7 +938,7 @@ export async function applyDiscount(ctx: CounterContext, input: { orderId: strin
     .values({
       id: input.id,
       order_id: order.id,
-      name: input.name ?? (input.percent ? `Diskon ${input.percent}%` : "Diskon manual"),
+      name: input.name ?? (input.percent ? `Diskon ${formatPercent(input.percent)}%` : "Diskon manual"),
       amount,
       applied_by: ctx.actor.membershipId,
       reason: input.reason,

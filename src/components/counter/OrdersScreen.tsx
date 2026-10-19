@@ -20,6 +20,7 @@ import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
+import { formatPercent } from "@/lib/counter/percent";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
 
@@ -274,7 +275,7 @@ export function OrderSheet({
           const value = discount.kind === "amount" ? { amount: Number(discount.value) } : { percent: discount.value };
           void changeWithApproval(
             "Diskon dipakai.",
-            { action: "discount", orderId: order.id, reason: discount.reason, summary: `Diskon ${discount.kind === "amount" ? rupiah(Number(discount.value)) : `${discount.value}%`} · ${order.orderNo}`, ...value },
+            { action: "discount", orderId: order.id, reason: discount.reason, summary: `Diskon ${discount.kind === "amount" ? rupiah(Number(discount.value)) : `${formatPercent(discount.value)}%`} · ${order.orderNo}`, ...value },
             (approvalId) => client.send("POST", `orders/${order.id}/discounts`, { id: discountId, ...value, reason: discount.reason, ...(approvalId ? { approvalId } : {}) }),
           ).then((ok) => ok && setMode("view"));
         }}

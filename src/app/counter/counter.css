@@ -180,6 +180,12 @@
   outline: none;
 }
 
+/* The field keeps the ring every other control shows; the border colour alone was too faint (#404). */
+.counter .c-input:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--c-brand) 70%, white);
+  outline-offset: 2px;
+}
+
 .c-input-big {
   min-height: 64px;
   font-size: 28px;
