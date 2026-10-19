@@ -813,7 +813,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const channelsBefore = await config.getStoreChannels(db, rspi);
     const auditBefore = (await auditRows(rspi)).length;
 
-    await expect(copy(owner, all, request(["hours", "payments"], tebet, rspi))).rejects.toThrow(/Nostro RSPI: .*dibayar tiap pesan/);
+    await expect(copy(owner, all, request(["hours", "payments"], tebet, rspi))).rejects.toThrow(/Nostro RSPI: QR (meja|di kasir|bawa pulang) diatur Bayar tiap pesan/);
     expect(await config.getStoreHours(db, rspi)).toEqual(hoursBefore);
     expect(await config.getStoreChannels(db, rspi)).toEqual(channelsBefore);
     expect(await payments.getStoreMethods(db, owner.merchantId, rspi)).toBeNull();

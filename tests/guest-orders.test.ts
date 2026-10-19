@@ -89,6 +89,8 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
     await migrate(client, path.join(process.cwd(), "db/migrations"));
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    // The till takes cash, so orders paid at the counter can be placed (review 5566249844 of #201).
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
     // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
     await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
@@ -372,8 +374,13 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect((await quote()).code).toBe("below_minimum");
     await setChannel("takeaway", { min_order_amount: 0 });
 
-    // Paid online first without a connected gateway: paid at the counter for now (ADR-034).
+    // Paid online first without a connected gateway: paid at the counter for now (ADR-034), but only
+    // while the till can take the money (review 5566073407 of #201).
     await setChannel("takeaway", { payment_timing: "pay_per_order" });
+    const cash = () => db.updateTable("merchant_payment_methods").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter");
+    await cash().set({ is_enabled: false }).execute();
+    expect(await quote()).toMatchObject({ code: "no_payment" });
+    await cash().set({ is_enabled: true }).execute();
     expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON)).payment).toBe("counter");
 
     // Dine in is not on a takeaway link.

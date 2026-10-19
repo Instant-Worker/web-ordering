@@ -24,6 +24,14 @@ import { parseRupiah, rupiah } from "./format";
 const QRIS = "__qris";
 /** How often the sheet asks the server about a QR the guest may be paying. */
 const QRIS_POLL_MS = 3_000;
+/** Past the server's `printPendingUntil` by this much before asking again, for a tablet clock a little off. */
+const RECEIPT_RECHECK_MARGIN_MS = 500;
+/** Never ask again sooner than this, however the clocks disagree. */
+const RECEIPT_RECHECK_MIN_MS = 1_000;
+/** After a re-read that did not get through (the till's connection dropped), the next try. */
+const RECEIPT_RETRY_MS = 3_000;
+/** Re-reads the sheet makes on its own before it says it could not check; the cashier can ask again. */
+const RECEIPT_READS = 3;
 
 interface QrisAnswer {
   payment: { id: string; status: "pending" | "paid" | "expired" | "failed" | "cancelled"; amount: number; qrString: string | null; expiresAt: string | null };
@@ -32,6 +40,10 @@ interface QrisAnswer {
   /** For the QRIS that cleared the bill: why its receipt did not print. */
   printError?: string | null;
   printSkipped?: "takeaway_receipt_off";
+  /** The receipt's job is not written yet, a moment after settlement: not known, neither sent nor failed. */
+  printPending?: true;
+  /** With printPending: when the server will decide (ISO). */
+  printPendingUntil?: string;
 }
 
 interface QrisState {
@@ -89,7 +101,7 @@ export function PaySheet({
   const [reference, setReference] = useState("");
   const [last4, setLast4] = useState("");
   const [paid, setPaid] = useState<{ id: string; name: string; amount: number }[]>([]);
-  const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean; qris?: boolean } | null>(null);
+  const [finished, setFinished] = useState<{ change: number; printError: string | null; printSkipped: boolean; qris?: { id: string; printPending: boolean; pendingUntil: string | null } } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const pending = useRef<Pending | null>(null);
@@ -214,7 +226,12 @@ export function PaySheet({
       setOutstanding(left);
       setAmountText("");
       if (left === 0) {
-        setFinished({ change: 0, printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off", qris: true });
+        setFinished({
+          change: 0,
+          printError: answer.printError ?? null,
+          printSkipped: answer.printSkipped === "takeaway_receipt_off",
+          qris: { id: p.id, printPending: answer.printPending === true, pendingUntil: answer.printPendingUntil ?? null },
+        });
         void syncPrints().catch(() => undefined);
       }
       else {
@@ -341,15 +358,11 @@ export function PaySheet({
           ) : (
             <p>Tidak ada kembalian.</p>
           )}
-          {finished.printError ? (
-            <p className="c-error" role="alert">
-              Struk tidak tercetak: {finished.printError} Cetak dari menu Pesanan setelah printer siap.
-            </p>
-          ) : finished.printSkipped ? (
-            <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>
-          ) : (
-            <p>{finished.qris ? "QRIS lunas, dikonfirmasi Midtrans. " : ""}Struk dikirim ke printer kasir.</p>
-          )}
+          <ReceiptNote
+            initial={{ printError: finished.printError, printSkipped: finished.printSkipped, printPending: finished.qris?.printPending ?? false, pendingUntil: finished.qris?.pendingUntil ?? null }}
+            qris={Boolean(finished.qris)}
+            recheck={finished.qris?.printPending ? () => client.get<QrisAnswer>(`payments/${finished.qris!.id}`) : undefined}
+          />
         </div>
       </Sheet>
     );
@@ -636,4 +649,107 @@ function QrisPanel({
       </div>
     </div>
   );
+}
+
+export interface ReceiptState {
+  printError: string | null;
+  printSkipped: boolean;
+  /** The server could not say yet (a QRIS a moment after settlement). */
+  printPending: boolean;
+  /** When the server will decide (`printPendingUntil`, ISO); the sheet asks again just after it. */
+  pendingUntil: string | null;
+}
+
+type ReceiptAnswer = { printError?: string | null; printSkipped?: "takeaway_receipt_off"; printPending?: true; printPendingUntil?: string };
+
+/** How long to wait before asking again about a pending receipt: just past the server's deadline. */
+export function receiptRecheckDelay(pendingUntil: string | null, now: number): number {
+  const until = pendingUntil ? Date.parse(pendingUntil) : NaN;
+  // No deadline (an older server): the shortest wait; a pending answer just schedules the next read.
+  if (Number.isNaN(until)) return RECEIPT_RECHECK_MIN_MS;
+  return Math.max(RECEIPT_RECHECK_MIN_MS, until - now + RECEIPT_RECHECK_MARGIN_MS);
+}
+
+/**
+ * What became of the receipt, on the "Lunas" screen. A QRIS answer may not know yet (`printPending`):
+ * the note says it is being sent and asks the server again just after the deadline the server gave
+ * (`printPendingUntil`), so the window lives only on the server. A read that does not get through is
+ * tried again a few seconds later; after a few reads the note says it could not check and offers
+ * "Cek lagi". It never says "dikirim" from an answer that did not look (reviews of #358).
+ */
+export function ReceiptNote({
+  initial,
+  qris,
+  recheck,
+}: {
+  initial: ReceiptState;
+  qris: boolean;
+  recheck?: () => Promise<ReceiptAnswer>;
+}) {
+  const [state, setState] = useState<ReceiptState & { unknown?: boolean }>(initial);
+  /** When to ask next, and how many reads are left; null when nothing is waiting. */
+  const [next, setNext] = useState<{ wait: number; left: number } | null>(() =>
+    initial.printPending && recheck ? { wait: receiptRecheckDelay(initial.pendingUntil, Date.now()), left: RECEIPT_READS } : null,
+  );
+  // The sheet rebuilds `recheck` on every render; the timer below must not restart for that.
+  const recheckRef = useRef(recheck);
+  useEffect(() => {
+    recheckRef.current = recheck;
+  });
+
+  useEffect(() => {
+    if (!next || !recheckRef.current) return;
+    let live = true;
+    const read = recheckRef.current;
+    const timer = window.setTimeout(() => {
+      const left = next.left - 1;
+      const giveUp = () => {
+        setState((s) => ({ ...s, printPending: false, unknown: true }));
+        setNext(null);
+      };
+      read()
+        .then((answer) => {
+          if (!live) return;
+          if (!answer.printPending) {
+            setState({ printError: answer.printError ?? null, printSkipped: answer.printSkipped === "takeaway_receipt_off", printPending: false, pendingUntil: null });
+            setNext(null);
+          } else if (left > 0) {
+            setNext({ wait: receiptRecheckDelay(answer.printPendingUntil ?? null, Date.now()), left });
+          } else giveUp();
+        })
+        .catch(() => {
+          if (!live) return;
+          if (left > 0) setNext({ wait: RECEIPT_RETRY_MS, left });
+          else giveUp();
+        });
+    }, next.wait);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [next]);
+
+  const paidBy = qris ? "QRIS lunas, dikonfirmasi Midtrans. " : "";
+  if (state.printError) {
+    return (
+      <p className="c-error" role="alert">
+        Struk tidak tercetak: {state.printError} Cetak dari menu Pesanan setelah printer siap.
+      </p>
+    );
+  }
+  if (state.printSkipped) return <p>Struk bawa pulang tidak dicetak, sesuai pengaturan toko. Kalau tamu minta, cetak dari menu Pesanan.</p>;
+  if (state.printPending || (state.unknown && next)) return <p aria-live="polite">{paidBy}Struk sedang dikirim ke printer.</p>;
+  if (state.unknown) {
+    return (
+      <p>
+        {paidBy}Status struk belum bisa dicek. Kalau struk tidak keluar, cetak dari menu Pesanan.{" "}
+        {recheck ? (
+          <button type="button" className="c-btn c-btn-ghost" onClick={() => setNext({ wait: 0, left: 1 })}>
+            Cek lagi
+          </button>
+        ) : null}
+      </p>
+    );
+  }
+  return <p>{paidBy}Struk dikirim ke printer kasir.</p>;
 }
