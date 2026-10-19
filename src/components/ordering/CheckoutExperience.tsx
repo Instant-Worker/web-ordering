@@ -183,7 +183,16 @@ export function PickupPicker({
  * payment page and the guest lands on its status page, which shows it paid only once the server has
  * verified the payment (ADR-034).
  */
-function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill" | "online"; onLinePrices: (lines: QuotedLines | null) => void }) {
+function ServerCheckout({
+  payment,
+  onLinePrices,
+  onPriceChanged,
+}: {
+  payment: "counter" | "bill" | "online";
+  onLinePrices: (lines: QuotedLines | null) => void;
+  /** Whether the refused-total notice is up, so the line list does not say the same thing twice (#450 review). */
+  onPriceChanged: (shown: boolean) => void;
+}) {
   const router = useMotionRouter();
   const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   const online = payment === "online";
@@ -209,6 +218,10 @@ function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill"
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<OrderFailure | null>(null);
   const [priceChanged, setPriceChanged] = useState(false);
+  useEffect(() => {
+    onPriceChanged(priceChanged);
+    return () => onPriceChanged(false);
+  }, [onPriceChanged, priceChanged]);
   // The merchant's questions for this service mode (ADR-038); the server checks the answers again.
   const formFields = (serviceMode && tenant.forms?.[serviceMode]) || [];
   const [answers, setAnswers] = useState<Record<string, string>>({});
@@ -684,6 +697,7 @@ export function CheckoutExperience() {
   // The server's price per line from ServerCheckout's quote, kept with the cart it priced (#389).
   const [quotedLines, setQuotedLines] = useState<QuotedLines | null>(null);
   const linePrices = checkoutLineTotals(cart.lines, quotedLines, cartSignature(serviceMode ?? null, cart.lines));
+  const [priceNoticeShown, setPriceNoticeShown] = useState(false);
   // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is
   // connected; without one the guest pays at the counter (ADR-034). The demo is for the fixture menu in
   // development only (#162).
@@ -724,10 +738,11 @@ export function CheckoutExperience() {
       <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
-        <CheckoutItems lines={cart.lines} totals={linePrices.totals} changed={linePrices.changed} />
+        {/* The refused total's own notice already says a price moved; the marked line shows which one. */}
+        <CheckoutItems lines={cart.lines} totals={linePrices.totals} changed={linePrices.changed && !priceNoticeShown} />
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
-      {serverPayment ? <ServerCheckout payment={serverPayment} onLinePrices={setQuotedLines} /> : !demoCheckout ? (
+      {serverPayment ? <ServerCheckout payment={serverPayment} onLinePrices={setQuotedLines} onPriceChanged={setPriceNoticeShown} /> : !demoCheckout ? (
         <section className="checkout-section" aria-labelledby="checkout-off-heading">
           <div className="empty-state empty-state--checkout" role="status">
             <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>

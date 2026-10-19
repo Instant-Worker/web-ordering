@@ -7,6 +7,9 @@
   --focus: #1667d9;
   --danger: #b42318;
   --success: #18794e;
+  /* A notice the guest should read (a price moved, a store message): one pair for every such surface. */
+  --notice-ink: #7a4a0b;
+  --notice-surface: #fdf1dc;
   /* A brand may point this at another of the fonts loaded in the root layout (ADR-023). */
   --font-display: var(--font-brand-classic);
 }
@@ -2011,8 +2014,8 @@ button.service-chip:active .service-chip__swap {
 
 /* A line whose price moved since it went into the cart, in the notice's colours (#389). */
 .checkout-item[data-changed="true"] > strong {
-  color: #7a4a0b;
-  background: #fdf1dc;
+  color: var(--notice-ink);
+  background: var(--notice-surface);
   border-radius: 6px;
   padding: 0 4px;
 }
@@ -2322,8 +2325,8 @@ button.service-chip:active .service-chip__swap {
 }
 
 .checkout-alert--notice {
-  color: #7a4a0b;
-  background: #fdf1dc;
+  color: var(--notice-ink);
+  background: var(--notice-surface);
   animation: rise-in var(--motion-base) var(--ease-enter);
 }
 
@@ -2753,7 +2756,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   border: 1px solid #f1d9ad;
   border-radius: 14px;
   color: #6b4109;
-  background: #fdf1dc;
+  background: var(--notice-surface);
   animation: rise-in var(--motion-base) var(--ease-enter) both;
 }
 
@@ -3857,7 +3860,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   padding: 5px 10px;
   border-radius: 999px;
   color: #6b4109;
-  background: #fdf1dc;
+  background: var(--notice-surface);
   font-size: 0.76rem;
   font-weight: 800;
 }
