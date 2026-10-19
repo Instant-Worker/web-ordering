@@ -62,19 +62,19 @@ export function SalesBreakdown({ gross, discount, charge, rounding, net }: { gro
           <dd>{rupiah(gross)}</dd>
         </div>
       ) : null}
-      {discount ? (
+      {discount !== undefined && discount !== 0 ? (
         <div>
           <dt>Diskon</dt>
           <dd>−{rupiah(discount)}</dd>
         </div>
       ) : null}
-      {charge ? (
+      {charge !== undefined && charge !== 0 ? (
         <div>
           <dt>Pajak &amp; biaya</dt>
           <dd>{signed(charge)}</dd>
         </div>
       ) : null}
-      {rounding ? (
+      {rounding !== undefined && rounding !== 0 ? (
         <div>
           <dt>Pembulatan</dt>
           <dd>{signed(rounding)}</dd>

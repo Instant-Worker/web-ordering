@@ -34,7 +34,7 @@ export const statusTone = (tone: string | undefined) => (tone === "ok" ? "good" 
  * paid orders (`SOLD`), while the day close still counts every order that reached the till (`COUNTED`).
  */
 export const SALES_RULE =
-  "Laporan menghitung order yang sudah dibayar. Tutup hari di Counter tetap menghitung semua order yang sampai ke kasir, termasuk yang belum dibayar.";
+  "Laporan menghitung order yang sudah dibayar lunas; order yang baru dibayar sebagian masih dihitung belum dibayar. Tutup hari di Counter tetap menghitung semua order yang sampai ke kasir, termasuk yang belum dibayar.";
 export const REFUND_RULE =
   "Order yang di-refund penuh tidak masuk penjualan bersih. Uang refund-nya tercatat di Refund dan per metode bayar setelah ditandai selesai; sebelum itu belum tampil di sana.";
 

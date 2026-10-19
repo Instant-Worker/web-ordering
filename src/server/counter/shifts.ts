@@ -293,7 +293,21 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
           ),
         ),
       )
-      .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
+      // Only money for a real order of this store: a payment with no order or bill is not for an order,
+      // and a test order never counts in a shift (ADR-058), as in the orders query above. This is a
+      // where of its own, so it cannot become a bare OR that Kysely would AND onto the conditions above:
+      // `… AND NOT EXISTS (…) AND p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL` read every
+      // bill payment as another shift's (#481, review 5577507920 of #499).
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("orders as o")
+            .select(sql<number>`1`.as("one"))
+            .where("o.store_id", "=", storeId)
+            .where(realOrder("o"))
+            .where((inner) => inner.or([inner("o.id", "=", inner.ref("p.order_id")), inner("o.table_session_id", "=", inner.ref("p.table_session_id"))])),
+        ),
+      )
       .executeTakeFirstOrThrow(),
     // Cash given back out of this drawer for a void or cancel after payment (#158).
     db

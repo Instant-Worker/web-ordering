@@ -141,6 +141,25 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
   });
 
+  it("never counts a test order's bill in the shift, nor its payment as another shift's (ADR-058, review 5577507920 of #499)", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-2").executeTakeFirstOrThrow();
+    const bill = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr", grand_total: 7_000, subtotal: 7_000 }).returning("id").executeTakeFirstOrThrow();
+    // A test order is one from its insert (is_test cannot change afterwards).
+    await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: `A${String(++orderNo).padStart(3, "0")}`,
+        subtotal: 7_000, grand_total: 7_000, rounding_mode: "none", status: "placed", payment_status: "on_bill", table_session_id: bill.id,
+        is_test: true, test_expires_at: new Date(NOON.getTime() + 3_600_000),
+      })
+      .execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 7_000 } }));
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    expect([after.orderCount - before.orderCount, after.salesTotal - before.salesTotal]).toEqual([0, 0]);
+    expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
+  });
+
   it("breaks the shift's net sales into gross, discount, charges and rounding that add up, as the day close does (#451)", async () => {
     const before = await data(call("GET", `shifts/${shiftId}`));
     // 50.000 - 5.000 + 4.950 + 50 = 50.000.
