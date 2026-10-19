@@ -83,6 +83,16 @@ export function PairScreen() {
   );
 }
 
+/**
+ * What the sign-in says when it fails. Wrong credentials read the same whatever the server worded
+ * them; a lockout is shown as the server sent it, with its wait time, so a cashier who has the right
+ * password knows to wait instead of trying again (#381).
+ */
+export function signInError(error: unknown): string {
+  if (error instanceof CounterApiError && error.code === "unauthorized" && error.details?.reason !== "locked") return "Email atau kata sandi salah.";
+  return messageOf(error);
+}
+
 export function SignInScreen() {
   const { signIn } = useCounter();
   const [email, setEmail] = useState("");
@@ -98,7 +108,7 @@ export function SignInScreen() {
     try {
       await signIn(email, password);
     } catch (e) {
-      setError(e instanceof CounterApiError && e.code === "unauthorized" ? "Email atau kata sandi salah." : messageOf(e));
+      setError(signInError(e));
       setBusy(false);
     }
   }
