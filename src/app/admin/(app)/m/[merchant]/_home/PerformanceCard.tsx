@@ -139,14 +139,14 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
         <Sparkline daily={p.daily} />
         <dl className="perf-highlights">
           <div>
-            <dt>Dish terlaris</dt>
+            <dt>Item terlaris</dt>
             <dd>
               {p.topDish ? (
                 <>
                   {p.topDish.name} <small>{formatNumber(p.topDish.qty)} terjual</small>
                 </>
               ) : current.orders ? (
-                "Ada order, tanpa dish tercatat"
+                "Ada order, tanpa item tercatat"
               ) : (
                 "Tidak ada penjualan"
               )}

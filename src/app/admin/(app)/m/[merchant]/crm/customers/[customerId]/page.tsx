@@ -228,7 +228,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         {entry.note && ` · ${entry.note}`}
                       </small>
                     </span>
-                    <span className={`crm-num ${entry.points > 0 ? "crm-plus" : "crm-minus"}`}>
+                    {/* A refund that found no points left writes 0 (#370): no colour, the note says what was short. */}
+                    <span className={`crm-num ${entry.points > 0 ? "crm-plus" : entry.points < 0 ? "crm-minus" : ""}`}>
                       {entry.points > 0 ? "+" : ""}
                       {formatNumber(entry.points)}
                     </span>

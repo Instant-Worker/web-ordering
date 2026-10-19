@@ -167,7 +167,7 @@ async function applyDishAvailability(ctx: CounterContext, input: DishAvailabilit
   const storeChannels = await ctx.db.selectFrom("store_channels").select(["channel", "is_enabled"]).where("store_id", "=", ctx.device.storeId).execute();
   const channels = input.channels ?? storeChannels.map((row) => row.channel);
   for (const channel of channels) {
-    if (!storeChannels.some((row) => row.channel === channel)) throw new CounterError("unprocessable", `Channel ${channel} tidak ada di toko ini.`, { channel });
+    if (!storeChannels.some((row) => row.channel === channel)) throw new CounterError("unprocessable", `Cara pesan ${channel} tidak ada di toko ini.`, { channel });
   }
   // Read under the dish lock, so it is what the last writer committed. A channel without a row is
   // available; a channel whose value does not change prints nothing.

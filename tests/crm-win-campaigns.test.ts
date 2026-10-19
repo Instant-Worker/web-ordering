@@ -82,8 +82,8 @@ describe("campaign rules", () => {
 
   it("accepts a complete campaign and refuses each missing or bad part", () => {
     expect(() => validateWinCampaign(base)).not.toThrow();
-    refuse({ name: " " }, /Nama kampanye/);
-    refuse({ kind: "spin" as never }, /jenis kampanye/);
+    refuse({ name: " " }, /Nama kartu gosok/);
+    refuse({ kind: "spin" as never }, /jenis kartu gosok/);
     refuse({ endsAt: base.startsAt }, /setelah tanggal mulai/);
     refuse({ minSpend: 0 }, /lebih dari Rp0/);
     refuse({ conditionType: "dish", conditionDishId: null }, /menu yang harus dipesan/);

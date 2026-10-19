@@ -224,6 +224,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
         firstOrder,
         upgradedToTierIds: tierChanges.filter((c) => c.customerId === customerId && c.upgraded && c.toTierId).map((c) => c.toTierId!),
         now,
+        senderName: snapshot.senderName,
       });
     }
 

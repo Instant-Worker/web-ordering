@@ -386,7 +386,7 @@ const wib = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "
 export async function feedbackCsvLines(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope): Promise<string[]> {
   const found = (await rows(db, merchantId, filter, scope).limit(FEEDBACK_EXPORT_MAX).execute()).map(toRow);
   return [
-    csvLine(["Waktu (WIB)", "Toko", "No. pesanan", "Cara pesan", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
+    csvLine(["Waktu (WIB)", "Cabang", "No. pesanan", "Cara pesan", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
     ...found.map((row) =>
       csvLine([
         wib.format(row.createdAt),

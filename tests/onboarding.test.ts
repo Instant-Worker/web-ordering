@@ -108,6 +108,18 @@ describe.skipIf(!testDatabaseUrl)("sign-up against PostgreSQL", () => {
     // The store follows the merchant's list, so a method turned on later is taken there too.
     const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", access.merchantId).execute();
     expect(await getStoreMethods(db, access.merchantId, store.id)).toBeNull();
+
+    // A new merchant does not ask guests for a phone number by default (#387).
+    const settings = await db.selectFrom("merchant_settings").select("require_phone").where("merchant_id", "=", access.merchantId).executeTakeFirstOrThrow();
+    expect(settings.require_phone).toBe(false);
+  });
+
+  it("leaves the phone setting of a merchant made before as it was: only the creation path changed (#387)", async () => {
+    // The column default is untouched, so a merchant row made any other way, as every existing one was, keeps it.
+    const older = await db.insertInto("merchants").values({ name: "Warung Lama", slug: "warung-lama" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("merchant_settings").values({ merchant_id: older.id }).execute();
+    const settings = await db.selectFrom("merchant_settings").select("require_phone").where("merchant_id", "=", older.id).executeTakeFirstOrThrow();
+    expect(settings.require_phone).toBe(true);
   });
 
   it("refuses an email that is already registered, in any case", async () => {

@@ -4,7 +4,7 @@ import type { CartLine } from "./contracts";
 import { isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { debitPoints, POINT_HOLD_MINUTES } from "./points";
+import { debitPoints } from "./points";
 import { ensureProgram } from "./program";
 import { assertCustomerInScope, checkKnownIds, programInScope, type StoreScope } from "./scope";
 
@@ -173,7 +173,7 @@ export async function saveVoucherProgram(
 ): Promise<string> {
   validateVoucherProgram(input);
   if (known) {
-    checkKnownIds(input.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+    checkKnownIds(input.storeIds, known.storeIds, "Cabang yang dipilih tidak ditemukan. Muat ulang halaman.");
     if (input.discountType === "free_dish") checkKnownIds(input.freeDishId ? [input.freeDishId] : [], known.dishIds, "Menu gratis tidak ditemukan.");
   }
   const values = {
@@ -328,11 +328,11 @@ export async function redeemReward(
       if (earlier && bought) return { voucherId: bought.id, code: bought.code, pointsSpent: -earlier.points, expiresAt: bought.expires_at, duplicate: true };
     }
     if (loyalty.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
-      throw new CrmError("Verifikasi nomor HP dulu (OTP atau QR member) untuk menukar poin.", "verification_required");
+      throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
     }
-    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk tier yang lebih tinggi.", "tier_too_low");
+    if ((customer.rank ?? 0) < program.minTierRank) throw new CrmError("Hadiah ini untuk level yang lebih tinggi.", "tier_too_low");
     if (input.storeId && program.storeIds && !program.storeIds.includes(input.storeId)) {
-      throw new CrmError("Hadiah ini tidak berlaku di toko ini.", "store");
+      throw new CrmError("Hadiah ini tidak berlaku di cabang ini.", "store");
     }
     if (program.startsAt && program.startsAt > now) throw new CrmError("Hadiah ini belum bisa ditukar.", "not_started");
     const voucher = await issueVoucher(trx, { ...input, reason: "reward", now });
@@ -506,7 +506,9 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
  *
  * The hold lasts until `holdUntil`: for an order paid online first, its payment's time plus a margin
  * (ADR-062), and each payment opened later moves it (`holdOrderVouchersUntil`). The payment ending,
- * paid or not, settles it first; `holdUntil` is only the backstop for a payment nobody ends.
+ * paid or not, settles it first; `holdUntil` is only the backstop for a payment nobody ends. `null` is
+ * no backstop, for an order whose voucher is committed in the same transaction (pay at counter, open
+ * bill). There is no default: a hold never runs on a timer of its own, apart from its order (#387).
  *
  * The programme row is locked before the quota is counted. A lock on the code alone is not enough:
  * each personal voucher has its own code, so two guests with different codes of one programme could
@@ -514,7 +516,7 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
  */
 export async function holdVoucherForOrder(
   db: CrmConn,
-  ctx: VoucherContext & { orderId: string; holdUntil?: Date },
+  ctx: VoucherContext & { orderId: string; holdUntil: Date | null },
 ): Promise<VoucherCheck & { redemptionId?: string }> {
   const now = ctx.now ?? new Date();
   const code = ctx.code.trim().toUpperCase();
@@ -553,7 +555,7 @@ export async function holdVoucherForOrder(
         source_order_id: ctx.orderId,
         discount_amount: check.discount,
         status: "held",
-        hold_expires_at: ctx.holdUntil ?? new Date(now.getTime() + POINT_HOLD_MINUTES * 60_000),
+        hold_expires_at: ctx.holdUntil,
         created_at: now,
       })
       .returning("id")

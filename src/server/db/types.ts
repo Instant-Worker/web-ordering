@@ -329,6 +329,7 @@ export interface CrmMessageTemplates {
   provider_template_name: string | null;
   provider_variables: string[] | null;
   purpose: string;
+  style_key: string | null;
   subject: string | null;
   updated_at: Generated<Timestamp>;
 }

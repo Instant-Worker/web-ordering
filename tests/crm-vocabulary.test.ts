@@ -10,6 +10,12 @@ import { describe, expect, it } from "vitest";
  */
 
 const ROOTS = ["src/app/admin/(app)/m/[merchant]/crm", "src/app/admin/(app)/m/[merchant]/saran-tambahan"];
+/**
+ * Server folders whose refusals reach a CRM page as the form's error. Only those messages are read
+ * there (the text of `new CrmError(…)` and the like): the rest is SQL, column names and placeholders.
+ */
+const SERVER_ROOTS = ["src/server/crm", "src/server/feedback"];
+const REFUSAL = /^new (CrmError|FeedbackError|InputError)\b/;
 
 const RETIRED: { word: RegExp; use: string }[] = [
   { word: /\bloyalti\b/i, use: "Pelanggan" },
@@ -31,7 +37,8 @@ const RETIRED: { word: RegExp; use: string }[] = [
 ];
 
 /** Attributes whose value a person never reads. */
-const HIDDEN_ATTRIBUTES = /^(href|className|name|id|htmlFor|key|value|type|method|action|form|role|src|target|rel|autoComplete|inputMode|pattern|defaultValue|aria-(controls|describedby|labelledby|current)|data-.*)$/;
+const HIDDEN_ATTRIBUTES =
+  /^(href|className|name|id|htmlFor|key|value|type|method|action|form|role|src|target|rel|autoComplete|inputMode|pattern|defaultValue|aria-(controls|describedby|labelledby|current)|data-.*)$/;
 
 const COMPARISONS = new Set<ts.SyntaxKind>([
   ts.SyntaxKind.EqualsEqualsEqualsToken,
@@ -65,15 +72,33 @@ function hidden(node: ts.Node): boolean {
   return false;
 }
 
-function visibleText(file: string): { line: number; text: string }[] {
+/** Inside the message of a refusal that Studio shows: `new CrmError("…")`. */
+function refusal(node: ts.Node): boolean {
+  for (let p = node.parent; p; p = p.parent) {
+    if (ts.isNewExpression(p))
+      return (
+        REFUSAL.test(p.getText()) && p.arguments?.[0] !== undefined && p.arguments[0].getStart() <= node.getStart() && node.getEnd() <= p.arguments[0].getEnd()
+      );
+    if (ts.isBlock(p) || ts.isSourceFile(p)) return false;
+  }
+  return false;
+}
+
+function visibleText(file: string, onlyRefusals = false): { line: number; text: string }[] {
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: { line: number; text: string }[] = [];
   const visit = (node: ts.Node) => {
     let text: string | null = null;
     if (ts.isJsxText(node)) text = node.getText();
-    else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+    else if (
+      ts.isStringLiteral(node) ||
+      ts.isNoSubstitutionTemplateLiteral(node) ||
+      ts.isTemplateHead(node) ||
+      ts.isTemplateMiddle(node) ||
+      ts.isTemplateTail(node)
+    ) {
       // Paths and links: one word with a slash, such as `${base}/crm/feedback`.
-      if (!hidden(node) && !/^[^\s]*\/[^\s]*$/.test(node.getText())) text = node.getText();
+      if (onlyRefusals ? refusal(node) : !hidden(node) && !/^[^\s]*\/[^\s]*$/.test(node.getText())) text = node.getText();
     }
     if (text?.trim()) found.push({ line: source.getLineAndCharacterOfPosition(node.getStart()).line + 1, text });
     ts.forEachChild(node, visit);
@@ -85,9 +110,9 @@ function visibleText(file: string): { line: number; text: string }[] {
 describe("CRM screen vocabulary (#400, spec §5)", () => {
   it("shows none of the retired words on a CRM page", () => {
     const hits: string[] = [];
-    for (const root of ROOTS) {
+    for (const root of [...ROOTS, ...SERVER_ROOTS]) {
       for (const file of files(root)) {
-        for (const { line, text } of visibleText(file)) {
+        for (const { line, text } of visibleText(file, SERVER_ROOTS.includes(root))) {
           for (const { word, use } of RETIRED) {
             if (word.test(text)) hits.push(`${path.relative(".", file)}:${line} "${text.trim().slice(0, 80)}" → ${use}`);
           }
@@ -102,5 +127,11 @@ describe("CRM screen vocabulary (#400, spec §5)", () => {
     const texts = visibleText(sample).map((t) => t.text);
     expect(texts.some((t) => /member/.test(t))).toBe(true);
     expect(texts.some((t) => /tierId/.test(t))).toBe(false);
+  });
+
+  it("reads a server refusal's message, not its SQL or keys", () => {
+    const sample = path.join("tests", "fixtures", "crm-vocabulary-server-sample.ts");
+    const texts = visibleText(sample, true).map((t) => t.text);
+    expect(texts).toEqual(['"Segmen tidak ditemukan."', "`Tier ${", "} sudah ada.`"]);
   });
 });

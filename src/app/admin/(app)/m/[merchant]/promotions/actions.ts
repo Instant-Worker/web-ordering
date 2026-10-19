@@ -74,14 +74,14 @@ function readPromotion(formData: FormData): PromotionInput {
     value = required(rupiah(formData, "fixedPrice", "Harga promo"), "Isi harga promo.");
   } else if (kind === "buy_x_get_y") {
     valueType = "percent";
-    value = required(whole(formData, "rewardPercent", "Diskon dish yang didapat"), "Isi diskon dish yang didapat (100 untuk gratis).");
+    value = required(whole(formData, "rewardPercent", "Diskon item yang didapat"), "Isi diskon item yang didapat (100 untuk gratis).");
     maxDiscount = rupiah(formData, "maxDiscount", "Maksimal potongan");
     buyQty = required(whole(formData, "buyQty", "Jumlah beli"), "Isi jumlah beli.");
     getQty = required(whole(formData, "getQty", "Jumlah dapat"), "Isi jumlah dapat.");
     rewardDishId = field(formData, "rewardDishId") || null;
   } else {
     valueType = "free_item";
-    value = required(whole(formData, "freeQty", "Jumlah gratis"), "Isi jumlah dish gratis.");
+    value = required(whole(formData, "freeQty", "Jumlah gratis"), "Isi jumlah item gratis.");
     rewardDishId = field(formData, "freeDishId") || null;
   }
   const usesTargets = kind === "dish_discount" || kind === "special_price" || kind === "buy_x_get_y";

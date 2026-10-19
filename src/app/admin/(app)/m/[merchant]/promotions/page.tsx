@@ -42,7 +42,7 @@ export default async function PromotionsPage({
   const filter = FILTERS.find((f) => f.value === rawStatus)?.value ?? "all";
   const shown = filter === "all" ? items : items.filter((item) => item.status === filter);
   const count = (value: (typeof FILTERS)[number]["value"]) => (value === "all" ? items.length : items.filter((i) => i.status === value).length);
-  const dishName = (id: string) => options.dishes.find((d) => d.id === id)?.name ?? "dish yang sudah dihapus";
+  const dishName = (id: string) => options.dishes.find((d) => d.id === id)?.name ?? "item yang sudah dihapus";
   const storeName = (id: string) => options.stores.find((s) => s.id === id)?.name ?? "toko yang sudah dihapus";
   const categoryName = (id: string) => options.categories.find((c) => c.id === id)?.name ?? "kategori yang sudah dihapus";
   const base = `/admin/m/${slug}/promotions`;
@@ -53,7 +53,7 @@ export default async function PromotionsPage({
         <p className="studio-eyebrow">Promo</p>
         <h1>Promo dan harga khusus</h1>
         <p>
-          Promo dipakai otomatis di Servana Order saat syaratnya terpenuhi; tamu tidak perlu memasukkan kode. Satu porsi dapat satu promo dish, lalu
+          Promo dipakai otomatis di Servana Order saat syaratnya terpenuhi; tamu tidak perlu memasukkan kode. Satu porsi dapat satu promo item, lalu
           satu diskon total belanja. Pajak dan service charge mengikuti dasar hitung di Pajak & biaya.
         </p>
         {hasPermission(access, "crm.read") && (

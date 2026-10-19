@@ -99,6 +99,16 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             <input type="hidden" name="minRedeemPoints" value={program.minRedeemPoints} />
             <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
             <label className="admin-check">
+              <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
+              Wajib kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;
+            </label>
+            <p id="redeem-verified-help" className="admin-muted">
+              Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;. Selama belum ada pengirim WhatsApp, tombol
+              &ldquo;Poin saya&rdquo; dan kolom voucher tidak tampil untuk tamu. Mati: tamu bisa mencatatkan nomor HP di &ldquo;Poin saya&rdquo;
+              tanpa kode. Apa pun setelan ini, poin dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan saldo, level, voucher, serta
+              riwayat poin hanya bisa dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
+            </p>
+            <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
             </label>
             <details className="crm-details">

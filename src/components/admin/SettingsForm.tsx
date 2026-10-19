@@ -46,7 +46,8 @@ function Control({ field, value, disabled }: { field: SettingField; value: Setti
   if (kind.type === "bool") {
     return (
       <label className="studio-switch">
-        <input type="hidden" name={field.key} value="false" />
+        {/* Disabled with the checkbox: a locked yes/no must send nothing, not "false" (review of #391). */}
+        <input type="hidden" name={field.key} value="false" disabled={disabled} />
         <input id={id} type="checkbox" name={field.key} value="true" defaultChecked={value === true} disabled={disabled} />
         <span className="studio-switch-track" aria-hidden="true" />
         <span className="admin-visually-hidden">{field.label}</span>

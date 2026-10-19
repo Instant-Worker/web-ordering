@@ -211,6 +211,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       const holds = await Promise.all(
         vouchers.map((voucher, i) =>
           holdVoucherForOrder(crm, {
+            holdUntil: null,
             merchantId: menu.merchantId,
             code: voucher.code,
             customerId: guests[i],
@@ -278,7 +279,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       };
       const otherTier = (await listTiers(crm, other.merchantId))[0];
       const save = (name: string, rules: object) => saveSegment(crm, menu.merchantId, null, { name, description: null, rules }, at(6), known);
-      await expect(save("Tier lain", { tierIds: [otherTier.id] })).rejects.toThrow(/Tier/);
+      await expect(save("Tier lain", { tierIds: [otherTier.id] })).rejects.toThrow(/Level/);
       await expect(save("Menu lain", { boughtDishIds: [other.dishes.Croissant.id] })).rejects.toThrow(/Menu/);
       await expect(save("Toko lain", { storeIds: [other.storeIds[0]] })).rejects.toThrow(/Toko/);
       expect(await save("Pembeli croissant", { boughtDishIds: [menu.dishes.Croissant.id], storeIds: [menu.storeIds[0]], tierIds: [tiers[0].id] })).toBeTruthy();

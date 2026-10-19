@@ -27,7 +27,7 @@ export async function DishTagsPanel({
       <h2 id="dish-tags-title">Label</h2>
       <p className="admin-muted">
         Tampil di kartu {dishName} di menu tamu, dan tamu bisa menyaring menu dengan label. Paling banyak{" "}
-        {TAGS_PER_DISH_MAX}. Nama, warna dan urutan label diatur di <Link href={manage}>Label dish</Link>.
+        {TAGS_PER_DISH_MAX}. Nama, warna dan urutan label diatur di <Link href={manage}>Label item</Link>.
       </p>
       {tags.length === 0 ? (
         <p className="admin-muted">
