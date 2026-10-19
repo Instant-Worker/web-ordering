@@ -98,6 +98,43 @@ describe("status page polling while a refund is pending (#480)", () => {
     expect(state.fetches).toBe(1);
   });
 
+  it("slows down after five minutes, stops after thirty and offers \"Muat ulang\" (#483 review)", async () => {
+    // Staff have not returned the refund yet: every answer is still pending.
+    state.next = placed({});
+    act(() => root!.render(createElement(PlacedOrderStatus, { initial: placed({}) })));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(state.fetches).toBe(30);
+    // Then once a minute.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(state.fetches).toBe(31);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(25 * 60_000);
+    });
+    const atStop = state.fetches;
+    expect(atStop).toBeLessThanOrEqual(56);
+    const reload = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === copy.refundCheckReload);
+    expect(reload).toBeDefined();
+    expect(host.textContent).toContain(copy.refundCheckPaused);
+    // Nothing more on its own.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(state.fetches).toBe(atStop);
+    // "Muat ulang" asks now, and the page keeps checking again.
+    state.next = placed({ refundPending: 0 });
+    await act(async () => {
+      reload!.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(state.fetches).toBe(atStop + 1);
+    expect(host.textContent).not.toContain(copy.orderRefundPending);
+    expect(host.textContent).not.toContain(copy.refundCheckPaused);
+  });
+
   it("does not poll a completed order with nothing pending", async () => {
     act(() => root!.render(createElement(PlacedOrderStatus, { initial: placed({ paymentStatus: "paid", refundPending: 0 }) })));
     await tick();

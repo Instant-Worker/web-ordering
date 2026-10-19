@@ -2184,6 +2184,13 @@ button.service-chip:active .service-chip__swap {
   background: color-mix(in srgb, var(--brand-primary, var(--tenant-primary)) 9%, white);
 }
 
+/* The refund checks stopped after half an hour (#483 review): one quiet line and a button to check again. */
+.success-screen__refund-paused {
+  margin: 10px 0 0;
+  color: var(--tenant-muted-ink);
+  font-size: 0.84rem;
+}
+
 /* Pay at the counter or on the table's bill: no payment step, the order goes to the kitchen. */
 .pay-counter-card {
   margin-top: 14px;
