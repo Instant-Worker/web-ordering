@@ -4472,7 +4472,8 @@ details[open] > :not(summary) {
   margin-top: 26px;
   padding-top: 4px;
   border-top: 1px dashed #999;
-  color: #888;
+  /* 5.7:1 on the paper colour; #888 was 3.5:1 (#507). */
+  color: #666;
   font-size: 10px;
   text-align: center;
 }
@@ -7207,5 +7208,33 @@ fieldset.studio-dish-tags {
 @media (min-width: 1280px) {
   .studio-preview-tabs {
     display: none;
+  }
+}
+
+/* ---------------------------------------------------------------- phone touch targets (#507) */
+
+/*
+ * One hand on a phone: every Studio control is at least 48 px tall (R-X-1-13). Buttons, the links that
+ * act as buttons in card headers and tables, switches, and the move buttons beside a list.
+ */
+@media (max-width: 640px) {
+  .admin-shell .admin-button {
+    min-height: 48px;
+  }
+
+  .admin-shell .studio-icon-button {
+    min-width: 48px;
+  }
+
+  .admin-shell .studio-switch {
+    min-height: 48px;
+  }
+
+  .crm-section > header > a,
+  .perf-stores td a,
+  .perf-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
   }
 }
