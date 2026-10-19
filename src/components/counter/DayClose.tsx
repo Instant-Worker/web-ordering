@@ -21,6 +21,10 @@ interface DayReport {
   cancelledOrderCount: number;
   grossSales: number;
   discountTotal: number;
+  /** Taxes and charges added on top of the price (inclusive ones are inside it already). */
+  chargeTotal: number;
+  /** The day's rounding, down below zero. */
+  roundingTotal: number;
   netSales: number;
   paidTotal: number;
   voidItemCount: number;
@@ -35,6 +39,67 @@ interface DayReport {
   /** How many refunds make up `refundTotal`. */
   refundCount: number;
   payments: DayPayment[];
+}
+
+/** The day's sales lines, which add up to Penjualan bersih (#451, R-CTR-9-14). */
+export type DaySalesFigures = Pick<
+  DayReport,
+  "orderCount" | "grossSales" | "discountTotal" | "chargeTotal" | "roundingTotal" | "netSales" | "cancelledOrderCount" | "voidItemCount" | "voidAmount"
+>;
+
+/**
+ * Penjualan bersih is the day's grand totals, so it carries taxes, charges and rounding. Each is shown
+ * above it, as in Studio's sales report, so kotor − diskon + pajak & biaya + pembulatan = bersih and the
+ * manager can check the day from the till (#451). A line that is zero is left out.
+ */
+export function DaySales({ figures }: { figures: DaySalesFigures }) {
+  const signed = (amount: number) => `${amount < 0 ? "−" : "+"}${rupiah(Math.abs(amount))}`;
+  return (
+    <dl className="c-totals c-totals-plain">
+      <div>
+        <dt>Pesanan</dt>
+        <dd>{figures.orderCount}</dd>
+      </div>
+      <div>
+        <dt>Penjualan kotor</dt>
+        <dd>{rupiah(figures.grossSales)}</dd>
+      </div>
+      {figures.discountTotal ? (
+        <div>
+          <dt>Diskon</dt>
+          <dd>−{rupiah(figures.discountTotal)}</dd>
+        </div>
+      ) : null}
+      {figures.chargeTotal ? (
+        <div>
+          <dt>Pajak &amp; biaya</dt>
+          <dd>{signed(figures.chargeTotal)}</dd>
+        </div>
+      ) : null}
+      {figures.roundingTotal ? (
+        <div>
+          <dt>Pembulatan</dt>
+          <dd>{signed(figures.roundingTotal)}</dd>
+        </div>
+      ) : null}
+      <div className="c-grand">
+        <dt>Penjualan bersih</dt>
+        <dd>{rupiah(figures.netSales)}</dd>
+      </div>
+      {figures.cancelledOrderCount ? (
+        <div>
+          <dt>Pesanan batal (tidak dihitung)</dt>
+          <dd>{figures.cancelledOrderCount}</dd>
+        </div>
+      ) : null}
+      {figures.voidItemCount ? (
+        <div>
+          <dt>Item dibatalkan ({figures.voidItemCount})</dt>
+          <dd>{rupiah(figures.voidAmount)}</dd>
+        </div>
+      ) : null}
+    </dl>
+  );
 }
 
 /** One way of paying on the day report: what it took, and what went back on it that day. */
@@ -110,38 +175,7 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
             Tanggal usaha {shown.businessDate}
             {closed ? `, versi ${closed.version}` : ". Belum ditutup; angkanya sementara."}
           </p>
-          <dl className="c-totals c-totals-plain">
-            <div>
-              <dt>Pesanan</dt>
-              <dd>{shown.orderCount}</dd>
-            </div>
-            <div>
-              <dt>Penjualan kotor</dt>
-              <dd>{rupiah(shown.grossSales)}</dd>
-            </div>
-            {shown.discountTotal ? (
-              <div>
-                <dt>Diskon</dt>
-                <dd>−{rupiah(shown.discountTotal)}</dd>
-              </div>
-            ) : null}
-            <div className="c-grand">
-              <dt>Penjualan bersih</dt>
-              <dd>{rupiah(shown.netSales)}</dd>
-            </div>
-            {shown.cancelledOrderCount ? (
-              <div>
-                <dt>Pesanan batal (tidak dihitung)</dt>
-                <dd>{shown.cancelledOrderCount}</dd>
-              </div>
-            ) : null}
-            {shown.voidItemCount ? (
-              <div>
-                <dt>Item dibatalkan ({shown.voidItemCount})</dt>
-                <dd>{rupiah(shown.voidAmount)}</dd>
-              </div>
-            ) : null}
-          </dl>
+          <DaySales figures={shown} />
           <DayPayments payments={shown.payments} refundTotal={shown.refundTotal} refundCount={shown.refundCount} />
           {shown.shiftCount ? (
             <dl className="c-totals c-totals-plain">
