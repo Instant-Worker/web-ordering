@@ -1,4 +1,5 @@
 import "server-only";
+import { takesMoneyAtTill } from "@/lib/payments/till";
 import { ownerChannelName, paymentTimingLabel } from "@/lib/stores/owner-words";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -41,6 +42,8 @@ export interface StoreMethod {
   channels: OwnChannel[] | null;
   minAmount: number | null;
   maxAmount: number | null;
+  /** Null or absent means every source; a list without "console" keeps the method off Counter. */
+  sources?: string[] | null;
 }
 
 /** Methods Servana can offer: active in the catalog. Cash at the counter needs no gateway. */
@@ -77,7 +80,7 @@ export async function getStoreMethods(db: Db, merchantId: string, storeId: strin
   const rows = await db
     .selectFrom("store_payment_methods as sp")
     .innerJoin("merchant_payment_methods as m", "m.id", "sp.merchant_payment_method_id")
-    .select(["m.payment_method_code", "sp.is_enabled", "sp.channels", "sp.min_amount", "sp.max_amount"])
+    .select(["m.payment_method_code", "sp.is_enabled", "sp.channels", "sp.min_amount", "sp.max_amount", "sp.sources"])
     .where("sp.store_id", "=", storeId)
     .where("m.merchant_id", "=", merchantId)
     .orderBy("sp.sort_order")
@@ -90,6 +93,7 @@ export async function getStoreMethods(db: Db, merchantId: string, storeId: strin
     channels: row.channels ? (row.channels.filter((c) => (OWN_CHANNELS as readonly string[]).includes(c)) as OwnChannel[]) : null,
     minAmount: row.min_amount === null ? null : Number(row.min_amount),
     maxAmount: row.max_amount === null ? null : Number(row.max_amount),
+    sources: row.sources,
   }));
 }
 
@@ -126,8 +130,6 @@ export function parseRupiahAmount(raw: string, label: string, max = PRICE_MAX_RU
 
 const isCash = (code: string) => code === "cash_at_counter";
 
-/** Method types Counter can take at the till without a gateway (src/server/counter/payments.ts). */
-const TILL_TYPES = new Set(["cash", "card_present"]);
 
 /** Method types a guest can pay online with in the demo checkout (ADR-028): not cash, EDC or cards. */
 const DEMO_ONLINE_TYPES = new Set(["qris", "ewallet", "va"]);
@@ -160,7 +162,7 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
   // A channel paid at the till (or on a table's bill) needs Tunai or an EDC card on, the methods Counter
   // can take (review 5566249844 of #201): without one the order reaches the kitchen and is never settled.
   const tillTypes = new Map((await listCatalog(db)).map((m) => [m.code, m.type]));
-  const till = methods.some((m) => m.isEnabled && TILL_TYPES.has(tillTypes.get(m.code) ?? ""));
+  const till = methods.some((m) => takesMoneyAtTill({ isEnabled: m.isEnabled, type: tillTypes.get(m.code), sources: m.sources }));
   for (const channel of channels) {
     if (!channel.isEnabled) continue;
     // In the owner's words: "Nostro Tebet: QR meja diatur Open bill, …" (PM, 19 Okt 2026).
@@ -336,6 +338,7 @@ export async function saveStoreMethods(db: Kysely<DB>, actor: Actor, storeId: st
             channels: m.channels && m.channels.length < OWN_CHANNELS.length ? m.channels : null,
             min_amount: m.minAmount,
             max_amount: m.maxAmount,
+            sources: m.sources ?? null,
             sort_order: index,
           })),
         )
