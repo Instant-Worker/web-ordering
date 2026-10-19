@@ -12,7 +12,7 @@ import {
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
 import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
-import { adoptOtherTabCart, cartStorageKey, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
+import { adoptOtherTabCart, cartStorageKey, rememberLineIds, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
 import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
@@ -130,6 +130,9 @@ export function OrderProvider({
   // new one. The name, phone and voucher are payload: changing them after a lost answer returns the order
   // already placed, never a second one. It is kept with the cart, so this holds across a reload too.
   const attemptRef = useRef<StoredCheckout | null>(null);
+  // Every line id this tab has held or read, oldest first, saved with the cart as `known` (#500 review): the
+  // other tab drops a line of its own only when this tab knew it, so a removal here is never undone there.
+  const knownIdsRef = useRef<string[]>([]);
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimeoutRef = useRef<number | null>(null);
@@ -160,6 +163,7 @@ export function OrderProvider({
         setCart(restored.cart);
         attemptRef.current = restored.attempt;
         seenIdsRef.current = new Set(restored.cart.lines.map((line) => line.id));
+        knownIdsRef.current = rememberLineIds(knownIdsRef.current, restored.cart.lines);
         // A cart saved before the store lowered its maximum comes back as it was, never trimmed, and
         // says so when it loads rather than at checkout, naming every dish over it (#267, #272). The
         // guest's language is read here: `locale` is still the default until its own effect has run.
@@ -199,8 +203,10 @@ export function OrderProvider({
       // A cart this page cannot read (lines not on its menu, an old version) changes nothing here.
       if (event.newValue !== null && !restored) return;
       const incoming = restored?.cart.lines ?? [];
-      const lines = restored ? adoptOtherTabCart(shownLinesRef.current, incoming, seenIdsRef.current) : [];
+      const writerSaw = restored?.known ? new Set(restored.known) : seenIdsRef.current;
+      const lines = restored ? adoptOtherTabCart(shownLinesRef.current, incoming, writerSaw) : [];
       seenIdsRef.current = new Set(incoming.map((line) => line.id));
+      knownIdsRef.current = rememberLineIds(knownIdsRef.current, incoming);
       if (sameCartLines(shownLinesRef.current, lines)) return;
       attemptRef.current = restored?.attempt ?? null;
       setCart((current) => ({ ...current, serviceMode: restored?.cart.serviceMode ?? current.serviceMode, lines }));
@@ -213,7 +219,8 @@ export function OrderProvider({
   useEffect(() => {
     if (!cartRestored) return;
     try {
-      if (cart.lines.length) window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+      knownIdsRef.current = rememberLineIds(knownIdsRef.current, cart.lines);
+      if (cart.lines.length) window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now(), knownIdsRef.current));
       else window.localStorage.removeItem(cartKey);
     } catch {
       // Full or blocked storage: the cart still works for this visit.
@@ -407,7 +414,7 @@ export function OrderProvider({
       attemptRef.current = { signature, key: crypto.randomUUID() };
       // Saved before sending, so a reload while the answer is on its way resends under the same key.
       try {
-        window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now()));
+        window.localStorage.setItem(cartKey, serializeCart(cart, attemptRef.current, Date.now(), knownIdsRef.current));
       } catch {
         // Kept for this visit only.
       }
