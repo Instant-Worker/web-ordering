@@ -113,8 +113,12 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
   // refuses the whole store over one problem, so the button never counts it (review of #214).
   const copyable = previews.filter((p) => p.preview && copiesToTarget(p.preview.groups));
   // The rest are named apart, so the check step says in one place which stores get the copy (review of #214).
+  // Split by why (review 5566208928 of #350): refused over a problem, or simply nothing differs.
   const skipped = previews.filter((p) => !copyable.includes(p));
-  const names = (list: TargetPreview[]) => list.map((p) => nameOf.get(p.targetStoreId) ?? "").join(", ");
+  const refused = skipped.filter((p) => !p.preview || p.preview.groups.some((g) => g.problem));
+  const unchanged = skipped.filter((p) => !refused.includes(p));
+  // The id stands in for a name it cannot find, so the count and the names always match.
+  const names = (list: TargetPreview[]) => list.map((p) => nameOf.get(p.targetStoreId) ?? p.targetStoreId).join(", ");
   // Tax, charges, payment methods and prices reach the next orders at once: said before the copy.
   const moneyTargets = copyable.filter((p) => p.preview!.groups.some((g) => g.changed && g.money)).map((p) => nameOf.get(p.targetStoreId) ?? "");
 
@@ -341,9 +345,14 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
                   <strong>Disalin ke {copyable.length} cabang:</strong> {names(copyable)}
                 </li>
               )}
-              {skipped.length > 0 && (
-                <li data-list="skipped">
-                  <strong>Tidak disalin ({skipped.length}):</strong> {names(skipped)}
+              {refused.length > 0 && (
+                <li data-list="refused">
+                  <strong>Tidak bisa disalin ({refused.length}):</strong> {names(refused)}
+                </li>
+              )}
+              {unchanged.length > 0 && (
+                <li data-list="unchanged">
+                  <strong>Tidak ada perubahan ({unchanged.length}):</strong> {names(unchanged)}
                 </li>
               )}
             </ul>
