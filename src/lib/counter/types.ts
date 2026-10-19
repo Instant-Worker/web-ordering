@@ -104,14 +104,19 @@ export interface ShiftSummary {
   countedCash: number | null;
   cashDifference: number | null;
   orderCount: number;
+  cancelledOrderCount?: number;
   salesTotal: number;
   cashIn: number;
   cashOut: number;
   /** Cash given back from this drawer for a void or cancel after payment (#158). */
   cashRefunds?: number;
   cashSales: number;
-  /** `type` (cash, card_present, qris, …) is absent on older servers. */
-  payments: { method: string; name: string; type?: string; count: number; amount: number }[];
+  /**
+   * `type` (cash, card_present, qris, …) is absent on older servers. `amount` is what the payments took;
+   * `refunded` what went back on them since and `refundPending` what still waits in Studio (absent from
+   * older servers).
+   */
+  payments: { method: string; name: string; type?: string; count: number; amount: number; refunded?: number; refundPending?: number }[];
   /** Card payments per EDC machine (ADR-055); `terminalId` null is card payments without one. Absent on older servers. */
   edcTerminals?: EdcTerminalTotal[];
   /** Payments this shift took for orders that count in another shift (#154). Absent on older servers. */

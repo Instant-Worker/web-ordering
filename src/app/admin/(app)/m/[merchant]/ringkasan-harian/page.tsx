@@ -7,7 +7,7 @@ import { dayLabel } from "@/lib/owner-summary/content";
 import { chosenOffset, offsetLabel, zoneLabel } from "@/lib/owner-summary/schedule";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
-import { ACTIVATION_BY_REPLY, ACTIVATION_KEYWORD, activationLink, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
+import { activationByReply, activationLink, activationText, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
 import { listRecipients, MAX_RECIPIENTS, MAX_RESENDS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
@@ -40,14 +40,14 @@ const LOCKED = { text: `Terkunci: belum menjawab ${MAX_RESENDS + 1} undangan`, t
  * The recipient's only way out of the lock: a wa.me link to the merchant's WhatsApp number with the
  * keyword, which the owner shares outside Servana (ADR-054). The QR is the same link.
  */
-async function ActivationShare({ id, name, link }: { id: string; name: string; link: string }) {
+async function ActivationShare({ id, name, link, text }: { id: string; name: string; link: string; text: string }) {
   const svg = await QRCode.toString(link, { type: "svg", margin: 1, errorCorrectionLevel: "M" });
   return (
     <details className="summary-activation">
       <summary>Bagikan link aktivasi</summary>
       <div id={`summary-activation-${id}`} className="summary-activation-body">
         <p>
-          Kirim link ini ke {name} lewat WhatsApp atau tunjukkan QR-nya. Begitu {name} mengirim pesan {ACTIVATION_KEYWORD} dari nomor ini, nomornya mulai menerima ringkasan.
+          Kirim link ini ke {name} lewat WhatsApp atau tunjukkan QR-nya. Begitu {name} mengirim pesan {text} dari nomor ini, nomornya mulai menerima ringkasan.
         </p>
         {/* The SVG comes from the qrcode library for our own link. */}
         <div className="summary-activation-qr" role="img" aria-label={`QR link aktivasi untuk ${name}`} dangerouslySetInnerHTML={{ __html: svg }} />
@@ -92,7 +92,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
   // The owner or staff.manage sends a sample to anyone who agreed; anyone else only to their own number (#259).
   const agreed = recipients.filter((r) => r.status === "active" && (actor.canManageAll || r.id === mine?.id));
   const showSample = actor.canManageAll || Boolean(mine);
-  const activation = ACTIVATION_BY_REPLY ? activationLink() : null;
+  const activation = activationByReply() ? activationLink(slug) : null;
   const notReady = sampleBlockedReason(connection);
   const sampleBlocked = notReady
     ? `${notReady} Setelah itu, penerima harus setuju dulu lewat pesan konfirmasi pertama.`
@@ -244,7 +244,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
                       </ActionForm>
                     )}
                   </div>
-                  {share && <ActivationShare id={r.id} name={r.name} link={share} />}
+                  {share && <ActivationShare id={r.id} name={r.name} link={share} text={activationText(slug)} />}
                 </li>
               );
             })}

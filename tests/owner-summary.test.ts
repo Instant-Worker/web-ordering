@@ -554,11 +554,12 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
     it("PM decision on the lock: the activation link goes to the sender number with the keyword, and only a locked number gets one", async () => {
       expect(ACTIVATION_KEYWORD).toBe("AKTIFKAN RINGKASAN");
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN");
+      // The text names the merchant by its slug (PM decision of 19 Oct 2026).
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20NOSTRO");
+      expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
       // No number, or not a phone number: no link is made up.
-      expect(activationLink({})).toBeNull();
-      expect(activationLink({ QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
+      expect(activationLink("nostro", {})).toBeNull();
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
 
       const locked = { left: 0, availableAt: null };
       expect(isLocked({ status: "pending", resend: locked })).toBe(true);
@@ -606,6 +607,30 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       ]);
       expect((await row(tari)).status).toBe("declined");
       await removeRecipient(db, c.merchant, manager(c.owner), tari, at(28));
+    });
+
+    it("review of #343: a confirmation answered while the provider is sending it stays dropped", async () => {
+      const phone = "0812-0000-0069";
+      const yogi = await addRecipient(db, c.merchant, manager(c.owner), { name: "Yogi", phone }, T0);
+      await deliver("+6281200000069", T0);
+      await resendConsent(db, c.merchant, manager(c.owner), yogi, at(25));
+      const token = await tokenFor(yogi);
+      // The dispatcher has claimed the resend; Yogi declines before the provider answers.
+      class SlowSender extends FakeMessageSender {
+        override async send(message: Parameters<FakeMessageSender["send"]>[0]) {
+          expect(await answerConsent(db, token, false, at(26))).toBe(true);
+          return super.send(message);
+        }
+      }
+      const sender = new SlowSender();
+      const queued = await db.selectFrom("owner_summary_messages").select("id").where("recipient_id", "=", yogi).where("status", "=", "queued").execute();
+      expect(await dispatchOwnerSummaryMessages(db, sender, at(26), ENV, { ids: queued.map((m) => m.id) })).toEqual({ sent: 0, failed: 0, waiting: 0 });
+      expect(sender.sent).toHaveLength(1);
+      const stored = await db.selectFrom("owner_summary_messages").select(["status", "error", "sent_at", "provider_message_id"]).where("id", "=", queued[0].id).executeTakeFirstOrThrow();
+      // Still failed, so it is not counted as a confirmation the number got; the provider's id is kept.
+      expect(stored).toMatchObject({ status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim.", sent_at: null, provider_message_id: `fake-${queued[0].id}` });
+      expect((await row(yogi)).status).toBe("declined");
+      await removeRecipient(db, c.merchant, manager(c.owner), yogi, at(27));
     });
 
     it("QA-153-13: one resend per 24 hours and three in all, also on a double click or two tabs", async () => {

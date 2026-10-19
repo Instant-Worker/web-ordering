@@ -155,7 +155,7 @@ Studio form actions, each sent as `studio.<action>`:
 - operating costs: `operating_cost_saved`, `operating_cost_deleted`
 - stores, channels, tables: `store_created`, `store_updated`, `channel_saved`, `hours_saved`, `closure_added`, `closure_removed`
 - stores, channels, tables: `store_paused`, `merchant_settings_saved`, `store_settings_saved`, `table_updated`
-- stores, channels, tables: `tables_added`, `table_qr_rotated`, `store_setup_copied`
+- stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
 - POS: `pos_menu_push_requested`
@@ -197,6 +197,7 @@ Background work:
 | --- | --- | --- |
 | `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `status_checked`, `status_updated`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until staff finish their set-up (a WhatsApp template without a Qontak template id); `status_checked` and `status_updated` count delivery statuses asked of the provider and changed. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
+| `crm.whatsapp_inbound` | `outcome`, `status` | Qontak's inbound webhook answered a call (ADR-065). `outcome` is what it decided: `activated`, `not_keyword`, `not_locked`, `ambiguous`, `unknown_merchant`, `other_channel`, `not_customer`, `unrecognised`, `duplicate`, `unauthorized` or `not_configured`. The message, the number and the merchant are not sent. Counting by `outcome` shows whether the first real Qontak message was read. |
 
 A failed maintenance step and a failed order relay also go to Sentry, tagged with the `step` or `job`.
 

@@ -243,24 +243,6 @@ export async function listOpenPrintJobs(
   });
 }
 
-/** Counts for the store page's link; the store was already checked by the caller. */
-export async function countStoreHardware(db: Db, storeId: string): Promise<{ total: number; active: number; printers: number }> {
-  const [devices, printers] = await Promise.all([
-    db
-      .selectFrom("ordering_devices")
-      .select((eb) => [eb.fn.countAll<string>().as("total"), eb.fn.count<string>("id").filterWhere("status", "=", "active").as("active")])
-      .where("store_id", "=", storeId)
-      .executeTakeFirstOrThrow(),
-    db
-      .selectFrom("printers")
-      .select((eb) => eb.fn.countAll<string>().as("n"))
-      .where("store_id", "=", storeId)
-      .where("is_active", "=", true)
-      .executeTakeFirstOrThrow(),
-  ]);
-  return { total: Number(devices.total), active: Number(devices.active), printers: Number(printers.n) };
-}
-
 export interface RouteCategory {
   id: string;
   name: string;

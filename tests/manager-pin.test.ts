@@ -156,6 +156,8 @@ describe.skipIf(!testDatabaseUrl)("manager PIN approvals against PostgreSQL", ()
     expect(voided.order.items.find((i: { id: string }) => i.id === order.items[1]).voided).toBe(true);
     const cancelled = data(await call("POST", `orders/${order.id}/cancel`, { body: { reason: "Tamu batal" } }));
     expect(cancelled.status).toBe("cancelled");
+    // An unpaid cancel keeps the totals it had and owes nothing (review of #312).
+    expect(cancelled).toMatchObject({ subtotal: 30_000, grandTotal: voided.order.grandTotal, outstanding: 0 });
     expect(await db.selectFrom("manager_approvals").select("id").execute()).toEqual([]);
   });
 

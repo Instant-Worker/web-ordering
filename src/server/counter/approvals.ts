@@ -255,6 +255,12 @@ export interface Authorization {
   approvedBy: string | null;
 }
 
+/**
+ * A cashier without `order.discount` needs a PIN for every discount, 20% too, so the over-limit
+ * message ("Diskon di atas 20%…") would mislead them (QA round 1, QA-PIN-D07).
+ */
+export const DISCOUNT_NO_PERMISSION_MESSAGE = "Akun Anda tidak punya izin diskon, jadi setiap diskon perlu PIN manajer.";
+
 /** A manager's approval for this order and cashier, but given for another action. */
 export const APPROVAL_OTHER_ACTION_MESSAGE = "Izin manajer ini untuk tindakan lain. Minta lagi.";
 
@@ -280,8 +286,10 @@ export async function authorize(
     if (ctx.offline) throw new CounterError("forbidden", OFFLINE_APPROVAL_MESSAGE[request.action], { permission, reason: "offline" });
     const approvers = await listApprovers(ctx.db, ctx.device, request.action, ctx.now);
     if (approvers.length === 0) throw new CounterError("forbidden", NO_MANAGER_PIN_MESSAGE, { permission, reason: "no_manager_pin" });
-    if (overLimit) throw new CounterError("forbidden", overLimit.message, { permission, reason: "approval_required", action: request.action, ...overLimit.details });
-    throw new CounterError("forbidden", "Butuh izin manajer.", { permission, reason: "approval_required", action: request.action });
+    // The limit is the reason only for a holder; without the permission every discount needs the PIN.
+    if (overLimit && holds) throw new CounterError("forbidden", overLimit.message, { permission, reason: "approval_required", action: request.action, ...overLimit.details });
+    const message = request.action === "discount" ? DISCOUNT_NO_PERMISSION_MESSAGE : "Butuh izin manajer.";
+    throw new CounterError("forbidden", message, { permission, reason: "approval_required", action: request.action });
   }
   const approval = await ctx.db
     .selectFrom("manager_approvals")
