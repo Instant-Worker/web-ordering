@@ -181,6 +181,9 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       expect(report.summary).toEqual({
         orders: 3,
         cancelledOrders: 1,
+        // TBT-0004, still waiting for its online payment: the order list's awaitingCount for DAY. The
+        // cancelled, expired and refunded orders are in neither (#372).
+        unpaidOrders: 1,
         guests: 6,
         gross: 95000 + 25000 + 56000,
         discounts: 5000,

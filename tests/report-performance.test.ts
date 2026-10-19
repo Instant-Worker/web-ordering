@@ -248,13 +248,19 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     await order(a.merchant, a.tebet, TODAY, "pending_payment", "takeaway", 40000);
     const scope = { merchantId: a.merchant, storeIds: null };
     const today = await daySales(db, scope, TODAY);
-    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 0 });
+    // The takeaway order still waiting for its online payment is unpaid, as the order list's "masih menunggu
+    // pembayaran" counts it; the cancelled one is in neither (#372).
+    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
     const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
-    expect({ orders: today.orders, net: today.net }).toEqual({ orders: report.summary.orders, net: report.summary.net });
+    expect({ orders: today.orders, net: today.net, unpaidOrders: today.unpaidOrders }).toEqual({
+      orders: report.summary.orders,
+      net: report.summary.net,
+      unpaidOrders: report.summary.unpaidOrders,
+    });
     expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
-    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 0 });
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
   });
 
   it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
