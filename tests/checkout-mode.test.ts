@@ -35,8 +35,8 @@ describe("which checkout a guest sees (#162)", () => {
 describe("Studio's pay-at-counter banner (ADR-034)", () => {
   const TEBET = "Nostro Cafe Tebet";
   const both = [
-    { storeName: TEBET, channel: "dine_in" as const },
-    { storeName: TEBET, channel: "takeaway" as const },
+    { storeName: TEBET, channel: "dine_in" as const, dineInMode: "table_qr" },
+    { storeName: TEBET, channel: "takeaway" as const, dineInMode: null },
   ];
   const counter = { state: "counter" as const, reason: "none" as const, all: true, channels: both, gatewayHelps: true };
 
@@ -55,15 +55,19 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
   });
 
-  it("names the channels when only some fall back, not all guest orders (review 5566073407 of #201)", () => {
+  it("names the QRs in the owner's words when only some fall back, not all guest orders (review 5566073407 of #201)", () => {
     const one = { ...counter, all: false, channels: [both[0]] };
-    expect(fallbackText(one)).toBe("Pembayaran online belum tersambung. Pesanan tamu untuk makan di tempat sementara dibayar di kasir.");
+    expect(fallbackText(one)).toBe("Pembayaran online belum tersambung. Pesanan tamu dari QR meja sementara dibayar di kasir.");
+    // Dine in from the counter QR is "QR di kasir", as the store page calls it (PM, 19 Okt 2026).
+    expect(fallbackText({ ...one, channels: [{ ...both[0], dineInMode: "counter" }] })).toBe("Pembayaran online belum tersambung. Pesanan tamu dari QR di kasir sementara dibayar di kasir.");
     // One verb, one phrase (review 5566249844 of #201).
-    expect(fallbackText({ ...one, reason: "sandbox" })).toBe("Akun Midtrans masih mode uji coba, jadi pesanan tamu untuk makan di tempat dibayar di kasir sampai kunci production disimpan.");
-    const twoStores = { ...counter, all: false, channels: [both[1], { storeName: "Nostro Kemang", channel: "dine_in" as const }] };
+    expect(fallbackText({ ...one, reason: "sandbox" })).toBe("Akun Midtrans masih mode uji coba, jadi pesanan tamu dari QR meja dibayar di kasir sampai kunci production disimpan.");
+    const twoStores = { ...counter, all: false, channels: [both[1], { storeName: "Nostro Kemang", channel: "dine_in" as const, dineInMode: "table_qr" }] };
     expect(fallbackText(twoStores)).toBe(
-      "Pembayaran online belum tersambung. Pesanan tamu untuk bawa pulang di Nostro Cafe Tebet dan makan di tempat di Nostro Kemang sementara dibayar di kasir.",
+      "Pembayaran online belum tersambung. Pesanan tamu dari QR bawa pulang di Nostro Cafe Tebet dan QR meja di Nostro Kemang sementara dibayar di kasir.",
     );
+    // Never an internal code (PM, 19 Okt 2026).
+    for (const text of [fallbackText(one), fallbackText(twoStores)]) expect(text).not.toMatch(/dine_in|takeaway|table_qr|pay_/);
   });
 
   it("says QR orders cannot come in while no way to pay is on, and opens Pembayaran (#201, PM 19 Okt 2026)", () => {
@@ -73,7 +77,7 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-metode"');
     expect(html).toContain(">Buka Pembayaran<");
     expect(fallbackText({ ...blocked, all: false, channels: [both[1]] })).toBe(
-      "Pesanan dari QR untuk bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.",
+      "Pesanan dari QR bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.",
     );
     // Channels set to "bayar di kasir" or open bill are not opened by a gateway (review 5566249844 of #201).
     expect(fallbackText({ ...blocked, gatewayHelps: false })).toBe("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai atau EDC di Pembayaran.");

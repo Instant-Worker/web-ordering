@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ownerChannelName } from "@/lib/stores/owner-words";
 import type { PaymentFallback } from "@/server/payments/fallback";
 
 /** Where an owner connects online payment: the Midtrans section of Pembayaran. */
@@ -11,28 +12,31 @@ export function paymentMethodsHref(slug: string): string {
   return `/admin/m/${encodeURIComponent(slug)}/payments#judul-metode`;
 }
 
-const CHANNEL_NAME = { dine_in: "makan di tempat", takeaway: "bawa pulang" } as const;
-
 /**
- * The channels a banner is about, when they are not all of them: "bawa pulang", or with several stores
- * "bawa pulang di Tebet, makan di tempat di Kemang"; past three, a count.
+ * The QRs a banner is about, in the owner's words (PM, 19 Okt 2026), when they are not all of them:
+ * "QR bawa pulang", or with several stores "QR bawa pulang di Tebet dan QR meja di Kemang"; past three,
+ * a count.
  */
 export function fallbackChannels(fallback: Pick<PaymentFallback, "channels">): string {
   const { channels } = fallback;
   const stores = new Set(channels.map((c) => c.storeName));
-  if (channels.length > 3) return `${channels.length} cara pesan di ${stores.size} toko`;
-  const names = channels.map((c) => (stores.size > 1 ? `${CHANNEL_NAME[c.channel]} di ${c.storeName}` : CHANNEL_NAME[c.channel]));
+  if (channels.length > 3) return `${channels.length} QR di ${stores.size} toko`;
+  const names = channels.map((c) => {
+    const name = ownerChannelName(c.channel, c.dineInMode);
+    return stores.size > 1 ? `${name} di ${c.storeName}` : name;
+  });
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} dan ${names[names.length - 1]}` : names[0];
 }
 
 /** The banner's sentence. Pure, so each case is tested without rendering. */
 export function fallbackText(fallback: PaymentFallback): string {
-  const which = fallback.all ? "" : ` untuk ${fallbackChannels(fallback)}`;
   if (fallback.state === "blocked") {
-    // A channel set to "bayar di kasir" or open bill is not opened by a gateway, so only Tunai is offered then.
+    // A channel set to "Bayar di kasir" or open bill is not opened by a gateway, so only Tunai is offered then.
     const fix = fallback.gatewayHelps ? "Nyalakan Tunai, atau sambungkan payment gateway." : "Nyalakan Tunai atau EDC di Pembayaran.";
-    return `Pesanan dari QR${which} belum bisa masuk karena belum ada cara bayar yang aktif. ${fix}`;
+    const from = fallback.all ? "QR" : fallbackChannels(fallback);
+    return `Pesanan dari ${from} belum bisa masuk karena belum ada cara bayar yang aktif. ${fix}`;
   }
+  const which = fallback.all ? "" : ` dari ${fallbackChannels(fallback)}`;
   if (fallback.reason === "sandbox") {
     return which
       ? `Akun Midtrans masih mode uji coba, jadi pesanan tamu${which} dibayar di kasir sampai kunci production disimpan.`

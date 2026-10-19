@@ -1,4 +1,5 @@
 import "server-only";
+import { ownerChannelName, paymentTimingLabel } from "@/lib/stores/owner-words";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { audit, type Actor } from "@/server/menu/service";
@@ -162,11 +163,10 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
   const till = methods.some((m) => m.isEnabled && TILL_TYPES.has(tillTypes.get(m.code) ?? ""));
   for (const channel of channels) {
     if (!channel.isEnabled) continue;
-    const name = channel.channel === "dine_in" ? "makan di tempat" : "bawa pulang";
+    // In the owner's words: "Nostro Tebet: QR meja diatur Open bill, …" (PM, 19 Okt 2026).
+    const name = `${ownerChannelName(channel.channel, channel.dineInMode)} diatur ${paymentTimingLabel(channel.paymentTiming)}`;
     if ((channel.paymentTiming === "pay_at_counter" || channel.paymentTiming === "open_bill") && !till) {
-      throw new PaymentConfigError(
-        `${storeName}: ${name} ${channel.paymentTiming === "open_bill" ? "pakai open bill" : "dibayar di kasir"}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.`,
-      );
+      throw new PaymentConfigError(`${storeName}: ${name}, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.`);
     }
     if (channel.paymentTiming !== "pay_per_order") continue;
     const online = methods.some(
@@ -175,8 +175,8 @@ async function checkStoreCoverage(db: Db, storeId: string, storeName: string, me
     if (!online) {
       throw new PaymentConfigError(
         rule.gatewayName
-          ? `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode yang bisa diproses ${rule.gatewayName}, misalnya QRIS atau virtual account.`
-          : `${storeName}: ${name} dibayar tiap pesan, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
+          ? `${storeName}: ${name}, jadi butuh minimal satu metode yang bisa diproses ${rule.gatewayName}, misalnya QRIS atau virtual account.`
+          : `${storeName}: ${name}, jadi butuh minimal satu metode online (QRIS, e-wallet atau VA).`,
       );
     }
   }

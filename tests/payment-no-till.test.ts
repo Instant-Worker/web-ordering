@@ -115,8 +115,8 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel with no gateway and no Tuna
       all: true,
       gatewayHelps: true,
       channels: [
-        { storeName: "Nostro Cafe Tebet", channel: "dine_in" },
-        { storeName: "Nostro Cafe Tebet", channel: "takeaway" },
+        { storeName: "Nostro Cafe Tebet", channel: "dine_in", dineInMode: "table_qr" },
+        { storeName: "Nostro Cafe Tebet", channel: "takeaway", dineInMode: null },
       ],
     });
   });
@@ -198,7 +198,7 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
     expect(await onlinePaymentFallback(db, MERCHANT)).toBeNull();
     await expect(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, takeaway(), NOON)).resolves.toBeDefined();
     await expect(saveMerchantMethods(db, OWNER, methods(false))).rejects.toThrow(
-      "Nostro Cafe Tebet: makan di tempat pakai open bill, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.",
+      "Nostro Cafe Tebet: QR meja diatur Open bill, jadi butuh Tunai atau EDC yang aktif untuk menerima bayar di kasir.",
     );
     const cash = await db.selectFrom("merchant_payment_methods").select("is_enabled").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();
     expect(cash.is_enabled).toBe(true);
@@ -206,9 +206,9 @@ describe.skipIf(!testDatabaseUrl)("counter channels need a till that can take mo
 
   it("will not save a store's own list without a till method while a counter channel needs it", async () => {
     const qrisOnly = [{ code: "qris", isEnabled: true, channels: null, minAmount: null, maxAmount: null }];
-    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: makan di tempat pakai open bill");
+    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: QR meja diatur Open bill");
     await setChannel("dine_in", "pay_per_order");
-    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: bawa pulang dibayar di kasir");
+    await expect(saveStoreMethods(db, OWNER, STORE, qrisOnly)).rejects.toThrow("Nostro Cafe Tebet: QR bawa pulang diatur Bayar di kasir");
     await expect(saveStoreMethods(db, OWNER, STORE, [...qrisOnly, { code: "cash_at_counter", isEnabled: true, channels: null, minAmount: null, maxAmount: null }])).resolves.toBeUndefined();
   });
 });

@@ -27,7 +27,7 @@ export interface PaymentFallback {
   state: "counter" | "blocked";
   reason: "none" | "sandbox";
   all: boolean;
-  channels: { storeName: string; channel: "dine_in" | "takeaway" }[];
+  channels: { storeName: string; channel: "dine_in" | "takeaway"; dineInMode: string | null }[];
   /** Whether connecting the gateway would open any of these channels: only a "bayar tiap pesan" one. */
   gatewayHelps: boolean;
 }
@@ -36,7 +36,7 @@ export async function onlinePaymentFallback(db: Kysely<DB> | Transaction<DB>, me
   const rows = await db
     .selectFrom("store_channels as c")
     .innerJoin("stores as s", "s.id", "c.store_id")
-    .select(["c.store_id", "s.name", "c.channel", "c.payment_timing"])
+    .select(["c.store_id", "s.name", "c.channel", "c.payment_timing", "c.dine_in_mode"])
     .where("s.merchant_id", "=", merchantId)
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
@@ -58,7 +58,7 @@ export async function onlinePaymentFallback(db: Kysely<DB> | Transaction<DB>, me
     state: blocked.length ? "blocked" : "counter",
     reason: on && (await getGatewayAccount(db, merchantId))?.environment === "sandbox" ? "sandbox" : "none",
     all: shown.length === rows.length,
-    channels: shown.map((row) => ({ storeName: row.name, channel: row.channel as "dine_in" | "takeaway" })),
+    channels: shown.map((row) => ({ storeName: row.name, channel: row.channel as "dine_in" | "takeaway", dineInMode: row.dine_in_mode })),
     gatewayHelps: shown.some((row) => timing(row) === "pay_per_order"),
   };
 }
