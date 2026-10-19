@@ -2009,6 +2009,14 @@ button.service-chip:active .service-chip__swap {
   font-size: 0.84rem;
 }
 
+/* A line whose price moved since it went into the cart, in the notice's colours (#389). */
+.checkout-item[data-changed="true"] > strong {
+  color: #7a4a0b;
+  background: #fdf1dc;
+  border-radius: 6px;
+  padding: 0 4px;
+}
+
 .checkout-item > div {
   display: grid;
   gap: 4px;

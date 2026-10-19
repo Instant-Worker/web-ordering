@@ -6,6 +6,7 @@ import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
+import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
@@ -14,7 +15,7 @@ import { dayChipName, groupSlotsByDay, shortDate, storeToday } from "@/lib/order
 import { orderBill, quoteBillInput } from "@/lib/ordering/order-bill";
 import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
-import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
+import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
 import { PickedOptions } from "./PickedOptions";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
@@ -182,7 +183,7 @@ export function PickupPicker({
  * payment page and the guest lands on its status page, which shows it paid only once the server has
  * verified the payment (ADR-034).
  */
-function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" }) {
+function ServerCheckout({ payment, onLinePrices }: { payment: "counter" | "bill" | "online"; onLinePrices: (lines: QuotedLines | null) => void }) {
   const router = useMotionRouter();
   const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   const online = payment === "online";
@@ -236,12 +237,18 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
   const scheduled = Boolean(preorder) && pickupMode === "later";
   const slotAt = scheduled && pickedSlot && preorder!.slots.some((slot) => slot.at === pickedSlot) ? pickedSlot : null;
 
+  /** Every quote the page takes, from a quote request or from a refused total, also prices the line list (#389). */
+  const applyQuote = (fresh: OrderQuote) => {
+    setQuote(fresh);
+    onLinePrices(fresh.lineTotals ? { signature, totals: fresh.lineTotals } : null);
+  };
+
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
     const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId });
     if (result.ok) {
-      setQuote(result.value);
+      applyQuote(result.value);
       setQuoteState("ready");
       setFailure(null);
     } else {
@@ -362,7 +369,8 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
       return;
     }
     if (result.error.code === "price_changed" && result.error.details) {
-      setQuote(result.error.details as unknown as OrderQuote);
+      // The refusal carries the server's fresh quote: its line prices replace the old ones too (#389 review).
+      applyQuote(result.error.details as unknown as OrderQuote);
       setPriceChanged(true);
       return;
     }
@@ -606,6 +614,37 @@ function ServerCheckout({ payment }: { payment: "counter" | "bill" | "online" })
 }
 
 /**
+ * The lines of the order, priced as the total is (#389): the server's price for each line once its quote
+ * is in, with a note when a price moved since the dish went into the cart.
+ */
+export function CheckoutItems({ lines, totals, changed }: { lines: readonly CartLine[]; totals: readonly number[]; changed: boolean }) {
+  const { copy } = useOrder();
+  return (
+    <>
+      <div className="checkout-items">
+        {lines.map((line, index) => (
+          // A line whose price moved since it went into the cart is marked, so the guest sees which one did.
+          <div className="checkout-item" key={line.id} data-changed={totals[index] !== undefined && totals[index] !== getCartLineTotal(line) ? "true" : undefined}>
+            <span>{line.quantity}×</span>
+            <div>
+              <strong>{line.menuItemName}</strong>
+              <PickedOptions options={line.selectedModifierOptions} as="small" />
+            </div>
+            <strong>{formatIdr(totals[index] ?? getCartLineTotal(line))}</strong>
+          </div>
+        ))}
+      </div>
+      {changed ? (
+        <p className="checkout-alert checkout-alert--notice" role="status">
+          <AlertCircle size={17} aria-hidden="true" />
+          {copy.linePricesUpdated}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * Why the server refused the voucher at checkout. A voucher needs a number verified by WhatsApp code
  * (ADR-064, ADR-067): with a sender, "Verifikasi nomor" opens the sheet that sends the code. Without one
  * (Qontak not set up) the sheet cannot, so the guest reads one sentence about the voucher instead of the
@@ -645,6 +684,9 @@ export function CheckoutExperience() {
   const router = useMotionRouter();
   const { tenant, cart, copy, orderingBlock } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  // The server's price per line from ServerCheckout's quote, kept with the cart it priced (#389).
+  const [quotedLines, setQuotedLines] = useState<QuotedLines | null>(null);
+  const linePrices = checkoutLineTotals(cart.lines, quotedLines, cartSignature(serviceMode ?? null, cart.lines));
   // Real checkout for counter and bill orders, and for online ones once the merchant's gateway is
   // connected; without one the guest pays at the counter (ADR-034). The demo is for the fixture menu in
   // development only (#162).
@@ -685,10 +727,10 @@ export function CheckoutExperience() {
       <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
-        <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong><PickedOptions options={line.selectedModifierOptions} as="small" /></div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
+        <CheckoutItems lines={cart.lines} totals={linePrices.totals} changed={linePrices.changed} />
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
-      {serverPayment ? <ServerCheckout payment={serverPayment} /> : !demoCheckout ? (
+      {serverPayment ? <ServerCheckout payment={serverPayment} onLinePrices={setQuotedLines} /> : !demoCheckout ? (
         <section className="checkout-section" aria-labelledby="checkout-off-heading">
           <div className="empty-state empty-state--checkout" role="status">
             <h2 id="checkout-off-heading">{copy.checkoutOffTitle}</h2>

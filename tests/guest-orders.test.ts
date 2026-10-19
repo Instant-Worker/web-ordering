@@ -297,6 +297,24 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(kitchen.calls).toEqual([{ storeId: STORE, orderId: first.order.id }]);
   });
 
+  it("prices each cart line in the quote, so checkout shows the price the total is made of (#389)", async () => {
+    const americano = dish["Ice Americano"];
+    const before = (await db.selectFrom("dishes").select("base_price").where("id", "=", americano).executeTakeFirstOrThrow()).base_price;
+    const cart = { channel: "takeaway" as const, items: [kopi(2), plainItem("Ice Americano", 3)] };
+    const first = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON);
+    expect(first.lineTotals).toEqual([86_000, Number(before) * 3]);
+    expect(first.lineTotals.reduce((a, b) => a + b, 0)).toBe(first.subtotal);
+    try {
+      // The owner raises the price while the guest is on the cart page.
+      await db.updateTable("dishes").set({ base_price: Number(before) + 3_000 }).where("id", "=", americano).execute();
+      const second = await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON);
+      expect(second.lineTotals).toEqual([86_000, (Number(before) + 3_000) * 3]);
+      expect(second.lineTotals.reduce((a, b) => a + b, 0)).toBe(second.subtotal);
+    } finally {
+      await db.updateTable("dishes").set({ base_price: before }).where("id", "=", americano).execute();
+    }
+  });
+
   it("refuses a total the guest did not see, and saves nothing", async () => {
     const input = order([plainItem("Ice Americano")], 1_000);
     const error = await errorOf(placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON));
