@@ -7,6 +7,9 @@ RUN npm ci
 FROM node:24-alpine AS builder
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
+# `next build` type-checks the whole project in one process (about 2.2 GB); Node's default heap can stop
+# near 1.5 GB (#513). Build stage only: the runner image below does not inherit it.
+ENV NODE_OPTIONS=--max-old-space-size=4096
 # Browser telemetry settings are built into the client code (docs/TELEMETRY.md). All optional.
 # The Sentry token only uploads source maps and stays in this build stage, not in the runner image.
 ARG NEXT_PUBLIC_SENTRY_DSN NEXT_PUBLIC_SENTRY_ENVIRONMENT NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE \
