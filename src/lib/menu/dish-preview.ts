@@ -4,7 +4,7 @@
  * so the preview can use the real guest row and sheet.
  */
 import { parseRupiah } from "@/server/menu/validation";
-import type { MenuItem } from "@/types/ordering";
+import type { MenuItem, ModifierGroup } from "@/types/ordering";
 import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
 
 export interface PreviewOption {
@@ -16,6 +16,11 @@ export interface PreviewOption {
   isActive: boolean;
   /** The highest extra at any store or channel, when that differs from `priceDelta` (quick add's copied groups). */
   storePriceMax?: number;
+  /**
+   * The saved customizations of the option's own dish, level 2 and deeper, as the guest menu builds them
+   * (`buildModifierTree`, #364). `complete` false means a guest could not finish them, so the option is hidden.
+   */
+  below?: { groups: ModifierGroup[]; complete: boolean };
 }
 
 export interface PreviewGroup {
@@ -49,7 +54,10 @@ export const UNNAMED_DISH = "Nama menu";
 
 const text = (value: string | undefined) => (value?.trim() ? value.trim() : null);
 
-/** The guest menu item for a draft: inactive options hidden, sold out when a required group cannot be filled. */
+/**
+ * The guest menu item for a draft: inactive options hidden, and options whose own required choices cannot
+ * be filled; sold out when a required group cannot be filled. Levels below 1 come from what is saved.
+ */
 export function guestItem(draft: DishDraft): MenuItem {
   const modifierGroups = draft.groups.map((group) => ({
     id: group.id,
@@ -59,8 +67,14 @@ export function guestItem(draft: DishDraft): MenuItem {
     minSelections: group.minSelect,
     maxSelections: group.maxSelect,
     modifierOptions: group.options
-      .filter((option) => option.isActive)
-      .map((option) => ({ id: option.id, name: option.name, nameEn: option.nameEn ?? undefined, priceDeltaRupiah: option.priceDelta })),
+      .filter((option) => option.isActive && option.below?.complete !== false)
+      .map((option) => ({
+        id: option.id,
+        name: option.name,
+        nameEn: option.nameEn ?? undefined,
+        priceDeltaRupiah: option.priceDelta,
+        ...(option.below?.groups.length ? { modifierGroups: option.below.groups } : {}),
+      })),
   }));
   const name = draft.name.trim() || UNNAMED_DISH;
   return {

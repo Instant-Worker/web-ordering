@@ -66,7 +66,7 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
   yield csvLine(["Bagian", "Nama", "Jumlah", "Qty", "Nilai (Rp)", "Refund (Rp)"]);
   yield csvLine(["Filter", `Periode ${filter.from} s/d ${filter.to}`]);
   yield csvLine(["Filter", `Toko: ${storeName}`]);
-  yield csvLine(["Filter", `Channel: ${filter.channel ? channelLabel(filter.channel) : "Semua"}`]);
+  yield csvLine(["Filter", `Cara pesan: ${filter.channel ? channelLabel(filter.channel) : "Semua"}`]);
   yield csvLine(["Catatan", SALES_RULE]);
   yield csvLine(["Catatan", REFUND_RULE]);
   yield csvLine(["Catatan", "Per jam memakai jam lokal tiap toko"]);
@@ -80,9 +80,9 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
   yield csvLine(["Ringkasan", "Pembayaran diterima", null, null, s.paid, s.refunds]);
   for (const d of report.daily) yield csvLine(["Per hari", d.date, d.orders, null, d.net]);
   for (const r of report.stores) yield csvLine(["Per toko", r.name, r.orders, null, r.net]);
-  for (const c of report.channels) yield csvLine(["Per channel", channelLabel(c.channel), c.orders, null, c.net]);
+  for (const c of report.channels) yield csvLine(["Per cara pesan", channelLabel(c.channel), c.orders, null, c.net]);
   for (const p of report.payments) yield csvLine(["Per metode bayar", p.name, p.count, null, p.amount, p.refunded]);
-  for (const d of report.dishes) yield csvLine(["Per dish", d.name, null, d.qty, d.amount]);
+  for (const d of report.dishes) yield csvLine(["Per item", d.name, null, d.qty, d.amount]);
   for (const h of report.hours) {
     const hour = String(h.hour).padStart(2, "0");
     yield csvLine(["Per jam", `${hour}:00-${hour}:59`, h.orders, null, h.net]);

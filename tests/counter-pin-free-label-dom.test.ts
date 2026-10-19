@@ -33,8 +33,10 @@ describe("the PIN-free label on the order sheet", () => {
     vi.useRealTimers();
   });
 
-  const show = (pinFree: { until: string | null } | null, serverNow: string | undefined = SERVER_NOW) =>
-    act(() => root!.render(createElement(PinFreeLabel, { key: serverNow, pinFree, serverNow })));
+  const show = (pinFree: { until: string | null } | null, serverNow: string | undefined = SERVER_NOW, receivedAt: number | null = Date.now(), scope?: "order" | "item") =>
+    act(() => {
+      root!.render(createElement(PinFreeLabel, { pinFree, serverNow, receivedAt, scope }));
+    });
   const label = () => host.querySelector(".c-pin-free");
 
   it("counts down from the server's numbers and goes once the 2 minutes are over", () => {
@@ -55,6 +57,22 @@ describe("the PIN-free label on the order sheet", () => {
     // The poll answers 10 seconds later on the server's clock than this device counted.
     show({ until: UNTIL }, "2026-10-19T05:01:20.000Z");
     expect(label()?.textContent).toBe("Bisa dibatalkan tanpa PIN · 0:40");
+  });
+
+  it("counts from when the answer arrived, not from when the label mounted (review 5569461243 of #380)", () => {
+    // The answer came 30 seconds ago; the sheet opens again on it now.
+    show({ until: UNTIL }, SERVER_NOW, Date.now() - 30_000);
+    expect(label()?.textContent).toBe("Bisa dibatalkan tanpa PIN · 0:50");
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(label()?.textContent).toBe("Bisa dibatalkan tanpa PIN · 0:49");
+    // An answer older than the window shows nothing at all.
+    show({ until: UNTIL }, SERVER_NOW, Date.now() - 90_000);
+    expect(label()).toBeNull();
+  });
+
+  it("speaks for the line alone when another open line already needs a PIN (review 5569461243 of #380)", () => {
+    show({ until: UNTIL }, SERVER_NOW, Date.now(), "item");
+    expect(label()?.textContent).toBe("Item ini bisa dibatalkan tanpa PIN · 1:20");
   });
 
   it("is a timer, not a live region, so it is read when reached and not announced every second", () => {
@@ -78,7 +96,9 @@ describe("the PIN-free label on the order sheet", () => {
   });
 
   it("guesses nothing when the server sent no time of its own", () => {
-    act(() => root!.render(createElement(PinFreeLabel, { pinFree: { until: UNTIL }, serverNow: undefined })));
+    act(() => root!.render(createElement(PinFreeLabel, { pinFree: { until: UNTIL }, serverNow: undefined, receivedAt: Date.now() })));
+    expect(host.textContent).toBe("");
+    show({ until: UNTIL }, SERVER_NOW, null);
     expect(host.textContent).toBe("");
   });
 

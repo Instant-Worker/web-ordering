@@ -369,7 +369,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
               <section className="studio-method-order-section" aria-labelledby={`urutan-${store.id}`}>
                 <h4 id={`urutan-${store.id}`}>Urutan di checkout Servana Order</h4>
                 <p className="admin-muted">
-                  Atur per channel. Daftar ini memuat metode yang aktif di toko dan channel ini. Semua virtual account tampil
+                  Atur per cara pesan. Daftar ini memuat metode yang aktif di toko dan cara pesan ini. Semua virtual account tampil
                   sebagai satu pilihan, di posisi VA paling atas. Saat checkout, tamu tidak melihat metode yang tidak bisa diproses
                   payment gateway atau yang batas nominalnya tidak cocok dengan total pesanannya.
                 </p>

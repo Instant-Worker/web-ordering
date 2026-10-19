@@ -4,6 +4,7 @@ import { Client, Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { FREE_CONFIRM_MESSAGE } from "@/lib/menu/free-price";
 import { MenuError, createDish, type Actor } from "@/server/menu/service";
 import { getDishStorePrices, listStoreItemAvailability, saveDishStorePrices, setDishSoldOut } from "@/server/menu/store-prices";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
@@ -13,7 +14,7 @@ vi.mock("server-only", () => ({}));
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
-const all = { canChangePrice: true, canChangeAvailability: true };
+const all = { canChangePrice: true, canChangeAvailability: true, freeConfirmedStores: [] };
 
 describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", () => {
   let db: Kysely<DB>;
@@ -107,14 +108,43 @@ describe.skipIf(!testDatabaseUrl)("per-store dish prices against PostgreSQL", ()
   it("checks price and availability permissions separately", async () => {
     const soldOut = [{ storeId: tebet, channel: "dine_in", price: null, isAvailable: false }];
     await expect(
-      saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: true, canChangeAvailability: false }),
+      saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: true, canChangeAvailability: false, freeConfirmedStores: [] }),
     ).rejects.toThrow(/ketersediaan/);
-    await saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: false, canChangeAvailability: true });
+    await saveDishStorePrices(db, actor, dishId, soldOut, { canChangePrice: false, canChangeAvailability: true, freeConfirmedStores: [] });
 
     const repriced = [{ storeId: tebet, channel: "dine_in", price: 1, isAvailable: false }];
     await expect(
-      saveDishStorePrices(db, actor, dishId, repriced, { canChangePrice: false, canChangeAvailability: true }),
+      saveDishStorePrices(db, actor, dishId, repriced, { canChangePrice: false, canChangeAvailability: true, freeConfirmedStores: [] }),
     ).rejects.toThrow(/harga/);
+  });
+
+  it("asks Gratis? before a store price becomes Rp0, like the item's own price (#433)", async () => {
+    const make = (name: string, kind: "item" | "modifier", basePrice: number) =>
+      createDish(db, actor, { name, description: null, kind, basePrice, sku: null, plu: null, isActive: true }, []);
+    const water = await make("Air Mineral", "item", 5000);
+    const free = [{ storeId: tebet, channel: "dine_in", price: 0, isAvailable: true }];
+    const priceAt = async (dish: string) =>
+      (await getDishStorePrices(db, actor.merchantId, dish, null)).find((r) => r.channel === "dine_in")!.price;
+
+    // Without the tick the store keeps its price; with the store's tick Rp0 is saved.
+    await expect(saveDishStorePrices(db, actor, water, free, all)).rejects.toThrow(FREE_CONFIRM_MESSAGE);
+    expect(await priceAt(water)).toBeNull();
+    // A tick for another store does not count.
+    await expect(saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmedStores: [otherStore] })).rejects.toThrow(FREE_CONFIRM_MESSAGE);
+    await saveDishStorePrices(db, actor, water, free, { ...all, freeConfirmedStores: [tebet] });
+    expect(await priceAt(water)).toBe(0);
+    // Already Rp0 there: saving it again, or marking it sold out, asks nothing.
+    await saveDishStorePrices(db, actor, water, [{ storeId: tebet, channel: "dine_in", price: 0, isAvailable: false }], all);
+    await setDishSoldOut(db, actor, tebet, water, false, { canChangeAvailability: true });
+    expect(await priceAt(water)).toBe(0);
+
+    // An item whose base price is already Rp0 is not asked again, nor is a modifier.
+    const sample = await make("Sampel", "item", 0);
+    await saveDishStorePrices(db, actor, sample, free, all);
+    expect(await priceAt(sample)).toBe(0);
+    const extraShot = await make("Extra shot", "modifier", 8000);
+    await saveDishStorePrices(db, actor, extraShot, free, all);
+    expect(await priceAt(extraShot)).toBe(0);
   });
 
   it("refuses another merchant's store, a disabled channel, and another merchant's dish", async () => {

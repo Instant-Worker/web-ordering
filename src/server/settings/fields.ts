@@ -5,7 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 export type SettingKind =
   | { type: "enum"; options: readonly { value: string; label: string }[] }
@@ -28,6 +28,9 @@ export interface SettingField {
    * A permission needed to change it on top of `store.write`: its code, and its name as the Roles page
    * shows it (the `permissions.description` seeded with it). Staff without it see the value but cannot
    * change it, on the form, past it, or through a copy from another store (`lockedSettingKeys`).
+   * On the form every input of a locked setting is disabled, the hidden "false" of a yes/no too, so the
+   * form sends nothing for it and `readSettingsForm` leaves it out: a locked setting never blocks a
+   * save of the others (review of #391).
    */
   permission?: { code: string; name: string };
   /**
@@ -110,7 +113,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   },
   {
     key: "sold_out_display",
-    label: "Dish yang habis",
+    label: "Item yang habis",
     group: "menu",
     kind: {
       type: "enum",
@@ -125,7 +128,8 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "max_modifier_depth",
     label: "Tingkat pilihan maksimal",
-    help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
+    // Not capped at GUEST_MAX_DEPTH: Counter sells every level the merchant sets; only the guest page stops there (#364).
+    help: `Berapa tingkat pilihan di dalam pilihan. Kasir mengikuti angka ini; halaman tamu menampilkan paling banyak ${GUEST_MAX_DEPTH} tingkat. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
     group: "menu",
     kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
     merchantOnly: true,
@@ -284,14 +288,14 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "print_table_checker",
     label: "Cetak Table Checker",
-    help: "Untuk pesanan meja: daftar dish dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
+    help: "Untuk pesanan meja: daftar item dan pilihannya tanpa harga, tercetak sekali di printer struk saat pesanan dikirim ke dapur. Kasir bisa mencetak ulang dari menu Pesanan.",
     group: "printing",
     kind: yes,
   },
   {
     key: "print_sold_out",
-    label: "Cetak saat dish habis",
-    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai dish habis atau tersedia lagi, dari Counter maupun Studio.",
+    label: "Cetak saat item habis",
+    help: "Catatan singkat di printer dapur (atau printer struk kalau tidak ada printer dapur) saat staf menandai item habis atau tersedia lagi, dari Counter maupun Studio.",
     group: "printing",
     kind: yes,
   },
@@ -330,7 +334,9 @@ export function readSettingsForm(
       if (formData.has(`mode:${key}`)) changes[key] = null;
       continue;
     }
-    if (!formData.has(key) && fieldDef.kind.type !== "bool") continue;
+    // Not on the form, or locked (its inputs are disabled, so nothing is sent): left as it is. A shown
+    // yes/no always sends its hidden "false", so an unticked checkbox still reads as false.
+    if (!formData.has(key)) continue;
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
