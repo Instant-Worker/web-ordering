@@ -1,0 +1,57 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+
+export interface StoreFacts {
+  /** Opening hours are set; without them the store counts as always open. */
+  hasHours: boolean;
+  /** Servana Counter devices paired and active. */
+  counters: number;
+  /** Dine in takes orders by table QR. */
+  tableQr: boolean;
+}
+
+/**
+ * What the store list shows besides `listStores` (design cb-1), for the given stores of one merchant,
+ * in three grouped queries however many stores there are.
+ */
+export async function storeFacts(db: Kysely<DB>, merchantId: string, storeIds: readonly string[]): Promise<Map<string, StoreFacts>> {
+  const facts = new Map<string, StoreFacts>(storeIds.map((id) => [id, { hasHours: false, counters: 0, tableQr: false }]));
+  if (!storeIds.length) return facts;
+  const ids = [...storeIds];
+  const [hours, devices, qr] = await Promise.all([
+    db
+      .selectFrom("store_hours as h")
+      .innerJoin("stores as s", "s.id", "h.store_id")
+      .select("h.store_id")
+      .distinct()
+      .where("s.merchant_id", "=", merchantId)
+      .where("h.store_id", "in", ids)
+      .where("h.channel", "is", null)
+      .execute(),
+    db
+      .selectFrom("ordering_devices as d")
+      .innerJoin("stores as s", "s.id", "d.store_id")
+      .select((eb) => ["d.store_id", eb.fn.countAll<string>().as("n")])
+      .where("s.merchant_id", "=", merchantId)
+      .where("d.store_id", "in", ids)
+      .where("d.type", "=", "console")
+      .where("d.status", "=", "active")
+      .groupBy("d.store_id")
+      .execute(),
+    db
+      .selectFrom("store_channels as c")
+      .innerJoin("stores as s", "s.id", "c.store_id")
+      .select("c.store_id")
+      .where("s.merchant_id", "=", merchantId)
+      .where("c.store_id", "in", ids)
+      .where("c.channel", "=", "dine_in")
+      .where("c.is_enabled", "=", true)
+      .where("c.dine_in_mode", "=", "table_qr")
+      .execute(),
+  ]);
+  for (const row of hours) facts.get(row.store_id)!.hasHours = true;
+  for (const row of devices) facts.get(row.store_id)!.counters = Number(row.n);
+  for (const row of qr) facts.get(row.store_id)!.tableQr = true;
+  return facts;
+}

@@ -11,12 +11,12 @@ import { isUuid } from "@/server/menu/validation";
 import { MenuPushError, enqueueMenuPush } from "@/server/pos/menu-jobs";
 import { FIELD_BY_KEY, STORE_FIELDS, SETTING_FIELDS, parseSetting, type SettingKey, type SettingValue } from "@/server/settings/fields";
 import { StoreAccessError } from "@/server/stores/access";
-import { StoreCopyError, copyStoreConfig, parseCopyGroups, previewStoreCopy, type Can, type CopyPreview, type CopyRequest } from "@/server/stores/duplicate";
+import { createBranch, parseBranchInput } from "@/server/stores/create-branch";
+import { StoreCopyError, type Can } from "@/server/stores/duplicate";
 import {
   OWN_CHANNELS,
   StoreConfigError,
   addStoreClosure,
-  createStore,
   parseStoreInput,
   removeStoreClosure,
   saveMerchantSettings,
@@ -112,10 +112,23 @@ function readStore(formData: FormData) {
 
 // ---------------------------------------------------------------- stores
 
-export async function createStoreAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("store_created", slug, "store.write", async (actor) => {
-    const id = await createStore(getDb(), actor, { ...readStore(formData), isActive: true });
-    return `/admin/m/${slug}/stores/${id}`;
+/** "Cabang baru" in one screen (ADR-059): opens the new store's Meja & QR tab when it has tables. */
+export async function createBranchAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("store_created", slug, "store.write", async (actor, can) => {
+    const { access } = await requireMerchant(slug);
+    const input = parseBranchInput({
+      name: field(formData, "name"),
+      address: field(formData, "address"),
+      source: field(formData, "source"),
+      tables: field(formData, "tables"),
+      creationKey: field(formData, "creationKey"),
+      dineIn: formData.get("dineIn") === "on",
+      takeaway: formData.get("takeaway") === "on",
+    });
+    // The new store's page reads what was copied from the database (getBranchCopyRecord); new tables
+    // without a copy open on Meja & QR, ready to print.
+    const { storeId } = await createBranch(getDb(), actor, can, access.merchantName, input);
+    return `/admin/m/${slug}/stores/${storeId}${input.tableCount > 0 && !input.sourceStoreId ? "/meja" : ""}`;
   });
 }
 
@@ -323,40 +336,5 @@ export async function deleteOrderModeAction(slug: string, _prev: ActionState, fo
     const modeId = optionalId(formData, "modeId", "Mode tidak ditemukan. Muat ulang halaman.");
     if (!modeId) throw new InputError("Mode tidak ditemukan. Muat ulang halaman.");
     await deleteOrderMode(getDb(), actor, storeId(formData), modeId);
-  });
-}
-
-// ---------------------------------------------------------------- copy from another store
-
-/** The source, the target (`storeId`) and the groups a copy form sends. */
-function readCopyRequest(formData: FormData): CopyRequest {
-  const sourceStoreId = field(formData, "sourceStoreId");
-  if (!isUuid(sourceStoreId)) throw new InputError("Pilih toko sumber.");
-  return { sourceStoreId, targetStoreId: storeId(formData), groups: parseCopyGroups(formData.getAll("groups").map(String)) };
-}
-
-export interface CopyPreviewState {
-  error?: string;
-  preview?: CopyPreview;
-}
-
-/** Shows what a copy would change. Writes nothing, so it is not a tracked Studio action. */
-export async function previewStoreCopyAction(slug: string, _prev: CopyPreviewState, formData: FormData): Promise<CopyPreviewState> {
-  const { access } = await requireMerchant(slug);
-  if (!hasPermission(access, "store.write")) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
-  const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
-  try {
-    return { preview: await previewStoreCopy(getDb(), actor, (code) => hasPermission(access, code), readCopyRequest(formData)) };
-  } catch (error) {
-    if (error instanceof InputError || error instanceof StoreCopyError) return { error: error.message };
-    throw error;
-  }
-}
-
-export async function copyStoreAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("store_setup_copied", slug, "store.write", async (actor, can) => {
-    const fingerprint = field(formData, "fingerprint");
-    if (!/^[0-9a-f]{64}$/.test(fingerprint)) throw new InputError("Lihat perubahan dulu sebelum menyalin.");
-    await copyStoreConfig(getDb(), actor, can, { ...readCopyRequest(formData), fingerprint });
   });
 }
