@@ -27,7 +27,7 @@ import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
-import { releaseIfNothingDue } from "./payments";
+import { releaseIfNothingDue } from "./nothing-due";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 import { formatPercent } from "@/lib/counter/percent";
 
