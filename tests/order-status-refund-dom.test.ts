@@ -90,12 +90,14 @@ describe("status page for a late payment waiting for a refund (#366)", () => {
     page.order = value;
     act(() => root!.render(createElement(OrderStatusExperience, { orderId: value.id })));
   };
+  // The message paragraph, read whole: an exact match, so a body cut short or joined to another fails (nit on #437).
+  const body = () => host.querySelector("main > p:last-of-type")?.textContent;
   const payAgain = () => [...host.querySelectorAll("button")].filter((b) => b.textContent?.includes(copy.payAgain));
 
   it("shows the refund message for an expired order and no way to pay again", () => {
     render(order({ status: "expired" }));
     expect(host.querySelector("h1")!.textContent).toBe(copy.paidAfterExpiryTitle);
-    expect(host.textContent).toContain(copy.paidAfterExpiryBody);
+    expect(body()).toBe(copy.paidAfterExpiryBody);
     expect(host.textContent).toContain("A-017");
     expect(payAgain()).toEqual([]);
     expect(host.querySelector("button")).toBeNull();
@@ -106,7 +108,7 @@ describe("status page for a late payment waiting for a refund (#366)", () => {
   it("shows the neutral refund message for an order its own payment ended, without saying the shop cancelled it", () => {
     render(order({ status: "cancelled", cancellation: { by: "payment", reason: null } }));
     expect(host.querySelector("h1")!.textContent).toBe(copy.paidAfterPaymentEndTitle);
-    expect(host.textContent).toContain(copy.paidAfterPaymentEndBody);
+    expect(body()).toBe(copy.paidAfterPaymentEndBody);
     expect(host.textContent).not.toContain("toko membatalkan");
     expect(host.querySelector("button")).toBeNull();
     expect(host.querySelector("[data-testid=placed]")).toBeNull();

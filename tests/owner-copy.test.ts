@@ -22,7 +22,8 @@ const RETIRED: { words: RegExp; instead: string }[] = [
   { words: /mode tabel/i, instead: "nothing: the menu editor has no table mode" },
 ];
 
-const ROOTS = ["src/app/admin", "src/components/admin", "src/server", "src/components/counter/format.ts", "src/lib/reports"];
+// Counter's screens too: the cashier reads the same words (QA round 2, #443).
+const ROOTS = ["src/app/admin", "src/components/admin", "src/server", "src/components/counter", "src/app/counter", "src/lib/reports"];
 // English for engineers or the model, not staff: AI prompts, the dev seed and the ESB adapter's job notes.
 const NOT_STAFF = ["src/server/ai", "src/server/seed", "src/server/pos"].map((dir) => path.join(dir, path.sep));
 
