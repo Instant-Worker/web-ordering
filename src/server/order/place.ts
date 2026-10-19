@@ -306,6 +306,18 @@ function withLineIds(items: readonly GuestItemInput[]): ItemInput[] {
   return items.map((item) => ({ id: randomUUID(), dishId: item.dishId, qty: item.qty, note: item.note ?? undefined, options: options(item.options) }));
 }
 
+/** Each cart item's total, its customizations at every level included, in the order the cart sent them (#389). */
+function cartLineTotals(inputs: readonly ItemInput[], lines: readonly OrderLine[]): number[] {
+  const topOf = new Map<string, string>();
+  const totalOf = new Map<string, number>();
+  for (const line of lines) {
+    const top = line.parentId ? (topOf.get(line.parentId) ?? line.parentId) : line.id;
+    topOf.set(line.id, top);
+    totalOf.set(top, (totalOf.get(top) ?? 0) + line.lineTotal);
+  }
+  return inputs.map((input) => totalOf.get(input.id) ?? 0);
+}
+
 /** Top-level dishes must be on the guest menu right now: in a category that is on schedule, and on their own schedule. */
 async function checkSchedules(db: Kysely<DB>, catalog: Catalog, lines: readonly OrderLine[], timezone: string, now: Date) {
   const line = await offScheduleLine(db, catalog, lines, timezone, now);
@@ -568,6 +580,11 @@ export interface GuestQuote {
   minOrderAmount: number;
   /** Pickup slots when this store takes scheduled takeaway orders (ADR-043); null otherwise. */
   preorder: { timeZone: string; slots: { at: string; date: string; time: string }[] } | null;
+  /**
+   * Each cart line's price before discounts, its customizations included, in the order the cart sent
+   * them. They add up to `subtotal`, so checkout can show the lines the total is made of (#389).
+   */
+  lineTotals: number[];
 }
 
 /** The active merchant behind a guest link. */
@@ -688,8 +705,9 @@ async function prepareGuestOrder(
     });
   }
   let lines: OrderLine[];
+  const inputs = withLineIds(cart.items);
   try {
-    lines = buildOrderLines(catalog, cart.channel, withLineIds(cart.items), {
+    lines = buildOrderLines(catalog, cart.channel, inputs, {
       offline: false,
       maxDepth: runtime.maxModifierDepth,
       allowNotes: runtime.allowItemNotes,
@@ -784,6 +802,7 @@ async function prepareGuestOrder(
     preorder: preorder
       ? { timeZone: store.timezone, slots: slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })) }
       : null,
+    lineTotals: cartLineTotals(inputs, lines),
   };
   if (totals.subtotal < channel.minOrderAmount) {
     throw new GuestOrderError("below_minimum", `Minimal pesanan Rp${channel.minOrderAmount.toLocaleString("id-ID")}.`, { ...quote });
