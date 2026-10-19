@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ownerChannelName } from "@/lib/stores/owner-words";
+import { noPaymentFix, ownerChannelName } from "@/lib/stores/owner-words";
 import type { PaymentFallback } from "@/server/payments/fallback";
 
 /** Where an owner connects online payment: the Midtrans section of Pembayaran. */
@@ -32,7 +32,7 @@ export function fallbackChannels(fallback: Pick<PaymentFallback, "channels">): s
 export function fallbackText(fallback: PaymentFallback): string {
   if (fallback.state === "blocked") {
     // A channel set to "Bayar di kasir" or open bill is not opened by a gateway, so only Tunai is offered then.
-    const fix = fallback.gatewayHelps ? "Nyalakan Tunai, atau sambungkan payment gateway." : "Nyalakan Tunai atau EDC di Pembayaran.";
+    const fix = noPaymentFix(fallback.gatewayHelps);
     const from = fallback.all ? "QR" : fallbackChannels(fallback);
     return `Pesanan dari ${from} belum bisa masuk karena belum ada cara bayar yang aktif. ${fix}`;
   }

@@ -702,7 +702,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     guestCheckoutRules(db, entry.storeId),
   ]);
-  const menu = menuList[0];
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
   menuChannels.forEach((channel, index) => {
     menus[serviceModeOf[channel]] = menuList[index];
@@ -729,6 +728,12 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
+  // The first menu and the payment methods follow the first channel the guest can order on, so a link
+  // with one channel blocked never ships methods priced for it (nit of review 5566869963 of #201).
+  const firstChannel = orderable[0] ?? priceChannel;
+  const menu = (orderable.length ? menus[serviceModeOf[firstChannel]] : undefined) ?? menuList[0];
+  const shownPayment =
+    firstChannel === priceChannel ? payment : await loadPaymentChannels(db, merchant.id, entry.storeId, firstChannel, payFirst.accepts);
   // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
   // channels but none can take payment, it says so (the guest is told to order at the cashier).
   const ordering: OrderingState = !entry.channels.length
@@ -765,8 +770,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       theme,
       // A channel guests cannot pay on is not offered while another one can be ordered on (#201).
       serviceModes: (orderable.length ? orderable : entry.channels).map((channel) => serviceModeOf[channel]),
-      paymentChannels: payment.channels,
-      paymentLimits: payment.limits,
+      paymentChannels: shownPayment.channels,
+      paymentLimits: shownPayment.limits,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).
       preview: !gateway,
       guestPayment,
