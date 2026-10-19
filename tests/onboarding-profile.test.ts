@@ -163,6 +163,7 @@ describe.skipIf(!testDatabaseUrl)("saving 'Ceritakan usaha' against PostgreSQL",
       businessType: "cafe",
       storeBand: "6-20",
       guestChannels: ["table_qr", "takeaway"],
+      noTakeaway: false,
       menuView: "table",
       answeredAt: now.toISOString(),
     });
