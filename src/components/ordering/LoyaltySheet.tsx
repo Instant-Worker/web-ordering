@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent as Reac
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { formatIdr } from "@/lib/ordering/cart";
+import type { OrderingCopy } from "@/lib/ordering/copy";
 import { fetchLoyalty, identifyMember, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
@@ -319,7 +320,8 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
           ) : null}
 
           {step.kind === "summary" && loyalty ? (
-            <Summary
+            <LoyaltySummary
+              copy={copy}
               view={loyalty}
               member={loyalty.member}
               voucherCode={voucherCode}
@@ -339,7 +341,9 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-function Summary({
+/** The signed-in sheet. Takes `copy` as a prop, not from useOrder, so a test can render each state (review of #331). */
+export function LoyaltySummary({
+  copy,
   view,
   member,
   voucherCode,
@@ -350,6 +354,7 @@ function Summary({
   onVerify,
   onSignOut,
 }: {
+  copy: OrderingCopy;
   view: LoyaltyView;
   member: LoyaltyMember | null;
   voucherCode: string | null;
@@ -360,7 +365,6 @@ function Summary({
   onVerify: () => void;
   onSignOut: () => void;
 }) {
-  const { copy } = useOrder();
   // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064): the balance
   // shows, the buttons that spend do not.
   const canSpend = view.canSpend;
