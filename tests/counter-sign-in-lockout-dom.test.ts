@@ -13,6 +13,7 @@ import { CounterApiError } from "@/lib/counter/api";
 const signIn = vi.fn();
 vi.mock("@/components/counter/CounterProvider", () => ({ useCounter: () => ({ signIn }) }));
 const { SignInScreen } = await import("@/components/counter/Gates");
+const { LOCKOUT_MESSAGE } = await import("@/server/auth/policy");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -46,15 +47,27 @@ describe("the Counter sign-in error", () => {
     return host.querySelector('[role="alert"]')?.textContent;
   }
 
-  it("shows the server's lockout message as sent, with its wait time", async () => {
-    const locked = new CounterApiError("unauthorized", "Terlalu banyak percobaan gagal. Coba lagi 15 menit lagi.", 401, { reason: "locked" });
-    expect(await failWith(locked)).toBe("Terlalu banyak percobaan gagal. Coba lagi 15 menit lagi.");
+  it("shows the server's lockout message as sent", async () => {
+    const locked = new CounterApiError("unauthorized", LOCKOUT_MESSAGE, 401, { reason: "locked" });
+    expect(await failWith(locked)).toBe(LOCKOUT_MESSAGE);
     expect(signIn).toHaveBeenCalledWith("rina@nostro.test", "kata-sandi");
   });
 
   it("keeps one answer for a wrong email or password", async () => {
     const wrong = new CounterApiError("unauthorized", "Email atau password salah.", 401, { reason: "invalid" });
     expect(await failWith(wrong)).toBe("Email atau kata sandi salah.");
+  });
+
+  // Only an answer the server marks as wrong credentials becomes "Email atau kata sandi salah." (review 5568918238 of #384).
+  it("shows any other refusal as the server words it, never as a wrong password", async () => {
+    const other = new CounterApiError("unauthorized", "Sesi perangkat berakhir. Pasangkan lagi.", 401, undefined);
+    expect(await failWith(other)).toBe("Sesi perangkat berakhir. Pasangkan lagi.");
+  });
+
+  // The window rolls (auth/policy.ts), so no fixed wait is promised; Studio and Counter say the same.
+  it("promises no fixed wait in the lockout sentence", () => {
+    expect(LOCKOUT_MESSAGE).toBe("Terlalu banyak percobaan gagal. Tunggu beberapa menit, lalu coba lagi.");
+    expect(LOCKOUT_MESSAGE).not.toMatch(/\d/);
   });
 
   it("shows a rate limit from this network as the server words it", async () => {
