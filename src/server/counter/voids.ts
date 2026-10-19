@@ -242,7 +242,8 @@ export async function voidLines(
     const before = await unitsVoidedBefore(ctx, top.id);
     const units = before + top.qty;
     // Only a printed ticket asks "was it made?" (PM, #301); `after_kitchen` follows the same rule as the PIN.
-    const sent = Boolean(top.kitchen_printed_at);
+    // A queued ticket the kitchen never got asks nothing and records no waste (#420).
+    const sent = Boolean(top.kitchen_sent_at);
     const afterKitchen = kitchenHasItem(top, order, ctx);
     const wasted = sent && (line.wasted ?? opts.wasted);
     const eventId = randomUUID();

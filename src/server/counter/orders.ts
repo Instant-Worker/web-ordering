@@ -815,12 +815,14 @@ export interface VoidInput {
  * apart from a cashier's real one.
  */
 function resolveMadeAnswers(
-  items: readonly { id: string; kitchen_printed_at: Date | null }[],
+  items: readonly { id: string; kitchen_sent_at: Date | null }[],
   lines: readonly VoidLine[],
   fallback: boolean | undefined,
 ): VoidLine[] {
   return lines.map((line) => {
-    if (!items.find((item) => item.id === line.itemId)?.kitchen_printed_at) return { ...line, wasted: false, answerDefaulted: false };
+    // Only a ticket that went to the printer or printed (`kitchen_sent_at`, 0077) asks "sudah dibuat?";
+    // one still queued never reached the kitchen, so the food comes back (#420, R-CTR-6-07).
+    if (!items.find((item) => item.id === line.itemId)?.kitchen_sent_at) return { ...line, wasted: false, answerDefaulted: false };
     const answerDefaulted = line.wasted === undefined && fallback === undefined;
     return { ...line, wasted: line.wasted ?? fallback ?? false, answerDefaulted };
   });
@@ -1251,7 +1253,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       lineTotal: Number(row.line_total),
       note: row.note,
       kitchenStatus: row.kitchen_status,
-      sentToKitchen: row.kitchen_printed_at !== null,
+      // The kitchen got the ticket: it went to the printer or printed, not only queued (#420).
+      sentToKitchen: row.kitchen_sent_at !== null,
       voided: row.voided_at !== null,
       voidReason: row.void_reason,
       openPrice,
