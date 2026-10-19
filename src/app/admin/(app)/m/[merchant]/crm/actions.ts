@@ -14,7 +14,6 @@ import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
-  parseProviderVariables,
   saveAutomation,
   saveCampaign,
   saveTemplate,
@@ -371,8 +370,6 @@ export async function saveTemplateAction(slug: string, _prev: ActionState, formD
       purpose: text(formData, "purpose") as MessagePurpose,
       subject: text(formData, "subject") || null,
       body: String(formData.get("body") ?? ""),
-      providerTemplateName: text(formData, "providerTemplateName") || null,
-      providerVariables: parseProviderVariables(text(formData, "providerVariables")),
     });
   });
 }
