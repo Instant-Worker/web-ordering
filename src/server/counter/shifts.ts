@@ -279,9 +279,16 @@ export async function shiftSummary(db: Kysely<DB>, storeId: string, shiftId: str
           SELECT 1 FROM orders o
           WHERE o.store_id = ${storeId}
             AND ((p.order_id IS NOT NULL AND o.id = p.order_id) OR (p.table_session_id IS NOT NULL AND o.table_session_id = p.table_session_id))
+            -- A shiftless order (a guest's QR order, or a bill of them) counts in the shift of its first
+            -- till payment, so every payment that shift takes for it is its own, not only the first one
+            -- (QA round 2, CTR-4: a bill paid in two parts, or a second bill on the same session).
             AND (o.shift_id = ${shiftId} OR (o.shift_id IS NULL AND (
-              (p.order_id IS NOT NULL AND ${firstTillPayment("order_id")}) OR (p.table_session_id IS NOT NULL AND ${firstTillPayment("table_session_id")})
-            )))
+              SELECT p2.shift_id FROM payments p2
+               WHERE p2.status = 'paid' AND p2.shift_id IS NOT NULL
+                 AND ((p.order_id IS NOT NULL AND p2.order_id = p.order_id) OR (p.table_session_id IS NOT NULL AND p2.table_session_id = p.table_session_id))
+               ORDER BY coalesce(p2.paid_at, p2.created_at), p2.id
+               LIMIT 1
+            ) = ${shiftId}::uuid))
         )`,
       )
       .where(sql<boolean>`p.order_id IS NOT NULL OR p.table_session_id IS NOT NULL`)
