@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { promoCapHref } from "../_lib/program-links";
 import { useId, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -260,7 +261,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         <summary>Pengaturan lanjutan</summary>
         <p>
           Batas promo: paling banyak 1 promo per {screen.capDays} hari per pelanggan.{" "}
-          <Link href={`${programHref}#promo-cap`}>Ubah di Poin &amp; hadiah</Link>
+          <Link href={promoCapHref(programHref)}>Ubah di Poin &amp; hadiah</Link>
         </p>
         <label className="admin-check">
           <input type="checkbox" checked={measure} onChange={(e) => setMeasure(e.target.checked)} disabled={sent} /> Ukur hasilnya: {screen.holdoutPercent}% pelanggan sengaja

@@ -11,6 +11,7 @@ import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
 import { StarterPack, StarterRuns } from "../_ui/StarterPack";
+import { advancedOpen } from "../_lib/program-links";
 import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
 export const metadata = { title: "Poin & hadiah · Servana Studio" };
@@ -21,8 +22,15 @@ export const metadata = { title: "Poin & hadiah · Servana Studio" };
  * "Minimal poin ditukar" and "Maksimal dibayar poin" are hidden until guests can pay with points;
  * their saved values travel with the form unchanged.
  */
-export default async function ProgramPage({ params }: { params: Promise<{ merchant: string }> }) {
+export default async function ProgramPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { merchant: slug } = await params;
+  const showAdvanced = advancedOpen(await searchParams);
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
@@ -119,8 +127,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
             </label>
-            {/* "Ubah" on the promo screen links to #promo-cap inside; the browser opens the fold for it. */}
-            <details className="crm-details">
+            {/* Open when "Ubah di Poin & hadiah" on the promo screen asks for it (`promoCapHref`). */}
+            <details className="crm-details" open={showAdvanced}>
               <summary>Pengaturan lanjutan</summary>
               <div className="crm-details-body">
                 <div className="crm-fields">
