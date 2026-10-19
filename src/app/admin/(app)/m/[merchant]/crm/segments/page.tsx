@@ -18,10 +18,10 @@ const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", 
 /** The rules in plain words, for the segment list. */
 function describeRules(rules: SegmentRules, tiers: Tier[], stores: Map<string, string>, dishes: Map<string, string>): string[] {
   const out: string[] = [];
-  if (rules.orderedWithinDays !== undefined) out.push(`order dalam ${rules.orderedWithinDays} hari`);
-  if (rules.inactiveForDays !== undefined) out.push(`tidak order ${rules.inactiveForDays} hari`);
-  if (rules.minOrders !== undefined) out.push(`minimal ${rules.minOrders} order`);
-  if (rules.maxOrders !== undefined) out.push(`maksimal ${rules.maxOrders} order`);
+  if (rules.orderedWithinDays !== undefined) out.push(`memesan dalam ${rules.orderedWithinDays} hari`);
+  if (rules.inactiveForDays !== undefined) out.push(`tidak memesan ${rules.inactiveForDays} hari`);
+  if (rules.minOrders !== undefined) out.push(`minimal ${rules.minOrders} pesanan`);
+  if (rules.maxOrders !== undefined) out.push(`maksimal ${rules.maxOrders} pesanan`);
   if (rules.minSpent !== undefined) out.push(`belanja ≥ ${formatIdr(rules.minSpent)}`);
   if (rules.minPoints !== undefined) out.push(`poin ≥ ${formatNumber(rules.minPoints)}`);
   if (rules.joinedWithinDays !== undefined) out.push(`bergabung ${rules.joinedWithinDays} hari terakhir`);
@@ -68,19 +68,19 @@ function SegmentForm({
         <p className="crm-hint">Isi yang perlu saja. Pelanggan masuk kelompok kalau semua aturan yang diisi terpenuhi.</p>
         <div className="crm-fields">
           <label>
-            <span>Pernah order dalam (hari)</span>
+            <span>Pernah memesan dalam (hari)</span>
             <input name="orderedWithinDays" inputMode="numeric" defaultValue={num(r.orderedWithinDays)} />
           </label>
           <label>
-            <span>Tidak order selama (hari)</span>
+            <span>Tidak memesan selama (hari)</span>
             <input name="inactiveForDays" inputMode="numeric" defaultValue={num(r.inactiveForDays)} />
           </label>
           <label>
-            <span>Minimal jumlah order</span>
+            <span>Minimal jumlah pesanan</span>
             <input name="minOrders" inputMode="numeric" defaultValue={num(r.minOrders)} />
           </label>
           <label>
-            <span>Maksimal jumlah order</span>
+            <span>Maksimal jumlah pesanan</span>
             <input name="maxOrders" inputMode="numeric" defaultValue={num(r.maxOrders)} />
           </label>
           <label>
@@ -135,7 +135,7 @@ function SegmentForm({
           ))}
         </fieldset>
         <fieldset className="crm-choices">
-          <legend>Pernah order lewat</legend>
+          <legend>Pernah memesan lewat</legend>
           {Object.entries(SOURCE_LABELS).map(([value, label]) => (
             <label key={value}>
               <input type="checkbox" name="sources" value={value} defaultChecked={r.sources?.includes(value)} /> {label}
@@ -264,7 +264,7 @@ export default async function SegmentsPage({
                         <span className="crm-timeline-dot" />
                         <Link href={`/admin/m/${slug}/crm/customers/${c.id}`}>{c.name ?? "Tanpa nama"}</Link>
                         <span className="admin-muted">
-                          {c.orderCount} order · {formatIdr(c.totalSpent)} · {formatAgo(c.lastOrderAt, now)}
+                          {c.orderCount} pesanan · {formatIdr(c.totalSpent)} · {formatAgo(c.lastOrderAt, now)}
                         </span>
                       </li>
                     ))}

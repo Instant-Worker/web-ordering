@@ -46,17 +46,17 @@ export interface SegmentPreset {
 
 /** Ready-made segments from the RFM idea (recency, frequency, spend), shown in Studio as a starting point. */
 export const SEGMENT_PRESETS: readonly SegmentPreset[] = [
-  { key: "new", name: "Pelanggan baru", description: "Bergabung 30 hari terakhir dan baru order sekali.", rules: { joinedWithinDays: 30, maxOrders: 1 } },
-  { key: "loyal", name: "Pelanggan setia", description: "Minimal 5 order dan masih order 30 hari terakhir.", rules: { minOrders: 5, orderedWithinDays: 30 } },
+  { key: "new", name: "Pelanggan baru", description: "Bergabung 30 hari terakhir dan baru memesan sekali.", rules: { joinedWithinDays: 30, maxOrders: 1 } },
+  { key: "loyal", name: "Pelanggan setia", description: "Minimal 5 pesanan dan masih memesan 30 hari terakhir.", rules: { minOrders: 5, orderedWithinDays: 30 } },
   {
     key: "at_risk",
     name: "Hampir hilang",
-    description: "Pernah order minimal 2 kali, tapi tidak order 30 hari terakhir.",
+    description: "Pernah memesan minimal 2 kali, tapi tidak memesan 30 hari terakhir.",
     rules: { minOrders: 2, inactiveForDays: 30, orderedWithinDays: 90 },
   },
-  { key: "lost", name: "Sudah lama tidak order", description: "Tidak order 90 hari terakhir.", rules: { minOrders: 1, inactiveForDays: 90 } },
+  { key: "lost", name: "Sudah lama tidak datang", description: "Tidak memesan 90 hari terakhir.", rules: { minOrders: 1, inactiveForDays: 90 } },
   { key: "big_spender", name: "Belanja besar", description: "Total belanja minimal Rp1.000.000.", rules: { minSpent: 1_000_000 } },
-  { key: "kiosk", name: "Pengguna kiosk", description: "Pernah order lewat kiosk.", rules: { sources: ["kiosk"] } },
+  { key: "kiosk", name: "Pengguna kiosk", description: "Pernah memesan lewat kiosk.", rules: { sources: ["kiosk"] } },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -101,10 +101,10 @@ export function parseSegmentRules(input: unknown): SegmentRules {
   }
   if (raw.consentChannel === "whatsapp" || raw.consentChannel === "email") rules.consentChannel = raw.consentChannel;
   if (rules.minOrders !== undefined && rules.maxOrders !== undefined && rules.minOrders > rules.maxOrders) {
-    throw new CrmError("Minimal order tidak boleh lebih besar dari maksimal order.");
+    throw new CrmError("Minimal pesanan tidak boleh lebih besar dari maksimal pesanan.");
   }
   if (rules.orderedWithinDays !== undefined && rules.inactiveForDays !== undefined && rules.inactiveForDays >= rules.orderedWithinDays) {
-    throw new CrmError('"Tidak order selama" harus lebih pendek dari "pernah order dalam".');
+    throw new CrmError('"Tidak memesan selama" harus lebih pendek dari "Pernah memesan dalam".');
   }
   return rules;
 }

@@ -391,7 +391,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                   </label>
                   <label>
                     <span>
-                      Hari <small>untuk lama tidak order / poin hangus</small>
+                      Hari <small>untuk lama tidak datang / poin hangus</small>
                     </span>
                     <input name="days" inputMode="numeric" defaultValue={30} />
                   </label>

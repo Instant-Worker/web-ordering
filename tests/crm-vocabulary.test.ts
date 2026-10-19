@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { SEGMENT_PRESETS } from "@/server/crm/segments";
+
+vi.mock("server-only", () => ({}));
 
 /**
  * Spec §5 of #400: the CRM screens speak the owner's words. This guard reads the text a CRM page can
@@ -34,6 +37,8 @@ const RETIRED: { word: RegExp; use: string }[] = [
   { word: /\bchannel\b/i, use: "cara pesan" },
   { word: /\btoko\b/i, use: "cabang" },
   { word: /\bantre\b/i, use: "Menunggu dikirim" },
+  // docs/GLOSSARY.md: Studio says "pesanan" (QA smoke of #511).
+  { word: /\border\b/i, use: "pesanan" },
 ];
 
 /** Attributes whose value a person never reads. */
@@ -137,5 +142,14 @@ describe("CRM screen vocabulary (#400, spec §5)", () => {
     const sample = path.join("tests", "fixtures", "crm-vocabulary-server-sample.ts");
     const texts = visibleText(sample, true).map((t) => t.text);
     expect(texts).toEqual(['"Segmen tidak ditemukan."', "`Tier ${", "} sudah ada.`", '"Voucher ini khusus tier yang lebih tinggi."']);
+  });
+});
+
+describe("ready-made segment names (QA smoke of #511)", () => {
+  it("use the owner's words too: they are shown on Kelompok pelanggan", () => {
+    const hits = SEGMENT_PRESETS.flatMap((preset) =>
+      [preset.name, preset.description].flatMap((text) => RETIRED.filter(({ word }) => word.test(text)).map(({ use }) => `${preset.key}: "${text}" → ${use}`)),
+    );
+    expect(hits).toEqual([]);
   });
 });

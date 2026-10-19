@@ -25,7 +25,7 @@ export const metadata = { title: "Laporan pelanggan · Servana Studio" };
 const PAGE_SIZE = 25;
 
 const SORT_LABELS: Record<MemberSort, string> = {
-  last_visit: "Terakhir order",
+  last_visit: "Terakhir datang",
   name: "Nama",
   tier: "Level",
   points: "Poin",
