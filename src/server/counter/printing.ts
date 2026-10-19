@@ -202,7 +202,7 @@ async function insertJob(
     shiftId?: string;
     isReprint: boolean;
     document: unknown;
-    /** The top-level items a kitchen ticket carries: printing it marks them sent (`kitchen_sent_at`, 0073). */
+    /** The top-level items a kitchen ticket carries: printing it marks them sent (`kitchen_sent_at`, 0077). */
     orderItemIds?: readonly string[];
   },
 ): Promise<PrintJobView> {

@@ -663,6 +663,10 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
   it("voids an item with a reason, reprices the order and tells the kitchen", async () => {
     const order = data(await call("GET", `orders/${round1}`));
     const fettucini = order.items.find((i: { name: string }) => i.name === "Fettucini Alfredo with Chicken");
+    // Placing the order queued its kitchen ticket. A ticket only queued leaves the 2-minute window open
+    // (#363), so a cashier could still take the pasta off without a PIN here; once the ticket has
+    // printed, the kitchen has it. (The print path itself is covered in manager-pin.test.ts.)
+    await db.updateTable("order_items").set({ kitchen_sent_at: new Date() }).where("id", "=", fettucini.id).execute();
     expect((await call("POST", `orders/${round1}/void`, { body: { itemIds: [fettucini.id], reason: "Tamu batal", wasted: false } })).status).toBe(403);
 
     // Placing the order sent it to the kitchen, so its 120 g of pasta went then (Rp3.600 at Rp30 per g).

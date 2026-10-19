@@ -54,7 +54,7 @@ export interface WindowOrder {
 
 /** What the window reads of an item. */
 export interface KitchenItem {
-  /** A kitchen ticket with it went to the printer or was printed (0073), or a cashier reprinted it by hand. */
+  /** A kitchen ticket with it went to the printer or was printed (0077), or a cashier reprinted it by hand. */
   kitchen_sent_at: Date | null;
   kitchen_status: string | null;
 }
@@ -99,7 +99,7 @@ export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolea
 
 /**
  * The kitchen took the item whatever the clock says: a kitchen ticket with it went to the printer or
- * was printed (`kitchen_sent_at`, 0073; a ticket only queued does not count, #363), or it or its
+ * was printed (`kitchen_sent_at`, 0077; a ticket only queued does not count, #363), or it or its
  * order moved on from the queue.
  */
 function kitchenTookItem(item: KitchenItem, order: WindowOrder): boolean {
