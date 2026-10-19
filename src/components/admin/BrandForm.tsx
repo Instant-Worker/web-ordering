@@ -238,11 +238,11 @@ export function BrandForm({
           <div className="studio-brand-two">
             <label>
               Instagram
-              <input name="instagram" value={values.instagram} placeholder="@nostrocafe" onChange={(e) => set("instagram", e.target.value)} disabled={disabled} />
+              <input name="instagram" value={values.instagram} placeholder="@namabrand" onChange={(e) => set("instagram", e.target.value)} disabled={disabled} />
             </label>
             <label>
               TikTok
-              <input name="tiktok" value={values.tiktok} placeholder="@nostrocafe" onChange={(e) => set("tiktok", e.target.value)} disabled={disabled} />
+              <input name="tiktok" value={values.tiktok} placeholder="@namabrand" onChange={(e) => set("tiktok", e.target.value)} disabled={disabled} />
             </label>
             <label>
               WhatsApp
@@ -257,7 +257,7 @@ export function BrandForm({
             </label>
             <label>
               Situs web
-              <input name="websiteUrl" inputMode="url" value={values.websiteUrl} placeholder="nostrocafe.id" onChange={(e) => set("websiteUrl", e.target.value)} disabled={disabled} />
+              <input name="websiteUrl" inputMode="url" value={values.websiteUrl} placeholder="namabrand.id" onChange={(e) => set("websiteUrl", e.target.value)} disabled={disabled} />
             </label>
           </div>
           <label>

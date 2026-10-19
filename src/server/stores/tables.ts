@@ -54,7 +54,8 @@ export function newQrToken(): string {
   return randomBytes(16).toString("base64url");
 }
 
-const modeOf = (mode: string | null | undefined): StoreQr["dineInMode"] => (mode === "table_qr" || mode === "counter" ? mode : null);
+/** A stored NULL is table QR, as everywhere else in Studio (`getStoreChannels`, the preview); review 5567058994. */
+const modeOf = (mode: string | null): "table_qr" | "counter" => (mode === "counter" ? "counter" : "table_qr");
 
 /** Active stores of the merchant this membership manages, with their QR; `onlyStoreId` narrows it to one. */
 export async function listStoreQr(db: Kysely<DB>, merchantId: string, membershipId: string | null = null, onlyStoreId?: string): Promise<StoreQr[]> {
@@ -90,15 +91,16 @@ export async function listStoreQr(db: Kysely<DB>, merchantId: string, membership
     // The QR and links Studio hands out are guests' ways in: a channel only the cashier takes has none (#355).
     const own = channels.filter((c) => c.store_id === store.id && c.guest_ordering);
     const cashierOnly = channels.filter((c) => c.store_id === store.id && !c.guest_ordering);
+    const dineInRow = channels.find((c) => c.store_id === store.id && c.channel === "dine_in");
     return {
       id: store.id,
       code: store.code,
       name: store.name,
-      dineIn: own.some((c) => c.channel === "dine_in" && c.dine_in_mode === "table_qr"),
+      dineIn: own.some((c) => c.channel === "dine_in" && modeOf(c.dine_in_mode) === "table_qr"),
       dineInEnabled: own.some((c) => c.channel === "dine_in"),
       takeaway: own.some((c) => c.channel === "takeaway"),
       dineInCashierOnly: cashierOnly.some((c) => c.channel === "dine_in"),
-      dineInMode: modeOf(channels.find((c) => c.store_id === store.id && c.channel === "dine_in")?.dine_in_mode),
+      dineInMode: dineInRow ? modeOf(dineInRow.dine_in_mode) : null,
       tables: tables
         .filter((t) => t.store_id === store.id)
         .map((t) => ({ id: t.id, code: t.code, qrToken: t.qr_token, area: t.area, capacity: t.capacity, isActive: t.is_active }))

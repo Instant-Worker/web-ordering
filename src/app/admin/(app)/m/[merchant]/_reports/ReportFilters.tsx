@@ -49,9 +49,9 @@ export function ReportFilters({
           <input type="date" name="to" defaultValue={filter.to} required />
         </label>
         <label>
-          Channel
+          Cara pesan
           <select name="channel" defaultValue={filter.channel ?? ""}>
-            <option value="">Semua channel</option>
+            <option value="">Semua cara pesan</option>
             {CHANNELS.map((c) => (
               <option key={c} value={c}>
                 {channelLabel(c)}

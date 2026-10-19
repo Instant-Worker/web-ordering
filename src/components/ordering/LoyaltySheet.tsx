@@ -394,7 +394,10 @@ export function LoyaltySummary({
                 {copy.loyalty.sendCode}
               </button>
             </>
-          ) : null}
+          ) : (
+            // No WhatsApp sender at this store (Qontak not set up): say why the points cannot be seen yet.
+            <p className="loyalty-sheet__note">{copy.loyalty.spendUnavailable}</p>
+          )}
         </div>
       ) : !member ? (
         <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>

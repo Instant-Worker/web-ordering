@@ -78,7 +78,7 @@ async function trackedDish(db: Db, merchantId: string, dishId: string) {
     .where("id", "=", dishId)
     .where("deleted_at", "is", null)
     .executeTakeFirst();
-  if (!dish) throw new MenuError("Dish tidak ditemukan.");
+  if (!dish) throw new MenuError("Item menu tidak ditemukan.");
   if (!dish.track_stock) throw new MenuError(`Stok ${dish.name} belum dihitung. Nyalakan hitung stok dulu.`);
   return dish;
 }
@@ -169,7 +169,7 @@ export async function setDishTracksStock(db: Kysely<DB>, actor: Actor, dishId: s
       .where("deleted_at", "is", null)
       .forUpdate()
       .executeTakeFirst();
-    if (!dish) throw new MenuError("Dish tidak ditemukan.");
+    if (!dish) throw new MenuError("Item menu tidak ditemukan.");
     if (dish.track_stock === on) return;
     await trx.updateTable("dishes").set({ track_stock: on, updated_at: new Date() }).where("id", "=", dishId).execute();
     await audit(trx, actor, "dishes", dishId, { trackStock: dish.track_stock }, { trackStock: on });

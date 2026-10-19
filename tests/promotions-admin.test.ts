@@ -189,10 +189,10 @@ describe.skipIf(!testDatabaseUrl)("promos in Studio against PostgreSQL", () => {
     await expect(createPromotion(db, owner(), { ...base, storeIds: [ids.storeB] })).rejects.toThrow("Toko tidak ditemukan.");
     await expect(
       createPromotion(db, owner(), { ...base, kind: "dish_discount", maxDiscount: null, targetDishIds: [ids.dishB] }),
-    ).rejects.toThrow("Dish tidak ditemukan.");
+    ).rejects.toThrow("Item menu tidak ditemukan.");
     await expect(
       createPromotion(db, owner(), { ...base, kind: "free_item", valueType: "free_item", value: 1, maxDiscount: null, rewardDishId: ids.dishB }),
-    ).rejects.toThrow("Dish tidak ditemukan.");
+    ).rejects.toThrow("Item menu tidak ditemukan.");
   });
 
   it("refuses staff who manage only some stores", async () => {

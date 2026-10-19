@@ -12,6 +12,7 @@ import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
 import { brandForDevice, getStoreBrand } from "@/server/brand/read";
+import { isClosedToday } from "@/server/stores/availability";
 
 /*
  * What a device keeps to work offline: the menu with prices per channel, charge rules and rounding
@@ -21,7 +22,7 @@ import { brandForDevice, getStoreBrand } from "@/server/brand/read";
  * (tables and its shift) back.
  */
 
-export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, cursor: string | null) {
+export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, cursor: string | null, now: Date = new Date()) {
   const ctx = { db, device };
   const config = await getStoreConfig(ctx);
   const deviceRow = await db.selectFrom("ordering_devices").select("allowed_channels").where("id", "=", device.id).executeTakeFirstOrThrow();
@@ -36,18 +37,19 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
   );
-  const [paymentMethods, edcTerminals, qris, printers, tables, shift] = await Promise.all([
+  const [paymentMethods, edcTerminals, qris, printers, tables, shift, closedToday] = await Promise.all([
     listCounterPaymentMethods(ctx),
     listEdcTerminals(db, device.merchantId, device.storeId, { activeOnly: true }),
     counterQrisAvailability(db, device),
     listPrinters(ctx),
     listTables(ctx),
     currentShift(ctx),
+    isClosedToday(db, device.storeId, device.timezone, now),
   ]);
 
   const perChannel = <T>(fn: (channel: string) => T) => Object.fromEntries(channels.map((channel) => [channel, fn(channel)]));
   const menu = {
-    // "Jumlah maksimal per dish" from Studio, the store's own or the merchant's: the till caps its add
+    // "Jumlah maksimal per item" from Studio, the store's own or the merchant's: the till caps its add
     // buttons at it, and POST orders refuses an online order over it (#272).
     maxQtyPerItem: config.maxQtyPerItem,
     categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
@@ -120,6 +122,9 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     cashier: { membershipId: actor.membershipId, name: actor.fullName, role: actor.roleName, permissions: [...actor.permissions].sort() },
     shift,
     tables,
+    // Today is a closure date in Studio: guests cannot order, the till still sells and says so (#368).
+    // Live, not part of the cursor, so it turns over with the day without a full pull.
+    closedToday,
   };
   return cursor === nextCursor ? { unchanged: true as const, ...live } : { unchanged: false as const, ...live, ...stable };
 }

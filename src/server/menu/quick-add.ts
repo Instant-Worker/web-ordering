@@ -329,7 +329,7 @@ export async function copyGroupsToDish(
         .where("deleted_at", "is", null)
         .forUpdate()
         .executeTakeFirst();
-      if (!dish) throw new MenuError("Dish tidak ditemukan.");
+      if (!dish) throw new MenuError("Item menu tidak ditemukan.");
       await copyGroups(trx, actor, dishId, groupIds, "studio_reuse", { canChangePrice });
     });
   } catch (error) {

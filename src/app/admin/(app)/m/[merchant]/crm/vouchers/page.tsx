@@ -145,7 +145,7 @@ function VoucherForm({
           </fieldset>
         )}
         <fieldset className="crm-choices">
-          <legend>Channel (kosong = semua)</legend>
+          <legend>Cara pesan (kosong = semua)</legend>
           {CHANNELS.map((c) => (
             <label key={c.value}>
               <input type="checkbox" name="channels" value={c.value} defaultChecked={p?.channels?.includes(c.value)} /> {c.label}

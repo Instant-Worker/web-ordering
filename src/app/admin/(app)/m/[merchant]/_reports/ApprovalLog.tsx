@@ -42,7 +42,8 @@ export function ApprovalLog({
             <td>{time.format(entry.at)}</td>
             {orderHref && (
               <td>
-                <Link href={orderHref(entry.orderId)}>{entry.orderNo}</Link>
+                {/* A discount approved for a new order that was never sent has no order to open (#281). */}
+                {entry.orderId ? <Link href={orderHref(entry.orderId)}>{entry.orderNo}</Link> : <span className="admin-muted">Pesanan baru</span>}
               </td>
             )}
             <td>

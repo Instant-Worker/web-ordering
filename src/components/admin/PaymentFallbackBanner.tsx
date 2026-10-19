@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ownerChannelName } from "@/lib/stores/owner-words";
+import { noPaymentFix, ownerChannelName } from "@/lib/stores/owner-words";
 import type { PaymentFallback } from "@/server/payments/fallback";
 
 /** Where an owner connects online payment: the Midtrans section of Pembayaran. */
@@ -28,11 +28,18 @@ export function fallbackChannels(fallback: Pick<PaymentFallback, "channels">): s
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} dan ${names[names.length - 1]}` : names[0];
 }
 
+/**
+ * What every surface says while only sandbox keys are saved: the banner on Beranda and Pembayaran and the
+ * note under "Bayar tiap pesan". One sentence, so the next surface cannot word it a third way (review
+ * 5566982248 of #349).
+ */
+export const SANDBOX_FALLBACK_SENTENCE = "Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.";
+
 /** The banner's sentence. Pure, so each case is tested without rendering. */
 export function fallbackText(fallback: PaymentFallback): string {
   if (fallback.state === "blocked") {
     // A channel set to "Bayar di kasir" or open bill is not opened by a gateway, so only Tunai is offered then.
-    const fix = fallback.gatewayHelps ? "Nyalakan Tunai, atau sambungkan payment gateway." : "Nyalakan Tunai atau EDC di Pembayaran.";
+    const fix = noPaymentFix(fallback.gatewayHelps);
     const from = fallback.all ? "QR" : fallbackChannels(fallback);
     return `Pesanan dari ${from} belum bisa masuk karena belum ada cara bayar yang aktif. ${fix}`;
   }
@@ -40,7 +47,7 @@ export function fallbackText(fallback: PaymentFallback): string {
   if (fallback.reason === "sandbox") {
     return which
       ? `Akun Midtrans masih mode uji coba, jadi pesanan tamu${which} dibayar di kasir sampai kunci production disimpan.`
-      : "Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.";
+      : SANDBOX_FALLBACK_SENTENCE;
   }
   return `Pembayaran online belum tersambung. Pesanan tamu${which} sementara dibayar di kasir.`;
 }
@@ -72,7 +79,7 @@ export function PayPerOrderFallbackNote({ slug, id, reason = "none" }: { slug: s
   return (
     <p className="studio-choice-note" id={id}>
       {reason === "sandbox"
-        ? "Akun Midtrans masih mode uji coba. Sampai kunci production disimpan, tamu membayar di kasir. "
+        ? `${SANDBOX_FALLBACK_SENTENCE} `
         : "QRIS belum tersambung. Sampai tersambung, tamu membayar di kasir. "}
       <Link href={connectPaymentHref(slug)}>Sambungkan QRIS</Link>
     </p>

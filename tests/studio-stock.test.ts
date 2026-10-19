@@ -127,7 +127,7 @@ describe.skipIf(!testDatabaseUrl)("Studio stock and one-step customization group
   it("keeps each merchant to its own stores and dishes", async () => {
     await expect(listStoreStock(db, other, tebet)).rejects.toThrow("Toko tidak ditemukan");
     await expect(recordStockChange(db, owner, { storeId: foreignStore, dishId: canele, action: "in", qty: 1 })).rejects.toThrow("Toko tidak ditemukan");
-    await expect(recordStockChange(db, other, { storeId: foreignStore, dishId: canele, action: "in", qty: 1 })).rejects.toThrow("Dish tidak ditemukan");
+    await expect(recordStockChange(db, other, { storeId: foreignStore, dishId: canele, action: "in", qty: 1 })).rejects.toThrow("Item menu tidak ditemukan");
     await expect(setDishTracksStock(db, other, canele, false)).rejects.toThrow(MenuError);
   });
 

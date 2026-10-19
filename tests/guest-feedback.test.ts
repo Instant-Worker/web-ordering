@@ -303,7 +303,7 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
 
     const csv = (await feedbackCsvLines(db, ids.nostro, {}, null)).join("");
     const lines = csv.trimEnd().split("\r\n");
-    expect(lines[0]).toBe("Waktu (WIB),Toko,No. pesanan,Channel,Nilai,Komentar,Kontak lewat,Kontak");
+    expect(lines[0]).toBe("Waktu (WIB),Toko,No. pesanan,Cara pesan,Nilai,Komentar,Kontak lewat,Kontak");
     expect(lines).toHaveLength(4);
     expect(lines[1]).toContain("2026-10-03 10:00,Nostro Cafe Kemang,");
     expect(lines[1]).toContain(`,Bawa pulang,2,"'=HYPERLINK(""http://x"")",,`);

@@ -68,7 +68,7 @@ export type EventCatalog = {
   // ------------------------------------------------------------------ Servana Order (browser)
   "order.visit_started": { entry: OrderEntryKind; service_mode: ServiceMode | null; locale: string; dish_count: number; category_count: number };
   "order.dish_viewed": { dish_id: string; dish_name: string; category_id: string; price_rupiah: number; available: boolean; source: DishOpenSource };
-  "order.customization_selected": { dish_id: string; group_id: string; option_id: string; selected: boolean };
+  "order.customization_selected": { dish_id: string; group_id: string; option_id: string; selected: boolean; level: number };
   /** The guest pressed add but a required choice is missing. */
   "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
   "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };

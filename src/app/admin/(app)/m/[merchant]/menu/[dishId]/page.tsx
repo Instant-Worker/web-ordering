@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { StorePriceFields } from "@/components/admin/StorePriceFields";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
+import { FreePriceConfirmFor } from "@/components/admin/FreePriceConfirm";
 import {
   AiDescribeButton,
   AiSuggestions,
@@ -898,6 +899,9 @@ export default async function DishPage({
                 ? "Harga sebelum pilihan tambahan, sama di semua toko. Harga khusus per toko atau per cara pesan diatur di bagian Harga per toko."
                 : "Dipakai kalau menu ini juga dijual sendiri. Sebagai pilihan, tamu membayar tambahan harga yang diatur di grup."}
             </p>
+            {dish.kind === "item" && permissions.canPrice && (
+              <FreePriceConfirmFor priceInputId="dish-price" wasFree={dish.basePrice === 0} />
+            )}
             {overview.categories.length > 0 && (
               <fieldset className="admin-span">
                 <legend>Tampil di kategori</legend>

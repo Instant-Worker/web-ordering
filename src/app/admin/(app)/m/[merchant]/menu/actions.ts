@@ -38,6 +38,7 @@ import {
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
+import { FREE_CONFIRM_FIELD, FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import {
   DESCRIPTION_MAX_LENGTH,
   isUuid,
@@ -186,8 +187,8 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
     const name = take(parseName(field(formData, "name"), "Nama menu"));
     // An empty price is refused, not read as Rp0 (product decision, 17 Oct 2026).
     const basePrice = take(parseRupiah(field(formData, "basePrice")));
-    if (basePrice === 0 && hasPermission(access, "menu.price") && formData.get("confirmFree") !== "on") {
-      throw new InputError("Harga Rp0 berarti gratis. Centang \u201cGratis? Ya\u201d atau isi harganya.");
+    if (needsFreeConfirmation({ price: basePrice, canPrice: hasPermission(access, "menu.price"), confirmed: formData.get(FREE_CONFIRM_FIELD) === "on" })) {
+      throw new InputError(FREE_CONFIRM_MESSAGE);
     }
     if (basePrice !== 0 && !hasPermission(access, "menu.price")) {
       throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan harga atau minta pemilik mengisinya.");
@@ -246,10 +247,12 @@ export async function hideQuickAddedAction(slug: string, dishId: string) {
 
 export async function updateDishAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("dish_updated", slug, "menu.write", async ({ actor, access }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const { input, categoryIds } = readDishInput(formData);
     await updateDish(getDb(), actor, dishId, input, categoryIds, {
       canChangePrice: hasPermission(access, "menu.price"),
+      // "Gratis?" as in quick add: an item whose price becomes Rp0 needs the tick.
+      freeConfirmed: formData.get(FREE_CONFIRM_FIELD) === "on",
     });
   });
 }
@@ -263,7 +266,7 @@ export async function undoDishChangeAction(slug: string, dishId: string, changeI
 
 export async function saveDishCounterSettingsAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("dish_counter_settings_saved", slug, "menu.write", async ({ actor, access }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const openPrice =
       formData.get("isOpenPrice") === "on" ? take(parseOpenPriceRange(field(formData, "openPriceMin"), field(formData, "openPriceMax"))) : null;
     const counterColor = take(parseCounterColor(field(formData, "counterColor")));
@@ -275,7 +278,7 @@ export async function saveDishCounterSettingsAction(slug: string, dishId: string
 
 export async function deleteDishAction(slug: string, dishId: string) {
   return run("dish_deleted", slug, "menu.write", async ({ actor }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     await deleteDish(getDb(), actor, dishId);
     const storage = getObjectStorage();
     if (storage) await deleteAllDishPhotos(getDb(), storage, actor, dishId);
@@ -318,7 +321,7 @@ function readOptionRows(formData: FormData) {
 
 export async function createGroupAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("customization_group_created", slug, "menu.write", async ({ actor, access }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const group = readGroupInput(formData);
     const options = readOptionRows(formData);
     if (options.some((o) => o.priceDelta !== 0) && !hasPermission(access, "menu.price")) {
@@ -368,7 +371,7 @@ export async function addOptionAction(slug: string, _prev: ActionState, formData
       throw new InputError("Akun Anda tidak punya izin mengisi harga. Kosongkan tambahan harga.");
     }
     const existingDishId = field(formData, "childDishId");
-    if (existingDishId && !isUuid(existingDishId)) throw new InputError("Dish tidak ditemukan.");
+    if (existingDishId && !isUuid(existingDishId)) throw new InputError("Item menu tidak ditemukan.");
     const newName = field(formData, "newName");
     let child: OptionChild;
     if (existingDishId && newName.trim()) {
@@ -429,11 +432,11 @@ async function aiContext(slug: string, dishId: string) {
   const context = await requireMerchant(slug);
   const { access } = context;
   if (!hasPermission(access, "menu.write")) throw new InputError("Akun Anda tidak punya izin mengubah menu.");
-  if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+  if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
   const assistant = getMenuAssistant();
   if (!assistant || !(await aiAssistEnabled(context))) throw new InputError("AI belum aktif di server ini.");
   const dish = await getDishContext(getDb(), access.merchantId, dishId);
-  if (!dish) throw new InputError("Dish tidak ditemukan.");
+  if (!dish) throw new InputError("Item menu tidak ditemukan.");
   if (!(await consumeRate(getDb(), "ai_merchant", access.merchantId))) throw new InputError(AI_LIMIT_MESSAGE);
   return { assistant, dish, context };
 }
@@ -471,7 +474,7 @@ export async function aiSuggestAction(slug: string, dishId: string): Promise<AiS
 
 export async function addSuggestedGroupAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("suggested_group_added", slug, "menu.write", async ({ actor }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const range = take(parseSelectionRange(field(formData, "minSelect"), field(formData, "maxSelect")));
     const options = formData.getAll("options").map((value) => take(parseName(String(value), "Nama pilihan")));
     if (options.length === 0) throw new InputError("Grup ini tidak punya pilihan.");
@@ -494,7 +497,7 @@ export async function addSuggestedGroupAction(slug: string, dishId: string, _pre
  */
 export async function saveStorePricesAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("store_prices_saved", slug, "menu.read", async ({ actor, access }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const canChangePrice = hasPermission(access, "menu.price");
     const canChangeAvailability = hasPermission(access, "menu.availability");
     if (!canChangePrice && !canChangeAvailability) {
@@ -523,7 +526,7 @@ function photoStorage() {
 
 export async function uploadPhotoAction(slug: string, dishId: string, _prev: ActionState, formData: FormData) {
   return run("dish_photo_uploaded", slug, "menu.write", async ({ actor }) => {
-    if (!isUuid(dishId)) throw new InputError("Dish tidak ditemukan.");
+    if (!isUuid(dishId)) throw new InputError("Item menu tidak ditemukan.");
     const file = formData.get("photo");
     if (!(file instanceof File) || file.size === 0) throw new InputError("Pilih foto dulu.");
     if (file.size > PHOTO_MAX_BYTES) throw new InputError("Foto terlalu besar. Maksimal 10 MB.");
