@@ -42,7 +42,7 @@ describe("the cart's store on the way to the server", () => {
       sent.push(JSON.parse(String(init.body)));
       return new Response(JSON.stringify({ order: {}, quote: {} }), { status: 200 });
     });
-    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId: STORE_A, serviceMode: "TAKEAWAY", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
+    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId: STORE_A, tableId: null, serviceMode: "TAKEAWAY", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
     await requestQuote("kedai", "TAKEAWAY", [line], { storeId: STORE_A });
     expect(sent.map((b) => b.storeId)).toEqual([STORE_A, STORE_A]);
   });

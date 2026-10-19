@@ -70,6 +70,7 @@ export type GuestOrderErrorCode =
   | "form_unavailable"
   | "store_unavailable"
   | "store_changed"
+  | "table_changed"
   | "online_payment_unavailable"
   | "no_payment"
   | "payment_method_unavailable"
@@ -98,6 +99,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   form_unavailable: 503,
   store_unavailable: 409,
   store_changed: 409,
+  table_changed: 409,
   online_payment_unavailable: 409,
   no_payment: 409,
   payment_method_unavailable: 409,
@@ -165,6 +167,12 @@ export interface GuestOrderInput {
    * the entry cookie to another store; the order is then refused, never moved. Absent from older pages.
    */
   storeId?: string | null;
+  /**
+   * The table the cart was filled at (null = away from a table), from the page that sent it (#473). Another
+   * tab may since have scanned another table or left the table; the order is then refused, never moved.
+   * Absent (undefined) from older pages, which are checked by the cookie alone.
+   */
+  tableId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
 }
@@ -226,12 +234,12 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
  * phone, when given and the guest has no session, decides member-only promos and per-guest promo
  * limits; the voucher code is priced for the guest session's member.
  */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId"> & { customerPhone?: string | null; voucherCode?: string | null };
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId" | "tableId"> & { customerPhone?: string | null; voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { raw, channel, items, storeId } = parseCart(body);
-  return { channel, items, storeId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
+  const { raw, channel, items, storeId, tableId } = parseCart(body);
+  return { channel, items, storeId, tableId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
 }
 
 /** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
@@ -244,12 +252,13 @@ function optionalVoucherCode(value: unknown): string | null {
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
-  const { raw, channel, items, storeId } = parseCart(body);
+  const { raw, channel, items, storeId, tableId } = parseCart(body);
   return {
     idempotencyKey: parse(uuid, raw.idempotencyKey, "idempotencyKey"),
     channel,
     items,
     storeId,
+    tableId,
     customerName: optionalText(raw.customerName, "customerName", GUEST_LIMITS.name),
     customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
@@ -287,7 +296,7 @@ function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   return value as PaymentChannel;
 }
 
-function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null } {
+function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null; tableId: string | null | undefined } {
   if (typeof body !== "object" || body === null) throw invalid("Isi permintaan tidak valid.", "body");
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
@@ -305,7 +314,9 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
   });
   if (!items.length) throw invalid("Keranjang masih kosong.", "items");
   const storeId = raw.storeId === undefined || raw.storeId === null ? null : parse(uuid, raw.storeId, "storeId");
-  return { raw, channel, items, storeId };
+  // Unlike the store, null is an answer here: the cart was filled away from a table.
+  const tableId = raw.tableId === undefined ? undefined : raw.tableId === null ? null : parse(uuid, raw.tableId, "tableId");
+  return { raw, channel, items, storeId, tableId };
 }
 
 /** The guest's items with a server-made id on every line, as Counter's line builder takes them. */
@@ -615,6 +626,20 @@ export function checkCartStore(entryStoreId: string, cartStoreId: string | null 
   if (cartStoreId && cartStoreId !== entryStoreId) {
     throw new GuestOrderError("store_changed", "Cabang pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
       storeId: cartStoreId,
+    });
+  }
+}
+
+/**
+ * A cart filled at one table (or away from a table) and sent while the entry cookie points elsewhere (#473):
+ * another tab scanned another table's QR, or opened the store's takeaway link. Refused like a store change,
+ * so a dine-in order never lands on the wrong table's bill. A page that sends no table (undefined, loaded
+ * before #473) is checked by the cookie alone.
+ */
+export function checkCartTable(entryTableId: string | null, cartTableId: string | null | undefined) {
+  if (cartTableId !== undefined && cartTableId !== entryTableId) {
+    throw new GuestOrderError("table_changed", "Meja pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.", {
+      tableId: cartTableId,
     });
   }
 }
@@ -1128,6 +1153,7 @@ export async function quoteGuestOrder(
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
   checkCartStore(entry.storeId, cart.storeId);
+  checkCartTable(entry.table?.id ?? null, cart.tableId);
   if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
@@ -1279,6 +1305,7 @@ export async function placeGuestOrder(
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
   checkCartStore(entry.storeId, input.storeId);
+  checkCartTable(entry.table?.id ?? null, input.tableId);
   const storeId = entry.storeId;
 
   // A repeat of a checkout that already went through returns that order, whatever changed since.
