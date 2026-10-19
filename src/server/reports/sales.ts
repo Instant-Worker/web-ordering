@@ -4,23 +4,51 @@ import { addDays, type ReportFilter } from "./filters";
 import { ordersWhere, type ReportScope } from "./scope";
 
 /**
- * Studio's sales report. It counts exactly what Counter's day close counts (`close_business_day`,
- * migration 0004, ADR-014), so one store and one day here match the closed report:
- * - orders of the business dates in range whose status is not `pending_payment`, `expired` or
- *   `cancelled` (an unpaid online order never became a sale; a refunded order did, and its refund is
- *   shown next to it, not subtracted);
+ * Studio's sales report ("Laporan").
+ * - Sales are the orders of the business dates in range that sold (`SOLD`, PM decision #372): paid,
+ *   not cancelled, expired or refunded, and never a test order. An order still to be paid at the counter
+ *   is not a sale yet. A partial refund comes from a void or discount after payment, which reprices the
+ *   order first, so its grand total is already net of it and nothing is subtracted again. The order
+ *   list's "Rp X terjual" reads the same condition, so the two show one number for one filter.
  * - gross sales = sum of subtotals, then discounts, tax and charges, rounding, and net sales = sum of
  *   grand totals;
- * - payments with status `paid` of those orders, plus a table session's payments on the business date
- *   of the session's first order at each store, counted per store;
+ * - the money side counts what Counter's day close counts (`close_business_day`, ADR-014), so one store
+ *   and one day's payments and refunds match the closed report: payments with status `paid` of the
+ *   orders that reached the till and were not cancelled (`COUNTED`), plus a table session's payments on
+ *   the business date of the session's first order at each store, counted per store;
  * - refunds on the date of the drawer that gave them (0071): a cash refund by its shift's business
  *   date, one no drawer gave (EDC, QRIS) with its payment;
  * - dish sales from items that were not voided, each with its customization lines.
  */
 
 export const NOT_COUNTED = ["pending_payment", "expired", "cancelled"] as const;
-/** The condition on `orders o` for an order that counts as a sale; the performance card uses it too. */
+/**
+ * The condition on `orders o` the day close counts by (`close_business_day`): every order that reached
+ * the till and was not cancelled, paid or not. The report's payments, the P&L and the food cost read it.
+ * Sales figures read `SOLD`; the two differ by orders not paid yet and orders marked `refunded`
+ * (DECISIONS.md, ADR-014 amendment of #372).
+ */
 export const COUNTED = sql<boolean>`o.status NOT IN ('pending_payment', 'expired', 'cancelled')`;
+
+/** Payment statuses of an order whose money was taken and that keeps at least part of it. */
+export const PAID_PAYMENT = ["paid", "paid_by_partner", "partially_refunded"] as const;
+/** Order statuses that sold nothing: never paid for, or undone. */
+export const NOT_SOLD = ["pending_payment", "expired", "cancelled", "refunded"] as const;
+const list = (values: readonly string[]) => sql.join(values.map((value) => sql.lit(value)));
+
+/**
+ * The condition on `orders o` for an order that sold (PM decision #372): paid, and not cancelled,
+ * expired or refunded. Test orders are already out through `ordersWhere`. Laporan's sales, the order
+ * list's "Rp X terjual" and Studio home's performance card all read it, so they show one number.
+ */
+export const SOLD = sql<boolean>`(o.status NOT IN (${list(NOT_SOLD)}) AND o.payment_status IN (${list(PAID_PAYMENT)}))`;
+
+/**
+ * The condition on `orders o` for an order still to be paid (#372): an online order waiting for its
+ * payment, or an open order not paid at the counter yet (`pay_at_counter`, a table's `on_bill`). An
+ * expired, cancelled or refunded order is in neither this nor `SOLD`.
+ */
+export const AWAITING_PAYMENT = sql<boolean>`(o.status NOT IN (${list(NOT_SOLD.filter((status) => status !== "pending_payment"))}) AND o.payment_status NOT IN (${list([...PAID_PAYMENT, "refunded"])}))`;
 /** Statuses of an order that never reached the till: waiting for, or past, an online payment. */
 export const NOT_AT_TILL = NOT_COUNTED.filter((status) => status !== "cancelled");
 /**
@@ -62,37 +90,39 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
   const where = ordersWhere(scope, filter);
   const [summary, daily, hours, stores, channels, payments, dishes] = await Promise.all([
     sql<{ orders: number; cancelled: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
-      SELECT count(*) FILTER (WHERE ${COUNTED})::int AS orders,
+      SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders,
              count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
-             coalesce(sum(o.guest_count) FILTER (WHERE ${COUNTED}), 0) AS guests,
-             coalesce(sum(o.subtotal) FILTER (WHERE ${COUNTED}), 0) AS gross,
-             coalesce(sum(o.discount_total) FILTER (WHERE ${COUNTED}), 0) AS discounts,
-             coalesce(sum(o.charge_total) FILTER (WHERE ${COUNTED}), 0) AS charges,
-             coalesce(sum(o.rounding_amount) FILTER (WHERE ${COUNTED}), 0) AS rounding,
-             coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0) AS net
+             coalesce(sum(o.guest_count) FILTER (WHERE ${SOLD}), 0) AS guests,
+             coalesce(sum(o.subtotal) FILTER (WHERE ${SOLD}), 0) AS gross,
+             coalesce(sum(o.discount_total) FILTER (WHERE ${SOLD}), 0) AS discounts,
+             coalesce(sum(o.charge_total) FILTER (WHERE ${SOLD}), 0) AS charges,
+             coalesce(sum(o.rounding_amount) FILTER (WHERE ${SOLD}), 0) AS rounding,
+             coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net
         FROM orders o WHERE ${where}`.execute(db),
     sql<{ date: string; orders: number; net: string }>`
       SELECT o.business_date::text AS date, count(*)::int AS orders, sum(o.grand_total) AS net
-        FROM orders o WHERE ${where} AND ${COUNTED}
+        FROM orders o WHERE ${where} AND ${SOLD}
        GROUP BY o.business_date`.execute(db),
     sql<{ hour: number; orders: number; net: string }>`
       SELECT extract(hour FROM o.placed_at AT TIME ZONE s.timezone)::int AS hour, count(*)::int AS orders, sum(o.grand_total) AS net
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
-       WHERE ${where} AND ${COUNTED}
+       WHERE ${where} AND ${SOLD}
        GROUP BY 1`.execute(db),
     sql<{ store_id: string; name: string; orders: number; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
       SELECT s.id AS store_id, s.name, count(*)::int AS orders, sum(o.subtotal) AS gross, sum(o.discount_total) AS discounts,
              sum(o.charge_total) AS charges, sum(o.rounding_amount) AS rounding, sum(o.grand_total) AS net
         FROM orders o JOIN stores s ON s.id = o.store_id AND s.merchant_id = o.merchant_id
-       WHERE ${where} AND ${COUNTED}
+       WHERE ${where} AND ${SOLD}
        GROUP BY s.id, s.name
        ORDER BY net DESC, s.name`.execute(db),
     sql<{ channel: string; orders: number; net: string }>`
       SELECT o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
-        FROM orders o WHERE ${where} AND ${COUNTED}
+        FROM orders o WHERE ${where} AND ${SOLD}
        GROUP BY o.channel
        ORDER BY net DESC, o.channel`.execute(db),
     sql<{ method: string; name: string; count: number; amount: string; refunded: string }>`
+      -- The money side reads the till's rule (COUNTED), as the day close does, so payments and refunds
+      -- still match it; the sales above read SOLD.
       WITH counted AS (SELECT o.id, o.store_id FROM orders o WHERE ${where} AND ${COUNTED}),
       -- Per store, as the day close does: a table session's payments belong to the business date of
       -- the session's first order at that store.
@@ -145,7 +175,7 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
         FROM taken t FULL JOIN returned x ON x.code = t.code
        ORDER BY amount DESC, name`.execute(db),
     sql<{ dish_id: string; name: string; qty: string; amount: string }>`
-      WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${where} AND ${COUNTED}),
+      WITH RECURSIVE counted AS (SELECT o.id FROM orders o WHERE ${where} AND ${SOLD}),
       tree AS (
         SELECT oi.id, oi.id AS root_id, oi.voided_at, oi.line_total
           FROM order_items oi WHERE oi.order_id IN (SELECT id FROM counted) AND oi.depth = 0

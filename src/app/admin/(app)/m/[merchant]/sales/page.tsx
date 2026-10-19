@@ -41,7 +41,7 @@ export default async function SalesReportPage({
   const ordersLink = `/admin/m/${slug}/orders?${qs}`;
 
   const kpis = [
-    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "tanpa order batal", color: "var(--crm-accent)" },
+    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `yang sudah dibayar; ${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "yang sudah dibayar", color: "var(--crm-accent)" },
     { label: "Penjualan kotor", value: s.gross, format: "rupiah" as const, note: "jumlah subtotal", color: "var(--crm-accent)" },
     { label: "Diskon", value: s.discounts, format: "rupiah" as const, note: "promo dan diskon kasir", color: "var(--crm-warm)" },
     { label: "Pajak & biaya", value: s.charges, format: "rupiah" as const, note: "pajak, servis, biaya lain", color: "var(--crm-warm)" },
@@ -52,7 +52,7 @@ export default async function SalesReportPage({
       note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per order`,
       color: "var(--crm-good)",
     },
-    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "sudah termasuk di penjualan bersih, tidak dikurangkan", color: "var(--crm-bad)" },
+    { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "uang yang kembali ke tamu, sudah tidak masuk penjualan bersih", color: "var(--crm-bad)" },
   ];
   // "Pembulatan" only when some branch rounded, so each row reads gross − discount + charges + rounding = net.
   const storeRounding = report.stores.some((r) => r.rounding !== 0);

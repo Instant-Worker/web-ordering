@@ -6,12 +6,12 @@ import type { DB } from "@/server/db/types";
 import { businessDateAt } from "@/server/counter/time";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { addDays, type ReportFilter } from "./filters";
-import { COUNTED } from "./sales";
+import { SOLD } from "./sales";
 import { listReportStores, ordersWhere, todayFor, type ReportScope, type ReportStore } from "./scope";
 
 /**
  * Studio home's performance card: the last 7 business days against the 7 before, counted like the
- * sales report (and Counter's day close). Today is left out because it is still running: comparing a
+ * sales report (`SOLD`: paid orders only, #372). Today is left out because it is still running: comparing a
  * half day with a whole one would show a drop every morning.
  */
 
@@ -112,13 +112,13 @@ async function readSegment(db: Kysely<DB>, segment: Segment, single: boolean): P
     sql<GroupedRow>`
       SELECT o.business_date::text AS date, o.store_id, o.channel, count(*)::int AS orders, sum(o.grand_total) AS net
         FROM orders o
-       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${COUNTED}
+       WHERE ${segmentWhere(segment, { from: previous.from, to: current.to })} AND ${SOLD}
        GROUP BY 1, 2, 3`.execute(db),
     // With several segments every dish is read, so their quantities can be added up before picking the top one.
     sql<DishRow>`
       SELECT oi.dish_id, min(oi.name_snapshot) AS name, sum(oi.qty) AS qty
         FROM orders o JOIN order_items oi ON oi.order_id = o.id
-       WHERE ${segmentWhere(segment, current)} AND ${COUNTED} AND oi.depth = 0 AND oi.voided_at IS NULL
+       WHERE ${segmentWhere(segment, current)} AND ${SOLD} AND oi.depth = 0 AND oi.voided_at IS NULL
        GROUP BY oi.dish_id
        ORDER BY qty DESC, name
        ${single ? sql`LIMIT 1` : sql``}`.execute(db),
@@ -217,7 +217,7 @@ export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string)
   const { rows } = await sql<{ orders: number; net: string }>`
     SELECT count(*)::int AS orders, coalesce(sum(o.grand_total), 0) AS net
       FROM orders o
-     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${COUNTED}`.execute(db);
+     WHERE ${ordersWhere(scope, filterFor({ from: date, to: date }))} AND ${SOLD}`.execute(db);
   return { date, orders: rows[0]?.orders ?? 0, net: Number(rows[0]?.net ?? 0) };
 }
 
