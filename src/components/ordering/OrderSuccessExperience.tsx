@@ -56,11 +56,14 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             order.payment
             ? copy.orderReceivedPaid
             : copy.orderPaidAtCounter
-          : order.paymentStatus === "refunded"
-            ? copy.orderRefunded
-            : order.paymentStatus === "partially_refunded"
-              ? copy.orderPartlyRefunded
-              : onBill && order.tableCode
+          : // A card or QRIS refund is pending until staff return it (ADR-034); only then is it "returned".
+            (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") && (order.refundPending ?? 0) > 0
+            ? copy.orderRefundPending
+            : order.paymentStatus === "refunded"
+              ? copy.orderRefunded
+              : order.paymentStatus === "partially_refunded"
+                ? copy.orderPartlyRefunded
+                : onBill && order.tableCode
                 ? copy.orderReceivedBill(order.tableCode)
                 : copy.orderReceivedCounter}
       </p>
@@ -143,16 +146,15 @@ const BillRows = ({ rows, className }: { rows: readonly OrderBillRow[]; classNam
   </dl>
 );
 
+/** The total row's label: a payment word like "Lunas", else "Total"; there is no refund word, since the row shows the full amount (#387). */
+function billTotalLabel(paymentStatus: string, copy: OrderingCopy): string {
+  return copy.billLabel[paymentStatus] ?? copy.total;
+}
+
 /**
  * Where the total comes from (#288): the rows that add up to it, the total, then any charge already
  * inside the prices, apart so the rows above still add up (review of #291).
  */
-/** The total row's label: a payment word like "Lunas", but "Total" once money went back, since the row still shows the full amount (#387). */
-function billTotalLabel(paymentStatus: string, copy: OrderingCopy): string {
-  if (paymentStatus === "refunded" || paymentStatus === "partially_refunded") return copy.total;
-  return copy.paymentStatus[paymentStatus] ?? copy.total;
-}
-
 export function OrderBill({ order, copy, totalLabel }: { order: OrderBillInput & { grandTotal: number }; copy: OrderingCopy; totalLabel: string }) {
   const bill = orderBill(order, copy);
   return (

@@ -206,6 +206,7 @@ const id = {
   orderPaidAtCounter: "Pembayaran sudah kami terima.",
   orderRefunded: "Pembayaran sudah kami kembalikan.",
   orderPartlyRefunded: "Sebagian pembayaran sudah kami kembalikan.",
+  orderRefundPending: "Pengembalian dana sedang kami proses. Tanyakan ke kasir dengan nomor pesanan ini.",
   itemNote: (note: string) => `Catatan: ${note}`,
   orderNotFoundTitle: "Pesanan tidak ditemukan",
   orderNotFoundBody: "Periksa lagi tautannya, atau pesan dari menu.",
@@ -288,14 +289,14 @@ const id = {
     cancelled: "Dibatalkan",
     refunded: "Dikembalikan",
   } as Record<string, string>,
-  paymentStatus: {
+  // The total row's label by payment state. No refund words: a refunded order's row still shows the
+  // full amount, so it reads "Total" (#387).
+  billLabel: {
     pending: "Menunggu pembayaran",
     unpaid: "Belum dibayar",
     pay_at_counter: "Bayar di kasir",
     on_bill: "Di tagihan meja",
     paid: "Lunas",
-    partially_refunded: "Sebagian dikembalikan",
-    refunded: "Dikembalikan",
   } as Record<string, string>,
   yourItems: "Pesananmu",
   feedback: {
@@ -707,6 +708,7 @@ const en: OrderingCopy = {
   orderPaidAtCounter: "We've received your payment.",
   orderRefunded: "We've returned your payment.",
   orderPartlyRefunded: "We've returned part of your payment.",
+  orderRefundPending: "We're processing your refund. Ask the cashier, with this order number.",
   itemNote: (note) => `Note: ${note}`,
   orderNotFoundTitle: "Order not found",
   orderNotFoundBody: "Check the link, or order from the menu.",
@@ -789,14 +791,12 @@ const en: OrderingCopy = {
     cancelled: "Cancelled",
     refunded: "Refunded",
   },
-  paymentStatus: {
+  billLabel: {
     pending: "Waiting for payment",
     unpaid: "Not paid",
     pay_at_counter: "Pay at the cashier",
     on_bill: "On the table's bill",
     paid: "Paid",
-    partially_refunded: "Partly refunded",
-    refunded: "Refunded",
   },
   yourItems: "Your order",
   feedback: {
