@@ -1,8 +1,7 @@
 import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
-import { getGatewayAccount, getPublicGateway } from "./gateway";
-import { isGatewayOn } from "./providers";
+import { publicGatewayState } from "./gateway";
 import { guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { storesTakingCounterMoney } from "./counter-cash";
 
@@ -19,9 +18,9 @@ import { storesTakingCounterMoney } from "./counter-cash";
  * them (minors of reviews 5566073407 and 5566249844). Nothing is stored and nothing is switched on:
  * connecting the gateway, or turning Tunai on, ends it.
  *
- * `reason` says why the gateway does not count, so Studio does not call a saved account "belum
- * tersambung" (review of #338): "sandbox" when the gateway is on with sandbox keys, which a production
- * build does not take payment on (#336); "none" otherwise. Null when no channel falls back.
+ * `reason` says why the gateway does not count, read from `publicGatewayState` (#349) so Studio does not
+ * call a saved account "belum tersambung" (review of #338): "sandbox" when only sandbox keys block it in a
+ * production build (#336); "none" otherwise. Null when no channel falls back.
  */
 export interface PaymentFallback {
   state: "counter" | "blocked";
@@ -48,17 +47,17 @@ export async function onlinePaymentFallback(db: Kysely<DB> | Transaction<DB>, me
     .orderBy("c.channel")
     .execute();
   if (!rows.length) return null;
-  const gatewayOn = Boolean(await getPublicGateway(db, merchantId));
+  const gateway = await publicGatewayState(db, merchantId);
+  const gatewayOn = Boolean(gateway.gateway);
   const tills = await storesTakingCounterMoney(db, merchantId, [...new Set(rows.map((row) => row.store_id))]);
   const timing = (row: (typeof rows)[number]) => (isPaymentTiming(row.payment_timing) ? row.payment_timing : "pay_per_order");
   const blocked = rows.filter((row) => guestTiming(timing(row), gatewayOn, tills.has(row.store_id)) === null);
   const counter = gatewayOn ? [] : rows.filter((row) => timing(row) === "pay_per_order");
   const shown = blocked.length ? blocked : counter;
   if (!shown.length) return null;
-  const on = await isGatewayOn(db, merchantId);
   return {
     state: blocked.length ? "blocked" : "counter",
-    reason: on && (await getGatewayAccount(db, merchantId))?.environment === "sandbox" ? "sandbox" : "none",
+    reason: gateway.reason ?? "none",
     all: shown.length === rows.length,
     channels: shown.map((row) => ({ storeName: row.name, channel: row.channel as "dine_in" | "takeaway", dineInMode: row.dine_in_mode })),
     gatewayHelps: shown.some((row) => timing(row) === "pay_per_order"),

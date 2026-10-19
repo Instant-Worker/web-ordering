@@ -65,12 +65,16 @@ export function PaymentFallbackBanner({ slug, fallback }: { slug: string; fallba
 
 /**
  * The line under "Bayar tiap pesan" in a channel's form while no gateway is on (ADR-034, PM 18 Okt): the
- * choice can still be saved, and guests pay at the counter until the gateway is connected.
+ * choice can still be saved, and guests pay at the counter until the gateway is connected. On sandbox keys
+ * it says the account is in test mode, as the banner does (#336, review of #345).
  */
-export function PayPerOrderFallbackNote({ slug, id }: { slug: string; id: string }) {
+export function PayPerOrderFallbackNote({ slug, id, reason = "none" }: { slug: string; id: string; reason?: "none" | "sandbox" }) {
   return (
     <p className="studio-choice-note" id={id}>
-      QRIS belum tersambung. Sampai tersambung, tamu membayar di kasir. <Link href={connectPaymentHref(slug)}>Sambungkan QRIS</Link>
+      {reason === "sandbox"
+        ? "Akun Midtrans masih mode uji coba. Sampai kunci production disimpan, tamu membayar di kasir. "
+        : "QRIS belum tersambung. Sampai tersambung, tamu membayar di kasir. "}
+      <Link href={connectPaymentHref(slug)}>Sambungkan QRIS</Link>
     </p>
   );
 }

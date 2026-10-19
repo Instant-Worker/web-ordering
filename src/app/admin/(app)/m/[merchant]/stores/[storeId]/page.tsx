@@ -11,7 +11,7 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { getPublicGateway } from "@/server/payments/gateway";
+import { publicGatewayState } from "@/server/payments/gateway";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { isUuid } from "@/server/menu/validation";
 import { storePosPanel, type MenuPushStatus } from "@/server/pos/menu-jobs";
@@ -187,6 +187,7 @@ function ChannelCard({
   canWrite,
   templates,
   gatewayOn,
+  fallbackReason,
 }: {
   slug: string;
   storeId: string;
@@ -195,6 +196,8 @@ function ChannelCard({
   templates: TemplateOption[];
   /** Whether online payment can be taken now; without it "Bayar tiap pesan" is paid at the counter (ADR-034). */
   gatewayOn: boolean;
+  /** Why not, for the note: no gateway, or only sandbox keys (#336). */
+  fallbackReason: "none" | "sandbox";
 }) {
   const Icon = config.channel === "dine_in" ? UtensilsCrossed : ShoppingBag;
   const timings = config.channel === "dine_in" ? ["pay_per_order", "pay_at_counter", "open_bill"] : ["pay_per_order", "pay_at_counter"];
@@ -260,7 +263,7 @@ function ChannelCard({
                       <small>{PAYMENT_TIMING_NAMES[timing].help}</small>
                     </span>
                   </label>
-                  {noteId ? <PayPerOrderFallbackNote slug={slug} id={noteId} /> : null}
+                  {noteId ? <PayPerOrderFallbackNote slug={slug} id={noteId} reason={fallbackReason} /> : null}
                 </div>
               );
             })}
@@ -432,7 +435,7 @@ export default async function StorePage({
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
     canWrite ? listCopySources(db, actor, storeId) : Promise.resolve([]),
-    getPublicGateway(db, access.merchantId),
+    publicGatewayState(db, access.merchantId),
     getBranchCopyRecord(db, access.merchantId, storeId),
   ]);
   // Whether this store's till takes money (Tunai or EDC), for the preview's pay-first channels (#201).
@@ -460,7 +463,7 @@ export default async function StorePage({
     draft: savedDraft(store, channels, settings.effective.web_ordering_mode),
     inherited: { web_ordering_mode: settings.merchant.web_ordering_mode },
     status: initialStatus(state),
-    gatewayOn: Boolean(gateway),
+    gatewayOn: Boolean(gateway.gateway),
     tillOn,
   };
 
@@ -587,7 +590,7 @@ export default async function StorePage({
         </header>
         <div className="studio-channel-grid">
           {channels.map((config) => (
-            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} gatewayOn={Boolean(gateway)} />
+            <ChannelCard key={config.channel} slug={slug} storeId={storeId} config={config} canWrite={canWrite} templates={templates} gatewayOn={Boolean(gateway.gateway)} fallbackReason={gateway.reason ?? "none"} />
           ))}
         </div>
       </section>

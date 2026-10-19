@@ -36,7 +36,7 @@ const { listPendingRefunds, markRefunded } = await import("@/server/payments/ref
 const { applyProviderStatus, checkOrderPayment, checkOverduePayment, sweepExpiredPayments, EXPIRY_GRACE_MS } = await import("@/server/payments/online");
 const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
-const { getPublicGateway } = await import("@/server/payments/gateway");
+const { getPublicGateway, publicGatewayState } = await import("@/server/payments/gateway");
 const { recordTelemetry, stopRecordingTelemetry } = await import("@/server/telemetry/posthog");
 const { runOrderPushJob } = await import("@/server/pos/jobs");
 const { EsbPosAdapter } = await import("@/server/pos/esb/adapter");
@@ -876,6 +876,8 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     try {
       // A sandbox gateway takes no money; a guest sent to it would believe they paid.
       expect(await getPublicGateway(db, MERCHANT)).toBeNull();
+      // The store page's note and Studio's banner read the reason from the same answer (review of #345).
+      expect(await publicGatewayState(db, MERCHANT)).toEqual({ gateway: null, reason: "sandbox" });
       expect((await place()).result.order.payment).toBeFalsy();
     } finally {
       vi.unstubAllEnvs();
