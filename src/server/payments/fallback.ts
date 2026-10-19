@@ -1,13 +1,12 @@
 import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
-import { getGatewayAccount, getPublicGateway } from "./gateway";
-import { isGatewayOn } from "./providers";
+import { publicGatewayState } from "./gateway";
 
 /**
  * True while guests of this merchant pay at the counter instead of online (ADR-034, #162): some enabled
  * channel of an active store is set to "bayar tiap pesan", and no payment gateway can take payments. The
- * same test as the guest page and placement (`getPublicGateway`), so Studio's banner and the guest's
+ * same test as the guest page and placement (`publicGatewayState`, behind `getPublicGateway`), so Studio's banner and the guest's
  * checkout always agree. Nothing is stored: connecting the gateway ends it.
  *
  * The answer says why, so Studio does not call a saved account "belum tersambung" (review of #338):
@@ -29,7 +28,5 @@ export async function onlinePaymentFallback(db: Kysely<DB> | Transaction<DB>, me
     .limit(1)
     .executeTakeFirst();
   if (!payFirst) return null;
-  if (await getPublicGateway(db, merchantId)) return null;
-  const on = await isGatewayOn(db, merchantId);
-  return on && (await getGatewayAccount(db, merchantId))?.environment === "sandbox" ? "sandbox" : "none";
+  return (await publicGatewayState(db, merchantId)).reason;
 }
