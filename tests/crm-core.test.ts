@@ -146,11 +146,17 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       // The switch decides who may sign in to "Poin saya"; seeing and spending need a code (ADR-067).
       // Collecting points from an order does not, until the owner decides otherwise (#435).
       try {
-        for (const [index, redeemRequiresVerified] of [true, false].entries()) {
+        // Each switch position with a never-verified number and a number verified before the order.
+        let index = 0;
+        for (const redeemRequiresVerified of [true, false]) {
           await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified });
-          const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: `08123456788${index}`, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0)); // 110.000 → 11
-          expect(result.pointsDelta).toBe(11);
-          expect((await profile(result.customerId!))?.pointsBalance).toBe(11);
+          for (const verified of [false, true]) {
+            const phone = `08123456788${index++}`;
+            if (verified) await markVerified(crm, menu.merchantId, await customerOf(phone), "phone", at(0));
+            const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0)); // 110.000 → 11
+            expect(result.pointsDelta, `switch ${redeemRequiresVerified}, verified ${verified}`).toBe(11);
+            expect((await profile(result.customerId!))?.pointsBalance).toBe(11);
+          }
         }
       } finally {
         // Back to the programme's defaults, which the other tests in this file use.
