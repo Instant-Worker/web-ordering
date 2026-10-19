@@ -97,7 +97,7 @@ After the first confirmation and three resends go unanswered, ADR-054 locks a nu
   1. In Qontak, confirm how inbound webhooks authenticate and what an inbound text looks like.
   2. Set the webhook URL to `https://<studio host>/api/whatsapp/qontak/inbound?token=<QONTAK_WEBHOOK_SECRET>`.
   3. Send one test message.
-  4. Compare the stored event in `whatsapp_inbound_events` with the assumed fields.
+  4. Check `crm.whatsapp_inbound` in PostHog for its outcome; if it is `unrecognised`, compare the stored event in `whatsapp_inbound_events` with the assumed fields.
   5. Only then set `QONTAK_WHATSAPP_NUMBER` so the button appears.
 - Roll back by unsetting `QONTAK_WEBHOOK_SECRET`: the route answers 503 and the button hides.
 

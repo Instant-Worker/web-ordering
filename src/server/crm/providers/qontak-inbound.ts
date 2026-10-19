@@ -67,7 +67,9 @@ export function parseQontakInbound(body: unknown): InboundWhatsAppMessage | null
     fromPhone,
     text: messageText,
     channelId: channelId.trim(),
-    fromCustomer: body.participant_type === undefined || body.participant_type === "customer",
+    // Only an explicit "customer" counts: the shape is assumed, and an agent's or a bot's message that
+    // leaves the field out must not read as consent (review of #347).
+    fromCustomer: body.participant_type === "customer",
   };
 }
 
@@ -78,9 +80,12 @@ export const MASKED = "[disembunyikan]";
 
 /**
  * The body as it is stored: keys that look like secrets are removed, and what someone wrote is masked
- * unless `keepText` (the keyword itself is kept; other people's chats with the business are not).
+ * wherever it appears. `keep` names the one top-level field to keep as written: the parsed `text` of an
+ * activation, so the keyword is on record. Every other message field, nested ones included (a room's
+ * last message, earlier messages), is masked: other people's chats with the business are not ours to
+ * keep (review of #347).
  */
-export function redactQontakInbound(body: unknown, keepText: boolean): unknown {
+export function redactQontakInbound(body: unknown, { keep }: { keep: "text" | null }): unknown {
   const walk = (value: unknown, depth: number): unknown => {
     if (depth > 6) return "[nested]";
     if (Array.isArray(value)) return value.slice(0, 20).map((item) => walk(item, depth + 1));
@@ -88,7 +93,8 @@ export function redactQontakInbound(body: unknown, keepText: boolean): unknown {
     const out: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
       if (SECRET_KEY.test(key)) continue;
-      out[key] = !keepText && MESSAGE_KEY.test(key) && typeof item === "string" ? MASKED : walk(item, depth + 1);
+      const kept = depth === 0 && key === keep;
+      out[key] = !kept && MESSAGE_KEY.test(key) && typeof item === "string" ? MASKED : walk(item, depth + 1);
     }
     return out;
   };

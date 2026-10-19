@@ -41,7 +41,7 @@ export async function handleQontakInbound(db: Kysely<DB>, request: { token: stri
         provider: "qontak",
         provider_message_id: providerMessageId,
         from_phone: message?.fromPhone ?? null,
-        payload: JSON.stringify(redactQontakInbound(request.body, keyword)),
+        payload: JSON.stringify(redactQontakInbound(request.body, { keep: keyword ? "text" : null })),
         outcome: "unrecognised",
         received_at: now,
       })

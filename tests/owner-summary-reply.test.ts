@@ -114,6 +114,8 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     // Other people's chats with the business are not kept.
     expect(JSON.stringify((await event(chat.id)).payload)).not.toContain("besok buka");
     expect(await send({ ...text("+6281200000104"), participant_type: "agent" })).toEqual({ status: 200, outcome: "not_customer" });
+    // Review of #347: no participant_type is not a customer, so the keyword without it lifts nothing.
+    expect(await send({ ...text("+6281200000104"), id: "no-participant", participant_type: undefined })).toEqual({ status: 200, outcome: "not_customer" });
     expect((await status(m.kopi, locked)).status).toBe("pending");
   });
 

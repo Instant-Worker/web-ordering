@@ -43,6 +43,9 @@ export function parseActivation(text: string): { slug: string | null } | null {
   if (!words.startsWith(`${ACTIVATION_KEYWORD} `)) return null;
   const slug = words.slice(ACTIVATION_KEYWORD.length + 1);
   // A slug is one word of letters, digits and hyphens; anything else is not the text the link sent.
+  // ASSUMPTION: every merchant slug has that shape. `slugify` (src/server/onboarding/slug.ts) makes
+  // only such slugs, but `merchants.slug` has no CHECK yet, so a slug written another way (`kopi_tiga`)
+  // would build a link whose reply reads as `not_keyword` (review of #347; the CHECK is a follow-up).
   return /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(slug) ? { slug: slug.toLowerCase() } : null;
 }
 

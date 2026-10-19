@@ -39,6 +39,10 @@ describe("Qontak inbound webhook adapter (ADR-065, #330)", () => {
       fromCustomer: true,
     });
     expect(parseQontakInbound(inbound({ participant_type: "agent" }))?.fromCustomer).toBe(false);
+    // Review of #347: the body shape is assumed, so a message that does not say it is from the customer
+    // is not read as consent.
+    expect(parseQontakInbound(inbound({ participant_type: undefined }))?.fromCustomer).toBe(false);
+    expect(parseQontakInbound(inbound({ participant_type: "Customer " }))?.fromCustomer).toBe(false);
     expect(parseQontakInbound(inbound({ id: undefined }))).toBeNull();
     expect(parseQontakInbound(inbound({ text: 42 }))).toBeNull();
     expect(parseQontakInbound(inbound({}, { account_uniq_id: "not a phone" }))).toBeNull();
@@ -50,14 +54,30 @@ describe("Qontak inbound webhook adapter (ADR-065, #330)", () => {
 
   it("stores the body without secrets, and masks what someone wrote unless it is the keyword", () => {
     const body = inbound({ text: "Halo, jam buka berapa?", token: SECRET, room: { ...inbound().room, last_message: { text: "rahasia saya" } }, sender: { api_key: "k", name: "Budi" } });
-    const stored = redactQontakInbound(body, false) as Record<string, unknown>;
+    const stored = redactQontakInbound(body, { keep: null }) as Record<string, unknown>;
     expect(JSON.stringify(stored)).not.toContain(SECRET);
     expect(JSON.stringify(stored)).not.toContain("Halo");
     expect(JSON.stringify(stored)).not.toContain("rahasia saya");
     expect(stored.text).toBe(MASKED);
     expect(stored).not.toHaveProperty("token");
     expect(stored.sender).toEqual({ name: "Budi" });
-    expect((redactQontakInbound(inbound(), true) as Record<string, unknown>).text).toBe("AKTIFKAN RINGKASAN");
+    expect((redactQontakInbound(inbound(), { keep: "text" }) as Record<string, unknown>).text).toBe("AKTIFKAN RINGKASAN");
+  });
+
+  it("keeps only the keyword's own field, and masks every other message in the same body (review of #347)", () => {
+    const body = inbound({
+      text: "AKTIFKAN RINGKASAN NOSTRO",
+      caption: "lain",
+      room: { ...inbound().room, last_message: { text: "tolong transfer ke rekening 1234567890 a/n Budi" } },
+      messages: [{ body: "pesan lama" }],
+    });
+    const stored = redactQontakInbound(body, { keep: "text" }) as Record<string, unknown>;
+    expect(stored.text).toBe("AKTIFKAN RINGKASAN NOSTRO");
+    expect(stored.caption).toBe(MASKED);
+    expect((stored.room as { last_message: { text: string } }).last_message.text).toBe(MASKED);
+    expect(stored.messages).toEqual([{ body: MASKED }]);
+    expect(JSON.stringify(stored)).not.toContain("1234567890 a/n");
+    expect(JSON.stringify(stored)).not.toContain("pesan lama");
   });
 
   it("reads the keyword and the merchant slug as people type them, and nothing else", () => {
