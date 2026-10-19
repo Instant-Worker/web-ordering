@@ -7,6 +7,15 @@ export const PAYMENT_TIMINGS = ["pay_per_order", "pay_at_counter", "open_bill"] 
 export type PaymentTiming = (typeof PAYMENT_TIMINGS)[number];
 export type DineInMode = "table_qr" | "counter";
 
+/**
+ * A stored `dine_in_mode` as every reader takes it: NULL (an older or hand-written row) and anything
+ * unknown are table QR, only "counter" is the counter QR. One rule for Studio, the guest page and the
+ * store list, so they cannot disagree (reviews 5567058994 of #360 and of #392).
+ */
+export function dineInModeOf(stored: string | null | undefined): DineInMode {
+  return stored === "counter" ? "counter" : "table_qr";
+}
+
 export function isPaymentTiming(value: unknown): value is PaymentTiming {
   return typeof value === "string" && (PAYMENT_TIMINGS as readonly string[]).includes(value);
 }
