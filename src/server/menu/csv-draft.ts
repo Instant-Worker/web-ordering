@@ -9,7 +9,10 @@ export const CSV_MAX_BYTES = 1024 * 1024;
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const HEADERS: Record<"name" | "price" | "category" | "description", readonly string[]> = {
+const HEADERS: Record<
+  "name" | "price" | "category" | "description",
+  readonly string[]
+> = {
   name: ["nama", "nama menu", "nama item", "menu", "item", "name", "produk"],
   price: ["harga", "harga jual", "price", "harga (rp)"],
   category: ["kategori", "category", "grup", "kelompok"],
@@ -57,24 +60,37 @@ export function parseCsvRows(text: string, delimiter: string): string[][] {
 
 /** Excel in Indonesian settings saves with semicolons; the first line says which separator the file uses. */
 function detectDelimiter(firstLine: string): string {
-  const counts = [";", ",", "\t"].map((d) => [d, firstLine.split(d).length] as const);
+  const counts = [";", ",", "\t"].map(
+    (d) => [d, firstLine.split(d).length] as const,
+  );
   return counts.sort((a, b) => b[1] - a[1])[0][0];
 }
 
 /**
  * A price cell as whole rupiah, or null when it cannot be read as one. "Rp 25.000", "25000", "25,000",
- * "25rb" and "25k" are 25000; "25" stays 25 and is flagged for the owner to confirm.
+ * "Rp 25.000,00", "25,000.00", "25rb" and "25k" are 25000; "25" stays 25 and is flagged for the owner to
+ * confirm.
  */
 export function parseCsvPrice(raw: string): number | null {
-  const cell = raw.trim().toLowerCase().replace(/^rp\.?\s*/, "").replace(/\s+/g, "");
+  let cell = raw
+    .trim()
+    .toLowerCase()
+    .replace(/^rp\.?\s*/, "")
+    .replace(/\s+/g, "");
   if (!cell) return null;
   const thousands = /^(\d+)(rb|k|ribu)$/.exec(cell);
   if (thousands) return Number(thousands[1]) * 1000;
-  if (/^\d{1,3}([.,]\d{3})+$/.test(cell)) return Number(cell.replace(/[.,]/g, ""));
+  // A cell formatted as currency exports with a ",00" or ".00" tail: "25.000,00" (Indonesian settings) or
+  // "25,000.00" (English). Drop the tail, then read the rest. The tail's separator must not also appear in
+  // the rest, so "25.000.00" stays unread instead of being guessed.
+  const decimals = /^(.+)([.,])00$/.exec(cell);
+  if (decimals) {
+    if (decimals[1].includes(decimals[2])) return null;
+    cell = decimals[1];
+  }
+  if (/^\d{1,3}([.,]\d{3})+$/.test(cell))
+    return Number(cell.replace(/[.,]/g, ""));
   if (/^\d+$/.test(cell)) return Number(cell);
-  // A spreadsheet number with a ",00" or ".00" tail.
-  const cents = /^(\d+)[.,]00$/.exec(cell);
-  if (cents) return Number(cents[1]);
   return null;
 }
 
@@ -84,13 +100,20 @@ export function parseMenuCsv(input: string): Result<MenuDraft> {
   const rows = parseCsvRows(text, detectDelimiter(firstLine));
   if (rows.length === 0) return { ok: false, error: "File kosong." };
   const header = rows[0].map((cell) => cell.trim().toLowerCase());
-  const column = (key: keyof typeof HEADERS) => header.findIndex((cell) => HEADERS[key].includes(cell));
+  const column = (key: keyof typeof HEADERS) =>
+    header.findIndex((cell) => HEADERS[key].includes(cell));
   const name = column("name");
-  if (name < 0) return { ok: false, error: "Baris pertama harus berisi judul kolom, minimal \"nama\" dan \"harga\"." };
+  if (name < 0)
+    return {
+      ok: false,
+      error:
+        'Baris pertama harus berisi judul kolom, minimal "nama" dan "harga".',
+    };
   const price = column("price");
   const category = column("category");
   const description = column("description");
-  const at = (row: string[], index: number) => (index >= 0 ? (row[index] ?? "").trim() : "");
+  const at = (row: string[], index: number) =>
+    index >= 0 ? (row[index] ?? "").trim() : "";
 
   const parsed = parseMenuDraft({
     dishes: rows.slice(1).map((row) => ({
@@ -102,6 +125,11 @@ export function parseMenuCsv(input: string): Result<MenuDraft> {
     })),
   });
   if (!parsed.ok) return parsed;
-  if (parsed.value.dishes.length === 0) return { ok: false, error: "Tidak ada item yang terbaca. Isi kolom nama di bawah baris judul." };
+  if (parsed.value.dishes.length === 0)
+    return {
+      ok: false,
+      error:
+        "Tidak ada item yang terbaca. Isi kolom nama di bawah baris judul.",
+    };
   return { ok: true, value: flagUncertainPrices(parsed.value) };
 }

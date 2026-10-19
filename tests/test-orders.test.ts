@@ -322,7 +322,14 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
           )
           SELECT DISTINCT c.conrelid::regclass::text AS child
           FROM pg_constraint c
-          WHERE c.contype = 'f' AND c.confrelid IN (SELECT rel FROM gone) AND c.confdeltype NOT IN ('c', 'n', 'd')
+          WHERE c.contype = 'f' AND c.confrelid IN (SELECT rel FROM gone)
+            AND (
+              c.confdeltype NOT IN ('c', 'n', 'd')
+              -- SET NULL or SET DEFAULT on a NOT NULL column fails the delete too (review 5564147181 of #318).
+              OR (c.confdeltype IN ('n', 'd') AND EXISTS (
+                SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.conrelid AND a.attnum = ANY(c.conkey) AND a.attnotnull
+              ))
+            )
           ORDER BY 1`.execute(executor)
       ).rows.map((r) => r.child);
     expect(await blocking(db)).toEqual([...TEST_ORDER_CHILD_TABLES, ...TEST_ORDER_MONEY_TABLES].sort());
@@ -333,9 +340,16 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
       db.transaction().execute(async (trx) => {
         await sql`CREATE TABLE zz_charge_note (id uuid PRIMARY KEY, order_charge_id uuid NOT NULL REFERENCES order_charges(id))`.execute(trx);
         expect(await blocking(trx)).toContain("zz_charge_note");
+        // SET NULL on a NOT NULL column cannot be carried out, so it blocks; on a nullable one it does not.
+        await sql`CREATE TABLE zz_status_note (id uuid PRIMARY KEY, history_id bigint NOT NULL REFERENCES order_status_history(id) ON DELETE SET NULL)`.execute(trx);
+        await sql`CREATE TABLE zz_status_tag (id uuid PRIMARY KEY, history_id bigint REFERENCES order_status_history(id) ON DELETE SET NULL)`.execute(trx);
+        const found = await blocking(trx);
+        expect(found).toContain("zz_status_note");
+        expect(found).not.toContain("zz_status_tag");
         throw rollback;
       }),
     ).rejects.toBe(rollback);
     expect((await sql<{ t: string | null }>`SELECT to_regclass('zz_charge_note')::text AS t`.execute(db)).rows[0].t).toBeNull();
+    expect((await sql<{ t: string | null }>`SELECT to_regclass('zz_status_note')::text AS t`.execute(db)).rows[0].t).toBeNull();
   });
 });

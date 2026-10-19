@@ -93,7 +93,7 @@ function parseGroup(raw: unknown): DraftGroup | null {
 export function parseMenuDraft(raw: unknown): Result<MenuDraft> {
   if (!isRecord(raw) || !Array.isArray(raw.dishes)) return { ok: false, error: "Format menu tidak dikenali." };
   if (raw.dishes.length > DRAFT_MAX_DISHES) {
-    return { ok: false, error: `Menu terlalu panjang. Maksimal ${DRAFT_MAX_DISHES} dish sekali import.` };
+    return { ok: false, error: `Menu terlalu panjang. Maksimal ${DRAFT_MAX_DISHES} item menu sekali import.` };
   }
   const dishes: DraftDish[] = [];
   for (const item of raw.dishes) {
