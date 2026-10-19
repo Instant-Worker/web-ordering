@@ -5,10 +5,11 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getGuestLook } from "@/server/brand/guest-look";
 import { getDb } from "@/server/db/client";
-import { lastUsedCategoryId, listReusableGroups, newItemPosStatus, type NewItemPosState } from "@/server/menu/quick-add";
+import { dishShownAt, lastUsedCategoryId, listReusableGroups, newItemPosStatus, type NewItemPosState } from "@/server/menu/quick-add";
 import { getDishDetail, getMenuOverview } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { getObjectStorage } from "@/server/storage/object-storage";
+import { listStores } from "@/server/stores/config";
 import { hideQuickAddedAction, quickAddDishAction } from "../actions";
 import { QuickAddForm } from "./QuickAddForm";
 
@@ -35,9 +36,9 @@ export default async function QuickAddPage({
   searchParams,
 }: {
   params: Promise<{ merchant: string }>;
-  searchParams: Promise<{ added?: string; category?: string }>;
+  searchParams: Promise<{ added?: string; category?: string; toko?: string }>;
 }) {
-  const [{ merchant: slug }, { added, category }] = await Promise.all([params, searchParams]);
+  const [{ merchant: slug }, { added, category, toko }] = await Promise.all([params, searchParams]);
   const { access } = await requireMerchant(slug);
   if (!hasPermission(access, "menu.write")) {
     return <p className="admin-error">Akun Anda tidak punya izin menambah item menu {access.merchantName}.</p>;
@@ -58,17 +59,26 @@ export default async function QuickAddPage({
   // After a save: the item's card with the three next steps instead of the form.
   const addedDish = added && isUuid(added) ? await getDishDetail(db, access.merchantId, added) : null;
   if (addedDish) {
-    const pos = await newItemPosStatus(db, access.merchantId, addedDish.id);
+    const [pos, shownAt, allStores] = await Promise.all([
+      newItemPosStatus(db, access.merchantId, addedDish.id),
+      dishShownAt(db, access.merchantId, addedDish.id),
+      listStores(db, access.merchantId, null),
+    ]);
+    // With more than one branch the heading names where guests can order it (R-STU-4-04).
+    const branches = allStores.filter((s) => s.isActive).length > 1 && shownAt.length > 0 ? ` ${shownAt.map((s) => s.name).join(", ")}` : "";
+    const elsewhere = branches !== "" && shownAt.length < allStores.filter((s) => s.isActive).length;
     return (
       <>
         {head}
         <section className="admin-panel studio-quick-done" aria-labelledby="quick-done-title">
           <h2 id="quick-done-title">
-            {addedDish.isActive ? `${addedDish.name} sudah tampil di menu tamu` : `${addedDish.name} disembunyikan dari menu tamu`}
+            {addedDish.isActive ? `${addedDish.name} sudah tampil di menu tamu${branches}` : `${addedDish.name} disembunyikan dari menu tamu`}
           </h2>
           <p className="admin-muted">
             {addedDish.isActive
-              ? "Tamu yang membuka menu sekarang bisa memesannya."
+              ? elsewhere
+                ? "Tamu cabang itu bisa memesannya sekarang. Cabang lain belum menjualnya; nyalakan di editor, bagian ketersediaan per cabang."
+                : "Tamu yang membuka menu sekarang bisa memesannya."
               : "Item ini masih tersimpan. Tampilkan lagi lewat editor kapan saja."}
           </p>
           {addedDish.isActive && pos.length > 0 && (
@@ -83,7 +93,7 @@ export default async function QuickAddPage({
             </ul>
           )}
           <div className="studio-quick-done-actions">
-            <Link href={`${menu}/new`} className="admin-button">
+            <Link href={shownAt.length === 1 && branches ? `${menu}/new?toko=${shownAt[0].id}` : `${menu}/new`} className="admin-button">
               Tambah item lagi
             </Link>
             <Link href={`${menu}/${addedDish.id}`} className="admin-button admin-button-quiet">
@@ -100,11 +110,12 @@ export default async function QuickAddPage({
     );
   }
 
-  const [overview, groups, look, lastUsed] = await Promise.all([
+  const [overview, groups, look, lastUsed, stores] = await Promise.all([
     getMenuOverview(db, access.merchantId),
     listReusableGroups(db, access.merchantId),
     getGuestLook(db, access.merchantId),
     lastUsedCategoryId(db, access.merchantId),
+    listStores(db, access.merchantId, access.membershipId).then((list) => list.filter((s) => s.isActive).map((s) => ({ id: s.id, name: s.name }))),
   ]);
   return (
     <>
@@ -118,6 +129,8 @@ export default async function QuickAddPage({
         categories={overview.categories.map((c) => ({ id: c.id, name: c.name }))}
         defaultCategoryId={category && isUuid(category) ? category : lastUsed}
         groups={groups}
+        stores={stores}
+        defaultStoreId={stores.find((s) => s.id === toko)?.id ?? stores[0]?.id ?? null}
         canPrice={hasPermission(access, "menu.price")}
         uploadEnabled={getObjectStorage() !== null}
       />

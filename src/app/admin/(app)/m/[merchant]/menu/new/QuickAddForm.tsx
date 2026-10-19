@@ -55,6 +55,8 @@ export function QuickAddForm({
   categories,
   defaultCategoryId,
   groups,
+  stores,
+  defaultStoreId,
   canPrice,
   uploadEnabled,
 }: {
@@ -68,6 +70,10 @@ export function QuickAddForm({
   /** From a category card, else the category used last. */
   defaultCategoryId: string | null;
   groups: ReusableGroup[];
+  /** The active branches the account manages. With more than one, the owner picks where the item shows. */
+  stores: { id: string; name: string }[];
+  /** From `?toko=`, else the first branch. */
+  defaultStoreId: string | null;
   canPrice: boolean;
   uploadEnabled: boolean;
 }) {
@@ -285,6 +291,23 @@ export function QuickAddForm({
             </>
           )}
         </fieldset>
+
+        {stores.length > 1 ? (
+          <fieldset className="studio-quick-section">
+            <legend>Tampil di cabang</legend>
+            <div className="studio-chips">
+              {stores.map((s) => (
+                <label key={s.id}>
+                  <input type="radio" name="storeId" value={s.id} defaultChecked={s.id === defaultStoreId} required />
+                  <span>{s.name}</span>
+                </label>
+              ))}
+            </div>
+            <p className="admin-muted">Cabang lain belum menjual item ini sampai Anda menyalakannya di editor.</p>
+          </fieldset>
+        ) : (
+          defaultStoreId && <input type="hidden" name="storeId" value={defaultStoreId} />
+        )}
 
         {groups.length > 0 && (
           <details className="admin-details studio-quick-section">

@@ -220,6 +220,8 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
       canChangePrice: hasPermission(access, "menu.price"),
       photo,
       tidy,
+      // The branch the item shows at; the others get it switched off (R-STU-4-04).
+      storeId: isUuid(field(formData, "storeId")) ? field(formData, "storeId") : null,
       requestId: isUuid(field(formData, "requestId")) ? field(formData, "requestId") : undefined,
     });
     return `/admin/m/${slug}/menu/new?added=${dishId}`;
