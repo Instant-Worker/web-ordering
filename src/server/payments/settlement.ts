@@ -13,6 +13,16 @@ import { captureServerMessage } from "@/server/telemetry/posthog";
 export const EXPIRY_GRACE_MS = 2 * 60_000;
 
 /**
+ * How long past its payment's grace a voucher hold lasts as a backstop (ADR-062). The payment ending
+ * (the sweep, a notification, the counter) releases the hold first; this only frees a voucher whose
+ * payment nothing ends, for example while the payments tick is paused.
+ */
+export const VOUCHER_HOLD_MARGIN_MS = 10 * 60_000;
+
+/** When a voucher held for a payment expiring at `expiresAt` is released if nothing ended the payment. */
+export const voucherHoldUntil = (expiresAt: Date) => new Date(expiresAt.getTime() + EXPIRY_GRACE_MS + VOUCHER_HOLD_MARGIN_MS);
+
+/**
  * The one lock order for an order and its payments (ADR-034): the order's advisory lock `order:<id>`,
  * then the order row, then any payment row. Counter's lockOrder and takePayment take the same key
  * first (counter/auth.ts lockKey), so a gateway status and a Counter command on one order queue
@@ -68,7 +78,7 @@ export async function takeOrderStock(trx: Kysely<DB>, orderId: string) {
       FROM order_items oi
       JOIN orders o ON o.id = oi.order_id
       JOIN dishes d ON d.id = oi.dish_id AND d.merchant_id = o.merchant_id
-     WHERE oi.order_id = ${orderId} AND d.track_stock AND oi.voided_at IS NULL`.execute(trx);
+     WHERE oi.order_id = ${orderId} AND d.track_stock AND oi.voided_at IS NULL AND NOT o.is_test`.execute(trx);
 }
 
 /**

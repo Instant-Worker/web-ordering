@@ -16,11 +16,87 @@ import { offlineColumns } from "./stock";
  * events of one line always add up to its sale exactly.
  */
 
+/*
+ * When the kitchen has an item (#301, amending ADR-057): whichever comes first of its kitchen ticket
+ * going out, the item or its order moving on from the queue (preparing, ready, served or completed),
+ * and two minutes after it entered the order. Until then a cashier takes it off without a PIN, to fix
+ * a slip; after it, a void needs `order.void` or a manager's PIN, as after a printed ticket. The two
+ * minutes hold for every store, with a kitchen printer or without, so a warung without one is no
+ * longer open to a void without PIN after the food was served. Items enter an order only when it is
+ * placed, so the order is when the item came in; a scheduled order (ADR-043) comes in at its release.
+ *
+ * One clock per measurement (reviews of #305). An order placed online has the server's `placed_at`,
+ * and the window runs to the server's `ctx.now` when the void arrives; a void that arrives late
+ * through sync is only ever measured as later, never earlier. An order placed offline has the
+ * tablet's `placed_at`, which the server cannot check, so the window is measured on the tablet's own
+ * clock, from the order to the void, and only for a void the same tablet made offline that reaches
+ * the server within 2 minutes of the order (`synced_at`). A tablet clock that is slow or fast then
+ * cancels out. A void made online on an order that came through sync mixes the two clocks, so it is
+ * treated as past the window. The answer is stored on the void (`order_item_voids.after_kitchen`),
+ * and the shift report reads it rather than measuring again.
+ * A void inside the window is still recorded and still counts in the cashier's shift score (ADR-053).
+ */
+export const VOID_CORRECTION_WINDOW_MS = 2 * 60_000;
+const ITEM_MOVED_ON = new Set(["preparing", "ready", "served"]);
+const ORDER_MOVED_ON = new Set(["preparing", "ready", "completed"]);
+
+/** The order fields the window reads: `synced_at` is set when the order itself came through sync. */
+export interface WindowOrder {
+  status: string;
+  placed_at: Date;
+  synced_at: Date | null;
+  device_id: string | null;
+  /** A scheduled order's planned release (ADR-043): its kitchen tickets wait at least until then. */
+  kitchen_release_at: Date | null;
+  /** When the server released it to the kitchen; null while it is still held. */
+  kitchen_released_at: Date | null;
+}
+
+/** When the void happened, as the command carries it (`CounterContext`). */
+export interface VoidClock {
+  now: Date;
+  at: Date;
+  offline: boolean;
+  device: { id: string };
+}
+
+/** Whether a void at `clock` is still in the 2-minute correction window of `order`, on one clock. */
+export function inCorrectionWindow(order: WindowOrder, clock: VoidClock): boolean {
+  // A scheduled order reaches the kitchen when the server releases it (`kitchen_released_at`), not
+  // when it was placed or when its release was planned (reviews of #305): the tick can be late, and a
+  // pay-first order waits for its payment. Until then a slip is fixed without a PIN however long ago
+  // it was rung up; after it the 2 minutes run from the release, on the server's clock.
+  if (order.kitchen_release_at) {
+    if (!order.kitchen_released_at) return true;
+    return clock.now.getTime() - order.kitchen_released_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
+  }
+  if (!order.synced_at) return clock.now.getTime() - order.placed_at.getTime() <= VOID_CORRECTION_WINDOW_MS;
+  // Placed offline: only the tablet that placed it, offline too, and soon after the server got the order.
+  if (!clock.offline || order.device_id !== clock.device.id) return false;
+  if (clock.now.getTime() - order.synced_at.getTime() > VOID_CORRECTION_WINDOW_MS) return false;
+  const onTablet = clock.at.getTime() - order.placed_at.getTime();
+  return onTablet >= 0 && onTablet <= VOID_CORRECTION_WINDOW_MS;
+}
+
+/** Whether voiding this item now needs `order.void` or a manager's PIN. */
+export function kitchenHasItem(
+  item: { kitchen_printed_at: Date | null; kitchen_status: string | null },
+  order: WindowOrder,
+  clock: VoidClock,
+): boolean {
+  if (item.kitchen_printed_at) return true;
+  if (item.kitchen_status && ITEM_MOVED_ON.has(item.kitchen_status)) return true;
+  if (ORDER_MOVED_ON.has(order.status)) return true;
+  return !inCorrectionWindow(order, clock);
+}
+
 export interface VoidLine {
   itemId: string;
   qty: number;
   /** "Sudah dibuat / bahan terbuang" for this line. Ignored for food the kitchen never got. */
   wasted?: boolean;
+  /** Nobody answered `wasted` for this line, so it was defaulted to false (`answer_defaulted`). */
+  answerDefaulted?: boolean;
 }
 
 export interface VoidOptions {
@@ -38,6 +114,7 @@ interface ItemRow {
   unit_price: string | number;
   voided_at: Date | null;
   kitchen_printed_at: Date | null;
+  kitchen_status: string | null;
 }
 
 /** Rounds half away from zero, so a negative movement rounds like its positive twin. */
@@ -73,13 +150,14 @@ async function unitsVoidedBefore(ctx: CounterContext, sourceId: string): Promise
  */
 export async function voidLines(
   ctx: CounterContext,
-  orderId: string,
+  order: WindowOrder & { id: string },
   lines: readonly VoidLine[],
   opts: VoidOptions,
 ): Promise<{ itemIds: string[]; lineIds: string[]; eventIds: string[] }> {
+  const orderId = order.id;
   const items = (await ctx.db
     .selectFrom("order_items")
-    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at"])
+    .select(["id", "parent_order_item_id", "depth", "qty", "unit_price", "voided_at", "kitchen_printed_at", "kitchen_status"])
     .where("order_id", "=", orderId)
     .execute()) as ItemRow[];
   const voided: string[] = [];
@@ -91,7 +169,9 @@ export async function voidLines(
     const rows = subtree(items, top.id);
     const before = await unitsVoidedBefore(ctx, top.id);
     const units = before + top.qty;
+    // Only a printed ticket asks "was it made?" (PM, #301); `after_kitchen` follows the same rule as the PIN.
     const sent = Boolean(top.kitchen_printed_at);
+    const afterKitchen = kitchenHasItem(top, order, ctx);
     const wasted = sent && (line.wasted ?? opts.wasted);
     const eventId = randomUUID();
 
@@ -146,7 +226,8 @@ export async function voidLines(
         qty: line.qty,
         reason: opts.reason,
         wasted,
-        after_kitchen: sent,
+        answer_defaulted: sent && (line.answerDefaulted ?? false),
+        after_kitchen: afterKitchen,
         approval_id: opts.approvalId,
         voided_by: ctx.actor.membershipId,
         created_at: ctx.at,

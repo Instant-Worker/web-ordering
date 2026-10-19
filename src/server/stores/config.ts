@@ -46,6 +46,7 @@ export interface StoreSummary {
   timezone: string;
   isActive: boolean;
   isPaused: boolean;
+  /** Only the channels switched on (`store_channels.is_enabled`), so an empty list means no way to order. */
   channels: string[];
   tableCount: number;
   /** The store's own cover photo on the guest menu (ADR-023). */
@@ -153,30 +154,38 @@ export async function createStore(db: Kysely<DB>, actor: Actor, input: StoreInpu
     throw new StoreConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa menambah toko.");
   }
   try {
-    return await db.transaction().execute(async (trx) => {
-      const store = await trx
-        .insertInto("stores")
-        .values({
-          merchant_id: actor.merchantId,
-          code: input.code,
-          name: input.name,
-          address: input.address,
-          phone: input.phone,
-          timezone: input.timezone,
-          is_active: input.isActive,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      await trx
-        .insertInto("store_channels")
-        .values(starterChannels(store.id, await starterTiming(trx, actor.merchantId)))
-        .execute();
-      await audit(trx, actor, "stores", store.id, undefined, input);
-      return store.id;
-    });
+    return await db.transaction().execute((trx) => insertStore(trx, actor, input));
   } catch (error) {
     friendlyStoreError(error);
   }
+}
+
+/**
+ * The store row, its two channels and the audit row, inside the caller's transaction (the one-screen
+ * new store adds tables and a copy in the same one, ADR-059). The caller checks the actor may add stores.
+ */
+export async function insertStore(trx: Transaction<DB>, actor: Actor, input: StoreInput, creationKey: string | null = null): Promise<string> {
+  const store = await trx
+    .insertInto("stores")
+    .values({
+      merchant_id: actor.merchantId,
+      code: input.code,
+      name: input.name,
+      address: input.address,
+      phone: input.phone,
+      timezone: input.timezone,
+      is_active: input.isActive,
+      creation_key: creationKey,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  await trx
+    .insertInto("store_channels")
+    // Paid at the counter until the merchant's gateway is on (ADR-034, starter-channels.ts).
+    .values(starterChannels(store.id, await starterTiming(trx, actor.merchantId)))
+    .execute();
+  await audit(trx, actor, "stores", store.id, undefined, input);
+  return store.id;
 }
 
 export async function updateStore(db: Kysely<DB>, actor: Actor, storeId: string, input: StoreInput): Promise<void> {
@@ -621,11 +630,12 @@ async function saveChannelIn(db: Kysely<DB>, actor: Actor, storeId: string, conf
       .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
       .execute();
     await audit(trx, actor, "store_channels", storeId, before, config);
-    // Guests paying at the till pay cash there: Tunai is switched on with the channel.
-    if (config.isEnabled && (config.paymentTiming === "pay_at_counter" || config.paymentTiming === "open_bill")) {
-      const already = Boolean(before?.isEnabled && (before.paymentTiming === "pay_at_counter" || before.paymentTiming === "open_bill"));
-      await ensureCounterCash(trx, actor, storeId, mayConfigurePayments, !already);
-    }
+    // Guests paying at the till pay cash there: Tunai is switched on when the save turns paying at the
+    // till on. An edit to a channel that already pays there (its minimum order, say) leaves the methods
+    // alone, for the owner as for anyone else, so a Tunai switched off on Pembayaran stays off.
+    const paysAtTill = (c: { isEnabled: boolean; paymentTiming: string } | null | undefined) =>
+      Boolean(c?.isEnabled && (c.paymentTiming === "pay_at_counter" || c.paymentTiming === "open_bill"));
+    if (paysAtTill(config) && !paysAtTill(before)) await ensureCounterCash(trx, actor, storeId, mayConfigurePayments);
   });
 }
 

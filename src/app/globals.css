@@ -2230,6 +2230,11 @@ button.service-chip:active .service-chip__swap {
   font-weight: 800;
 }
 
+/* A charge already inside the prices, after the total and outside its sum (review of #291). */
+.checkout-bill__rows .checkout-bill__included {
+  font-size: 0.8rem;
+}
+
 .checkout-alert {
   margin-top: 14px;
   padding: 11px 12px;
@@ -2416,6 +2421,12 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .success-card__items li { padding: 7px 0; display: flex; justify-content: space-between; gap: 14px; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .success-card__items li > span:first-child { display: grid; gap: 2px; color: var(--tenant-ink); font-size: .84rem; }
 .success-card__items small { color: var(--tenant-muted-ink); font-size: .74rem; }
+/* How the total adds up (#288): quieter rows than the card's own, one dashed line under them. */
+.success-card .success-card__bill { margin: 0; padding: 6px 0; border-bottom: 1px dashed #ded6ce; }
+.success-card .success-card__bill div { padding: 5px 0; border-bottom: 0; }
+.success-card .success-card__bill:last-child { border-bottom: 0; }
+.success-card__bill dt { color: var(--tenant-muted-ink); font-size: .8rem; }
+.success-card__bill dd { margin: 0; text-align: right; color: var(--tenant-ink); font-size: .84rem; font-variant-numeric: tabular-nums; }
 .success-screen > .primary-button { width: min(100%, 440px); }
 .success-screen--empty { color: var(--tenant-primary-strong); }
 .success-screen--empty h1 { margin-top: 15px; }
@@ -4133,6 +4144,17 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   line-height: 1.5;
 }
 
+.loyalty-sheet__verify {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+/* The block's own margin spaces it; the note inside adds none (review of #331). */
+.loyalty-sheet__verify .loyalty-sheet__note {
+  margin-top: 0;
+}
+
 .loyalty-form {
   display: grid;
 }
@@ -4313,3 +4335,32 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
     border-radius: 26px;
   }
 }
+
+/* Test mode from Studio's "Coba" (ADR-058): a fixed amber strip, not the merchant's colours, so it reads as Servana's notice. */
+.test-mode-banner {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 10px;
+  align-items: start;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e8c66a;
+  color: #5c3d00;
+  background: #fff4d6;
+  font-size: .85rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.test-mode-banner[data-ended] { border-color: #e5a9a0; color: #7a1f12; background: #fdeceb; }
+.test-mode-banner svg { margin-top: 1px; }
+.test-mode-banner p { margin: 0; }
+.test-mode-banner a {
+  grid-column: 2;
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: inherit;
+  font-weight: 800;
+  text-underline-offset: 3px;
+}
+.test-mode-banner a:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; border-radius: 6px; }

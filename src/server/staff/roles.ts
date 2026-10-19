@@ -27,6 +27,7 @@ export const STARTER_ROLES: readonly { name: string; description: string; permis
       "payment.take",
       "report.read",
       "report.close_day",
+      "expense.manage",
       "stock.manage",
     ],
   },

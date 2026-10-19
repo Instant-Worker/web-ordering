@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type RawBuilder } from "kysely";
 import {
   BASELINE_DAYS,
   DEFAULT_THRESHOLDS,
@@ -10,19 +10,24 @@ import {
   SIGNAL_RULES,
   SIGNALS,
   signalValue,
+  THRESHOLD_SIGNALS,
   type AnomalyLabel,
   type Baselines,
   type Reason,
   type ShiftMetrics,
   type Signal,
   type Thresholds,
+  type ThresholdSignal,
 } from "@/lib/anomaly/rules";
 import type { DB, Json } from "@/server/db/types";
+import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
+import { realOrder } from "@/server/order/test-orders";
 import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
- * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: dishes voided
- * after their kitchen ticket, bill or receipt was printed, manual discounts, and the cash count. Each
+ * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: voided dishes
+ * (those the kitchen had or whose bill was printed, and those taken off in the 2-minute correction
+ * window, #301), manual discounts, and the cash count. Each
  * shift's numbers are stored, so the next shift's history is a read of `shift_anomalies` rather than
  * a recount of 28 days of orders. Shifts are scored oldest first, so their history is already there.
  */
@@ -70,40 +75,58 @@ export interface VoidedItem {
   voidedBy: string | null;
   /** A guest's order (QR) the cashier voided during the shift; it has no shift of its own. */
   guestOrder: boolean;
+  /**
+   * Taken off in the correction window (#301): before the kitchen had it (no ticket, nothing moved on
+   * from the queue) and within 2 minutes of the order, with no bill or receipt printed. No PIN was
+   * needed, and it still counts.
+   */
+  inWindow: boolean;
 }
 
 /**
- * Dishes voided after printing, for a batch of shifts. A dish counts when its kitchen ticket was sent,
- * or a bill or receipt of its order was printed, before the void. The order belongs to the shift; a
- * guest order (no shift) counts for the shift whose cashier voided it while the shift was open.
+ * Voided dishes, for a batch of shifts. Every void counts (#301): one the kitchen had (its ticket went
+ * out, it or its order moved on from the queue, or it was more than 2 minutes old) or whose bill or
+ * receipt was printed, and one taken off in the correction window before that (`inWindow`). The order
+ * belongs to the shift; a guest order (no shift) counts for the shift whose cashier voided it while
+ * the shift was open.
  */
-async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Promise<VoidedItem[]> {
+async function voidedItems(db: Kysely<DB>, shiftIds: readonly string[]): Promise<VoidedItem[]> {
   if (shiftIds.length === 0) return [];
   const { rows } = await sql<{
     shift_id: string; order_id: string; order_no: string; name: string; qty: number; value: string;
-    reason: string | null; voided_at: Date; voided_by: string | null; guest_order: boolean;
+    reason: string | null; voided_at: Date; voided_by: string | null; guest_order: boolean; in_window: boolean;
   }>`
     WITH RECURSIVE roots AS (
       SELECT s.id AS shift_id, oi.id, o.id AS order_id, o.order_no, oi.name_snapshot AS name, oi.qty,
-             oi.void_reason AS reason, oi.voided_at, u.full_name AS voided_by, (o.shift_id IS NULL) AS guest_order
+             oi.void_reason AS reason, oi.voided_at, u.full_name AS voided_by, (o.shift_id IS NULL) AS guest_order,
+             -- The PIN gate's own answer, stored on the void (review of #305): one clock, decided once.
+             -- A void older than the event table (migration 0047) has no row and is measured from its times.
+             NOT (coalesce(v.after_kitchen,
+                           coalesce(oi.kitchen_printed_at <= oi.voided_at, false)
+                           OR coalesce(least(oi.preparing_at, oi.ready_at, oi.served_at) <= oi.voided_at, false)
+                           OR CASE WHEN o.kitchen_release_at IS NULL THEN oi.voided_at > o.placed_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond'
+                                   -- A held pre-order is in the kitchen only once the server released it.
+                                   ELSE coalesce(oi.voided_at > o.kitchen_released_at + ${VOID_CORRECTION_WINDOW_MS} * interval '1 millisecond', false) END
+                           OR EXISTS (SELECT 1 FROM order_status_history h
+                                      WHERE h.order_id = o.id AND h.to_status IN ('preparing','ready','completed') AND h.created_at <= oi.voided_at))
+                  OR EXISTS (SELECT 1 FROM print_jobs pj
+                             WHERE pj.order_id = o.id AND pj.type IN ('receipt','bill') AND pj.status = 'printed'
+                               AND pj.printed_at <= oi.voided_at)) AS in_window
       FROM cashier_shifts s
       JOIN orders o ON o.store_id = s.store_id
        AND (o.shift_id = s.id OR (o.shift_id IS NULL AND o.business_date BETWEEN s.business_date AND s.business_date + 1))
       JOIN order_items oi ON oi.order_id = o.id AND oi.depth = 0 AND oi.voided_at IS NOT NULL
+      LEFT JOIN order_item_voids v ON v.order_item_id = oi.id
       LEFT JOIN memberships m ON m.id = oi.voided_by
       LEFT JOIN users u ON u.id = m.user_id
-      WHERE s.id = ANY(${[...shiftIds]}::uuid[])
+      WHERE s.id = ANY(${[...shiftIds]}::uuid[]) AND NOT o.is_test
         AND (o.shift_id = s.id OR (oi.voided_by = s.opened_by AND oi.voided_at BETWEEN s.opened_at AND s.closed_at))
-        AND (oi.kitchen_printed_at <= oi.voided_at
-             OR EXISTS (SELECT 1 FROM print_jobs pj
-                        WHERE pj.order_id = o.id AND pj.type IN ('receipt','bill') AND pj.status = 'printed'
-                          AND pj.printed_at <= oi.voided_at))
     ), tree AS (
       SELECT id AS root_id, id FROM roots
       UNION ALL
       SELECT t.root_id, c.id FROM order_items c JOIN tree t ON c.parent_order_item_id = t.id
     )
-    SELECT r.shift_id, r.order_id, r.order_no, r.name, r.qty, r.reason, r.voided_at, r.voided_by, r.guest_order,
+    SELECT r.shift_id, r.order_id, r.order_no, r.name, r.qty, r.reason, r.voided_at, r.voided_by, r.guest_order, r.in_window,
            (SELECT sum(oi.line_total) FROM tree JOIN order_items oi ON oi.id = tree.id WHERE tree.root_id = r.id)::text AS value
     FROM roots r
     ORDER BY r.voided_at, r.id`.execute(db);
@@ -118,6 +141,7 @@ async function voidedAfterPrint(db: Kysely<DB>, shiftIds: readonly string[]): Pr
     voidedAt: r.voided_at,
     voidedBy: r.voided_by,
     guestOrder: r.guest_order,
+    inWindow: r.in_window,
   }));
 }
 
@@ -150,6 +174,7 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
     // `order.discount` themselves applies it with no approval, and it counts in full.
     .select(sql<boolean>`d.approval_id IS NOT NULL`.as("approved_by_manager"))
     .where("o.shift_id", "in", [...shiftIds])
+    .where(realOrder("o"))
     .where("o.status", "<>", "cancelled")
     .where("d.applied_by", "is not", null)
     .where("d.promotion_id", "is", null)
@@ -169,35 +194,102 @@ async function manualDiscounts(db: Kysely<DB>, shiftIds: readonly string[]): Pro
   }));
 }
 
+export interface DoubleUsedVoucher {
+  shiftId: string;
+  orderId: string;
+  orderNo: string;
+  name: string;
+  code: string | null;
+  amount: number;
+  /** When the late payment settled and the discount was found given twice. */
+  at: Date;
+  /** A guest's order (QR) without a shift of its own. */
+  guestOrder: boolean;
+}
+
+/**
+ * The shift a voucher discount given twice counts for (#145, ADR-062), as SQL over the order's alias
+ * `o` and the moment `at`: the order's own shift; for a guest order (no shift), the store's shift
+ * that was open then (the earliest opened, if several were), else the next one to open, else the last
+ * one before it. NULL only for a store that never opened a shift (a known gap, ADR-062). Nobody at the
+ * till caused it, so the reason says what happened, not who did it.
+ */
+const doubleUseShift = (at: RawBuilder<unknown>) => sql<string | null>`coalesce(
+  o.shift_id,
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at <= ${at} AND (s.closed_at IS NULL OR s.closed_at >= ${at})
+    ORDER BY s.opened_at, s.id LIMIT 1),
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at > ${at} ORDER BY s.opened_at, s.id LIMIT 1),
+  (SELECT s.id FROM cashier_shifts s WHERE s.store_id = o.store_id AND s.opened_at <= ${at} ORDER BY s.opened_at DESC, s.id DESC LIMIT 1))`;
+
+/** The shift a double use on this order at `at` counts for, or null when the store has none. */
+export async function shiftForDoubleUse(db: Kysely<DB>, merchantId: string, orderId: string, at: Date): Promise<string | null> {
+  const { rows } = await sql<{ shift_id: string | null }>`
+    SELECT ${doubleUseShift(sql`${at}::timestamptz`)} AS shift_id
+    FROM orders o WHERE o.id = ${orderId} AND o.merchant_id = ${merchantId}`.execute(db);
+  return rows[0]?.shift_id ?? null;
+}
+
+/** Member voucher discounts given twice, for a batch of shifts, each on the shift `doubleUseShift` picks. */
+async function doubleUsedVouchers(db: Kysely<DB>, shiftIds: readonly string[]): Promise<DoubleUsedVoucher[]> {
+  if (shiftIds.length === 0) return [];
+  const { rows } = await sql<{
+    shift_id: string; order_id: string; order_no: string; name: string; code: string | null; amount: string; at: Date; guest_order: boolean;
+  }>`
+    SELECT x.shift_id, o.id AS order_id, o.order_no, d.name, d.code, d.amount::text AS amount, d.double_used_at AS at,
+           (o.shift_id IS NULL) AS guest_order
+    FROM order_discounts d
+    JOIN orders o ON o.id = d.order_id
+    CROSS JOIN LATERAL (SELECT ${doubleUseShift(sql`d.double_used_at`)} AS shift_id) x
+    WHERE d.double_used_at IS NOT NULL
+      AND x.shift_id = ANY(${[...shiftIds]}::uuid[])
+    ORDER BY d.double_used_at, d.id`.execute(db);
+  return rows.map((r) => ({
+    shiftId: r.shift_id,
+    orderId: r.order_id,
+    orderNo: r.order_no,
+    name: r.name,
+    code: r.code,
+    amount: Number(r.amount),
+    at: r.at,
+    guestOrder: r.guest_order,
+  }));
+}
+
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
   const ids = shifts.map((s) => s.id);
-  const [sales, voids, discounts] = await Promise.all([
+  const [sales, voids, discounts, doubleUsed] = await Promise.all([
     sql<{ shift_id: string; rung_up: string; subtotal: string }>`
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
              coalesce(sum(o.subtotal) FILTER (WHERE o.status <> 'cancelled'), 0)::text AS subtotal
-      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) GROUP BY o.shift_id`.execute(db),
-    voidedAfterPrint(db, ids),
+      FROM orders o WHERE o.shift_id = ANY(${ids}::uuid[]) AND NOT o.is_test GROUP BY o.shift_id`.execute(db),
+    voidedItems(db, ids),
     manualDiscounts(db, ids),
+    doubleUsedVouchers(db, ids),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
   const out = new Map<string, ShiftMetrics>();
   for (const shift of shifts) {
     const v = voids.filter((row) => row.shiftId === shift.id);
     const d = discounts.filter((row) => row.shiftId === shift.id);
-    const voidValue = v.reduce((sum, row) => sum + row.value, 0);
+    const late = v.filter((row) => !row.inWindow);
+    const early = v.filter((row) => row.inWindow);
     // A guest order's voided dish is not in the shift's own orders; add it so the rate stays a share.
     const guestVoids = v.filter((row) => row.guestOrder).reduce((sum, row) => sum + row.value, 0);
     out.set(shift.id, {
       rungUp: Number(bySales.get(shift.id)?.rung_up ?? 0) + guestVoids,
       subtotal: Number(bySales.get(shift.id)?.subtotal ?? 0),
       // Portions, not lines: one line of 8× Nasi Goreng is eight dishes (#191).
-      voidAfterPrintCount: v.reduce((sum, row) => sum + row.qty, 0),
-      voidAfterPrintValue: voidValue,
+      voidAfterPrintCount: late.reduce((sum, row) => sum + row.qty, 0),
+      voidAfterPrintValue: late.reduce((sum, row) => sum + row.value, 0),
+      voidInWindowCount: early.reduce((sum, row) => sum + row.qty, 0),
+      voidInWindowValue: early.reduce((sum, row) => sum + row.value, 0),
       manualDiscountCount: d.length,
       manualDiscountValue: d.reduce((sum, row) => sum + row.amount, 0),
       manualDiscountApprovedValue: d.filter((row) => row.approvedByManager).reduce((sum, row) => sum + row.amount, 0),
       cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
+      voucherDoubleUseCount: doubleUsed.filter((row) => row.shiftId === shift.id).length,
+      voucherDoubleUseValue: doubleUsed.filter((row) => row.shiftId === shift.id).reduce((sum, row) => sum + row.amount, 0),
     });
   }
   return out;
@@ -272,7 +364,11 @@ function history(rows: Map<string, HistoryRow>, shift: ShiftRow) {
   const baselines = {} as Baselines;
   for (const signal of SIGNALS) {
     const values = (list: HistoryRow[]) => list.map((row) => signalValue(signal, row.metrics)).filter((v): v is number => v !== null);
-    baselines[signal] = { store: values(earlier), cashier: values(earlier.filter((row) => row.cashierId === shift.opened_by)) };
+    // Correction-window voids are judged against the other cashiers of the store only (#301).
+    baselines[signal] =
+      signal === "void_in_window"
+        ? { store: values(earlier.filter((row) => row.cashierId !== shift.opened_by)), cashier: [] }
+        : { store: values(earlier), cashier: values(earlier.filter((row) => row.cashierId === shift.opened_by)) };
   }
   const relaxed = relaxedSignals(labelled.map((row) => ({ label: row.label!, signals: signalsOf(row.reasons) })));
   return { baselines, relaxed };
@@ -414,7 +510,7 @@ export interface FlaggedShift {
   label: AnomalyLabel | null;
   /** One neutral line without the cashier's name, for the daily WhatsApp summary (#153). */
   summary: string;
-  reasons: { signal: Signal; text: string }[];
+  reasons: { signal: Reason["signal"]; text: string }[];
 }
 
 /**
@@ -500,7 +596,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .select([
       "a.shift_id", "a.store_id", "a.cashier_id", "st.name as store_name", "st.timezone", "u.full_name as cashier_name",
       sql<string>`a.business_date::text`.as("business_date"), "a.score", "a.flagged", "a.label", "a.labeled_at",
-      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
+      "lu.full_name as labeled_by_name", "a.labeled_by", "a.reasons", "a.metrics", "s.opened_at", "s.closed_at", "s.device_id", "s.opening_cash", "s.note", "cu.full_name as closed_by_name",
       "s.expected_cash", "s.counted_cash", "s.cash_difference",
     ])
     .where("a.shift_id", "=", shiftId)
@@ -508,9 +604,10 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .where(sql<boolean>`${storeLimit("a.store_id", scope.storeIds)}`)
     .executeTakeFirst();
   if (!row) return null;
-  const [voids, discounts, movements] = await Promise.all([
-    voidedAfterPrint(db, [shiftId]),
+  const [voids, discounts, doubleUsed, movements] = await Promise.all([
+    voidedItems(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
+    doubleUsedVouchers(db, [shiftId]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
@@ -539,9 +636,12 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     metrics: row.metrics as unknown as ShiftMetrics,
     openedAt: row.opened_at,
     closedAt: row.closed_at,
+    /** The till the shift ran on: the approvals log reads the PINs given there while it was open. */
+    deviceId: row.device_id,
     cash: { opening: Number(row.opening_cash), expected: n(row.expected_cash), counted: n(row.counted_cash), difference: n(row.cash_difference) },
     voids,
     discounts,
+    doubleUsedVouchers: doubleUsed,
     movements: movements.map((m) => ({ type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.created_at })),
   };
 }
@@ -636,7 +736,7 @@ export async function merchantThresholds(db: Kysely<DB>, merchantId: string): Pr
     .orderBy("id", "desc")
     .execute();
   const out = { ...DEFAULT_THRESHOLDS };
-  for (const row of rows) if (SIGNALS.includes(row.signal as Signal) && row.value !== null) out[row.signal as Signal] = Number(row.value);
+  for (const row of rows) if ((THRESHOLD_SIGNALS as readonly string[]).includes(row.signal) && row.value !== null) out[row.signal as Signal] = Number(row.value);
   return out;
 }
 
@@ -663,9 +763,10 @@ export async function thresholdPanel(db: Kysely<DB>, merchantId: string) {
       .limit(10)
       .execute(),
   ]);
+  // Only the thresholds the owner sets; `void_in_window` keeps its fixed rule (#301).
   return {
-    values,
-    changed: Object.fromEntries(SIGNALS.map((signal) => [signal, values[signal] !== DEFAULT_THRESHOLDS[signal]])) as Record<Signal, boolean>,
+    values: Object.fromEntries(THRESHOLD_SIGNALS.map((signal) => [signal, values[signal]])) as Record<ThresholdSignal, number>,
+    changed: Object.fromEntries(THRESHOLD_SIGNALS.map((signal) => [signal, values[signal] !== DEFAULT_THRESHOLDS[signal]])) as Record<ThresholdSignal, boolean>,
     history: history.map(
       (row): ThresholdChange => ({
         signal: row.signal as Signal,
@@ -710,7 +811,7 @@ export async function setThresholds(
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`anomaly-thresholds:${actor.merchantId}`}, 0))`.execute(trx);
     const current = await merchantThresholds(trx, actor.merchantId);
     const changed: Signal[] = [];
-    for (const signal of SIGNALS) {
+    for (const signal of THRESHOLD_SIGNALS) {
       if (!(signal in next)) continue;
       const value = next[signal] ?? null;
       if ((value ?? DEFAULT_THRESHOLDS[signal]) === current[signal]) continue;

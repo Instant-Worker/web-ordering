@@ -1,4 +1,5 @@
 import { Banknote, Building2, CreditCard, KeyRound, QrCode, RotateCcw, Store, Wallet } from "lucide-react";
+import type { EdcTerminal } from "@/server/payments/edc-terminals";
 import { headers } from "next/headers";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { MethodOrderEditor } from "@/components/admin/MethodOrderEditor";
@@ -8,6 +9,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { publicOrigin } from "@/server/http/public-origin";
+import { EDC_BANK_MAX, EDC_NAME_MAX, listEdcTerminals } from "@/server/payments/edc-terminals";
 import { onlinePaymentFallback } from "@/server/payments/fallback";
 import { getGatewayAccount } from "@/server/payments/gateway";
 import { secretsConfigured } from "@/server/payments/secrets";
@@ -17,7 +19,14 @@ import { accessibleStoreIds } from "@/server/stores/access";
 import { paymentChannelOf } from "@/server/order/menu";
 import { listStores } from "@/server/stores/config";
 import { listCheckoutOrders } from "@/server/stores/payment-order";
-import { markRefundedAction, saveMerchantMethodsAction, saveMethodOrderAction, saveMidtransAccountAction, saveStoreMethodsAction } from "./actions";
+import {
+  markRefundedAction,
+  saveEdcTerminalAction,
+  saveMerchantMethodsAction,
+  saveMethodOrderAction,
+  saveMidtransAccountAction,
+  saveStoreMethodsAction,
+} from "./actions";
 
 export const metadata = { title: "Pembayaran · Servana Studio" };
 
@@ -27,6 +36,7 @@ const GROUPS = [
   { type: "va", title: "Transfer virtual account", icon: Building2 },
   { type: "card", title: "Kartu", icon: CreditCard },
   { type: "cash", title: "Tunai di kasir", icon: Banknote },
+  { type: "card_present", title: "Kartu di mesin EDC kasir", icon: CreditCard },
 ] as const;
 
 const CHANNEL_LABELS = { dine_in: "Makan di tempat", takeaway: "Bawa pulang" } as const;
@@ -64,7 +74,13 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
   const enabledMethods = catalog.filter((m) => byCode.get(m.code)?.isEnabled).map((m) => ({ code: m.code, name: m.name }));
   const activeStores = stores.filter((s) => s.isActive);
   const [storeLists, checkoutOrders] = await Promise.all([
-    Promise.all(activeStores.map(async (s) => ({ store: s, own: await getStoreMethods(db, access.merchantId, s.id) }))),
+    Promise.all(
+      activeStores.map(async (s) => ({
+        store: s,
+        own: await getStoreMethods(db, access.merchantId, s.id),
+        terminals: await listEdcTerminals(db, access.merchantId, s.id),
+      })),
+    ),
     listCheckoutOrders(db, access.merchantId, activeStores.map((s) => s.id)),
   ]);
   const catalogName = new Map(catalog.map((m) => [m.code, m.name]));
@@ -89,7 +105,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
       </header>
 
       {fallback ? (
-        <PaymentFallbackBanner slug={slug} />
+        <PaymentFallbackBanner slug={slug} reason={fallback} />
       ) : !gatewayConnected ? (
         <p className="studio-callout" role="note">
           Akun Midtrans {access.merchantName} belum tersambung atau sedang dimatikan. Tamu membayar di kasir sampai akun di bawah
@@ -103,9 +119,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <div>
             <h2 id="judul-refund">Refund menunggu</h2>
             <p>
-              Uang yang dikembalikan dengan tangan: pembayaran online yang masuk setelah pesanannya dibayar dengan cara lain, dan
-              pembayaran QRIS atau kartu dari pesanan yang di-void atau dibatalkan di kasir. Kembalikan lewat dashboard Midtrans (cari
-              dengan Order ID) atau di mesin EDC (cari dengan kode approval), lalu tandai di sini. Refund tunai langsung keluar dari laci.
+              Uang yang dikembalikan dengan tangan. Kembalikan lewat dashboard Midtrans (cari dengan Order ID) atau di mesin EDC (cari
+              dengan kode approval), lalu tandai di sini. Refund tunai di kasir langsung keluar dari laci dan tidak muncul di sini.
             </p>
           </div>
         </header>
@@ -303,11 +318,14 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                               Tetap (Rp)
                               <input name={`feeFixed:${method.code}`} inputMode="numeric" defaultValue={current?.feeFixed || ""} placeholder="0" disabled={!canEditAll} />
                             </label>
-                            <label className="studio-switch">
-                              <input type="checkbox" name={`feeCustomer:${method.code}`} defaultChecked={current?.feeChargedToCustomer ?? false} disabled={!canEditAll} />
-                              <span className="studio-switch-track" aria-hidden="true" />
-                              Dibebankan ke tamu
-                            </label>
+                            {/* EDC fees are the bank's and only reported; Counter never adds them to the bill. */}
+                            {method.type === "card_present" ? null : (
+                              <label className="studio-switch">
+                                <input type="checkbox" name={`feeCustomer:${method.code}`} defaultChecked={current?.feeChargedToCustomer ?? false} disabled={!canEditAll} />
+                                <span className="studio-switch-track" aria-hidden="true" />
+                                Dibebankan ke tamu
+                              </label>
+                            )}
                           </div>
                         </details>
                       )}
@@ -336,7 +354,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           </div>
         </header>
         <div className="studio-pay-stores">
-          {storeLists.map(({ store, own }) => (
+          {storeLists.map(({ store, own, terminals }) => (
             <article key={store.id} className="studio-pay-store-card" aria-labelledby={`toko-${store.id}`}>
               <h3 id={`toko-${store.id}`}>{store.name}</h3>
               <StorePaymentEditor
@@ -357,10 +375,57 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                 </p>
                 <MethodOrderEditor action={saveMethodOrderAction.bind(null, slug)} storeId={store.id} storeName={store.name} channels={orderChannels(store.id)} />
               </section>
+              <EdcTerminals slug={slug} storeId={store.id} storeName={store.name} terminals={terminals} />
             </article>
           ))}
         </div>
       </section>
     </>
+  );
+}
+
+/** The store's standalone EDC machines; the cashier picks one when taking a card (ADR-055). */
+function EdcTerminals({ slug, storeId, storeName, terminals }: { slug: string; storeId: string; storeName: string; terminals: EdcTerminal[] }) {
+  const action = saveEdcTerminalAction.bind(null, slug);
+  return (
+    <section className="studio-method-order-section" aria-labelledby={`edc-${storeId}`}>
+      <h4 id={`edc-${storeId}`}>Mesin EDC</h4>
+      <p className="admin-muted">
+        Kasir memilih mesin saat menerima kartu, lalu laporan shift dan tutup hari menampilkan total per mesin untuk dicocokkan
+        dengan struk settlement. Tanpa mesin di daftar ini, kasir cukup mengisi kode approval.
+      </p>
+      {terminals.map((terminal) => (
+        <ActionForm key={terminal.id} action={action} className="admin-form studio-edc-form" aria-label={`Mesin EDC ${terminal.bank} ${terminal.name}, ${storeName}`}>
+          <input type="hidden" name="storeId" value={storeId} />
+          <input type="hidden" name="terminalId" value={terminal.id} />
+          <label>
+            Bank
+            <input name="bank" defaultValue={terminal.bank} maxLength={EDC_BANK_MAX} required autoComplete="off" />
+          </label>
+          <label>
+            Nama mesin
+            <input name="name" defaultValue={terminal.name} maxLength={EDC_NAME_MAX} required autoComplete="off" />
+          </label>
+          <label className="studio-switch">
+            <input type="checkbox" name="isActive" defaultChecked={terminal.isActive} />
+            <span className="studio-switch-track" aria-hidden="true" />
+            Aktif
+          </label>
+          <SubmitButton>Simpan</SubmitButton>
+        </ActionForm>
+      ))}
+      <ActionForm action={action} className="admin-form studio-edc-form" resetOnSave aria-label={`Tambah mesin EDC, ${storeName}`}>
+        <input type="hidden" name="storeId" value={storeId} />
+        <label>
+          Bank
+          <input name="bank" maxLength={EDC_BANK_MAX} required autoComplete="off" placeholder="BCA" />
+        </label>
+        <label>
+          Nama mesin
+          <input name="name" maxLength={EDC_NAME_MAX} required autoComplete="off" placeholder="EDC 1" />
+        </label>
+        <SubmitButton>Tambah mesin</SubmitButton>
+      </ActionForm>
+    </section>
   );
 }

@@ -5,7 +5,9 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
+import { canSeeApprovals, listShiftApprovals } from "@/server/reports/approvals";
 import { requireReportAccess } from "../../_reports/access";
+import { ApprovalCounts, ApprovalLog } from "../../_reports/ApprovalLog";
 import { formatIdr } from "../../crm/_ui/format";
 import { labelShiftAction } from "../actions";
 import { LabelBadge } from "../LabelBadge";
@@ -44,6 +46,17 @@ export default async function ShiftAnomalyPage({
   // Without the name, who voided or discounted is left out too: it would name the cashier. The number
   // is the one the list shows.
   const cashier = named ? shift.cashierName : cashierLabel(await cashierNumbers(db, scope.merchantId, [shift.cashierId]), shift.cashierId);
+  // The manager approval log (#299): the owner, a brand admin and the store's manager, never a cashier.
+  // It names the cashier, so it also needs the name rule above.
+  const approvals = named && canSeeApprovals(access, scope, shift.storeId)
+    ? await listShiftApprovals(db, scope, {
+        deviceId: shift.deviceId,
+        cashierId: shift.cashierId,
+        storeId: shift.storeId,
+        openedAt: shift.openedAt,
+        closedAt: shift.closedAt,
+      })
+    : null;
 
   return (
     <div className="crm reports">
@@ -114,7 +127,7 @@ export default async function ShiftAnomalyPage({
       </section>
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="voids">
-        <h2 id="voids">Item dibatalkan setelah tercetak ({shift.voids.length})</h2>
+        <h2 id="voids">Item dibatalkan ({shift.voids.length})</h2>
         {shift.voids.length === 0 ? (
           <p className="admin-muted">Tidak ada.</p>
         ) : (
@@ -142,6 +155,7 @@ export default async function ShiftAnomalyPage({
                         {time.format(v.voidedAt)}
                         {named && v.voidedBy && ` · oleh ${v.voidedBy}`}
                         {v.guestOrder && " · pesanan tamu (QR)"}
+                        {v.inWindow && " · dalam masa koreksi 2 menit, tanpa PIN"}
                         <span className="anomaly-show-sm">{v.reason && ` · ${v.reason}`}</span>
                       </small>
                     </span>
@@ -203,7 +217,47 @@ export default async function ShiftAnomalyPage({
         )}
       </section>
 
-      <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="cash">
+      {shift.doubleUsedVouchers.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="double-used">
+          <h2 id="double-used">Voucher terpakai ganda ({shift.doubleUsedVouchers.length})</h2>
+          <p className="admin-muted">Pembayarannya lunas setelah vouchernya dipakai pesanan lain. Tamu tidak ditagih lagi.</p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col" className="crm-num">
+                  Potongan
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.doubleUsedVouchers.map((d) => (
+                <tr key={`${d.orderId}-${d.code ?? d.name}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
+                      </strong>
+                      <small>{d.guestOrder ? "Pesanan tamu (QR)" : "Pesanan kasir"}</small>
+                    </span>
+                  </td>
+                  <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {approvals && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="approvals">
+          <h2 id="approvals">Persetujuan manajer ({approvals.entries.length})</h2>
+          <ApprovalCounts byManager={approvals.byManager} />
+          <ApprovalLog entries={approvals.entries} timezone={shift.timezone} orderHref={(orderId) => `/admin/m/${slug}/orders/${orderId}`} />
+        </section>
+      )}
+
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties} aria-labelledby="cash">
         <h2 id="cash">Kas</h2>
         <dl className="reports-totals">
           <dt>Kas awal</dt>

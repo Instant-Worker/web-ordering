@@ -4,7 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
-import { beginSend, holdsUnsentEdit, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
+import { beginSend, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -199,14 +199,23 @@ const snapshot = (form: HTMLFormElement) => JSON.stringify([...new FormData(form
 
 /** The label of the first field the browser refuses, with its reason. */
 function invalidMessage(form: HTMLFormElement): string {
+  return `Belum disimpan: ${invalidReason(form)}`;
+}
+
+/** What is wrong with the first field the browser refuses, in Studio's words where it can. */
+function invalidReason(form: HTMLFormElement): string {
   const field = Array.from(form.elements).find(
     (element): element is HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =>
       (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) && !element.validity.valid,
   );
-  const label = field?.labels?.[0]?.textContent?.trim() || "isian";
+  // `labels` is empty once React has taken the form out of the page (leaving the editor, #285), so
+  // the label is also looked up inside the form itself.
+  const labelElement =
+    field?.labels?.[0] ?? (field?.id ? form.querySelector(`label[for="${CSS.escape(field.id)}"]`) : null) ?? field?.closest("label");
+  const label = labelElement?.textContent?.trim() || "isian";
   // The browser's own message follows the browser's language; the common case is said here in Studio's.
-  if (field?.validity.valueMissing) return `Belum disimpan: ${label} belum diisi.`;
-  return `Belum disimpan: periksa ${label}. ${field?.validationMessage ?? ""}`.trim();
+  if (field?.validity.valueMissing) return `${label} belum diisi.`;
+  return `periksa ${label}. ${field?.validationMessage ?? ""}`.trim();
 }
 
 /**
@@ -250,6 +259,15 @@ export function AutoSaveForm({
   // Read by a save after the form is gone, so set while it renders (see the effect below).
   const labelRef = useRef(ariaLabel);
   const typedOn = useRef("");
+  // The last save lost its connection: it is tried again by itself when the browser is back online (#268).
+  // Only a save that threw: an answer with `error` is the server refusing these values, and sending
+  // them again would be refused again. The editor's actions do not answer "offline" themselves.
+  const lostConnection = useRef(false);
+  // The last save that was refused or lost its connection while the form was still here, and is
+  // still what the form holds: leaving then carries it to the next page (#285).
+  const refused = useRef<{ send: () => Promise<ActionState>; what: string; href: string; message: string; newest: () => boolean; snapshot: string } | null>(null);
+  // The values of the save now running, so leaving can tell whether the form holds anything newer.
+  const sending = useRef<string | null>(null);
   // The latest save, for a retry button or a queued save to call.
   const saveRef = useRef<() => Promise<void>>(async () => {});
 
@@ -266,16 +284,22 @@ export function AutoSaveForm({
     // From here the edit is either running, refused or saved, each of which the provider tracks.
     typed(formId, null);
     if (!form.checkValidity()) {
+      // Leaving now is handled by the unmount, which checks the fields itself.
+      refused.current = null;
       report(formId, { kind: "invalid", message: invalidMessage(form) });
       return;
     }
     const current = snapshot(form);
     if (current === savedSnapshot.current) {
       // Typed back to what is saved: nothing to send, and any earlier refusal no longer applies.
+      refused.current = null;
       report(formId, { kind: "saved", at: 0, undoable: false });
       return;
     }
     running.current = true;
+    sending.current = current;
+    lostConnection.current = false;
+    refused.current = null;
     report(formId, { kind: "saving" });
     let settle = () => {};
     inflight.current = new Promise<void>((resolve) => (settle = resolve));
@@ -295,9 +319,14 @@ export function AutoSaveForm({
       const result = await send();
       if (result.error) {
         if (leaving.current) leftWith(result.error);
-        else report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
+        else {
+          refused.current = { send, what, href, message: result.error, newest, snapshot: current };
+          report(formId, { kind: "error", message: result.error, retry: () => void saveRef.current() });
+        }
       } else {
         savedSnapshot.current = current;
+        // Saved: coming back online has nothing left to retry (Hermes review 5564633254 on #295).
+        lostConnection.current = false;
         // Newer values saved: a notice of this form's older, failed send must not offer them again.
         if (newest()) settleLeaveFailures(key);
         if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
@@ -308,10 +337,13 @@ export function AutoSaveForm({
         if (message !== null) leftWith(message);
       } else {
         unstable_rethrow(error);
+        lostConnection.current = true;
+        refused.current = { send, what, href, message: leaveMessageFor(error) ?? OFFLINE, newest, snapshot: current };
         report(formId, { kind: "error", message: OFFLINE, retry: () => void saveRef.current() });
       }
     } finally {
       running.current = false;
+      sending.current = null;
       settle();
       if (again.current) {
         again.current = false;
@@ -323,6 +355,15 @@ export function AutoSaveForm({
   useEffect(() => {
     saveRef.current = save;
   }, [save]);
+
+  // Back online: the save that lost its connection goes again, without waiting for "Coba lagi".
+  useEffect(() => {
+    const onOnline = () => {
+      if (lostConnection.current) void saveRef.current();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, []);
 
   // The form's values at the last key, and the page they were typed on, so leaving the editor in
   // the app can still send them and say where they belong if that fails.
@@ -353,7 +394,11 @@ export function AutoSaveForm({
   // is shown on the page the person went to (LeaveSaveNotice, #257):
   // - a save already running finishes, and `leaving` sends its failure there (see save());
   // - an edit still waiting, or queued behind that save, is sent now (after the running one),
-  //   unless it is what was saved or the browser would refuse it.
+  //   unless it is what was saved;
+  // - an edit the browser refuses (a required field left empty) cannot be sent, so the next page
+  //   says so (#285);
+  // - a save the server refused, or that lost its connection, just before leaving is still what
+  //   the form holds: the next page says so, with "Simpan lagi" (#285).
   const actionRef = useRef(action);
   useEffect(() => {
     actionRef.current = action;
@@ -363,6 +408,8 @@ export function AutoSaveForm({
     leaving.current = false;
     // The form element as mounted: React has detached the ref by the time the cleanup runs.
     const mountedForm = formRef.current;
+    // Its page, for an edit that was only picked, never typed: by the cleanup, location is the next page.
+    const mountedHref = window.location.pathname + window.location.search;
     return () => {
       leaving.current = true;
       const waiting = timer.current !== null;
@@ -371,14 +418,33 @@ export function AutoSaveForm({
       timer.current = null;
       again.current = false;
       typed(formId, null);
-      const data = lastTyped.current;
       const form = mountedForm;
-      if (!data || (form && !form.checkValidity())) return;
-      const current = JSON.stringify([...data.entries()].map(([key, value]) => [key, String(value)]));
-      if (!holdsUnsentEdit(waiting, queued, current, savedSnapshot.current)) return;
+      // The form as it stands now, not as it was at the last key: fields that hold a change back
+      // until it is complete (a group's rule, #295) write it into the form as they unmount, which
+      // React does before this cleanup runs.
+      const data = form ? new FormData(form) : lastTyped.current;
+      const what = labelRef.current ?? "formulir";
+      const href = typedOn.current || mountedHref;
+      const current = data && JSON.stringify([...data.entries()].map(([key, value]) => [key, String(value)]));
+      if (form && !form.checkValidity()) {
+        // The browser refuses what the form holds, so there is nothing to send: say so instead.
+        if (current !== null && current !== savedSnapshot.current) recordLeaveFailure(null, what, href, invalidReason(form));
+        return;
+      }
+      // Nothing to keep: the form holds what is saved (typed back to it, too), or what is being sent
+      // right now, whose own answer reports itself (see save()).
+      if (!data || current === savedSnapshot.current) return;
+      if (running.current && current === sending.current) return;
+      // Already refused with exactly these values: sending them again would be refused again, so the
+      // refusal is carried to the next page, unless a newer send of this form has started since.
+      const last = refused.current;
+      if (last && last.snapshot === current && !waiting && !queued) {
+        if (last.newest()) recordLeaveFailure(last.send, last.what, last.href, last.message);
+        return;
+      }
       const send = () => actionRef.current({}, data);
-      // A queued edit goes after the save it waited for, so the last values still win.
-      void inflight.current.then(() => sendOnLeave(send, labelRef.current ?? "formulir", typedOn.current));
+      // Sent after a save still running, so the last values still win.
+      void inflight.current.then(() => sendOnLeave(send, what, href));
     };
   }, [formId, typed]);
 

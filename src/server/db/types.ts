@@ -682,6 +682,16 @@ export interface DailyClosingDishes {
   qty: number;
 }
 
+export interface DailyClosingEdcTerminals {
+  amount: Int8;
+  bank: string | null;
+  closing_id: string;
+  edc_terminal_id: string | null;
+  payment_count: number;
+  refund_amount: Int8;
+  terminal_name: string | null;
+}
+
 export interface DailyClosingPayments {
   amount: Int8;
   closing_id: string;
@@ -757,6 +767,7 @@ export interface DiningTables {
   code: string;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  previous_qr_token: string | null;
   qr_rotated_at: Timestamp | null;
   qr_token: string;
   store_id: string;
@@ -1202,6 +1213,23 @@ export interface MerchantSettings {
   web_ordering_mode: Generated<string>;
 }
 
+export interface OperatingCosts {
+  amount: Int8;
+  category: string;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  deleted_at: Timestamp | null;
+  description: Generated<string>;
+  ends_on: Timestamp | null;
+  id: Generated<string>;
+  merchant_id: string;
+  recurrence: string;
+  starts_on: Timestamp;
+  store_id: string | null;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
+}
+
 export interface OptionPriceOverrides {
   channel: string | null;
   option_id: string;
@@ -1234,6 +1262,7 @@ export interface OrderDiscounts {
   approval_id: string | null;
   code: string | null;
   crm_voucher_redemption_id: string | null;
+  double_used_at: Timestamp | null;
   id: Generated<string>;
   name: string;
   order_id: string | null;
@@ -1314,6 +1343,7 @@ export interface OrderItems {
 
 export interface OrderItemVoids {
   after_kitchen: Generated<boolean>;
+  answer_defaulted: Generated<boolean>;
   approval_id: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -1350,6 +1380,7 @@ export interface Orders {
   guest_count: number | null;
   id: Generated<string>;
   idempotency_key: string | null;
+  is_test: Generated<boolean>;
   kitchen_release_at: Timestamp | null;
   kitchen_released_at: Timestamp | null;
   merchant_id: string;
@@ -1374,6 +1405,7 @@ export interface Orders {
   synced_at: Timestamp | null;
   table_id: string | null;
   table_session_id: string | null;
+  test_expires_at: Timestamp | null;
 }
 
 export interface OrderStatusHistory {
@@ -1425,6 +1457,7 @@ export interface OwnerSummaryRecipients {
   consent_token_hash: string | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
+  membership_id: string | null;
   merchant_id: string;
   name: string;
   phone: string;
@@ -1469,11 +1502,13 @@ export interface PaymentMethods {
 export interface Payments {
   amount: Int8;
   amount_tendered: Int8 | null;
+  card_last4: string | null;
   change_amount: Generated<Int8 | null>;
   checkout_url: string | null;
   created_at: Generated<Timestamp>;
   device_created_at: Timestamp | null;
   device_id: string | null;
+  edc_terminal_id: string | null;
   expires_at: Timestamp | null;
   fee_amount: Generated<Int8>;
   id: Generated<string>;
@@ -1840,12 +1875,41 @@ export interface StoreClosures {
   store_id: string;
 }
 
+export interface StoreCopies {
+  after_hash: string;
+  batch_id: string;
+  changes: Generated<Json>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  groups: string[];
+  id: Generated<string>;
+  keep_target_prices: boolean;
+  merchant_id: string;
+  snapshot: Json;
+  source_store_id: string;
+  target_store_id: string;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
+}
+
 export interface StoreDishPrices {
   channel: string;
   dish_id: string;
   is_available: Generated<boolean>;
   price: Int8 | null;
   store_id: string;
+}
+
+export interface StoreEdcTerminals {
+  bank: string;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  is_active: Generated<boolean>;
+  merchant_id: string;
+  name: string;
+  sort_order: Generated<number>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface StoreHours {
@@ -1916,6 +1980,7 @@ export interface Stores {
   cover_key: string | null;
   cover_url: string | null;
   created_at: Generated<Timestamp>;
+  creation_key: string | null;
   deleted_at: Timestamp | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
@@ -2026,6 +2091,16 @@ export interface TaxCategories {
   name: string;
 }
 
+export interface TestOrderPasses {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  store_id: string;
+  token_hash: string;
+}
+
 export interface Users {
   created_at: Generated<Timestamp>;
   disabled_at: Timestamp | null;
@@ -2111,6 +2186,7 @@ export interface DB {
   daily_closing_cashiers: DailyClosingCashiers;
   daily_closing_channels: DailyClosingChannels;
   daily_closing_dishes: DailyClosingDishes;
+  daily_closing_edc_terminals: DailyClosingEdcTerminals;
   daily_closing_payments: DailyClosingPayments;
   daily_closings: DailyClosings;
   device_sync_rejects: DeviceSyncRejects;
@@ -2148,6 +2224,7 @@ export interface DB {
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
   merchants: Merchants;
+  operating_costs: OperatingCosts;
   option_price_overrides: OptionPriceOverrides;
   order_charges: OrderCharges;
   order_discounts: OrderDiscounts;
@@ -2191,7 +2268,9 @@ export interface DB {
   stock_movements: StockMovements;
   store_channels: StoreChannels;
   store_closures: StoreClosures;
+  store_copies: StoreCopies;
   store_dish_prices: StoreDishPrices;
+  store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
   store_order_modes: StoreOrderModes;
   store_payment_methods: StorePaymentMethods;
@@ -2204,6 +2283,7 @@ export interface DB {
   table_service_requests: TableServiceRequests;
   table_sessions: TableSessions;
   tax_categories: TaxCategories;
+  test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
   webhook_events: WebhookEvents;

@@ -404,6 +404,88 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
     });
   });
 
+  describe("spending always needs a number verified by WhatsApp code (#145 blocker 2, PM decision 18 Oct 2026)", () => {
+    /** The programme lets a typed number in, to collect points and see the balance. */
+    async function typedNumber(phone: string) {
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+      const signed = await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip: nextIp() }, whatsapp, NOON);
+      expect(signed.state).toBe("signed_in");
+      return signed.state === "signed_in" ? signed.token : "";
+    }
+
+    it("refuses a reward bought with points from a typed number, whatever the Studio switch says", async () => {
+      // The issue's case: B types A's number on another phone and spends A's points.
+      const phone = nextPhone();
+      await member(phone, 500);
+      const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 50 poin", pointsCost: 50 });
+      const token = await typedNumber(phone);
+      expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, token, { programId: reward, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({
+        code: "verification_required",
+      });
+      const ledger = await db.selectFrom("crm_point_transactions as t").innerJoin("crm_customers as c", "c.id", "t.customer_id").select("t.kind").where("c.merchant_id", "=", MERCHANT).where("t.kind", "=", "redeem").where("c.id", "=", (await member(phone))!).execute();
+      expect(ledger).toEqual([]);
+      // The balance is still there to see.
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON)).toMatchObject({ session: { verified: false }, canSpend: false, member: { points: 500 } });
+    });
+
+    it("refuses a personal voucher at checkout from a typed number, in the quote and the order", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId);
+      const token = await typedNumber(phone);
+      const items = order([{ dish: "Croissant" }], 0).items;
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, token);
+      expect(quote).toMatchObject({ discount: null, grandTotal: 30_000, voucherError: { code: "verification_required" } });
+      expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 20_000, { voucherCode: code }), NOON, { memberToken: token }))).toMatchObject({
+        code: "voucher_unavailable",
+        details: { reason: "verification_required" },
+      });
+      expect((await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status).toBe("active");
+    });
+
+    it("still takes a shared code from a typed number: it spends nobody's points", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const shared = `BERSAMA${phoneSeq}`;
+      await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Kode bersama", sharedCode: shared, perCustomerLimit: 1 });
+      const token = await typedNumber(phone);
+      const quote = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Croissant" }], 0).items, voucherCode: shared }, NOON, token);
+      expect(quote).toMatchObject({ voucherError: null, grandTotal: 20_000 });
+    });
+
+    it("lets a typed number verify by code to spend, with the switch off", async () => {
+      const phone = nextPhone();
+      await member(phone, 500);
+      const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah 60 poin", pointsCost: 60 });
+      const token = await typedNumber(phone);
+      // A number typed alongside `verify` is ignored: the code still goes to the session's own number (#324 review).
+      // A minute earlier: two codes at the same instant tie on created_at and verifyOtp's id tie-break could pick the replaced one.
+      const other = nextPhone();
+      await identifyGuest(db, SLUG, TAKEAWAY, { phone: other, verify: true, token, ip: nextIp() }, whatsapp, new Date(NOON.getTime() - 60_000));
+      expect(whatsapp.sent.at(-1)!.to).toBe(phone);
+      expect(whatsapp.sent.some((m) => m.to === other)).toBe(false);
+      // "Verifikasi untuk pakai poin": the code goes to the session's own number; nothing else can be asked for.
+      const sent = await identifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, verify: true, token, ip: nextIp() }, whatsapp, NOON);
+      expect(sent).toMatchObject({ state: "code_sent" });
+      expect(whatsapp.sent.at(-1)!.to).toBe(phone);
+      const verified = await verifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, token, code: whatsapp.sent.at(-1)!.otp!.code, ip: nextIp() }, NOON);
+      expect(await loyaltyView(db, SLUG, TAKEAWAY, verified.token, true, NOON)).toMatchObject({ session: { verified: true }, canSpend: true });
+      const bought = await redeemGuestReward(db, SLUG, TAKEAWAY, verified.token, { programId: reward, idempotencyKey: randomUUID(), ip: nextIp() }, NOON);
+      expect(bought.pointsSpent).toBe(60);
+      // Without a session there is no number to send a code to.
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, verify: true, token: null, ip: nextIp() }, whatsapp, NOON))).toMatchObject({ code: "not_signed_in" });
+    });
+
+    it("keeps collecting points without WhatsApp, and says spending is not on yet", async () => {
+      const phone = nextPhone();
+      await member(phone, 300);
+      const token = await typedNumber(phone);
+      const view = await loyaltyView(db, SLUG, TAKEAWAY, token, false, NOON);
+      expect(view).toMatchObject({ available: true, verificationAvailable: false, canSpend: false, member: { points: 300 } });
+      expect(await loyaltyError(identifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, verify: true, token, ip: nextIp() }, null, NOON))).toMatchObject({ code: "verification_unavailable" });
+    });
+  });
+
   describe("vouchers at checkout", () => {
     it("prices the voucher on the server, keeps it on the order and spends it at once for pay at counter", async () => {
       const phone = nextPhone();

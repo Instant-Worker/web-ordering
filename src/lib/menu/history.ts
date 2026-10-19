@@ -106,7 +106,8 @@ export function describeHistoryRow(row: HistoryRow): string {
   }
   if (row.tableName === "customization_options") {
     if (!before) return "Pilihan ditambah";
-    if (!after) return "Pilihan dikeluarkan";
+    // Rows written before #268 have no name.
+    if (!after) return text(before?.name) ? `${text(before?.name)} dikeluarkan dari grup` : "Pilihan dikeluarkan";
     return "Pilihan diubah";
   }
   return "Diubah";

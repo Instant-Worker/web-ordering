@@ -99,6 +99,7 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.cashSales - before.cashSales).toBe(32_000);
     expect(after.orderCount - before.orderCount).toBe(1);
     expect(after.salesTotal - before.salesTotal).toBe(32_000);
+    expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
   });
 
   it("counts an order split across two payments once, and leaves out unpaid guest orders and other stores", async () => {
@@ -132,8 +133,10 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(afterA.salesTotal - beforeA.salesTotal).toBe(50_000);
     expect(afterB.orderCount - beforeB.orderCount).toBe(0);
     expect(afterB.salesTotal - beforeB.salesTotal).toBe(0);
-    // The drawer that took the cash still expects it.
+    // The drawer that took the cash still expects it, and the shift says the money is for another shift's order.
     expect(afterB.cashSales - beforeB.cashSales).toBe(50_000);
+    expect(afterB.otherShiftPayments.amount - beforeB.otherShiftPayments.amount).toBe(50_000);
+    expect(afterA.otherShiftPayments.amount - beforeA.otherShiftPayments.amount).toBe(0);
   });
 
   it("counts a guest's QR order paid across two shifts only in the shift of its first payment, so shift sales add up", async () => {
@@ -158,6 +161,9 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect([afterB.orderCount - beforeB.orderCount, afterB.salesTotal - beforeB.salesTotal, afterB.cashSales - beforeB.cashSales]).toEqual([0, 0, 50_000]);
     // The invariant: the order's total is counted once across the shifts.
     expect(afterA.salesTotal - beforeA.salesTotal + (afterB.salesTotal - beforeB.salesTotal)).toBe(90_000);
+    // Shift B shows its 50.000 as money for an order counted in shift A; shift A's own first payment is not.
+    expect([afterB.otherShiftPayments.count - beforeB.otherShiftPayments.count, afterB.otherShiftPayments.amount - beforeB.otherShiftPayments.amount]).toEqual([1, 50_000]);
+    expect(afterA.otherShiftPayments.amount - beforeA.otherShiftPayments.amount).toBe(0);
   });
 
   it("lets two channel saves at once switch Tunai on without one failing", async () => {
@@ -205,6 +211,13 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     await saveStoreChannel(db, { merchantId: MERCHANT, membershipId: manager }, secondStore, { ...channel, paymentTiming: "pay_at_counter", minOrderAmount: 30_000 });
     expect((await db.selectFrom("store_channels").select("min_order_amount").where("store_id", "=", secondStore).where("channel", "=", "takeaway").executeTakeFirstOrThrow()).min_order_amount).toBe("30000");
     expect((await cash()).is_enabled).toBe(false);
+    // The owner, who may configure payments, gets the same answer: an edit to a channel that already pays
+    // at the till leaves a Tunai they switched off alone, and writes no audit row saying it was switched on.
+    const methodAudits = () => db.selectFrom("settings_audit_log").select("id").where("merchant_id", "=", MERCHANT).where("table_name", "=", "merchant_payment_methods").execute();
+    const auditsBefore = (await methodAudits()).length;
+    await saveStoreChannel(db, owner, secondStore, { ...channel, paymentTiming: "pay_at_counter", minOrderAmount: 40_000 }, { mayConfigurePayments: true });
+    expect((await cash()).is_enabled).toBe(false);
+    expect(await methodAudits()).toHaveLength(auditsBefore);
     await db.updateTable("merchant_payment_methods").set({ is_enabled: true }).where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").execute();
     const methods = await data(call("GET", "payment-methods"));
     expect(methods.map((m: Loose) => m.name)).toContain("Tunai");

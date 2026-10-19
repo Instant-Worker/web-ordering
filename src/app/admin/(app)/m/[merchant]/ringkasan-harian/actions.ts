@@ -40,23 +40,30 @@ export async function saveSummarySettingAction(slug: string, _prev: ActionState,
     throw error;
   }
   const enabled = formData.get("enabled") === "on";
-  return run("owner_summary_saved", slug, ({ access }) => saveSetting(getDb(), access.merchantId, access.membershipId, { enabled, sendTime }));
+  return run("owner_summary_saved", slug, ({ access, actor }) => saveSetting(getDb(), access.merchantId, actor, { enabled, sendTime }));
 }
 
 export async function addSummaryRecipientAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
-  return run("owner_summary_recipient_added", slug, ({ access }) =>
-    addRecipient(getDb(), access.merchantId, access.membershipId, { name: formData.get("name"), phone: formData.get("phone") }),
+  return run("owner_summary_recipient_added", slug, ({ access, actor }) =>
+    addRecipient(getDb(), access.merchantId, actor, { name: formData.get("name"), phone: formData.get("phone") }),
+  );
+}
+
+/** "Nomor saya": the person's own number, under the name on their account. */
+export async function addOwnSummaryNumberAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("owner_summary_recipient_added", slug, ({ user, access, actor }) =>
+    addRecipient(getDb(), access.merchantId, actor, { name: user.fullName, phone: formData.get("phone"), self: true }),
   );
 }
 
 export async function resendSummaryConsentAction(slug: string, recipientId: string): Promise<ActionState> {
   if (!isUuid(recipientId)) return { error: "Penerima tidak ditemukan." };
-  return run("owner_summary_consent_resent", slug, ({ access }) => resendConsent(getDb(), access.merchantId, recipientId));
+  return run("owner_summary_consent_resent", slug, ({ access, actor }) => resendConsent(getDb(), access.merchantId, actor, recipientId));
 }
 
 export async function removeSummaryRecipientAction(slug: string, recipientId: string): Promise<ActionState> {
   if (!isUuid(recipientId)) return { error: "Penerima tidak ditemukan." };
-  return run("owner_summary_recipient_removed", slug, ({ access }) => removeRecipient(getDb(), access.merchantId, recipientId));
+  return run("owner_summary_recipient_removed", slug, ({ access, actor }) => removeRecipient(getDb(), access.merchantId, actor, recipientId));
 }
 
 /** "Kirim contoh": the previewed message to one recipient who agreed, sent right away. */
@@ -65,7 +72,8 @@ export async function sendSummarySampleAction(slug: string, _prev: ActionState, 
   const nonce = String(formData.get("nonce") ?? "");
   if (!isUuid(recipientId)) return { error: "Pilih penerima yang sudah setuju.", field: "recipient" };
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(nonce)) return { error: "Muat ulang halaman, lalu coba lagi." };
-  return run("owner_summary_sample_sent", slug, async ({ access }) => {
+  return run("owner_summary_sample_sent", slug, async ({ access, actor }) => {
+    if (!actor.canManageAll) throw new SummaryError("Hanya owner atau peran yang boleh mengelola staf yang bisa mengirim contoh.");
     // After the access check in run(): someone who may not use the page learns nothing about WhatsApp.
     const notReady = sampleBlockedReason(whatsAppConnection());
     if (notReady) throw new SummaryError(notReady);

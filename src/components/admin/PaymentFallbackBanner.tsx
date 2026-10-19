@@ -7,12 +7,17 @@ export function connectPaymentHref(slug: string): string {
 
 /**
  * Shown on Beranda and Pembayaran while guests pay at the counter because no payment gateway is on
- * (ADR-034, #162). The decision is the server's (`onlinePaymentFallback`); this only says it.
+ * (ADR-034, #162). The decision is the server's (`onlinePaymentFallback`); this only says it. With
+ * sandbox keys saved, it says the account is in test mode, as Pembayaran shows it (#336, review of #338).
  */
-export function PaymentFallbackBanner({ slug }: { slug: string }) {
+export function PaymentFallbackBanner({ slug, reason = "none" }: { slug: string; reason?: "none" | "sandbox" }) {
   return (
     <div className="studio-callout studio-fallback" role="note">
-      <p>Pembayaran online belum tersambung. Pesanan tamu sementara dibayar di kasir.</p>
+      <p>
+        {reason === "sandbox"
+          ? "Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan."
+          : "Pembayaran online belum tersambung. Pesanan tamu sementara dibayar di kasir."}
+      </p>
       <Link className="admin-button" href={connectPaymentHref(slug)}>
         Sambungkan QRIS
       </Link>

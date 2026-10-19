@@ -14,7 +14,7 @@ describe("Studio navigation groups (#188)", () => {
       ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
-      ["Uang", ["Laporan", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
+      ["Uang", ["Laporan", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
       ["Lainnya", ["Pelanggan", "Brand", "Struk", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
@@ -28,9 +28,10 @@ describe("Studio navigation groups (#188)", () => {
     const cashier = studioNavGroups(BASE, only("menu.read"));
     // A Kasir login: no Cabang group, since "Meja & QR" asks for store.read like its page (review of #204).
     expect(cashier.map((g) => [g.label, g.items.map((i) => i.label)])).toEqual([["Menu", ["Menu", "Banner"]]]);
-    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches. Built
-    // the way the merchant layout builds it (studioNavFor), from the role itself, so a layout that went
-    // back to can("stock.manage") for Stok fails here (review of #264).
+    // The starter Kasir role also has menu.availability, which opens Stok for its "Habis" switches. This
+    // tests studioNavFor, from the role itself; the source check below pins that the merchant layout
+    // builds its nav with it (a layout file may export only Next's own names), so together a layout
+    // that went back to can("stock.manage") for Stok fails here (reviews of #264 and #280).
     const kasir = { permissions: new Set(STARTER_ROLES.find((r) => r.name === "Kasir")!.permissions) };
     expect(kasir.permissions.has("stock.manage")).toBe(false);
     const kasirNav = studioNavFor(BASE, kasir, { summary: false });
@@ -44,7 +45,7 @@ describe("Studio navigation groups (#188)", () => {
     expect(studioNavGroups(BASE, only("menu.read"), { summary: true }).flatMap((g) => g.items.map((i) => i.label))).not.toContain("Ringkasan WA");
     const reports = studioNavGroups(BASE, only("report.read"));
     expect(reports.find((g) => g.id === "today")?.items.map((i) => i.label)).toEqual(["Ringkasan", "Pesanan"]);
-    expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Shift kasir"]);
+    expect(reports.find((g) => g.id === "money")?.items.map((i) => i.label)).toEqual(["Laporan", "Laba rugi", "Shift kasir"]);
   });
 
   it("marks the longest matching address as current, so Ringkasan is not current on every page", () => {
@@ -54,5 +55,18 @@ describe("Studio navigation groups (#188)", () => {
     // Ringkasan is current only on itself: /setup is not in the nav and marks nothing (review of #204).
     expect(currentNavHref(items, `${BASE}/setup`)).toBeUndefined();
     expect(currentNavHref(items, "/admin/m/lain/menu")).toBeUndefined();
+  });
+});
+
+describe("merchant layout nav wiring (review of #280)", () => {
+  it("builds the nav with studioNavFor, not its own permission checks", async () => {
+    const { readFileSync } = await import("node:fs");
+    // Comments stripped first, so a commented-out call cannot satisfy the check (review of #286).
+    const layout = readFileSync("src/app/admin/(app)/m/[merchant]/layout.tsx", "utf8")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:"'])\/\/.*$/gm, "$1");
+    expect(layout).toMatch(/const groups = studioNavFor\(base, access, \{ summary \}\);/);
+    expect(layout).not.toMatch(/studioNavGroups/);
+    expect(layout).not.toMatch(/"stock\.manage"/);
   });
 });
