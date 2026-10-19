@@ -466,6 +466,7 @@ export interface CrmPrograms {
   max_redeem_percent: Generated<number>;
   merchant_id: string;
   min_redeem_points: Generated<number>;
+  mode: Generated<string>;
   nightly_run_at: Timestamp | null;
   point_value: Generated<Int8>;
   points_expiry_months: Generated<number>;
@@ -492,6 +493,20 @@ export interface CrmSegments {
   refreshed_at: Timestamp | null;
   rules: Generated<Json>;
   updated_at: Generated<Timestamp>;
+}
+
+export interface CrmSetupRuns {
+  applied: Json;
+  before: Json;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  creation_key: string;
+  id: Generated<string>;
+  merchant_id: string;
+  mode: string;
+  preset: string;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
 }
 
 export interface CrmTierChanges {
@@ -2189,6 +2204,7 @@ export interface DB {
   crm_programs: CrmPrograms;
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
+  crm_setup_runs: CrmSetupRuns;
   crm_tier_changes: CrmTierChanges;
   crm_tiers: CrmTiers;
   crm_tracking_sessions: CrmTrackingSessions;

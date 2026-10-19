@@ -7,6 +7,8 @@ import { crmDb } from "@/server/crm/db";
 import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
+import { StarterPack, StarterRuns } from "../_ui/StarterPack";
+import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
 export const metadata = { title: "Poin dan tier · Servana Studio" };
 
@@ -16,7 +18,12 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first member order there is no
   // programme row, and the form shows the defaults that row will get.
-  const [stored, tiers] = await Promise.all([readProgram(crm, access.merchantId), listTiers(crm, access.merchantId)]);
+  const [stored, tiers, starter, runs] = await Promise.all([
+    readProgram(crm, access.merchantId),
+    listTiers(crm, access.merchantId),
+    loadStarterCard(access, storeScope),
+    loadStarterHistory(access, storeScope),
+  ]);
   const program = stored ?? { merchantId: access.merchantId, ...DEFAULT_PROGRAM };
   // Points and tiers apply at every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
@@ -42,7 +49,9 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
         </span>
       </header>
 
-      <section className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
+      <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
+
+      <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
           <h2>Aturan poin</h2>
         </header>
@@ -146,6 +155,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
         </ActionForm>
         )}
       </section>
+
+      <StarterRuns slug={slug} runs={runs} />
     </>
   );
 }

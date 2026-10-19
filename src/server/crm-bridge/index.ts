@@ -303,6 +303,19 @@ export async function loadMenuIndex(db: Kysely<DB>, merchantId: string): Promise
   };
 }
 
+/** Staff names by membership id, for "oleh Jamal" on CRM screens. Only this merchant's memberships. */
+export async function loadStaffNames(db: Kysely<DB>, merchantId: string, membershipIds: readonly string[]): Promise<Map<string, string>> {
+  if (!membershipIds.length) return new Map();
+  const rows = await db
+    .selectFrom("memberships as m")
+    .innerJoin("users as u", "u.id", "m.user_id")
+    .select(["m.id", "u.full_name"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.id", "in", [...membershipIds])
+    .execute();
+  return new Map(rows.map((r) => [r.id, r.full_name]));
+}
+
 /** Store names by id, for CRM screens. */
 export async function loadStoreNames(db: Kysely<DB>, merchantId: string): Promise<Map<string, string>> {
   const rows = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).execute();
