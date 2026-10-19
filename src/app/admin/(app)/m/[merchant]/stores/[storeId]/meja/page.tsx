@@ -12,7 +12,7 @@ import { isUuid } from "@/server/menu/validation";
 import { getStore } from "@/server/stores/config";
 import { listOrderModes } from "@/server/stores/forms";
 import { orderModeUrl, tableOrderUrl, takeawayOrderUrl } from "@/server/stores/qr";
-import { listStoreQr, modesWithQr, type StoreQr } from "@/server/stores/tables";
+import { dineInQrNote, listStoreQr, modesWithQr, type StoreQr } from "@/server/stores/tables";
 import { orderBaseUrl } from "../../../order-base-url";
 import { updateTableAction } from "../../actions";
 import { addTablesAction, rotateTableQrAction, undoTableQrAction } from "./actions";
@@ -125,6 +125,8 @@ export default async function StoreTablesPage({ params }: { params: Promise<{ me
   const active = qr.tables.filter((t) => t.isActive);
   const off = qr.tables.filter((t) => !t.isActive);
   const liveModes = modesWithQr(modes, qr);
+  const note = dineInQrNote(qr);
+  const cara = <Link href={`${base}/${storeId}?tab=cara-pesan`}>Cara pesan</Link>;
 
   return (
     <>
@@ -177,15 +179,23 @@ export default async function StoreTablesPage({ params }: { params: Promise<{ me
         </section>
       )}
 
-      {qr.dineInCashierOnly ? (
-        // Saying "belum aktif" here would send the owner to a switch that is already on (review 5566771694).
+      {note ? (
+        // Each sentence names only the switches that give a table QR (reviews 5566771694, 5566965777).
         <p className="studio-empty admin-no-print">
-          Makan di tempat diatur Hanya di kasir: tamu tidak memesan dari QR meja, kasir tetap bisa mencatat pesanan makan di tempat. Matikan
-          Hanya di kasir di tab <Link href={`${base}/${storeId}?tab=cara-pesan`}>Cara pesan</Link> untuk memakai QR meja.
-        </p>
-      ) : !qr.dineIn ? (
-        <p className="studio-empty admin-no-print">
-          Scan QR di meja belum aktif di cabang ini. Nyalakan di tab <Link href={`${base}/${storeId}?tab=cara-pesan`}>Cara pesan</Link> untuk membuat QR meja.
+          {note === "cashier_only" && (
+            <>
+              Makan di tempat diatur Hanya di kasir: tamu tidak memesan dari QR meja, kasir tetap bisa mencatat pesanan makan di tempat. Matikan
+              Hanya di kasir di tab {cara} untuk memakai QR meja.
+            </>
+          )}
+          {note === "counter" && <>Makan di tempat dilayani kasir; tamu memesan lewat QR di kasir. Pilih QR di meja di tab {cara} untuk memberi tamu QR meja.</>}
+          {note === "counter_cashier_only" && (
+            <>
+              Makan di tempat dilayani kasir dan diatur Hanya di kasir, jadi tamu tidak memesan dari QR meja. Pilih QR di meja dan matikan Hanya
+              di kasir di tab {cara} untuk memberi tamu QR meja.
+            </>
+          )}
+          {note === "off" && <>Scan QR di meja belum aktif di cabang ini. Nyalakan di tab {cara} untuk membuat QR meja.</>}
         </p>
       ) : active.length === 0 ? (
         <p className="studio-empty admin-no-print">Belum ada meja. Isi jumlah meja di atas untuk membuat QR-nya.</p>

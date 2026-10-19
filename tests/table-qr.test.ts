@@ -10,7 +10,7 @@ vi.mock("server-only", () => ({}));
 
 type Entry = Awaited<ReturnType<typeof import("@/server/order/menu").resolveEntry>>;
 
-const { QR_UNDO_MINUTES, StoreError, addTables, listStoreQr, modesWithQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
+const { QR_UNDO_MINUTES, StoreError, addTables, dineInQrNote, listStoreQr, modesWithQr, rotateTableQr, undoTableQrRotation } = await import("@/server/stores/tables");
 
 describe("QR links", () => {
   it("point to the merchant's Servana Order page", () => {
@@ -37,6 +37,18 @@ describe("QR links", () => {
     expect(ids({ dineInEnabled: false, takeaway: true })).toEqual(["kantor"]);
     expect(ids({ dineInEnabled: true, takeaway: true })).toEqual(["kamar", "kantor"]);
     expect(ids({ dineInEnabled: false, takeaway: false })).toEqual([]);
+  });
+
+  // Which sentence the Meja & QR tab shows instead of the table QR, from dine in's mode and who may order it
+  // (review 5566965777): each one names only switches that really give the owner a table QR.
+  it.each([
+    [{ dineInMode: "table_qr", dineIn: true, dineInCashierOnly: false }, null],
+    [{ dineInMode: "table_qr", dineIn: false, dineInCashierOnly: true }, "cashier_only"],
+    [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: false }, "counter"],
+    [{ dineInMode: "counter", dineIn: false, dineInCashierOnly: true }, "counter_cashier_only"],
+    [{ dineInMode: null, dineIn: false, dineInCashierOnly: false }, "off"],
+  ] as const)("dine in %j shows the note %s", (qr, note) => {
+    expect(dineInQrNote(qr)).toBe(note);
   });
 
   it("numbers new tables after the highest number", () => {
@@ -156,8 +168,18 @@ describe.skipIf(!testDatabaseUrl)("tables against PostgreSQL", () => {
       await guests("dine_in", false);
       await guests("takeaway", false);
       try {
-        expect((await listStoreQr(db, actor.merchantId))[0]).toMatchObject({ dineIn: false, dineInEnabled: false, takeaway: false, dineInCashierOnly: true });
+        expect((await listStoreQr(db, actor.merchantId))[0]).toMatchObject({ dineIn: false, dineInEnabled: false, takeaway: false, dineInCashierOnly: true, dineInMode: "table_qr" });
+        // The mode is carried whoever may order, so the tab can name both switches (review 5566965777).
+        await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+        const counter = (await listStoreQr(db, actor.merchantId))[0];
+        expect(counter).toMatchObject({ dineInMode: "counter", dineInCashierOnly: true });
+        expect(dineInQrNote(counter)).toBe("counter_cashier_only");
+        await guests("dine_in", true);
+        const counterGuests = (await listStoreQr(db, actor.merchantId))[0];
+        expect(counterGuests).toMatchObject({ dineIn: false, dineInEnabled: true, dineInCashierOnly: false, dineInMode: "counter" });
+        expect(dineInQrNote(counterGuests)).toBe("counter");
       } finally {
+        await db.updateTable("store_channels").set({ dine_in_mode: "table_qr" }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
         await guests("dine_in", true);
         await guests("takeaway", true);
       }
