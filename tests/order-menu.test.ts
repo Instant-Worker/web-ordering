@@ -403,6 +403,18 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     }
   });
 
+  it("tells the page when the store turned item notes off, so it hides the note field (#367)", async () => {
+    const before = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    expect(before!.entry.itemNotes).toBeUndefined();
+    await db.insertInto("store_settings").values({ store_id: storeId, allow_item_notes: false }).execute();
+    try {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+      expect(page!.entry.itemNotes).toBe(false);
+    } finally {
+      await db.deleteFrom("store_settings").where("store_id", "=", storeId).execute();
+    }
+  });
+
   it("falls back to the plain menu for a switched-off, unknown or other merchant's table", async () => {
     for (const qrToken of ["table-8-off", "nope", "other-merchant"]) {
       const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken });
