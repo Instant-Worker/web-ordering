@@ -490,6 +490,7 @@ export function PosScreen() {
           initial={editing.draft}
           editing={editing.key !== null}
           maxQty={roomFor(editing.draft.dishId, editing.key)}
+          allowNotes={snapshot?.config?.allowItemNotes ?? true}
           onClose={() => setEditing(null)}
           onSave={saveDraft}
         />

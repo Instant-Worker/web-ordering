@@ -174,6 +174,8 @@ export interface Snapshot {
     printing?: { takeawayReceipt: boolean; shiftSalesInfo: boolean; tableChecker: boolean; soldOutNotice: boolean };
     /** The same maximum per dish as `menu.maxQtyPerItem`, from the store's config. Missing from snapshots saved before #320. */
     maxQtyPerItem?: number;
+    /** The store takes item notes (the store's own setting over the merchant's, #397). Missing on older servers: shown. */
+    allowItemNotes?: boolean;
   };
 }
 
