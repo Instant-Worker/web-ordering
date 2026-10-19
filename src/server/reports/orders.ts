@@ -127,7 +127,7 @@ export async function listStudioOrders(
   filter: OrderFilter,
   page = 1,
   pageSize = ORDER_PAGE_SIZE,
-): Promise<{ items: OrderRow[]; total: number; soldAmount: number; awaitingAmount: number; awaitingCount: number; page: number; pageSize: number }> {
+): Promise<{ items: OrderRow[]; total: number; soldCount: number; soldAmount: number; awaitingAmount: number; awaitingCount: number; page: number; pageSize: number }> {
   const [rows, count] = await Promise.all([
     orderRows(db, scope, filter)
       .orderBy("o.placed_at", "desc")
@@ -143,6 +143,7 @@ export async function listStudioOrders(
       // payment are summed apart; an expired one is in neither.
       .select([
         sql<number>`count(*)::int`.as("n"),
+        sql<number>`(count(*) FILTER (WHERE ${COUNTED}))::int`.as("sold_n"),
         sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0)`.as("sold"),
         sql<string>`coalesce(sum(o.grand_total) FILTER (WHERE o.status = 'pending_payment'), 0)`.as("awaiting"),
         sql<number>`(count(*) FILTER (WHERE o.status = 'pending_payment'))::int`.as("awaiting_n"),
@@ -153,6 +154,7 @@ export async function listStudioOrders(
   return {
     items: rows.map(toOrderRow),
     total: count.n,
+    soldCount: count.sold_n,
     soldAmount: Number(count.sold),
     awaitingAmount: Number(count.awaiting),
     awaitingCount: count.awaiting_n,
