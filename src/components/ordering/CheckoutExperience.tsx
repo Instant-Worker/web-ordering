@@ -7,7 +7,7 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
-import type { Locale, OrderingCopy } from "@/lib/ordering/copy";
+import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
 import { memberReady } from "@/lib/ordering/loyalty";
@@ -691,7 +691,10 @@ export function VoucherRefusal({
 }) {
   if (!error) return null;
   const needsCode = error.code === "verification_required";
-  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : copy.orderError.voucher_unavailable;
+  // The server writes Indonesian, with amounts such as the minimum spend; other languages read the
+  // reason by its code, or the general sentence for a code the page does not know yet (#424 review).
+  const translated = copy.voucherReasons[error.code as VoucherRefusalCode] ?? copy.orderError.voucher_unavailable;
+  const message = needsCode && !verificationAvailable ? copy.loyalty.voucherNeedsVerification : locale === "id" ? error.message : translated;
   return (
     <>
       <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{message}</p>

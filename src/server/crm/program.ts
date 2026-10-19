@@ -222,11 +222,11 @@ export interface TierInput {
 
 function validateTier(input: TierInput) {
   const name = input.name.trim();
-  if (!name || name.length > 40) throw new CrmError("Nama tier wajib diisi, maksimal 40 karakter.");
+  if (!name || name.length > 40) throw new CrmError("Nama level wajib diisi, maksimal 40 karakter.");
   if (!Number.isInteger(input.minSpend) || input.minSpend < 0) throw new CrmError("Minimal belanja harus angka bulat 0 atau lebih.");
-  if (!(input.earnMultiplier >= 1 && input.earnMultiplier <= 10)) throw new CrmError("Pengali poin harus antara 1 dan 10.");
-  if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) throw new CrmError("Warna tier tidak valid.");
-  if (input.benefits && input.benefits.length > 300) throw new CrmError("Keuntungan tier maksimal 300 karakter.");
+  if (!(input.earnMultiplier >= 1 && input.earnMultiplier <= 10)) throw new CrmError("Poin berlipat harus antara ×1 dan ×10.");
+  if (!/^#[0-9a-fA-F]{6}$/.test(input.color)) throw new CrmError("Warna level tidak valid.");
+  if (input.benefits && input.benefits.length > 300) throw new CrmError("Keuntungan level maksimal 300 karakter.");
 }
 
 /**
@@ -234,25 +234,25 @@ function validateTier(input: TierInput) {
  * two share a minimum. Customers are then placed in the tier their spend now reaches.
  */
 export async function saveTiers(db: CrmConn, merchantId: string, tiers: (TierInput & { id: string | null })[]): Promise<void> {
-  if (tiers.length === 0 || tiers.length > 8) throw new CrmError("Buat 1 sampai 8 tier.");
+  if (tiers.length === 0 || tiers.length > 8) throw new CrmError("Buat 1 sampai 8 level.");
   tiers.forEach(validateTier);
   const sorted = [...tiers].sort((a, b) => a.minSpend - b.minSpend);
-  if (sorted[0].minSpend !== 0) throw new CrmError("Tier pertama harus mulai dari belanja Rp0.");
+  if (sorted[0].minSpend !== 0) throw new CrmError("Level pertama harus mulai dari belanja Rp0.");
   for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i].minSpend === sorted[i - 1].minSpend) throw new CrmError("Dua tier tidak boleh punya minimal belanja yang sama.");
+    if (sorted[i].minSpend === sorted[i - 1].minSpend) throw new CrmError("Dua level tidak boleh punya minimal belanja yang sama.");
     if (sorted[i].earnMultiplier < sorted[i - 1].earnMultiplier) {
-      throw new CrmError("Pengali poin tier yang lebih tinggi tidak boleh lebih kecil.");
+      throw new CrmError("Poin berlipat di level yang lebih tinggi tidak boleh lebih kecil.");
     }
   }
   const names = new Set(sorted.map((tier) => tier.name.trim().toLowerCase()));
-  if (names.size !== sorted.length) throw new CrmError("Nama tier tidak boleh sama.");
+  if (names.size !== sorted.length) throw new CrmError("Nama level tidak boleh sama.");
 
   await inTransaction(db, async (trx) => {
     await ensureProgram(trx, merchantId);
     const existing = await trx.selectFrom("crm_tiers").select("id").where("merchant_id", "=", merchantId).execute();
     const existingIds = new Set(existing.map((row) => row.id));
     for (const tier of sorted) {
-      if (tier.id && !existingIds.has(tier.id)) throw new CrmError("Tier tidak ditemukan. Muat ulang halaman.");
+      if (tier.id && !existingIds.has(tier.id)) throw new CrmError("Level tidak ditemukan. Muat ulang halaman.");
     }
     // Move ranks out of the way first; (merchant_id, rank) is unique.
     await trx.updateTable("crm_tiers").set({ rank: sql`rank + 1000` }).where("merchant_id", "=", merchantId).execute();

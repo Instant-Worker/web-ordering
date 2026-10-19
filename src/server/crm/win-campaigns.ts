@@ -117,8 +117,8 @@ function toCampaign(row: CampaignRow): WinCampaign {
 
 export function validateWinCampaign(input: WinCampaignInput): void {
   const name = input.name.trim();
-  if (!name || name.length > 80) throw new CrmError("Nama kampanye wajib diisi, maksimal 80 karakter.");
-  if (!(WIN_KINDS as readonly string[]).includes(input.kind)) throw new CrmError("Pilih jenis kampanye.");
+  if (!name || name.length > 80) throw new CrmError("Nama kartu gosok & hadiah wajib diisi, maksimal 80 karakter.");
+  if (!(WIN_KINDS as readonly string[]).includes(input.kind)) throw new CrmError("Pilih jenis kartu gosok & hadiah.");
   if (!(WIN_CONDITIONS as readonly string[]).includes(input.conditionType)) throw new CrmError("Pilih syarat pesanan.");
   if (!(WIN_PRIZES as readonly string[]).includes(input.prizeType)) throw new CrmError("Pilih jenis hadiah.");
   if (!(input.startsAt instanceof Date) || !(input.endsAt instanceof Date) || Number.isNaN(input.startsAt.getTime()) || Number.isNaN(input.endsAt.getTime())) {
@@ -150,7 +150,7 @@ export interface KnownWinIds {
 
 export async function saveWinCampaign(db: CrmConn, merchantId: string, id: string | null, input: WinCampaignInput, known: KnownWinIds): Promise<string> {
   validateWinCampaign(input);
-  checkKnownIds(input.storeIds, known.storeIds, "Toko yang dipilih tidak ditemukan. Muat ulang halaman.");
+  checkKnownIds(input.storeIds, known.storeIds, "Cabang yang dipilih tidak ditemukan. Muat ulang halaman.");
   if (input.conditionType === "dish") checkKnownIds([input.conditionDishId!], known.dishIds, "Menu syarat tidak ditemukan.");
   if (input.prizeType === "voucher") checkKnownIds([input.voucherProgramId!], known.voucherProgramIds, "Voucher hadiah tidak ditemukan.");
   const values = {
@@ -183,7 +183,7 @@ export async function saveWinCampaign(db: CrmConn, merchantId: string, id: strin
       .where("id", "=", id)
       .forUpdate()
       .executeTakeFirst();
-    if (!existing) throw new CrmError("Kampanye tidak ditemukan.", "not_found");
+    if (!existing) throw new CrmError("Kartu gosok & hadiah tidak ditemukan.", "not_found");
     if (input.quotaTotal < existing.prizes_won) {
       throw new CrmError(`Sudah ${existing.prizes_won.toLocaleString("id-ID")} hadiah dimenangkan, jadi kuota tidak bisa lebih kecil dari itu.`);
     }

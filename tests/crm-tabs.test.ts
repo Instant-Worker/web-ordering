@@ -17,7 +17,7 @@ describe("CRM tabs (#400)", () => {
     expect(at("")).toEqual(["Ringkasan", null]);
     expect(at("/customers")).toEqual(["Daftar pelanggan", "Pelanggan"]);
     expect(at("/customers/0f6c5e9e-0000-4000-8000-000000000001")).toEqual(["Daftar pelanggan", "Pelanggan"]);
-    expect(at("/reports")).toEqual(["Daftar pelanggan", "Unduh daftar"]);
+    expect(at("/reports")).toEqual(["Daftar pelanggan", "Laporan pelanggan"]);
     expect(at("/program")).toEqual(["Poin & hadiah", "Aturan poin"]);
     expect(at("/vouchers")).toEqual(["Poin & hadiah", "Voucher"]);
     expect(at("/win-campaigns")).toEqual(["Poin & hadiah", "Kartu gosok & hadiah"]);
@@ -26,8 +26,12 @@ describe("CRM tabs (#400)", () => {
     expect(at("/feedback")).toEqual(["Penilaian tamu", null]);
   });
 
-  it("gives the points report to Poin & hadiah although Unduh daftar sits at its parent", () => {
-    expect(at("/reports/points")).toEqual(["Poin & hadiah", "Riwayat poin"]);
+  it("says Kirim pesan goes out on WhatsApp, and no other tab carries a second line (#407 persona test)", () => {
+    expect(tabs.filter((t) => t.hint).map((t) => [t.label, t.hint])).toEqual([["Kirim pesan", "lewat WhatsApp"]]);
+  });
+
+  it("keeps both reports under one tab, with the points report as its own section (review of #407)", () => {
+    expect(at("/reports/points")).toEqual(["Daftar pelanggan", "Riwayat poin"]);
   });
 
   it("marks nothing outside the CRM pages", () => {

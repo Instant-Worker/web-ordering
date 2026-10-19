@@ -1,4 +1,4 @@
-import { channelLabel, orderStatusLabel, paymentStatusLabel, SOURCE_LABELS } from "@/lib/reports/labels";
+import { channelLabel, orderStatusLabel, paymentStatusLabel, REFUND_RULE, SALES_RULE, SOURCE_LABELS } from "@/lib/reports/labels";
 import { csvLine } from "./csv";
 import type { ReportFilter } from "./filters";
 import type { OrderRow } from "./orders";
@@ -67,8 +67,8 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
   yield csvLine(["Filter", `Periode ${filter.from} s/d ${filter.to}`]);
   yield csvLine(["Filter", `Toko: ${storeName}`]);
   yield csvLine(["Filter", `Cara pesan: ${filter.channel ? channelLabel(filter.channel) : "Semua"}`]);
-  yield csvLine(["Catatan", "Order dihitung seperti tutup hari di Counter: tanpa order menunggu bayar, kedaluwarsa atau batal"]);
-  yield csvLine(["Catatan", "Order yang di-refund tetap masuk penjualan bersih; refund ditampilkan terpisah dan tidak dikurangkan"]);
+  yield csvLine(["Catatan", SALES_RULE]);
+  yield csvLine(["Catatan", REFUND_RULE]);
   yield csvLine(["Catatan", "Per jam memakai jam lokal tiap toko"]);
   yield csvLine(["Ringkasan", "Order dihitung", s.orders]);
   yield csvLine(["Ringkasan", "Order batal", s.cancelledOrders]);

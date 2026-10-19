@@ -13,7 +13,7 @@ import { listCosts } from "./costs";
 /*
  * Profit and loss per store (ADR-052), for the period's business dates.
  *
- * - Sold orders: the sales report's orders (`ordersWhere` + `COUNTED`, so test orders are out with
+ * - Sold orders: the orders the day close counts (`ordersWhere` + `COUNTED`, so test orders are out with
  *   ADR-058) plus cancelled orders that were paid and refunded, which stay as "batal dan refund". A
  *   cancelled order keeps the totals it had before the cancel (ADR-057), so it is priced like any other.
  * - Penjualan kotor: subtotal less the PB1 and service charges included in prices. Charges added on

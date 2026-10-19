@@ -12,6 +12,8 @@ export interface CrmSection {
 export interface CrmTab {
   href: string;
   label: string;
+  /** A second line under the label, for a tab whose name alone hides how it works (#407 persona test). */
+  hint?: string;
   /** Pages the tab owns. The first is the tab's own page. Empty for a tab with one page. */
   sections: CrmSection[];
 }
@@ -24,7 +26,9 @@ export function crmTabs(base: string): CrmTab[] {
       label: "Daftar pelanggan",
       sections: [
         { href: `${base}/customers`, label: "Pelanggan" },
-        { href: `${base}/reports`, label: "Unduh daftar" },
+        // Both reports sit under one tab, and this row is their only switch (review of #407).
+        { href: `${base}/reports`, label: "Laporan pelanggan" },
+        { href: `${base}/reports/points`, label: "Riwayat poin" },
       ],
     },
     {
@@ -34,12 +38,13 @@ export function crmTabs(base: string): CrmTab[] {
         { href: `${base}/program`, label: "Aturan poin" },
         { href: `${base}/vouchers`, label: "Voucher" },
         { href: `${base}/win-campaigns`, label: "Kartu gosok & hadiah" },
-        { href: `${base}/reports/points`, label: "Riwayat poin" },
       ],
     },
     {
       href: `${base}/messages`,
       label: "Kirim pesan",
+      // An owner who thinks "kirim WA" did not find WhatsApp anywhere on the CRM path (#407 persona test).
+      hint: "lewat WhatsApp",
       sections: [
         { href: `${base}/messages`, label: "Pesan" },
         { href: `${base}/segments`, label: "Kelompok pelanggan" },
@@ -53,8 +58,8 @@ const under = (pathname: string, href: string) => pathname === href || pathname.
 
 /**
  * The tab and section a page sits under: the longest address that is the path or a parent of it.
- * Ringkasan matches only itself, since every CRM page sits below its address. So
- * `/reports/points` belongs to Poin & hadiah even though `/reports` belongs to Daftar pelanggan.
+ * Ringkasan matches only itself, since every CRM page sits below its address, and
+ * `/reports/points` is Riwayat poin, not Laporan pelanggan at its parent.
  */
 export function currentCrmTab(tabs: readonly CrmTab[], pathname: string): { tab: CrmTab; section: CrmSection | null } | null {
   let best: { tab: CrmTab; section: CrmSection | null; length: number } | null = null;

@@ -84,18 +84,29 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
   const insert = async <T,>(query: ReturnType<typeof sql<T>>) => (await query.execute(db)).rows[0];
   let orderNo = 0;
 
-  async function order(merchant: string, store: string, date: string, status: string, channel: string, grand: number, items: [string, string, number, boolean?][] = []) {
+  async function order(
+    merchant: string,
+    store: string,
+    date: string,
+    status: string,
+    channel: string,
+    grand: number,
+    items: [string, string, number, boolean?][] = [],
+    paymentStatus = status === "completed" ? "paid" : "unpaid",
+    tableSession: string | null = null,
+  ) {
     orderNo += 1;
     const { id } = await insert(sql<{ id: string }>`
-      INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total)
+      INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, table_session_id)
       VALUES (${merchant}, ${store}, ${channel}, ${date}::date, ${`NO-${orderNo}`}, ${`${date}T05:00:00Z`}::timestamptz, ${status},
-              ${status === "completed" ? "paid" : "unpaid"}, ${grand}, ${grand})
+              ${paymentStatus}, ${grand}, ${grand}, ${tableSession})
       RETURNING id`);
     for (const [dish, name, qty, voided] of items) {
       await sql`INSERT INTO order_items (order_id, depth, dish_id, name_snapshot, unit_price, qty, line_total, voided_at, voided_by, void_reason)
                 VALUES (${id}, 0, ${dish}, ${name}, 1000, ${qty}, ${qty * 1000}, ${voided ? sql`now()` : null}, ${voided ? a.limited : null},
                         ${voided ? "Salah input" : null})`.execute(db);
     }
+    return id;
   }
 
   beforeAll(async () => {
@@ -126,12 +137,14 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
       INSERT INTO memberships (user_id, merchant_id, role_id, status) VALUES (${user.id}, ${a.merchant}, ${role.id}, 'active') RETURNING id`)).id;
     await sql`INSERT INTO membership_stores (merchant_id, membership_id, store_id) VALUES (${a.merchant}, ${a.limited}, ${a.canggu})`.execute(db);
 
-    // Current week at Tebet: four sales (one later refunded, which still counts, as at day close).
+    // Current week at Tebet: four sales (one partly refunded after a void: it counts at its repriced total).
     await order(a.merchant, a.tebet, "2026-10-01", "completed", "dine_in", 100000, [[a.kopi, "Es Kopi Susu", 2], [a.croissant, "Croissant", 1]]);
     await order(a.merchant, a.tebet, "2026-10-03", "completed", "takeaway", 60000, [[a.americano, "Americano", 3], [a.banana, "Banana Bread", 5, true]]);
-    await order(a.merchant, a.tebet, "2026-10-04", "refunded", "dine_in", 30000);
+    await order(a.merchant, a.tebet, "2026-10-04", "completed", "dine_in", 30000, [], "partially_refunded");
     await order(a.merchant, a.tebet, "2026-10-07", "completed", "gofood", 50000, [[a.croissant, "Croissant", 1]]);
-    // Not sales.
+    // Not sales: cancelled, waiting for payment, expired, refunded, and taken at the counter but not paid yet (#372).
+    await order(a.merchant, a.tebet, "2026-10-04", "refunded", "dine_in", 30000, [], "refunded");
+    await order(a.merchant, a.tebet, "2026-10-05", "placed", "dine_in", 45000, [[a.americano, "Americano", 9]], "pay_at_counter");
     await order(a.merchant, a.tebet, "2026-10-05", "cancelled", "dine_in", 200000, [[a.matcha, "Matcha Latte", 9]]);
     await order(a.merchant, a.tebet, "2026-10-06", "pending_payment", "takeaway", 300000, [[a.matcha, "Matcha Latte", 9]]);
     await order(a.merchant, a.tebet, "2026-10-06", "expired", "takeaway", 300000);
@@ -235,13 +248,19 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     await order(a.merchant, a.tebet, TODAY, "pending_payment", "takeaway", 40000);
     const scope = { merchantId: a.merchant, storeIds: null };
     const today = await daySales(db, scope, TODAY);
-    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+    // The takeaway order still waiting for its online payment is unpaid, as the order list's "masih menunggu
+    // pembayaran" counts it; the cancelled one is in neither (#372).
+    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
     const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
-    expect({ orders: today.orders, net: today.net }).toEqual({ orders: report.summary.orders, net: report.summary.net });
-    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
-    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0 });
+    expect({ orders: today.orders, net: today.net, unpaidOrders: today.unpaidOrders }).toEqual({
+      orders: report.summary.orders,
+      net: report.summary.net,
+      unpaidOrders: report.summary.unpaidOrders,
+    });
+    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
+    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
-    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000 });
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
   });
 
   it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
@@ -357,6 +376,28 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
         change: { kind: "none" },
       },
     ]);
+  });
+
+  // Review 5572836877 of #398: sales are paid orders only (#372), but a merchant whose orders are still
+  // on a table bill or unpaid at the counter has traded, so the card is not "Belum ada penjualan".
+  it("is not empty for a merchant whose only orders are still unpaid at the till, and counts no sale", async () => {
+    // An order on a table bill needs its open table session (orders_check1).
+    const table = await insert(sql<{ id: string }>`INSERT INTO dining_tables (store_id, code, qr_token) VALUES (${c.store}, 'T1', gen_random_uuid()::text) RETURNING id`);
+    const session = await insert(sql<{ id: string }>`INSERT INTO table_sessions (store_id, table_id, status) VALUES (${c.store}, ${table.id}, 'open') RETURNING id`);
+    const bill = await order(c.merchant, c.store, "2026-10-04", "placed", "dine_in", 60000, [], "on_bill", session.id);
+    const counter = await order(c.merchant, c.store, "2026-10-05", "placed", "takeaway", 30000, [], "pay_at_counter");
+    try {
+      const p = await performanceOf({ merchantId: c.merchant, storeIds: null });
+      expect(p.empty).toBe(false);
+      expect(p.totals.current).toEqual({ orders: 0, net: 0, averageOrder: 0 });
+      expect(p.topDish).toBeNull();
+      // "Penjualan hari ini" names them too, with no sale counted (review 5575155018 of #398).
+      expect(await daySales(db, { merchantId: c.merchant, storeIds: null }, "2026-10-04")).toEqual({ date: "2026-10-04", orders: 0, net: 0, unpaidOrders: 1 });
+    } finally {
+      await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
+      await sql`DELETE FROM table_sessions WHERE id = ${session.id}`.execute(db);
+      await sql`DELETE FROM dining_tables WHERE id = ${table.id}`.execute(db);
+    }
   });
 
   it("is empty for a member limited to no store", async () => {

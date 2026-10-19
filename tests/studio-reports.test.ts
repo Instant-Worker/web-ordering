@@ -145,7 +145,8 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
     await payment(pending, a.qris, 50000, "pending");
     await order({ key: "expired", merchant: a.merchant, store: a.tebet, no: "TBT-0005", date: DAY, placedAt: "2026-10-01T05:30:00Z", status: "expired", paymentStatus: "unpaid", subtotal: 40000 });
 
-    // Refunded after payment: it was a sale, and the refund is reported next to it.
+    // Marked refunded after payment: it gave its money back, so it sold nothing (#372); the day close
+    // still counts it, and its payment and refund stay on the money side as there.
     const refunded = await order({ key: "refunded", merchant: a.merchant, store: a.tebet, no: "TBT-0006", date: DAY, placedAt: "2026-10-01T06:00:00Z", status: "refunded", paymentStatus: "refunded", subtotal: 30000 });
     await item(refunded, a.croissant, "Croissant", 1, 30000);
     const refundedPayment = await payment(refunded, a.qris, 30000);
@@ -175,40 +176,45 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
   const orderFilter = (extra: Record<string, string> = {}) => parseOrderFilter({ from: DAY, to: DAY, ...extra }, DAY);
 
   describe("sales report", () => {
-    it("counts placed, paid and refunded orders and leaves out unpaid, expired and cancelled ones", async () => {
+    it("counts paid orders as sales and leaves out unpaid, expired, cancelled and refunded ones (#372)", async () => {
       const report = await salesReport(db, owner(), dayFilter());
       expect(report.summary).toEqual({
-        orders: 4,
+        orders: 3,
         cancelledOrders: 1,
-        guests: 8,
-        gross: 95000 + 25000 + 30000 + 56000,
+        // TBT-0004, still waiting for its online payment: the order list's awaitingCount for DAY. The
+        // cancelled, expired and refunded orders are in neither (#372).
+        unpaidOrders: 1,
+        guests: 6,
+        gross: 95000 + 25000 + 56000,
         discounts: 5000,
         charges: 9000,
         rounding: 0,
-        net: 99000 + 25000 + 30000 + 56000,
-        averageOrder: Math.round(210000 / 4),
+        net: 99000 + 25000 + 56000,
+        averageOrder: Math.round(180000 / 3),
+        // The money side is the day close's: the refunded order's payment and its refund.
         paid: 99000 + 25000 + 30000 + 56000,
         refunds: 30000,
       });
-      expect(report.daily).toEqual([{ date: DAY, orders: 4, net: 210000 }]);
+      expect(report.daily).toEqual([{ date: DAY, orders: 3, net: 180000 }]);
       expect(report.stores).toEqual([
-        { storeId: a.tebet, name: "Nostro Tebet", orders: 3, gross: 150000, discounts: 5000, charges: 9000, rounding: 0, net: 154000, averageOrder: Math.round(154000 / 3) },
+        { storeId: a.tebet, name: "Nostro Tebet", orders: 2, gross: 120000, discounts: 5000, charges: 9000, rounding: 0, net: 124000, averageOrder: 62000 },
         { storeId: a.bali, name: "Nostro Canggu", orders: 1, gross: 56000, discounts: 0, charges: 0, rounding: 0, net: 56000, averageOrder: 56000 },
       ]);
       // Each branch row adds up on its own (review of #205): gross − discount + tax & charges + rounding = net.
       for (const row of report.stores) expect(row.gross - row.discounts + row.charges + row.rounding).toBe(row.net);
       expect(report.channels).toEqual([
-        { channel: "dine_in", orders: 3, net: 111000 },
         { channel: "takeaway", orders: 1, net: 99000 },
+        { channel: "dine_in", orders: 2, net: 81000 },
       ]);
       expect(report.payments).toEqual([
         { method: "qris", name: "QRIS", count: 3, amount: 185000, refunded: 30000 },
         { method: "cash_at_counter", name: "Tunai", count: 1, amount: 25000, refunded: 0 },
       ]);
-      // Customization lines count toward their dish; the voided Banana Bread and the cancelled Matcha do not.
+      // Customization lines count toward their dish; the voided Banana Bread, the cancelled Matcha and the
+      // refunded order's Croissant do not.
       expect(report.dishes).toEqual([
         { dishId: a.kopi, name: "Es Kopi Susu", qty: 4, amount: 68000 + 56000 },
-        { dishId: a.croissant, name: "Croissant", qty: 2, amount: 57000 },
+        { dishId: a.croissant, name: "Croissant", qty: 1, amount: 27000 },
         { dishId: a.americano, name: "Americano", qty: 1, amount: 25000 },
       ]);
     });
@@ -230,19 +236,18 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       const report = await salesReport(db, owner(), dayFilter());
       expect(report.hours).toHaveLength(24);
       const busy = report.hours.filter((h) => h.orders > 0).map((h) => [h.hour, h.orders, h.net]);
-      // Tebet (UTC+7): 10:00 cash sale, 13:00 refunded sale, 23:30 takeaway. Canggu (UTC+8): 00:29.
+      // Tebet (UTC+7): 10:00 cash sale, 23:30 takeaway (the 13:00 order was refunded). Canggu (UTC+8): 00:29.
       expect(busy).toEqual([
         [0, 1, 56000],
         [10, 1, 25000],
-        [13, 1, 30000],
         [23, 1, 99000],
       ]);
     });
 
-    it("matches Counter's day close for one store and day", async () => {
-      const closing = await insert(sql<{ id: string }>`SELECT close_business_day(${a.tebet}::uuid, ${DAY}::date, NULL, 'system') AS id`);
+    it("matches Counter's day close for a store and day whose orders were all paid", async () => {
+      const closing = await insert(sql<{ id: string }>`SELECT close_business_day(${a.bali}::uuid, ${DAY}::date, NULL, 'system') AS id`);
       const snapshot = await db.selectFrom("daily_closings").selectAll().where("id", "=", closing.id).executeTakeFirstOrThrow();
-      const report = await salesReport(db, owner(), dayFilter({ store: a.tebet }));
+      const report = await salesReport(db, owner(), dayFilter({ store: a.bali }));
       expect({
         orders: report.summary.orders,
         cancelled: report.summary.cancelledOrders,
@@ -272,11 +277,27 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       );
     });
 
+    it("differs from the day close only by what did not sell: the day close counts the refunded order, the money matches (#372)", async () => {
+      // DECISIONS.md, ADR-014 amendment (#372): Tutup hari keeps counting every order that reached the till.
+      const closing = await insert(sql<{ id: string }>`SELECT close_business_day(${a.tebet}::uuid, ${DAY}::date, NULL, 'system') AS id`);
+      const snapshot = await db.selectFrom("daily_closings").selectAll().where("id", "=", closing.id).executeTakeFirstOrThrow();
+      const report = await salesReport(db, owner(), dayFilter({ store: a.tebet }));
+      const refunded = await db.selectFrom("orders").select(["grand_total", "subtotal"]).where("id", "=", orders.refunded).executeTakeFirstOrThrow();
+      expect(snapshot.order_count - report.summary.orders).toBe(1);
+      expect(Number(snapshot.net_sales) - report.summary.net).toBe(Number(refunded.grand_total));
+      expect(Number(snapshot.gross_sales) - report.summary.gross).toBe(Number(refunded.subtotal));
+      expect([report.summary.paid, report.summary.refunds]).toEqual([Number(snapshot.paid_total), Number(snapshot.refund_total)]);
+      const methods = await db.selectFrom("daily_closing_payments").selectAll().where("closing_id", "=", closing.id).execute();
+      expect(report.payments.map((p) => [p.method, p.count, p.amount, p.refunded]).sort()).toEqual(
+        methods.map((m) => [m.payment_method_code, m.payment_count, Number(m.amount), Number(m.refund_amount)]).sort(),
+      );
+    });
+
     it("reads a date range by business date and fills days without sales", async () => {
       const report = await salesReport(db, owner(), parseReportFilter({ from: "2026-09-30", to: NEXT, store: a.tebet }, NEXT));
       expect(report.daily).toEqual([
         { date: "2026-09-30", orders: 0, net: 0 },
-        { date: DAY, orders: 3, net: 154000 },
+        { date: DAY, orders: 2, net: 124000 },
         { date: NEXT, orders: 1, net: 20000 },
       ]);
     });
@@ -331,15 +352,74 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
       const byNo = (no: string) => result.items.find((o) => o.orderNo === no)!;
       expect(byNo("TBT-0003")).toMatchObject({ status: "cancelled" });
       expect(byNo("TBT-0003").grandTotal).toBeGreaterThan(0);
-      // A refunded order stays a sale, its refund shown apart, as on the Laporan.
+      // A refunded order gave its money back: listed, not sold (#372).
       expect(byNo("TBT-0006")).toMatchObject({ status: "refunded" });
-      const sold = result.items.filter((o) => !["pending_payment", "expired", "cancelled"].includes(o.status)).reduce((sum, o) => sum + o.grandTotal, 0);
+      const paid = ["paid", "paid_by_partner", "partially_refunded"];
+      const sold = result.items
+        .filter((o) => !["pending_payment", "expired", "cancelled", "refunded"].includes(o.status) && paid.includes(o.paymentStatus))
+        .reduce((sum, o) => sum + o.grandTotal, 0);
       expect(result.soldAmount).toBe(sold);
-      expect([result.soldCount, result.total]).toEqual([4, 7]);
+      expect([result.soldCount, result.total]).toEqual([3, 7]);
       expect(result).toMatchObject({ awaitingCount: 1, awaitingAmount: byNo("TBT-0004").grandTotal });
       // Picking a status that sold nothing still lists and counts its orders, at Rp0 sold.
       expect(await listStudioOrders(db, owner(), orderFilter({ status: "cancelled" }))).toMatchObject({ total: 1, soldCount: 0, soldAmount: 0, awaitingCount: 0 });
       expect(await listStudioOrders(db, owner(), orderFilter({ status: "expired" }))).toMatchObject({ total: 1, soldAmount: 0, awaitingAmount: 0, awaitingCount: 0 });
+    });
+
+    it("heads the list with the Laporan's net sales across paid, unpaid-counter, partly refunded, cancelled and test orders (#372)", async () => {
+      const MIXED = "2026-10-12";
+      const at = (hour: number) => `2026-10-12T0${hour}:00:00Z`;
+      const mixed = (extra: Record<string, string> = {}) => ({
+        list: () => listStudioOrders(db, owner(), parseOrderFilter({ from: MIXED, to: MIXED, ...extra }, MIXED)),
+        report: () => salesReport(db, owner(), parseReportFilter({ from: MIXED, to: MIXED, ...extra }, MIXED)),
+      });
+      // Paid at the counter.
+      const paid = await order({ key: "m-paid", merchant: a.merchant, store: a.tebet, no: "MIX-1", date: MIXED, placedAt: at(1), status: "completed", paymentStatus: "paid", subtotal: 40000 });
+      await payment(paid, a.cash, 40000);
+      // Taken at the counter, not paid yet: still to be paid, not sold.
+      await order({ key: "m-counter", merchant: a.merchant, store: a.tebet, no: "MIX-2", date: MIXED, placedAt: at(2), status: "placed", paymentStatus: "pay_at_counter", subtotal: 30000 });
+      // Paid 50.000, then a 20.000 line voided: Counter repriced it to 30.000 and gave 20.000 back.
+      const partly = await order({ key: "m-partly", merchant: a.merchant, store: a.tebet, no: "MIX-3", date: MIXED, placedAt: at(3), status: "completed", paymentStatus: "partially_refunded", subtotal: 30000 });
+      await item(partly, a.americano, "Americano", 1, 30000);
+      await item(partly, a.banana, "Banana Bread", 1, 20000, { voided: true });
+      const partlyPaid = await payment(partly, a.cash, 50000);
+      await sql`INSERT INTO refunds (order_id, payment_id, amount, reason, status) VALUES (${partly}, ${partlyPaid}, 20000, 'Salah input', 'succeeded')`.execute(db);
+      // Paid, then cancelled with everything given back.
+      const undone = await order({ key: "m-cancelled", merchant: a.merchant, store: a.tebet, no: "MIX-4", date: MIXED, placedAt: at(4), status: "cancelled", paymentStatus: "refunded", subtotal: 35000 });
+      const undonePaid = await payment(undone, a.cash, 35000);
+      await sql`INSERT INTO refunds (order_id, payment_id, amount, reason, status) VALUES (${undone}, ${undonePaid}, 35000, 'Batal', 'succeeded')`.execute(db);
+      // A test order (pesanan uji), marked paid: never in a report or the list.
+      await sql`INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, is_test, test_expires_at)
+                VALUES (${a.merchant}, ${a.tebet}, 'takeaway', ${MIXED}::date, 'MIX-UJI', ${at(5)}::timestamptz, 'completed', 'paid', 90000, 90000, true, now() + interval '1 day')`.execute(db);
+      // Waiting for its online payment, and one whose payment time ran out.
+      await order({ key: "m-online", merchant: a.merchant, store: a.tebet, no: "MIX-5", date: MIXED, placedAt: at(6), status: "pending_payment", paymentStatus: "pending", subtotal: 25000, channel: "takeaway" });
+      await order({ key: "m-expired", merchant: a.merchant, store: a.tebet, no: "MIX-6", date: MIXED, placedAt: at(7), status: "expired", paymentStatus: "unpaid", subtotal: 15000, channel: "takeaway" });
+
+      const list = await mixed().list();
+      const report = await mixed().report();
+      // X: the paid order and the partly refunded one at its repriced total, nothing subtracted twice.
+      expect(list.soldAmount).toBe(40000 + 30000);
+      expect(report.summary.net).toBe(list.soldAmount);
+      expect([list.soldCount, report.summary.orders]).toEqual([2, 2]);
+      // Net of refunds: what the sold orders' payments kept.
+      expect(report.summary.paid - report.summary.refunds).toBe(list.soldAmount);
+      // Y: the counter order not paid yet and the online one waiting; the expired one in neither.
+      expect([list.awaitingAmount, list.awaitingCount]).toEqual([30000 + 25000, 2]);
+      // Laporan names them when nothing is paid yet, with the order list's own count (review 5575218478 of #398).
+      expect(report.summary.unpaidOrders).toBe(list.awaitingCount);
+      // Every real order is listed; the test order is not.
+      expect(list.total).toBe(6);
+      expect(list.items.map((o) => o.orderNo)).not.toContain("MIX-UJI");
+      // The same number for a store, a channel and a status filter.
+      for (const extra of [{ store: a.tebet }, { store: a.bali }, { channel: "dine_in" }, { channel: "takeaway" }] as Record<string, string>[]) {
+        expect((await mixed(extra).list()).soldAmount, JSON.stringify(extra)).toBe((await mixed(extra).report()).summary.net);
+      }
+      expect(await listStudioOrders(db, owner(), parseOrderFilter({ from: MIXED, to: MIXED, payment: "pay_at_counter" }, MIXED))).toMatchObject({
+        total: 1,
+        soldAmount: 0,
+        awaitingAmount: 30000,
+        awaitingCount: 1,
+      });
     });
 
     it("filters by status, payment status, method, channel and order number", async () => {

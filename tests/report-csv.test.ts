@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CSV_BOM, csvField, csvLine, csvResponse } from "@/server/reports/csv";
 import { orderCsvLines, salesCsvLines } from "@/server/reports/export";
+import { REFUND_RULE, SALES_RULE, todayOrdersText } from "@/lib/reports/labels";
 import type { OrderRow } from "@/server/reports/orders";
 import { addDays, containsPattern, filterQuery, parseOrderFilter, parsePage, parseReportFilter } from "@/server/reports/filters";
 
@@ -205,7 +206,7 @@ describe("export rows", () => {
     const lines = [
       ...salesCsvLines(
         {
-          summary: { orders: 2, cancelledOrders: 1, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
+          summary: { orders: 2, cancelledOrders: 1, unpaidOrders: 0, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
           daily: [{ date: "2026-10-01", orders: 2, net: 50000 }],
           hours,
           stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000 }],
@@ -223,5 +224,22 @@ describe("export rows", () => {
     expect(lines).toContain("Per item,Es Kopi Susu,,2,56000\r\n");
     expect(lines).toContain("Per jam,09:00-09:59,2,,50000\r\n");
     expect(lines.filter((l) => l.startsWith("Per jam"))).toHaveLength(24);
+    // The notes state the rule the totals use (#372, review 5569655637 of #398): paid orders only.
+    const notes = lines.filter((l) => l.startsWith("Catatan")).join("");
+    expect(notes).toContain(SALES_RULE);
+    expect(notes).toContain(REFUND_RULE);
+    expect(notes).not.toContain("tetap masuk penjualan bersih");
+    // A card or QRIS refund is pending until staff mark it done; only then is it in Refund (review 5572836877).
+    expect(REFUND_RULE).toContain("setelah ditandai selesai");
+  });
+});
+
+// Studio home's "Penjualan hari ini" (review 5575155018 of #398): open bills are named, never "no orders".
+describe("today's orders line", () => {
+  it("names unpaid orders next to the paid ones, and alone when nothing is paid", () => {
+    expect(todayOrdersText({ orders: 3, unpaidOrders: 0 })).toBe("3 pesanan dibayar sejauh ini");
+    expect(todayOrdersText({ orders: 3, unpaidOrders: 2 })).toBe("3 pesanan dibayar, 2 belum dibayar");
+    expect(todayOrdersText({ orders: 0, unpaidOrders: 2 })).toBe("Belum ada penjualan dibayar. 2 pesanan belum dibayar.");
+    expect(todayOrdersText({ orders: 0, unpaidOrders: 0 })).toBe("Belum ada pesanan hari ini");
   });
 });

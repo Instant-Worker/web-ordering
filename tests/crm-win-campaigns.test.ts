@@ -82,8 +82,8 @@ describe("campaign rules", () => {
 
   it("accepts a complete campaign and refuses each missing or bad part", () => {
     expect(() => validateWinCampaign(base)).not.toThrow();
-    refuse({ name: " " }, /Nama kampanye/);
-    refuse({ kind: "spin" as never }, /jenis kampanye/);
+    refuse({ name: " " }, /Nama kartu gosok/);
+    refuse({ kind: "spin" as never }, /jenis kartu gosok/);
     refuse({ endsAt: base.startsAt }, /setelah tanggal mulai/);
     refuse({ minSpend: 0 }, /lebih dari Rp0/);
     refuse({ conditionType: "dish", conditionDishId: null }, /menu yang harus dipesan/);
@@ -210,7 +210,7 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
       expect((await listWinCampaigns(crm, menu.merchantId)).map((c) => c.id)).toEqual([mine]);
       expect((await listWinCampaigns(crm, other.merchantId)).map((c) => c.id)).toEqual([theirs]);
       await expect(saveWinCampaign(crm, menu.merchantId, theirs, campaign(menu), known(menu, [voucherId]))).rejects.toThrow(/tidak ditemukan/);
-      await expect(saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { storeIds: [other.storeIds[0]] }), known(menu, [voucherId]))).rejects.toThrow(/Toko/);
+      await expect(saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { storeIds: [other.storeIds[0]] }), known(menu, [voucherId]))).rejects.toThrow(/Cabang/);
       await expect(
         saveWinCampaign(crm, menu.merchantId, null, campaign(menu, { prizeType: "voucher", voucherProgramId: otherVoucherId }), known(menu, [voucherId])),
       ).rejects.toThrow(/Voucher hadiah/);

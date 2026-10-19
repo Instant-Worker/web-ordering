@@ -115,6 +115,63 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     expect(after.cashSales - before.cashSales).toBe(60_000);
   });
 
+  it("does not call a second payment in the same shift 'from another shift's order', for a guest order or a table bill (QA round 2, CTR-4)", async () => {
+    // QA saw "Pembayaran dari pesanan shift lain: 1 (Rp 31.000)" on the shift that took table 1's whole
+    // bill, both orders rung up during that shift. A shiftless order (a guest's QR order, or a bill of
+    // them) counts in the shift of its first till payment; a later payment in that same shift was read
+    // as money for another shift's order because it was not itself the first.
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    const split = await guestOrder(STORE, 60_000);
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: split, method: "cash_at_counter", amount: 20_000 } }));
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: split, method: "cash_at_counter", amount: 40_000 } }));
+
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-1").executeTakeFirstOrThrow();
+    const bill = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr", grand_total: 31_000, subtotal: 31_000 }).returning("id").executeTakeFirstOrThrow();
+    for (const total of [12_500, 18_500]) {
+      const id = await guestOrder(STORE, total);
+      await db.updateTable("orders").set({ table_session_id: bill.id, payment_status: "on_bill" }).where("id", "=", id).execute();
+    }
+    await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 11_000 } }));
+    await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 20_000 } }));
+
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    expect(after.orderCount - before.orderCount).toBe(3);
+    expect(after.salesTotal - before.salesTotal).toBe(91_000);
+    expect(after.cashSales - before.cashSales).toBe(91_000);
+    expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
+  });
+
+  it("never counts a test order's bill in the shift, nor its payment as another shift's (ADR-058, review 5577507920 of #499)", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-2").executeTakeFirstOrThrow();
+    const bill = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr", grand_total: 7_000, subtotal: 7_000 }).returning("id").executeTakeFirstOrThrow();
+    // A test order is one from its insert (is_test cannot change afterwards).
+    await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: `A${String(++orderNo).padStart(3, "0")}`,
+        subtotal: 7_000, grand_total: 7_000, rounding_mode: "none", status: "placed", payment_status: "on_bill", table_session_id: bill.id,
+        is_test: true, test_expires_at: new Date(NOON.getTime() + 3_600_000),
+      })
+      .execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 7_000 } }));
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    expect([after.orderCount - before.orderCount, after.salesTotal - before.salesTotal]).toEqual([0, 0]);
+    expect(after.otherShiftPayments).toEqual(before.otherShiftPayments);
+  });
+
+  it("breaks the shift's net sales into gross, discount, charges and rounding that add up, as the day close does (#451)", async () => {
+    const before = await data(call("GET", `shifts/${shiftId}`));
+    // 50.000 - 5.000 + 4.950 + 50 = 50.000.
+    const qr = await guestOrder(STORE, 50_000);
+    await db.updateTable("orders").set({ discount_total: 5_000, charge_total: 4_950, rounding_amount: 50 }).where("id", "=", qr).execute();
+    await data(call("POST", "payments", { body: { id: randomUUID(), orderId: qr, method: "cash_at_counter", amount: 50_000 } }));
+    const after = await data(call("GET", `shifts/${shiftId}`));
+    const delta = (key: string) => after[key] - before[key];
+    expect(["grossSales", "discountTotal", "chargeTotal", "roundingTotal", "salesTotal"].map(delta)).toEqual([50_000, 5_000, 4_950, 50, 50_000]);
+    expect(after.grossSales - after.discountTotal + after.chargeTotal + after.roundingTotal).toBe(after.salesTotal);
+  });
+
   it("counts an order taken in one shift and paid in the next only in the shift that took it", async () => {
     const earlier = await db
       .insertInto("cashier_shifts")
