@@ -1,0 +1,196 @@
+import ts from "typescript";
+
+/*
+ * Static scan for duplicate form fields (docs/principles/process.md, "PR gabungan"): two elements with the
+ * same literal `id` in one component, or two fields with the same literal `name` inside one <form>.
+ * A duplicate id breaks <label htmlFor> and getElementById; a duplicate name sends two values for one
+ * field, and the server reads one of them.
+ *
+ * Only literal values are compared (`id="x"`, `id={"x"}`, `id={`x`}`): an id built from a prop or a
+ * useId() differs per instance and cannot collide in source. Elements on different sides of a `? :`
+ * or a `&&`/`||`, or in two `return` statements of one function, never render together, so they may
+ * share a value. Radio buttons and checkboxes share a name by design, and so do submit buttons (only the
+ * one pressed sends its value), so they are left out of the name check. A literal id inside a .map()
+ * row repeats on every row and is reported on its own.
+ *
+ * The scan reads one file at a time: fields a form gets from another component are not compared with it.
+ */
+
+export interface FormFieldProblem {
+  file: string;
+  line: number;
+  kind: "id" | "name";
+  value: string;
+  /** Line of the first element with the same value. */
+  firstLine: number;
+}
+
+interface Seen {
+  node: ts.Node;
+  line: number;
+}
+
+/** Types whose fields share one name by design: one value is sent, or several make a list. */
+const GROUPED_TYPES = new Set(["radio", "checkbox", "submit"]);
+
+function attribute(element: ts.JsxOpeningLikeElement, name: string): ts.JsxAttribute | undefined {
+  for (const prop of element.attributes.properties) {
+    if (ts.isJsxAttribute(prop) && prop.name.getText() === name) return prop;
+  }
+  return undefined;
+}
+
+function literalValue(attr: ts.JsxAttribute | undefined): string | null {
+  const init = attr?.initializer;
+  if (!init) return null;
+  if (ts.isStringLiteral(init)) return init.text;
+  if (ts.isJsxExpression(init) && init.expression) {
+    const expr = init.expression;
+    if (ts.isStringLiteral(expr) || ts.isNoSubstitutionTemplateLiteral(expr)) return expr.text;
+  }
+  return null;
+}
+
+/**
+ * The outermost enclosing function: ids are compared per component, as one component renders one tree,
+ * and a callback inside its JSX belongs to it.
+ */
+function componentOf(node: ts.Node): ts.Node {
+  let current: ts.Node | undefined = node.parent;
+  let found: ts.Node | undefined;
+  while (current) {
+    if (ts.isFunctionDeclaration(current) || ts.isFunctionExpression(current) || ts.isArrowFunction(current)) {
+      found = current;
+    }
+    current = current.parent;
+  }
+  return found ?? node.getSourceFile();
+}
+
+/**
+ * Whether two nodes can never render together: they sit on different branches of the same conditional
+ * expression or logical expression.
+ */
+function exclusive(a: ts.Node, b: ts.Node): boolean {
+  const branchesOf = (node: ts.Node) => {
+    const path = new Map<ts.Node, ts.Node>();
+    let child = node;
+    let parent = node.parent;
+    while (parent) {
+      if (ts.isConditionalExpression(parent) || (ts.isBinaryExpression(parent) && isLogical(parent.operatorToken.kind))) path.set(parent, child);
+      child = parent;
+      parent = parent.parent;
+    }
+    return path;
+  };
+  const pathA = branchesOf(a);
+  const pathB = branchesOf(b);
+  for (const [split, branchA] of pathA) {
+    const branchB = pathB.get(split);
+    if (branchB && branchB !== branchA) return true;
+  }
+  // An early return and the final return of the same function.
+  const returnA = nearestReturn(a);
+  const returnB = nearestReturn(b);
+  return Boolean(returnA && returnB && returnA !== returnB && functionOf(returnA) === functionOf(returnB));
+}
+
+function inRowCallback(node: ts.Node): boolean {
+  for (let current = node.parent; current; current = current.parent) {
+    if (
+      (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
+      ts.isCallExpression(current.parent) &&
+      ts.isPropertyAccessExpression(current.parent.expression) &&
+      ["map", "flatMap"].includes(current.parent.expression.name.text)
+    )
+      return true;
+  }
+  return false;
+}
+
+function nearestReturn(node: ts.Node): ts.ReturnStatement | undefined {
+  for (let current = node.parent; current; current = current.parent) {
+    if (ts.isReturnStatement(current)) return current;
+    if (isFunction(current)) return undefined;
+  }
+  return undefined;
+}
+
+function functionOf(node: ts.Node): ts.Node | undefined {
+  for (let current = node.parent; current; current = current.parent) if (isFunction(current)) return current;
+  return undefined;
+}
+
+function isFunction(node: ts.Node): boolean {
+  return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node);
+}
+
+function isLogical(kind: ts.SyntaxKind): boolean {
+  return kind === ts.SyntaxKind.AmpersandAmpersandToken || kind === ts.SyntaxKind.BarBarToken || kind === ts.SyntaxKind.QuestionQuestionToken;
+}
+
+function openingOf(node: ts.Node): ts.JsxOpeningLikeElement | null {
+  if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) return node;
+  return null;
+}
+
+function tagName(element: ts.JsxOpeningLikeElement): string {
+  return element.tagName.getText();
+}
+
+/** Scans one .tsx source and returns its duplicate ids and duplicate names within a form. */
+export function scanFormFields(file: string, source: string): FormFieldProblem[] {
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const problems: FormFieldProblem[] = [];
+  const ids = new Map<ts.Node, Map<string, Seen[]>>();
+  const forms: ts.JsxElement[] = [];
+
+  const record = (seen: Seen[], node: ts.Node, kind: "id" | "name", value: string) => {
+    const clash = seen.find((s) => !exclusive(s.node, node));
+    if (clash) problems.push({ file, line: lineOf(node), kind, value, firstLine: clash.line });
+    seen.push({ node, line: lineOf(node) });
+  };
+
+  const visit = (node: ts.Node) => {
+    if (ts.isJsxElement(node) && tagName(node.openingElement) === "form") forms.push(node);
+    const element = openingOf(node);
+    if (element) {
+      const id = literalValue(attribute(element, "id"));
+      // A literal id on an element rendered per row of a .map() repeats on every row.
+      if (id !== null && inRowCallback(element)) problems.push({ file, line: lineOf(element), kind: "id", value: id, firstLine: lineOf(element) });
+      else if (id !== null) {
+        const scope = componentOf(element);
+        const byValue = ids.get(scope) ?? new Map<string, Seen[]>();
+        ids.set(scope, byValue);
+        const seen = byValue.get(id) ?? [];
+        byValue.set(id, seen);
+        record(seen, element, "id", id);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  for (const form of forms) {
+    const names = new Map<string, Seen[]>();
+    const walk = (node: ts.Node) => {
+      // A nested <form> is invalid HTML; its fields are checked on their own pass.
+      if (node !== form && ts.isJsxElement(node) && tagName(node.openingElement) === "form") return;
+      const element = openingOf(node);
+      if (element && /^[a-z]/.test(tagName(element))) {
+        const name = literalValue(attribute(element, "name"));
+        // A <button> submits by default, so it groups like type="submit" unless it says otherwise.
+        const type = literalValue(attribute(element, "type")) ?? (tagName(element) === "button" ? "submit" : null);
+        if (name !== null && !(type && GROUPED_TYPES.has(type))) {
+          const seen = names.get(name) ?? [];
+          names.set(name, seen);
+          record(seen, element, "name", name);
+        }
+      }
+      ts.forEachChild(node, walk);
+    };
+    walk(form);
+  }
+  return problems.sort((x, y) => x.line - y.line);
+}

@@ -28,4 +28,23 @@ Some stages ask for more when a change touches a risky path (G6). The list lives
 
 ## Size
 
-Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into PRs that each target `main`, one unit of the plan each, opened one after another; stacked PRs are not allowed (`git.md` P4). CI warns above the limit and does not fail.
+Keep a PR under about 1,000 changed lines, not counting `package-lock.json`, `docs/plans/`, `src/server/db/types.ts` and screenshots. Split larger work into PRs that each target `main`, one unit of the plan each, opened one after another; stacked PRs are not allowed (`git.md` P4). CI warns above the limit and does not fail. A PR gabungan has its own limit, below.
+
+## PR gabungan (bundled PR)
+
+A PR gabungan carries the work of several source PRs to `main` in one PR (issue #509). The usual stages still apply; these rules come on top.
+
+- **Size and goal.** At most 5 source PRs and about 2,500 code lines, all serving one goal. The owner may allow a larger bundle for a single feature; its commits still stay split per part.
+- **Commits.** One commit per part. Each merge-conflict resolution is its own commit, and its message says what was kept and why.
+- **Before opening.** Run every suite the bundle touches, not only the source PRs' own suites. Check for duplicate form field ids and names: `tests/form-fields.test.ts` scans `src/app` and `src/components` and fails CI on a duplicate id in a component or a duplicate `name` inside one form.
+- **Reverse case.** A follow-up that changes behaviour carries a test for the reverse case. Example: a cart line removed in another tab.
+- **Majors.** Every major finding that reaches review gets a guard test in the same PR.
+- **Risky paths.** A payment or migration path may share a bundle with UI only when the goal is the same, and then the bundle stays under about 1,500 lines.
+- **Description.** The PR body lists "PR asal → yang harus terlihat": each source PR, and what QA should see on screen because of it.
+- **QA smoke before merge.**
+  - The bundle opens with the `do-not-merge` label.
+  - QA runs a 15–20 minute smoke on a local build of the PR head, on the touched screens only: open, fill, save, reload, and check that the value persisted.
+  - QA removes the label when the smoke passes.
+  
+  `Auto merge` already holds a PR labelled `do-not-merge` (`git.md` P4), so ADR-060's flow is unchanged.
+- **After merge.** QA tests the UI changes on production right after the deploy.
