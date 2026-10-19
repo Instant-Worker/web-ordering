@@ -50,7 +50,10 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
     if (FINAL.has(order.status) && !refundPending) return;
     const started = Date.now();
     let timer = 0;
+    // A check still on its way when the page goes neither updates it nor schedules another (#500 review).
+    let cancelled = false;
     const schedule = () => {
+      if (cancelled) return;
       const elapsed = Date.now() - started;
       if (refundOnly && elapsed >= REFUND_STOP_AFTER_MS) {
         setRefundPaused(true);
@@ -61,12 +64,15 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
     const tick = async () => {
       if (document.visibilityState === "visible") {
         const next = await fetchOrder(tenant.slug, order.id);
-        if (next) setOrder(next);
+        if (next && !cancelled) setOrder(next);
       }
       schedule();
     };
     schedule();
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [order.id, order.status, refundPending, refundOnly, refundRound, tenant.slug]);
 
   async function reloadRefund() {
