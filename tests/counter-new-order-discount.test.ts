@@ -69,8 +69,9 @@ describe.skipIf(!testDatabaseUrl)("an over-limit discount on a new Counter order
     discounts: [{ id: randomUUID(), reason: "Teman pemilik", ...discount }],
     ...extra,
   });
+  /** The manager is shown the two-croissant cart: Rp40.000. */
   const approveNew = (orderId: string, value: Record<string, unknown>, opts: { session?: string; now?: Date } = {}) =>
-    call("POST", "approvals", { ...opts, body: { action: "discount", orderId, newOrder: true, managerId: member.budi, pin: PIN, reason: "Teman pemilik", ...value } });
+    call("POST", "approvals", { ...opts, body: { action: "discount", orderId, newOrder: true, subtotal: 40_000, managerId: member.budi, pin: PIN, reason: "Teman pemilik", ...value } });
   const approvalRow = (id: string) => db.selectFrom("manager_approvals").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
 
   beforeAll(async () => {
@@ -177,6 +178,38 @@ describe.skipIf(!testDatabaseUrl)("an over-limit discount on a new Counter order
     expect(copy.status).toBe(409);
   });
 
+  // Review 5568534972 of #371: a PIN for 50% of Rp40.000 must not pay 50% of Rp400.000.
+  it("refuses the approval for a bigger basket than the manager saw, and leaves it unused", async () => {
+    const id = randomUUID();
+    const approval = data(await approveNew(id, { percent: "50" }));
+    const bigger = await call("POST", "orders", {
+      body: orderBody(id, { percent: "50" }, { approvalId: approval.approvalId, items: [{ id: randomUUID(), dishId: croissant, qty: 20 }] }),
+    });
+    expect(bigger.status).toBe(403);
+    expect(bigger.body.error).toMatchObject({ message: "Isi pesanan berubah. Minta PIN lagi.", details: { reason: "approval_basket_changed" } });
+    expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
+    expect(await approvalRow(approval.approvalId)).toMatchObject({ order_id: null, used_at: null });
+    // An amount approval is bound to the basket too.
+    const amountId = randomUUID();
+    const amount = data(await approveNew(amountId, { amount: 15_000 }));
+    const moreDishes = await call("POST", "orders", {
+      body: orderBody(amountId, { amount: 15_000 }, { approvalId: amount.approvalId, items: [{ id: randomUUID(), dishId: croissant, qty: 3 }] }),
+    });
+    expect(moreDishes.body.error?.details).toMatchObject({ reason: "approval_basket_changed" });
+  });
+
+  it("refuses an over-limit order with two manual discounts, and says to add the second after", async () => {
+    const id = randomUUID();
+    const refused = await call("POST", "orders", {
+      body: orderBody(id, { percent: "30" }, { discounts: [{ id: randomUUID(), percent: "30", reason: "Teman" }, { id: randomUUID(), amount: 1_000, reason: "Koreksi" }] }),
+    });
+    expect(refused.status).toBe(422);
+    expect(refused.body.error).toMatchObject({
+      message: "Diskon di atas 20% perlu PIN manajer per diskon. Kirim pesanan dengan satu diskon, lalu tambahkan diskon lain dari menu Pesanan.",
+      details: { reason: "one_discount_per_approval", limitPercent: 20 },
+    });
+  });
+
   it("matches an amount discount to the rupiah, and refuses an expired approval", async () => {
     const id = randomUUID();
     const approval = data(await approveNew(id, { amount: 15_000 }));
@@ -197,6 +230,9 @@ describe.skipIf(!testDatabaseUrl)("an over-limit discount on a new Counter order
 
     const cancel = await call("POST", "approvals", { body: { action: "cancel", orderId: randomUUID(), newOrder: true, managerId: member.budi, pin: PIN, reason: "x" } });
     expect(cancel.status).toBe(400);
+    // Without the basket the manager saw, there is nothing to bind the percent to.
+    const noSubtotal = await approveNew(randomUUID(), { percent: "50", subtotal: undefined });
+    expect(noSubtotal.body.error?.details).toMatchObject({ field: "subtotal" });
 
     // Rina may not discount at all on a new order; no PIN is asked or used for it.
     const before = await db.selectFrom("manager_pin_attempts").select("id").execute();

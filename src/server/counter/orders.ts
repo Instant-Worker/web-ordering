@@ -443,11 +443,14 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   if (discount > 0 && !ctx.offline) {
     const limit = await discountPinLimit(ctx);
     if (limit < 100 && discount * 100 > limit * deviceSubtotal) {
-      // One approval covers one discount, as on an existing order; the app sends a cart's discount as one.
+      // One approval covers one discount, as on an existing order. With several, the order goes with one
+      // and the next is added once it exists, each with its own approval (review 5568534972 of #371).
       if (discounts.length !== 1) {
-        throw new CounterError("unprocessable", `Diskon di atas ${limit}% perlu PIN manajer untuk satu diskon. Jadikan satu diskon lalu kirim lagi.`, {
-          reason: "one_discount_per_approval",
-        });
+        throw new CounterError(
+          "unprocessable",
+          `Diskon di atas ${limit}% perlu PIN manajer per diskon. Kirim pesanan dengan satu diskon, lalu tambahkan diskon lain dari menu Pesanan.`,
+          { reason: "one_discount_per_approval", limitPercent: limit },
+        );
       }
       const [only] = discounts;
       approval = await authorize(
@@ -459,7 +462,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
           message: limit === 0 ? "Setiap diskon manual di cabang ini perlu PIN manajer." : `Diskon di atas ${limit}% dari subtotal perlu PIN manajer.`,
           details: { limitPercent: limit },
         },
-        { newOrder: true },
+        { newOrder: { subtotal: deviceSubtotal } },
       );
     }
   }
@@ -575,7 +578,7 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       )
       .execute();
   }
-  if (approval.approvalId) await attachNewOrderApproval(ctx, approval.approvalId, input.id, { amount: discount, subtotal: totals.subtotal });
+  if (approval.approvalId) await attachNewOrderApproval(ctx, approval.approvalId, input.id);
   await db
     .insertInto("order_status_history")
     .values({ order_id: input.id, to_status: "placed", actor_type: "staff", actor_id: ctx.actor.membershipId, note: "Servana Counter", created_at: ctx.at })

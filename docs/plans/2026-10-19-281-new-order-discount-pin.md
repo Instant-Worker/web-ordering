@@ -46,12 +46,14 @@ The first option in the issue: an approval tied to the client-made order id befo
 
 ## Definition of Done
 
-- [ ] An over-limit discount on a new order goes through with a valid approval.
-- [ ] Without an approval it is refused with `approval_required`.
-- [ ] A replayed command does not use the approval a second time.
-- [ ] The approval is refused for another amount or percent, another order id, another cashier, and after 5 minutes.
-- [ ] Offline, nothing is spent.
-- [ ] The new tests fail on main.
+- [x] An over-limit discount on a new order goes through with a valid approval ("takes the discount with a manager's PIN in the same step…").
+- [x] Without an approval it is refused with `approval_required` ("without an approval, refuses…").
+- [x] A replayed command does not use the approval a second time (same test: `idempotent-replayed`, `used_at` unchanged, one discount row).
+- [x] The approval is refused for another amount or percent, another order id, another cashier, and after 5 minutes (same test; "matches an amount discount… expired").
+- [x] The approval is refused for a different basket than the manager saw, and stays unused ("refuses the approval for a bigger basket…", review 5568534972).
+- [x] An over-limit order with two manual discounts says to add the second after ("refuses an over-limit order with two manual discounts…").
+- [x] Offline, nothing is spent ("offline, a holder still acts…").
+- [x] The new tests fail on main (3 of the first 6 with main's `orders.ts`; the others assert refusals main also gives).
 
 ## Verification
 
@@ -61,6 +63,12 @@ The first option in the issue: an approval tied to the client-made order id befo
 ## Rollout
 
 Migration `0073` runs on start before the new code serves (ADR-031). It is additive: the previous version always writes `order_id`. Roll back by reverting the PR. The migration stays, since it is never edited or reverted, and the old code ignores the new column.
+
+## Review 5568534972
+
+- Blocker: bound to the percent, not the basket. The app now sends the cart subtotal with `POST approvals`, it is stored in `payload.subtotal`, and `createOrder` refuses any other basket.
+- `one_discount_per_approval` now says what to do (send with one, add the next on the order) and has a test.
+- `NOT VALID` on the CHECK.
 
 ## Plan review
 

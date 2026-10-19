@@ -22,6 +22,8 @@ export interface ApprovalAsk {
   /** With `newOrder`, the id the app made for the order it is about to send (#281). */
   orderId: string;
   newOrder?: boolean;
+  /** With `newOrder`: the cart subtotal the manager approves the discount against. */
+  subtotal?: number;
   reason: string;
   /** What is being approved, said to the manager ("1× Croissant", "Batalkan pesanan A012"). */
   summary: string;
@@ -120,7 +122,7 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
       const approval = await client.send<{ approvalId: string }>("POST", "approvals", {
         action: ask.action,
         orderId: ask.orderId,
-        ...(ask.newOrder ? { newOrder: true } : {}),
+        ...(ask.newOrder ? { newOrder: true, subtotal: ask.subtotal } : {}),
         managerId: chosen,
         pin: full,
         reason: ask.reason,

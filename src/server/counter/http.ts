@@ -190,6 +190,8 @@ const approvalInput = object({
   orderId: uuid,
   /** `orderId` is the id the app made for an order it has not sent yet (#281); discounts only. */
   newOrder: optional(boolean),
+  /** With `newOrder`: the cart subtotal shown to the manager; the approval is for that basket only. */
+  subtotal: optional(int({ min: 1, max: RUPIAH_MAX })),
   managerId: uuid,
   pin: string({ min: 1, max: 12 }),
   reason: string({ max: 300 }),
@@ -219,7 +221,7 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
   } else {
     request = { action: "cancel" };
   }
-  const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, newOrder: body.newOrder === true, reason: body.reason, request }, env.now);
+  const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, newOrder: body.newOrder === true, subtotal: body.subtotal, reason: body.reason, request }, env.now);
   return ok(approval);
 });
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));

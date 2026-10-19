@@ -41,6 +41,8 @@ interface Checkout {
   session: { id: string; key: string; tableId: string } | null;
   /** The cart's discount as sent, so a manager approves exactly that (#281). */
   discount: { amount?: number; percent?: string; reason: string } | null;
+  /** The cart subtotal sent with the order; a new order's approval is given for exactly this basket. */
+  subtotal: number;
   /** A manager's approval for that discount, asked for this order's id before it was sent. */
   approvalId?: string;
 }
@@ -155,6 +157,7 @@ export function PosScreen() {
       checkout.current = {
         signature,
         discount: discounts[0] ?? null,
+        subtotal: totals.subtotal,
         key: client.newId(),
         session: onTable && table && !table.session ? { id: client.newId(), key: client.newId(), tableId: table.id } : null,
         body: {
@@ -197,6 +200,7 @@ export function PosScreen() {
             action: "discount",
             orderId: c.body.id,
             newOrder: true,
+            subtotal: c.subtotal,
             reason: d.reason,
             summary: `Diskon ${d.amount !== undefined ? rupiah(d.amount) : `${d.percent}%`} · pesanan baru`,
             ...(d.amount !== undefined ? { amount: d.amount } : { percent: d.percent }),

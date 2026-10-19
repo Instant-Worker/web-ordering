@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { consumeRate, rateAvailable, rateRule } from "@/server/limits";
 import { percentOf } from "@/server/pricing/order-pricing";
@@ -120,6 +120,12 @@ export interface ApprovalInput {
   orderId: string;
   /** A discount for the order the cashier is still ringing up (#281): no order row exists yet. */
   newOrder?: boolean;
+  /**
+   * With `newOrder`: the cart subtotal the manager was shown, in rupiah. The approval is for that basket,
+   * and `createOrder` refuses it for any other (review 5568534972 of #371): 50% of Rp40.000 is not 50%
+   * of Rp400.000.
+   */
+  subtotal?: number;
   reason: string;
   request: ApprovalRequest;
 }
@@ -138,9 +144,12 @@ async function approvalTarget(db: Kysely<DB>, device: CounterDevice, actor: Coun
       throw new CounterError("invalid_input", "Izin untuk pesanan baru hanya untuk diskon.", { field: "newOrder" });
     }
     requirePermission(actor, APPROVAL_PERMISSION.discount);
+    if (input.subtotal === undefined || !Number.isSafeInteger(input.subtotal) || input.subtotal < 1) {
+      throw new CounterError("invalid_input", "subtotal: wajib untuk diskon pesanan baru", { field: "subtotal" });
+    }
     const taken = await db.selectFrom("orders").select("id").where("id", "=", input.orderId).executeTakeFirst();
     if (taken) throw new CounterError("conflict", NEW_ORDER_ID_TAKEN_MESSAGE, { orderId: input.orderId });
-    return { orderId: null, newOrderId: input.orderId, subtotal: null };
+    return { orderId: null, newOrderId: input.orderId, subtotal: input.subtotal };
   }
   const order = await db
     .selectFrom("orders")
@@ -185,9 +194,9 @@ export async function requestApproval(db: Kysely<DB>, device: CounterDevice, act
   await pruneAttempts(db, device.id, now);
 
   const payload: Record<string, unknown> = { match: approvalMatch(input.request) };
-  // A new order has no subtotal yet: `attachNewOrderApproval` adds the rupiah once it is priced.
+  // A new order's subtotal is the cart the manager was shown; `createOrder` spends the approval only on it.
   if (order.newOrderId) payload.newOrder = true;
-  if (input.request.action === "discount" && order.subtotal !== null) {
+  if (input.request.action === "discount") {
     const subtotal = order.subtotal;
     const amount = input.request.percent !== undefined ? percentOf(subtotal, input.request.percent) : (input.request.amount ?? 0);
     // What the approval log shows: the rupiah and its share of the subtotal at the time it was asked.
@@ -310,8 +319,11 @@ export async function authorize(
   approvalId: string | undefined,
   /** Set when even a holder of the permission needs a PIN online (a discount over the store's limit). */
   overLimit?: { message: string; details: Record<string, unknown> },
-  /** `orderId` is the id of the order being written now, which the approval named before it existed (#281). */
-  opts: { newOrder?: boolean } = {},
+  /**
+   * `orderId` is the id of the order being written now, which the approval named before it existed
+   * (#281), and `subtotal` is that order's: the approval must have been given for the same basket.
+   */
+  opts: { newOrder?: { subtotal: number } } = {},
 ): Promise<Authorization> {
   const permission = APPROVAL_PERMISSION[request.action];
   const holds = ctx.actor.permissions.has(permission);
@@ -342,28 +354,26 @@ export async function authorize(
   if (approval.action !== request.action) throw new CounterError("forbidden", APPROVAL_OTHER_ACTION_MESSAGE, { reason: "approval_invalid" });
   if (approval.used_at) throw new CounterError("forbidden", "Izin manajer ini sudah dipakai. Minta lagi.", { reason: "approval_used" });
   if (approval.expires_at <= ctx.now) throw new CounterError("forbidden", "Izin manajer sudah lewat 5 menit. Minta lagi.", { reason: "approval_expired" });
-  const payload = approval.payload as { match?: unknown } | null;
+  const payload = approval.payload as { match?: unknown; subtotal?: unknown } | null;
   if (!sameMatch(payload?.match, approvalMatch(request))) {
     throw new CounterError("forbidden", "Izin manajer untuk perubahan lain. Minta lagi untuk perubahan ini.", { reason: "approval_mismatch" });
+  }
+  // A percent of a new order is rupiah only against the basket the manager saw (review 5568534972 of #371).
+  if (opts.newOrder && payload?.subtotal !== opts.newOrder.subtotal) {
+    throw new CounterError("forbidden", "Isi pesanan berubah. Minta PIN lagi.", { reason: "approval_basket_changed" });
   }
   await ctx.db.updateTable("manager_approvals").set({ used_at: ctx.now }).where("id", "=", approval.id).where("used_at", "is", null).execute();
   return { approvalId: approval.id, approvedBy: approval.approved_by };
 }
 
 /**
- * Ties a new-order approval to the order once its row is written, in the same transaction (#281), and
- * adds what the log shows for an approval asked on an existing order: the rupiah and its share of the
- * subtotal, here as the order was priced.
+ * Ties a new-order approval to the order once its row is written, in the same transaction (#281). The
+ * log's rupiah and share were recorded when it was asked, against the same basket.
  */
-export async function attachNewOrderApproval(ctx: CounterContext, approvalId: string, orderId: string, log: { amount: number; subtotal: number }) {
-  const extra = {
-    amount: log.amount,
-    percentOfSubtotal: log.subtotal > 0 ? Math.round((log.amount * 1000) / log.subtotal) / 10 : null,
-    subtotal: log.subtotal,
-  };
+export async function attachNewOrderApproval(ctx: CounterContext, approvalId: string, orderId: string) {
   await ctx.db
     .updateTable("manager_approvals")
-    .set({ order_id: orderId, payload: sql`payload || ${JSON.stringify(extra)}::jsonb` })
+    .set({ order_id: orderId })
     .where("id", "=", approvalId)
     .where("new_order_id", "=", orderId)
     .where("merchant_id", "=", ctx.device.merchantId)
