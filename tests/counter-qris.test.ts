@@ -454,6 +454,29 @@ describe.skipIf(!testDatabaseUrl)("QRIS shown on the counter against PostgreSQL"
       await handleMidtransNotification(db, notification(skipped, 50_000, "settlement"), deps(), NOON);
       expect(await receipts(skippedOrder)).toHaveLength(0);
       expect(await data(call("GET", `payments/${skipped}`))).toMatchObject({ printError: null, printSkipped: "takeaway_receipt_off" });
+
+      // A table's bill: cash for a part, QRIS for the rest; the bill (not a receipt) is queued, once.
+      const bills = (sessionId: string) => db.selectFrom("print_jobs").select(["printer_id", "device_id", "type"]).where("table_session_id", "=", sessionId).where("type", "=", "bill").execute();
+      const takenTables = await db.selectFrom("table_sessions").select("table_id").where("status", "in", ["open", "bill_requested"]).execute();
+      const freeTable = (await db
+        .selectFrom("dining_tables")
+        .select("id")
+        .where("store_id", "=", STORE)
+        .where("id", "not in", [tableId, ...takenTables.map((t) => t.table_id)])
+        .orderBy("code")
+        .executeTakeFirstOrThrow()).id;
+      const sessionId = randomUUID();
+      await data(call("POST", "table-sessions", { body: { id: sessionId, tableId: freeTable, guestCount: 2 } }));
+      await data(call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [{ id: randomUUID(), dishId: dish, qty: 2 }], printKitchen: false } }));
+      await data(call("POST", "payments", { body: { id: randomUUID(), tableSessionId: sessionId, method: "cash_at_counter", amount: 30_000 } }));
+      expect(await bills(sessionId)).toHaveLength(0);
+      const rest = randomUUID();
+      await data(qris({ tableSessionId: sessionId }, 70_000, rest));
+      midtrans.set(rest, "settlement");
+      expect((await handleMidtransNotification(db, notification(rest, 70_000, "settlement"), deps(), NOON)).outcome).toBe("paid");
+      await handleMidtransNotification(db, notification(rest, 70_000, "settlement"), deps(), NOON);
+      expect(await data(call("GET", `payments/${rest}`, { now: new Date(NOON.getTime() + 10_000) }))).toMatchObject({ payment: { status: "paid" }, tableSession: { status: "paid" }, printError: null });
+      expect(await bills(sessionId)).toEqual([{ printer_id: printer.id, device_id: (await paymentRow(rest)).device_id, type: "bill" }]);
     } finally {
       await db.updateTable("merchant_settings").set({ print_takeaway_receipt: true }).where("merchant_id", "=", MERCHANT).execute();
       await db.updateTable("printers").set({ is_active: false }).where("id", "=", printer.id).execute();
