@@ -767,6 +767,7 @@ export interface DiningTables {
   code: string;
   id: Generated<string>;
   is_active: Generated<boolean>;
+  previous_qr_token: string | null;
   qr_rotated_at: Timestamp | null;
   qr_token: string;
   store_id: string;
@@ -1874,6 +1875,23 @@ export interface StoreClosures {
   store_id: string;
 }
 
+export interface StoreCopies {
+  after_hash: string;
+  batch_id: string;
+  changes: Generated<Json>;
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  groups: string[];
+  id: Generated<string>;
+  keep_target_prices: boolean;
+  merchant_id: string;
+  snapshot: Json;
+  source_store_id: string;
+  target_store_id: string;
+  undone_at: Timestamp | null;
+  undone_by: string | null;
+}
+
 export interface StoreDishPrices {
   channel: string;
   dish_id: string;
@@ -1962,6 +1980,7 @@ export interface Stores {
   cover_key: string | null;
   cover_url: string | null;
   created_at: Generated<Timestamp>;
+  creation_key: string | null;
   deleted_at: Timestamp | null;
   id: Generated<string>;
   is_active: Generated<boolean>;
@@ -2249,6 +2268,7 @@ export interface DB {
   stock_movements: StockMovements;
   store_channels: StoreChannels;
   store_closures: StoreClosures;
+  store_copies: StoreCopies;
   store_dish_prices: StoreDishPrices;
   store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
