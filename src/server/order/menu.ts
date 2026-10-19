@@ -15,7 +15,8 @@ import { storeOrderingState, type OrderingState } from "@/server/stores/availabi
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import { localClock, rangesContain, type HoursRange } from "@/server/stores/hours";
 import { offeredMethodCodes } from "@/lib/stores/method-order";
-import { effectiveTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
+import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import type {
   AmountRange,
   GuestPayment,
@@ -693,17 +694,33 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
   menuChannels.forEach((channel, index) => {
     menus[serviceModeOf[channel]] = menuList[index];
   });
-  // No channel this link can order through: the menu is still shown, as an e-menu.
-  const ordering: OrderingState = entry.channels.length ? storeState : { ...storeState, mode: "view_only" };
   // Open bill needs the table's QR; from any other link the guest pays at the counter.
   const guestPayment: Partial<Record<ServiceMode, GuestPayment>> = {};
-  for (const channel of entry.channels) {
-    // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034).
+  // Without the gateway a pay-first channel is paid at the counter for now, as placement does (ADR-034),
+  // but only while the till can take the money; otherwise the guest cannot order on it (guestTiming, #201).
+  const storedTiming = (channel: GuestChannel) => {
     const stored = channelRows.find((row) => row.channel === channel)?.payment_timing;
-    const timing = effectiveTiming(isPaymentTiming(stored) ? stored : "pay_per_order", Boolean(gateway));
+    return isPaymentTiming(stored) ? stored : "pay_per_order";
+  };
+  const tillOn =
+    Boolean(gateway) || !entry.channels.some((channel) => storedTiming(channel) === "pay_per_order")
+      ? true
+      : (await storesTakingCounterMoney(db, merchant.id, [entry.storeId])).has(entry.storeId);
+  const orderable: GuestChannel[] = [];
+  for (const channel of entry.channels) {
+    const timing = guestTiming(storedTiming(channel), Boolean(gateway), tillOn);
+    if (timing === null) continue;
+    orderable.push(channel);
     guestPayment[serviceModeOf[channel]] =
       timing === "pay_at_counter" ? "counter" : timing === "open_bill" ? (entry.table ? "bill" : "counter") : "online";
   }
+  // No channel this link can order through: the menu is still shown, as an e-menu. When the link has
+  // channels but none can take payment, it says so (the guest is told to order at the cashier).
+  const ordering: OrderingState = !entry.channels.length
+    ? { ...storeState, mode: "view_only" }
+    : !orderable.length
+      ? { mode: storeState.mode, open: false, reason: "no_payment" }
+      : storeState;
   // The questions checkout asks on each mode: the order mode's form, else the channel's own (ADR-038).
   const forms: Partial<Record<ServiceMode, FormField[]>> = {};
   for (const channel of entry.channels) {
@@ -731,7 +748,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       locationName: entry.storeName,
       currency: "IDR",
       theme,
-      serviceModes: entry.channels.map((channel) => serviceModeOf[channel]),
+      // A channel guests cannot pay on is not offered while another one can be ordered on (#201).
+      serviceModes: (orderable.length ? orderable : entry.channels).map((channel) => serviceModeOf[channel]),
       paymentChannels: payment.channels,
       paymentLimits: payment.limits,
       // Without a gateway account no online payment is offered; the guest pays at the counter (ADR-034).

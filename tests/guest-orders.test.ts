@@ -372,8 +372,11 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect((await quote()).code).toBe("below_minimum");
     await setChannel("takeaway", { min_order_amount: 0 });
 
-    // Paid online first without a connected gateway: paid at the counter for now (ADR-034).
+    // Paid online first without a connected gateway: paid at the counter for now (ADR-034), but only
+    // while the till can take the money (review 5566073407 of #201); the seed has no Tunai.
     await setChannel("takeaway", { payment_timing: "pay_per_order" });
+    expect(await quote()).toMatchObject({ code: "no_payment" });
+    await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" }).onConflict((oc) => oc.doNothing()).execute();
     expect((await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, cart, NOON)).payment).toBe("counter");
 
     // Dine in is not on a takeaway link.

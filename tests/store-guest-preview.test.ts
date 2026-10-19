@@ -175,6 +175,21 @@ describe("guestPreview", () => {
     expect(guestPreview(nostroKemang(), { ...atTable, status: "outside_hours" }).block).toBe("outside_hours");
   });
 
+  it("draws 'bayar tiap pesan' as paid at the counter while no gateway is on, as the guest page does (review 5566073407 of #201)", () => {
+    expect(guestPreview(nostroKemang(), { ...atTable, gatewayOn: false, tillOn: true })).toMatchObject({ payment: "counter", block: null });
+    expect(guestPreview(nostroKemang(), { ...atTable, gatewayOn: true, tillOn: false })).toMatchObject({ payment: "online", block: null });
+  });
+
+  it("shows no way to order while neither the gateway nor the till can take money (#201)", () => {
+    const model = guestPreview(nostroKemang(), { ...onLink, gatewayOn: false, tillOn: false });
+    expect(model).toMatchObject({ block: "no_payment", payment: null, serviceModes: ["TAKEAWAY"] });
+    // A channel paid at the counter is not affected; it is the one the link offers.
+    const draft = nostroKemang();
+    draft.channels.dine_in.dineInMode = "counter";
+    draft.channels.dine_in.paymentTiming = "pay_at_counter";
+    expect(guestPreview(draft, { ...onLink, gatewayOn: false, tillOn: false })).toMatchObject({ block: null, serviceModes: ["DINE_IN"], payment: "counter" });
+  });
+
   it("puts open bill orders on the table's bill at a table QR only", () => {
     const draft = nostroKemang();
     draft.channels.dine_in.paymentTiming = "open_bill";

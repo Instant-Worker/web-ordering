@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PaymentFallbackBanner, PayPerOrderFallbackNote } from "@/components/admin/PaymentFallbackBanner";
+import { PaymentFallbackBanner, PayPerOrderFallbackNote, fallbackText } from "@/components/admin/PaymentFallbackBanner";
 import { checkoutMode } from "@/lib/ordering/checkout-mode";
 import { demoPrefix } from "@/lib/ordering/demo-payment";
 
@@ -33,8 +33,15 @@ describe("which checkout a guest sees (#162)", () => {
 });
 
 describe("Studio's pay-at-counter banner (ADR-034)", () => {
+  const TEBET = "Nostro Cafe Tebet";
+  const both = [
+    { storeName: TEBET, channel: "dine_in" as const },
+    { storeName: TEBET, channel: "takeaway" as const },
+  ];
+  const counter = { state: "counter" as const, reason: "none" as const, all: true, channels: both };
+
   it("says guests pay at the counter for now and links to connecting payment", () => {
-    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu" }));
+    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", fallback: counter }));
     expect(html).toContain("Pembayaran online belum tersambung. Pesanan tamu sementara dibayar di kasir.");
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
     expect(html).toContain(">Sambungkan QRIS<");
@@ -42,10 +49,31 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
   });
 
   it("says the account is still in test mode when sandbox keys are saved, with the same link (review of #338)", () => {
-    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", reason: "sandbox" }));
+    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", fallback: { ...counter, reason: "sandbox" } }));
     expect(html).toContain("Akun Midtrans masih mode uji coba. Tamu membayar di kasir sampai kunci production disimpan.");
     expect(html).not.toContain("belum tersambung");
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-midtrans"');
+  });
+
+  it("names the channels when only some fall back, not all guest orders (review 5566073407 of #201)", () => {
+    const one = { ...counter, all: false, channels: [both[0]] };
+    expect(fallbackText(one)).toBe("Pembayaran online belum tersambung. Pesanan tamu untuk makan di tempat sementara dibayar di kasir.");
+    expect(fallbackText({ ...one, reason: "sandbox" })).toBe("Akun Midtrans masih mode uji coba. Tamu yang memesan untuk makan di tempat membayar di kasir sampai kunci production disimpan.");
+    const twoStores = { ...counter, all: false, channels: [both[1], { storeName: "Nostro Kemang", channel: "dine_in" as const }] };
+    expect(fallbackText(twoStores)).toBe(
+      "Pembayaran online belum tersambung. Pesanan tamu untuk bawa pulang di Nostro Cafe Tebet dan makan di tempat di Nostro Kemang sementara dibayar di kasir.",
+    );
+  });
+
+  it("says QR orders cannot come in while no way to pay is on, and opens Pembayaran (#201, PM 19 Okt 2026)", () => {
+    const blocked = { ...counter, state: "blocked" as const };
+    const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", fallback: blocked }));
+    expect(html).toContain("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.");
+    expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-metode"');
+    expect(html).toContain(">Buka Pembayaran<");
+    expect(fallbackText({ ...blocked, all: false, channels: [both[1]] })).toBe(
+      "Pesanan dari QR untuk bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.",
+    );
   });
 });
 
