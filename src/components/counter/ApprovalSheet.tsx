@@ -19,7 +19,11 @@ export type ApprovalAction = "void" | "cancel" | "discount";
 
 export interface ApprovalAsk {
   action: ApprovalAction;
+  /** With `newOrder`, the id the app made for the order it is about to send (#281). */
   orderId: string;
+  newOrder?: boolean;
+  /** With `newOrder`: the cart subtotal the manager approves the discount against. */
+  subtotal?: number;
   reason: string;
   /** What is being approved, said to the manager ("1× Croissant", "Batalkan pesanan A012"). */
   summary: string;
@@ -38,7 +42,7 @@ interface Approver {
 const PIN_LENGTH = 6;
 
 /** The server's "ask a manager" answer, or null for any other refusal. */
-function approvalMessage(error: unknown): string | null {
+export function approvalMessage(error: unknown): string | null {
   return error instanceof CounterApiError && error.code === "forbidden" && error.details?.reason === "approval_required" ? error.message : null;
 }
 
@@ -50,6 +54,8 @@ function approvalMessage(error: unknown): string | null {
 export function useApproval(): {
   sheet: ReactNode;
   run: <T>(ask: ApprovalAsk, send: (approvalId?: string) => Promise<T>) => Promise<T | undefined>;
+  /** Shows the PIN sheet for a refusal the caller already has; the approval id, or null if the cashier went back. */
+  ask: (ask: ApprovalAsk, why: string) => Promise<string | null>;
 } {
   const { attempt } = useCounter();
   const [pending, setPending] = useState<{ ask: ApprovalAsk; why: string; resolve: (id: string | null) => void } | null>(null);
@@ -77,8 +83,14 @@ export function useApproval(): {
     [attempt],
   );
 
+  const askManager = useCallback(async (ask: ApprovalAsk, why: string) => {
+    const approvalId = await new Promise<string | null>((resolve) => setPending({ ask, why, resolve }));
+    setPending(null);
+    return approvalId;
+  }, []);
+
   const sheet = pending ? <ApprovalSheet ask={pending.ask} why={pending.why} onDone={pending.resolve} /> : null;
-  return { sheet, run };
+  return { sheet, run, ask: askManager };
 }
 
 /** How often the PIN sheet rechecks who is still locked. */
@@ -110,6 +122,7 @@ function ApprovalSheet({ ask, why, onDone }: { ask: ApprovalAsk; why: string; on
       const approval = await client.send<{ approvalId: string }>("POST", "approvals", {
         action: ask.action,
         orderId: ask.orderId,
+        ...(ask.newOrder ? { newOrder: true, subtotal: ask.subtotal } : {}),
         managerId: chosen,
         pin: full,
         reason: ask.reason,

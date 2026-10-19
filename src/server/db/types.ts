@@ -1025,7 +1025,8 @@ export interface ManagerApprovals {
   expires_at: Timestamp;
   id: Generated<string>;
   merchant_id: string;
-  order_id: string;
+  new_order_id: string | null;
+  order_id: string | null;
   payload: Json;
   reason: string;
   requested_by: string;
