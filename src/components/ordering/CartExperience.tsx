@@ -12,6 +12,7 @@ import { ItemSheet } from "./ItemSheet";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
+import { PickedOptions } from "./PickedOptions";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { useMotionRouter } from "./RouteTransition";
@@ -86,11 +87,7 @@ export function CartExperience() {
                     <div className="cart-line__top">
                       <div>
                         <h3>{line.menuItemName}</h3>
-                        <p>
-                          {line.selectedModifierOptions.length
-                            ? line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")
-                            : copy.noChoices}
-                        </p>
+                        <PickedOptions options={line.selectedModifierOptions} empty={copy.noChoices} as="p" />
                       </div>
                       {menuItem?.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
                     </div>

@@ -14,6 +14,8 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { getDb } from "@/server/db/client";
+import { buildModifierTree } from "@/server/order/menu-tree";
+import { loadModifierRows, type ModifierRows } from "@/server/order/modifier-rows";
 import {
   getDishDetail,
   getMenuOverview,
@@ -77,7 +79,7 @@ export const metadata = { title: "Item menu · Servana Studio" };
 const historyTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 /** The saved dish as the guest preview starts from it. */
-function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null): DishDraft {
+function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows): DishDraft {
   return {
     id: dish.id,
     merchantId,
@@ -100,9 +102,16 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
         nameEn: option.childNameEn,
         priceDelta: option.priceDelta,
         isActive: option.childIsActive,
+        // The option's own groups, from level 2, as guests would get them (#364).
+        below: belowOption(option.childDishId, rows),
       })),
     })),
   };
+}
+
+function belowOption(childDishId: string, rows: ModifierRows): DishDraft["groups"][number]["options"][number]["below"] {
+  if (!rows.groupsByDish.has(childDishId)) return undefined;
+  return buildModifierTree(childDishId, rows, rows.maxDepth, 2);
 }
 
 interface Permissions {
@@ -768,11 +777,13 @@ export default async function DishPage({
   // Groups of other items only: one this item already carries is not offered again.
   const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
   // The guest phone beside the editor, for dishes guests order directly.
-  const look = dish.kind === "item" ? await getGuestLook(db, access.merchantId) : null;
-  const preview = look && {
+  const [look, modifierRows] = dish.kind === "item"
+    ? await Promise.all([getGuestLook(db, access.merchantId), loadModifierRows(db, access.merchantId, [dish.id], null)])
+    : [null, null];
+  const preview = look && modifierRows && {
     merchantSlug: slug,
     look,
-    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null),
+    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows),
   };
 
   const body = (

@@ -5,7 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 export type SettingKind =
   | { type: "enum"; options: readonly { value: string; label: string }[] }
@@ -117,7 +117,8 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "max_modifier_depth",
     label: "Tingkat pilihan maksimal",
-    help: "Berapa tingkat pilihan di dalam pilihan. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.",
+    // Not capped at GUEST_MAX_DEPTH: Counter sells every level the merchant sets; only the guest page stops there (#364).
+    help: `Berapa tingkat pilihan di dalam pilihan. Kasir mengikuti angka ini; halaman tamu menampilkan paling banyak ${GUEST_MAX_DEPTH} tingkat. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
     group: "menu",
     kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
     merchantOnly: true,

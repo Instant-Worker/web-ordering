@@ -15,6 +15,7 @@ import { openPayment } from "@/lib/ordering/snap";
 import { track } from "@/lib/telemetry/browser";
 import type { OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
+import { PickedOptions } from "./PickedOptions";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { useOrder } from "./OrderProvider";
@@ -649,7 +650,7 @@ export function CheckoutExperience() {
       <header className="page-header"><button className="icon-button icon-button--plain" type="button" onClick={() => router.back()} aria-label={copy.back}><ArrowLeft size={22} aria-hidden="true" /></button><h1>{copy.checkoutTitle}</h1><LanguageToggle /></header>
       <section className="checkout-section" aria-labelledby="order-summary-heading">
         <div className="checkout-section__heading"><p className="eyebrow">{copy.orderSummary}</p><h2 id="order-summary-heading">{copy.checkItems}</h2></div>
-        <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong>{line.selectedModifierOptions.length ? <small>{line.selectedModifierOptions.map((option) => option.modifierOptionName).join(", ")}</small> : null}</div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
+        <div className="checkout-items">{cart.lines.map((line) => <div className="checkout-item" key={line.id}><span>{line.quantity}×</span><div><strong>{line.menuItemName}</strong><PickedOptions options={line.selectedModifierOptions} as="small" /></div><strong>{formatIdr(getCartLineTotal(line))}</strong></div>)}</div>
         {serverPayment ? null : <><div className="checkout-total"><span>{copy.total}</span><strong>{formatIdr(total)}</strong></div>{/* Online payment is still a demo until the payment provider is wired, so no promise about checking one. */}</>}
       </section>
       {serverPayment ? <ServerCheckout payment={serverPayment} /> : !demoCheckout ? (
