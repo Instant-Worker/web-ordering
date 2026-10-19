@@ -558,6 +558,20 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **The onboarding and new-branch answers set what guests order.** "Scan QR di meja" and "Bawa pulang" set `guest_ordering`; both channels stay on for the cashier. Only "Toko ini tidak melayani bawa pulang sama sekali" switches takeaway off, at the till too. "Pesan di kasir saja" makes the guest page a menu to read (`web_ordering_mode = 'view_only'`). One function, `channelSwitches`, applies this for both screens.
 - **The owner changes it on the store page.** Each channel card has "Hanya di kasir"; the channel switch itself still turns the channel off for everyone.
 
+### ADR-069: Studio's CRM is built around tasks: one-screen promos from approved message styles, a weekly promo cap, and undo until a message is claimed
+
+**Status:** accepted (2026-10-19, issue #400; spec `servana-crm/02-ui-crm-mudah.md` sections 10-11 and the PM CRM's answers of 19 Oct; design canvas v47). Built in the units of `docs/plans/2026-10-19-400-crm-mudah.md`. Amends ADR-035 (CRM messaging) where it says staff build segments, templates and campaigns separately.
+
+- **Five tabs.** Ringkasan, Daftar pelanggan, Poin & hadiah, Kirim pesan, Penilaian tamu. The older pages keep their addresses and sit under one tab each (`src/lib/studio/crm-tabs.ts`). Offer rules move to Menu as "Saran tambahan" (`/m/[merchant]/saran-tambahan`). The desktop side menu is otherwise unchanged (design v45).
+- **A promo is one transaction.** The one-screen promo creates its group, its link to a message style, a one-off voucher programme and the campaign together, keyed by a `creation_key` the form carries, so a double tap makes one promo. One-off rows are hidden from the saved lists.
+- **WhatsApp sends approved templates only.** The owner picks a message style (Santai, Singkat, Formal) per promo kind; the name, sender name, reward and dates fill the variables. Each style is one Qontak template whose id and variable order the technical admin enters on the platform's WhatsApp set-up page; owners never see them. AI and keyword matching only choose among the screen's options. Email stays free text.
+- **Sender name** (`{{cabang}}`): the store's name for a merchant with one store, the merchant's name with more, and the brand of the store the customer visited last for a merchant with several brands (ADR-049). CRM cannot read stores (ADR-018), so the bridge passes the rule in.
+- **At most one promo per customer per 7 days** (`crm_programs.promo_cap_days`, settable under "Pengaturan lanjutan"), across ready suggestions, promos and promo automations. Account messages (points, level) are not capped. PM decision for D9: "batas 1 promo per 7 hari per pelanggan berlaku untuk SEMUA merchant, termasuk yang sudah ada. Ini perlindungan baru untuk tamu, bukan perubahan nilai bawaan pengaturan, dan merchant bisa mengubahnya di pengaturan lanjutan. Belum ada toko yang aktif (owner, 19 Okt)."
+- **Undo until claimed.** Sending needs no confirmation; the toast offers "Batalkan" until the dispatcher claims a message (`crm_messages.claimed_at`). A claimed message is never withdrawn and its voucher stays valid; cancelling afterwards withdraws only what is still unclaimed.
+- **Send again** copies a promo to the same group with the first send's control group (the holdout is seeded by the source campaign) and skips customers who came back or still hold its active voucher.
+- **Ready suggestions** are computed nightly and counted after consent, contact, the cap and the control group; unsent ones expire. The default reward follows the merchant's median order (PM answer 6).
+- **Levels and scratch cards are folded, not switched off.** "Off by default" describes a new merchant; no migration changes an existing merchant's tiers or prize campaigns.
+
 ### ADR-070: A discount on a new Counter order is approved for the order id the app made
 
 **Status:** accepted (2026-10-19, issue #281). Migration `0073`. Amends ADR-057's discount limit.
