@@ -22,9 +22,10 @@ describe("the POS push waits for full payment", () => {
     for (const status of ["paid", "paid_by_partner", "partially_refunded"]) expect(pushBlocker(order(status))).toBeNull();
   });
 
-  it("sends a counter order with nothing to pay, but not a Rp0 order on a bill, which goes with the bill", () => {
+  it("sends an order with nothing to pay, at the counter or on a table bill (review 5589574096 of #536)", () => {
     expect(pushBlocker(order("pay_at_counter", "0"))).toBeNull();
-    expect(pushBlocker(order("on_bill", "0"))).toBe("order payment on_bill before push");
+    // No payment can settle a bill that owes nothing, so its Rp0 order goes as it is sent.
+    expect(pushBlocker(order("on_bill", "0"))).toBeNull();
     expect(pushBlocker(order("pending", "0"))).toBe("order payment pending before push");
   });
 });

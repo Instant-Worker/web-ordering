@@ -59,7 +59,7 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     if (response.status !== 200) throw new Error(`HTTP ${response.status}: ${JSON.stringify(json.error)}`);
     return json.data;
   };
-  const place = async (entry: typeof TAKEAWAY | typeof TABLE, dishId: string, total: number, options: { testToken?: string } = {}) => {
+  const place = async (entry: typeof TAKEAWAY | { kind: "table"; qrToken: string }, dishId: string, total: number, options: { testToken?: string } = {}) => {
     const channel = entry.kind === "table" ? "dine_in" : "takeaway";
     const items = [{ dishId, qty: 2, note: null, options: [] }];
     expect((await quoteGuestOrder(db, "nostro-cafe", entry, { channel, items }, NOON, null, options.testToken ?? null)).grandTotal).toBe(total);
@@ -223,6 +223,52 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     await payBill(25_000);
     expect(await row(id)).toMatchObject({ payment_status: "paid" });
     expect(await posJobs(id)).toHaveLength(1);
+  });
+
+  describe("a table bill with nothing owed is paid in full (review 5589574096 of #536, QA S3)", () => {
+    const TABLE_2 = { kind: "table", qrToken: "dev-table-2" } as const;
+    const close = (tableSessionId: string) => call("POST", `table-sessions/${tableSessionId}/close`, {});
+    const bill = (id: string) => db.selectFrom("table_sessions").select(["status", "grand_total"]).where("id", "=", id).executeTakeFirstOrThrow();
+
+    it("sends each Rp0 round of a bill to the POS when it is sent, and lets the table close", async () => {
+      const first = await place(TABLE_2, air, 0);
+      const second = await place(TABLE_2, air, 0);
+      const tableSessionId = (await row(first)).table_session_id!;
+      expect((await row(second)).table_session_id).toBe(tableSessionId);
+      expect(await row(first)).toMatchObject({ payment_status: "on_bill", grand_total: "0" });
+      expect(await posJobs(first)).toHaveLength(1);
+      expect(await posJobs(second)).toHaveLength(1);
+      // Nothing to take: the till refuses a payment, and closing the table settles the bill instead.
+      await expect(call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount: 1, tendered: 1 })).rejects.toThrow(/sudah lunas/);
+      await close(tableSessionId);
+      expect(await bill(tableSessionId)).toMatchObject({ status: "closed", grand_total: "0" });
+      expect(await row(first)).toMatchObject({ payment_status: "paid" });
+      expect(await row(second)).toMatchObject({ payment_status: "paid" });
+      // Settling queues no second job for an order ESB already has.
+      expect(await posJobs(first)).toHaveLength(1);
+    });
+
+    it("sends a bill comped to Rp0 by a discount on each order to the POS, and lets the table close", async () => {
+      const id = await place(TABLE_2, kopi, 40_000);
+      const tableSessionId = (await row(id)).table_session_id!;
+      expect(await posJobs(id)).toEqual([]);
+      expect(await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" })).toMatchObject({ grandTotal: 0 });
+      expect(await posJobs(id)).toHaveLength(1);
+      await close(tableSessionId);
+      expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
+      expect(await row(id)).toMatchObject({ payment_status: "paid" });
+      expect(await posJobs(id)).toHaveLength(1);
+    });
+
+    it("still refuses to close a bill that owes money", async () => {
+      const id = await place(TABLE_2, kopi, 40_000);
+      const tableSessionId = (await row(id)).table_session_id!;
+      await expect(close(tableSessionId)).rejects.toThrow(/belum lunas/);
+      expect(await posJobs(id)).toEqual([]);
+      await call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount: 40_000, tendered: 40_000 });
+      await close(tableSessionId);
+      expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
+    });
   });
 
   it("sends a cashier's own order to the POS only once Counter has it paid in full, not when it is placed or part paid (owner, 20 Okt)", async () => {
