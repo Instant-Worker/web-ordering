@@ -2,6 +2,7 @@ import { sql } from "kysely";
 import type { CrmConn } from "./db";
 import { purgeGuestSessions, purgeOtps } from "./guest";
 import { purgeMemberTokens } from "./members";
+import { pruneEmailEvents } from "./email-events";
 import type { EmailSenderLookup, SenderNamesLookup } from "./contracts";
 import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, syncDeliveryStatuses, type MessageSender } from "./messaging";
 import { expirePoints, releaseExpiredHolds } from "./points";
@@ -70,6 +71,8 @@ export async function runCrmMaintenance(
   await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
   await step("purge_guest_codes", undefined, () => purgeOtps(db, now).then(() => undefined));
   await step("purge_guest_sessions", undefined, () => purgeGuestSessions(db, now).then(() => undefined));
+  // Resend's webhook events are kept 90 days; suppressions and consent stay (#535).
+  await step("purge_email_events", undefined, () => pruneEmailEvents(db, now).then(() => undefined));
   return {
     releasedPointHolds,
     releasedVoucherHolds,
