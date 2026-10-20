@@ -43,7 +43,7 @@ export function aiAssistEnabled(context: MerchantContext): Promise<boolean> {
   return isFlagEnabled("studio-ai-assist", staffActor(context));
 }
 
-export type AiFeature = "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message";
+export type AiFeature = "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message" | "pick_promo";
 
 /** One AI call: whether it produced something usable, and if not, why (a short code, never the text). */
 export function trackAiUse(context: MerchantContext, feature: AiFeature, outcome: { ok: true; dishCount?: number; fileCount?: number } | { ok: false; reason: "provider" | "unreadable" | "empty" }): void {

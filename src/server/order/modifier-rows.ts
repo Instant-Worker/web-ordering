@@ -75,7 +75,7 @@ function optionsOf(db: Kysely<DB>, merchantId: string, parents: string[], pricin
     .where("child.is_active", "=", true)
     .orderBy("o.sort_order")
     .orderBy("child.name");
-  const columns = ["o.id", "o.group_id", "o.child_dish_id", "o.price_delta", "child.name", "child.name_en"] as const;
+  const columns = ["o.id", "o.group_id", "o.child_dish_id", "o.price_delta", "o.is_default", "o.max_qty", "child.name", "child.name_en"] as const;
   if (!pricing) return base.select([...columns, sql<boolean | null>`null`.as("is_available")]).execute();
   return base
     .leftJoin("store_dish_prices as cp", (join) =>

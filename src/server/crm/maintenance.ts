@@ -7,6 +7,7 @@ import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, syncDeli
 import { expirePoints, releaseExpiredHolds } from "./points";
 import { reevaluateAllTiers } from "./program";
 import { computeAffinities } from "./recommendations";
+import { refreshSuggestions } from "./suggestions";
 import { expireVouchers, releaseExpiredVoucherHolds } from "./vouchers";
 import { captureServerError } from "@/server/telemetry/posthog";
 
@@ -100,6 +101,8 @@ async function runNightly(db: CrmConn, now: Date): Promise<number> {
   for (const { merchant_id: merchantId } of claimed) {
     await reevaluateAllTiers(db, merchantId, now, "expiry");
     await computeAffinities(db, merchantId, now);
+    // After tiers and scores, so tonight's suggestions count today's customers.
+    await refreshSuggestions(db, merchantId, now);
   }
   return claimed.length;
 }

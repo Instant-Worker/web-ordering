@@ -1,5 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_PROGRAM, promoCapForForm, validateProgram } from "@/server/crm/program";
+
+vi.mock("server-only", () => ({}));
 
 /**
  * Review of #503: the merge left two "redeemRequiresVerified" checkboxes in the programme form.
@@ -23,5 +26,56 @@ describe("Poin & hadiah programme form (#503 review)", () => {
 
   it("gives each element its own id, so aria-describedby points at one help text", () => {
     expect(repeated(source, "id")).toEqual([]);
+  });
+});
+
+describe("Batas promo on Poin & hadiah (#400 unit 5, #503 review)", () => {
+  it("is a field of the programme form, read and saved as whole days", () => {
+    const source = readFileSync(PAGE, "utf8");
+    expect(source).toContain('name="promoCapDays"');
+    const action = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
+    expect(action).toMatch(/promoCapDays: formData\.has\("promoCapDays"\) \? whole\(formData, "promoCapDays"/);
+  });
+});
+
+describe("Batas promo bounds (PM CRM on #511)", () => {
+  it("takes 7 to 90 whole days, refuses switching the cap off, and leaves it alone when the form does not send it", () => {
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 7 })).not.toThrow();
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 90 })).not.toThrow();
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM })).not.toThrow();
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 0 })).toThrow(/Batas promo/);
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 6 })).toThrow(/Batas promo/);
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 91 })).toThrow(/Batas promo/);
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: 7.5 })).toThrow(/Batas promo/);
+  });
+
+  it("offers no 'no cap' choice on the promo screen or the programme form", () => {
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8")).not.toMatch(/Tanpa batas promo/);
+    expect(readFileSync(PAGE, "utf8")).not.toMatch(/Isi 0/);
+  });
+});
+
+describe("a stored Batas promo outside 7–90 (QA re-smoke of #511, R2)", () => {
+  it("is shown as the nearest allowed value, flagged, so Simpan aturan can save", () => {
+    expect(promoCapForForm(0)).toEqual({ days: 7, storedOutside: true });
+    expect(promoCapForForm(3)).toEqual({ days: 7, storedOutside: true });
+    expect(promoCapForForm(120)).toEqual({ days: 90, storedOutside: true });
+    // What the form shows passes the server's own check.
+    for (const stored of [0, 3, 120]) expect(() => validateProgram({ ...DEFAULT_PROGRAM, promoCapDays: promoCapForForm(stored).days })).not.toThrow();
+  });
+
+  it("leaves a value inside the range as it is, without a note (the reverse case)", () => {
+    expect(promoCapForForm(7)).toEqual({ days: 7, storedOutside: false });
+    expect(promoCapForForm(30)).toEqual({ days: 30, storedOutside: false });
+    expect(promoCapForForm(90)).toEqual({ days: 90, storedOutside: false });
+  });
+
+  it("is wired: the field shows the clamped value, the fold opens and the note explains it", () => {
+    const page = readFileSync(PAGE, "utf8");
+    expect(page).toContain("const cap = promoCapForForm(capDays);");
+    expect(page).toContain("defaultValue={cap.days}");
+    expect(page).not.toContain("defaultValue={capDays}");
+    expect(page).toMatch(/const showAdvanced = advancedOpen\(await searchParams\) \|\| cap\.storedOutside;/);
+    expect(page).toMatch(/\{cap\.storedOutside && \(\s*<p id="promo-cap-stored" className="admin-warning">/);
   });
 });

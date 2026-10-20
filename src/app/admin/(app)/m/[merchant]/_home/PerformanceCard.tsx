@@ -172,10 +172,10 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
 
       {p.stores.length > 0 && (
         <table className="crm-table perf-stores">
-          <caption className="sr-only">Penjualan bersih per toko, {range(p.current)}</caption>
+          <caption className="sr-only">Penjualan bersih per cabang, {range(p.current)}</caption>
           <thead>
             <tr>
-              <th scope="col">Toko</th>
+              <th scope="col">Cabang</th>
               <th scope="col" className="crm-num">
                 Penjualan bersih
               </th>
