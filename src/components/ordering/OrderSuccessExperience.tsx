@@ -93,7 +93,10 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
-        {order.paymentStatus === "paid"
+        {/* First: an Rp0 order on a bill, or settled by closing it, was never paid, so never "Lunas" (#556 N-2). */}
+        {nothingDue
+          ? copy.orderNothingDue
+          : order.paymentStatus === "paid"
           ? // Paid online first, it goes to the kitchen now; paid at the counter, it goes when Counter takes the money (#442); on the bill, when placed (#387).
             order.payment
             ? copy.orderReceivedPaid
@@ -107,8 +110,6 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
                 ? copy.orderPartlyRefunded
                 : onBill && order.tableCode
                 ? copy.orderReceivedBill(order.tableCode)
-                : nothingDue
-                ? copy.orderNothingDue
                 : copy.orderReceivedCounter}
       </p>
       {refundOnly && refundPaused ? (
