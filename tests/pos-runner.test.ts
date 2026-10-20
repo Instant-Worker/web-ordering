@@ -834,6 +834,11 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
       // A second tap changes nothing and queues nothing more.
       await sellDishAtStore(db, actor(), ids.pizza, ids.store);
       expect(await waitingPushes()).toHaveLength(1);
+      // Hermes on #533: the sale is already committed when the push is queued, so a push that cannot be
+      // queued (the branch left the account in between) is reported, never thrown into a crash page.
+      const { queueMenuPushAfterSale } = await import("@/server/menu/not-sold");
+      await expect(queueMenuPushAfterSale(db, { merchantId: ids.otherMerchant, membershipId: null }, ids.store)).resolves.toBe("failed");
+      await expect(queueMenuPushAfterSale(db, actor(), ids.store)).resolves.toBe("queued");
     } finally {
       await db.deleteFrom("store_dish_not_sold").where("store_id", "=", ids.store).execute();
       await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("action", "=", PUSH_MENU).where("status", "in", ["queued", "failed"]).execute();

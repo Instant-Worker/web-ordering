@@ -588,8 +588,11 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     expect((await loadSummaryFacts(db, actor.merchantId, "2026-10-20", null)).soldOut.filter((f) => f.dish === "Kopi Cabang Satu")).toEqual([{ dish: "Kopi Cabang Satu", store: "Cabang QA Satu" }]);
     await db.updateTable("dishes").set({ track_stock: false }).where("id", "=", id).execute();
 
-    // "Jual di cabang ini" at Dua: guests and the till there have it, available.
+    // "Jual di cabang ini" at Dua: guests and the till there have it, available. A per-channel switch-off
+    // left at Dua (an item quick-added before 0089) is cleared with it, so it is not back as Habis (Hermes on #533).
+    await db.insertInto("store_dish_prices").values({ store_id: dua.id, dish_id: id, channel: "takeaway", price: null, is_available: false }).execute();
     await sellDishAtStore(db, actor, id, dua.id);
+    expect((await db.selectFrom("store_dish_prices").select("is_available").where("store_id", "=", dua.id).where("dish_id", "=", id).execute()).map((r) => r.is_available)).toEqual([true]);
     expect((await loadMenuSnapshot(db, actor.merchantId, dua.id, "takeaway")).menuItems.find((i) => i.id === id)?.available).toBe(true);
     const sold = (await loadCatalog(db, actor.merchantId, dua.id)).dishes.get(id)!;
     expect([onCounterMenu(sold), isDishAvailable(sold, "takeaway")]).toEqual([true, true]);
@@ -598,7 +601,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     const audit = await db.selectFrom("settings_audit_log").select("new_value").where("table_name", "=", "store_dish_not_sold").where("record_id", "=", id).orderBy("id").execute();
     expect(audit.map((row) => row.new_value)).toEqual([
       { source: "quick_add", notSoldAt: expect.arrayContaining([dua.id]) },
-      { soldAt: dua.id },
+      { soldAt: dua.id, habisCleared: ["takeaway"] },
     ]);
     expect((audit[0].new_value as { notSoldAt: string[] }).notSoldAt).not.toContain(satu.id);
 
