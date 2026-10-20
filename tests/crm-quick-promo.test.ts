@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -23,8 +22,10 @@ import {
   type OutgoingMessage,
   type SendResult,
 } from "@/server/crm/messaging";
-import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { sendAgainAudience } from "@/server/crm/suggestions";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
+import { promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -185,10 +186,39 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(mine.campaignId).not.toBe(theirs.campaignId);
   });
 
+  it("counts a scheduled promo at its send time: past the cap it is made and sent, inside the cap it is refused (review 5588323952)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-jadwal", 3, "08137700");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-first-001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    expect((await messagesOf(first.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+
+    // Booked on day 2 for day 20: the weekly cap has long passed by then, so everyone is reachable.
+    const later = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "jadwal-later-001", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(20) }),
+      known,
+      null,
+      at(2),
+    );
+    expect(later.created).toBe(true);
+    await runDueCampaigns(c, at(20, 1));
+    expect((await messagesOf(later.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+
+    // The reverse cases: booked for day 5, or sent now on day 2, everyone is still inside the cap.
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-inside-01", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(5) }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-now-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+  });
+
   it("caps promos at one per customer per week across promos and promo automations, never account messages", async () => {
     const { menu, customers, promoTemplate, known } = await merchantWith("promo-batas", 4, "08137300");
     const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-first-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
-    // Scheduled for day 3 while nobody has a promo yet, so it is made (a promo to nobody is refused).
+    // Two promos booked before either goes out: each is counted at its own send time, when nobody has
+    // had a promo yet, so both are made. At send time the cap (`hadRecentPromo`) holds the later one back.
     const second = await createQuickPromo(
       c,
       menu.merchantId,
@@ -343,15 +373,21 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 });
 
 
-describe("a promo to nobody (QA re-smoke of #511, R4)", () => {
-  it("is refused on the screen with the same words the server uses", () => {
-    const screen = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(screen).toContain(`audience === 0\n        ? ${JSON.stringify(NO_AUDIENCE)}`);
+describe("Kirim on the promo screen (QA re-smoke of #511, R4; review 5588323952)", () => {
+  const ready = { whatsAppReady: true, styleReady: true, freeDishMissing: false };
+
+  it("is blocked for a send now to nobody, with the server's own words", () => {
+    expect(promoSendBlock({ ...ready, audience: 0, scheduled: false })).toBe(NO_AUDIENCE);
   });
 
-  it("is checked inside the transaction that makes the promo and the one that sends it again", () => {
-    const source = readFileSync("src/server/crm/quick-promo.ts", "utf8");
-    expect(source).toContain("if (counted.audience === 0) throw new CrmError(NO_AUDIENCE);");
-    expect(source).toContain("if (!(await sendAgainAudience(trx, merchantId, row.id, now))) throw new CrmError(NO_AUDIENCE_AGAIN);");
+  it("is not blocked by the page-load count once a date is picked: the server counts at that date (the reverse case)", () => {
+    expect(promoSendBlock({ ...ready, audience: 0, scheduled: true })).toBeNull();
+    expect(promoSendBlock({ ...ready, audience: 3, scheduled: false })).toBeNull();
+  });
+
+  it("still says why for the other blocks, scheduled or not", () => {
+    expect(promoSendBlock({ ...ready, whatsAppReady: false, audience: 3, scheduled: true })).toMatch(/WhatsApp belum tersambung/);
+    expect(promoSendBlock({ ...ready, styleReady: false, audience: 3, scheduled: false })).toMatch(/belum disetujui/);
+    expect(promoSendBlock({ ...ready, freeDishMissing: true, audience: 3, scheduled: true })).toMatch(/Pilih item menu/);
   });
 });

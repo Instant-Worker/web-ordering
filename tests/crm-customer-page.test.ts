@@ -138,6 +138,9 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
     await order(menu, "081394000002", new Date("2026-08-15T05:00:00Z"));
     const gold = await order(menu, "081394000003", new Date("2026-09-20T05:00:00Z"));
     await order(menu, "081394000004", new Date("2026-03-10T05:00:00Z"));
+    // Two customers who last came at the same moment: the tie is broken the same way on screen and in the file.
+    await order(menu, "081394000005", new Date("2026-10-10T05:00:00Z"));
+    await order(menu, "081394000006", new Date("2026-10-10T05:00:00Z"));
     await updateProfile(c, menu.merchantId, lapsed, { name: "Tamu lama", birthDate: "1990-10-02" });
     const goldTier = await c.selectFrom("crm_tiers").select("id").where("merchant_id", "=", menu.merchantId).orderBy("rank", "desc").executeTakeFirstOrThrow();
     await c.updateTable("crm_customers").set({ tier_id: goldTier.id }).where("id", "=", gold).execute();
@@ -164,7 +167,8 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
       const file = await listMemberReport(c, menu.merchantId, filters, { scope: null, pageSize: 100 });
       const label = JSON.stringify(state);
       expect(file.total, label).toBe(list.total);
-      expect(file.items.map((r) => r.id).sort(), label).toEqual(list.items.map((r) => r.id).sort());
+      // In the same order too, ties included (review 5588323952): not sorted before comparing.
+      expect(file.items.map((r) => r.id), label).toEqual(list.items.map((r) => r.id));
       const csv = await memberReportCsv(c, menu.merchantId, filters, { scope: null, fullContact: true, storeName: () => "" });
       expect(csv.rows, label).toBe(list.total);
     }
@@ -179,7 +183,7 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
     expect(spendFile.items.map((r) => r.totalSpent)).toEqual(bySpend.items.map((r) => r.totalSpent));
     // The reverse case: the chips really narrow the file; "Semua" is everyone of this merchant only.
     const everyone = await listMemberReport(c, menu.merchantId, { ...parseMemberFilters(new URLSearchParams()), now }, { scope: null, pageSize: 100 });
-    expect(everyone.total).toBe(4);
+    expect(everyone.total).toBe(6);
     const lapsedFile = await listMemberReport(c, menu.merchantId, { ...parseMemberFilters(new URLSearchParams("filter=lapsed")), now }, { scope: null, pageSize: 100 });
     expect(lapsedFile.items.map((r) => r.id)).toEqual([lapsed]);
     expect(fresh).not.toBe(lapsed);

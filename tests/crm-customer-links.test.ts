@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
-import { LAPSED_RULES } from "@/server/crm/lapsed";
+import { LAPSED_NOTE, LAPSED_RULES } from "@/server/crm/lapsed";
+import { CUSTOMER_FILTERS } from "@/server/crm/customers";
 import { parseMemberFilters } from "@/server/crm/member-report";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 
@@ -64,5 +65,18 @@ describe("'Lama tidak datang' is one rule (PM CRM on #511)", () => {
     expect(customers).not.toMatch(/LAPSED_DAYS \* 86_400_000/);
     const report = readFileSync("src/server/crm/member-report.ts", "utf8");
     expect(report).toContain("customerFilterCondition(filters.filter, merchantId, filters.now ?? new Date())");
+  });
+});
+
+describe("the 'Lama tidak datang' chip says who it leaves out (review 5588323952)", () => {
+  it("carries the promo group's own note, 180-day bound included", () => {
+    expect(LAPSED_NOTE).toMatch(/30 hari/);
+    expect(LAPSED_NOTE).toMatch(/6 bulan/);
+    expect(CUSTOMER_FILTERS.find((f) => f.key === "lapsed")?.note).toBe(LAPSED_NOTE);
+    expect(PROMO_GROUPS.find((g) => g.key === "lapsed")?.note).toBe(LAPSED_NOTE);
+  });
+
+  it("has no note for 'Semua' (the reverse case)", () => {
+    expect(CUSTOMER_FILTERS.find((f) => f.key === "all")?.note).toBeUndefined();
   });
 });
