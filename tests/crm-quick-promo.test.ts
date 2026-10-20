@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -22,7 +23,7 @@ import {
   type OutgoingMessage,
   type SendResult,
 } from "@/server/crm/messaging";
-import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
@@ -141,7 +142,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
   it("makes group, one-off voucher and campaign once for a double tap, hidden from the saved lists", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-sekali", 3, "08137000");
-    const input = base({ creationKey: "tap-aaaaaaaaaaaa", templateId: promoTemplate });
+    const input = base({ creationKey: "tap-aaaaaaaaaaaa", templateId: promoTemplate, holdoutPercent: 0 });
     const [a, b] = await Promise.all([
       createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
       createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
@@ -160,8 +161,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
   it("makes two promos with the same name from keys that share a long prefix (#511 CI)", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-awalan", 3, "08137050");
-    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0001", templateId: promoTemplate }), known, null, at(1));
-    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0002", templateId: promoTemplate }), known, null, at(1));
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0002", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
     expect(second.created).toBe(true);
     expect(second.campaignId).not.toBe(first.campaignId);
     expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
@@ -178,8 +179,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-cccccccccccc", templateId: promoTemplate, reward: { kind: "free_dish", dishId: foreignDish, minSpend: 0 } }), known, null, at(1)),
     ).rejects.toThrow(/Item menu/);
     // The same key in another merchant is another promo.
-    const mine = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: promoTemplate }), known, null, at(1));
-    const theirs = await createQuickPromo(c, other.menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: other.promoTemplate }), other.known, null, at(1));
+    const mine = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    const theirs = await createQuickPromo(c, other.menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: other.promoTemplate, holdoutPercent: 0 }), other.known, null, at(1));
     expect(mine.created && theirs.created).toBe(true);
     expect(mine.campaignId).not.toBe(theirs.campaignId);
   });
@@ -187,11 +188,29 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
   it("caps promos at one per customer per week across promos and promo automations, never account messages", async () => {
     const { menu, customers, promoTemplate, known } = await merchantWith("promo-batas", 4, "08137300");
     const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-first-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    // Scheduled for day 3 while nobody has a promo yet, so it is made (a promo to nobody is refused).
+    const second = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "cap-second-00001", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(3) }),
+      known,
+      null,
+      at(1),
+    );
     await runDueCampaigns(c, at(1, 1));
     expect((await messagesOf(first.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued", "queued"]);
+    expect(await messagesOf(second.campaignId)).toEqual([]);
 
-    // Same week: a second promo and a promo automation are both held back by the cap.
-    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-second-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(3));
+    // A promo made now would reach nobody: refused, and nothing of it is kept (QA re-smoke of #511, R4).
+    const campaignsBefore = await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    const segmentsBefore = await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-nobody-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    expect(await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(campaignsBefore.length);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(segmentsBefore.length);
+
+    // Same week: the scheduled second promo and a promo automation are both held back by the cap.
     await runDueCampaigns(c, at(3, 1));
     const capped = await messagesOf(second.campaignId);
     expect(capped.every((m) => m.status === "suppressed" && m.suppressed_reason === "promo_cap" && !m.voucher_id)).toBe(true);
@@ -315,6 +334,24 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     for (const id of reached) expect(inHoldout(first.campaignId, id, 20)).toBe(held.has(id));
     const row = await c.selectFrom("crm_campaigns").select(["source_campaign_id", "holdout_seed"]).where("id", "=", again.campaignId).executeTakeFirstOrThrow();
     expect(row).toEqual({ source_campaign_id: first.campaignId, holdout_seed: first.campaignId });
+
+    // Everyone left was just sent the second promo: a third one now reaches nobody and is refused.
+    const before = await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    await expect(sendAgain(c, menu.merchantId, first.campaignId, "again-third-0001", null, at(10, 2))).rejects.toThrow(NO_AUDIENCE_AGAIN);
+    expect(await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(before.length);
   });
 });
 
+
+describe("a promo to nobody (QA re-smoke of #511, R4)", () => {
+  it("is refused on the screen with the same words the server uses", () => {
+    const screen = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+    expect(screen).toContain(`audience === 0\n        ? ${JSON.stringify(NO_AUDIENCE)}`);
+  });
+
+  it("is checked inside the transaction that makes the promo and the one that sends it again", () => {
+    const source = readFileSync("src/server/crm/quick-promo.ts", "utf8");
+    expect(source).toContain("if (counted.audience === 0) throw new CrmError(NO_AUDIENCE);");
+    expect(source).toContain("if (!(await sendAgainAudience(trx, merchantId, row.id, now))) throw new CrmError(NO_AUDIENCE_AGAIN);");
+  });
+});

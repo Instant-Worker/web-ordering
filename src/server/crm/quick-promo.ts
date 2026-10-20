@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
+import { promoAudience, sendAgainAudience } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { getTemplate, validateCampaign } from "./messaging";
+import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
 import { checkSegmentIds, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
 import { saveVoucherProgram } from "./vouchers";
 
@@ -79,6 +80,14 @@ export function validateQuickPromo(input: QuickPromoInput): void {
 }
 
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
+/**
+ * A promo nobody would receive is refused, and nothing of it is kept (QA re-smoke of #511, R4). The
+ * screen disables "Kirim" at 0 already; this catches a count that changed since the screen loaded,
+ * a ready suggestion and "Kirim lagi". The first is the screen's own wording.
+ */
+export const NO_AUDIENCE = "Belum ada pelanggan di kelompok ini yang bisa dikirimi.";
+export const NO_AUDIENCE_AGAIN = "Tidak ada pelanggan yang bisa dikirimi promo ini lagi: semuanya sudah datang lagi, masih memegang vouchernya, atau baru menerima promo.";
+
 /**
  * The hidden group's name, unique per merchant (crm_segments' name index). It ends in a hash of the
  * whole creation key: the first 12 characters were not enough, since keys share prefixes such as
@@ -163,6 +172,14 @@ export async function createQuickPromo(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    // Counted as the send counts (`promoAudience`); the throw rolls back the group, voucher and promo.
+    const counted = await promoAudience(trx, merchantId, input.rules, now, {
+      purpose: "marketing",
+      capDays: await promoCapDays(trx, merchantId),
+      holdoutPercent: input.holdoutPercent,
+      seed: input.holdoutSeed ?? row.id,
+    });
+    if (counted.audience === 0) throw new CrmError(NO_AUDIENCE);
     return { campaignId: row.id, created: true };
   });
 }
@@ -214,6 +231,7 @@ export async function sendAgain(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    if (!(await sendAgainAudience(trx, merchantId, row.id, now))) throw new CrmError(NO_AUDIENCE_AGAIN);
     return { campaignId: row.id, created: true };
   });
 }
