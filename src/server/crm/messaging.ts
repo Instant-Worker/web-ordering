@@ -57,7 +57,7 @@ export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/rewa
 
 export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
 export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
-export { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
+export { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
 
 // ---------------------------------------------------------------- Templates
 

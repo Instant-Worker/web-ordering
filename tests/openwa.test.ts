@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from "vitest";
+import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
+import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
+import { OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, otpText } from "@/server/crm/providers/openwa";
+import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
+
+vi.mock("server-only", () => ({}));
+const { whatsAppConnection, connectionNote } = await import("@/server/owner-summary/preview");
+
+/*
+ * The OpenWA adapter (ADR-073) against a fake transport: what it sends, what it keeps in the log, and
+ * how a refusal is classed for the queue. No request leaves the test.
+ */
+
+const KEY = "owa_k1_test_key_not_real";
+const env = { CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785/", OPENWA_API_KEY: KEY, OPENWA_SESSION_ID: "0a941dac-a965-45e7-b318-74ae8be134f0" };
+const config = openWaConfig(env)!;
+
+function recorder(answer: HttpResponse | Error): { transport: HttpTransport; calls: HttpRequest[] } {
+  const calls: HttpRequest[] = [];
+  return {
+    calls,
+    transport: async (request) => {
+      calls.push(request);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    },
+  };
+}
+
+const message = (overrides: Partial<OutgoingMessage> = {}): OutgoingMessage => ({
+  id: "8a0f4b8e-2a0b-4c55-9f55-0c6f1d7b0001",
+  channel: "whatsapp",
+  to: "+6281234567890",
+  subject: null,
+  body: "Halo Rani, poinmu 1.200.",
+  providerTemplateName: null,
+  ...overrides,
+});
+
+async function refusal(promise: Promise<unknown>): Promise<ProviderError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ProviderError) return error;
+    throw error;
+  }
+  throw new Error("expected a ProviderError");
+}
+
+describe("OpenWA adapter", () => {
+  it("reads its settings and needs the address, the key and the session", () => {
+    expect(config).toEqual({ baseUrl: "http://openwa:2785", apiKey: KEY, sessionId: env.OPENWA_SESSION_ID });
+    expect(openWaConfig({ ...env, OPENWA_API_KEY: " " })).toBeNull();
+    expect(openWaConfig({ ...env, OPENWA_SESSION_ID: undefined })).toBeNull();
+    expect(openWaConfig({ ...env, OPENWA_BASE_URL: "" })).toBeNull();
+  });
+
+  it("writes chat ids with the country code", () => {
+    expect(openWaChatId("+6281234567890")).toBe("6281234567890@c.us");
+    expect(openWaChatId("081234567890")).toBe("6281234567890@c.us");
+  });
+
+  it("sends the rendered body as text, with no template and no link preview", () => {
+    expect(openWaPayload(message({ providerTemplateName: null }))).toEqual({ chatId: "6281234567890@c.us", text: "Halo Rani, poinmu 1.200.", linkPreview: false });
+  });
+
+  it("sends a verification code as its own text, never the body", () => {
+    const payload = openWaPayload(message({ body: "Kode verifikasi nomor HP", otp: { code: "482913" } }));
+    expect(payload.text).toBe(otpText("482913"));
+    expect(payload.text).toContain("\n482913\n");
+  });
+
+  it("refuses an empty message for good", () => {
+    expect(() => openWaPayload(message({ body: "  " }))).toThrow(ProviderError);
+  });
+
+  it("posts to the session's send-text route with the key and the queue id as idempotency key; the log has neither key nor code", async () => {
+    const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "true_6281234567890@c.us_3EB0", timestamp: 1 }) });
+    const result = await new OpenWaWhatsAppSender(config, transport).send(message({ otp: { code: "482913" } }));
+    expect(result.providerMessageId).toBe("true_6281234567890@c.us_3EB0");
+    expect(calls[0].url).toBe(`http://openwa:2785/api/sessions/${env.OPENWA_SESSION_ID}/messages/send-text`);
+    expect(calls[0].headers["x-api-key"]).toBe(KEY);
+    expect(calls[0].headers["idempotency-key"]).toBe("8a0f4b8e-2a0b-4c55-9f55-0c6f1d7b0001");
+    const log = JSON.stringify(result.log);
+    expect(log).not.toContain(KEY);
+    expect(log).not.toContain("482913");
+  });
+
+  it("classes refusals: a session not connected (409), 429 and 5xx retry; 400, 401, 403 and an unknown outcome are final", async () => {
+    const send = (status: number, body: unknown) => refusal(new OpenWaWhatsAppSender(config, recorder({ status, body: JSON.stringify(body) }).transport).send(message()));
+    expect((await send(409, { statusCode: 409, message: "Session not ready" })).retryable).toBe(true);
+    expect((await send(429, { statusCode: 429, message: "slow down", code: "SEND_PACING_LIMITED" })).retryable).toBe(true);
+    expect((await send(503, { statusCode: 503, message: "lookup timed out" })).retryable).toBe(true);
+    expect((await send(400, { statusCode: 400, message: ["chatId must be a string"] })).retryable).toBe(false);
+    expect((await send(401, { statusCode: 401, message: "bad key" })).retryable).toBe(false);
+    expect((await send(403, { statusCode: 403, message: "scope" })).retryable).toBe(false);
+    const unknown = await send(409, { statusCode: 409, message: "outcome unknown", code: "IDEMPOTENCY_OUTCOME_UNKNOWN" });
+    expect(unknown.retryable).toBe(false);
+    expect(openWaRetryable(422, "IDEMPOTENCY_KEY_REUSED")).toBe(false);
+    expect((await send(201, { timestamp: 1 })).retryable).toBe(false);
+  });
+
+  it("retries a network error, and keeps the key out of every refusal message", async () => {
+    const network = await refusal(new OpenWaWhatsAppSender(config, recorder(new Error(`connect ECONNREFUSED ${KEY}`)).transport).send(message()));
+    expect(network.retryable).toBe(true);
+    expect(network.message).not.toContain(KEY);
+    const echoed = await refusal(new OpenWaWhatsAppSender(config, recorder({ status: 401, body: JSON.stringify({ message: `unknown key ${KEY}` }) }).transport).send(message()));
+    expect(echoed.message).not.toContain(KEY);
+  });
+
+  it("refuses an email handed to it", async () => {
+    await expect(new OpenWaWhatsAppSender(config, recorder({ status: 201, body: "{}" }).transport).send(message({ channel: "email", subject: "x" }))).rejects.toThrow(ProviderError);
+  });
+});
+
+describe("choosing OpenWA", () => {
+  it("is picked by CRM_WHATSAPP_PROVIDER=openwa and is live once configured", async () => {
+    expect(whatsAppProvider(env)).toBe("openwa");
+    expect(whatsAppProvider({ CRM_WHATSAPP_PROVIDER: " OpenWA " })).toBe("openwa");
+    expect(whatsAppProvider({ CRM_WHATSAPP_PROVIDER: "other" })).toBe("qontak");
+    expect(senderModes({ ...env, NODE_ENV: "production" }).whatsapp).toBe("live");
+    expect(senderModes({ CRM_WHATSAPP_PROVIDER: "openwa", NODE_ENV: "production" }).whatsapp).toBe("off");
+    const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "m1", timestamp: 1 }) });
+    await configuredSender({ ...env, NODE_ENV: "production" }, transport)!.send(message());
+    expect(calls[0].url).toContain("/messages/send-text");
+  });
+
+  it("sends verification codes and summaries without any approved template", () => {
+    expect(whatsAppNeedsTemplate(env)).toBe(false);
+    expect(whatsAppNeedsTemplate({})).toBe(true);
+    expect(otpSendingAvailable({ ...env, NODE_ENV: "production" })).toBe(true);
+    const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
+    expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
+    expect(connectionNote(connection)).toBeNull();
+  });
+});
