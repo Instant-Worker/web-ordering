@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { addMonths } from "./dates";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
-import { debitPoints } from "./points";
+import { debitPoints, expireCustomerLots } from "./points";
 import { CrmError } from "./errors";
 
 /** How the programme rewards visits (ADR-075): points from the amount spent, or one stamp per order. */
@@ -304,6 +304,9 @@ export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSa
   if (state === "free") return;
   if (state === "locked") throw new CrmError(PROGRAM_MODE_LOCKED, "mode_locked");
   for (const { id } of holders) {
+    // Lots past their date still count in the balance until the nightly job closes them. Close them now,
+    // so the balance is exactly 0 after the switch and no old point is drawn as a stamp (review 5592637619).
+    await expireCustomerLots(trx, merchantId, id, now);
     const { points_balance } = await trx.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow();
     const points = toInt(points_balance);
     if (points <= 0) continue;
@@ -312,7 +315,6 @@ export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSa
       customerId: id,
       kind: "adjust",
       points,
-      // Lots already past their date are left to the expiry job, which records them as expired.
       allowPartial: true,
       // One per switch: undoing a starter run can switch back later, under the programme row lock.
       idempotencyKey: `program-switch:${id}:${now.getTime()}`,
