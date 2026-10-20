@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely, Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
+import { enqueueMenuPush } from "@/server/pos/menu-jobs";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, type Actor } from "./service";
 
@@ -81,10 +82,11 @@ export async function canChangeWhereSold(db: Kysely<DB> | Transaction<DB>, actor
  * "Jual di cabang ini" in the item editor: the branch sells the item again, on its enabled channels,
  * with any price or "Habis" it had per channel. Needs `menu.write` (Owner, or a role that may change
  * the menu; a kasir with only menu.availability is refused) and a branch the staff member manages.
+ * The branch's POS menu now holds the item, so a menu push is queued for it (none without a POS).
  */
 export async function sellDishAtStore(db: Kysely<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
   if (!(await canChangeWhereSold(db, actor))) throw new MenuError("Akun Anda tidak punya izin mengubah cabang yang menjual item ini.");
-  await db.transaction().execute(async (trx) => {
+  const changed = await db.transaction().execute(async (trx) => {
     const dish = await trx
       .selectFrom("dishes")
       .select("id")
@@ -105,7 +107,10 @@ export async function sellDishAtStore(db: Kysely<DB>, actor: Actor, dishId: stri
     if (!store || (allowed && !allowed.has(storeId))) throw new MenuError("Cabang tidak ditemukan. Muat ulang halaman.");
     const removed = await trx.deleteFrom("store_dish_not_sold").where("store_id", "=", storeId).where("dish_id", "=", dishId).executeTakeFirst();
     // Sold there already (another tab, or a second tap): nothing changed, nothing to record.
-    if (Number(removed.numDeletedRows) === 0) return;
+    if (Number(removed.numDeletedRows) === 0) return false;
     await audit(trx, actor, "store_dish_not_sold", dishId, { notSoldAt: storeId }, { soldAt: storeId });
+    return true;
   });
+  // After the commit, so the push job reads the menu with the item in it.
+  if (changed) await enqueueMenuPush(db, actor, storeId);
 }
