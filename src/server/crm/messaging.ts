@@ -397,7 +397,8 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
         : program.discountType === "amount"
           ? formatIdr(program.value)
           : program.name;
-    vars.hadiah = rewardSentence(program, voucher);
+    // WhatsApp shows *…* as bold; email gets the code card from the HTML layout instead (#539).
+    vars.hadiah = rewardSentence(program, voucher, { bold: template.channel === "whatsapp" });
   }
   const body = renderTemplate(template.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
