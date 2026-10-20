@@ -118,7 +118,7 @@ The specs above were read as specs, not instructions. What the code does today (
    - System texts are read-only.
    - Storage: migration 0093 (decision 1). Tests: pure validation and lock rules; a DB suite for save, reset, edited-not-overwritten and merchant scoping.
 3. **HTML email renderer (pure)**
-   - `renderEmailHtml(input)` takes the brand, subject, body text, optional reward card, optional button, the footer parts in the `footerParts` shape, purpose and preheader. It returns `{ html, text }`.
+   - `renderEmailHtml(input)` (`src/lib/crm/email-html.ts`, client-safe so the Studio preview uses it) takes the brand, subject, body text, optional reward card, optional button, the footer parts in the `footerParts` shape, purpose and preheader. It returns the HTML; the plain-text part is #535's `buildEmail` (unit 5), so the text has one source.
    - Layout:
      - tables and inline styles only, 600 px, one column, system fonts;
      - a top rule and logo in `primary`, with the brand's first letter when there is no logo.
