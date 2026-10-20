@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutoSaveForm, AutoSaveProvider } from "@/components/admin/AutoSave";
 import type { ActionState } from "@/components/admin/action-state";
-import { dismissLeaveFailure, leaveFailures } from "@/components/admin/leave-saves";
+import { dismissLeaveFailure, leaveFailures, leaveSaved } from "@/components/admin/leave-saves";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
@@ -62,6 +62,7 @@ afterEach(async () => {
   await leave();
   host?.remove();
   for (const failure of leaveFailures()) dismissLeaveFailure(failure.id);
+  for (const notice of leaveSaved()) dismissLeaveFailure(notice.id);
 });
 
 describe("leaving the item editor after its save was refused", () => {
@@ -121,5 +122,50 @@ describe("leaving the item editor after its save was refused", () => {
     await wait(80);
     await leave();
     expect(leaveFailures()).toEqual([]);
+  });
+});
+
+/*
+ * QA smoke of #515 (#422): change the name, then tap Menu. The tap blurs the field, whose change
+ * event starts the save; the editor unmounts while it runs, so the save that leaves is that one.
+ */
+describe("leaving the item editor while its save is running", () => {
+  async function commit(value: string) {
+    const input = host.querySelector<HTMLInputElement>('input[name="basePrice"]')!;
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+
+  it("says on the next page that the edit was saved", async () => {
+    await render(() => new Promise((resolve) => setTimeout(() => resolve({}), 40)));
+    await commit("26000");
+    await wait(5);
+    await leave();
+    expect(leaveSaved()).toEqual([]);
+    await wait(80);
+    expect(leaveSaved().map((notice) => notice.what)).toEqual(["Info dan harga"]);
+    expect(leaveFailures()).toEqual([]);
+  });
+
+  it("says the refusal instead when that save is refused", async () => {
+    await render(() => new Promise((resolve) => setTimeout(() => resolve({ error: "Harga harus angka." }), 40)));
+    await commit("dua puluh");
+    await wait(5);
+    await leave();
+    await wait(80);
+    expect(leaveSaved()).toEqual([]);
+    expect(leaveFailures().map((f) => f.message)).toEqual(["Harga harus angka."]);
+  });
+
+  it("says nothing when the save finished before leaving: the editor already showed it", async () => {
+    await render(async () => ({}));
+    await commit("26000");
+    await wait(30);
+    await leave();
+    await wait(30);
+    expect(leaveSaved()).toEqual([]);
   });
 });
