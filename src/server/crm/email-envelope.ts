@@ -42,20 +42,41 @@ export function headerSafe(value: string): string {
   return value;
 }
 
-export function buildEmail(input: { purpose: MessagePurpose; body: string; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null }): BuiltEmail {
+export interface FooterParts {
+  /** The sender's name, then the address and contact when there are any, each one line. */
+  identity: string[];
+  /** Why the customer gets this email. */
+  reason: string;
+  /** The unsubscribe page, on a promo only. */
+  unsubscribePage: string | null;
+}
+
+/**
+ * The footer as parts, so the plain-text email here and the HTML layout designed separately show the
+ * same identity, reason and link. Every part is one line of plain text; HTML must escape it.
+ */
+export function footerParts(input: { purpose: MessagePurpose; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null }): FooterParts {
   const name = oneLine(input.identity.senderName) || "kami";
-  const lines = [name, oneLine(input.identity.address), oneLine(input.identity.contact)].filter(Boolean);
+  const identity = [name, oneLine(input.identity.address), oneLine(input.identity.contact)].filter(Boolean);
   if (input.purpose === "marketing") {
     if (!input.unsubscribe) throw new Error("A promo email needs its unsubscribe link.");
-    lines.push(`Anda menerima email ini karena setuju menerima promo dari ${name} lewat email.`, `Berhenti terima email promo: ${input.unsubscribe.page}`);
-    return {
-      // "-- " is the conventional signature separator, which mail apps fold away from the message.
-      text: `${input.body.trimEnd()}\n\n-- \n${lines.join("\n")}`,
-      headers: { "List-Unsubscribe": headerSafe(`<${input.unsubscribe.oneClick}>`), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" },
-    };
+    return { identity, reason: `Anda menerima email ini karena setuju menerima promo dari ${name} lewat email.`, unsubscribePage: input.unsubscribe.page };
   }
-  lines.push(`Email ini dikirim karena Anda terdaftar sebagai member ${name}.`);
-  return { text: `${input.body.trimEnd()}\n\n-- \n${lines.join("\n")}`, headers: {} };
+  return { identity, reason: `Email ini dikirim karena Anda terdaftar sebagai member ${name}.`, unsubscribePage: null };
+}
+
+/** The headers a promo needs (RFC 8058); none for an account email. */
+export function unsubscribeHeaders(purpose: MessagePurpose, unsubscribe: UnsubscribeLinks | null): Record<string, string> {
+  if (purpose !== "marketing") return {};
+  if (!unsubscribe) throw new Error("A promo email needs its unsubscribe link.");
+  return { "List-Unsubscribe": headerSafe(`<${unsubscribe.oneClick}>`), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
+}
+
+/** The plain-text email: the body, then the footer after the "-- " signature separator mail apps fold away. */
+export function buildEmail(input: { purpose: MessagePurpose; body: string; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null }): BuiltEmail {
+  const footer = footerParts(input);
+  const lines = [...footer.identity, footer.reason, ...(footer.unsubscribePage ? [`Berhenti terima email promo: ${footer.unsubscribePage}`] : [])];
+  return { text: `${input.body.trimEnd()}\n\n-- \n${lines.join("\n")}`, headers: unsubscribeHeaders(input.purpose, input.unsubscribe) };
 }
 
 /** The two unsubscribe addresses for a token, or null unless the base is https (RFC 8058 asks for it). */

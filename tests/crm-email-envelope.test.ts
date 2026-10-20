@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEmail, emailPublicBaseUrl, fromHeader, headerSafe, parseMailbox, unsubscribeLinks } from "@/server/crm/email-envelope";
+import { buildEmail, emailPublicBaseUrl, footerParts, unsubscribeHeaders, fromHeader, headerSafe, parseMailbox, unsubscribeLinks } from "@/server/crm/email-envelope";
 
 /*
  * What a CRM email carries besides its body (#535): the sender's identity and why it came, the
@@ -25,6 +25,17 @@ describe("email envelope", () => {
     expect(email.text).toContain("Nostro Cafe");
     expect(email.text).toContain("Email ini dikirim karena Anda terdaftar sebagai member Nostro Cafe.");
     expect(email.text).not.toContain("Berhenti");
+  });
+
+  it("gives the same footer as parts, for the HTML layout to show later", () => {
+    expect(footerParts({ purpose: "marketing", identity, unsubscribe: links })).toEqual({
+      identity: ["Nostro Cafe", "Jl. Tebet Raya No. 1, Jakarta", "+62 812 0000 1111"],
+      reason: "Anda menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.",
+      unsubscribePage: links.page,
+    });
+    expect(footerParts({ purpose: "transactional", identity, unsubscribe: links }).unsubscribePage).toBeNull();
+    expect(unsubscribeHeaders("transactional", null)).toEqual({});
+    expect(() => unsubscribeHeaders("marketing", null)).toThrow(/unsubscribe/i);
   });
 
   it("refuses to build a promo without its unsubscribe link", () => {
