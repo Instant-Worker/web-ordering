@@ -8,9 +8,11 @@ import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { defaultModeFor, ensureProgram, readProgram, type Program } from "@/server/crm/program";
 import { senderNameFor, senderNamesFrom } from "@/server/crm/sender-names";
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
+import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
@@ -195,6 +197,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
         }
         const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames) : null;
         if (snapshot) {
+          await ensureMerchantProgram(trx, snapshot.merchantId);
           const result = await applyOrderSnapshot(crmDb(trx), snapshot, now);
           if (result.customerId) {
             await trx
@@ -300,6 +303,24 @@ export interface MenuIndex {
   categories: { id: string; name: string }[];
   /** Options of each dish's customization groups, for upsize rules. */
   options: { id: string; dishId: string; groupName: string; name: string; priceDelta: number }[];
+}
+
+/** The merchant's onboarding business type ("Ceritakan usaha"), or null when it was never answered. */
+export async function loadBusinessType(db: Kysely<DB>, merchantId: string): Promise<string | null> {
+  return (await getBusinessProfile(db, merchantId))?.businessType ?? null;
+}
+
+/**
+ * The merchant's CRM programme, created in the mode its business type starts with when there is no row
+ * yet (PM CRM, #405: cafe, drinks and bakery get the stamp card). An existing row is returned as it is,
+ * whatever the type says now (DEFAULTS RULE). Called before an order is applied and by the Studio CRM
+ * layout, the two places a programme row is first needed.
+ */
+export async function ensureMerchantProgram(db: Kysely<DB>, merchantId: string): Promise<Program> {
+  const crm = crmDb(db);
+  const existing = await readProgram(crm, merchantId);
+  if (existing) return existing;
+  return ensureProgram(crm, merchantId, { mode: defaultModeFor(await loadBusinessType(db, merchantId)) });
 }
 
 /** The merchant's whole menu by id and name, for Studio pickers and for checking ids a form sends. */

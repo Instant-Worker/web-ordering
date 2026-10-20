@@ -8,6 +8,16 @@ import { CrmError } from "./errors";
 export const LOYALTY_MODES = ["points", "stamps"] as const;
 export type LoyaltyMode = (typeof LOYALTY_MODES)[number];
 
+/**
+ * Business types (onboarding "Ceritakan usaha") whose new programme starts as a stamp card (PM CRM,
+ * #405). Read only when the programme row is first created; an existing row never changes mode.
+ */
+export const STAMP_BUSINESS_TYPES: readonly string[] = ["cafe", "drinks", "bakery"];
+
+export function defaultModeFor(businessType: string | null | undefined): LoyaltyMode {
+  return businessType && STAMP_BUSINESS_TYPES.includes(businessType) ? "stamps" : "points";
+}
+
 export const STAMPS_PER_CARD_MIN = 3;
 export const STAMPS_PER_CARD_MAX = 20;
 export const STAMP_MIN_SPEND_MAX = 10_000_000;
@@ -125,15 +135,17 @@ export const PROGRAM_DEFAULTS = DEFAULT_PROGRAM;
 
 /**
  * The merchant's programme, created with defaults and three tiers the first time CRM needs it, so a
- * new merchant's first order already earns points.
+ * new merchant's first order already earns points. `defaults.mode` is used only when this call creates
+ * the row (crm-bridge `ensureMerchantProgram` passes the business type's mode); an existing row keeps
+ * its mode.
  */
-export async function ensureProgram(db: CrmConn, merchantId: string): Promise<Program> {
+export async function ensureProgram(db: CrmConn, merchantId: string, defaults: { mode?: LoyaltyMode } = {}): Promise<Program> {
   return inTransaction(db, async (trx) => {
     const existing = await trx.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).executeTakeFirst();
     if (existing) return toProgram(existing);
     const inserted = await trx
       .insertInto("crm_programs")
-      .values({ merchant_id: merchantId })
+      .values({ merchant_id: merchantId, ...(defaults.mode ? { mode: defaults.mode } : {}) })
       .onConflict((oc) => oc.column("merchant_id").doNothing())
       .returningAll()
       .executeTakeFirst();
@@ -277,7 +289,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
  * never-saved programme when nobody redeemed (decision 2 of #405 and PM CRM's condition). Points and
  * stamps share one ledger, so a balance kept across the switch would change meaning.
  */
-async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date): Promise<void> {
+export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date): Promise<void> {
   const holders = await trx
     .selectFrom("crm_customers")
     .select("id")
@@ -321,7 +333,7 @@ async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: bo
 const STAMP_REWARD_NAME_MAX = 80;
 
 /** Creates or updates the hidden free-item voucher programme a full stamp card issues. */
-async function saveStampReward(
+export async function saveStampReward(
   trx: CrmTx,
   merchantId: string,
   existingId: string | null,
