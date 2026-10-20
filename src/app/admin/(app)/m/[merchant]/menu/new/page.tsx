@@ -62,7 +62,7 @@ export default async function QuickAddPage({
     const [pos, shownAt, allStores] = await Promise.all([
       newItemPosStatus(db, access.merchantId, addedDish.id),
       dishShownAt(db, access.merchantId, addedDish.id),
-      listStores(db, access.merchantId, null),
+      listStores(db, access.merchantId, access.membershipId),
     ]);
     // With more than one branch the heading names where guests can order it (R-STU-4-04).
     const branches = allStores.filter((s) => s.isActive).length > 1 && shownAt.length > 0 ? ` ${shownAt.map((s) => s.name).join(", ")}` : "";

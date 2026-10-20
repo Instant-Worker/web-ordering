@@ -52,6 +52,21 @@ const row = (id: string, dishId: string, name: string, options: [string, number]
   options: options.map(([childDishId, priceDelta]) => ({ childDishId, name: childDishId, nameEn: null, priceDelta, maxQty: 1, isDefault: false, isActive: true, overrides: [] })),
 });
 
+describe("quick add success screen", () => {
+  // #522: with null, a manager of some branches was told about branches outside their account.
+  it("counts only the branches the account manages", async () => {
+    const { readdirSync, readFileSync, statSync } = await import("node:fs");
+    const root = path.join(process.cwd(), "src/app/admin/(app)/m/[merchant]/menu");
+    const files = (dir: string): string[] =>
+      readdirSync(dir).flatMap((name) => {
+        const full = path.join(dir, name);
+        return statSync(full).isDirectory() ? files(full) : full.endsWith(".tsx") || full.endsWith(".ts") ? [full] : [];
+      });
+    const offenders = files(root).filter((file) => /listStores\([^)]*,\s*null\s*\)/.test(readFileSync(file, "utf8")));
+    expect(offenders.map((file) => path.relative(process.cwd(), file))).toEqual([]);
+  });
+});
+
 describe("reusableGroups", () => {
   it("offers look-alike groups once, counting only the item an edit would reach", () => {
     const sugar = [["less", 0], ["normal", 0]] as [string, number][];
