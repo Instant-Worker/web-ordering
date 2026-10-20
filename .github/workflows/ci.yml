@@ -510,6 +510,8 @@ jobs:
           REPO: ${{ github.repository }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          # The account Hermes reviews with; the repository variable REVIEWER_LOGIN overrides it.
+          REVIEWER_LOGIN: ${{ vars.REVIEWER_LOGIN || 'jamalbaharun' }}
         run: |-
           set -euo pipefail
           api="https://api.github.com/repos/${REPO}"
@@ -526,6 +528,29 @@ jobs:
             printf '%s' "${out}"
           }
 
+          # The same rule `Auto merge` merges on (scripts/ci/auto-merge-review.test.sh checks both copies
+          # are identical): `approved` when the reviewer's latest verdict was APPROVED on that head.
+          review_verdict() {
+            jq -r --arg who "${REVIEWER_LOGIN}" --arg head "$1" '
+              [.[] | select(.user.login == $who and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+              | sort_by(.submitted_at) | last
+              | if . == null or .commit_id != $head then "none"
+                elif .state == "APPROVED" then "approved"
+                elif .state == "CHANGES_REQUESTED" then "changes"
+                else "none" end'
+          }
+          # Every review of a pull request, as one JSON array (fail-closed through fetch).
+          reviews_of() {
+            local page=1 all="[]" chunk
+            while :; do
+              chunk="$(fetch "${api}/pulls/$1/reviews?per_page=100&page=${page}")"
+              all="$(jq -s 'add' <<<"${all}${chunk}")"
+              [ "$(jq 'length' <<<"${chunk}")" -eq 100 ] || break
+              page=$((page + 1))
+            done
+            printf '%s' "${all}"
+          }
+
           # HARD MODE (asked for on 2026-09-27): a block is not cleared by a later merge. We judge the
           # commits this push brings AND the recent history of the tip, so an unfixed block keeps
           # refusing every deploy until the finding is fixed and the label comes off — or the
@@ -537,7 +562,10 @@ jobs:
           # answered, look again". On a MERGED pull request it is stale by definition — the approval is
           # what let it merge — and a leftover one froze five merges in a row on 2026-10-18 (PR #185
           # kept the label after its approval). `review:changes-requested` on a merged pull request
-          # still blocks, because that is code that shipped with an open finding.
+          # still blocks, because that is code that shipped with an open finding, unless the reviewer's
+          # latest verdict APPROVED the head it merged at: that is the evidence `Auto merge` merged on,
+          # and the two gates must agree (#538 review finding 1). A merged pull request whose label was
+          # simply never swapped after an approval would otherwise freeze every deploy.
           WINDOW="${GATE_WINDOW:-30}"
 
           pushed=""
@@ -568,6 +596,13 @@ jobs:
               block=""
               if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested'; then
                 block="review:changes-requested"
+                if [ "${state}" = "closed" ]; then
+                  head="$(fetch "${api}/pulls/${pr}" | jq -r '.head.sha')"
+                  if [ "$(reviews_of "${pr}" | review_verdict "${head}")" = "approved" ]; then
+                    echo "    #${pr} carries review:changes-requested, but the reviewer's latest verdict approved ${head:0:8}, the head it merged at."
+                    block=""
+                  fi
+                fi
               elif [ "${state}" = "open" ] && printf '%s\n' "${labels}" | grep -qx 'review:re-requested'; then
                 block="review:re-requested"
               fi
