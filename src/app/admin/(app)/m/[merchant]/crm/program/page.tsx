@@ -6,7 +6,7 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays } from "@/server/crm/messaging";
-import { DEFAULT_PROGRAM, DEFAULT_TIERS, PROMO_CAP_MAX_DAYS, PROMO_CAP_MIN_DAYS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, DEFAULT_TIERS, PROMO_CAP_MAX_DAYS, PROMO_CAP_MIN_DAYS, listTiers, promoCapForForm, pointsForSpend, readProgram } from "@/server/crm/program";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
@@ -30,7 +30,6 @@ export default async function ProgramPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { merchant: slug } = await params;
-  const showAdvanced = advancedOpen(await searchParams);
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
@@ -43,6 +42,9 @@ export default async function ProgramPage({
     loadStarterHistory(access, storeScope),
     promoCapDays(crm, access.merchantId),
   ]);
+  const cap = promoCapForForm(capDays);
+  // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
+  const showAdvanced = advancedOpen(await searchParams) || cap.storedOutside;
   const program = stored ?? {
     merchantId: access.merchantId,
     ...DEFAULT_PROGRAM,
@@ -149,12 +151,18 @@ export default async function ProgramPage({
                       max={PROMO_CAP_MAX_DAYS}
                       step={1}
                       inputMode="numeric"
-                      defaultValue={capDays}
+                      defaultValue={cap.days}
                       required
-                      aria-describedby="promo-cap-help"
+                      aria-describedby={cap.storedOutside ? "promo-cap-stored promo-cap-help" : "promo-cap-help"}
                     />
                   </label>
                 </div>
+                {cap.storedOutside && (
+                  <p id="promo-cap-stored" className="admin-warning">
+                    Batas promo yang tersimpan {formatNumber(capDays)} hari, di luar {PROMO_CAP_MIN_DAYS}–{PROMO_CAP_MAX_DAYS} hari. Kolom ini sudah diisi{" "}
+                    {cap.days} hari. Tekan Simpan aturan untuk memakainya.
+                  </p>
+                )}
                 <p id="promo-cap-help" className="admin-muted">
                   Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Paling sedikit {PROMO_CAP_MIN_DAYS}{" "}
                   hari, supaya tamu tidak menerima lebih dari satu promo seminggu. Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap

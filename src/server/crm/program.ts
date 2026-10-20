@@ -133,6 +133,17 @@ export async function ensureProgram(db: CrmConn, merchantId: string): Promise<Pr
 export const PROMO_CAP_MIN_DAYS = 7;
 export const PROMO_CAP_MAX_DAYS = 90;
 
+/**
+ * The Batas promo the programme form shows. The column still allows 0–90 (migration 0078, and old
+ * rows are never rewritten), but the form only accepts 7–90. A stored value outside that range would
+ * fail the browser's own min/max check on a folded field, so "Simpan aturan" did nothing and said
+ * nothing (QA re-smoke of #511, R2). The form shows the nearest allowed value instead and says so.
+ */
+export function promoCapForForm(stored: number): { days: number; storedOutside: boolean } {
+  const days = Math.min(PROMO_CAP_MAX_DAYS, Math.max(PROMO_CAP_MIN_DAYS, Math.round(stored)));
+  return { days, storedOutside: days !== stored };
+}
+
 export interface ProgramInput {
   isActive: boolean;
   spendPerPoint: number;
