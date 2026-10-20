@@ -14,10 +14,13 @@ import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
+  getCampaign,
+  getTemplate,
   saveAutomation,
   saveCampaign,
   saveTemplate,
   scheduleCampaign,
+  senderModes,
   setAutomationActive,
   type AutomationTrigger,
   type MessageChannel,
@@ -419,6 +422,14 @@ export async function draftTemplateAction(slug: string, _prev: DraftTemplateStat
 export async function saveCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_saved", slug, "crm.campaign", async ({ crm, merchantId, access, storeScope }) => {
     requireAllStores(storeScope, "promo");
+    const when = text(formData, "when");
+    if (when === "now" || when === "later") {
+      // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
+      const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
+      if (template && senderModes()[template.channel] === "off") {
+        throw new InputError(`${template.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung. Pilih Simpan draf, lalu kirim setelah tersambung.`);
+      }
+    }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
       crm,
@@ -434,7 +445,6 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       },
       access.membershipId,
     );
-    const when = text(formData, "when");
     if (when === "now") await scheduleCampaign(crm, merchantId, campaignId, new Date());
     if (when === "later") {
       const at = localDateTime(formData, "scheduledAt");
@@ -447,6 +457,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
 export async function scheduleCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "promo");
+    const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
+    if (campaign && senderModes()[campaign.channel] === "off") throw new InputError(`${campaign.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung.`);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }

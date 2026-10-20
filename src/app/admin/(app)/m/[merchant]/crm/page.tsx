@@ -4,18 +4,20 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { recommendationPerformance } from "@/server/crm/recommendations";
-import { senderModes } from "@/server/crm/messaging";
+import { listCampaigns, senderModes } from "@/server/crm/messaging";
 import { monthNumbers } from "@/server/crm/month-summary";
 import { readSavedProgram } from "@/server/crm/program";
 import { crmOverview } from "@/server/crm/reports";
 import { DailyChart, Meters } from "./_ui/Charts";
 import { CountUp } from "./_ui/CountUp";
-import { SOURCE_LABELS, formatIdr, formatNumber, formatPercent, levelsLine, monthCards, monthHeading } from "./_ui/format";
+import { SOURCE_LABELS, formatDate, formatIdr, formatNumber, formatPercent, levelsLine, monthCards, monthHeading } from "./_ui/format";
 import { hasPermission } from "@/server/auth/policy";
 import { loadReadyCards } from "./_lib/suggestions";
 import { promoHref } from "./_lib/promo-links";
 import { loadStarterCard } from "./_lib/starter";
 import { PromoAsk } from "./_ui/PromoAsk";
+import { SendAgain } from "./_ui/SendAgain";
+import { campaignStatus } from "./_lib/campaign-status";
 import { ReadySuggestions } from "./_ui/ReadySuggestions";
 import { StarterPack } from "./_ui/StarterPack";
 
@@ -30,19 +32,22 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const crm = crmDb(getDb());
   const now = new Date();
   const from = new Date(now.getTime() - PERIOD_DAYS * 86_400_000);
-  const [overview, reco, ready, month, program, starter] = await Promise.all([
+  const [overview, reco, ready, month, program, starter, campaigns] = await Promise.all([
     crmOverview(crm, access.merchantId, from, now, storeScope),
     recommendationPerformance(crm, access.merchantId, from, storeScope),
     loadReadyCards(slug, access, storeScope, now),
     monthNumbers(crm, access.merchantId, now, storeScope),
     readSavedProgram(crm, access.merchantId),
     loadStarterCard(access, storeScope),
+    listCampaigns(crm, access.merchantId),
   ]);
   const base = `/admin/m/${slug}/crm`;
   // A promo reaches customers of every store, so staff limited to some stores cannot send one.
   const canSend = hasPermission(access, "crm.campaign") && !storeScope;
   const whatsAppOn = senderModes().whatsapp !== "off";
   const pointsOn = Boolean(program?.isActive);
+  // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
+  const lastPromo = canSend ? (campaigns.find((c) => c.status === "sent") ?? null) : null;
   const cards = monthCards(month);
   const levels = levelsLine(overview.tiers);
   const shownTotal = reco.reduce((s, r) => s + r.shown, 0);
@@ -97,6 +102,26 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       )}
 
       {canSend && <PromoAsk crmBase={base} id="crm-ringkasan-ask" />}
+
+      {lastPromo && (
+        <section className="crm-card crm-last-promo crm-rise" aria-labelledby="crm-last-promo" style={{ "--i": 2 } as CSSProperties}>
+          <span className="crm-ready-tag">Promo terakhir</span>
+          <h2 id="crm-last-promo">{lastPromo.name}</h2>
+          <p className="crm-summary-meta">
+            <span>
+              {formatNumber(lastPromo.counts.sent + lastPromo.counts.delivered + lastPromo.counts.read)} terkirim
+              {lastPromo.startedAt && ` · ${formatDate(lastPromo.startedAt)}`}
+            </span>
+            <span className="crm-status" data-tone={campaignStatus(lastPromo, whatsAppOn).tone}>
+              {campaignStatus(lastPromo, whatsAppOn).label}
+            </span>
+          </p>
+          <div className="crm-last-promo-actions">
+            <SendAgain slug={slug} campaignId={lastPromo.id} />
+            <Link href={`${base}/messages`}>Lihat hasilnya</Link>
+          </div>
+        </section>
+      )}
 
       <ReadySuggestions slug={slug} data={ready} />
 

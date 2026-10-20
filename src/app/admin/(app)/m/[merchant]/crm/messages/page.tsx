@@ -32,18 +32,12 @@ import {
 } from "../actions";
 import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
+import { campaignStatus } from "../_lib/campaign-status";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
 export const metadata = { title: "Pesan · Servana Studio" };
 
-const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
-  draft: { label: "Draf", tone: "" },
-  scheduled: { label: "Terjadwal", tone: "warn" },
-  sending: { label: "Mengirim", tone: "accent" },
-  sent: { label: "Terkirim", tone: "good" },
-  cancelled: { label: "Dibatalkan", tone: "bad" },
-};
 
 /**
  * The owner's own template. The WhatsApp template id and variable order are not here: a technical
@@ -121,6 +115,7 @@ function CampaignRow({
   report,
   canSend,
   showResults,
+  whatsAppReady,
   index,
 }: {
   slug: string;
@@ -128,14 +123,12 @@ function CampaignRow({
   report: CampaignReport | null;
   canSend: boolean;
   showResults: boolean;
+  whatsAppReady: boolean;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  // Cancelling stops only what the dispatcher has not taken (ADR-069). Messages it took are sent or
-  // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
-  const partlySent = campaign.status === "cancelled" && reached + c.queued > 0;
-  const status = partlySent ? { label: "Dihentikan, sebagian terkirim", tone: "warn" } : CAMPAIGN_STATUS[campaign.status];
+  const status = campaignStatus(campaign, whatsAppReady);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -312,16 +305,18 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                     <label>
                       <input type="radio" name="when" value="draft" defaultChecked /> Simpan draf
                     </label>
+                    {/* Without a sender nothing would go out, yet the promo would read as sent (#544 point 6). */}
                     <label>
-                      <input type="radio" name="when" value="now" /> Sekarang
+                      <input type="radio" name="when" value="now" disabled={modes.whatsapp === "off"} /> Sekarang
                     </label>
                     <label>
-                      <input type="radio" name="when" value="later" /> Jadwalkan
+                      <input type="radio" name="when" value="later" disabled={modes.whatsapp === "off"} /> Jadwalkan
                     </label>
                     <label>
                       <input type="datetime-local" name="scheduledAt" aria-label="Tanggal dan jam kirim (WIB)" />
                     </label>
                   </fieldset>
+                  {modes.whatsapp === "off" && <p className="admin-muted">WhatsApp belum tersambung, jadi promo ini hanya bisa disimpan sebagai draf.</p>}
                   <SubmitButton>Simpan promo</SubmitButton>
                 </ActionForm>
               )}
@@ -334,7 +329,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} whatsAppReady={modes.whatsapp !== "off"} index={i} />)
         )}
       </section>
 

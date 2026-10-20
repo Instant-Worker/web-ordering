@@ -1809,6 +1809,30 @@
   min-height: 44px;
 }
 
+/* Ringkasan's "Promo terakhir · Kirim lagi" (#544). */
+.crm-last-promo {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.crm-last-promo h2 {
+  margin: 0;
+}
+
+.crm-last-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.crm-last-promo-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
 .crm-picked {
   margin-left: 6px;
   padding: 1px 8px;
