@@ -20,6 +20,8 @@ export type RateKind =
   | "payment_notification_ip"
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
+  | "email_webhook_ip"
+  | "unsubscribe_ip"
   | "reservation_ip"
   | "reservation_store"
   | "reservation_cancel_ip"
@@ -71,6 +73,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Qontak sends every inbound WhatsApp message to the business number from its own few addresses, so
   // this is only a backstop against a flood before the secret is checked (ADR-065).
   if (kind === "whatsapp_inbound_ip") return { limit: 6000, windowMs: 60 * 1000 };
+  // Resend calls from its own few addresses for every merchant: a backstop before the signature (#535).
+  if (kind === "email_webhook_ip") return { limit: 6000, windowMs: 60 * 1000 };
+  // Unsubscribe links: mail providers post one-click unsubscribes from shared addresses, and a guest
+  // clicks once, so this only stops one address walking tokens (#535).
+  if (kind === "unsubscribe_ip") return { limit: 300, windowMs: 10 * 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above

@@ -66,6 +66,23 @@ export interface SenderNames {
 /** The ordering side's answer to "who is this merchant's sender", asked once per merchant per run. */
 export type SenderNamesLookup = (merchantId: string) => Promise<SenderNames>;
 
+/** A store's details for the footer of a CRM email (#535). */
+export interface EmailStoreContact {
+  address: string | null;
+  phone: string | null;
+}
+
+/** Who a CRM email says it is from: the sender names (ADR-069) and the active stores' address and phone. */
+export interface EmailSender {
+  names: SenderNames;
+  stores: Record<string, EmailStoreContact>;
+  /** The oldest active store, for a customer who never ordered or whose store closed. */
+  firstStoreId: string | null;
+}
+
+/** The ordering side's answer to "who sends this merchant's email", asked once per merchant per run. */
+export type EmailSenderLookup = (merchantId: string) => Promise<EmailSender>;
+
 /** A dish as the menu offers it at one store and channel right now, for recommendations. */
 export interface CatalogDish {
   id: string;
