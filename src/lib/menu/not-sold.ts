@@ -1,3 +1,12 @@
+/**
+ * The item editor's per-branch section, by kind: a choice item has no price there. The quick add
+ * sentence names it word for word (PM on #533), so both read from here.
+ */
+export const STORE_PRICES_HEADING = {
+  item: "Harga dan ketersediaan per cabang",
+  modifier: "Ketersediaan per cabang",
+} as const;
+
 /** The status Studio shows for a branch that does not sell an item at all (#421), apart from "Habis". */
 export const NOT_SOLD_HERE = "Tidak dijual di cabang ini";
 
@@ -10,5 +19,6 @@ export function notSoldSentence(names: readonly string[]): string | null {
   if (names.length === 0) return null;
   const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} cabang lain`] : [...names];
   const list = shown.length === 1 ? shown[0] : shown.length === 2 ? `${shown[0]} dan ${shown[1]}` : `${shown.slice(0, -1).join(", ")}, dan ${shown.at(-1)}`;
-  return `Belum dijual di ${list}. Nyalakan per cabang di editor item, bagian ketersediaan per cabang.`;
+  // Quick add makes items, so the item heading.
+  return `Belum dijual di ${list}. Nyalakan per cabang di editor item, bagian ${STORE_PRICES_HEADING.item}.`;
 }

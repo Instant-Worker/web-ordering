@@ -48,7 +48,7 @@ import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { dishNotSoldStores } from "@/server/menu/not-sold";
-import { NOT_SOLD_HERE } from "@/lib/menu/not-sold";
+import { NOT_SOLD_HERE, STORE_PRICES_HEADING } from "@/lib/menu/not-sold";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
 import { RecipeSection } from "./RecipeSection";
@@ -699,9 +699,7 @@ function StorePrices({
   return (
     <section aria-labelledby="store-prices-title" className="admin-panel">
       <h2 id="store-prices-title">
-        {showPrice
-          ? "Harga dan ketersediaan per cabang"
-          : "Ketersediaan per cabang"}
+        {showPrice ? STORE_PRICES_HEADING.item : STORE_PRICES_HEADING.modifier}
       </h2>
       {showPrice && canPrice && (
         <p className="admin-muted">
