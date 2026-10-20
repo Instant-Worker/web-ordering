@@ -72,7 +72,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   let esb: ReturnType<typeof fakeEsb>;
   const targetFor = (row: PosIntegrationRow) => posTargetFor(row, env, esb.impl);
 
-  async function paidOrder(paymentStatus = "paid") {
+  async function paidOrder(paymentStatus = "paid", grandTotal = 125000) {
     const order = await db
       .insertInto("orders")
       .values({
@@ -83,7 +83,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
         rounding_mode: "none",
         order_no: `R-${++orderSeq}`,
         subtotal: 125000,
-        grand_total: 125000,
+        grand_total: grandTotal,
         status: "placed",
         payment_status: paymentStatus,
         customer_name: "Rina",
@@ -368,7 +368,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("does not send an order the Counter cancelled after it was queued, and counts the job as skipped", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     await db.transaction().execute((trx) => cancelOrder(counter(trx), { orderId, reason: "Tamu batal" }));
     expect(await order(orderId)).toEqual({ status: "cancelled", payment_status: "unpaid" });
@@ -439,7 +440,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("makes a Counter cancel wait for a push that is on the wire, so it is never sent after the cancel", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     let entered!: () => void;
     const inSend = new Promise<void>((resolve) => (entered = resolve));
@@ -478,7 +480,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("does not send a push whose order the Counter cancelled while the push waited for the order row", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     const transport = new FixtureEsbTransport();
     // The cancel holds the order row first; the push waits for it, then sees the cancel.
@@ -653,7 +656,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("holds the order row until the transport has given up, so a cancel never lands before a POST that is still on the wire", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     let abortedAt = 0;
     let entered!: () => void;

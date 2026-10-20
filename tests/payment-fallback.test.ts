@@ -112,7 +112,8 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     expect(placed.order.payment).toBeFalsy();
     const row = await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
     expect(row).toEqual({ status: "placed", payment_status: "pay_at_counter" });
-    expect(pushBlocker(row)).toBeNull();
+    // Owed at the counter, so not for ESB yet (owner, 20 Okt: "harus lunas baru kirim").
+    expect(pushBlocker(row)).toMatch(/payment pay_at_counter before push/);
     // Paid per order at the counter: it reaches the kitchen and the POS once it is paid (R-ORD-5-04).
     expect(pushBlocker({ ...row, kitchen_awaits_payment: true })).toMatch(/awaits payment/);
     const jobs = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute();

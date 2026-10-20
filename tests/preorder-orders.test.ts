@@ -349,6 +349,9 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     // order.create asks for the tickets straight after; none print, and the POS job waits.
     expect((await printKitchenTickets(ctx, { orderId: order.id })).jobs).toEqual([]);
     expect(await printJobs(order.id)).toEqual([]);
+    // Not paid yet, so nothing is queued for ESB (owner, 20 Okt); once paid, its job waits for the release time.
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
+    await payAtTill(order.id);
     expect((await jobOf(order.id)).next_run_at.toISOString()).toBe(RELEASE.toISOString());
     expect((await getOrder(db, STORE, order.id)).kitchenHeldUntil?.toISOString()).toBe(RELEASE.toISOString());
     // And the scheduled list shows it.

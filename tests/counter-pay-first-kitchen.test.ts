@@ -14,7 +14,7 @@ const { createTestPass } = await import("@/server/order/test-orders");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { settle } = await import("@/server/counter/payments");
-const { enqueueOrderPush } = await import("@/server/pos/jobs");
+const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
 const { hashPassword } = await import("@/server/auth/password");
 type CounterContext = import("@/server/counter/context").CounterContext;
@@ -208,13 +208,45 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     await expect(pay(id, 1_000)).rejects.toThrow(/sudah lunas/);
   });
 
-  it("sends a table bill's order to the kitchen when it is sent, as before", async () => {
+  it("sends a table bill's order to the kitchen when it is sent, and to the POS only once the bill is paid in full (owner, 20 Okt)", async () => {
     const id = await place(TABLE, kopi, 40_000);
     expect(await row(id)).toMatchObject({ payment_status: "on_bill", kitchen_awaits_payment: false });
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await ingredients(id)).toHaveLength(1);
+    // "Harus lunas baru kirim": nothing reaches ESB while the bill is open, nor after a part payment.
+    expect(await posJobs(id)).toEqual([]);
+    const tableSessionId = (await row(id)).table_session_id!;
+    const payBill = (amount: number) => call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount, tendered: amount });
+    await payBill(15_000);
+    expect(await posJobs(id)).toEqual([]);
+    await payBill(25_000);
+    expect(await row(id)).toMatchObject({ payment_status: "paid" });
     expect(await posJobs(id)).toHaveLength(1);
+  });
+
+  it("sends a cashier's own order to the POS only once Counter has it paid in full, not when it is placed or part paid (owner, 20 Okt)", async () => {
+    const id = randomUUID();
+    await call("POST", "orders", { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: kopi, qty: 2 }], expectedGrandTotal: 40_000 });
+    expect(await row(id)).toMatchObject({ status: "placed", payment_status: "pay_at_counter" });
+    expect(await posJobs(id)).toEqual([]);
+    await pay(id, 10_000);
+    expect(await posJobs(id)).toEqual([]);
+    await pay(id, 30_000);
+    expect(await row(id)).toMatchObject({ payment_status: "paid" });
+    expect(await posJobs(id)).toHaveLength(1);
+  });
+
+  it("never lets a job queued for an unpaid order reach the POS: the push is held until it is paid (owner, 20 Okt)", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    // A job left from before the rule, as if queued for an order still owed at the counter.
+    await db.updateTable("orders").set({ kitchen_awaits_payment: false }).where("id", "=", id).execute();
+    expect(pushBlocker(await row(id))).toMatch(/payment pay_at_counter before push/);
+    expect(pushBlocker({ ...(await row(id)), payment_status: "on_bill" })).toMatch(/payment on_bill before push/);
+    expect(pushBlocker({ ...(await row(id)), payment_status: "paid" })).toBeNull();
+    // Nothing to pay is paid in full.
+    expect(pushBlocker({ ...(await row(id)), grand_total: "0" })).toBeNull();
+    expect(await enqueueOrderPush(db, id)).toBeNull();
   });
 
   it("sends a test order to the kitchen when it is sent, with no stock and no POS (ADR-058)", async () => {
