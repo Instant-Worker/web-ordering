@@ -142,6 +142,21 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
 
     await voidVoucher(c, menu.merchantId, a.voucherId, null);
     expect((await listCustomerVouchers(c, menu.merchantId, customer)).find((v) => v.id === a.voucherId)?.status).toBe("void");
+
+    // Batalkan, then Beri voucher again with the same choice inside the repeat window: a new, usable
+    // voucher, never the void one back (review of #511, major 1).
+    await voidVoucher(c, menu.merchantId, amount.voucherId, null);
+    const again = await giveVoucher(c, menu.merchantId, { ...input, choice: "amount", dishId: null }, known(menu), new Date(now.getTime() + 5_000));
+    expect(again.created).toBe(true);
+    expect(again.voucherId).not.toBe(amount.voucherId);
+    const dishAgain = await giveVoucher(c, menu.merchantId, input, known(menu), new Date(now.getTime() + 6_000));
+    expect(dishAgain.created).toBe(true);
+    expect(dishAgain.voucherId).not.toBe(a.voucherId);
+    const after = await listCustomerVouchers(c, menu.merchantId, customer);
+    expect(after.find((v) => v.id === again.voucherId)?.status).toBe("active");
+    expect(after.find((v) => v.id === dishAgain.voucherId)?.status).toBe("active");
+    // The double-tap guard still holds for the new gift.
+    expect((await giveVoucher(c, menu.merchantId, input, known(menu), new Date(now.getTime() + 7_000))).voucherId).toBe(dishAgain.voucherId);
   });
 
   it("finds the earlier promo a capped message gave way to, per merchant", async () => {
