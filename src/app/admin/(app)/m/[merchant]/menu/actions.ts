@@ -37,6 +37,7 @@ import {
   type OptionChild,
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
+import { SELL_AT_STORE_PERMISSION, sellDishAtStore } from "@/server/menu/not-sold";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
 import { FREE_CONFIRM_FIELD, FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import {
@@ -517,6 +518,14 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
     }));
     const freeConfirmed = read.filter((row) => row.freeConfirmed).map((row) => `${row.storeId}:${row.channel}`);
     await saveDishStorePrices(getDb(), actor, dishId, rows, { canChangePrice, canChangeAvailability, freeConfirmed });
+  });
+}
+
+/** "Jual di cabang ini" (#421): a branch that did not sell the item sells it again. */
+export async function sellAtStoreAction(slug: string, dishId: string, storeId: string) {
+  return run("store_prices_saved", slug, SELL_AT_STORE_PERMISSION, async ({ actor }) => {
+    if (!isUuid(dishId) || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+    await sellDishAtStore(getDb(), actor, dishId, storeId);
   });
 }
 

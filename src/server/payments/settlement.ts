@@ -88,8 +88,9 @@ export async function takeOrderStock(trx: Kysely<DB>, orderId: string) {
  * `pending_payment` for the cashier to take the money, void or cancel it, and its `payment_status`
  * becomes `pay_at_counter`, so the guest's status page says to pay at the cashier instead of waiting
  * on a payment that can no longer be paid. A late settlement from the gateway still goes through
- * applyProviderStatus: it revives the order if nothing else paid or changed it, and otherwise is
- * recorded for a refund.
+ * applyProviderStatus: it revives the order (still `pending_payment` here) if nothing else paid or
+ * changed it, and otherwise is recorded for a refund. An order cancelled because its own payment
+ * failed is never revived (ADR-074).
  */
 export async function endPaymentForCounter(trx: Kysely<DB>, paymentId: string, reason: string, now: Date): Promise<boolean> {
   const ended = await trx

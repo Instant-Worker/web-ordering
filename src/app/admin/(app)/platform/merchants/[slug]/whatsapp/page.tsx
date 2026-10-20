@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { crmDb } from "@/server/crm/db";
-import { TEMPLATE_VARIABLES, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/messaging";
+import { TEMPLATE_VARIABLES, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/messaging";
 import { listCustomWhatsAppTemplates, listStyleSetup, numberedBody, styleVariables } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import { getPlatformMerchant } from "@/server/platform/merchants";
@@ -104,6 +104,8 @@ export default async function PlatformWhatsAppPage({ params }: { params: Promise
   const ready = styles.filter((s) => s.providerTemplateName).length;
 
   if (!whatsAppNeedsTemplate()) {
+    // No template is needed, but a message only leaves once the gateway's settings are complete.
+    const live = senderModes().whatsapp === "live";
     return (
       <>
         <Link href={`/admin/platform/merchants/${merchant.slug}`} className="platform-back">
@@ -114,8 +116,13 @@ export default async function PlatformWhatsAppPage({ params }: { params: Promise
           <h1>Penyiapan WhatsApp</h1>
           <p>
             WhatsApp dikirim lewat OpenWA sebagai teks biasa, jadi tidak perlu template atau ID template. Semua {styles.length} gaya pesan
-            {custom.length > 0 ? ` dan ${custom.length} template buatan merchant` : ""} siap dikirim.
+            {custom.length > 0 ? ` dan ${custom.length} template buatan merchant` : ""} {live ? "siap dikirim." : "tidak perlu disiapkan lagi."}
           </p>
+          {!live && (
+            <p role="status">
+              <strong>WhatsApp belum tersambung:</strong> pengaturan OpenWA di server belum lengkap, jadi pesan menunggu di antrean.
+            </p>
+          )}
         </header>
         <section className="studio-section" aria-labelledby="wa-styles">
           <h2 id="wa-styles">Gaya pesan</h2>

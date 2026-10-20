@@ -97,7 +97,8 @@ const SHARE_CHANNELS = ["dine_in", "takeaway", "delivery", "grabfood", "gofood",
  * price on the first of the store's enabled channels (dine in, then takeaway, then the others) where
  * the dish is available, falling back to the dish's base price where that channel sets none, as the
  * guest menu does (`price ?? base_price`). A dish sold only on takeaway takes its takeaway price. A
- * dish available on none of them takes the first enabled channel's price. Without a store, or for a
+ * dish available on none of them, or not sold at the store at all (#421), takes the first enabled
+ * channel's price. Without a store, or for a
  * store with no channel enabled, every dish takes its base price.
  */
 export async function dishSellingPrices(
@@ -120,7 +121,7 @@ export async function dishSellingPrices(
     const codes = new Set(enabled.map((row) => row.channel));
     channels = SHARE_CHANNELS.filter((code) => codes.has(code));
   }
-  const [dishes, overrides] = await Promise.all([
+  const [dishes, overrides, notSold] = await Promise.all([
     db
       .selectFrom("dishes as d")
       .select(["d.id", "d.base_price"])
@@ -139,13 +140,15 @@ export async function dishSellingPrices(
           .$if(dishIds !== undefined, (query) => query.where("p.dish_id", "in", [...dishIds!]))
           .execute()
       : [],
+    storeId ? db.selectFrom("store_dish_not_sold").select("dish_id").where("store_id", "=", storeId).execute() : [],
   ]);
+  const notSoldHere = new Set(notSold.map((row) => row.dish_id));
   const overrideOf = new Map(overrides.map((row) => [`${row.dish_id}:${row.channel}`, row]));
   const prices = new Map<string, SellingPrice>();
   for (const dish of dishes) {
     // No saved row means the base price and available, as getDishStorePrices reads it.
     const at = (channel: string) => overrideOf.get(`${dish.id}:${channel}`);
-    const onSale = channels.find((code) => at(code)?.is_available !== false);
+    const onSale = notSoldHere.has(dish.id) ? undefined : channels.find((code) => at(code)?.is_available !== false);
     // On sale nowhere: still the first enabled channel's price, but no channel is named, so the
     // sentence does not claim the dish sells there (#275).
     const priced = onSale ?? channels[0];

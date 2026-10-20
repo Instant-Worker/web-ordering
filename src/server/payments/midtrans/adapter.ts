@@ -8,10 +8,13 @@ import {
   type ProviderPaymentStatus,
   type QrisCharge,
   type QrisChargeRequest,
+  type RefundRequest,
+  type RefundResult,
 } from "@/lib/integrations/payment-provider";
 import { MIDTRANS_HOSTS, type MidtransEnvironment } from "./config";
 import { methodFromMidtrans, snapPaymentCode } from "./methods";
 import { parseMidtransGrossAmount, toMidtransGrossAmount, toMidtransItemPrice } from "./money";
+import { redactMidtransPayload } from "./notification";
 import type { MidtransHttpResponse, MidtransTransport } from "./transport";
 
 /*
@@ -34,6 +37,16 @@ import type { MidtransHttpResponse, MidtransTransport } from "./transport";
  *   body ("406" for an order id already used);
  * - POST {api}/v2/{order_id}/cancel answers the transaction with `transaction_status` "cancel";
  *   "412" means it can no longer be cancelled (it settled or expired), "404" that it is unknown.
+ * Refund of a late payment (#489, ADR-074). ASSUMPTIONS from Midtrans's public docs (Refund Transaction,
+ * Cancel Transaction), to confirm with the merchant's sandbox account before production:
+ * - POST {api}/v2/{order_id}/refund with `refund_key` (our refund id, so a retry is one refund),
+ *   `amount` in rupiah and `reason`; a success answers `status_code` "200" with `transaction_status`
+ *   "refund" or "partial_refund" and a `refund_chargeback_id`; a refusal answers HTTP 200 with a 4xx
+ *   `status_code` and `status_message` (for example "412" when the method or the transaction cannot
+ *   be refunded, as with bank transfers);
+ * - a card payment still in `capture` (not settled) is voided with the cancel call above instead of
+ *   refunded. Which methods the merchant's account may refund (QRIS depends on the acquirer) is not
+ *   known here: Midtrans answers, and a refusal is left to staff.
  */
 
 export interface MidtransCredentials {
@@ -211,6 +224,44 @@ export class MidtransPaymentProvider implements PaymentProvider {
     // Too late to cancel (it settled or expired meanwhile): the status says which.
     if (statusCode === "412") return this.getStatus(providerPaymentId);
     return this.readStatus(providerPaymentId, response);
+  }
+
+  async refund(input: RefundRequest): Promise<RefundResult> {
+    assertRupiah(input.amountRupiah, "Refund amount");
+    if (!input.idempotencyKey) throw new PaymentProviderError("a refund needs an idempotency key", false);
+    const id = encodeURIComponent(input.providerPaymentId);
+    const api = MIDTRANS_HOSTS[this.credentials.environment].api;
+    const status = await this.getStatus(input.providerPaymentId);
+    const captured = status.rawStatus === "capture";
+    const response = await this.call(
+      captured
+        ? { method: "POST", url: `${api}/v2/${id}/cancel`, headers: this.headers(input.idempotencyKey) }
+        : {
+            method: "POST",
+            url: `${api}/v2/${id}/refund`,
+            headers: this.headers(input.idempotencyKey),
+            body: JSON.stringify({ refund_key: input.idempotencyKey, amount: toMidtransGrossAmount(input.amountRupiah), reason: input.reason.slice(0, 255) }),
+          },
+      captured ? "cancel" : "refund",
+    );
+    const json = (response.body ?? {}) as Record<string, unknown>;
+    const statusCode = text(json.status_code);
+    // Midtrans did not act, or may not have: the caller must not assume either way.
+    if (response.status >= 500 || response.status === 408 || response.status === 429 || (statusCode && /^5\d\d$/.test(statusCode))) {
+      throw failure({ status: statusCode && /^5\d\d$/.test(statusCode) ? Number(statusCode) : response.status, body: json }, captured ? "cancel" : "refund");
+    }
+    const raw = redactMidtransPayload(json);
+    const done = response.status === 200 && statusCode === "200" && text(json.order_id) === input.providerPaymentId;
+    if (done && captured && text(json.transaction_status) === "cancel") {
+      // The cancel answer may leave the transaction id out; the status read just before has it.
+      return { outcome: "cancelled", providerRef: text(json.transaction_id) ?? status.transactionId, message: text(json.status_message), raw };
+    }
+    if (done && !captured) {
+      const ref = json.refund_chargeback_id ?? json.refund_key;
+      return { outcome: "refunded", providerRef: ref === undefined || ref === null ? null : String(ref), message: text(json.status_message), raw };
+    }
+    const messages = Array.isArray(json.error_messages) ? json.error_messages.filter((m): m is string => typeof m === "string") : [];
+    return { outcome: "refused", providerRef: null, message: text(json.status_message) ?? (messages.length ? messages.join("; ") : `HTTP ${response.status}`), raw };
   }
 
   private readStatus(providerPaymentId: string, response: MidtransHttpResponse): ProviderPaymentStatus {

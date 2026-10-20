@@ -74,11 +74,26 @@ class FakeMidtrans {
   readonly transactions = new Map<string, Record<string, unknown>>();
   readonly snapFailures: MidtransHttpResponse[] = [];
   readonly keysSeen = new Set<string>();
+  /** Refund and cancel calls, in order, with the body Midtrans received (#489). */
+  readonly refundCalls: { url: string; idempotencyKey: string | undefined; body: Record<string, unknown> | null }[] = [];
+  /** What the refund call answers; a success unless a test says otherwise. */
+  refundAnswer: ((orderId: string) => MidtransHttpResponse) | null = null;
 
   transport = async (request: MidtransHttpRequest): Promise<MidtransHttpResponse> => {
     const auth = Buffer.from((request.headers.authorization ?? "").replace("Basic ", ""), "base64").toString();
     this.keysSeen.add(auth);
     if (auth !== `${SERVER_KEY}:`) return { status: 401, body: { error_messages: ["Access denied"] } };
+    const action = /\/v2\/([^/]+)\/(refund|cancel)$/.exec(request.url);
+    if (request.method === "POST" && action) {
+      const orderId = decodeURIComponent(action[1]);
+      this.refundCalls.push({ url: request.url, idempotencyKey: request.headers["idempotency-key"], body: request.body ? (JSON.parse(request.body) as Record<string, unknown>) : null });
+      if (action[2] === "cancel") {
+        this.transactions.set(orderId, { ...this.transactions.get(orderId), transaction_status: "cancel" });
+        return { status: 200, body: { status_code: "200", order_id: orderId, transaction_id: `tx-${orderId}`, transaction_status: "cancel" } };
+      }
+      if (this.refundAnswer) return this.refundAnswer(orderId);
+      return { status: 200, body: { status_code: "200", status_message: "Success, refund request is approved", order_id: orderId, transaction_status: "refund", refund_chargeback_id: 4321 } };
+    }
     if (request.method === "POST") {
       const body = JSON.parse(request.body!) as { transaction_details: { order_id: string } };
       this.snapBodies.push(body);
@@ -1229,24 +1244,115 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(kitchen.calls).toEqual([]);
     });
 
-    it("tells staff an order its own payment ended did not run out of time, when its late payment is refunded (review of #383)", async () => {
-      const es = await ownDish("Es Kopi Susu", 22_000);
-      const order = (await place({ items: line(es) })).result.order;
+    it("still revives an expired order without any refund call (#366 keeps for expired orders, #489)", async () => {
+      const { order, paymentId, expiredAt } = await expiredOrder(cart());
+      expect(await settleLate(paymentId, order.grandTotal, new Date(expiredAt.getTime() + 60_000))).toEqual({ status: 200, outcome: "paid" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      expect(midtrans.refundCalls).toEqual([]);
+      expect(await refundsOf(order.id)).toEqual([]);
+    });
+  });
+
+  describe("a settlement after the order's own payment ended is never revived and goes back through the gateway (#489 option B, ADR-074)", () => {
+    /** Places an order and lets Midtrans report its payment failed (a denied card, say): the order ends with it. */
+    async function endedOrder() {
+      const order = (await place()).result.order;
       const paymentId = order.payment!.paymentId;
-      // Midtrans reports the payment failed (a denied card, say): the order ends with it.
       const failed: ProviderPaymentStatus = { providerPaymentId: paymentId, state: "failed", transactionId: null, grossAmountRupiah: null, methodCode: null, paymentType: "credit_card", rawStatus: "deny", fraudStatus: "deny" };
       expect(await applyProviderStatus(db, MERCHANT, paymentId, failed, "status_check", NOON)).toMatchObject({ outcome: "ended" });
       expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", cancel_reason: "payment_failed" });
-      await db.updateTable("dishes").set({ is_active: false }).where("id", "=", es).execute();
+      return { order, paymentId };
+    }
+    const settleLate = (paymentId: string, amount: number, at: Date, status = "settlement", extra: Record<string, string> = {}) => {
+      midtrans.set(paymentId, amount, status, extra);
+      return handleMidtransNotification(db, notification(paymentId, amount, status, extra), deps(), at);
+    };
+    const LATER = new Date(NOON.getTime() + 2 * 60_000);
+    const ENDED = "Pembayaran online masuk setelah pesanan ini berakhir karena pembayarannya gagal, jadi pesanan tidak diteruskan ke dapur.";
+
+    it("refunds a late settlement once through the gateway, with the store open and every item on sale, and sends nothing to the kitchen or the POS", async () => {
+      const { order, paymentId } = await endedOrder();
       const stockBefore = await stockOnHand();
-      expect(await settleLate(paymentId, order.grandTotal, new Date(NOON.getTime() + 2 * 60_000))).toEqual({ status: 200, outcome: "needs_refund" });
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toEqual({ status: 200, outcome: "needs_refund" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid", paid_at: null });
+      expect((await paymentsOf(order.id))[0]).toMatchObject({ id: paymentId, status: "paid" });
       const [refund] = await refundsOf(order.id);
-      expect(refund).toMatchObject({ payment_id: paymentId, amount: String(order.grandTotal), status: "pending" });
-      expect(refund.reason).toBe("Pembayaran online masuk setelah pesanan ini berakhir, dan Es Kopi Susu sudah tidak tersedia, jadi pesanan tidak diteruskan ke dapur.");
+      expect(midtrans.refundCalls).toEqual([
+        { url: `https://api.sandbox.midtrans.com/v2/${paymentId}/refund`, idempotencyKey: refund.id, body: { refund_key: refund.id, amount: order.grandTotal, reason: expect.any(String) } },
+      ]);
+      expect(refund).toMatchObject({ payment_id: paymentId, amount: String(order.grandTotal), status: "succeeded", provider_ref: "4321", reason: ENDED });
+      expect(refund.completed_at).not.toBeNull();
+      expect(refund.auto_attempted_at).not.toBeNull();
+      expect(refund.provider_response).toMatchObject({ status_code: "200", transaction_status: "refund" });
+      expect(JSON.stringify(refund.provider_response)).not.toContain(SERVER_KEY);
+      expect(await jobsOf(order.id)).toEqual([]);
+      expect(kitchen.calls).toEqual([]);
+      expect(await stockOnHand()).toBe(stockBefore);
+      // Nothing waits in Studio's Refund menunggu, and the guest is told the money is on its way back.
+      const guest = (await getGuestOrder(db, MERCHANT, order.id))!;
+      expect(guestStatusView(guest)).toBe("paid_after_payment_end");
+      expect(guest.refundPending).toBe(0);
+    });
+
+    it("refunds once when Midtrans sends the settlement twice or a status check reports it again", async () => {
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toEqual({ status: 200, outcome: "duplicate" });
+      expect(await applyProviderStatus(db, MERCHANT, paymentId, settled(paymentId, order.grandTotal), "status_check", LATER)).toMatchObject({ outcome: "unchanged" });
+      expect(await checkOrderPayment(db, MERCHANT, order.id, deps(), new Date(LATER.getTime() + 60_000))).toMatchObject({ status: "paid" });
+      expect(midtrans.refundCalls).toHaveLength(1);
+      expect(await refundsOf(order.id)).toHaveLength(1);
+    });
+
+    it("cancels a late card capture instead of refunding it", async () => {
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER, "capture", { fraud_status: "accept" })).toMatchObject({ outcome: "needs_refund" });
+      expect(midtrans.refundCalls.map((call) => call.url)).toEqual([`https://api.sandbox.midtrans.com/v2/${paymentId}/cancel`]);
+      expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ status: "succeeded", provider_ref: `tx-${paymentId}` })]);
+    });
+
+    it("leaves the refund in Refund menunggu with Midtrans's reason when the gateway refuses it", async () => {
+      midtrans.refundAnswer = (orderId) => ({ status: 200, body: { status_code: "412", status_message: "Merchant cannot modify the status of the transaction", order_id: orderId } });
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      const [refund] = await refundsOf(order.id);
+      expect(refund).toMatchObject({ status: "pending", completed_at: null });
+      expect(refund.reason).toBe(`${ENDED} Refund otomatis ditolak gateway (Merchant cannot modify the status of the transaction). Kembalikan lewat dashboard gateway.`);
+      expect(refund.auto_attempted_at).not.toBeNull();
+      expect(refund.provider_response).toMatchObject({ status_code: "412" });
+      expect(midtrans.refundCalls).toHaveLength(1);
+      // A resend does not try the gateway again: staff return it by hand.
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toEqual({ status: 200, outcome: "duplicate" });
+      expect(midtrans.refundCalls).toHaveLength(1);
+      expect((await getGuestOrder(db, MERCHANT, order.id))!.refundPending).toBe(order.grandTotal);
       expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
       expect(await jobsOf(order.id)).toEqual([]);
-      expect(await stockOnHand()).toBe(stockBefore);
-      expect(guestStatusView((await getGuestOrder(db, MERCHANT, order.id))!)).toBe("paid_after_payment_end");
+    });
+
+    it("tells staff to check the dashboard first when the gateway does not answer the refund", async () => {
+      midtrans.refundAnswer = () => ({ status: 503, body: null });
+      const { order, paymentId } = await endedOrder();
+      expect(await settleLate(paymentId, order.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      const [refund] = await refundsOf(order.id);
+      expect(refund).toMatchObject({ status: "pending" });
+      expect(refund.reason).toBe(`${ENDED} Refund otomatis tidak dijawab gateway. Cek dulu di dashboard gateway apakah dananya sudah kembali sebelum mengembalikan manual.`);
+    });
+
+    it("sends only the replacement order to the kitchen when the guest ordered again and the first payment settles late", async () => {
+      const { order: first, paymentId } = await endedOrder();
+      // "Bayar lagi": the same cart, a new order, paid at once.
+      const second = (await place({}, new Date(NOON.getTime() + 60_000))).result.order;
+      const secondPayment = second.payment!.paymentId;
+      midtrans.set(secondPayment, second.grandTotal, "settlement");
+      expect(await handleMidtransNotification(db, notification(secondPayment, second.grandTotal, "settlement"), deps(), new Date(NOON.getTime() + 90_000))).toMatchObject({ outcome: "paid" });
+      // The first payment settles after all.
+      expect(await settleLate(paymentId, first.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
+      expect(kitchen.calls).toEqual([second.id]);
+      expect(await jobsOf(first.id)).toEqual([]);
+      expect(await jobsOf(second.id)).toHaveLength(1);
+      expect(await orderRow(first.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
+      expect(await orderRow(second.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      expect(await refundsOf(first.id)).toEqual([expect.objectContaining({ status: "succeeded", amount: String(first.grandTotal) })]);
     });
   });
 

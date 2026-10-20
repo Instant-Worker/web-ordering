@@ -371,7 +371,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                 <p className="admin-muted">
                   Atur per cara pesan. Daftar ini memuat metode yang aktif di toko dan cara pesan ini. Semua virtual account tampil
                   sebagai satu pilihan, di posisi VA paling atas. Saat checkout, tamu tidak melihat metode yang tidak bisa diproses
-                  payment gateway atau yang batas nominalnya tidak cocok dengan total pesanannya.
+                  Midtrans atau yang batas nominalnya tidak cocok dengan total pesanannya.
                 </p>
                 <MethodOrderEditor action={saveMethodOrderAction.bind(null, slug)} storeId={store.id} storeName={store.name} channels={orderChannels(store.id)} />
               </section>
