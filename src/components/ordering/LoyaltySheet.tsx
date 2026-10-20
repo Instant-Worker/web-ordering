@@ -380,7 +380,7 @@ export function LoyaltySummary({
           <p className="loyalty-sheet__note">{stamps ? copy.loyalty.stamps.earnOnly : copy.loyalty.earnOnly}</p>
           {view.verificationAvailable ? (
             <>
-              <p className="loyalty-sheet__note">{copy.loyalty.verifyToView}</p>
+              <p className="loyalty-sheet__note">{stamps ? copy.loyalty.stamps.verifyToView : copy.loyalty.verifyToView}</p>
               <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
                 {busy === "verify" ? <ServingSpinner /> : null}
                 {copy.loyalty.sendCode}
