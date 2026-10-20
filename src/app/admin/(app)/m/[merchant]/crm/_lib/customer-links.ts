@@ -22,3 +22,23 @@ export function customerListHref(base: string, state: CustomerListState): string
 /** A filter chip keeps the search; "Hapus pencarian" keeps the chip and drops the search (QA smoke of #511). */
 export const filterHref = (base: string, q: string | undefined, filter: string) => customerListHref(base, { q, filter });
 export const clearSearchHref = (base: string, filter: string) => customerListHref(base, { filter });
+
+/**
+ * "Unduh daftar (Excel/CSV)": the members export with the list's chip, search, level and sort, so the
+ * file holds the rows on screen in the same order (review of #511). The list's sorts map to the
+ * report's; "recent" is the report's default (last visit, newest first).
+ */
+const EXPORT_SORT: Record<string, string> = { spend: "spend", points: "points", new: "joined" };
+
+export function customerExportHref(listBase: string, state: Omit<CustomerListState, "page">): string {
+  const next = new URLSearchParams({ report: "members" });
+  if (state.q) next.set("q", state.q);
+  if (state.tier) next.set("tier", state.tier);
+  if (state.filter && state.filter !== "all") next.set("filter", state.filter);
+  const sort = state.sort ? EXPORT_SORT[state.sort] : undefined;
+  if (sort) {
+    next.set("sort", sort);
+    next.set("dir", "desc");
+  }
+  return `${listBase.replace(/\/customers$/, "/reports/export")}?${next}`;
+}

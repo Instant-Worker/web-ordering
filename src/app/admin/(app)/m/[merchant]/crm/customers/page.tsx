@@ -5,7 +5,7 @@ import { getDb } from "@/server/db/client";
 import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
 import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { canSeeFullContact } from "../_lib/contact";
-import { clearSearchHref, customerListHref, filterHref } from "../_lib/customer-links";
+import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "../_lib/customer-links";
 import { crmDb } from "@/server/crm/db";
 import { listTiers } from "@/server/crm/program";
 import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_ui/format";
@@ -101,7 +101,7 @@ export default async function CustomersPage({
           {formatNumber(result.total)} pelanggan
           {!fullContact && " · No. HP disamarkan. Hanya staf yang boleh mengubah data pelanggan bisa melihat nomor lengkap."}
         </span>
-        <a href={`/admin/m/${slug}/crm/reports/export?report=members`} className="admin-button admin-button-quiet" download>
+        <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })} className="admin-button admin-button-quiet" download>
           Unduh daftar (Excel/CSV)
         </a>
       </p>
