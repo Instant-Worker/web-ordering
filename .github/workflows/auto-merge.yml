@@ -6,8 +6,15 @@ name: Auto merge
 #
 # A pull request merges only when ALL of these hold on its CURRENT head commit:
 #   - it is open, not a draft, and GitHub reports it mergeable (no conflict);
-#   - label `review:approved`, and neither `review:changes-requested` nor `review:re-requested`;
-#   - commit status `servana-reviewer` (Hermes, bound to the head) is `success`;
+#   - the reviewer approved the head, in one of two ways:
+#       a. the reviewer account's latest verdict (an APPROVED or CHANGES_REQUESTED review) is APPROVED
+#          and was submitted on the head commit; or, when it has no verdict on the head,
+#       b. label `review:approved`, neither `review:changes-requested` nor `review:re-requested`, and
+#          commit status `servana-reviewer` (Hermes, bound to the head) is `success`.
+#     (a) is the review itself; (b) is the label and status Hermes derives from it. #511 and #525 were
+#     approved by review on their heads but waited, because the label and status were never set.
+#     A verdict of CHANGES_REQUESTED on the head blocks whatever the labels say. Hermes's reviews of its
+#     own PRs are COMMENTED (GitHub refuses self-approval), so those still go through (b);
 #   - check runs `CI Report` and `PR hygiene` completed with `success`;
 #   - no label `do-not-merge` (the reviewer's or the owner's hold);
 #   - it carries no commit of another open pull request that ranks before it (see `carried_by`);
@@ -32,6 +39,9 @@ on:
   pull_request:
     branches: [main]
     types: [labeled, ready_for_review]
+  # Hermes submitted a review (an APPROVED review on the head is enough, see the header).
+  pull_request_review:
+    types: [submitted]
   # Manual run, e.g. after changing this file.
   workflow_dispatch:
 
@@ -69,10 +79,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          # The account Hermes reviews with.
+          REVIEWER_LOGIN: jamalbaharun
         run: |
           set -euo pipefail
           api="https://api.github.com/repos/${REPO}"
           get() { curl -fsS --max-time 20 --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$1"; }
+
+          # The reviewer's verdict on the head, from the PR's reviews (a JSON array on stdin):
+          # `approved` or `changes` when the reviewer's latest APPROVED / CHANGES_REQUESTED / DISMISSED
+          # review was submitted on the head, `none` otherwise (no verdict, or one on an older commit).
+          review_verdict() {
+            jq -r --arg who "${REVIEWER_LOGIN}" --arg head "$1" '
+              [.[] | select(.user.login == $who and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+              | sort_by(.submitted_at) | last
+              | if . == null or .commit_id != $head then "none"
+                elif .state == "APPROVED" then "approved"
+                elif .state == "CHANGES_REQUESTED" then "changes"
+                else "none" end'
+          }
+          reviews_of() {
+            local page=1 all="[]" chunk
+            while :; do
+              chunk="$(get "${api}/pulls/$1/reviews?per_page=100&page=${page}")"
+              all="$(jq -s 'add' <<<"${all}${chunk}")"
+              [ "$(jq 'length' <<<"${chunk}")" -eq 100 ] || break
+              page=$((page + 1))
+            done
+            printf '%s' "${all}"
+          }
 
           # Commits each open pull request adds on top of main, one sorted file per PR, read once and
           # only when some pull request has passed every other gate. The endpoint lists at most 250.
@@ -119,13 +154,20 @@ jobs:
             head="$(jq -r '.head.sha' <<<"${info}")"
             labels="$(jq -r '.labels[].name' <<<"${info}")"
             why=""
-            grep -qx 'review:approved' <<<"${labels}" || why="no review:approved label"
-            if grep -qxE 'review:(changes-requested|re-requested)' <<<"${labels}"; then why="review not settled"; fi
+            verdict="$(reviews_of "${pr}" | review_verdict "${head}")"
+            case "${verdict}" in
+              approved) ;;
+              changes) why="the latest review of ${head:0:8} requests changes" ;;
+              *)
+                grep -qx 'review:approved' <<<"${labels}" || why="no review:approved label"
+                if grep -qxE 'review:(changes-requested|re-requested)' <<<"${labels}"; then why="review not settled"; fi
+                ;;
+            esac
             if grep -qx 'do-not-merge' <<<"${labels}"; then why="label do-not-merge"; fi
             # `mergeable` is null while GitHub computes it; treat that as not yet.
             [ "$(jq -r '.mergeable' <<<"${info}")" = "true" ] || why="${why:-not mergeable yet (conflict or still computing)}"
 
-            if [ -z "${why}" ]; then
+            if [ -z "${why}" ] && [ "${verdict}" != "approved" ]; then
               reviewer="$(get "${api}/commits/${head}/status" | jq -r '[.statuses[] | select(.context=="servana-reviewer")][0].state // "missing"')"
               [ "${reviewer}" = "success" ] || why="servana-reviewer is ${reviewer} on ${head:0:8}"
             fi
