@@ -26,7 +26,7 @@ import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain,
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
-import { promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { promoAudienceNote, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -428,5 +428,23 @@ describe("Kirim on the promo screen (QA re-smoke of #511, R4; review 5588323952)
     expect(promoSendBlock({ ...ready, whatsAppReady: false, audience: 3, scheduled: true })).toMatch(/WhatsApp belum tersambung/);
     expect(promoSendBlock({ ...ready, styleReady: false, audience: 3, scheduled: false })).toMatch(/belum disetujui/);
     expect(promoSendBlock({ ...ready, freeDishMissing: true, audience: 3, scheduled: true })).toMatch(/Pilih item menu/);
+  });
+});
+
+describe("the sentence under Kirim (review 5588763881, minor)", () => {
+  const state = { audience: 12, heldOut: 2, capDays: 7, measure: true };
+
+  it("gives the screen's count and today's cap window for a send now", () => {
+    expect(promoAudienceNote({ ...state, scheduled: false })).toBe(
+      "12 orang sudah disaring: setuju terima promo, punya nomor, belum dapat promo 7 hari terakhir. 2 orang lagi sengaja tidak dikirimi untuk mengukur hasil.",
+    );
+  });
+
+  it("promises no number and no 'hari terakhir' once a date is picked (the reverse case)", () => {
+    const note = promoAudienceNote({ ...state, scheduled: true });
+    expect(note).toBe(
+      "Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor, dan belum dapat promo 7 hari sebelum waktu kirim. Sebagian sengaja tidak dikirimi untuk mengukur hasil.",
+    );
+    expect(note).not.toMatch(/12|hari terakhir/);
   });
 });
