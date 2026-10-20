@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin } from "@/lib/ordering/cart";
+import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
@@ -51,7 +52,11 @@ export function CartExperience() {
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
     }, motionDuration.base);
   }
-  const promoQuote = useCartPromotions();
+  const promoQuote = useCartQuote();
+  // The server's price for each line once its quote differs from what the cart holds, e.g. back from
+  // checkout after Studio changed a price (#520); the cart's own prices otherwise.
+  // `useCartQuote` returns only a quote for these very lines, so it is matched to them as is.
+  const linePrices = checkoutLineTotals(cart.lines, promoQuote?.lineTotals ? { signature: "", totals: promoQuote.lineTotals } : null, "");
   const total = promoQuote ? promoQuote.subtotal : getCartTotal(cart.lines);
   const discountTotal = promoQuote?.discountTotal ?? 0;
   const totals = { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: total };
@@ -169,7 +174,7 @@ export function CartExperience() {
                       </>
                     )}
                     <div className="cart-line__actions">
-                      <strong><AnimatedRupiah value={getCartLineTotal(line)} /></strong>
+                      <strong><AnimatedRupiah value={linePrices.totals[index] ?? getCartLineTotal(line)} /></strong>
                       <QuantityControl
                         compact
                         quantity={line.quantity}
@@ -192,6 +197,12 @@ export function CartExperience() {
                 );
               })}
             </div>
+            {linePrices.changed ? (
+              <p className="checkout-alert checkout-alert--notice" role="status">
+                <AlertCircle size={17} aria-hidden="true" />
+                {copy.linePricesUpdated}
+              </p>
+            ) : null}
             <button className="cart-add-more" type="button" onClick={() => router.push(menuHref)}>
               <Plus size={18} aria-hidden="true" />
               {copy.addMore}
@@ -259,11 +270,13 @@ export function CartExperience() {
 }
 
 /**
- * The promos the server gives this cart right now (ADR-044), asked for a moment after the cart stops
- * changing. Only where checkout prices on the server; otherwise null, and the cart shows no promo, so
- * it never shows one the server would not apply. A quote for an older cart is dropped.
+ * The server's quote for this cart (ADR-044), asked for a moment after the cart stops changing, when it
+ * gives a promo or prices the cart differently from what the cart holds (#520). Only where checkout
+ * prices on the server; otherwise null, and the cart shows its own prices and no promo, so it never
+ * shows one the server would not apply. A quote for an older cart is dropped; one that only agrees with
+ * the cart is not kept, so it changes nothing on screen.
  */
-function useCartPromotions(): OrderQuote | null {
+function useCartQuote(): OrderQuote | null {
   const { tenant, cart, entry } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
@@ -276,7 +289,9 @@ function useCartPromotions(): OrderQuote | null {
     const timer = window.setTimeout(async () => {
       const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId, tableId: entry.table?.id ?? null });
       // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
-      if (current && result.ok) setQuoted({ signature, quote: result.value });
+      if (!current || !result.ok) return;
+      const quote = result.value;
+      if (quote.discountTotal > 0 || quote.subtotal !== getCartTotal(cart.lines)) setQuoted({ signature, quote });
     }, 400);
     return () => {
       current = false;
@@ -284,5 +299,5 @@ function useCartPromotions(): OrderQuote | null {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
   }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id]);
-  return quoted && quoted.signature === signature && quoted.quote.discountTotal > 0 ? quoted.quote : null;
+  return quoted && quoted.signature === signature ? quoted.quote : null;
 }
