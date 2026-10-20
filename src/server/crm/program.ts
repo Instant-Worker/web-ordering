@@ -215,6 +215,8 @@ export interface ProgramSaveContext {
   /** Dish id to name. */
   dishes?: ReadonlyMap<string, string>;
   now?: Date;
+  /** The staff member saving, recorded on any points a switch takes back; null for a platform admin. */
+  membershipId?: string | null;
 }
 
 export function validateProgram(input: ProgramInput): void {
@@ -252,7 +254,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
     // Two saves of one merchant wait for each other, so the lock check and the switch see the same ledger.
     const current = await trx.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
     const mode = input.mode ?? (isMode(current.mode) ? current.mode : "points");
-    if (mode !== current.mode) await clearForModeSwitch(trx, merchantId, current.saved_at === null, now);
+    if (mode !== current.mode) await clearForModeSwitch(trx, merchantId, current.saved_at === null, now, context.membershipId ?? null);
 
     let rewardProgramId = current.stamp_reward_program_id;
     if (mode === "stamps") {
@@ -289,7 +291,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
  * never-saved programme when nobody redeemed (decision 2 of #405 and PM CRM's condition). Points and
  * stamps share one ledger, so a balance kept across the switch would change meaning.
  */
-export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date): Promise<void> {
+export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date, createdBy: string | null = null): Promise<void> {
   const holders = await trx
     .selectFrom("crm_customers")
     .select("id")
@@ -315,6 +317,7 @@ export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSa
       // One per switch: undoing a starter run can switch back later, under the programme row lock.
       idempotencyKey: `program-switch:${id}:${now.getTime()}`,
       note: PROGRAM_SWITCHED_NOTE,
+      createdBy,
       now,
     });
   }

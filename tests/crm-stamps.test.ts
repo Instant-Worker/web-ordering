@@ -273,7 +273,8 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       const { customerId } = await visit(menu, phone, at(2));
       expect(await rewards(menu, customerId)).toEqual([{ program_id: rewardProgramId, reason: "reward" }]);
       expect(await balance(customerId)).toBe(0);
-      expect((await listLedger(crm, menu.merchantId, customerId))[0]).toMatchObject({ kind: "redeem", points: -3, note: STAMP_CARD_FULL_NOTE });
+      // The last stamp and the card's debit share a timestamp, so the history's order between them is not fixed.
+      expect((await listLedger(crm, menu.merchantId, customerId)).find((entry) => entry.kind === "redeem")).toMatchObject({ points: -3, note: STAMP_CARD_FULL_NOTE });
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
     });
 

@@ -200,7 +200,7 @@ export async function applyStarterPack(
     await ensureProgram(trx, merchantId);
     // Hidden points or stamps of a programme never saved go to 0 on a switch, when nobody redeemed (#405).
     const locked = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
-    if (locked.mode !== preset.mode) await clearForModeSwitch(trx, merchantId, true, now);
+    if (locked.mode !== preset.mode) await clearForModeSwitch(trx, merchantId, true, now, input.createdBy);
 
     // A full stamp card's reward is hidden and linked from the programme; a points reward is in the catalogue.
     const voucherProgramId =
@@ -305,7 +305,7 @@ export async function undoSetupRun(db: CrmConn, merchantId: string, runId: strin
     const applied = row.applied as unknown as Applied;
     const before = row.before as unknown as ProgramBefore;
 
-    await restoreProgram(trx, merchantId, before, now);
+    await restoreProgram(trx, merchantId, before, now, undoneBy);
     for (const id of applied.automationIds) await removeOrSwitchOffAutomation(trx, merchantId, id);
     await removeOrSwitchOffVoucherProgram(trx, merchantId, applied.voucherProgramId, now);
 
@@ -320,7 +320,7 @@ export async function undoSetupRun(db: CrmConn, merchantId: string, runId: strin
   });
 }
 
-async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBefore, now: Date) {
+async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBefore, now: Date, undoneBy: string | null) {
   // The row stays: points earned meanwhile keep their programme. Without saved_at, guest pages stop
   // offering points, as before the run (ADR-035).
   const columns: NonNullable<ProgramBefore> = before ?? {
@@ -336,7 +336,7 @@ async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBef
   // Going back to the other mode follows the switch rule: what was earned since goes to 0 when nobody
   // redeemed, otherwise the undo is refused (#405, ADR-075).
   const current = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
-  if (current.mode !== columns.mode) await clearForModeSwitch(trx, merchantId, true, now);
+  if (current.mode !== columns.mode) await clearForModeSwitch(trx, merchantId, true, now, undoneBy);
   await trx
     .updateTable("crm_programs")
     .set({
