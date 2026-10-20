@@ -47,7 +47,7 @@ import { dishStockByStore } from "@/server/menu/stock";
 import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
-import { dishNotSoldStores } from "@/server/menu/not-sold";
+import { SELL_AT_STORE_PERMISSION, dishNotSoldStores } from "@/server/menu/not-sold";
 import { NOT_SOLD_HERE, STORE_PRICES_HEADING } from "@/lib/menu/not-sold";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
@@ -675,6 +675,7 @@ function StorePrices({
   notSold,
   canPrice,
   canAvailability,
+  canChangeWhereSold,
 }: {
   slug: string;
   dishId: string;
@@ -685,6 +686,8 @@ function StorePrices({
   notSold: { id: string; name: string }[];
   canPrice: boolean;
   canAvailability: boolean;
+  /** menu.write (PM, #421): only a menu editor changes which branches sell the item. */
+  canChangeWhereSold: boolean;
 }) {
   const stores = new Map<string, { name: string; rows: StoreDishPrice[] }>();
   const notSoldIds = new Set(notSold.map((store) => store.id));
@@ -722,7 +725,7 @@ function StorePrices({
                   {NOT_SOLD_HERE}. Tamu dan kasir di cabang ini tidak melihatnya.
                 </span>
               </div>
-              {canAvailability && (
+              {canChangeWhereSold && (
                 <ActionForm action={sellAtStoreAction.bind(null, slug, dishId, store.id)}>
                   <SubmitButton variant="quiet" aria-label={`Jual di ${store.name}`}>Jual di cabang ini</SubmitButton>
                 </ActionForm>
@@ -1156,6 +1159,7 @@ export default async function DishPage({
         notSold={notSold}
         canPrice={permissions.canPrice}
         canAvailability={hasPermission(access, "menu.availability")}
+        canChangeWhereSold={hasPermission(access, SELL_AT_STORE_PERMISSION)}
       />
 
       <RecipeSection db={db} access={access} slug={slug} dish={dish} />

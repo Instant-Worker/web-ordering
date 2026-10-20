@@ -19,6 +19,7 @@ const { flattenMenu } = await import("@/server/pos/flatten");
 const { copyGroupsToDish, dishShownAt, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
 const { getDishStorePrices, listStoreItemAvailability, setDishSoldOut } = await import("@/server/menu/store-prices");
 const { dishNotSoldStores, sellDishAtStore } = await import("@/server/menu/not-sold");
+const { addStarterRoles } = await import("@/server/staff/roles");
 const { loadMenuSnapshot } = await import("@/server/order/menu");
 const { isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu } = await import("@/server/counter/catalog");
 const { loadSummaryFacts } = await import("@/server/owner-summary/facts");
@@ -584,7 +585,7 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     await db.updateTable("dishes").set({ track_stock: false }).where("id", "=", id).execute();
 
     // "Jual di cabang ini" at Dua: guests and the till there have it, available.
-    await sellDishAtStore(db, actor, id, dua.id, { canChangeAvailability: true });
+    await sellDishAtStore(db, actor, id, dua.id);
     expect((await loadMenuSnapshot(db, actor.merchantId, dua.id, "takeaway")).menuItems.find((i) => i.id === id)?.available).toBe(true);
     const sold = (await loadCatalog(db, actor.merchantId, dua.id)).dishes.get(id)!;
     expect([onCounterMenu(sold), isDishAvailable(sold, "takeaway")]).toEqual([true, true]);
@@ -618,14 +619,37 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).not.toContain(store.id);
   });
 
-  it("refuses Jual di cabang ini without the availability permission, or for another merchant's branch", async () => {
+  // PM, #421: selling or not selling at a branch is a menu change (Owner, or a role with menu.write).
+  // Kasir keeps Habis/Tersedia (menu.availability) but cannot change where the item is sold.
+  it("refuses Jual di cabang ini to a kasir, checked from the membership's role, and to another merchant's branch", async () => {
     const [satu, dua] = await db.selectFrom("stores").select(["id", "code"]).where("merchant_id", "=", actor.merchantId).where("code", "in", ["QA1", "QA2"]).orderBy("code").execute();
     const base = { basePrice: 9000, categoryIds: [], newCategoryName: "Cabang Uji", groupIds: [], photo: null, tidy: false, canChangePrice: true };
     const id = await quickAddDish(db, null, actor, { ...base, name: "Roti Izin Uji", storeId: satu.id });
-    await expect(sellDishAtStore(db, actor, id, dua.id, { canChangeAvailability: false })).rejects.toThrow("izin");
-    const theirs = await db.selectFrom("stores").select("id").where("merchant_id", "=", other.merchantId).where("code", "=", "QAX").executeTakeFirstOrThrow();
-    await expect(sellDishAtStore(db, actor, id, theirs.id, { canChangeAvailability: true })).rejects.toThrow("Cabang tidak ditemukan");
-    await expect(sellDishAtStore(db, other, id, dua.id, { canChangeAvailability: true })).rejects.toThrow("Item menu tidak ditemukan");
+
+    await addStarterRoles(db, actor.merchantId);
+    const member = async (email: string, roleId: string) => {
+      const user = await db.insertInto("users").values({ email, full_name: email }).returning("id").executeTakeFirstOrThrow();
+      const row = await db.insertInto("memberships").values({ user_id: user.id, merchant_id: actor.merchantId, role_id: roleId, status: "active" }).returning("id").executeTakeFirstOrThrow();
+      return { merchantId: actor.merchantId, membershipId: row.id };
+    };
+    const kasirRole = await db.selectFrom("roles").select("id").where("merchant_id", "=", actor.merchantId).where("name", "=", "Kasir").executeTakeFirstOrThrow();
+    const kasir = await member("kasir-jual@qa.test", kasirRole.id);
+    await expect(sellDishAtStore(db, kasir, id, dua.id)).rejects.toThrow("izin");
     expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).toContain(dua.id);
+    // The same kasir still marks it Habis and Tersedia where it is sold.
+    await setDishSoldOut(db, kasir, satu.id, id, true, { canChangeAvailability: true });
+    await setDishSoldOut(db, kasir, satu.id, id, false, { canChangeAvailability: true });
+
+    const editorRole = await db.insertInto("roles").values({ merchant_id: actor.merchantId, name: "Penyusun menu QA" }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("role_permissions").values([{ role_id: editorRole.id, permission_code: "menu.read" }, { role_id: editorRole.id, permission_code: "menu.write" }]).execute();
+    const editor = await member("menu-jual@qa.test", editorRole.id);
+
+    const theirs = await db.selectFrom("stores").select("id").where("merchant_id", "=", other.merchantId).where("code", "=", "QAX").executeTakeFirstOrThrow();
+    await expect(sellDishAtStore(db, editor, id, theirs.id)).rejects.toThrow("Cabang tidak ditemukan");
+    await expect(sellDishAtStore(db, other, id, dua.id)).rejects.toThrow("Item menu tidak ditemukan");
+    expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).toContain(dua.id);
+
+    await sellDishAtStore(db, editor, id, dua.id);
+    expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).not.toContain(dua.id);
   });
 });

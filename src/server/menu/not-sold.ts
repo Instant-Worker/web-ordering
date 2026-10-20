@@ -56,19 +56,34 @@ export async function notSoldElsewhere(trx: Transaction<DB>, actor: Actor, dishI
   await audit(trx, actor, "store_dish_not_sold", dishId, undefined, { source: "quick_add", notSoldAt: stores.map((store) => store.id) });
 }
 
+/** The permission to change which branches sell an item (PM, #421): a menu change, not availability. */
+export const SELL_AT_STORE_PERMISSION = "menu.write";
+
+/**
+ * Whether the actor may change which branches sell an item, read from the membership's role in the
+ * database rather than trusted from the caller. A platform admin (no membership, or a support
+ * membership, ADR-033) may; a staff membership needs `menu.write` on its role.
+ */
+export async function canChangeWhereSold(db: Kysely<DB> | Transaction<DB>, actor: Actor): Promise<boolean> {
+  if (!actor.membershipId) return true;
+  const membership = await db
+    .selectFrom("memberships as m")
+    .leftJoin("role_permissions as rp", (join) => join.onRef("rp.role_id", "=", "m.role_id").on("rp.permission_code", "=", SELL_AT_STORE_PERMISSION))
+    .select(["m.is_platform_support", "rp.permission_code"])
+    .where("m.id", "=", actor.membershipId)
+    .where("m.merchant_id", "=", actor.merchantId)
+    .where("m.status", "=", "active")
+    .executeTakeFirst();
+  return Boolean(membership && (membership.is_platform_support || membership.permission_code));
+}
+
 /**
  * "Jual di cabang ini" in the item editor: the branch sells the item again, on its enabled channels,
- * with any price or "Habis" it had per channel. Needs the availability permission and a branch the
- * staff member manages.
+ * with any price or "Habis" it had per channel. Needs `menu.write` (Owner, or a role that may change
+ * the menu; a kasir with only menu.availability is refused) and a branch the staff member manages.
  */
-export async function sellDishAtStore(
-  db: Kysely<DB>,
-  actor: Actor,
-  dishId: string,
-  storeId: string,
-  { canChangeAvailability }: { canChangeAvailability: boolean },
-): Promise<void> {
-  if (!canChangeAvailability) throw new MenuError("Akun Anda tidak punya izin mengubah ketersediaan.");
+export async function sellDishAtStore(db: Kysely<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
+  if (!(await canChangeWhereSold(db, actor))) throw new MenuError("Akun Anda tidak punya izin mengubah cabang yang menjual item ini.");
   await db.transaction().execute(async (trx) => {
     const dish = await trx
       .selectFrom("dishes")
