@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import type { CounterActor, CounterDevice } from "./auth";
-import { dishPrice, isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu, optionPrice } from "./catalog";
+import { counterCategories, dishPrice, isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu, optionPrice } from "./catalog";
 import { COUNTER_CHANNELS } from "./orders";
 import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
@@ -52,7 +52,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     // "Jumlah maksimal per item" from Studio, the store's own or the merchant's: the till caps its add
     // buttons at it, and POST orders refuses an online order over it (#272).
     maxQtyPerItem: config.maxQtyPerItem,
-    categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
+    categories: counterCategories(catalog),
     // An item the store does not sell is left off, not shown as "Habis" (#421).
     dishes: [...catalog.dishes.values()]
       .filter(onCounterMenu)

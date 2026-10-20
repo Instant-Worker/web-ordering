@@ -250,6 +250,20 @@ export function onCounterMenu(dish: CatalogDish): boolean {
 }
 
 /**
+ * The till's category chips: only items on the till (#421), and a category whose every item the store
+ * does not sell is left off, so no empty chip (Hermes on #533). One empty in Studio stays as it was.
+ */
+export function counterCategories(catalog: Pick<Catalog, "categories" | "dishes">): { id: string; name: string; dishIds: string[] }[] {
+  return catalog.categories.flatMap((c) => {
+    const dishIds = c.dishIds.filter((id) => {
+      const dish = catalog.dishes.get(id);
+      return dish !== undefined && onCounterMenu(dish);
+    });
+    return c.dishIds.length > 0 && dishIds.length === 0 ? [] : [{ id: c.id, name: c.name, dishIds }];
+  });
+}
+
+/**
  * "Habis" on Counter (#397): out of stock, or switched off on every channel the till sells, which is
  * what Studio's Stok › "Tandai habis" does. Off on only some channels is "not sold on this channel"
  * there, and the till says "Tidak dijual" instead.

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DishSheet, newDraft } from "@/components/counter/DishSheet";
 import { indexMenu, optionSoldOut } from "@/lib/counter/cart";
 import type { SnapshotDish } from "@/lib/counter/types";
-import { isDishAvailable, markedSoldOut, onCounterMenu, type CatalogDish } from "@/server/counter/catalog";
+import { counterCategories, isDishAvailable, markedSoldOut, onCounterMenu, type CatalogDish } from "@/server/counter/catalog";
 
 /*
  * QA round 2, #397. An item marked "Habis" in Studio (Stok › Tandai habis switches it off on every
@@ -140,5 +140,25 @@ describe("the item sheet (#397)", () => {
     expect(document.querySelector("textarea")).toBeNull();
     show(true);
     expect(document.body.textContent).toContain("Catatan untuk dapur");
+  });
+});
+
+// Hermes on #533 (nit): a category whose every item the branch does not sell leaves no empty chip on the till.
+describe("the till's categories", () => {
+  it("lists only items on the till, and drops a category left with none, keeping one that was empty to begin with", () => {
+    const dishes = new Map([
+      ["kopi", catalogDish({ id: "kopi" })],
+      ["teh", catalogDish({ id: "teh", notSoldHere: true })],
+      ["roti", catalogDish({ id: "roti", notSoldHere: true })],
+    ]);
+    const categories = [
+      { id: "minum", name: "Minuman", sortOrder: 1, dishIds: ["kopi", "teh"] },
+      { id: "makan", name: "Makanan", sortOrder: 2, dishIds: ["roti"] },
+      { id: "baru", name: "Baru", sortOrder: 3, dishIds: [] },
+    ];
+    expect(counterCategories({ categories, dishes })).toEqual([
+      { id: "minum", name: "Minuman", dishIds: ["kopi"] },
+      { id: "baru", name: "Baru", dishIds: [] },
+    ]);
   });
 });
