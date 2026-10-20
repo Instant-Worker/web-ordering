@@ -79,3 +79,20 @@ describe("a stored Batas promo outside 7–90 (QA re-smoke of #511, R2)", () => 
     expect(page).toMatch(/\{cap\.storedOutside && \(\s*<p id="promo-cap-stored" className="admin-warning">/);
   });
 });
+
+describe("stamp card fields (#405 unit 2, decision 4)", () => {
+  it("starts a programme in points mode with a 9-stamp card from Rp15.000, matching migration 0091", () => {
+    expect(DEFAULT_PROGRAM).toMatchObject({ mode: "points", stampMinSpend: 15_000, stampsPerCard: 9, stampRewardProgramId: null });
+  });
+
+  it("takes 3 to 20 stamps per card and a minimum spend of Rp0 to Rp10.000.000, in whole numbers", () => {
+    for (const stampsPerCard of [3, 9, 20]) expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "stamps", stampsPerCard })).not.toThrow();
+    for (const stampMinSpend of [0, 15_000, 10_000_000]) expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "stamps", stampMinSpend })).not.toThrow();
+    for (const stampsPerCard of [2, 21, 9.5]) expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "stamps", stampsPerCard })).toThrow(/Stempel per kartu/);
+    for (const stampMinSpend of [-1, 10_000_001, 15_000.5]) expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "stamps", stampMinSpend })).toThrow(/Minimal belanja per stempel/);
+  });
+
+  it("refuses a mode that is neither points nor stamps", () => {
+    expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "cashback" as never })).toThrow(/Mode program/);
+  });
+});
