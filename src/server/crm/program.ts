@@ -1,7 +1,22 @@
 import { sql } from "kysely";
 import { addMonths } from "./dates";
-import { inTransaction, toInt, type CrmConn } from "./db";
+import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { debitPoints } from "./points";
 import { CrmError } from "./errors";
+
+/** How the programme rewards visits (ADR-075): points from the amount spent, or one stamp per order. */
+export const LOYALTY_MODES = ["points", "stamps"] as const;
+export type LoyaltyMode = (typeof LOYALTY_MODES)[number];
+
+export const STAMPS_PER_CARD_MIN = 3;
+export const STAMPS_PER_CARD_MAX = 20;
+export const STAMP_MIN_SPEND_MAX = 10_000_000;
+
+/** Shown when the mode cannot change any more (decision 2 of #405). */
+export const PROGRAM_MODE_LOCKED =
+  "Mode tidak bisa diganti karena sudah ada pelanggan yang memegang poin atau stempel. Hubungi dukungan Servana.";
+/** The ledger note on the points a switch before the first save takes back (PM CRM's condition on #405). */
+export const PROGRAM_SWITCHED_NOTE = "Program diganti sebelum dimulai";
 
 export interface Program {
   merchantId: string;
@@ -13,6 +28,12 @@ export interface Program {
   maxRedeemPercent: number;
   redeemRequiresVerified: boolean;
   tierWindowMonths: number;
+  mode: LoyaltyMode;
+  /** Stamp mode: the counted spend an order needs for its one stamp, in rupiah. */
+  stampMinSpend: number;
+  stampsPerCard: number;
+  /** Stamp mode: the hidden free-item voucher programme a full card issues. */
+  stampRewardProgramId: string | null;
 }
 
 export interface Tier {
@@ -41,7 +62,13 @@ type ProgramRow = {
   max_redeem_percent: number;
   redeem_requires_verified: boolean;
   tier_window_months: number;
+  mode: string;
+  stamp_min_spend: string | number;
+  stamps_per_card: number;
+  stamp_reward_program_id: string | null;
 };
+
+const isMode = (value: unknown): value is LoyaltyMode => (LOYALTY_MODES as readonly unknown[]).includes(value);
 
 function toProgram(row: ProgramRow): Program {
   return {
@@ -54,6 +81,10 @@ function toProgram(row: ProgramRow): Program {
     maxRedeemPercent: row.max_redeem_percent,
     redeemRequiresVerified: row.redeem_requires_verified,
     tierWindowMonths: row.tier_window_months,
+    mode: isMode(row.mode) ? row.mode : "points",
+    stampMinSpend: toInt(row.stamp_min_spend),
+    stampsPerCard: row.stamps_per_card,
+    stampRewardProgramId: row.stamp_reward_program_id,
   };
 }
 
@@ -67,6 +98,10 @@ export const DEFAULT_PROGRAM: Readonly<Omit<Program, "merchantId">> = {
   maxRedeemPercent: 50,
   redeemRequiresVerified: true,
   tierWindowMonths: 12,
+  mode: "points",
+  stampMinSpend: 15_000,
+  stampsPerCard: 9,
+  stampRewardProgramId: null,
 };
 
 /**
@@ -155,6 +190,19 @@ export interface ProgramInput {
   tierWindowMonths: number;
   /** "Batas promo" (#400 unit 5): at most one promo per customer in this many days. Left as it is when absent. */
   promoCapDays?: number;
+  /** Left as it is when absent. A change is refused while customers hold points (`saveProgram`). */
+  mode?: LoyaltyMode;
+  stampMinSpend?: number;
+  stampsPerCard?: number;
+  /** Stamp mode: the menu item a full card gives. Required the first time stamp mode is saved. */
+  stampRewardDishId?: string | null;
+}
+
+/** What `saveProgram` checks a form's ids against, from the merchant's menu (via crm-bridge). */
+export interface ProgramSaveContext {
+  /** Dish id to name. */
+  dishes?: ReadonlyMap<string, string>;
+  now?: Date;
 }
 
 export function validateProgram(input: ProgramInput): void {
@@ -170,33 +218,139 @@ export function validateProgram(input: ProgramInput): void {
   whole(input.maxRedeemPercent, 1, 100, "Maksimal bayar dengan poin (%)");
   whole(input.tierWindowMonths, 1, 36, "Periode hitung level (bulan)");
   if (input.promoCapDays !== undefined) whole(input.promoCapDays, PROMO_CAP_MIN_DAYS, PROMO_CAP_MAX_DAYS, "Batas promo (hari)");
+  if (input.mode !== undefined && !isMode(input.mode)) throw new CrmError("Mode program harus stempel atau poin.");
+  if (input.stampsPerCard !== undefined) whole(input.stampsPerCard, STAMPS_PER_CARD_MIN, STAMPS_PER_CARD_MAX, "Stempel per kartu");
+  if (input.stampMinSpend !== undefined) whole(input.stampMinSpend, 0, STAMP_MIN_SPEND_MAX, "Minimal belanja per stempel");
   if (input.pointValue > input.spendPerPoint) {
     throw new CrmError("Nilai 1 poin tidak boleh lebih besar dari belanja untuk mendapat 1 poin.");
   }
 }
 
-export async function saveProgram(db: CrmConn, merchantId: string, input: ProgramInput): Promise<Program> {
+/**
+ * Saves the programme from Studio. The mode can change only while no customer of the merchant holds
+ * points or stamps, or has points held at checkout (ADR-075). One exception (decision 2 of #405): a
+ * programme the owner never saved has been collecting hidden points by itself; when nobody ever
+ * redeemed any, the switch takes them back with an `adjust` entry the customer's history shows.
+ */
+export async function saveProgram(db: CrmConn, merchantId: string, input: ProgramInput, context: ProgramSaveContext = {}): Promise<Program> {
   validateProgram(input);
-  await ensureProgram(db, merchantId);
-  const row = await db
-    .updateTable("crm_programs")
-    .set({
-      is_active: input.isActive,
-      spend_per_point: input.spendPerPoint,
-      point_value: input.pointValue,
-      points_expiry_months: input.pointsExpiryMonths,
-      min_redeem_points: input.minRedeemPoints,
-      max_redeem_percent: input.maxRedeemPercent,
-      redeem_requires_verified: input.redeemRequiresVerified,
-      tier_window_months: input.tierWindowMonths,
-      ...(input.promoCapDays !== undefined ? { promo_cap_days: input.promoCapDays } : {}),
-      updated_at: new Date(),
-      saved_at: new Date(),
-    })
+  const now = context.now ?? new Date();
+  return inTransaction(db, async (trx) => {
+    await ensureProgram(trx, merchantId);
+    // Two saves of one merchant wait for each other, so the lock check and the switch see the same ledger.
+    const current = await trx.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
+    const mode = input.mode ?? (isMode(current.mode) ? current.mode : "points");
+    if (mode !== current.mode) await clearForModeSwitch(trx, merchantId, current.saved_at === null, now);
+
+    let rewardProgramId = current.stamp_reward_program_id;
+    if (mode === "stamps") {
+      rewardProgramId = await saveStampReward(trx, merchantId, rewardProgramId, input.stampRewardDishId ?? null, context.dishes, now);
+    }
+    const row = await trx
+      .updateTable("crm_programs")
+      .set({
+        is_active: input.isActive,
+        spend_per_point: input.spendPerPoint,
+        point_value: input.pointValue,
+        points_expiry_months: input.pointsExpiryMonths,
+        min_redeem_points: input.minRedeemPoints,
+        max_redeem_percent: input.maxRedeemPercent,
+        redeem_requires_verified: input.redeemRequiresVerified,
+        tier_window_months: input.tierWindowMonths,
+        ...(input.promoCapDays !== undefined ? { promo_cap_days: input.promoCapDays } : {}),
+        mode,
+        ...(input.stampMinSpend !== undefined ? { stamp_min_spend: input.stampMinSpend } : {}),
+        ...(input.stampsPerCard !== undefined ? { stamps_per_card: input.stampsPerCard } : {}),
+        stamp_reward_program_id: rewardProgramId,
+        updated_at: now,
+        saved_at: now,
+      })
+      .where("merchant_id", "=", merchantId)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    return toProgram(row);
+  });
+}
+
+/**
+ * Refuses a mode switch while any customer holds points or a hold, or zeroes the hidden points of a
+ * never-saved programme when nobody redeemed (decision 2 of #405 and PM CRM's condition). Points and
+ * stamps share one ledger, so a balance kept across the switch would change meaning.
+ */
+async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date): Promise<void> {
+  const holders = await trx
+    .selectFrom("crm_customers")
+    .select("id")
     .where("merchant_id", "=", merchantId)
-    .returningAll()
+    .where("points_balance", ">", "0")
+    .orderBy("id")
+    .forUpdate()
+    .execute();
+  const held = await trx
+    .selectFrom("crm_point_transactions")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("status", "=", "held")
+    .executeTakeFirst();
+  if (holders.length === 0 && !held) return;
+  const redeemed = await trx
+    .selectFrom("crm_point_transactions")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("kind", "=", "redeem")
+    .executeTakeFirst();
+  if (!neverSaved || held || redeemed) throw new CrmError(PROGRAM_MODE_LOCKED, "mode_locked");
+  for (const { id } of holders) {
+    const { points_balance } = await trx.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow();
+    const points = toInt(points_balance);
+    if (points <= 0) continue;
+    await debitPoints(trx, {
+      merchantId,
+      customerId: id,
+      kind: "adjust",
+      points,
+      // Lots already past their date are left to the expiry job, which records them as expired.
+      allowPartial: true,
+      idempotencyKey: `program-switch:${id}`,
+      note: PROGRAM_SWITCHED_NOTE,
+      now,
+    });
+  }
+}
+
+const STAMP_REWARD_NAME_MAX = 80;
+
+/** Creates or updates the hidden free-item voucher programme a full stamp card issues. */
+async function saveStampReward(
+  trx: CrmTx,
+  merchantId: string,
+  existingId: string | null,
+  dishId: string | null,
+  dishes: ReadonlyMap<string, string> | undefined,
+  now: Date,
+): Promise<string> {
+  if (!dishId) {
+    if (existingId) return existingId;
+    throw new CrmError("Pilih menu hadiah untuk kartu stempel.");
+  }
+  if (dishes && !dishes.has(dishId)) throw new CrmError("Menu hadiah tidak ditemukan. Muat ulang halaman.");
+  const name = `Hadiah kartu stempel: ${dishes?.get(dishId) ?? "menu gratis"}`.slice(0, STAMP_REWARD_NAME_MAX);
+  const values = { name, discount_type: "free_dish", value: 0, free_dish_id: dishId, points_cost: null, is_active: true, updated_at: now };
+  if (existingId) {
+    const result = await trx
+      .updateTable("crm_voucher_programs")
+      .set(values)
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", existingId)
+      .executeTakeFirst();
+    if (Number(result.numUpdatedRows) > 0) return existingId;
+  }
+  const row = await trx
+    .insertInto("crm_voucher_programs")
+    .values({ ...values, merchant_id: merchantId, is_one_off: true })
+    .returning("id")
     .executeTakeFirstOrThrow();
-  return toProgram(row);
+  return row.id;
 }
 
 export async function listTiers(db: CrmConn, merchantId: string): Promise<Tier[]> {
