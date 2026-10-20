@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PROGRAM, promoCapForForm, stampsForOrder, validateProgram } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, defaultModeFor, promoCapForForm, stampsForOrder, validateProgram } from "@/server/crm/program";
+import { BUSINESS_TYPES } from "@/server/onboarding/profile";
 
 vi.mock("server-only", () => ({}));
 
@@ -108,5 +109,25 @@ describe("stampsForOrder (#405 unit 3)", () => {
     expect(stampsForOrder(0, 0)).toBe(0);
     expect(stampsForOrder(-1, 0)).toBe(0);
     expect(stampsForOrder(1, 0)).toBe(1);
+  });
+});
+
+describe("the default mode of a new programme (#405 unit 5, PM CRM)", () => {
+  it("is stamps for cafes, drinks and bakeries, and points for every other business type", () => {
+    const stamps = BUSINESS_TYPES.filter((type) => defaultModeFor(type) === "stamps");
+    expect(stamps.sort()).toEqual(["bakery", "cafe", "drinks"]);
+    expect(defaultModeFor("restaurant")).toBe("points");
+    expect(defaultModeFor("warung")).toBe("points");
+    expect(defaultModeFor(null)).toBe("points");
+  });
+});
+
+describe("where a programme row is first created (#405 unit 5)", () => {
+  it("lets the bridge pick the default mode before an order is applied and before any Studio CRM page", () => {
+    const bridge = readFileSync("src/server/crm-bridge/index.ts", "utf8");
+    const relay = bridge.slice(bridge.indexOf("export async function relayOrderEvents"));
+    expect(relay.indexOf("ensureMerchantProgram(")).toBeGreaterThan(0);
+    expect(relay.indexOf("ensureMerchantProgram(")).toBeLessThan(relay.indexOf("applyOrderSnapshot("));
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/layout.tsx", "utf8")).toContain("ensureMerchantProgram(");
   });
 });

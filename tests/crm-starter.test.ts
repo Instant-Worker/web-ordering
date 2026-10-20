@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { identifyCustomer } from "@/server/crm/customers";
-import { readSavedProgram } from "@/server/crm/program";
+import { readProgram, readSavedProgram } from "@/server/crm/program";
 import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popularDishIds, undoSetupRun } from "@/server/crm/starter";
 import { MESSAGE_STYLES, automationStyleKey, findStyle } from "@/server/crm/styles";
 import { issueVoucher } from "@/server/crm/vouchers";
@@ -17,7 +17,8 @@ vi.mock("server-only", () => ({}));
 
 const ROOT = process.cwd();
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
-const MIGRATION = read("db/migrations/0081_crm_setup_runs.sql");
+/** The latest migration that widened the mode CHECKs: 0091 added stamps (#405). */
+const MIGRATION = read("db/migrations/0091_crm_stamp_card.sql");
 const CRM_UI = "src/app/admin/(app)/m/[merchant]/crm";
 
 describe("starter presets (#400 unit 8)", () => {
@@ -184,5 +185,36 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
     }
     expect(await popularDishIds(crm, shop.merchantId, NOW)).toEqual([shop.dishes["Croissant"].id, shop.dishes["Americano"].id]);
     expect(await popularDishIds(crm, other.merchantId, NOW)).toEqual([]);
+  });
+
+  describe("the stamp preset (#405 unit 5)", () => {
+    const stampInput = (m: Menu, key: string) => ({ ...input(m, key), mode: STARTER_PRESETS.stamps.mode });
+
+    it("switches on stamp mode with a hidden free-item card reward, and undoes it to points mode", async () => {
+      const m = await fresh("starter-stempel");
+      const run = await applyStarterPack(crm, m.merchantId, stampInput(m, "starter-stamp-0001"), names(m), NOW);
+      expect(run.mode).toBe("stamps");
+      expect(run.preset).toBe("stamps.v1");
+      const program = await readSavedProgram(crm, m.merchantId);
+      expect(program).toMatchObject({ mode: "stamps", isActive: true, stampMinSpend: 15_000, stampsPerCard: 9 });
+      const reward = await crm
+        .selectFrom("crm_voucher_programs")
+        .select(["id", "points_cost", "free_dish_id", "is_one_off", "is_active"])
+        .where("merchant_id", "=", m.merchantId)
+        .executeTakeFirstOrThrow();
+      expect(reward).toEqual({ id: program!.stampRewardProgramId, points_cost: null, free_dish_id: m.dishes["Kopi Susu"].id, is_one_off: true, is_active: true });
+
+      await undoSetupRun(crm, m.merchantId, run.id, null, LATER);
+      expect(await readSavedProgram(crm, m.merchantId)).toBeNull();
+      expect(await readProgram(crm, m.merchantId)).toMatchObject({ mode: "points", stampRewardProgramId: null });
+      expect((await counts(m.merchantId)).rewards).toEqual([]);
+    });
+
+    it("leaves the points preset in points mode with a catalogue reward (reverse case)", async () => {
+      const m = await fresh("starter-poin-tetap");
+      await applyStarterPack(crm, m.merchantId, input(m, "starter-points-0001"), names(m), NOW);
+      expect(await readSavedProgram(crm, m.merchantId)).toMatchObject({ mode: "points", stampRewardProgramId: null });
+      expect((await counts(m.merchantId)).rewards).toEqual([{ name: "Gratis Kopi Susu", points_cost: 50, free_dish_id: m.dishes["Kopi Susu"].id, is_active: true }]);
+    });
   });
 });

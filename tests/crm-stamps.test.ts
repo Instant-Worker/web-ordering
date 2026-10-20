@@ -5,7 +5,8 @@ import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { debitPoints, listLedger } from "@/server/crm/points";
-import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
+import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
+import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
 import { markPhoneVerified } from "@/server/crm/guest";
 import { STAMP_CARD_FULL_NOTE } from "@/server/crm/stamps";
@@ -358,6 +359,45 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       });
       await expect(redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(1) })).rejects.toThrow("Program ini memakai kartu stempel.");
       expect(await balance(customerId)).toBe(1);
+    });
+  });
+
+  describe("the default mode of a new programme (#405 unit 5)", () => {
+    const answer = (merchantId: string, businessType: string) =>
+      db
+        .insertInto("merchant_settings")
+        .values({ merchant_id: merchantId, extra: JSON.stringify({ onboarding: { businessType, storeBand: "1", guestChannels: ["table_qr"], answeredAt: T0.toISOString() } }) })
+        .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ extra: (eb) => eb.ref("excluded.extra") }))
+        .execute();
+
+    it("starts a new cafe in stamp mode and a new restaurant in points mode", async () => {
+      const cafe = await merchant("default-kafe");
+      const resto = await merchant("default-resto");
+      await answer(cafe.merchantId, "cafe");
+      await answer(resto.merchantId, "restaurant");
+      expect((await ensureMerchantProgram(db, cafe.merchantId)).mode).toBe("stamps");
+      expect((await ensureMerchantProgram(db, resto.merchantId)).mode).toBe("points");
+    });
+
+    it("starts a merchant that never answered the business question in points mode", async () => {
+      const unknown = await merchant("default-tanpa-jawaban");
+      expect((await ensureMerchantProgram(db, unknown.merchantId)).mode).toBe("points");
+    });
+
+    it("never changes the mode of a cafe whose programme already exists (reverse case, DEFAULTS RULE)", async () => {
+      const cafe = await merchant("default-kafe-lama");
+      await ensureProgram(crm, cafe.merchantId);
+      await answer(cafe.merchantId, "cafe");
+      expect((await ensureMerchantProgram(db, cafe.merchantId)).mode).toBe("points");
+      expect((await ensureProgram(crm, cafe.merchantId, { mode: "stamps" })).mode).toBe("points");
+    });
+
+    it("gives a new cafe's first member order a stamp", async () => {
+      const cafe = await merchant("default-kafe-pesanan");
+      await answer(cafe.merchantId, "cafe");
+      await ensureMerchantProgram(db, cafe.merchantId);
+      const result = await applyOrderSnapshot(crm, orderSnapshot(cafe, { phone: nextPhone(), lines: [{ dish: "Kopi Susu", qty: 3 }], at: at(0) }), at(0));
+      expect(await balance(result.customerId!)).toBe(1);
     });
   });
 });
