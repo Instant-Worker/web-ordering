@@ -22,6 +22,9 @@ const RETIRED: { words: RegExp; instead: string }[] = [
   { words: /mode tabel/i, instead: "nothing: the menu editor has no table mode" },
   // PM 19 Okt 2026 (#459, #497): the owner's word, as the guest checkout already says (docs/GLOSSARY.md).
   { words: /service charge/i, instead: "biaya layanan" },
+  // QA of #515 (#522): the section on Pembayaran is "Akun Midtrans" (#492); a member is a pelanggan (docs/GLOSSARY.md).
+  { words: /payment gateway/i, instead: "Akun Midtrans" },
+  { words: /voucher member/i, instead: "voucher pelanggan" },
 ];
 
 /**
@@ -39,6 +42,7 @@ const ROOTS = [
   "src/lib/reports",
   "src/lib/banners",
   "src/lib/printing",
+  "src/lib/stores",
 ];
 /**
  * Folders under ROOTS that hold no staff copy, each for its own reason. Add one only with a reason.
@@ -111,6 +115,24 @@ describe("owner copy in Studio", () => {
     for (const fileName of ["src/app/admin", "src/components/admin", "src/server/brand", "src/lib/printing/template.ts"].flatMap(files)) {
       for (const { line, text } of texts(fileName)) if (/nostro/i.test(text)) found.push(`${fileName}:${line}: "${text}"`);
     }
+    expect(found).toEqual([]);
+  });
+
+  // QA of #515 (#522): "order" left on the Studio screens that PR touched. Only these, not every
+  // folder: Servana Order is the product's name, "Order ID" is the field staff search in Midtrans's
+  // dashboard, and other pages are their own issues.
+  it("says pesanan, not order, on Ringkasan, the order page, Pembayaran and the sales CSV", () => {
+    const pages = [
+      "src/app/admin/(app)/m/[merchant]/page.tsx",
+      "src/app/admin/(app)/m/[merchant]/orders/[orderId]/page.tsx",
+      "src/app/admin/(app)/m/[merchant]/payments/page.tsx",
+      "src/server/reports/export.ts",
+    ];
+    const found = pages.flatMap((fileName) =>
+      texts(fileName)
+        .filter(({ text }) => isCopy(text) && /\border\b/i.test(text.replace(/Servana Order|Order ID/g, "")))
+        .map(({ line, text }) => `${fileName}:${line}: "${text}"`),
+    );
     expect(found).toEqual([]);
   });
 

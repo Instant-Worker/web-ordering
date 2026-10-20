@@ -74,11 +74,11 @@ describe("Studio's pay-at-counter banner (ADR-034)", () => {
   it("says QR orders cannot come in while no way to pay is on, and opens Pembayaran (#201, PM 19 Okt 2026)", () => {
     const blocked = { ...counter, state: "blocked" as const };
     const html = renderToStaticMarkup(createElement(PaymentFallbackBanner, { slug: "kedai-qa-satu", fallback: blocked }));
-    expect(html).toContain("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.");
+    expect(html).toContain("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan Akun Midtrans di Pembayaran.");
     expect(html).toContain('href="/admin/m/kedai-qa-satu/payments#judul-metode"');
     expect(html).toContain(">Buka Pembayaran<");
     expect(fallbackText({ ...blocked, all: false, channels: [both[1]] })).toBe(
-      "Pesanan dari QR bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.",
+      "Pesanan dari QR bawa pulang belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan Akun Midtrans di Pembayaran.",
     );
     // Channels set to "bayar di kasir" or open bill are not opened by a gateway (review 5566249844 of #201).
     expect(fallbackText({ ...blocked, gatewayHelps: false })).toBe("Pesanan dari QR belum bisa masuk karena belum ada cara bayar yang aktif. Nyalakan Tunai atau EDC di Pembayaran.");

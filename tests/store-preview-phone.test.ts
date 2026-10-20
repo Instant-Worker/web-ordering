@@ -168,7 +168,7 @@ describe("previewNotes", () => {
 
   it("offers the gateway only when it would open the link, as the banner does (review 5567253271)", () => {
     const perOrder = previewNotes(guestPreview(kemang(), { ...atTable, gatewayOn: false, tillOn: false }));
-    expect(perOrder).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan payment gateway.");
+    expect(perOrder).toContain("Tamu belum bisa memesan: belum ada cara bayar yang aktif. Nyalakan Tunai, atau sambungkan Akun Midtrans di Pembayaran.");
     const draft = kemang();
     draft.channels.dine_in.paymentTiming = "pay_at_counter";
     draft.channels.takeaway.paymentTiming = "pay_at_counter";
