@@ -37,10 +37,14 @@ export const POS_PAID = ["paid", "paid_by_partner", "partially_refunded"];
 /** Still owed at the till: Counter's full payment queues the push (counter/payments.ts `settle`). */
 const OWED_AT_TILL = ["pay_at_counter", "on_bill"];
 
-/** Paid in full for the POS: a paid state, or an order paid at the counter with nothing to pay (Rp0). A Rp0 order on a bill goes with its bill. */
+/**
+ * Paid in full for the POS: a paid state, or an order owed at the till with nothing to pay (Rp0, when
+ * placed or after a comp). No payment can settle an Rp0 order, at the counter or on a table bill (the
+ * till refuses a payment on a bill that owes nothing), so it goes as it is (review 5589574096 of #536).
+ */
 function posPaid(order: { payment_status: string; grand_total?: string | number | bigint | null }): boolean {
   if (POS_PAID.includes(order.payment_status)) return true;
-  return order.payment_status === "pay_at_counter" && order.grand_total !== undefined && order.grand_total !== null && Number(order.grand_total) === 0;
+  return OWED_AT_TILL.includes(order.payment_status) && order.grand_total !== undefined && order.grand_total !== null && Number(order.grand_total) === 0;
 }
 
 /**

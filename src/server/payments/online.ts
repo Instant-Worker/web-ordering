@@ -475,7 +475,8 @@ async function applyIn(
         .execute();
       await orderHistory("pending_payment", orderStatus, `payment ${payment.id} ${ended}${options.note ? ` (${options.note})` : ""}`);
       // The order ended unpaid, so what it held at checkout is given back (ADR-035). A late settlement
-      // that revives it commits the voucher again (commitOrderLoyalty).
+      // that revives an expired order commits the voucher again (commitOrderLoyalty); one its own payment
+      // ended is never revived (ADR-074).
       await releaseOrderLoyalty(trx, merchantId, payment.order_id, now);
     }
     return result(ended === "expired" ? "expired" : "ended");
@@ -486,9 +487,10 @@ async function applyIn(
  * Ends a pending payment without the gateway's word, when the gateway cannot be asked (its account is
  * gone, or it does not answer) and the payment is well past its time. `reason` is kept in the
  * payment's `provider_status` (prefixed `servana:`) and in the order's history. A settlement the
- * gateway still reports later goes through applyProviderStatus like any late payment: it revives the
- * order, or, when the order was paid another way meanwhile, is recorded as `duplicate_payment` and
- * reported for a refund.
+ * gateway still reports later goes through applyProviderStatus like any late payment: it may revive the
+ * expired order (#366), or, when the order was paid another way meanwhile, is recorded as
+ * `duplicate_payment` and reported for a refund. (An order cancelled because its own payment failed is
+ * never revived; its late payment goes back through the gateway, ADR-074.)
  */
 export async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentId: string, reason: string, now: Date = new Date()): Promise<ApplyOutcome> {
   const applied = await applyProviderStatus(

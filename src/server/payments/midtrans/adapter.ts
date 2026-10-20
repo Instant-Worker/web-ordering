@@ -253,7 +253,8 @@ export class MidtransPaymentProvider implements PaymentProvider {
     const raw = redactMidtransPayload(json);
     const done = response.status === 200 && statusCode === "200" && text(json.order_id) === input.providerPaymentId;
     if (done && captured && text(json.transaction_status) === "cancel") {
-      return { outcome: "cancelled", providerRef: text(json.transaction_id), message: text(json.status_message), raw };
+      // The cancel answer may leave the transaction id out; the status read just before has it.
+      return { outcome: "cancelled", providerRef: text(json.transaction_id) ?? status.transactionId, message: text(json.status_message), raw };
     }
     if (done && !captured) {
       const ref = json.refund_chargeback_id ?? json.refund_key;

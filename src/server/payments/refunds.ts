@@ -11,7 +11,9 @@ import { PaymentConfigError } from "./methods";
  * Refunds waiting for staff (ADR-034). A gateway payment that settled for more than its order could
  * take gets a pending `refunds` row (online.ts), and so does a QRIS or EDC payment when Counter voids
  * or cancels after payment (#158; cash goes back from the drawer at once). Servana does not call a
- * refund API: staff return the money in the gateway's dashboard or on the EDC terminal, then mark the
+ * refund API, except the one automatic attempt for a late payment on an order its own payment ended
+ * (ADR-074, auto-refund.ts; a row it could not refund stays here): staff return the money in the
+ * gateway's dashboard or on the EDC terminal, then mark the
  * row done here, which records when and by whom (the settings audit log) and, optionally, the refund
  * reference.
  */

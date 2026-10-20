@@ -78,7 +78,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
 | `POST table-sessions/:id/move` | `table_session.move` | `{ toTableId }` | `table.manage` |
 | `POST table-sessions/:id/bill` | `table_session.request_bill` | `{ print? }` | `table.manage` |
-| `POST table-sessions/:id/close` | `table_session.close` | `{ reason? }` | `table.manage` |
+| `POST table-sessions/:id/close` | `table_session.close` | `{ reason? }` | `table.manage`. A paid bill closes; a bill with no live order is cancelled; a bill that owes nothing (only Rp0 rounds, or comped to Rp0) is settled, its orders paid and sent to the POS, then closed; a bill that owes money answers 409 `unpaid`. |
 | `POST reservations/:id/mark` | `reservation.mark` | `{ outcome: "arrived" \| "no_show" }`; online only; no-show only after the start time | `table.manage` |
 | `POST service-requests/:id/done` | `service_request.resolve` | none; online only | `table.manage` |
 | `POST kitchen/items/status` | `kitchen.update` | `{ itemIds, status: preparing\|ready\|served }` | `order.kitchen` |
