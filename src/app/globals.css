@@ -1503,6 +1503,12 @@ button.service-chip:active .service-chip__swap {
   border-bottom: 0;
 }
 
+/* The "−" and "+" of an option taken more than once (#447), under it on the right, where the thumb is. */
+.modifier-option__qty {
+  width: max-content;
+  margin: 0 0 12px auto;
+}
+
 .modifier-option {
   min-height: 54px;
   display: flex;

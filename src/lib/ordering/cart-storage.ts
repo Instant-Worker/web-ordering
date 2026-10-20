@@ -1,6 +1,6 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
 import { mergeCartLine, repriceCartLines } from "./cart";
-import { findSelectedOption } from "./customization";
+import { findSelectedOption, optionMaxQty } from "./customization";
 
 /*
  * The guest's cart kept in this browser (#164), so a reload or a switch to a payment app does not lose
@@ -66,6 +66,9 @@ function readOption(value: unknown): SelectedModifierOption | null {
   // Absent on a cart saved before nested customizations (#364): the option is then at level 1.
   const parents = o.parentOptionIds;
   if (parents !== undefined && (!Array.isArray(parents) || parents.length > 10 || !parents.every(isText))) return null;
+  // Absent on a cart saved before options could be taken more than once (#447): the option is then taken once.
+  const quantity = o.quantity;
+  if (quantity !== undefined && (!Number.isInteger(quantity) || (quantity as number) < 2 || (quantity as number) > 99)) return null;
   return {
     modifierGroupId: o.modifierGroupId,
     modifierGroupName: o.modifierGroupName,
@@ -73,6 +76,7 @@ function readOption(value: unknown): SelectedModifierOption | null {
     modifierOptionName: o.modifierOptionName,
     priceDeltaRupiah: o.priceDeltaRupiah,
     ...(parents?.length ? { parentOptionIds: [...(parents as string[])] } : {}),
+    ...(quantity !== undefined ? { quantity: quantity as number } : {}),
   };
 }
 
@@ -125,7 +129,11 @@ export function restoreCart(
     .filter((line): line is CartLine => {
       const item = line && items.get(line.menuItemId);
       if (!item) return false;
-      return line.selectedModifierOptions.every((option) => findSelectedOption(item.modifierGroups, option) !== null);
+      // An option the menu no longer has there, or no longer lets be taken that often (#447), drops the line.
+      return line.selectedModifierOptions.every((option) => {
+        const found = findSelectedOption(item.modifierGroups, option);
+        return found !== null && (option.quantity ?? 1) <= optionMaxQty(found.option);
+      });
     });
   if (!lines.length) return null;
 
@@ -148,7 +156,7 @@ function lineContent(line: CartLine): string {
     line.basePriceRupiah,
     line.quantity,
     line.note,
-    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? []]),
+    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? [], o.quantity ?? 1]),
   ]);
 }
 

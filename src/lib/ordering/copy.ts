@@ -123,6 +123,11 @@ const id = {
   chooseBetween: (min: number, max: number) => `Pilih ${min} sampai ${max}`,
   /** Names the choices shown under a picked option, such as "Pilihan untuk Ayam" (#364). */
   choicesFor: (option: string) => `Pilihan untuk ${option}`,
+  /** An option Studio lets be taken more than once, such as "Bisa sampai 3×" (#447). */
+  optionUpTo: (max: number) => `Bisa sampai ${max}×`,
+  optionFewer: (option: string) => `Kurangi ${option}`,
+  optionMore: (option: string) => `Tambah ${option}`,
+  optionCount: (count: number, option: string) => `${option} ${count}×`,
   noteLabel: "Catatan untuk dapur",
   notePlaceholder: "Contoh: tidak pedas, saus dipisah",
   addNote: "Tambah catatan",
@@ -656,6 +661,10 @@ const en: OrderingCopy = {
   chooseExactly: (count) => `Choose ${count}`,
   chooseBetween: (min, max) => `Choose ${min} to ${max}`,
   choicesFor: (option) => `Choices for ${option}`,
+  optionUpTo: (max) => `Up to ${max}×`,
+  optionFewer: (option) => `Fewer ${option}`,
+  optionMore: (option) => `More ${option}`,
+  optionCount: (count, option) => `${option} ${count}×`,
   noteLabel: "Note for the kitchen",
   notePlaceholder: "For example: not spicy, sauce on the side",
   addNote: "Add a note",
