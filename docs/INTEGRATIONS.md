@@ -185,12 +185,14 @@ The adapter is `src/server/crm/providers/openwa.ts`, written from OpenWA's publi
 - Errors are `{ statusCode, message, code? }`. 409 (session not connected), 429 and 5xx are retried; 400, 401, 403 and the idempotency codes `IDEMPOTENCY_OUTCOME_UNKNOWN` and `IDEMPOTENCY_KEY_REUSED` are final.
 - Free text: the rendered body is sent; a verification code goes as `otpText(code)`. No template ids are needed anywhere.
 - Delivery status is not read (OpenWA reports it by webhook, not built).
+- Replies: `POST /api/whatsapp/openwa/inbound` reads the daily summary's activation keyword from the webhook, signed with `X-OpenWA-Signature: sha256=<HMAC-SHA256 of the raw body>` (ADR-073). `message.ack` and `session.status` deliveries are acknowledged and not read.
 
 #### What to set up
 
 1. In the OpenWA dashboard, create an API key for Servana with the OPERATOR role, scoped to the session of Servana's WhatsApp number. Never give Servana the admin key.
 2. On the `servana` app in Coolify: `OPENWA_BASE_URL=http://openwa:2785` (the service name inside Coolify's network; the public dashboard is VPN-only), `OPENWA_API_KEY`, `OPENWA_SESSION_ID`, then `CRM_WHATSAPP_PROVIDER=openwa`.
-3. Send a sample from Studio (Ringkasan harian, Kirim contoh) to your own number and check it arrives.
+3. For replies: register `https://<host>/api/whatsapp/openwa/inbound` as the session's webhook (event `message.received`) with its own HMAC secret, and put that secret in `OPENWA_WEBHOOK_SECRET`. Put the session's phone number in `WHATSAPP_SENDER_NUMBER`; that makes the "Bagikan link aktivasi" button appear.
+4. Send a sample from Studio (Ringkasan harian, Kirim contoh) to your own number and check it arrives; then reply to an activation link and check the event in `whatsapp_inbound_events`.
 
 ### Email through Resend
 
