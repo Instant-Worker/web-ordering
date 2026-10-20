@@ -1,3 +1,4 @@
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import type { ModifierGroup, ModifierOption } from "@/types/ordering";
 
 /*
@@ -25,6 +26,10 @@ export interface TreeOptionRow {
   is_available: boolean | null;
   /** The option's price on this store and channel, overrides applied. */
   priceDelta: number;
+  /** Studio's "Langsung terpilih" (#447). */
+  is_default?: boolean;
+  /** Studio's "Boleh diambil berapa kali": how many one unit of the parent may take (#447). */
+  max_qty?: number;
 }
 
 export interface TreeRows {
@@ -52,11 +57,14 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
       if (option.is_available === false) continue;
       const below = buildModifierTree(option.child_dish_id, rows, maxDepth, level + 1);
       if (!below.complete) continue;
+      const maxQty = Math.min(option.max_qty ?? 1, GUEST_OPTION_QTY_MAX);
       modifierOptions.push({
         id: option.id,
         name: option.name,
         nameEn: option.name_en ?? undefined,
         priceDeltaRupiah: option.priceDelta,
+        ...(maxQty > 1 ? { maxQty } : {}),
+        ...(option.is_default ? { isDefault: true as const } : {}),
         ...(below.groups.length ? { modifierGroups: below.groups } : {}),
       });
     }

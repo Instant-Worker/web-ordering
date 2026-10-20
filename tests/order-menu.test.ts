@@ -699,8 +699,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     const options = await db
       .insertInto("customization_options")
       .values([
-        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: ayam, price_delta: 8000, sort_order: 0 },
-        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: tempe, price_delta: 0, sort_order: 1 },
+        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: ayam, price_delta: 8000, sort_order: 0, is_default: true },
+        { merchant_id: merchantId, group_id: lauk.id, child_dish_id: tempe, price_delta: 0, sort_order: 1, max_qty: 3 },
         { merchant_id: merchantId, group_id: potongan.id, child_dish_id: paha, price_delta: 2000, sort_order: 0 },
         { merchant_id: merchantId, group_id: potongan.id, child_dish_id: dada, price_delta: 0, sort_order: 1 },
         { merchant_id: merchantId, group_id: sambal.id, child_dish_id: matah, price_delta: 1000, sort_order: 0 },
@@ -716,6 +716,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(item.available).toBe(true);
       const [ayamOption, tempeOption] = item.modifierGroups[0].modifierOptions;
       expect(Object.keys(tempeOption)).not.toContain("modifierGroups");
+      // Studio's "Langsung terpilih" and "Boleh diambil berapa kali" reach the guest menu (#447); unset, neither key is sent.
+      expect([ayamOption.isDefault, ayamOption.maxQty, tempeOption.isDefault, tempeOption.maxQty]).toEqual([true, undefined, undefined, 3]);
       // Paha at this store's dine-in price, Dada switched off here, Sambal Matah one level further down.
       const level2 = ayamOption.modifierGroups!;
       expect(level2.map((g) => [g.name, g.minSelections, g.modifierOptions.map((o) => [o.name, o.priceDeltaRupiah])])).toEqual([["Potongan", 1, [["Paha", 2500]]]]);
