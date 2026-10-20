@@ -119,6 +119,55 @@ describe("form fields", () => {
     expect(scanFormFields("Bulk.tsx", fixture)).toEqual([]);
   });
 
+  it("compares the fields of one .map() row with each other and with fields outside any row", () => {
+    const oneRow = `
+      export function Rows({ rows }: { rows: { id: string }[] }) {
+        return (
+          <form>
+            {rows.map((r) => (
+              <div key={r.id}><input name="q" /><input name="q" /></div>
+            ))}
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Rows.tsx", oneRow)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 6 }]);
+
+    const rowAndOutside = `
+      export function Rows({ rows }: { rows: { id: string }[] }) {
+        return (
+          <form>
+            {rows.map((r) => <input key={r.id} name="q" />)}
+            <input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Rows.tsx", rowAndOutside)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
+
+    const twoMaps = `
+      export function Rows({ a, b }: { a: string[]; b: string[] }) {
+        return (
+          <form>
+            {a.map((v) => <input key={v} type="hidden" name="ids" value={v} />)}
+            {b.map((v) => <input key={v} type="hidden" name="ids" value={v} />)}
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Rows.tsx", twoMaps)).toEqual([]);
+  });
+
+  it("does not take a shadowing .map() parameter as the outer guard", () => {
+    const fixture = `
+      export function Shadow({ on, other }: { on: boolean; other: boolean[] }) {
+        return (
+          <form>
+            {on && <input name="q" />}
+            {other.map((on: boolean) => !on && <input name="q" />)}
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Shadow.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
+  });
+
   it("still reports a duplicate name on a select with multiple={false}", () => {
     const fixture = `
       export function One() {
@@ -168,6 +217,24 @@ describe("form fields", () => {
     expect(hasAllowReason("// form-fields-allow   ")).toBe(false);
     expect(hasAllowReason("// form-fields-allow alasan")).toBe(true);
     expect(hasAllowReason('<p>form-fields-allow alasan</p>')).toBe(false);
+  });
+
+  it("does not take the allow marker inside a string", () => {
+    const fixture = `
+      export function Quoted() {
+        return (
+          <form>
+            <input name="q" />
+            <p title="// form-fields-allow alasan lama">x</p>
+            <input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Quoted.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 7, firstLine: 5 }]);
+    expect(hasAllowReason('<p title="// form-fields-allow alasan">x</p>')).toBe(false);
+    expect(hasAllowReason('<a href="http://contoh.id/form-fields-allow alasan">x</a>')).toBe(false);
+    expect(hasAllowReason("  // form-fields-allow alasan")).toBe(true);
+    expect(hasAllowReason('<input name="q" /> {/* form-fields-allow alasan */}')).toBe(true);
   });
 
   it("allows the shapes the repo relies on (ConsentButtons, PerformanceCard, OrderControls)", () => {
