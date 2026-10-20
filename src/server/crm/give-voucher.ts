@@ -55,6 +55,8 @@ export async function giveVoucher(
       .where("v.merchant_id", "=", merchantId)
       .where("v.customer_id", "=", input.customerId)
       .where("v.reason", "=", "manual")
+      // A voided gift ("Batalkan") is not a repeat to hand back (review of #511, major 1).
+      .where("v.status", "=", "active")
       .where("p.is_one_off", "=", true)
       .where("v.issued_at", ">", new Date(now.getTime() - REPEAT_WINDOW_MS))
       .$if(input.issuedBy !== null, (q) => q.where("v.issued_by", "=", input.issuedBy))
