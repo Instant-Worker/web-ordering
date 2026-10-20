@@ -1,0 +1,121 @@
+import { ProviderError, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
+import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
+
+/*
+ * WhatsApp through OpenWA, a self-hosted gateway that runs WhatsApp Web on an ordinary WhatsApp
+ * account (ADR-073). The owner chose it on 2026-10-20 and runs it on the same Coolify as Servana.
+ *
+ * Taken from OpenWA's published OpenAPI document (openapi.json, version 0.25.0,
+ * https://github.com/rmyndharis/OpenWA). ASSUMPTION until the first send on the owner's instance:
+ * - Base URL from inside Coolify, e.g. http://openwa:2785; every route sits under /api.
+ *   `X-API-Key: <key>`; Servana's key has the OPERATOR role, scoped to its session.
+ * - Send: POST /api/sessions/{sessionId}/messages/send-text with { chatId: "<digits>@c.us", text }
+ *   and an optional `Idempotency-Key` header (a retry with the same key and body within 24 hours
+ *   replays the first answer). Answer 201 { messageId, timestamp }; 201 means handed to the session,
+ *   not delivered.
+ * - Errors are { statusCode, message, code? }. 409 means the session is not connected yet (retry),
+ *   except code IDEMPOTENCY_OUTCOME_UNKNOWN: an earlier try may have sent it, so it is never retried.
+ *   400 is a session never started or a number not on WhatsApp.
+ * - Free text: there are no approved templates, so the body Servana rendered is sent as it is, and a
+ *   verification code goes as a short text of its own.
+ *
+ * Unofficial: WhatsApp can ban a number that sends like a bot. The owner decides what goes through it.
+ */
+
+export interface OpenWaConfig {
+  /** Without a trailing slash, e.g. http://openwa:2785. */
+  baseUrl: string;
+  apiKey: string;
+  sessionId: string;
+}
+
+/** Reads the settings; null when the base URL, the API key or the session id is missing. */
+export function openWaConfig(env: Record<string, string | undefined>): OpenWaConfig | null {
+  const baseUrl = env.OPENWA_BASE_URL?.trim().replace(/\/+$/, "");
+  const apiKey = env.OPENWA_API_KEY?.trim();
+  const sessionId = env.OPENWA_SESSION_ID?.trim();
+  if (!baseUrl || !apiKey || !sessionId) return null;
+  return { baseUrl, apiKey, sessionId };
+}
+
+/** A phone as an OpenWA chat id: digits with the country code, then "@c.us". Local 08xx numbers become 628xx. */
+export function openWaChatId(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return `${digits.startsWith("0") ? `62${digits.slice(1)}` : digits}@c.us`;
+}
+
+/** The text of a verification code message. The code also stands alone on its line so a phone can offer to copy it. */
+export function otpText(code: string): string {
+  return `Kode verifikasi Anda:\n${code}\n\nBerlaku 5 menit. Jangan berikan kode ini kepada siapa pun.`;
+}
+
+/** The JSON body of one message. Exported for tests. */
+export function openWaPayload(message: OutgoingMessage): { chatId: string; text: string; linkPreview: boolean } {
+  const text = message.otp ? otpText(message.otp.code) : message.body.trim();
+  if (!text) throw new ProviderError("Pesan WhatsApp ini kosong.", false);
+  // A preview fetch would leak the link (a consent link carries its token) to a page fetch; links stay plain.
+  return { chatId: openWaChatId(message.to), text, linkPreview: false };
+}
+
+function openWaReason(json: Record<string, unknown> | null, status: number): string {
+  const message = json?.message;
+  if (Array.isArray(message)) return message.map(String).join("; ");
+  if (typeof message === "string") return message;
+  return `HTTP ${status}`;
+}
+
+/** Whether OpenWA's refusal can pass on a later try. */
+export function openWaRetryable(status: number, code: unknown): boolean {
+  // The key is taken by a send that may have gone out; every retry would get the same answer.
+  if (code === "IDEMPOTENCY_OUTCOME_UNKNOWN" || code === "IDEMPOTENCY_KEY_REUSED") return false;
+  return retryableStatus(status);
+}
+
+export class OpenWaWhatsAppSender implements MessageSender {
+  // No statusChannels: OpenWA reports delivery by webhook only, so nothing polls it.
+  readonly channels: readonly MessageChannel[] = ["whatsapp"];
+
+  constructor(
+    private readonly config: OpenWaConfig,
+    private readonly transport: HttpTransport = fetchTransport(),
+  ) {}
+
+  async send(message: OutgoingMessage): Promise<SendResult> {
+    if (message.channel !== "whatsapp") throw new ProviderError("The OpenWA sender only sends WhatsApp messages.", false);
+    const secrets = [this.config.apiKey, message.otp?.code ?? ""];
+    const request: HttpRequest = {
+      method: "POST",
+      url: `${this.config.baseUrl}/api/sessions/${encodeURIComponent(this.config.sessionId)}/messages/send-text`,
+      headers: {
+        "x-api-key": this.config.apiKey,
+        "content-type": "application/json",
+        accept: "application/json",
+        // The queue row id: a retry after a lost answer replays the first send instead of sending twice.
+        "idempotency-key": message.id,
+      },
+      body: JSON.stringify(openWaPayload(message)),
+    };
+    let response: HttpResponse;
+    try {
+      response = await this.transport(request);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "network error";
+      throw new ProviderError(scrubSecrets(`OpenWA could not be reached: ${reason}`, secrets), true, providerLog("openwa", request, null, secrets, reason));
+    }
+    const log = providerLog("openwa", request, response, secrets);
+    const json = parseJson(response.body);
+    if (response.status < 200 || response.status >= 300) {
+      throw new ProviderError(
+        scrubSecrets(`OpenWA refused the message: ${openWaReason(json, response.status)}`, secrets),
+        openWaRetryable(response.status, json?.code),
+        log,
+        response.status,
+      );
+    }
+    const id = json?.messageId;
+    if (typeof id !== "string" || !id) {
+      throw new ProviderError(scrubSecrets(`OpenWA did not return a message id: ${openWaReason(json, response.status)}`, secrets), false, log, response.status);
+    }
+    return { providerMessageId: id, log };
+  }
+}
