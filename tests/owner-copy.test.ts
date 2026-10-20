@@ -121,12 +121,13 @@ describe("owner copy in Studio", () => {
     expect(found).toEqual([]);
   });
 
-  it("calls them pesanan on Laporan, its CSV rules and Ringkasan too (#519)", () => {
+  it("calls them pesanan on Laporan, its CSV and Ringkasan too (#519)", () => {
     const files = [
       "src/app/admin/(app)/m/[merchant]/sales/page.tsx",
       "src/app/admin/(app)/m/[merchant]/page.tsx",
       "src/app/admin/(app)/m/[merchant]/_home/PerformanceCard.tsx",
       "src/lib/reports/labels.ts",
+      "src/server/reports/export.ts",
     ];
     const found = files.flatMap((fileName) =>
       texts(fileName)
