@@ -90,7 +90,7 @@ export function unsubscribeLinks(base: string, token: string): UnsubscribeLinks 
   }
   if (url.protocol !== "https:") return null;
   const root = url.origin;
-  return { oneClick: `${root}/api/crm/email/unsubscribe/${token}`, page: `${root}/email/berhenti/${token}` };
+  return { oneClick: `${root}/api/crm/email/unsubscribe/${token}`, page: `${root}/admin/email/berhenti/${token}` };
 }
 
 /** Where the unsubscribe links point: SITE_URL, else ORDER_BASE_URL, and only when it is https. */

@@ -102,7 +102,7 @@ Test first in each unit. Units 1, 2 and 6a are pure and run locally. Units 3–6
      - Rate-limited per IP; a body over 1 KB is refused.
      - An invalid token gets `404` without saying why.
    - `GET` on the same URL: `303` to the page. A link scanner's GET never unsubscribes.
-   - `src/app/email/berhenti/[token]/page.tsx` plus a server action (`smallFormTooLarge` first).
+   - `src/app/admin/email/berhenti/[token]/page.tsx` plus a server action (`smallFormTooLarge` first). Under `/admin` because `tests/form-size.test.ts` allows server actions only there, as the summary consent page (`/admin/ringkasan-harian/setuju`).
      - The page says "Berhenti terima email promo dari <merchant>" and has a confirm button.
      - After withdrawing: an "Batalkan" (undo) button.
      - An invalid link gets a neutral message. `robots: noindex`.

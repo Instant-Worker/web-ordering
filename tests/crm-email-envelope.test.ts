@@ -7,7 +7,7 @@ import { buildEmail, emailPublicBaseUrl, footerParts, unsubscribeHeaders, fromHe
  */
 
 const identity = { senderName: "Nostro Cafe", address: "Jl. Tebet Raya No. 1, Jakarta", contact: "+62 812 0000 1111" };
-const links = { oneClick: "https://servana.example.id/api/crm/email/unsubscribe/v1.abc.def", page: "https://servana.example.id/email/berhenti/v1.abc.def" };
+const links = { oneClick: "https://servana.example.id/api/crm/email/unsubscribe/v1.abc.def", page: "https://servana.example.id/admin/email/berhenti/v1.abc.def" };
 
 describe("email envelope", () => {
   it("gives a promo the one-click headers and a footer with the identity, the reason and the link", () => {
