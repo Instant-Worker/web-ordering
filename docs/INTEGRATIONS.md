@@ -139,7 +139,7 @@ The provider-neutral payment contract allows another merchant to use Xendit or a
 
 CRM campaigns, automations and guest verification codes go through the sender interface in `src/server/crm/sender.ts`. Each provider is an adapter that calls the provider's HTTP API with `fetch` through an injectable transport; no provider SDK is installed.
 
-Providers, as decided on 2026-09-29: email through Resend (confirmed); WhatsApp through Mekari Qontak "for now" (`CRM_WHATSAPP_PROVIDER=qontak`, the default), with Meta's WhatsApp Cloud API kept as the alternative (`CRM_WHATSAPP_PROVIDER=meta`). No credentials are set yet.
+Providers, as decided on 2026-09-29: email through Resend (confirmed); WhatsApp through Mekari Qontak "for now" (`CRM_WHATSAPP_PROVIDER=qontak`, the default), with Meta's WhatsApp Cloud API kept as the alternative (`CRM_WHATSAPP_PROVIDER=meta`). On 2026-10-20 the owner set up a self-hosted OpenWA gateway (`CRM_WHATSAPP_PROVIDER=openwa`, ADR-073).
 
 ### WhatsApp through Qontak
 
@@ -176,6 +176,23 @@ For delivery status Qontak does not call us back: the minute tick (`/api/interna
 - ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
 - ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, a programme that asks for verification is not offered to guests.
 - Delivery receipts would come from Meta's webhook, which is not built.
+
+### WhatsApp through OpenWA (ADR-073)
+
+The adapter is `src/server/crm/providers/openwa.ts`, written from OpenWA's published [`openapi.json`](https://github.com/rmyndharis/OpenWA/blob/main/openapi.json) (version 0.25.0). ASSUMPTION until the first send on the owner's instance: every route below.
+
+- `POST /api/sessions/{OPENWA_SESSION_ID}/messages/send-text` with `X-API-Key`, body `{ chatId: "628…@c.us", text, linkPreview: false }`, and the queue row id as `Idempotency-Key`. Answer 201 `{ messageId, timestamp }`; `messageId` is stored as the provider id. 201 means handed to the session, not delivered.
+- Errors are `{ statusCode, message, code? }`. 409 (session not connected), 429 and 5xx are retried; 400, 401, 403 and the idempotency codes `IDEMPOTENCY_OUTCOME_UNKNOWN` and `IDEMPOTENCY_KEY_REUSED` are final.
+- Free text: the rendered body is sent; a verification code goes as `otpText(code)`. No template ids are needed anywhere.
+- Delivery status is not read (OpenWA reports it by webhook, not built).
+- Replies: `POST /api/whatsapp/openwa/inbound` reads the daily summary's activation keyword from the webhook, signed with `X-OpenWA-Signature: sha256=<HMAC-SHA256 of the raw body>` (ADR-073). `message.ack` and `session.status` deliveries are acknowledged and not read.
+
+#### What to set up
+
+1. In the OpenWA dashboard, create an API key for Servana with the OPERATOR role, scoped to the session of Servana's WhatsApp number. Never give Servana the admin key.
+2. On the `servana` app in Coolify: `OPENWA_BASE_URL=http://openwa:2785` (the service name inside Coolify's network; the public dashboard is VPN-only), `OPENWA_API_KEY`, `OPENWA_SESSION_ID`, then `CRM_WHATSAPP_PROVIDER=openwa`.
+3. For replies: register `https://<host>/api/whatsapp/openwa/inbound` as the session's webhook (event `message.received`) with its own HMAC secret, and put that secret in `OPENWA_WEBHOOK_SECRET`. Put the session's phone number in `WHATSAPP_SENDER_NUMBER`; that makes the "Bagikan link aktivasi" button appear.
+4. Send a sample from Studio (Ringkasan harian, Kirim contoh) to your own number and check it arrives; then reply to an activation link and check the event in `whatsapp_inbound_events`.
 
 ### Email through Resend
 

@@ -2,7 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { buildSummary, type SummaryContent } from "@/lib/owner-summary/content";
 import { addDays, latestBusinessDate, type SendOffset } from "@/lib/owner-summary/schedule";
-import { senderModes, whatsAppProvider, type SenderMode } from "@/server/crm/messaging";
+import { senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "@/server/crm/messaging";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
 import { storedSummary } from "./job";
@@ -12,7 +12,7 @@ type Env = Record<string, string | undefined>;
 
 export interface WhatsAppConnection {
   mode: SenderMode;
-  provider: "qontak" | "meta";
+  provider: WhatsAppProvider;
   /** The approved summary template is set: the daily summary and "Kirim contoh" can go out. */
   summaryTemplateReady: boolean;
   /** The approved confirmation template is set: a new recipient can be asked to agree. */
@@ -23,8 +23,10 @@ export interface WhatsAppConnection {
 
 export function whatsAppConnection(env: Env = process.env): WhatsAppConnection {
   const mode = senderModes(env).whatsapp;
-  const summaryTemplateReady = Boolean(env.OWNER_SUMMARY_WHATSAPP_TEMPLATE?.trim());
-  const consentTemplateReady = Boolean(env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE?.trim());
+  // OpenWA sends the text itself, so it needs no approved template (ADR-073).
+  const free = !whatsAppNeedsTemplate(env);
+  const summaryTemplateReady = free || Boolean(env.OWNER_SUMMARY_WHATSAPP_TEMPLATE?.trim());
+  const consentTemplateReady = free || Boolean(env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE?.trim());
   return { mode, provider: whatsAppProvider(env), summaryTemplateReady, consentTemplateReady, connected: mode === "live" && summaryTemplateReady };
 }
 
