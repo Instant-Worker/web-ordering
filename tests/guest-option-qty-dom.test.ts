@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/components/ordering/motion", async (importActual) => ({
@@ -91,6 +93,8 @@ async function open(item: MenuItem) {
 const checkbox = (name: string) =>
   [...host.querySelectorAll<HTMLLabelElement>(".modifier-option")].find((label) => label.querySelector("strong")?.textContent === name)!.querySelector("input")!;
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+/** What a screen reader hears when the count changes: the live region's text (#525 QA N2). */
+const count = () => host.querySelector(".modifier-option__qty [aria-live='polite'] .sr-only")?.textContent?.trim();
 const addButton = () => host.querySelector<HTMLButtonElement>(".item-sheet__footer .primary-button")!;
 
 describe("Studio's per-option settings on the item sheet (#447)", () => {
@@ -110,10 +114,10 @@ describe("Studio's per-option settings on the item sheet (#447)", () => {
     const more = button("Tambah A")!;
     await act(async () => more.click());
     await act(async () => more.click());
-    expect(host.querySelector('[aria-label="A 3×"]')).not.toBeNull();
+    expect(count()).toBe("A 3×");
     expect(more.disabled).toBe(true);
     await act(async () => more.click());
-    expect(host.querySelector('[aria-label="A 3×"]')).not.toBeNull();
+    expect(count()).toBe("A 3×");
     expect(addButton().textContent).toContain("Rp13.000");
 
     await act(async () => addButton().click());
@@ -126,5 +130,25 @@ describe("Studio's per-option settings on the item sheet (#447)", () => {
     await act(async () => checkbox("B").click());
     expect(button("Tambah B")).toBeNull();
     expect(button("Kurangi B")).toBeNull();
+  });
+
+  it("announces each change of the count, by option name (#525 QA N2)", async () => {
+    await open(esTeh);
+    await act(async () => checkbox("A").click());
+    const live = host.querySelector(".modifier-option__qty [aria-live='polite']")!;
+    expect(live.getAttribute("aria-atomic")).toBe("true");
+    expect(count()).toBe("A 1×");
+    await act(async () => button("Tambah A")!.click());
+    expect(count()).toBe("A 2×");
+    await act(async () => button("Kurangi A")!.click());
+    expect(count()).toBe("A 1×");
+  });
+
+  it("gives the option's − and + a 44 by 44 target (#525 QA N2)", () => {
+    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
+    // Two classes: a lone .modifier-option__qty rule would lose to .quantity-control--compact further down.
+    const rule = css.match(/\.quantity-control\.modifier-option__qty button \{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toMatch(/min-width:\s*44px/);
+    expect(rule).toMatch(/min-height:\s*44px/);
   });
 });

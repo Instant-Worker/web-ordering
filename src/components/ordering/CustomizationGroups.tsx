@@ -117,7 +117,11 @@ function Group({
                   <button type="button" onClick={() => onQty(path, group, option.id, count - 1)} disabled={count <= 1} aria-label={copy.optionFewer(option.name)}>
                     <Minus size={17} aria-hidden="true" />
                   </button>
-                  <span aria-label={copy.optionCount(count, option.name)}>{count}</span>
+                  {/* The count is read out each time it changes; the bare number is for the eye (#525 QA N2). */}
+                  <span aria-live="polite" aria-atomic="true">
+                    <span aria-hidden="true">{count}</span>
+                    <span className="sr-only">{copy.optionCount(count, option.name)}</span>
+                  </span>
                   <button
                     type="button"
                     onClick={() => onQty(path, group, option.id, count + 1)}
