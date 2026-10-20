@@ -9,7 +9,6 @@ import {
   AUTOMATION_TRIGGERS,
   TEMPLATE_VARIABLES,
   campaignReport,
-  listAutomations,
   listCampaigns,
   listTemplates,
   type CampaignReport,
@@ -28,10 +27,11 @@ import {
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
-  toggleAutomationAction,
 } from "../actions";
 import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
+import { AutomationSwitches } from "../_ui/AutomationSwitches";
+import { listAutomationSwitches } from "@/server/crm/automation-switches";
 import { campaignStatus } from "../_lib/campaign-status";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
@@ -188,10 +188,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, automations, segments, programs] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
-    listAutomations(crm, merchantId),
+    listAutomationSwitches(crm, merchantId),
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
   ]);
@@ -338,32 +338,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
-        <div className="crm-grid crm-two">
-          {automations.map((a, i) => {
-            const trigger = AUTOMATION_TRIGGERS.find((t) => t.key === a.trigger)!;
-            return (
-              <article key={a.id} className="crm-card crm-rise" data-lift style={{ "--i": i } as CSSProperties}>
-                <header>
-                  <h3 style={{ margin: 0 }}>{a.name}</h3>
-                  <span className={`crm-status${a.isActive ? " crm-live" : ""}`} data-tone={a.isActive ? "good" : ""}>
-                    {a.isActive ? "Aktif" : "Mati"}
-                  </span>
-                </header>
-                <p className="admin-muted" style={{ margin: "0 0 8px" }}>
-                  {trigger.name}
-                  {trigger.daysLabel && ` · ${a.days} hari`} · {a.templateName} · jangan kirim lagi sebelum {a.cooldownDays} hari · {formatNumber(a.sentCount)} terkirim
-                </p>
-                {canSend && (
-                  <ActionForm action={toggleAutomationAction.bind(null, slug)} announceSaved={false}>
-                    <input type="hidden" name="id" value={a.id} />
-                    <input type="hidden" name="active" value={a.isActive ? "false" : "true"} />
-                    <SubmitButton variant="quiet">{a.isActive ? "Matikan" : "Nyalakan"}</SubmitButton>
-                  </ActionForm>
-                )}
-              </article>
-            );
-          })}
-        </div>
+        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} whatsAppReady={modes.whatsapp !== "off"} />
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
             <summary>+ Pesan otomatis baru</summary>

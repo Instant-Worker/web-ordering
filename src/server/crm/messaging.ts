@@ -9,6 +9,7 @@ import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
 import { senderNameForCustomer } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
+import { senderModes } from "./providers";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
 /**
@@ -1025,10 +1026,14 @@ async function fire(
   now: Date,
   extraVars?: Partial<Record<TemplateVariable, string>>,
   sender?: string | SenderNames,
-): Promise<EnqueueOutcome | "cooldown"> {
+): Promise<EnqueueOutcome | "cooldown" | "no_sender"> {
   if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
   const template = await getTemplate(trx, merchantId, automation.templateId);
   if (!template) return "suppressed";
+  // An automation may be switched on before WhatsApp is connected (#544 point 4). Until then it queues
+  // nothing: a birthday greeting held for weeks would otherwise go out late, all at once, the day the
+  // sender is set up, and a queued promo would use up the customer's weekly cap with nothing sent.
+  if (senderModes()[template.channel] === "off") return "no_sender";
   const reason: VoucherReason =
     automation.trigger === "birthday" ? "birthday" : automation.trigger === "inactive" ? "winback" : automation.trigger === "first_order" ? "welcome" : "automation";
   return enqueueMessage(trx, {
