@@ -241,6 +241,62 @@ describe("Midtrans Snap adapter", () => {
   });
 });
 
+describe("Midtrans refund for a late payment (#489, ADR-074)", () => {
+  const REFUND_KEY = "5b1f0c1e-2d3a-4b5c-8d9e-0f1a2b3c4d5e";
+  const refundRequest = { providerPaymentId: ORDER_ID, amountRupiah: 52_800, reason: "Pesanan sudah berakhir", idempotencyKey: REFUND_KEY };
+  const statusOf = (transactionStatus: string, extra: Record<string, unknown> = {}) => ({
+    status: 200,
+    body: { status_code: "200", order_id: ORDER_ID, transaction_id: "tx-1", transaction_status: transactionStatus, gross_amount: "52800.00", payment_type: "qris", ...extra },
+  });
+  /** Answers the status first, then the refund or cancel call. */
+  const midtrans = (status: MidtransHttpResponse, action: MidtransHttpResponse) =>
+    fakeTransport((request) => (request.method === "GET" ? status : action));
+
+  it("refunds a settled payment with the refund key as idempotency key, in integer rupiah, and keeps the answer without secrets", async () => {
+    const { calls, transport } = midtrans(statusOf("settlement"), {
+      status: 200,
+      body: { status_code: "200", status_message: "Success, refund request is approved", order_id: ORDER_ID, transaction_status: "refund", refund_amount: "52800.00", refund_key: REFUND_KEY, refund_chargeback_id: 7788, signature_key: "s3cr3t" },
+    });
+    const provider = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, transport);
+    const result = await provider.refund(refundRequest);
+    expect(result).toMatchObject({ outcome: "refunded", providerRef: "7788" });
+    const post = calls.find((call) => call.method === "POST")!;
+    expect(post.url).toBe(`https://api.sandbox.midtrans.com/v2/${ORDER_ID}/refund`);
+    expect(post.headers["idempotency-key"]).toBe(REFUND_KEY);
+    expect(JSON.parse(post.body!)).toEqual({ refund_key: REFUND_KEY, amount: 52_800, reason: "Pesanan sudah berakhir" });
+    expect(JSON.stringify(result.raw)).not.toContain("s3cr3t");
+    expect(JSON.stringify(result.raw)).not.toContain(SERVER_KEY);
+  });
+
+  it("cancels a card payment still captured, instead of refunding it", async () => {
+    const { calls, transport } = midtrans(statusOf("capture", { fraud_status: "accept", payment_type: "credit_card" }), {
+      status: 200,
+      body: { status_code: "200", order_id: ORDER_ID, transaction_id: "tx-1", transaction_status: "cancel" },
+    });
+    const provider = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, transport);
+    expect(await provider.refund(refundRequest)).toMatchObject({ outcome: "cancelled", providerRef: "tx-1" });
+    expect(calls.find((call) => call.method === "POST")!.url).toBe(`https://api.sandbox.midtrans.com/v2/${ORDER_ID}/cancel`);
+  });
+
+  it("answers refused, with Midtrans's message, when the method or account cannot refund", async () => {
+    const { transport } = midtrans(statusOf("settlement", { payment_type: "bank_transfer" }), {
+      status: 200,
+      body: { status_code: "412", status_message: "Merchant cannot modify the status of the transaction", order_id: ORDER_ID },
+    });
+    const provider = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, transport);
+    expect(await provider.refund(refundRequest)).toMatchObject({ outcome: "refused", providerRef: null, message: "Merchant cannot modify the status of the transaction" });
+  });
+
+  it("throws a retryable error when Midtrans does not answer or fails on its side, and refuses a bad amount before calling", async () => {
+    const down = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, midtrans(statusOf("settlement"), { status: 503, body: null }).transport);
+    await expect(down.refund(refundRequest)).rejects.toMatchObject({ retryable: true });
+    const { calls, transport } = fakeTransport(() => statusOf("settlement"));
+    const provider = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, transport);
+    await expect(provider.refund({ ...refundRequest, amountRupiah: 0 })).rejects.toBeInstanceOf(PaymentProviderError);
+    expect(calls).toEqual([]);
+  });
+});
+
 describe("Midtrans notifications", () => {
   const body = {
     order_id: ORDER_ID,

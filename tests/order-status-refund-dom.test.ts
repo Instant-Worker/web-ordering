@@ -106,12 +106,25 @@ describe("status page for a late payment waiting for a refund (#366)", () => {
   });
 
   it("shows the neutral refund message for an order its own payment ended, without saying the shop cancelled it", () => {
-    render(order({ status: "cancelled", cancellation: { by: "payment", reason: null } }));
+    render(order({ status: "cancelled", cancellation: { by: "payment", reason: null }, refundPending: 20_000 }));
     expect(host.querySelector("h1")!.textContent).toBe(copy.paidAfterPaymentEndTitle);
     expect(body()).toBe(copy.paidAfterPaymentEndBody);
     expect(host.textContent).not.toContain("toko membatalkan");
     expect(host.querySelector("button")).toBeNull();
     expect(host.querySelector("[data-testid=placed]")).toBeNull();
+  });
+
+  it("says the refund is already on its way when the gateway took it back automatically (#489)", () => {
+    render(order({ status: "cancelled", cancellation: { by: "payment", reason: null }, refundPending: 0 }));
+    expect(host.querySelector("h1")!.textContent).toBe(copy.paidAfterPaymentEndTitle);
+    expect(body()).toBe(copy.paidAfterPaymentEndRefunded);
+    expect(body()).not.toContain("kasir");
+    expect(host.querySelector("button")).toBeNull();
+  });
+
+  it("never says the order cannot be made now for an order its own payment ended: it is never revived (#489)", () => {
+    expect(copy.paidAfterPaymentEndBody).not.toContain("tidak bisa dibuat lagi");
+    expect(getOrderingCopy("en").paidAfterPaymentEndBody).not.toContain("can't be made");
   });
 
   it("still offers to order again when the payment ended without money", () => {
