@@ -197,7 +197,8 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
   const session = await lockSession(ctx, input.tableSessionId);
   if (session.status === "closed" || session.status === "cancelled") return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);
 
-  if (session.status !== "paid") {
+  let paid = session.status === "paid";
+  if (!paid) {
     const live = await ctx.db
       .selectFrom("orders")
       .select("id")
@@ -206,11 +207,22 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
       // A test order is not owed money, so it does not hold the bill open (review 5588463811 of #528).
       .where(realOrder("orders"))
       .executeTakeFirst();
-    if (live) throw new CounterError("invalid_state", "Bill meja ini belum lunas.", { reason: "unpaid" });
+    if (live) {
+      // Imported here: payments.ts imports this module.
+      const { paidAmount, settle } = await import("./payments");
+      // A bill that owes nothing (only Rp0 rounds, or comped to Rp0) can take no payment, since the till
+      // refuses one; it is paid in full, so closing settles it as its last payment would have: its orders
+      // become paid and go to the POS (review 5589574096 of #536, CLAUDE.md: ESB once fully paid).
+      if (Number(session.grand_total) - (await paidAmount(ctx, "table_session_id", session.id)) > 0) {
+        throw new CounterError("invalid_state", "Bill meja ini belum lunas.", { reason: "unpaid" });
+      }
+      await settle(ctx, { kind: "session", id: session.id });
+      paid = true;
+    }
   }
   await ctx.db
     .updateTable("table_sessions")
-    .set({ status: session.status === "paid" ? "closed" : "cancelled", closed_by: ctx.actor.membershipId, closed_at: ctx.at })
+    .set({ status: paid ? "closed" : "cancelled", closed_by: ctx.actor.membershipId, closed_at: ctx.at })
     .where("id", "=", session.id)
     .execute();
   return getTableSession(ctx.db, ctx.device.storeId, session.id, ctx.now);

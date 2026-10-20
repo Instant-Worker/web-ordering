@@ -72,7 +72,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   let esb: ReturnType<typeof fakeEsb>;
   const targetFor = (row: PosIntegrationRow) => posTargetFor(row, env, esb.impl);
 
-  async function paidOrder(paymentStatus = "paid") {
+  async function paidOrder(paymentStatus = "paid", grandTotal = 125000) {
     const order = await db
       .insertInto("orders")
       .values({
@@ -83,7 +83,7 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
         rounding_mode: "none",
         order_no: `R-${++orderSeq}`,
         subtotal: 125000,
-        grand_total: 125000,
+        grand_total: grandTotal,
         status: "placed",
         payment_status: paymentStatus,
         customer_name: "Rina",
@@ -368,7 +368,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("does not send an order the Counter cancelled after it was queued, and counts the job as skipped", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     await db.transaction().execute((trx) => cancelOrder(counter(trx), { orderId, reason: "Tamu batal" }));
     expect(await order(orderId)).toEqual({ status: "cancelled", payment_status: "unpaid" });
@@ -439,7 +440,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("makes a Counter cancel wait for a push that is on the wire, so it is never sent after the cancel", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     let entered!: () => void;
     const inSend = new Promise<void>((resolve) => (entered = resolve));
@@ -478,7 +480,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("does not send a push whose order the Counter cancelled while the push waited for the order row", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     const transport = new FixtureEsbTransport();
     // The cancel holds the order row first; the push waits for it, then sees the cancel.
@@ -653,7 +656,8 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
   });
 
   it("holds the order row until the transport has given up, so a cancel never lands before a POST that is still on the wire", async () => {
-    const orderId = await paidOrder("pay_at_counter");
+    // Nothing to pay: the one order ESB may have that Counter can still cancel (owner, 20 Okt: only paid orders go).
+    const orderId = await paidOrder("pay_at_counter", 0);
     const jobId = (await enqueueOrderPush(db, orderId))!;
     let abortedAt = 0;
     let entered!: () => void;
@@ -810,6 +814,38 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     } finally {
       await db.deleteFrom("store_channels").where("store_id", "=", ids.store).execute();
       await db.deleteFrom("store_dish_prices").where("store_id", "=", ids.store).where("channel", "=", "takeaway").execute();
+    }
+  });
+
+  // Hermes on #533: "Jual di cabang ini" changes what the branch's POS menu holds, so it queues a push.
+  it("queues a menu push for the branch when it sells an item again", async () => {
+    const { sellDishAtStore } = await import("@/server/menu/not-sold");
+    const waitingPushes = () =>
+      db
+        .selectFrom("integration_jobs")
+        .select("id")
+        .where("action", "=", PUSH_MENU)
+        .where("entity_id", "=", ids.store)
+        .where("status", "in", ["queued", "failed"])
+        .execute();
+    await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("action", "=", PUSH_MENU).where("status", "in", ["queued", "failed"]).execute();
+    await db.insertInto("store_dish_not_sold").values({ store_id: ids.store, dish_id: ids.pizza }).execute();
+    try {
+      expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeUndefined();
+      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await waitingPushes()).toHaveLength(1);
+      expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeDefined();
+      // A second tap changes nothing and queues nothing more.
+      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await waitingPushes()).toHaveLength(1);
+      // Hermes on #533: the sale is already committed when the push is queued, so a push that cannot be
+      // queued (the branch left the account in between) is reported, never thrown into a crash page.
+      const { queueMenuPushAfterSale } = await import("@/server/menu/not-sold");
+      await expect(queueMenuPushAfterSale(db, { merchantId: ids.otherMerchant, membershipId: null }, ids.store)).resolves.toBe("failed");
+      await expect(queueMenuPushAfterSale(db, actor(), ids.store)).resolves.toBe("queued");
+    } finally {
+      await db.deleteFrom("store_dish_not_sold").where("store_id", "=", ids.store).execute();
+      await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("action", "=", PUSH_MENU).where("status", "in", ["queued", "failed"]).execute();
     }
   });
 

@@ -77,6 +77,30 @@ export interface QrisCharge {
   qrString: string;
 }
 
+/** Gives a settled payment's money back to the guest (#489, ADR-074). */
+export interface RefundRequest {
+  /** Our payment id, the gateway's order id. */
+  providerPaymentId: string;
+  amountRupiah: number;
+  /** Why, as the gateway may show it to the merchant. */
+  reason: string;
+  /** Our refund row's id: the same key on a retry asks for the same refund, never a second one. */
+  idempotencyKey: string;
+}
+
+/**
+ * What the gateway did: `refunded` (the money goes back), `cancelled` (a payment not yet settled was
+ * voided, so no money moves), or `refused` (it cannot be done through the API: the method has no
+ * refund, the account is not allowed, or the transaction is in the wrong state). `raw` is the
+ * gateway's answer with its secrets removed, kept for audit.
+ */
+export interface RefundResult {
+  outcome: "refunded" | "cancelled" | "refused";
+  providerRef: string | null;
+  message: string | null;
+  raw: unknown;
+}
+
 export interface PaymentProvider {
   readonly provider: string;
   createCheckout(input: PaymentRequest): Promise<CheckoutSession>;
@@ -89,6 +113,12 @@ export interface PaymentProvider {
   createQrisCharge?(input: QrisChargeRequest): Promise<QrisCharge>;
   /** Optional capability: ends an unpaid charge. Answers the status after the attempt. */
   cancel?(providerPaymentId: string): Promise<ProviderPaymentStatus>;
+  /**
+   * Optional capability: gives a settled payment back, or voids one the gateway has not settled yet,
+   * whichever the gateway allows for it. Throws a retryable PaymentProviderError when the gateway does
+   * not answer, since the refund may or may not have happened. Without it, refunds are done by staff.
+   */
+  refund?(input: RefundRequest): Promise<RefundResult>;
 }
 
 /** A gateway call that failed. `retryable` says whether trying again can help. */

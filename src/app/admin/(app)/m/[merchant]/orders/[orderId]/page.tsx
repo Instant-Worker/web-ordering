@@ -197,7 +197,7 @@ export default async function OrderDetailPage({
               </Fragment>
             ))}
           </dl>
-          {order.notes && <p className="admin-muted">Catatan order: {order.notes}</p>}
+          {order.notes && <p className="admin-muted">Catatan pesanan: {order.notes}</p>}
           {order.cancelReason && <p className="admin-muted">Alasan batal: {order.cancelReason}</p>}
         </section>
 

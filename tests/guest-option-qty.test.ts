@@ -60,7 +60,7 @@ function catalog(): Catalog {
       d.id,
       {
         id: d.id, name: d.name, kind: d.kind, sku: null, plu: null, basePrice: d.price, taxCategoryId: null, isActive: true, trackStock: false,
-        qtyOnHand: null, autoSoldOut: true, lowStockAt: null, channelPrices: new Map(), categoryIds: [], imageUrl: null, openPrice: null, buttonColor: null,
+        qtyOnHand: null, autoSoldOut: true, lowStockAt: null, channelPrices: new Map(), categoryIds: [], imageUrl: null, openPrice: null, buttonColor: null, notSoldHere: false,
       },
     ]),
   );
