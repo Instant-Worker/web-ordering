@@ -171,6 +171,15 @@ The specs above were read as specs, not instructions. What the code does today (
    - Invite texts (owner, staff, password) per teks-pesan §7.
    - A free-text verification code constant for OpenWA (§5). Qontak and Meta keep their authentication template.
    - Tests: version by provider, wording, and no change to the Qontak parameters.
+   - What #531 (OpenWA, merged 20 Oct) already did, checked on main 76007712:
+     - OpenWA sends the summary and the consent request as rendered text, with no approved template (`whatsAppNeedsTemplate`, `owner-summary/job.ts`, `preview.ts`), and reads "AKTIFKAN RINGKASAN" replies (`activation.ts`).
+     - OpenWA sends verification codes as free text (`otpText` in `providers/openwa.ts`); Qontak and Meta keep the authentication template.
+   - What is left for PR 2:
+     - The OpenWA summary is still the numbered Qontak body (`renderBody` fills `SUMMARY_TEMPLATE_TEXT`). It needs the unnumbered version with bold headline numbers (teks-pesan §6), chosen when `whatsAppNeedsTemplate()` is false.
+     - The consent text is unchanged; §6 tidies it ("mau mengirim … Setuju atau tolak di sini").
+     - `otpText` reads "Kode verifikasi Anda: … kepada siapa pun." §5 wants the code first, the sender name and "termasuk staf kami", which needs the sender name passed to the OpenWA sender.
+     - The invite texts in `InviteLink.tsx` are unchanged (§7).
+     - "Kirim tes" in the editor, now that OpenWA is on main.
 
 ## Definition of Done
 
@@ -194,8 +203,9 @@ The specs above were read as specs, not instructions. What the code does today (
 ## Rollout
 
 - No env change in this issue. Editing turns on by itself once #527 ships `CRM_WHATSAPP_PROVIDER=openwa`.
-- Migration 0093 (additive: index swap and one nullable column) runs on start before the app (ADR-031).
-- Roll back by reverting the PR: stored edits stay in the table and unedited rows read the catalogue again.
+- Migration 0093 adds one nullable column and swaps the style index from (merchant_id, style_key) to (merchant_id, channel, style_key). It runs on start before the app (ADR-031).
+- Risk, accepted by the coordinator before launch (one instance per deploy, no active stores): the previous app's insert names the old index, so an old instance still running after 0093 fails when it creates a style row.
+- Rolling back is not a plain revert. The reverted app names the old index too, so a revert needs a follow-up migration that recreates `crm_message_templates_style_uq` (possible only while no merchant has an email style row) or the app fix that names the new index. Stored edits stay in the table either way.
 - Manual step: QA smokes the editor and a test email after the deploy.
 
 ## Owner decisions (answered by the coordinator, 20 Oct 2026)
