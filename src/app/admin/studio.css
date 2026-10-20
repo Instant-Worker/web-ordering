@@ -7230,6 +7230,12 @@ fieldset.studio-dish-tags {
     min-height: 48px;
   }
 
+  /* The drag handle of Urutan metode bayar (#507, QA of #515). */
+  .admin-shell .studio-method-order-handle {
+    min-width: 48px;
+    min-height: 48px;
+  }
+
   .crm-section > header > a,
   .perf-stores td a,
   .perf-link {
