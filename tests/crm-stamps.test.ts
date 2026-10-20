@@ -8,7 +8,7 @@ import { debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points
 import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
 import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
-import { markPhoneVerified } from "@/server/crm/guest";
+import { guestLoyalty, markPhoneVerified } from "@/server/crm/guest";
 import { STAMP_CARD_FULL_NOTE } from "@/server/crm/stamps";
 import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -333,6 +333,29 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       for (let i = 0; i < 4; i++) customerId = (await visit(menu, phone, at(i))).customerId;
       expect(await balance(customerId)).toBe(8); // Rp28.000 → 2 points, four times
       expect(await rewards(menu, customerId)).toHaveLength(0);
+    });
+
+    it("shows the guest a card of stamps and the card-full voucher, with no point rewards", async () => {
+      const { menu } = await fullCardMerchant("kartu-tamu", { stampsPerCard: 4 });
+      const phone = nextPhone();
+      let customerId = "";
+      for (let i = 0; i < 6; i++) customerId = (await visit(menu, phone, at(i))).customerId;
+      const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+      const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(7) });
+      expect(view).toMatchObject({ mode: "stamps", stampsPerCard: 4 });
+      expect(view.member?.stampCard).toEqual({ filled: 2, perCard: 4, waitingVerification: false });
+      expect(view.member?.vouchers.map((v) => v.discountType)).toEqual(["free_dish"]);
+      expect(view.member?.rewards).toEqual([]);
+    });
+
+    it("tells the guest a full card waits for a verified number", async () => {
+      const { menu } = await fullCardMerchant("kartu-tamu-tunggu", { redeemRequiresVerified: true });
+      const phone = nextPhone();
+      let customerId = "";
+      for (let i = 0; i < 3; i++) customerId = (await visit(menu, phone, at(i))).customerId;
+      const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+      const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(4) });
+      expect(view.member?.stampCard).toEqual({ filled: 3, perCard: 3, waitingVerification: true });
     });
 
     it("refuses paying for an order with stamps", async () => {
