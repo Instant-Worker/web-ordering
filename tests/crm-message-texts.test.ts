@@ -10,6 +10,7 @@ const { templateVariables } = await import("@/server/crm/messaging");
  */
 
 const EMOJI = /\p{Extended_Pictographic}/gu;
+const REWARD_WORDS = /hadiah|kode_voucher|nilai_voucher|diskon|potongan|gratis|voucher|promo|hemat|cashback|%|\bRp/i;
 
 describe("the approved message texts (#539)", () => {
   it("uses the approved words for each promo kind and style", () => {
@@ -31,10 +32,14 @@ describe("the approved message texts (#539)", () => {
     expect(findStyle(automationStyleKey("tier_upgraded", "formal"))!.body).toBe(
       "Selamat, {{nama}}. Anda kini berada di level *{{tier}}* di {{cabang}}. Terima kasih atas kunjungan Anda.",
     );
-    // {{link}} for Poin saya comes later (#539 scope), so the till is the one place named for now.
-    expect(findStyle(automationStyleKey("points_expiring", "santai"))!.body).toMatch(
-      /^Halo Kak \{\{nama\}\}, \*\{\{poin_hangus\}\} poin\* Kakak di \{\{cabang\}\} hangus tanggal \{\{berlaku_sampai\}\}\./,
+    // Approved by the PM CRM without "lewat {{link}}" ({{link}} comes later), ending cleanly at the till.
+    expect(findStyle(automationStyleKey("points_expiring", "santai"))!.body).toBe(
+      "Halo Kak {{nama}}, *{{poin_hangus}} poin* Kakak di {{cabang}} hangus tanggal {{berlaku_sampai}}. Sayang kalau nggak dipakai. Tukar di kasir sebelum hangus ya.",
     );
+    expect(findStyle(automationStyleKey("points_expiring", "formal"))!.body).toBe(
+      "Halo {{nama}}, *{{poin_hangus}} poin* Anda di {{cabang}} akan hangus pada {{berlaku_sampai}}. Anda dapat menukarkannya di kasir sebelum tanggal tersebut.",
+    );
+    for (const style of ["santai", "formal"] as const) expect(findStyle(automationStyleKey("points_expiring", style))!.body).not.toMatch(/\{\{link\}\}|lewat\s*\.|melalui\s*\./);
   });
 
   it("keeps emoji to Santai: at most one, at the very end", () => {
@@ -67,5 +72,17 @@ describe("the approved message texts (#539)", () => {
       expect(subject!.match(EMOJI) ?? [], style.key).toEqual([]);
       for (const key of templateVariables(subject!)) expect(["nama", "cabang", "tier", "poin_hangus", "berlaku_sampai"], style.key).toContain(key);
     }
+  });
+
+  it("never names a reward in a subject: a promo can go out without one (PM CRM, #539)", () => {
+    expect(styleSubject(promoStyleKey("everyone", "santai"))).toBe("Ada kabar baru dari {{cabang}}");
+    expect(styleSubject(promoStyleKey("everyone", "singkat"))).toBe("Kabar baru dari {{cabang}}");
+    expect(styleSubject(promoStyleKey("everyone", "formal"))).toBe("Kabar dari {{cabang}}");
+    for (const style of MESSAGE_STYLES) {
+      const subject = styleSubject(style.key)!;
+      expect(subject, style.key).not.toMatch(REWARD_WORDS);
+    }
+    // The check itself catches a subject that promises something.
+    for (const bad of ["Diskon 10% di {{cabang}}", "Kopi gratis dari {{cabang}}", "{{hadiah}} untuk {{nama}}", "Potongan Rp10.000"]) expect(bad).toMatch(REWARD_WORDS);
   });
 });
