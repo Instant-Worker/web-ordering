@@ -38,6 +38,8 @@ export interface LoyaltyMember {
   nextExpiry: { points: number; expiresAt: string } | null;
   vouchers: LoyaltyVoucher[];
   rewards: LoyaltyReward[];
+  /** Stamp mode (#405): the stamps on the current card; null in points mode. */
+  stampCard?: { filled: number; perCard: number; waitingVerification: boolean } | null;
 }
 
 export interface LoyaltyView {
@@ -51,6 +53,9 @@ export interface LoyaltyView {
   /** Points and personal vouchers can be spent: only from a number verified by WhatsApp code (ADR-064). */
   canSpend: boolean;
   member: LoyaltyMember | null;
+  /** How the programme rewards visits; points when absent (#405). */
+  mode?: "points" | "stamps";
+  stampsPerCard?: number;
 }
 
 export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string } | { state: "signed_in"; loyalty: LoyaltyView };

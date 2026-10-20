@@ -4477,3 +4477,55 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   text-underline-offset: 3px;
 }
 .test-mode-banner a:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; border-radius: 6px; }
+
+/* "Poin saya" in stamp mode (#405, design crm-c4-poin-saya): a card of circles in the brand colour. */
+.loyalty-stamps {
+  margin-top: 6px;
+  padding: 18px;
+  display: grid;
+  gap: 12px;
+  border-radius: 20px;
+  color: var(--brand-on-primary, #fff);
+  background: var(--brand-primary, var(--tenant-primary));
+  animation: rise-in var(--motion-base) var(--ease-enter);
+}
+
+.loyalty-stamps__grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  justify-items: center;
+}
+
+.loyalty-stamp {
+  width: 100%;
+  max-width: 44px;
+  aspect-ratio: 1;
+  border: 2px dashed currentColor;
+  border-radius: 50%;
+  opacity: 0.6;
+}
+
+.loyalty-stamp--filled {
+  border-style: solid;
+  opacity: 1;
+  background:
+    radial-gradient(circle, currentColor 0 34%, transparent 36%),
+    color-mix(in srgb, currentColor 22%, transparent);
+}
+
+.loyalty-stamps__full,
+.loyalty-stamps__note {
+  margin: 0;
+  font-weight: 700;
+}
+
+.loyalty-stamps small {
+  font-size: 0.8rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loyalty-stamps {
+    animation: none;
+  }
+}

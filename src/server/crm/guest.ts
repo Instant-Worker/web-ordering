@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
-import { resolveCustomerId, getCustomer } from "./customers";
+import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
-import { DEFAULT_PROGRAM, readProgram } from "./program";
+import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
 import { fillStampCardsAfterVerification } from "./stamps";
 import type { DiscountType } from "./vouchers";
@@ -254,12 +254,19 @@ export interface GuestMember {
   nextExpiry: { points: number; expiresAt: Date } | null;
   vouchers: GuestVoucher[];
   rewards: GuestReward[];
+  /**
+   * Stamp mode (#405): the stamps on the current card. A full card turns into a voucher by itself;
+   * `waitingVerification` is a full card held until the number is verified.
+   */
+  stampCard: { filled: number; perCard: number; waitingVerification: boolean } | null;
 }
 
 export interface GuestLoyalty {
   /** Whether points are being earned and used at all. */
   active: boolean;
   requiresVerification: boolean;
+  mode: LoyaltyMode;
+  stampsPerCard: number;
   /** Null when no member has this number yet: they become one with their first order. */
   member: GuestMember | null;
 }
@@ -277,7 +284,8 @@ const atStore = (storeIds: string[] | null, storeId: string) => !storeIds || sto
 export async function guestLoyalty(db: CrmConn, input: { merchantId: string; storeId: string; phone: string; now: Date }): Promise<GuestLoyalty> {
   const { merchantId, storeId, now } = input;
   const program = (await readProgram(db, merchantId)) ?? { merchantId, ...DEFAULT_PROGRAM };
-  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified };
+  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified, mode: program.mode, stampsPerCard: program.stampsPerCard };
+  const stamps = program.mode === "stamps";
   const customerId = await memberIdForPhone(db, merchantId, input.phone);
   if (!customerId) return { ...base, member: null };
   const customer = await getCustomer(db, merchantId, customerId, now);
@@ -317,6 +325,14 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
       .execute(),
   ]);
 
+  const stampCard = stamps
+    ? {
+        filled: Math.min(customer.pointsBalance, program.stampsPerCard),
+        perCard: program.stampsPerCard,
+        waitingVerification:
+          customer.pointsBalance >= program.stampsPerCard && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId)),
+      }
+    : null;
   const nextTier = customer.nextTier ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
   return {
     ...base,
@@ -339,7 +355,9 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
           expiresAt: row.expires_at,
           channels: row.channels,
         })),
-      rewards: program.isActive
+      stampCard,
+      // Stamps buy no catalogue reward; the full card issues its own voucher (ADR-075).
+      rewards: program.isActive && !stamps
         ? rewards
             .filter((row) => programLive(row, now) && atStore(row.store_ids, storeId))
             .map((row) => ({

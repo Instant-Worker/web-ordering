@@ -214,6 +214,8 @@ function ServerCheckout({
 }) {
   const router = useMotionRouter();
   const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  // Stamp mode (#405): the phone field says stempel.
+  const stampMode = loyalty?.mode === "stamps";
   const online = payment === "online";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const signedIn = memberReady(loyalty);
@@ -512,11 +514,13 @@ function ServerCheckout({
           ) : null}
         </label>
         {signedIn && loyalty?.session ? (
-          <p className="text-field__hint loyalty-sheet__note">{copy.loyalty.phoneFromSession(loyalty.session.phone)}</p>
+          <p className="text-field__hint loyalty-sheet__note">
+            {(stampMode ? copy.loyalty.stamps.phoneFromSession : copy.loyalty.phoneFromSession)(loyalty.session.phone)}
+          </p>
         ) : (
         <label className="text-field">
           <span>
-            {phoneRequired ? copy.phoneLabelRequired : copy.phoneLabel}
+            {phoneRequired ? copy.phoneLabelRequired : stampMode ? copy.phoneLabelStamps : copy.phoneLabel}
             {phoneRequired ? <em className="text-field__required"> ({copy.requiredMark})</em> : null}
           </span>
           <input
@@ -541,7 +545,15 @@ function ServerCheckout({
             aria-describedby="customer-phone-hint"
           />
           <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
-            {phoneMissing ? copy.phoneMissing : phoneError ? copy.phoneInvalid : tenant.testMode === "on" ? copy.testPhoneHint : copy.phoneHint}
+            {phoneMissing
+              ? copy.phoneMissing
+              : phoneError
+                ? copy.phoneInvalid
+                : tenant.testMode === "on"
+                  ? copy.testPhoneHint
+                  : stampMode
+                    ? copy.phoneHintStamps
+                    : copy.phoneHint}
           </small>
         </label>
         )}

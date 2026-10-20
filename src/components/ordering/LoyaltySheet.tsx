@@ -37,7 +37,13 @@ export function LoyaltyButton({ className = "loyalty-chip" }: { className?: stri
       }}
     >
       <Sparkles size={15} aria-hidden="true" />
-      <span>{points === null ? copy.loyalty.open : copy.loyalty.openWithPoints(points.toLocaleString("id-ID"))}</span>
+      <span>
+        {points === null
+          ? copy.loyalty.open
+          : loyalty.mode === "stamps"
+            ? copy.loyalty.stamps.open(points.toLocaleString("id-ID"))
+            : copy.loyalty.openWithPoints(points.toLocaleString("id-ID"))}
+      </span>
     </button>
   );
 }
@@ -355,6 +361,8 @@ export function LoyaltySummary({
   // A number without a code only collects points (#365). The server sends no account for it; the sheet
   // draws none either, so an answer from an older server shows nothing of someone else's account.
   const unverifiedSession = Boolean(view.session && !view.session.verified);
+  // Stamp mode (#405): a card of circles instead of the points card, and no "Tukar poin".
+  const stamps = view.mode === "stamps";
   const n = (value: number) => value.toLocaleString("id-ID");
   return (
     <div className="loyalty-summary">
@@ -369,7 +377,7 @@ export function LoyaltySummary({
         // The same view for a member and a stranger. The code goes to the session's own number, so the
         // guest does not have to sign out first (#324 review).
         <div className="loyalty-sheet__verify">
-          <p className="loyalty-sheet__note">{copy.loyalty.earnOnly}</p>
+          <p className="loyalty-sheet__note">{stamps ? copy.loyalty.stamps.earnOnly : copy.loyalty.earnOnly}</p>
           {view.verificationAvailable ? (
             <>
               <p className="loyalty-sheet__note">{copy.loyalty.verifyToView}</p>
@@ -387,24 +395,33 @@ export function LoyaltySummary({
         <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
       ) : (
         <>
-          <div className="loyalty-card">
-            <div>
-              <span className="loyalty-card__label">{copy.loyalty.points}</span>
-              <strong className="loyalty-card__points">{n(member.points)}</strong>
-              {member.pointsValue > 0 ? <small>{copy.loyalty.pointsWorth(formatIdr(member.pointsValue))}</small> : null}
+          {stamps && member.stampCard ? <StampCard copy={copy} card={member.stampCard} /> : null}
+          {stamps && !member.tier ? null : (
+            <div className="loyalty-card">
+              {stamps ? null : (
+                <div>
+                  <span className="loyalty-card__label">{copy.loyalty.points}</span>
+                  <strong className="loyalty-card__points">{n(member.points)}</strong>
+                  {member.pointsValue > 0 ? <small>{copy.loyalty.pointsWorth(formatIdr(member.pointsValue))}</small> : null}
+                </div>
+              )}
+              {member.tier ? (
+                <div className="loyalty-card__tier">
+                  <span className="loyalty-card__label">{copy.loyalty.tier}</span>
+                  <strong>
+                    <span className="loyalty-card__dot" style={{ background: member.tier.color }} aria-hidden="true" />
+                    {member.tier.name}
+                  </strong>
+                </div>
+              ) : null}
             </div>
-            {member.tier ? (
-              <div className="loyalty-card__tier">
-                <span className="loyalty-card__label">{copy.loyalty.tier}</span>
-                <strong>
-                  <span className="loyalty-card__dot" style={{ background: member.tier.color }} aria-hidden="true" />
-                  {member.tier.name}
-                </strong>
-              </div>
-            ) : null}
-          </div>
+          )}
           {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
-          {member.nextExpiry ? <p className="loyalty-sheet__note">{copy.loyalty.expiring(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}</p> : null}
+          {member.nextExpiry ? (
+            <p className="loyalty-sheet__note">
+              {(stamps ? copy.loyalty.stamps.expiring : copy.loyalty.expiring)(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}
+            </p>
+          ) : null}
 
           <h3 className="loyalty-summary__heading">{copy.loyalty.vouchers}</h3>
           {member.vouchers.length ? (
@@ -440,42 +457,67 @@ export function LoyaltySummary({
             <p className="loyalty-sheet__note">{copy.loyalty.noVouchers}</p>
           )}
 
-          <h3 className="loyalty-summary__heading">{copy.loyalty.rewards}</h3>
-          {member.rewards.length ? (
-            <ul className="loyalty-list">
-              {member.rewards.map((reward) => {
-                const working = busy === `reward:${reward.programId}`;
-                return (
-                  <li key={reward.programId} className="loyalty-item">
-                    <Gift size={19} aria-hidden="true" />
-                    <div>
-                      <strong>{reward.name}</strong>
-                      <small>
-                        {copy.loyalty.pointsCost(n(reward.pointsCost))}
-                        {reward.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(reward.minSpend))}` : ""}
-                      </small>
-                    </div>
-                    {canSpend && (
-                      <button
-                        className="secondary-button loyalty-item__action"
-                        type="button"
-                        disabled={!reward.affordable || Boolean(busy)}
-                        aria-busy={working}
-                        aria-label={`${reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}: ${reward.name}`}
-                        onClick={() => onRedeem(reward.programId)}
-                      >
-                        {working ? <><ServingSpinner />{copy.loyalty.redeeming}</> : reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <p className="loyalty-sheet__note">{copy.loyalty.noRewards}</p>
+          {stamps ? null : (
+            <>
+              <h3 className="loyalty-summary__heading">{copy.loyalty.rewards}</h3>
+              {member.rewards.length ? (
+                <ul className="loyalty-list">
+                  {member.rewards.map((reward) => {
+                    const working = busy === `reward:${reward.programId}`;
+                    return (
+                      <li key={reward.programId} className="loyalty-item">
+                        <Gift size={19} aria-hidden="true" />
+                        <div>
+                          <strong>{reward.name}</strong>
+                          <small>
+                            {copy.loyalty.pointsCost(n(reward.pointsCost))}
+                            {reward.minSpend > 0 ? ` · ${copy.loyalty.minSpend(formatIdr(reward.minSpend))}` : ""}
+                          </small>
+                        </div>
+                        {canSpend && (
+                          <button
+                            className="secondary-button loyalty-item__action"
+                            type="button"
+                            disabled={!reward.affordable || Boolean(busy)}
+                            aria-busy={working}
+                            aria-label={`${reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}: ${reward.name}`}
+                            onClick={() => onRedeem(reward.programId)}
+                          >
+                            {working ? <><ServingSpinner />{copy.loyalty.redeeming}</> : reward.affordable ? copy.loyalty.redeem : copy.loyalty.notEnough}
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="loyalty-sheet__note">{copy.loyalty.noRewards}</p>
+              )}
+            </>
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/** "Poin saya" in stamp mode (#405, design crm-c4-poin-saya): one circle per stamp on the card. */
+function StampCard({ copy, card }: { copy: OrderingCopy; card: NonNullable<LoyaltyMember["stampCard"]> }) {
+  const left = card.perCard - card.filled;
+  return (
+    <div className="loyalty-stamps">
+      <span className="loyalty-card__label">{copy.loyalty.stamps.card}</span>
+      <div className="loyalty-stamps__grid" role="img" aria-label={copy.loyalty.stamps.label(card.filled, card.perCard)}>
+        {Array.from({ length: card.perCard }, (_, index) => (
+          <span key={index} className={index < card.filled ? "loyalty-stamp loyalty-stamp--filled" : "loyalty-stamp"} aria-hidden="true" />
+        ))}
+      </div>
+      {card.waitingVerification ? (
+        <p className="loyalty-stamps__full">{copy.loyalty.stamps.fullWaiting}</p>
+      ) : left > 0 ? (
+        <p className="loyalty-stamps__note">{copy.loyalty.stamps.left(left)}</p>
+      ) : null}
+      {card.waitingVerification ? null : <small>{copy.loyalty.stamps.rewardNote}</small>}
     </div>
   );
 }

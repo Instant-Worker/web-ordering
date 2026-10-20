@@ -100,6 +100,9 @@ export interface GuestLoyaltyView {
    */
   canSpend: boolean;
   member: GuestLoyalty["member"];
+  /** Stamp mode (#405) shows a card of `stampsPerCard` circles and says stempel. */
+  mode: GuestLoyalty["mode"];
+  stampsPerCard: number;
 }
 
 async function place(db: Kysely<DB>, merchantSlug: string, entryRequest: EntryRequest) {
@@ -143,7 +146,15 @@ export async function loyaltyView(
   const active = Boolean(program?.isActive);
   const requiresVerification = program?.redeemRequiresVerified ?? PROGRAM_DEFAULTS.redeemRequiresVerified;
   const available = active && (!requiresVerification || verificationAvailable);
-  const base = { active, requiresVerification, verificationAvailable, available, canSpend: false };
+  const base = {
+    active,
+    requiresVerification,
+    verificationAvailable,
+    available,
+    canSpend: false,
+    mode: program?.mode ?? PROGRAM_DEFAULTS.mode,
+    stampsPerCard: program?.stampsPerCard ?? PROGRAM_DEFAULTS.stampsPerCard,
+  };
   if (!available) return { ...base, session: null, member: null };
   const session = await readGuestSession(crm, merchantId, token, now);
   if (!session) return { ...base, session: null, member: null };
