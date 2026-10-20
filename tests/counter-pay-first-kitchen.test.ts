@@ -237,6 +237,14 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await posJobs(id)).toHaveLength(1);
   });
 
+  it("sends a cashier's own order comped to Rp0 to the POS, since no payment will settle it", async () => {
+    const id = randomUUID();
+    await call("POST", "orders", { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: kopi, qty: 2 }], expectedGrandTotal: 40_000 });
+    expect(await posJobs(id)).toEqual([]);
+    expect(await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" })).toMatchObject({ grandTotal: 0 });
+    expect(await posJobs(id)).toHaveLength(1);
+  });
+
   it("never lets a job queued for an unpaid order reach the POS: the push is held until it is paid (owner, 20 Okt)", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     // A job left from before the rule, as if queued for an order still owed at the counter.
