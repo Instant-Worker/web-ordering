@@ -7252,3 +7252,29 @@ fieldset.studio-dish-tags {
   min-height: 48px;
   font-weight: 650;
 }
+
+/* Branches that do not sell an item (#421), above its per-branch prices: name, status, "Jual di cabang ini". */
+.studio-not-sold {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-not-sold li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px;
+  border: 1px dashed var(--studio-border);
+  border-radius: var(--studio-radius-sm);
+}
+
+.studio-not-sold li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}

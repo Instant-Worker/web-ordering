@@ -1,0 +1,96 @@
+import "server-only";
+import type { Kysely, Transaction } from "kysely";
+import type { DB } from "@/server/db/types";
+import { accessibleStoreIds } from "@/server/stores/access";
+import { MenuError, audit, type Actor } from "./service";
+
+/*
+ * "Tidak dijual di cabang ini" (#421, PM 20 Okt 2026): a branch that does not sell a menu item at all,
+ * one row per branch and item in `store_dish_not_sold` (migration 0089). Guests and the till there do
+ * not see it, the POS menu leaves it out, and it is not "Habis" (`store_dish_prices.is_available`).
+ * A branch with no row sells the item, so a branch added later sells the whole menu.
+ */
+
+/** The active branches that do not sell `dishId`, of those the membership may manage (null: every branch). */
+export async function dishNotSoldStores(
+  db: Kysely<DB> | Transaction<DB>,
+  merchantId: string,
+  dishId: string,
+  membershipId: string | null,
+): Promise<{ id: string; name: string }[]> {
+  const allowed = await accessibleStoreIds(db, merchantId, membershipId);
+  const rows = await db
+    .selectFrom("store_dish_not_sold as ns")
+    .innerJoin("stores as s", "s.id", "ns.store_id")
+    .innerJoin("dishes as d", "d.id", "ns.dish_id")
+    .select(["s.id", "s.name"])
+    .where("s.merchant_id", "=", merchantId)
+    .where("d.merchant_id", "=", merchantId)
+    .where("ns.dish_id", "=", dishId)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    .orderBy("s.name")
+    .execute();
+  return allowed ? rows.filter((row) => allowed.has(row.id)) : rows;
+}
+
+/**
+ * Records that every branch but `storeId` does not sell a new item (quick add, #421). The branches are
+ * the merchant's as they are now; one added later sells it.
+ */
+export async function notSoldElsewhere(trx: Transaction<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
+  const stores = await trx
+    .selectFrom("stores")
+    .select("id")
+    .where("merchant_id", "=", actor.merchantId)
+    .where("id", "!=", storeId)
+    .where("deleted_at", "is", null)
+    .orderBy("name")
+    .execute();
+  if (!stores.length) return;
+  await trx
+    .insertInto("store_dish_not_sold")
+    .values(stores.map((store) => ({ store_id: store.id, dish_id: dishId })))
+    .onConflict((oc) => oc.doNothing())
+    .execute();
+  await audit(trx, actor, "store_dish_not_sold", dishId, undefined, { source: "quick_add", notSoldAt: stores.map((store) => store.id) });
+}
+
+/**
+ * "Jual di cabang ini" in the item editor: the branch sells the item again, on its enabled channels,
+ * with any price or "Habis" it had per channel. Needs the availability permission and a branch the
+ * staff member manages.
+ */
+export async function sellDishAtStore(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  storeId: string,
+  { canChangeAvailability }: { canChangeAvailability: boolean },
+): Promise<void> {
+  if (!canChangeAvailability) throw new MenuError("Akun Anda tidak punya izin mengubah ketersediaan.");
+  await db.transaction().execute(async (trx) => {
+    const dish = await trx
+      .selectFrom("dishes")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", dishId)
+      .where("deleted_at", "is", null)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!dish) throw new MenuError("Item menu tidak ditemukan.");
+    const allowed = await accessibleStoreIds(trx, actor.merchantId, actor.membershipId);
+    const store = await trx
+      .selectFrom("stores")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", storeId)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst();
+    if (!store || (allowed && !allowed.has(storeId))) throw new MenuError("Cabang tidak ditemukan. Muat ulang halaman.");
+    const removed = await trx.deleteFrom("store_dish_not_sold").where("store_id", "=", storeId).where("dish_id", "=", dishId).executeTakeFirst();
+    // Sold there already (another tab, or a second tap): nothing changed, nothing to record.
+    if (Number(removed.numDeletedRows) === 0) return;
+    await audit(trx, actor, "store_dish_not_sold", dishId, { notSoldAt: storeId }, { soldAt: storeId });
+  });
+}

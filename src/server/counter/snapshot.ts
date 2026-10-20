@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadStorePricing } from "@/server/pricing/store-pricing";
 import type { CounterActor, CounterDevice } from "./auth";
-import { dishPrice, isDishAvailable, loadCatalog, markedSoldOut, optionPrice } from "./catalog";
+import { dishPrice, isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu, optionPrice } from "./catalog";
 import { COUNTER_CHANNELS } from "./orders";
 import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
@@ -53,8 +53,9 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     // buttons at it, and POST orders refuses an online order over it (#272).
     maxQtyPerItem: config.maxQtyPerItem,
     categories: catalog.categories.map((c) => ({ id: c.id, name: c.name, dishIds: c.dishIds })),
+    // An item the store does not sell is left off, not shown as "Habis" (#421).
     dishes: [...catalog.dishes.values()]
-      .filter((dish) => dish.isActive)
+      .filter(onCounterMenu)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((dish) => ({
         id: dish.id,
@@ -79,7 +80,10 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
           maxSelect: group.maxSelect,
           options: group.optionIds
             .map((id) => catalog.options.get(id)!)
-            .filter((option) => catalog.dishes.get(option.childDishId)?.isActive)
+            .filter((option) => {
+              const child = catalog.dishes.get(option.childDishId);
+              return child !== undefined && onCounterMenu(child);
+            })
             .map((option) => ({
               id: option.id,
               dishId: option.childDishId,

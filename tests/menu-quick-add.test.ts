@@ -17,7 +17,12 @@ const { loadPosMenu } = await import("@/server/pos/menu-jobs");
 const { loadPosMappings } = await import("@/server/pos/jobs");
 const { flattenMenu } = await import("@/server/pos/flatten");
 const { copyGroupsToDish, dishShownAt, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
-const { getDishStorePrices } = await import("@/server/menu/store-prices");
+const { getDishStorePrices, listStoreItemAvailability, setDishSoldOut } = await import("@/server/menu/store-prices");
+const { dishNotSoldStores, sellDishAtStore } = await import("@/server/menu/not-sold");
+const { loadMenuSnapshot } = await import("@/server/order/menu");
+const { isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu } = await import("@/server/counter/catalog");
+const { loadSummaryFacts } = await import("@/server/owner-summary/facts");
+const { listStoreStock } = await import("@/server/menu/stock");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -534,7 +539,9 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     expect(rows[0].old_value).toEqual({ is_active: true });
   });
 
-  it("shows an item added at one branch only there; the other branches get it switched off (#421)", async () => {
+  // #421 (PM 20 Okt): not "Habis" at the other branches but not sold there at all. Guests and the
+  // cashier there do not see it, Habis lists leave it out, and "Jual di cabang ini" brings it back.
+  it("shows an item added at one branch only there; the other branches do not sell it (#421)", async () => {
     const [satu, dua] = await db
       .insertInto("stores")
       .values([
@@ -548,16 +555,77 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
       .values([satu, dua].flatMap((s) => ["dine_in", "takeaway"].map((channel) => ({ store_id: s.id, channel }))))
       .execute();
     const base = { basePrice: 18000, categoryIds: [], newCategoryName: "Cabang Uji", groupIds: [], photo: null, tidy: false, canChangePrice: true };
+    // Earlier tests left other branches of this merchant (Tebet, ESB Tebet): these two are the ones looked at.
+    const qa = (stores: { id: string; name: string }[]) => stores.filter((s) => s.name.startsWith("Cabang QA"));
 
     const id = await quickAddDish(db, null, actor, { ...base, name: "Kopi Cabang Satu", storeId: satu.id });
+    // Not switched off per channel: that is "Habis". The branch does not sell it at all.
     const rows = await getDishStorePrices(db, actor.merchantId, id, null);
-    expect(rows.filter((r) => r.storeId === satu.id).map((r) => r.isAvailable)).toEqual([true, true]);
-    expect(rows.filter((r) => r.storeId === dua.id).map((r) => r.isAvailable)).toEqual([false, false]);
+    expect(rows.map((r) => r.isAvailable)).toEqual([true, true, true, true]);
+    expect(qa(await dishNotSoldStores(db, actor.merchantId, id, null))).toEqual([{ id: dua.id, name: "Cabang QA Dua" }]);
     expect((await dishShownAt(db, actor.merchantId, id)).map((s) => s.name)).toEqual(["Cabang QA Satu"]);
+
+    // Guests at Dua do not see it, though this merchant shows sold-out items greyed out; at Satu they order it.
+    expect((await loadMenuSnapshot(db, actor.merchantId, dua.id, "takeaway")).menuItems.find((i) => i.id === id)).toBeUndefined();
+    expect((await loadMenuSnapshot(db, actor.merchantId, satu.id, "takeaway")).menuItems.find((i) => i.id === id)?.available).toBe(true);
+    // Counter at Dua: off the till and refused, never "Habis".
+    const till = (await loadCatalog(db, actor.merchantId, dua.id)).dishes.get(id)!;
+    expect([onCounterMenu(till), isDishAvailable(till, "takeaway"), markedSoldOut(till, ["dine_in", "takeaway"])]).toEqual([false, false, false]);
+    // Habis lists: Stok at Dua and the daily summary leave it out; the POS menu at Dua too.
+    expect((await listStoreItemAvailability(db, actor, dua.id)).find((i) => i.dishId === id)).toBeUndefined();
+    expect((await loadSummaryFacts(db, actor.merchantId, "2026-10-20", null)).soldOut.filter((f) => f.dish === "Kopi Cabang Satu")).toEqual([]);
+    expect((await loadPosMenu(db, actor.merchantId, dua.id)).find((d) => d.id === id)).toBeUndefined();
+    expect((await loadPosMenu(db, actor.merchantId, satu.id)).find((d) => d.id === id)).toBeDefined();
+    // Counting stock, 0 left at Dua reads "Tidak dijual di cabang ini" on Stok, not "Habis".
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", id).execute();
+    expect((await listStoreStock(db, actor, dua.id)).find((r) => r.dishId === id)?.state).toBe("not_sold");
+    expect((await listStoreStock(db, actor, satu.id)).find((r) => r.dishId === id)?.state).toBe("out");
+    expect((await loadSummaryFacts(db, actor.merchantId, "2026-10-20", null)).soldOut.filter((f) => f.dish === "Kopi Cabang Satu")).toEqual([{ dish: "Kopi Cabang Satu", store: "Cabang QA Satu" }]);
+    await db.updateTable("dishes").set({ track_stock: false }).where("id", "=", id).execute();
+
+    // "Jual di cabang ini" at Dua: guests and the till there have it, available.
+    await sellDishAtStore(db, actor, id, dua.id, { canChangeAvailability: true });
+    expect((await loadMenuSnapshot(db, actor.merchantId, dua.id, "takeaway")).menuItems.find((i) => i.id === id)?.available).toBe(true);
+    const sold = (await loadCatalog(db, actor.merchantId, dua.id)).dishes.get(id)!;
+    expect([onCounterMenu(sold), isDishAvailable(sold, "takeaway")]).toEqual([true, true]);
+    expect(qa(await dishNotSoldStores(db, actor.merchantId, id, null))).toEqual([]);
+    expect((await dishShownAt(db, actor.merchantId, id)).map((s) => s.name)).toEqual(["Cabang QA Dua", "Cabang QA Satu"]);
+    const audit = await db.selectFrom("settings_audit_log").select("new_value").where("table_name", "=", "store_dish_not_sold").where("record_id", "=", id).orderBy("id").execute();
+    expect(audit.map((row) => row.new_value)).toEqual([
+      { source: "quick_add", notSoldAt: expect.arrayContaining([dua.id]) },
+      { soldAt: dua.id },
+    ]);
+    expect((audit[0].new_value as { notSoldAt: string[] }).notSoldAt).not.toContain(satu.id);
 
     // A store of another merchant, or one that does not exist, is refused and adds nothing.
     const theirs = await db.insertInto("stores").values({ merchant_id: other.merchantId, code: "QAX", name: "Cabang Lain" }).returning("id").executeTakeFirstOrThrow();
     await expect(quickAddDish(db, null, actor, { ...base, name: "Kopi Curian Cabang", storeId: theirs.id })).rejects.toThrow("Cabang tidak ditemukan");
     expect(await db.selectFrom("dishes").select("id").where("name", "=", "Kopi Curian Cabang").execute()).toEqual([]);
+  });
+
+  it("keeps an item marked Habis on the guest menu as sold out, in Habis lists and on the till as Habis", async () => {
+    const [store] = await db.selectFrom("stores").select("id").where("merchant_id", "=", actor.merchantId).where("code", "=", "QA2").execute();
+    const base = { basePrice: 12000, categoryIds: [], newCategoryName: "Cabang Uji", groupIds: [], photo: null, tidy: false, canChangePrice: true };
+    const id = await quickAddDish(db, null, actor, { ...base, name: "Teh Habis Uji", storeId: store.id });
+    await setDishSoldOut(db, actor, store.id, id, true, { canChangeAvailability: true });
+
+    expect((await loadMenuSnapshot(db, actor.merchantId, store.id, "takeaway")).menuItems.find((i) => i.id === id)?.available).toBe(false);
+    expect((await listStoreItemAvailability(db, actor, store.id)).find((i) => i.dishId === id)?.soldOut).toBe(true);
+    expect((await loadSummaryFacts(db, actor.merchantId, "2026-10-20", null)).soldOut).toContainEqual({ dish: "Teh Habis Uji", store: "Cabang QA Dua" });
+    const till = (await loadCatalog(db, actor.merchantId, store.id)).dishes.get(id)!;
+    expect([onCounterMenu(till), markedSoldOut(till, ["dine_in", "takeaway"])]).toEqual([true, true]);
+    // Habis at Dua, and sold there: Dua is not among the branches that do not sell it.
+    expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).not.toContain(store.id);
+  });
+
+  it("refuses Jual di cabang ini without the availability permission, or for another merchant's branch", async () => {
+    const [satu, dua] = await db.selectFrom("stores").select(["id", "code"]).where("merchant_id", "=", actor.merchantId).where("code", "in", ["QA1", "QA2"]).orderBy("code").execute();
+    const base = { basePrice: 9000, categoryIds: [], newCategoryName: "Cabang Uji", groupIds: [], photo: null, tidy: false, canChangePrice: true };
+    const id = await quickAddDish(db, null, actor, { ...base, name: "Roti Izin Uji", storeId: satu.id });
+    await expect(sellDishAtStore(db, actor, id, dua.id, { canChangeAvailability: false })).rejects.toThrow("izin");
+    const theirs = await db.selectFrom("stores").select("id").where("merchant_id", "=", other.merchantId).where("code", "=", "QAX").executeTakeFirstOrThrow();
+    await expect(sellDishAtStore(db, actor, id, theirs.id, { canChangeAvailability: true })).rejects.toThrow("Cabang tidak ditemukan");
+    await expect(sellDishAtStore(db, other, id, dua.id, { canChangeAvailability: true })).rejects.toThrow("Item menu tidak ditemukan");
+    expect((await dishNotSoldStores(db, actor.merchantId, id, null)).map((s) => s.id)).toContain(dua.id);
   });
 });

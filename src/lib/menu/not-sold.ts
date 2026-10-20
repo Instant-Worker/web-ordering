@@ -1,0 +1,14 @@
+/** The status Studio shows for a branch that does not sell an item at all (#421), apart from "Habis". */
+export const NOT_SOLD_HERE = "Tidak dijual di cabang ini";
+
+/**
+ * After a quick add (#522 point 4, PM option b): the branches that do not sell the new item, as they
+ * were when it was added. A branch added later sells the whole menu, so the sentence names branches
+ * rather than saying "the other branches". Null when every branch sells it.
+ */
+export function notSoldSentence(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  const shown = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} cabang lain`] : [...names];
+  const list = shown.length === 1 ? shown[0] : shown.length === 2 ? `${shown[0]} dan ${shown[1]}` : `${shown.slice(0, -1).join(", ")}, dan ${shown.at(-1)}`;
+  return `Belum dijual di ${list}. Nyalakan per cabang di editor item, bagian ketersediaan per cabang.`;
+}

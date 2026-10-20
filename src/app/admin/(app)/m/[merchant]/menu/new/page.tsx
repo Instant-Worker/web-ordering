@@ -10,6 +10,8 @@ import { getDishDetail, getMenuOverview } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { getObjectStorage } from "@/server/storage/object-storage";
 import { listStores } from "@/server/stores/config";
+import { dishNotSoldStores } from "@/server/menu/not-sold";
+import { notSoldSentence } from "@/lib/menu/not-sold";
 import { hideQuickAddedAction, quickAddDishAction } from "../actions";
 import { QuickAddForm } from "./QuickAddForm";
 
@@ -59,14 +61,17 @@ export default async function QuickAddPage({
   // After a save: the item's card with the three next steps instead of the form.
   const addedDish = added && isUuid(added) ? await getDishDetail(db, access.merchantId, added) : null;
   if (addedDish) {
-    const [pos, shownAt, allStores] = await Promise.all([
+    const [pos, shownAt, allStores, notSold] = await Promise.all([
       newItemPosStatus(db, access.merchantId, addedDish.id),
       dishShownAt(db, access.merchantId, addedDish.id),
       listStores(db, access.merchantId, access.membershipId),
+      dishNotSoldStores(db, access.merchantId, addedDish.id, access.membershipId),
     ]);
     // With more than one branch the heading names where guests can order it (R-STU-4-04).
     const branches = allStores.filter((s) => s.isActive).length > 1 && shownAt.length > 0 ? ` ${shownAt.map((s) => s.name).join(", ")}` : "";
-    const elsewhere = branches !== "" && shownAt.length < allStores.filter((s) => s.isActive).length;
+    // The branches that do not sell it, by name (#522 point 4): a branch added later sells it, so
+    // "the other branches" would not stay true.
+    const notSoldLine = branches !== "" ? notSoldSentence(notSold.map((s) => s.name)) : null;
     return (
       <>
         {head}
@@ -76,8 +81,8 @@ export default async function QuickAddPage({
           </h2>
           <p className="admin-muted">
             {addedDish.isActive
-              ? elsewhere
-                ? "Tamu cabang itu bisa memesannya sekarang. Cabang lain belum menjualnya; nyalakan di editor, bagian ketersediaan per cabang."
+              ? notSoldLine
+                ? `Tamu cabang itu bisa memesannya sekarang. ${notSoldLine}`
                 : "Tamu yang membuka menu sekarang bisa memesannya."
               : "Item ini masih tersimpan. Tampilkan lagi lewat editor kapan saja."}
           </p>

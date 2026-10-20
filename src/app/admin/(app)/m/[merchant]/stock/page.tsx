@@ -22,6 +22,7 @@ import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
 import { negativeStockStores } from "@/server/costing/ingredients";
 import { recordStockAction, saveStockSettingsAction, setSoldOutAction, setTrackStockAction, startTrackingAction } from "./actions";
 import { StockTabs } from "./StockTabs";
+import { NOT_SOLD_HERE } from "@/lib/menu/not-sold";
 
 export const metadata = { title: "Stok · Servana Studio" };
 
@@ -29,6 +30,8 @@ const STATE: Record<StockRow["state"], { label: string; tone: string }> = {
   ok: { label: "Aman", tone: "success" },
   low: { label: "Menipis", tone: "warning" },
   out: { label: "Habis, tamu tidak bisa memesan", tone: "danger" },
+  // #421: not "Habis"; the branch does not sell the item, so guests there do not see it.
+  not_sold: { label: NOT_SOLD_HERE, tone: "neutral" },
 };
 
 const pcs = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });

@@ -28,6 +28,8 @@ export interface CatalogDish {
   openPrice: { min: number; max: number } | null;
   /** Button colour on Counter (#rrggbb), or null for the default. */
   buttonColor: string | null;
+  /** The store does not sell it at all (`store_dish_not_sold`, #421): off the till, and not "Habis". */
+  notSoldHere: boolean;
 }
 
 export interface CatalogGroup {
@@ -79,6 +81,10 @@ export async function loadCatalog(db: Kysely<DB>, merchantId: string, storeId: s
         "open_price_min",
         "open_price_max",
         "counter_color",
+        (eb) =>
+          eb
+            .exists(eb.selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "dishes.id").where("ns.store_id", "=", storeId))
+            .as("not_sold_here"),
       ])
       .where("merchant_id", "=", merchantId)
       .where("deleted_at", "is", null)
@@ -156,6 +162,7 @@ export async function loadCatalog(db: Kysely<DB>, merchantId: string, storeId: s
       imageUrl: null,
       openPrice: row.is_open_price ? { min: Number(row.open_price_min), max: Number(row.open_price_max) } : null,
       buttonColor: row.counter_color,
+      notSoldHere: Boolean(row.not_sold_here),
     });
   }
   for (const row of priceRows) {
@@ -237,19 +244,26 @@ export function isSoldOut(dish: CatalogDish): boolean {
   return dish.trackStock && dish.autoSoldOut && (dish.qtyOnHand ?? 0) <= 0;
 }
 
+/** Whether the till lists the item: active, and sold at this store (#421). */
+export function onCounterMenu(dish: CatalogDish): boolean {
+  return dish.isActive && !dish.notSoldHere;
+}
+
 /**
  * "Habis" on Counter (#397): out of stock, or switched off on every channel the till sells, which is
  * what Studio's Stok › "Tandai habis" does. Off on only some channels is "not sold on this channel"
  * there, and the till says "Tidak dijual" instead.
  */
 export function markedSoldOut(dish: CatalogDish, channels: readonly string[]): boolean {
+  // Not sold at this store is not "Habis" (#421): the item is off the till, and off Habis lists.
+  if (dish.notSoldHere) return false;
   if (isSoldOut(dish)) return true;
   return channels.length > 0 && channels.every((channel) => dish.channelPrices.get(channel)?.isAvailable === false);
 }
 
-/** Whether the dish can be sold on the channel now: active, switched on for the store, not out of stock. */
+/** Whether the dish can be sold on the channel now: active, sold at the store, switched on, not out of stock. */
 export function isDishAvailable(dish: CatalogDish, channel: string): boolean {
-  return dish.isActive && dish.channelPrices.get(channel)?.isAvailable !== false && !isSoldOut(dish);
+  return onCounterMenu(dish) && dish.channelPrices.get(channel)?.isAvailable !== false && !isSoldOut(dish);
 }
 
 /** The option's extra price on a channel: store and channel override, then store, then channel, then the option's own. */

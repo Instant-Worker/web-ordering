@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DishSheet, newDraft } from "@/components/counter/DishSheet";
 import { indexMenu, optionSoldOut } from "@/lib/counter/cart";
 import type { SnapshotDish } from "@/lib/counter/types";
-import { markedSoldOut, type CatalogDish } from "@/server/counter/catalog";
+import { isDishAvailable, markedSoldOut, onCounterMenu, type CatalogDish } from "@/server/counter/catalog";
 
 /*
  * QA round 2, #397. An item marked "Habis" in Studio (Stok › Tandai habis switches it off on every
@@ -34,6 +34,7 @@ const catalogDish = (over: Partial<CatalogDish> = {}): CatalogDish => ({
   imageUrl: null,
   openPrice: null,
   buttonColor: null,
+  notSoldHere: false,
   ...over,
 });
 
@@ -48,6 +49,19 @@ describe("sold out on Counter (#397)", () => {
     expect(markedSoldOut(catalogDish({ trackStock: true, qtyOnHand: 0 }), ["takeaway"])).toBe(true);
     // A device with no channel never reads everything as sold out.
     expect(markedSoldOut(catalogDish({ channelPrices: new Map([["takeaway", off]]) }), [])).toBe(false);
+  });
+
+  // #421 (PM 20 Okt): an item the branch does not sell is off the till, not "Habis".
+  it("leaves an item the branch does not sell off the till, and does not call it sold out", () => {
+    const notSold = catalogDish({ notSoldHere: true, trackStock: true, qtyOnHand: 0 });
+    expect(onCounterMenu(notSold)).toBe(false);
+    expect(isDishAvailable(notSold, "takeaway")).toBe(false);
+    expect(markedSoldOut(notSold, ["takeaway"])).toBe(false);
+    // An item the branch sells and ran out of is still on the till, as "Habis".
+    const ranOut = catalogDish({ channelPrices: new Map([["takeaway", { price: null, isAvailable: false }]]) });
+    expect(onCounterMenu(ranOut)).toBe(true);
+    expect(markedSoldOut(ranOut, ["takeaway"])).toBe(true);
+    expect(onCounterMenu(catalogDish({ isActive: false }))).toBe(false);
   });
 });
 

@@ -81,6 +81,10 @@ function optionsOf(db: Kysely<DB>, merchantId: string, parents: string[], pricin
     .leftJoin("store_dish_prices as cp", (join) =>
       join.onRef("cp.dish_id", "=", "child.id").on("cp.store_id", "=", pricing.storeId).on("cp.channel", "=", pricing.channel),
     )
+    // An add-on the store does not sell (#421) is left out, as the till leaves it out (snapshot.ts).
+    .where(({ not, exists, selectFrom }) =>
+      not(exists(selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "child.id").where("ns.store_id", "=", pricing.storeId))),
+    )
     .select([...columns, "cp.is_available"])
     .execute();
 }

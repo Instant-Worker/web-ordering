@@ -223,6 +223,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ])
       .execute();
     await db.insertInto("option_price_overrides").values({ option_id: optionId, store_id: tebet, channel: null, price_delta: 7000 }).execute();
+    // #421: Tebet does not sell the croissant at all; which items a store sells is copied with prices.
+    await db.insertInto("store_dish_not_sold").values({ store_id: tebet, dish_id: croissant }).execute();
     await highlights.saveSchedule(db, owner, { categoryId }, tebet, [{ day: 1, open: "07:00", close: "11:00" }]);
     await highlights.saveFeatured(db, owner, tebet, [croissant, kopi]);
 
@@ -287,6 +289,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.before).toContain("Kopi Susu Nostro (makan di tempat): harga dasar Rp28.000, tersedia");
     expect(prices.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
     expect(prices.after).toContain("Butter Croissant (bawa pulang): harga dasar Rp32.000, tidak tersedia");
+    expect(prices.before).toContain("Butter Croissant: dijual");
+    expect(prices.after).toContain("Butter Croissant: tidak dijual di toko ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
     expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
@@ -341,6 +345,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     );
     const option = await db.selectFrom("option_price_overrides").select("price_delta").where("store_id", "=", bintaro).execute();
     expect(option.map((o) => Number(o.price_delta))).toEqual([7000]);
+    expect(await db.selectFrom("store_dish_not_sold").select("dish_id").where("store_id", "=", bintaro).execute()).toEqual([{ dish_id: croissant }]);
     expect(await highlights.getSchedule(db, owner.merchantId, { categoryId }, bintaro)).toEqual({
       ranges: [{ day: 1, open: "07:00", close: "11:00" }],
       inherited: false,
@@ -371,6 +376,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ["store_dish_prices", `${croissant}:takeaway`],
       ["store_dish_prices", `${kopi}:dine_in`],
       ["option_price_overrides", `${optionId}:all`],
+      ["store_dish_not_sold", croissant],
       ["store_dish_prices", `${croissant}:dine_in`],
       ["menu_schedules", `category:${categoryId}`],
       ["featured_dishes", bintaro],

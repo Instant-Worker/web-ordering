@@ -41,7 +41,8 @@ export interface StockRow {
   qtyOnHand: number;
   lowStockAt: number | null;
   autoSoldOut: boolean;
-  state: "ok" | "low" | "out";
+  /** "not_sold": the store does not sell the item at all (#421), so 0 left there is not "Habis". */
+  state: "ok" | "low" | "out" | "not_sold";
 }
 
 export interface StockMovementRow {
@@ -95,7 +96,8 @@ export async function listStoreStock(db: Kysely<DB>, actor: Actor, storeId: stri
   const rows = await db
     .selectFrom("dishes as d")
     .leftJoin("store_stock as s", (join) => join.onRef("s.dish_id", "=", "d.id").on("s.store_id", "=", storeId))
-    .select(["d.id", "d.name", "s.qty_on_hand", "s.low_stock_at", "s.auto_sold_out"])
+    .select(["d.id", "d.name", "s.qty_on_hand", "s.low_stock_at", "s.auto_sold_out", (eb) =>
+      eb.exists(eb.selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "d.id").where("ns.store_id", "=", storeId)).as("not_sold")])
     .where("d.merchant_id", "=", actor.merchantId)
     .where("d.track_stock", "=", true)
     .where("d.deleted_at", "is", null)
@@ -105,7 +107,8 @@ export async function listStoreStock(db: Kysely<DB>, actor: Actor, storeId: stri
     const qtyOnHand = Number(row.qty_on_hand ?? 0);
     const lowStockAt = row.low_stock_at === null ? null : Number(row.low_stock_at);
     const autoSoldOut = row.auto_sold_out ?? true;
-    return { dishId: row.id, name: row.name, qtyOnHand, lowStockAt, autoSoldOut, state: stockState(qtyOnHand, lowStockAt, autoSoldOut) };
+    const state = row.not_sold ? "not_sold" : stockState(qtyOnHand, lowStockAt, autoSoldOut);
+    return { dishId: row.id, name: row.name, qtyOnHand, lowStockAt, autoSoldOut, state };
   });
 }
 
@@ -144,7 +147,8 @@ export async function dishStockByStore(db: Kysely<DB>, actor: Actor, dishId: str
   const rows = await db
     .selectFrom("stores as st")
     .leftJoin("store_stock as s", (join) => join.onRef("s.store_id", "=", "st.id").on("s.dish_id", "=", dishId))
-    .select(["st.id", "st.name", "s.qty_on_hand", "s.low_stock_at", "s.auto_sold_out"])
+    .select(["st.id", "st.name", "s.qty_on_hand", "s.low_stock_at", "s.auto_sold_out", (eb) =>
+      eb.exists(eb.selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.store_id", "=", "st.id").where("ns.dish_id", "=", dishId)).as("not_sold")])
     .where("st.merchant_id", "=", actor.merchantId)
     .where("st.deleted_at", "is", null)
     .orderBy("st.name")
@@ -154,7 +158,8 @@ export async function dishStockByStore(db: Kysely<DB>, actor: Actor, dishId: str
     .map((row) => {
       const qtyOnHand = Number(row.qty_on_hand ?? 0);
       const lowStockAt = row.low_stock_at === null ? null : Number(row.low_stock_at);
-      return { storeId: row.id, storeName: row.name, qtyOnHand, state: stockState(qtyOnHand, lowStockAt, row.auto_sold_out ?? true) };
+      const state: StockRow["state"] = row.not_sold ? "not_sold" : stockState(qtyOnHand, lowStockAt, row.auto_sold_out ?? true);
+      return { storeId: row.id, storeName: row.name, qtyOnHand, state };
     });
 }
 

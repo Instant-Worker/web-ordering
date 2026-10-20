@@ -772,6 +772,8 @@ const storePayments: GroupOps<PaymentsState> = {
 interface PricesState {
   dishes: { dish_id: string; channel: string; price: string | null; is_available: boolean; name: string; base_price: string }[];
   options: { option_id: string; channel: string | null; price_delta: string; name: string; base_delta: string }[];
+  /** Items the store does not sell (#421). Absent from a snapshot saved before migration 0089. */
+  notSold?: { dish_id: string; name: string }[];
 }
 
 const prices: GroupOps<PricesState> = {
@@ -799,8 +801,18 @@ const prices: GroupOps<PricesState> = {
       .orderBy("o.option_id")
       .orderBy("o.channel")
       .execute();
+    const notSold = await db
+      .selectFrom("store_dish_not_sold as ns")
+      .innerJoin("dishes as d", "d.id", "ns.dish_id")
+      .select(["ns.dish_id", "d.name", "d.merchant_id"])
+      .where("ns.store_id", "=", store.id)
+      .orderBy("d.name")
+      .orderBy("ns.dish_id")
+      .execute();
     refuseForeign(
-      dishes.filter((d) => d.merchant_id !== merchantId).length + options.filter((o) => o.merchant_id !== merchantId).length,
+      dishes.filter((d) => d.merchant_id !== merchantId).length +
+        options.filter((o) => o.merchant_id !== merchantId).length +
+        notSold.filter((n) => n.merchant_id !== merchantId).length,
       "Harga toko",
       store,
     );
@@ -820,6 +832,7 @@ const prices: GroupOps<PricesState> = {
         name: `${o.parent} – ${o.child}`,
         base_delta: String(o.base_delta),
       })),
+      notSold: notSold.map((n) => ({ dish_id: n.dish_id, name: n.name })),
     };
   },
   // Keep: a dish or option price the target set itself stays; availability and every other price follow the source.
@@ -836,7 +849,8 @@ const prices: GroupOps<PricesState> = {
     const optionKey = (o: PricesState["options"][number]) => `${o.option_id}:${o.channel ?? ""}`;
     const ownOptions = new Map(target.options.map((o) => [optionKey(o), o]));
     const options = [...source.options.filter((o) => !ownOptions.has(optionKey(o))), ...ownOptions.values()];
-    return { dishes, options };
+    // Which items the store sells is availability: it follows the source (#421).
+    return { dishes, options, notSold: source.notSold ?? [] };
   },
   kept: (source, target, ctx) => {
     if (!ctx.keepTargetPrices) return [];
@@ -859,11 +873,13 @@ const prices: GroupOps<PricesState> = {
       value: signedRupiah(o.price_delta),
       fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
     })),
+    ...(state.notSold ?? []).map((n) => ({ key: `not-sold:${n.dish_id}`, label: n.name, value: "tidak dijual di toko ini", fallback: "dijual" })),
   ],
   empty: "Harga dasar, semua item tersedia",
   records: (state) => [
     ...state.dishes.map((d) => ({ table: "store_dish_prices", key: `${d.dish_id}:${d.channel}`, value: { price: d.price, isAvailable: d.is_available } })),
     ...state.options.map((o) => ({ table: "option_price_overrides", key: `${o.option_id}:${o.channel ?? "all"}`, value: { priceDelta: o.price_delta } })),
+    ...(state.notSold ?? []).map((n) => ({ table: "store_dish_not_sold", key: n.dish_id, value: { notSold: true } })),
   ],
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
@@ -888,6 +904,19 @@ const prices: GroupOps<PricesState> = {
       await trx
         .insertInto("option_price_overrides")
         .values(state.options.map((o) => ({ store_id: storeId, option_id: o.option_id, channel: o.channel, price_delta: o.price_delta })))
+        .execute();
+    }
+    await trx
+      .deleteFrom("store_dish_not_sold")
+      .where("store_id", "=", storeId)
+      .where("dish_id", "in", (eb) => eb.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId))
+      .execute();
+    // A snapshot from before migration 0089 has no list: that store then sold every item.
+    const notSold = state.notSold ?? [];
+    if (notSold.length) {
+      await trx
+        .insertInto("store_dish_not_sold")
+        .values(notSold.map((n) => ({ store_id: storeId, dish_id: n.dish_id })))
         .execute();
     }
   },
