@@ -325,7 +325,7 @@ describe("Resend email adapter", () => {
     expect(calls[0].url).toBe("https://api.resend.com/emails");
     expect(calls[0].headers["idempotency-key"]).toBe("8a0f4b8e-2a0b-4c55-9f55-0c6f1d7b0001");
     expect(JSON.parse(calls[0].body!)).toEqual({
-      from: "Toko Uji <halo@toko-uji.test>",
+      from: '"Toko Uji" <halo@toko-uji.test>',
       to: ["rani@contoh.test"],
       subject: "Poinmu",
       text: "Halo Rani, poinmu 1.200.",
@@ -345,6 +345,44 @@ describe("Resend email adapter", () => {
     const failing = (answer: HttpResponse) => new ResendEmailSender(config, recorder(answer).transport).send(email());
     expect(await refusal(failing({ status: 422, body: JSON.stringify({ message: "Invalid `to` field" }) }))).toMatchObject({ retryable: false, status: 422 });
     expect(await refusal(failing({ status: 500, body: "oops" }))).toMatchObject({ retryable: true });
+  });
+});
+
+describe("Resend email envelope (#535)", () => {
+  const config = resendConfig({ ...emailEnv, CRM_EMAIL_REPLY_TO: "cs@toko-uji.test" })!;
+  const headers = { "List-Unsubscribe": "<https://servana.example.id/api/crm/email/unsubscribe/v1.a.b>", "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
+  const promo = (overrides: Partial<OutgoingMessage> = {}) =>
+    message({ channel: "email", to: "rani@contoh.test", subject: "Promo", purpose: "marketing", email: { fromName: "Nostro Cafe", headers }, ...overrides });
+
+  it("sends a promo with the one-click headers, the merchant's name on the configured address, and text only", async () => {
+    const { transport, calls } = recorder({ status: 200, body: JSON.stringify({ id: "em_9" }) });
+    await new ResendEmailSender(config, transport).send(promo());
+    const body = JSON.parse(calls[0].body!);
+    expect(body).toMatchObject({ from: '"Nostro Cafe" <halo@toko-uji.test>', reply_to: "cs@toko-uji.test", headers });
+    expect(body).not.toHaveProperty("html");
+    expect(typeof body.text).toBe("string");
+  });
+
+  it("keeps a promo without its unsubscribe headers waiting, before calling out", async () => {
+    const { transport, calls } = recorder({ status: 200, body: "{}" });
+    const sender = new ResendEmailSender(config, transport);
+    expect(await refusal(sender.send(promo({ email: null })))).toBeInstanceOf(ProviderNotConfigured);
+    expect(await refusal(sender.send(promo({ email: { fromName: null, headers: {} } })))).toBeInstanceOf(ProviderNotConfigured);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("refuses for good a subject or header with a line break, before calling out", async () => {
+    const { transport, calls } = recorder({ status: 200, body: "{}" });
+    const sender = new ResendEmailSender(config, transport);
+    expect(await refusal(sender.send(promo({ subject: "Promo\r\nBcc: x@evil.id" })))).toMatchObject({ retryable: false });
+    expect(await refusal(sender.send(promo({ email: { fromName: null, headers: { ...headers, "X-Note": "a\nBcc: x@evil.id" } } })))).toMatchObject({ retryable: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("stays off when the sender or reply-to address is not one valid address", () => {
+    expect(resendConfig({ ...emailEnv, CRM_EMAIL_FROM: "Toko Uji" })).toBeNull();
+    expect(resendConfig({ ...emailEnv, CRM_EMAIL_FROM: "a@toko-uji.test, b@toko-uji.test" })).toBeNull();
+    expect(resendConfig({ ...emailEnv, CRM_EMAIL_REPLY_TO: "cs at toko" })).toBeNull();
   });
 });
 

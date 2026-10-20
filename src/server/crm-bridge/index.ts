@@ -3,7 +3,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { realOrder } from "@/server/order/test-orders";
-import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames } from "@/server/crm/contracts";
+import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames, EmailSender } from "@/server/crm/contracts";
 import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
@@ -40,6 +40,9 @@ export function oncePerMerchant<T>(load: (merchantId: string) => Promise<T>): (m
  * names 100 times (#438 review). Only for one run; a renamed store shows from the next.
  */
 export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadSenderNames(db, merchantId));
+
+/** Who a merchant's CRM email is from, read once per run (#535). */
+export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
 
 /** The order as CRM needs it, read fresh. Null when the order no longer exists or is a test order. */
 export async function buildOrderSnapshot(
@@ -257,7 +260,7 @@ export async function runCrmTick(
 > {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
-  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db));
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db));
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     ownerSummary = await runOwnerSummaries(db, sender, now);
@@ -369,6 +372,29 @@ export async function loadStaffNames(db: Kysely<DB>, merchantId: string, members
 export async function loadStoreNames(db: Kysely<DB>, merchantId: string): Promise<Map<string, string>> {
   const rows = await db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).execute();
   return new Map(rows.map((r) => [r.id, r.name]));
+}
+
+/**
+ * The sender names and each active store's address and phone, for the footer of a CRM email (#535).
+ * There is no merchant-level address: the footer shows the store the customer last ordered at.
+ */
+export async function loadEmailSender(db: Kysely<DB>, merchantId: string): Promise<EmailSender> {
+  const [names, stores] = await Promise.all([
+    loadSenderNames(db, merchantId),
+    db
+      .selectFrom("stores")
+      .select(["id", "address", "phone"])
+      .where("merchant_id", "=", merchantId)
+      .where("deleted_at", "is", null)
+      .where("is_active", "=", true)
+      .orderBy("created_at")
+      .execute(),
+  ]);
+  return {
+    names,
+    stores: Object.fromEntries(stores.map((s) => [s.id, { address: s.address, phone: s.phone }])),
+    firstStoreId: stores[0]?.id ?? null,
+  };
 }
 
 /**

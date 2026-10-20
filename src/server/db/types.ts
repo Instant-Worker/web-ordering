@@ -242,6 +242,28 @@ export interface CrmCustomers {
   updated_at: Generated<Timestamp>;
 }
 
+export interface CrmEmailEvents {
+  event_type: string;
+  id: Generated<string>;
+  merchant_id: string | null;
+  message_id: string | null;
+  outcome: Generated<string>;
+  payload: Json | null;
+  provider: string;
+  provider_event_id: string;
+  provider_message_id: string | null;
+  received_at: Generated<Timestamp>;
+}
+
+export interface CrmEmailSuppressions {
+  address_hash: string;
+  created_at: Generated<Timestamp>;
+  event_id: string | null;
+  id: Generated<Int8>;
+  merchant_id: string;
+  reason: string;
+}
+
 export interface CrmGuestSessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
@@ -573,6 +595,17 @@ export interface CrmTrackingSessions {
   source: string;
   started_at: Generated<Timestamp>;
   store_id: string | null;
+}
+
+export interface CrmUnsubscribeLog {
+  action: string;
+  changed: boolean;
+  channel: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  id: Generated<Int8>;
+  merchant_id: string;
+  via: string;
 }
 
 export interface CrmVoucherPrograms {
@@ -2226,6 +2259,8 @@ export interface DB {
   crm_current_consents: CrmCurrentConsents;
   crm_customer_affinities: CrmCustomerAffinities;
   crm_customers: CrmCustomers;
+  crm_email_events: CrmEmailEvents;
+  crm_email_suppressions: CrmEmailSuppressions;
   crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
@@ -2249,6 +2284,7 @@ export interface DB {
   crm_tier_changes: CrmTierChanges;
   crm_tiers: CrmTiers;
   crm_tracking_sessions: CrmTrackingSessions;
+  crm_unsubscribe_log: CrmUnsubscribeLog;
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
