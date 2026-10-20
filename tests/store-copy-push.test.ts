@@ -141,8 +141,9 @@ describe.skipIf(!testDatabaseUrl)("copying one store to many, with undo, against
     const bintaroPreview = previews.find((p) => p.targetStoreId === bintaro)!.preview!;
     expect(bintaroPreview.kept).toEqual(["Ice Americano (makan di tempat) Rp30.000 dipertahankan"]);
     const prices = bintaroPreview.groups.find((g) => g.group === "prices")!;
-    // Bintaro sells the croissant and has it Habis for dine-in: its own stock, kept (PM on #533).
-    expect(prices.after).toContain("Almond Croissant (makan di tempat): harga dasar Rp32.000, tidak tersedia");
+    // Bintaro sells the croissant and has it Habis for dine-in: its own stock, kept (PM on #533), so the
+    // preview does not list that row as a change at all.
+    expect(prices.after.join("\n")).not.toMatch(/Almond Croissant \(makan di tempat\)/);
     expect(previews.find((p) => p.targetStoreId === rspi)!.preview!.kept).toEqual(["Almond Croissant (bawa pulang) Rp38.000 dipertahankan"]);
     expect(results.map((r) => r.status)).toEqual(["copied", "copied"]);
 
