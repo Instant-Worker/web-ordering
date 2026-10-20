@@ -424,6 +424,10 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   it("keeps the owner's warning thresholds with their history, and scores with them", async () => {
     const owner = { merchantId: a.merchant, storeIds: null, membershipId: a.owner, canLabel: true };
     await expect(setThresholds(db, { ...owner, canLabel: false }, { cash_difference: 100_000 })).rejects.toThrow("tidak punya izin");
+    // #498: thresholds are merchant-wide, so a manager limited to one branch may not change them.
+    await expect(setThresholds(db, { ...owner, storeIds: [a.blokm] }, { cash_difference: 100_000 })).rejects.toThrow("hanya mengelola toko tertentu");
+    await expect(setThresholds(db, { ...owner, storeIds: [] }, { cash_difference: 100_000 })).rejects.toThrow("hanya mengelola toko tertentu");
+    expect((await thresholdPanel(db, a.merchant)).history).toEqual([]);
     expect(() => parseThreshold("cash_difference", "500")).toThrow("Isi rupiah 1.000 sampai 5.000.000.");
     expect(() => parseThreshold("void_after_print", "2.5")).toThrow();
     expect(parseThreshold("cash_difference", "100.000")).toBe(100_000);

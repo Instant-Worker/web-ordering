@@ -11,7 +11,7 @@ import { FreePriceConfirm } from "@/components/admin/FreePriceConfirm";
 import type { ActionState } from "@/components/admin/action-state";
 import { quickAddDraft, type FormEntries } from "@/lib/menu/dish-preview";
 import { PHOTO_MAX_BYTES, PHOTO_TOO_LARGE as TOO_LARGE, photoTooLarge } from "@/lib/menu/photo-upload";
-import { formatPriceInput } from "@/lib/menu/price-input";
+import { formatPriceInput, PRICE_TOO_HIGH } from "@/lib/menu/price-input";
 import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { GuestLook } from "@/server/brand/guest-look";
 
@@ -55,6 +55,8 @@ export function QuickAddForm({
   categories,
   defaultCategoryId,
   groups,
+  stores,
+  defaultStoreId,
   canPrice,
   uploadEnabled,
 }: {
@@ -68,6 +70,10 @@ export function QuickAddForm({
   /** From a category card, else the category used last. */
   defaultCategoryId: string | null;
   groups: ReusableGroup[];
+  /** The active branches the account manages. With more than one, the owner picks where the item shows. */
+  stores: { id: string; name: string }[];
+  /** From `?toko=`, else the first branch. */
+  defaultStoreId: string | null;
   canPrice: boolean;
   uploadEnabled: boolean;
 }) {
@@ -233,7 +239,7 @@ export function QuickAddForm({
             onChange={(event) => {
               const next = formatPriceInput(event.target.value);
               // Too many digits: keep the price as it was rather than cut the number short.
-              setPriceError(next === null ? "Harga terlalu besar. Paling tinggi Rp999.999.999; harga sebelumnya tetap." : null);
+              setPriceError(next === null ? `${PRICE_TOO_HIGH} Harga sebelumnya tetap.` : null);
               if (next !== null) setPrice(next);
             }}
             aria-invalid={priceError ? true : undefined}
@@ -285,6 +291,23 @@ export function QuickAddForm({
             </>
           )}
         </fieldset>
+
+        {stores.length > 1 ? (
+          <fieldset className="studio-quick-section">
+            <legend>Tampil di cabang</legend>
+            <div className="studio-chips">
+              {stores.map((s) => (
+                <label key={s.id}>
+                  <input type="radio" name="storeId" value={s.id} defaultChecked={s.id === defaultStoreId} required />
+                  <span>{s.name}</span>
+                </label>
+              ))}
+            </div>
+            <p className="admin-muted">Cabang lain belum menjual item ini sampai Anda menyalakannya di editor.</p>
+          </fieldset>
+        ) : (
+          defaultStoreId && <input type="hidden" name="storeId" value={defaultStoreId} />
+        )}
 
         {groups.length > 0 && (
           <details className="admin-details studio-quick-section">

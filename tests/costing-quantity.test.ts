@@ -156,3 +156,19 @@ describe("food-cost note above the menu list (review of #265)", () => {
     expect(foodCostBasisNote(null, 0)).toBe("Food cost dihitung dengan harga beli merchant dan harga dasar menu.");
   });
 });
+
+// #455 (PM 19 Okt): one count, no tag per row; the count is a link that filters the Menu list.
+describe("items without a recipe on the Menu list", () => {
+  it("names the count as a link and keeps only menu items without a recipe", async () => {
+    const { WITHOUT_RECIPE_FILTER, menuFilterHref, withoutRecipeLabel, withoutRecipeOnly } = await import("@/lib/costing/badge");
+    expect(withoutRecipeLabel(12)).toBe("12 item belum ada resep");
+    expect(menuFilterHref("nostro", true)).toBe(`/admin/m/nostro/menu?resep=${WITHOUT_RECIPE_FILTER}`);
+    expect(menuFilterHref("nostro", false)).toBe("/admin/m/nostro/menu");
+    const dishes = [
+      { id: "kopi", kind: "item" },
+      { id: "teh", kind: "item" },
+      { id: "boba", kind: "modifier" },
+    ];
+    expect(withoutRecipeOnly(dishes, new Set(["kopi"])).map((d) => d.id)).toEqual(["teh"]);
+  });
+});

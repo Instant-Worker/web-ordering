@@ -66,6 +66,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | payment | pembayaran | One transaction with a gateway or at the cashier, with its own idempotency key. A retry is a new payment. | `payments` | payment intent, payment attempt |
 | payment method | metode bayar | A system method (QRIS, GoPay, a virtual account, cash) that a merchant enables and a store can narrow. | `payment_methods`, `merchant_payment_methods`, `store_payment_methods` | |
 | charge rule | aturan biaya | Tax or service charge, with its order of calculation, set per merchant and overridable per store. | `charge_rules` | |
+| service charge | biaya layanan | A charge rule of type `service`, usually a percentage of the subtotal. Studio, receipts and reports say "biaya layanan" (PM, 19 Oct 2026); English copy keeps "service charge". | `charge_rules.type = 'service'` | service charge (in Indonesian copy) |
 | refund | refund | Money returned against a payment, optionally per order item. | `refunds`, `refund_items` | |
 | kitchen status | status dapur | Where one order item is in the kitchen: `queued`, `preparing`, `ready`, `served` or `cancelled`. | `order_items.kitchen_status` | |
 | cashier shift | shift kasir | One cashier's session on a Counter device, from opening cash to the counted drawer. | `cashier_shifts` | |

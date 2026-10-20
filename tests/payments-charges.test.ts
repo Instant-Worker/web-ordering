@@ -214,12 +214,20 @@ describe.skipIf(!testDatabaseUrl)("payment and charge configuration against Post
   it("refuses unknown methods, cash fees, nothing enabled and restricted staff", async () => {
     await expect(payments.saveMerchantMethods(db, owner, [method("card")])).rejects.toThrow(/tidak dikenal/);
     await expect(payments.saveMerchantMethods(db, owner, [method("qris"), method("qris")])).rejects.toThrow(/tidak dikenal/);
-    await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow("Tunai di kasir tidak punya biaya payment gateway.");
+    await expect(payments.saveMerchantMethods(db, owner, [method("cash_at_counter", { feeFixed: 1000 })])).rejects.toThrow("Tunai di kasir tidak punya biaya.");
     const off = { isEnabled: false };
     await expect(
       payments.saveMerchantMethods(db, owner, ["qris", "gopay", "va_bca", "cash_at_counter"].map((code) => method(code, off))),
     ).rejects.toThrow(/minimal satu/);
     await expect(payments.saveMerchantMethods(db, limited, [method("qris")])).rejects.toThrow(/toko tertentu/);
+  });
+
+  // #492: a fee typed for a method that is off is kept for when it is switched on, not dropped silently.
+  it("keeps the fee of a method that is switched off", async () => {
+    const current = await payments.getMerchantMethods(db, owner.merchantId);
+    const keep = current.map((m) => method(m.code, { isEnabled: m.isEnabled, feePercent: m.feePercent, feeFixed: m.feeFixed, feeChargedToCustomer: m.feeChargedToCustomer }));
+    await payments.saveMerchantMethods(db, owner, [...keep, method("dana", { isEnabled: false, feeFixed: 4000 })]);
+    expect((await payments.getMerchantMethods(db, owner.merchantId)).find((m) => m.code === "dana")).toMatchObject({ isEnabled: false, feeFixed: 4000 });
   });
 
   it("refuses to leave a pay-per-order channel with only cash", async () => {

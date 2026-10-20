@@ -38,6 +38,8 @@ describe("parseRupiah", () => {
   it("refuses amounts above the cap", () => {
     expect(parseRupiah("100.000.000").ok).toBe(true);
     expect(parseRupiah("100.000.001").ok).toBe(false);
+    // The message names the limit the quick-add field says too (#422).
+    expect(parseRupiah("999.999.999")).toEqual({ ok: false, error: "Harga terlalu besar. Paling tinggi Rp100.000.000." });
     expect(parseRupiah("99999999999999999999").ok).toBe(false);
   });
 });

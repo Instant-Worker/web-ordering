@@ -18,6 +18,8 @@ import {
 import { stockPageAccess } from "@/server/menu/stock-access";
 import { listStoreItemAvailability, type StoreItemAvailability } from "@/server/menu/store-prices";
 import { listStores } from "@/server/stores/config";
+import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
+import { negativeStockStores } from "@/server/costing/ingredients";
 import { recordStockAction, saveStockSettingsAction, setSoldOutAction, setTrackStockAction, startTrackingAction } from "./actions";
 import { StockTabs } from "./StockTabs";
 
@@ -104,11 +106,12 @@ export default async function StockPage({
     );
   }
 
-  const [rows, movements, menu, availability] = await Promise.all([
+  const [rows, movements, menu, availability, minus] = await Promise.all([
     listStoreStock(db, actor, store.id),
     listStockMovements(db, actor, store.id, { limit: 20 }),
     getMenuOverview(db, access.merchantId),
     listStoreItemAvailability(db, actor, store.id),
+    negativeStockStores(db, actor),
   ]);
   const tracked = new Set(rows.map((r) => r.dishId));
   const seen = new Set<string>();
@@ -123,6 +126,8 @@ export default async function StockPage({
   return (
     <>
       {header}
+
+      <NegativeStockNotice slug={slug} stores={minus} />
 
       {storeNav}
 
@@ -219,7 +224,7 @@ export default async function StockPage({
         {movements.length === 0 ? (
           <p className="admin-muted">Belum ada catatan stok di {store.name}.</p>
         ) : (
-          <div className="studio-stock-history-wrap">
+          <div className="studio-stock-history-wrap" tabIndex={0} role="region" aria-labelledby="stock-history-title">
             <table className="studio-stock-history">
               <thead>
                 <tr>

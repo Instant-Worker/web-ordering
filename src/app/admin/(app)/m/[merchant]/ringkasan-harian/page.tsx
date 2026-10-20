@@ -10,7 +10,7 @@ import { getDb } from "@/server/db/client";
 import { activationByReply, activationLink, activationText, isLocked, ownNumberGuidance } from "@/server/owner-summary/activation";
 import { listOutbox, type OutboxRow } from "@/server/owner-summary/job";
 import { connectionNote, sampleBlockedReason, summaryPreview, whatsAppConnection } from "@/server/owner-summary/preview";
-import { listRecipients, MAX_RECIPIENTS, MAX_RESENDS, recipientRights, resendBlockedReason, type SummaryRecipient } from "@/server/owner-summary/settings";
+import { listRecipients, MAX_RECIPIENTS, MAX_RESENDS, recipientRights, resendBlockedReason, SUPERSEDED_CONSENT, type SummaryRecipient } from "@/server/owner-summary/settings";
 import { requireSummaryAccess } from "./access";
 import {
   addOwnSummaryNumberAction,
@@ -61,9 +61,12 @@ async function ActivationShare({ id, name, link, text }: { id: string; name: str
 
 const KIND: Record<OutboxRow["kind"], string> = { summary: "Ringkasan", consent: "Konfirmasi", sample: "Contoh" };
 
-/** Quarter hours from 17.00 to 03.00, the hours a day's summary is useful. */
-const TIMES = Array.from({ length: 41 }, (_, i) => {
-  const minutes = (17 * 60 + i * 15) % (24 * 60);
+/**
+ * Quarter hours from 12.00 to 11.45 the next morning (R-STU-14-01, #501): the range the server takes
+ * (`chosenOffset`), where a time before noon is the next morning.
+ */
+const TIMES = Array.from({ length: 96 }, (_, i) => {
+  const minutes = (12 * 60 + i * 15) % (24 * 60);
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 });
 
@@ -71,6 +74,8 @@ const clock = (timeZone: string) => new Intl.DateTimeFormat("id-ID", { day: "num
 
 function outboxStatus(row: OutboxRow): { text: string; tone: string } {
   if (row.status === "sent") return row.sentMode === "fake" ? { text: "Mode uji, tidak benar-benar terkirim", tone: "warn" } : { text: "Terkirim", tone: "good" };
+  // A confirmation replaced by a newer one did not fail; it is said as what happened (#501).
+  if (row.status === "failed" && row.error === SUPERSEDED_CONSENT) return { text: SUPERSEDED_CONSENT, tone: "warn" };
   if (row.status === "failed") return { text: `Gagal: ${row.error ?? "ditolak penyedia"}`, tone: "bad" };
   return { text: row.error ? `Menunggu: ${row.error}` : "Menunggu dikirim", tone: "warn" };
 }

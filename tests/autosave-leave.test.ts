@@ -8,7 +8,10 @@ import {
   pendingSends,
   leaveKey,
   leaveNoticeText,
+  leaveSaved,
+  LEAVE_SAVED_MS,
   merchantOfPath,
+  savedNoticeText,
   recordLeaveFailure,
   sendOnLeave,
   subscribeLeaveFailures,
@@ -18,6 +21,7 @@ import {
 // The browser half (AutoSaveForm's unmount, the queued save, a save in flight) is e2e/studio-autosave.spec.ts.
 const clear = () => {
   for (const failure of leaveFailures()) dismissLeaveFailure(failure.id);
+  for (const notice of leaveSaved()) dismissLeaveFailure(notice.id);
 };
 
 describe("saves sent while leaving the item editor", () => {
@@ -41,7 +45,8 @@ describe("saves sent while leaving the item editor", () => {
         ["Info dan harga", "/admin/m/cafe/menu/1", "cafe", "Isi harga."],
         ["Servana Counter", "/admin/m/cafe/menu/2", "cafe", "koneksi terputus."],
       ]);
-      expect(told).toBe(2);
+      // Two failures, plus a "tersimpan" each for the save and the redirect (#422).
+      expect(told).toBe(4);
     } finally {
       stop();
     }
@@ -175,5 +180,24 @@ describe("saves sent while leaving the item editor", () => {
     await older;
     expect(leaveFailures()).toEqual([]);
     expect(pendingSends()).toBe(before);
+  });
+
+  // #422: an edit that saved after staff left the editor is said too, not only one that failed.
+  it("says a leave-save that saved, once per form, replaces it with a later failure, and lets it expire", async () => {
+    vi.useFakeTimers();
+    await sendOnLeave(async () => ({}), "Info dan harga", "/admin/m/cafe/menu/1");
+    await sendOnLeave(async () => ({}), "Info dan harga", "/admin/m/cafe/menu/1");
+    expect(leaveSaved().map(({ what, merchant }) => [what, merchant])).toEqual([["Info dan harga", "cafe"]]);
+    expect(savedNoticeText(leaveSaved()[0])).toBe("Perubahan di Info dan harga tersimpan.");
+    expect(leaveFailures()).toEqual([]);
+
+    await sendOnLeave(async () => ({ error: "Isi harga." }), "Info dan harga", "/admin/m/cafe/menu/1");
+    expect(leaveSaved()).toEqual([]);
+    expect(leaveFailures()).toHaveLength(1);
+
+    clear();
+    await sendOnLeave(async () => ({}), "Servana Counter", "/admin/m/cafe/menu/2");
+    vi.advanceTimersByTime(LEAVE_SAVED_MS);
+    expect(leaveSaved()).toEqual([]);
   });
 });

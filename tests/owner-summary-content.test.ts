@@ -50,7 +50,7 @@ describe("daily summary content", () => {
     expect(summary.lines[2]).toMatch(/^Batal: 2 pesanan dibatalkan, 5 item dibatalkan \(Rp137 rb\)\. Lihat .*\/orders\?from=2026-10-15&to=2026-10-15$/);
     expect(summary.lines[3]).toMatch(/^1 shift perlu dilihat: Nostro Tebet 15\.00\. Lihat .*\/anomalies\?from=2026-10-15&to=2026-10-15$/);
     // 3.1 jt of 10 jt costed; recipes cover 10 of 13.9 jt: the uncosted part is named, not counted as 0.
-    expect(summary.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\); habis: Almond Croissant \(Nostro Tebet\); 1 bahan menipis\. Lihat .*\/stock$/);
+    expect(summary.lines[4]).toMatch(/^Food cost 31% dari penjualan menu yang punya resep \(resep mencakup 72% penjualan\); habis: Almond Croissant \(Nostro Tebet\); 1 bahan menipis\. Lihat .*\/stock$/);
     expect(summary.lines[5]).toBe("Saran: buka shift Nostro Tebet 15.00 di Studio dan tanyakan ke kasirnya sebelum menilai.");
   });
 
@@ -176,6 +176,18 @@ describe("daily summary content", () => {
     // The store line links to Laporan, where the day's per-store sales are.
     expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15");
     expect(both.body).not.toMatch(/±/);
+    // #501: after another part and a semicolon it goes on in lower case.
+    const withSilent = buildSummary(
+      nostroDay({
+        ...empty,
+        totals: { orders: 30, net: 3_000_000, lastWeekOrders: 0, lastWeekNet: 0 },
+        stores: [
+          { storeId: "t", name: "Nostro Tebet", closed: false, orders: 30, net: 3_000_000, lastWeekNet: 0 },
+          { storeId: "r", name: "RSPI Bintaro", closed: false, orders: 0, net: 0, lastWeekNet: 0 },
+        ],
+      }),
+    );
+    expect(withSilent.lines[1]).toMatch(/^RSPI Bintaro buka tanpa penjualan, perlu dicek \(kasir atau internet\); belum ada pembanding Kamis lalu\./);
     // One new store beside one steady store: only the new one is named, and no "Semua ... ±20%".
     const mixed = buildSummary(
       nostroDay({
@@ -241,7 +253,7 @@ describe("daily summary content", () => {
 
   it("links where the issue is, and the food cost figure when no stock ran out", () => {
     const quiet = buildSummary(nostroDay({ soldOut: [], lowIngredients: [] }));
-    expect(quiet.lines[4]).toMatch(/^Food cost 31% dari penjualan berresep \(resep mencakup 72% penjualan\)\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/stock\/ingredients$/);
+    expect(quiet.lines[4]).toMatch(/^Food cost 31% dari penjualan menu yang punya resep \(resep mencakup 72% penjualan\)\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/stock\/ingredients$/);
     // A sold-out dish and a low ingredient: the dish wins, on Stok barang jadi.
     expect(buildSummary(nostroDay()).lines[4]).toMatch(/\/stock$/);
     // Only a low ingredient: Bahan & resep, the page that lists it, even with nothing sold.

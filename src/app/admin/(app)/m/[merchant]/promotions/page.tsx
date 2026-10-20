@@ -54,7 +54,7 @@ export default async function PromotionsPage({
         <h1>Promo dan harga khusus</h1>
         <p>
           Promo dipakai otomatis di Servana Order saat syaratnya terpenuhi; tamu tidak perlu memasukkan kode. Satu porsi dapat satu promo item, lalu
-          satu diskon total belanja. Pajak dan service charge mengikuti dasar hitung di Pajak & biaya.
+          satu diskon total belanja. Pajak dan biaya layanan mengikuti dasar hitung di Pajak & biaya.
         </p>
         {hasPermission(access, "crm.read") && (
           <p>

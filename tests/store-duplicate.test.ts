@@ -683,7 +683,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       const after = group(shown, "charges").after;
       expect(after).toContain("PB1 A (pb1): 12%, dari subtotal, semua cara pesan, pembulatan biasa, urutan 10, jenis pajak");
       expect(after).toContain(
-        "Service (service): 5%, dari subtotal, semua cara pesan, pembulatan biasa, urutan 20, jenis service charge, sama dengan semua toko (tetap tersimpan karena sudah dipakai pesanan)",
+        "Service (service): 5%, dari subtotal, semua cara pesan, pembulatan biasa, urutan 20, jenis biaya layanan, sama dengan semua toko (tetap tersimpan karena sudah dipakai pesanan)",
       );
       expect(after).toContain(
         "Kantong (kantong): tidak berlaku di toko ini, Rp2.000, dari subtotal, semua cara pesan, pembulatan biasa, urutan 40, jenis kemasan (tetap tersimpan karena sudah dipakai pesanan)",

@@ -18,6 +18,7 @@ const {
   listIngredientChoices,
   listIngredientMovements,
   listIngredients,
+  negativeStockStores,
   recordIngredientStock,
   saveDishRecipe,
   setStorePrice,
@@ -366,5 +367,17 @@ describe.skipIf(!testDatabaseUrl)("Studio ingredients and recipes against Postgr
       { storeId: tebet, packCost: 21_000, packQtyMilli: 1_000_000, via: "correction" },
       { storeId: tebet, packCost: null, via: "correction" },
     ]);
+  });
+
+  // #455: owners see branches with stock below zero without opening every branch's ingredient page.
+  it("lists the branches with ingredients below zero, for the stores the account manages", async () => {
+    const [milk] = (await listIngredients(db, owner, tebet)).filter((i) => i.name === "Susu UHT");
+    await db
+      .insertInto("ingredient_stock")
+      .values({ merchant_id: owner.merchantId, store_id: tebet, ingredient_id: milk.id, qty_on_hand_milli: -50_000 })
+      .onConflict((oc) => oc.columns(["store_id", "ingredient_id"]).doUpdateSet({ qty_on_hand_milli: -50_000 }))
+      .execute();
+    expect(await negativeStockStores(db, owner)).toEqual([{ storeId: tebet, storeName: "Tebet", count: 1 }]);
+    expect(await negativeStockStores(db, other)).toEqual([]);
   });
 });

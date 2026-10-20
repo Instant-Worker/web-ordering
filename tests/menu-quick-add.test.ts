@@ -16,7 +16,8 @@ const { processDishPhoto } = await import("@/server/menu/photo");
 const { loadPosMenu } = await import("@/server/pos/menu-jobs");
 const { loadPosMappings } = await import("@/server/pos/jobs");
 const { flattenMenu } = await import("@/server/pos/flatten");
-const { copyGroupsToDish, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
+const { copyGroupsToDish, dishShownAt, hideDish, lastUsedCategoryId, listReusableGroups, newItemPosStatus, quickAddDish } = await import("@/server/menu/quick-add");
+const { getDishStorePrices } = await import("@/server/menu/store-prices");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -516,5 +517,32 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     const rows = await db.selectFrom("settings_audit_log").select(["old_value", "new_value"]).where("table_name", "=", "dishes").where("record_id", "=", id).where("new_value", "@>", JSON.stringify({ source: "quick_add_undo" })).execute();
     expect(rows).toHaveLength(1);
     expect(rows[0].old_value).toEqual({ is_active: true });
+  });
+
+  it("shows an item added at one branch only there; the other branches get it switched off (#421)", async () => {
+    const [satu, dua] = await db
+      .insertInto("stores")
+      .values([
+        { merchant_id: actor.merchantId, code: "QA1", name: "Cabang QA Satu" },
+        { merchant_id: actor.merchantId, code: "QA2", name: "Cabang QA Dua" },
+      ])
+      .returning("id")
+      .execute();
+    await db
+      .insertInto("store_channels")
+      .values([satu, dua].flatMap((s) => ["dine_in", "takeaway"].map((channel) => ({ store_id: s.id, channel }))))
+      .execute();
+    const base = { basePrice: 18000, categoryIds: [], newCategoryName: "Cabang Uji", groupIds: [], photo: null, tidy: false, canChangePrice: true };
+
+    const id = await quickAddDish(db, null, actor, { ...base, name: "Kopi Cabang Satu", storeId: satu.id });
+    const rows = await getDishStorePrices(db, actor.merchantId, id, null);
+    expect(rows.filter((r) => r.storeId === satu.id).map((r) => r.isAvailable)).toEqual([true, true]);
+    expect(rows.filter((r) => r.storeId === dua.id).map((r) => r.isAvailable)).toEqual([false, false]);
+    expect((await dishShownAt(db, actor.merchantId, id)).map((s) => s.name)).toEqual(["Cabang QA Satu"]);
+
+    // A store of another merchant, or one that does not exist, is refused and adds nothing.
+    const theirs = await db.insertInto("stores").values({ merchant_id: other.merchantId, code: "QAX", name: "Cabang Lain" }).returning("id").executeTakeFirstOrThrow();
+    await expect(quickAddDish(db, null, actor, { ...base, name: "Kopi Curian Cabang", storeId: theirs.id })).rejects.toThrow("Cabang tidak ditemukan");
+    expect(await db.selectFrom("dishes").select("id").where("name", "=", "Kopi Curian Cabang").execute()).toEqual([]);
   });
 });

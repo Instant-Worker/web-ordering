@@ -169,7 +169,7 @@ export interface GatewayActor extends Actor {
  */
 export async function saveMidtransAccount(db: Kysely<DB>, actor: GatewayActor, input: MidtransAccountInput): Promise<void> {
   if (!hasPermission(actor, "integration.manage")) {
-    throw new PaymentConfigError("Akun Anda tidak punya izin mengatur koneksi payment gateway, jadi tidak bisa mengubah akun Midtrans.");
+    throw new PaymentConfigError("Akun Anda tidak punya izin mengubah akun Midtrans.");
   }
   if (await accessibleStoreIds(db, actor.merchantId, actor.membershipId)) {
     throw new PaymentConfigError("Akun Anda hanya mengelola toko tertentu, jadi tidak bisa mengubah akun Midtrans.");

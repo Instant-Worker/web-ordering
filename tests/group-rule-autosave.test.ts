@@ -114,6 +114,32 @@ describe("a group's rule in a form that saves itself", () => {
     expect(host.textContent).not.toContain("Disimpan setelah jumlahnya selesai diisi.");
   });
 
+  // #449: a count out of range is named in Studio's words and never saved, and "Yang tamu lihat" does
+  // not describe a pulled-in number the person did not type.
+  it("names a count out of range, saves nothing while it stands, and saves once it is fixed", async () => {
+    await render(recording, 1, 3);
+    await type(field("Paling banyak"), "51");
+    await leaveTheRule();
+    await wait(80);
+    expect(sent).toEqual([]);
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Paling banyak 50. Belum disimpan.");
+    expect(host.textContent).not.toContain("Yang tamu lihat");
+    expect(field("Paling banyak").getAttribute("aria-invalid")).toBe("true");
+
+    await type(field("Paling banyak"), "2");
+    await type(field("Paling sedikit"), "3");
+    await leaveTheRule();
+    await wait(80);
+    expect(sent).toEqual([]);
+    expect(host.textContent).toContain("Paling sedikit tidak boleh lebih dari paling banyak.");
+
+    await type(field("Paling sedikit"), "2");
+    await leaveTheRule();
+    await wait(80);
+    expect(sent).toEqual(["2-2"]);
+    expect(host.textContent).toContain("Yang tamu lihat");
+  });
+
   it("sends a rule without counts at once", async () => {
     await render(recording, 1, 3);
     await tap(field("Boleh dilewati, pilih satu"));

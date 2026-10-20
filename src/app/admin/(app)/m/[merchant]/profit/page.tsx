@@ -76,7 +76,7 @@ export default async function ProfitPage({
   const kpis = total
     ? [
         // The P&L keeps the day close's rule (COUNTED, ADR-052): unpaid orders count here, unlike Laporan (#372).
-        { label: "Penjualan bersih", value: money(total.net), note: "termasuk pesanan belum dibayar, seperti tutup hari; tanpa PB1, service charge, dan pesanan uji" },
+        { label: "Penjualan bersih", value: money(total.net), note: "termasuk pesanan belum dibayar, seperti tutup hari; tanpa PB1, biaya layanan, dan pesanan uji" },
         {
           label: "Food cost",
           // Part-costed: the figure carries its coverage, so it never reads as the whole ingredient cost.

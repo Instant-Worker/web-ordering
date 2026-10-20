@@ -8,6 +8,7 @@ import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
 import { PUSH_MENU } from "@/server/pos/menu-jobs";
 import { DEFAULT_PRICE_CHANNEL, posPriceChannelOf } from "@/server/pos/factory";
+import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
@@ -245,6 +246,63 @@ async function copyGroups(
   }
 }
 
+/**
+ * Switches a new dish off at every branch but `storeId`, on each channel the branch has (enabled or
+ * not, so a channel switched on later does not start selling it). Done once, when the dish is made.
+ */
+async function offElsewhere(trx: Transaction<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
+  const rows = await trx
+    .selectFrom("store_channels as sc")
+    .innerJoin("stores as s", "s.id", "sc.store_id")
+    .select(["sc.store_id", "sc.channel"])
+    .where("s.merchant_id", "=", actor.merchantId)
+    .where("s.id", "!=", storeId)
+    .where("s.deleted_at", "is", null)
+    .execute();
+  if (!rows.length) return;
+  await trx
+    .insertInto("store_dish_prices")
+    .values(rows.map((row) => ({ store_id: row.store_id, dish_id: dishId, channel: row.channel, price: null, is_available: false })))
+    .execute();
+  await audit(trx, actor, "store_dish_prices", dishId, undefined, { source: "quick_add", shownAt: storeId, switchedOff: [...new Set(rows.map((row) => row.store_id))] });
+}
+
+/**
+ * The active branches whose guests can order a dish: at least one enabled channel where it is not
+ * switched off. For the screen after a quick add, which names them.
+ */
+export async function dishShownAt(db: Kysely<DB>, merchantId: string, dishId: string): Promise<{ id: string; name: string }[]> {
+  return db
+    .selectFrom("stores as s")
+    .select(["s.id", "s.name"])
+    .where("s.merchant_id", "=", merchantId)
+    .where("s.is_active", "=", true)
+    .where("s.deleted_at", "is", null)
+    .where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom("store_channels as sc")
+          .select("sc.channel")
+          .whereRef("sc.store_id", "=", "s.id")
+          .where("sc.is_enabled", "=", true)
+          .where((eb) =>
+            eb.not(
+              eb.exists(
+                eb
+                  .selectFrom("store_dish_prices as p")
+                  .select("p.channel")
+                  .whereRef("p.store_id", "=", "sc.store_id")
+                  .whereRef("p.channel", "=", "sc.channel")
+                  .where("p.dish_id", "=", dishId)
+                  .where("p.is_available", "=", false),
+              ),
+            ),
+          ),
+      ),
+    )
+    .orderBy("s.name")
+    .execute();
+}
+
 export interface QuickAddInput {
   name: string;
   basePrice: number;
@@ -258,6 +316,12 @@ export interface QuickAddInput {
   /** Already processed by `processDishPhoto`; null for a dish without a photo. */
   photo: ProcessedPhoto | null;
   tidy: boolean;
+  /**
+   * The branch the item is added at (R-STU-4-04): it shows there only, and every other branch gets it
+   * switched off until staff switch it on. Null puts it on at every branch; only an account that
+   * manages every branch may do that.
+   */
+  storeId?: string | null;
   /**
    * The form's own id, used as the new dish's id, so a second tap or a retry of the same form returns
    * the dish the first one made instead of adding it twice.
@@ -279,6 +343,19 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
   if (input.photo && !storage) throw new MenuError("Upload foto belum diaktifkan di server ini.");
   const dishId = input.requestId ?? randomUUID();
   if (input.requestId && (await ownedDish(db, actor.merchantId, dishId))) return dishId;
+  const storeId = input.storeId ?? null;
+  const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
+  if (storeId === null && allowed) throw new MenuError("Pilih cabang tempat item ini tampil.");
+  if (storeId !== null) {
+    const store = await db
+      .selectFrom("stores")
+      .select("id")
+      .where("merchant_id", "=", actor.merchantId)
+      .where("id", "=", storeId)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst();
+    if (!store || (allowed && !allowed.has(storeId))) throw new MenuError("Cabang tidak ditemukan. Muat ulang halaman.");
+  }
   let stored: StoredDishPhoto | null = null;
   if (input.photo && storage) stored = await putDishPhoto(storage, actor.merchantId, dishId, input.photo);
   try {
@@ -292,6 +369,7 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
         dishId,
       );
       await copyGroups(trx, actor, dishId, input.groupIds, "quick_add", { canChangePrice: input.canChangePrice });
+      if (storeId !== null) await offElsewhere(trx, actor, dishId, storeId);
       if (stored) await insertDishPhotoRow(trx, actor, dishId, stored, { tidy: input.tidy });
       return dishId;
     });

@@ -182,7 +182,7 @@ describe("export rows", () => {
     }
     const lines = [];
     for await (const line of orderCsvLines(rows())) lines.push(line);
-    expect(lines[0]).toMatch(/^Tanggal usaha,Waktu pesan \(waktu toko\),Toko,No. order/);
+    expect(lines[0]).toMatch(/^Tanggal usaha,Waktu pesan \(waktu toko\),Toko,No. pesanan/);
     expect(lines[1]).toBe(
       '2026-10-01,2026-10-01 23:30,Nostro Tebet,TBT-0012,A12,Bawa pulang,QR meja,Selesai,Lunas,QRIS,,"Rani, ""Meja depan""",95000,5000,Diskon kasir: =Teman owner,9000,0,99000\r\n',
     );

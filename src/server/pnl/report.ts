@@ -276,7 +276,7 @@ export function pnlRows(report: ProfitAndLoss): { label: string; key: string; va
 export function pnlNotes(report: ProfitAndLoss): string[] {
   const prorata = report.months.filter((m) => m.days < m.of).map((m) => `${m.days} dari ${m.of} hari (${m.month})`);
   const notes = [
-    "PB1 dan service charge tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
+    "PB1 dan biaya layanan tidak dihitung sebagai penjualan. Pesanan uji tidak dihitung.",
     "Batal dan refund: uang yang dikembalikan untuk pesanan periode ini, tanpa bagian pajak dan biaya.",
     prorata.length ? `Biaya bulanan diprorata per hari: ${prorata.join(", ")}.` : "Biaya bulanan dihitung penuh untuk bulan yang lengkap.",
     // Head-office money is said once, with its amount, and only when there is a Semua column holding it.
@@ -302,7 +302,9 @@ export function* pnlCsvLines(report: ProfitAndLoss): Generator<string> {
   const cols = report.all ? [...report.stores, report.all] : report.stores;
   yield csvLine(["Laba rugi", ...cols.map((c) => c.name)]);
   yield csvLine(["Periode", `${report.from} s/d ${report.to}`]);
-  for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values]);
+  // The screen's "-" (no recipe coverage to show) is an empty cell: the formula guard would write it as
+  // "'-", which spreadsheets show with the apostrophe (#497).
+  for (const r of pnlRows(report)) yield csvLine([r.label, ...r.values.map((v) => (v === "-" ? null : v))]);
   if (headOfficeShown(report)) yield csvLine(["Biaya pusat (dalam Semua)", ...cols.map((c) => (c.storeId === null ? -report.headOffice!.total : null))]);
   for (const note of pnlNotes(report)) yield csvLine(["Catatan", note]);
 }

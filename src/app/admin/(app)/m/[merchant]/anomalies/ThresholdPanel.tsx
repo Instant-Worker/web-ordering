@@ -20,7 +20,18 @@ const HINT: Record<ThresholdSignal, string> = {
 const day = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
 
 /** "Ambang peringatan": what starts a warning, who changed it and back to the defaults (ADR-053). */
-export function ThresholdPanel({ slug, panel, canEdit }: { slug: string; panel: Awaited<ReturnType<typeof thresholdPanel>>; canEdit: boolean }) {
+export function ThresholdPanel({
+  slug,
+  panel,
+  canEdit,
+  lockedReason,
+}: {
+  slug: string;
+  panel: Awaited<ReturnType<typeof thresholdPanel>>;
+  canEdit: boolean;
+  /** Shown instead of the edit form to staff who may label shifts but not change the thresholds. */
+  lockedReason?: string;
+}) {
   const anyChanged = THRESHOLD_SIGNALS.some((s) => panel.changed[s]);
   return (
     <section className="crm-card crm-section crm-rise" style={{ "--i": 12 } as CSSProperties} aria-labelledby="thresholds">
@@ -35,6 +46,7 @@ export function ThresholdPanel({ slug, panel, canEdit }: { slug: string; panel: 
           </li>
         ))}
       </ul>
+      {!canEdit && lockedReason && <p className="admin-muted">{lockedReason}</p>}
       {canEdit && (
         <details className="anomaly-edit">
           <summary>Ubah ambang</summary>

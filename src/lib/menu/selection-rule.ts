@@ -38,6 +38,21 @@ export function rangeFromRule(rule: SelectionRule): { min: number; max: number }
   return { min: rule.required ? clamp(rule.atLeast, 1, max) : 0, max };
 }
 
+/**
+ * What is wrong with the counts as typed, in Studio's words, or null when they fit (#449). The editor
+ * shows this instead of the browser's own tooltip, and does not save until it is fixed, so "Yang tamu
+ * lihat" never describes numbers other than the ones on screen.
+ */
+export function ruleProblem(rule: SelectionRule): string | null {
+  if (!rule.multiple) return null;
+  if (!Number.isFinite(rule.atMost) || rule.atMost < 2) return "Paling banyak harus 2 atau lebih. Untuk satu pilihan, pakai “pilih satu”.";
+  if (rule.atMost > SELECTION_LIMIT) return `Paling banyak ${SELECTION_LIMIT}.`;
+  if (!rule.required) return null;
+  if (!Number.isFinite(rule.atLeast) || rule.atLeast < 1) return "Paling sedikit harus 1 atau lebih.";
+  if (rule.atLeast > rule.atMost) return "Paling sedikit tidak boleh lebih dari paling banyak.";
+  return null;
+}
+
 /** How Studio names the rule, in the words of the design: "Wajib pilih satu", "Boleh dilewati, pilih satu", "Boleh pilih beberapa, paling banyak 2". */
 export function describeRange(min: number, max: number): string {
   if (min === 0) return max === 1 ? "Boleh dilewati, pilih satu" : `Boleh pilih beberapa, paling banyak ${max}`;

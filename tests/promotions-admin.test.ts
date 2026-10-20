@@ -82,7 +82,10 @@ describe("checking a promo from Studio", () => {
     expect(problem({ timeStart: "22:00", timeEnd: "02:00" })).toBe("Jam selesai harus setelah jam mulai, di hari yang sama.");
     expect(problem({ channels: [] })).toBe("Pilih minimal satu cara pesan.");
     expect(problem({ channels: ["gofood"] })).toBe("Cara pesan tidak dikenal.");
-    expect(problem({ usageLimit: 0 })).toBe("Kuota harus angka bulat 1 atau lebih.");
+    // #484: the message names the upper limit too, so 1.000.001 is not refused with "1 atau lebih".
+    expect(problem({ usageLimit: 0 })).toBe("Kuota harus angka bulat 1 sampai 1.000.000.");
+    expect(problem({ usageLimit: 1_000_001 })).toBe("Kuota harus angka bulat 1 sampai 1.000.000.");
+    expect(problem({ perCustomerLimit: 1_000_001 })).toBe("Batas per tamu harus angka bulat 1 sampai 1.000.000.");
   });
 
   it("calls a promo active when today is in its period at one of its stores", () => {

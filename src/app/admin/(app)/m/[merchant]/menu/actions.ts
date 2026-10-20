@@ -55,6 +55,7 @@ import {
 } from "@/server/menu/validation";
 import { PHOTO_MAX_BYTES, PhotoError, processDishPhoto } from "@/server/menu/photo";
 import { copyGroupsToDish, hideDish, quickAddDish } from "@/server/menu/quick-add";
+import { parseGroupSeen } from "@/lib/menu/group-edit";
 import { deleteAllDishPhotos, deleteDishPhoto, setPrimaryDishPhoto, uploadDishPhoto } from "@/server/menu/photos";
 import { StorageError, getObjectStorage } from "@/server/storage/object-storage";
 import { aiAssistEnabled, trackAiUse, trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
@@ -220,6 +221,8 @@ export async function quickAddDishAction(slug: string, _prev: ActionState, formD
       canChangePrice: hasPermission(access, "menu.price"),
       photo,
       tidy,
+      // The branch the item shows at; the others get it switched off (R-STU-4-04).
+      storeId: isUuid(field(formData, "storeId")) ? field(formData, "storeId") : null,
       requestId: isUuid(field(formData, "requestId")) ? field(formData, "requestId") : undefined,
     });
     return `/admin/m/${slug}/menu/new?added=${dishId}`;
@@ -334,7 +337,7 @@ export async function createGroupAction(slug: string, dishId: string, _prev: Act
 
 export async function updateGroupAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("customization_group_updated", slug, "menu.write", ({ actor }) =>
-    updateGroup(getDb(), actor, id(formData, "groupId"), readGroupInput(formData)),
+    updateGroup(getDb(), actor, id(formData, "groupId"), readGroupInput(formData), parseGroupSeen(formData.get("seen"))),
   );
 }
 

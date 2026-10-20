@@ -22,7 +22,7 @@ import { printDocument } from "@/server/counter/printing";
 import { buildSnapshot } from "@/server/counter/snapshot";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
-import { MenuError, addOption, createGroup, getDishDetail, getMenuOverview, saveDishCounterSettings, updateDish } from "@/server/menu/service";
+import { MenuError, addOption, createGroup, getDishDetail, getMenuOverview, listOptionCandidates, saveDishCounterSettings, updateDish } from "@/server/menu/service";
 import { parseCounterColor, parseOpenPriceRange } from "@/server/menu/validation";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } from "@/server/order/place";
@@ -271,6 +271,10 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
 
   it("keeps an open price off customization choices", async () => {
     const group = await createGroup(db, owner, latte, { name: "Teman kopi", minSelect: 0, maxSelect: 1 });
+    // "Pakai menu yang sudah ada" does not offer it in the first place (#449).
+    const offered = (await listOptionCandidates(db, MERCHANT, latte)).map((d) => d.id);
+    expect(offered).toContain(kopi);
+    expect(offered).not.toContain(kue);
     await expect(addOption(db, owner, group, { existingDishId: kue }, { priceDelta: 0, isDefault: false, maxQty: 1 })).rejects.toThrow(
       "Kue titipan berharga terbuka dan hanya dijual di kasir, jadi tidak bisa jadi pilihan di menu lain.",
     );

@@ -20,6 +20,8 @@ const RETIRED: { words: RegExp; instead: string }[] = [
   { words: /\bdish(es)?\b/i, instead: "item menu" },
   { words: /Gagal ke POS/, instead: "Belum masuk POS · perlu dicek" },
   { words: /mode tabel/i, instead: "nothing: the menu editor has no table mode" },
+  // PM 19 Okt 2026 (#459, #497): the owner's word, as the guest checkout already says (docs/GLOSSARY.md).
+  { words: /service charge/i, instead: "biaya layanan" },
 ];
 
 /**

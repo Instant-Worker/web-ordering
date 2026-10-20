@@ -119,6 +119,14 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     await updateGroup(db, actor, copy, { name: `${name} Pilihan`, nameEn: "Sauce", minSelect: 0, maxSelect: 2 });
     for (const dish of [nasi, mie]) expect(await groupOf(dish, `${name} Pilihan`)).toMatchObject({ nameEn: "Sauce", minSelect: 0, maxSelect: 2 });
 
+    // #449: two tabs that loaded the same values; the second rename is refused, its rule change is kept.
+    const loaded = { name: `${name} Pilihan`, nameEn: "Sauce", minSelect: 0, maxSelect: 2 };
+    await updateGroup(db, actor, saus, { ...loaded, name: `${name} X` }, loaded);
+    await expect(updateGroup(db, actor, copy, { ...loaded, name: `${name} Y` }, loaded)).rejects.toThrow(`menjadi “${name} X”`);
+    await updateGroup(db, actor, copy, { ...loaded, maxSelect: 3 }, loaded);
+    expect(await groupOf(mie, `${name} X`)).toMatchObject({ minSelect: 0, maxSelect: 3 });
+    await updateGroup(db, actor, copy, { ...loaded, name: `${name} Pilihan`, maxSelect: 2 });
+
     const keju = await addOption(db, actor, saus, { newModifier: { name: "B Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 2 });
     expect(await options(mie, `${name} Pilihan`)).toEqual([
       ["B Sambal", 0, false, 1],

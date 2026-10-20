@@ -74,6 +74,13 @@
 
 /* ---------------------------------------------------------------- header and shell */
 
+/* The breadcrumb is the main way back to Menu on a phone, so each link is a 48 px target (#422). */
+.admin-breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
 .admin-header {
   position: sticky;
   top: 0;
@@ -1334,6 +1341,10 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
     display: none;
   }
 
+  .studio-save-status {
+    top: 88px;
+  }
+
   /* Below Studio's sticky header, and short enough that the whole phone fits beside the forms. */
   .studio-preview {
     position: sticky;
@@ -2222,6 +2233,15 @@ details[open] > :not(summary) {
   padding: 8px 10px;
   border-radius: var(--studio-radius-sm);
   transition: background var(--studio-medium) var(--ease-standard);
+}
+
+.studio-store-charge-channels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .studio-store-charge-row[data-overridden="true"] {
@@ -4452,7 +4472,8 @@ details[open] > :not(summary) {
   margin-top: 26px;
   padding-top: 4px;
   border-top: 1px dashed #999;
-  color: #888;
+  /* 5.7:1 on the paper colour; #888 was 3.5:1 (#507). */
+  color: #666;
   font-size: 10px;
   text-align: center;
 }
@@ -4528,7 +4549,11 @@ details[open] > :not(summary) {
 
 .studio-dish-steps a {
   flex: none;
-  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  /* A 48 px touch target on a phone (#422). */
+  min-height: 48px;
+  padding: 6px 14px;
   border: 1px solid var(--studio-border);
   border-radius: 999px;
   background: var(--studio-surface);
@@ -4800,6 +4825,11 @@ details[open] > :not(summary) {
 
 .studio-stock-history-wrap {
   overflow-x: auto;
+}
+
+.studio-stock-history-wrap:focus-visible {
+  outline: 3px solid var(--studio-primary);
+  outline-offset: 2px;
 }
 
 .studio-stock-history {
@@ -7012,10 +7042,13 @@ fieldset.studio-dish-tags {
 
 /* ---------------------------------------------------------------- item editor: autosave, rule, history */
 
-/* Always visible while editing: the design's "Tersimpan" status. */
+/*
+ * Always visible while editing: the design's "Tersimpan" status. It sticks below Studio's sticky
+ * header (about 58 px on a phone), not under it (#422).
+ */
 .studio-save-status {
   position: sticky;
-  top: 8px;
+  top: 72px;
   z-index: 5;
   display: flex;
   flex-wrap: wrap;
@@ -7176,4 +7209,40 @@ fieldset.studio-dish-tags {
   .studio-preview-tabs {
     display: none;
   }
+}
+
+/* ---------------------------------------------------------------- phone touch targets (#507) */
+
+/*
+ * One hand on a phone: every Studio control is at least 48 px tall (R-X-1-13). Buttons, the links that
+ * act as buttons in card headers and tables, switches, and the move buttons beside a list.
+ */
+@media (max-width: 640px) {
+  .admin-shell .admin-button {
+    min-height: 48px;
+  }
+
+  .admin-shell .studio-icon-button {
+    min-width: 48px;
+  }
+
+  .admin-shell .studio-switch {
+    min-height: 48px;
+  }
+
+  .crm-section > header > a,
+  .perf-stores td a,
+  .perf-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+  }
+}
+
+/* "12 item belum ada resep" on the Menu page: a link that filters the list (#455), 48 px on a phone. */
+.studio-recipe-filter {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  font-weight: 650;
 }

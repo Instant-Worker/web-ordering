@@ -2,11 +2,12 @@
 
 import { AA_TEXT } from "@/lib/brand/palette";
 import { buttonColors, formatRatio } from "@/lib/counter/button-color";
+import { PRICE_MAX_RUPIAH, PRICE_TOO_HIGH } from "@/lib/menu/price-input";
 
 export const NAME_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 1000;
 export const CODE_MAX_LENGTH = 64;
-export const PRICE_MAX_RUPIAH = 100_000_000;
+export { PRICE_MAX_RUPIAH };
 export const MAX_SELECT_LIMIT = 50;
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -25,7 +26,7 @@ export function parseRupiah(input: string, { allowNegative = false } = {}): Pars
   if (!match) return fail("Harga harus angka rupiah bulat, misalnya 25000 atau 25.000.");
   const value = Number(match[2].replaceAll(".", "")) * (match[1] ? -1 : 1);
   if (!Number.isSafeInteger(value) || Math.abs(value) > PRICE_MAX_RUPIAH) {
-    return fail("Harga terlalu besar.");
+    return fail(PRICE_TOO_HIGH);
   }
   if (value < 0 && !allowNegative) return fail("Harga tidak boleh negatif.");
   return ok(value === 0 ? 0 : value);

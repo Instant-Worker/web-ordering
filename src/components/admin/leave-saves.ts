@@ -72,10 +72,49 @@ export function subscribeLeaveFailures(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Drops a notice, failed or saved; the two share one id sequence. */
 export function dismissLeaveFailure(id: number): void {
-  if (!failures.some((failure) => failure.id === id)) return;
+  if (!failures.some((failure) => failure.id === id) && !saved.some((notice) => notice.id === id)) return;
   failures = failures.filter((failure) => failure.id !== id);
+  saved = saved.filter((notice) => notice.id !== id);
   emit();
+}
+
+/**
+ * A leave-save that went through (#422): the page staff went to says so briefly, so leaving the
+ * editor straight after an edit is not met with silence when the edit was fine.
+ */
+export interface LeaveSaved {
+  id: number;
+  key: string;
+  what: string;
+  merchant: string | null;
+}
+
+/** A saved notice goes away by itself after this long; a failure stays longer (LEAVE_FAILURE_MS). */
+export const LEAVE_SAVED_MS = 10 * 1000;
+
+let saved: LeaveSaved[] = [];
+
+export function leaveSaved(): LeaveSaved[] {
+  return saved;
+}
+
+export function savedNoticeText(notice: Pick<LeaveSaved, "what">): string {
+  return `Perubahan di ${notice.what} tersimpan.`;
+}
+
+/** The saved notices to show on `path`, by the same merchant rule as failures. */
+export function savedFor(all: LeaveSaved[], path: string): LeaveSaved[] {
+  const merchant = merchantOfPath(path);
+  return merchant === null ? all : all.filter((notice) => notice.merchant === merchant);
+}
+
+function recordLeaveSaved(key: string, what: string, href: string): void {
+  const id = nextId++;
+  saved = [...saved.filter((notice) => notice.key !== key), { id, key, what, merchant: merchantOfPath(href) }].slice(-MAX_LEAVE_FAILURES);
+  emit();
+  setTimeout(() => dismissLeaveFailure(id), LEAVE_SAVED_MS);
 }
 
 /** Which form a notice belongs to, across mounts: the page it was typed on and the form's name. */
@@ -136,6 +175,8 @@ export function recordLeaveFailure(send: Send | null, what: string, href: string
       }
     : null;
   const others = failures.filter((failure) => failure.key !== key);
+  // A newer failure of the form outdates its "tersimpan".
+  saved = saved.filter((notice) => notice.key !== key);
   failures = [...others, { id, key, what, href, merchant: merchantOfPath(href), message, retry }].slice(-MAX_LEAVE_FAILURES);
   emit();
   setTimeout(() => dismissLeaveFailure(id), LEAVE_FAILURE_MS);
@@ -166,5 +207,8 @@ export async function sendOnLeave(send: Send, what: string, href: string): Promi
   }
   if (!newest()) return;
   if (message !== null) recordLeaveFailure(send, what, href, message);
-  else settleLeaveFailures(key);
+  else {
+    settleLeaveFailures(key);
+    recordLeaveSaved(key, what, href);
+  }
 }

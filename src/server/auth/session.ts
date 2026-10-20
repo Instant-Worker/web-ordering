@@ -2,7 +2,9 @@ import "server-only";
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
+import { REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getDb } from "@/server/db/client";
+import { safeNext } from "./next";
 import { clientIp } from "@/server/http/client-ip";
 import { ensureSupportMembership } from "@/server/platform/support";
 import {
@@ -41,10 +43,19 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   return getSessionUser(getDb(), token);
 });
 
+/**
+ * The login page for a signed-out request, with the page asked for as `next` when sign-in may go
+ * back to it (#501): a link from the daily summary then opens its page after signing in.
+ */
+export async function loginRedirectPath(): Promise<string> {
+  const path = (await headers()).get(REQUEST_PATH_HEADER) ?? "";
+  return safeNext(path) === path && path !== "/admin" ? `/admin/login?next=${encodeURIComponent(path)}` : "/admin/login";
+}
+
 /** Use at the top of every admin page and server action. Redirects to the login page when signed out. */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/admin/login");
+  if (!user) redirect(await loginRedirectPath());
   return user;
 }
 
@@ -74,9 +85,10 @@ export const requireMerchant = cache(async (slug: string): Promise<MerchantConte
   return { user, access };
 });
 
-/** Use at the top of every platform console page and action. Other staff get a 404. */
+/** Use at the top of every platform console page and action. Everyone else, signed in or not, gets a 404. */
 export async function requirePlatformAdmin(): Promise<SessionUser> {
-  const user = await requireUser();
-  if (!user.isPlatformAdmin) notFound();
+  // Signed out is a 404 too, not the login redirect, so the console's addresses are not probed (#508).
+  const user = await getCurrentUser();
+  if (!user?.isPlatformAdmin) notFound();
   return user;
 }
