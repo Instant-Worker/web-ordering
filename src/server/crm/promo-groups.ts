@@ -1,4 +1,4 @@
-import { LAPSED_RULES } from "./lapsed";
+import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import type { SegmentRules } from "./segments";
 import type { PromoKind } from "./styles";
 import { localDate } from "./time";
@@ -17,7 +17,7 @@ export interface PromoGroup {
 }
 
 export const PROMO_GROUPS: readonly PromoGroup[] = [
-  { key: "lapsed", label: "Lama tidak datang", note: "belum datang 30 hari, pernah datang dalam 6 bulan", rules: () => ({ ...LAPSED_RULES }) },
+  { key: "lapsed", label: "Lama tidak datang", note: LAPSED_NOTE, rules: () => ({ ...LAPSED_RULES }) },
   { key: "loyal", label: "Pelanggan setia", note: "3 kali datang atau lebih, terakhir dalam 60 hari", rules: () => ({ minOrders: 3, orderedWithinDays: 60 }) },
   { key: "birthday", label: "Ulang tahun bulan ini", note: "yang mengisi tanggal lahir", rules: (now) => ({ birthdayMonth: localDate(now).month }) },
   { key: "everyone", label: "Semua", note: "semua pelanggan terdaftar", rules: () => ({}) },

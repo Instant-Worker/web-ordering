@@ -3,7 +3,7 @@ import { normalizeEmail, normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
-import { LAPSED_RULES } from "./lapsed";
+import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 import { segmentCondition } from "./segments";
 import { localDate, monthStart } from "./time";
@@ -240,15 +240,20 @@ export interface CustomerListItem {
   createdAt: Date;
 }
 
-/** The chips of Daftar pelanggan (design crm-2). */
-export const CUSTOMER_FILTERS = [
+export const CUSTOMER_FILTER_KEYS = ["all", "new", "lapsed", "top_level", "birthday"] as const;
+export type CustomerFilter = (typeof CUSTOMER_FILTER_KEYS)[number];
+
+/**
+ * The chips of Daftar pelanggan (design crm-2). A chip whose rule leaves people out says so under the
+ * chips: "Lama tidak datang" stops at 6 months, as on the promo screen (review 5588323952).
+ */
+export const CUSTOMER_FILTERS: readonly { key: CustomerFilter; label: string; note?: string }[] = [
   { key: "all", label: "Semua" },
   { key: "new", label: "Baru bulan ini" },
-  { key: "lapsed", label: "Lama tidak datang" },
+  { key: "lapsed", label: "Lama tidak datang", note: LAPSED_NOTE },
   { key: "top_level", label: "Level tertinggi" },
   { key: "birthday", label: "Ulang tahun bulan ini" },
-] as const;
-export type CustomerFilter = (typeof CUSTOMER_FILTERS)[number]["key"];
+];
 
 /**
  * Customer `c` matches a Daftar pelanggan chip. The one predicate behind the list and its download

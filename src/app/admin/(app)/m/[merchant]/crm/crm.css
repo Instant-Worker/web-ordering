@@ -1836,6 +1836,12 @@
   outline-offset: 2px;
 }
 
+/* What the active chip's rule leaves out ("Lama tidak datang" stops at 6 months). */
+.crm-filter-note {
+  margin: 0 0 8px;
+  font-size: 0.9rem;
+}
+
 .crm-list-meta {
   display: flex;
   flex-wrap: wrap;

@@ -9,3 +9,6 @@ import type { SegmentRules } from "./segments";
 export const LAPSED_DAYS = 30;
 export const LAPSED_WITHIN_DAYS = 180;
 export const LAPSED_RULES: SegmentRules = { minOrders: 1, inactiveForDays: LAPSED_DAYS, orderedWithinDays: LAPSED_WITHIN_DAYS };
+
+/** How the rule reads under its chip, on the promo screen and on Daftar pelanggan (review 5588323952). */
+export const LAPSED_NOTE = "belum datang 30 hari, pernah datang dalam 6 bulan";

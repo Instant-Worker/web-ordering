@@ -7,6 +7,7 @@ import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerList
 import { canSeeFullContact } from "../_lib/contact";
 import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "../_lib/customer-links";
 import { crmDb } from "@/server/crm/db";
+import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
 import { listTiers } from "@/server/crm/program";
 import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_ui/format";
 
@@ -35,6 +36,7 @@ export default async function CustomersPage({
   const tierId = tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
   const page = Math.max(1, Number(query.page) || 1);
   const filter: CustomerFilter = CUSTOMER_FILTERS.find((f) => f.key === query.filter)?.key ?? "all";
+  const activeNote = CUSTOMER_FILTERS.find((f) => f.key === filter)?.note;
   const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter });
   // Full numbers only for staff who may edit customers (design crm-2); everyone else reads them masked.
   const fullContact = canSeeFullContact(access);
@@ -96,6 +98,11 @@ export default async function CustomersPage({
           </Link>
         ))}
       </nav>
+      {activeNote && (
+        <p className="admin-muted crm-filter-note">
+          {CUSTOMER_FILTERS.find((f) => f.key === filter)?.label}: {activeNote}.
+        </p>
+      )}
       <p className="crm-list-meta crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <span className="admin-muted">
           {formatNumber(result.total)} pelanggan
@@ -104,6 +111,11 @@ export default async function CustomersPage({
         <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })} className="admin-button admin-button-quiet" download>
           Unduh daftar (Excel/CSV)
         </a>
+        {exportIsCapped(result.total) && (
+          <small className="admin-muted">
+            File hanya berisi {formatNumber(REPORT_EXPORT_LIMIT)} pelanggan pertama dari {formatNumber(result.total)}. Persempit pencarian atau saringan untuk sisanya.
+          </small>
+        )}
       </p>
 
       <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties}>
