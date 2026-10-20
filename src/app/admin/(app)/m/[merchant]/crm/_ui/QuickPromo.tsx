@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoSendBlock } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoSendBlock } from "../_lib/promo-send-block";
 import { useId, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -278,9 +278,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       </details>
 
       <p className="admin-muted crm-sheet-note">
-        {count(audience)} orang sudah disaring: setuju terima promo, punya nomor
-        {screen.capDays > 0 ? `, belum dapat promo ${screen.capDays} hari terakhir` : ""}.
-        {measure && group.heldOut > 0 ? ` ${count(group.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : ""}
+        {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
       </p>
       {(error || (!sent && blocked)) && (
         <p className="admin-error" role="alert">
@@ -296,9 +294,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
           {pending
             ? "Mengirim…"
             : sendAt
-              ? audience > 0
-                ? `Jadwalkan untuk ${count(audience)} orang`
-                : "Jadwalkan"
+              ? "Jadwalkan"
               : `Kirim sekarang ke ${count(audience)} orang`}
         </button>
       )}
