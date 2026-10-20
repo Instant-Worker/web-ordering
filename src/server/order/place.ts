@@ -42,7 +42,7 @@ import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, 
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
-import { findTestPass, testOrderColumns } from "./test-orders";
+import { findTestPass, recomputeTableSession, testOrderColumns } from "./test-orders";
 
 /*
  * Orders guests place from Servana Order (a table QR, a takeaway link or the plain menu link). The
@@ -401,18 +401,6 @@ async function openTableSession(trx: Transaction<DB>, storeId: string, tableId: 
     .returning("id")
     .executeTakeFirstOrThrow();
   return created.id;
-}
-
-async function recomputeTableSession(trx: Transaction<DB>, sessionId: string) {
-  await sql`
-    UPDATE table_sessions ts SET
-      subtotal = t.subtotal, discount_total = t.discount_total, charge_total = t.charge_total, grand_total = t.grand_total
-    FROM (
-      SELECT coalesce(sum(subtotal), 0) AS subtotal, coalesce(sum(discount_total), 0) AS discount_total,
-             coalesce(sum(charge_total), 0) AS charge_total, coalesce(sum(grand_total), 0) AS grand_total
-        FROM orders WHERE table_session_id = ${sessionId} AND status <> 'cancelled'
-    ) t
-    WHERE ts.id = ${sessionId}`.execute(trx);
 }
 
 async function insertCharges(trx: Transaction<DB>, orderId: string, charges: readonly AppliedCharge[]) {

@@ -7,7 +7,7 @@ import { readFormAnswers } from "@/lib/ordering/forms";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
-import { deleteTestOrder } from "@/server/order/test-orders";
+import { deleteTestOrder, recomputeTableSession } from "@/server/order/test-orders";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
@@ -30,6 +30,9 @@ import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundP
 import { releaseIfNothingDue } from "./nothing-due";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 import { formatPercent } from "@/lib/counter/percent";
+
+// The bill's totals are written in one place, which leaves test orders out (#521).
+export { recomputeTableSession };
 
 /*
  * Orders taken on Servana Counter. The device sends dish and customization option ids with its own
@@ -718,19 +721,6 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
     })
     .where("id", "=", orderId)
     .execute();
-}
-
-/** The table's bill is the sum of its orders that were not cancelled. */
-export async function recomputeTableSession(db: Kysely<DB>, sessionId: string): Promise<void> {
-  await sql`
-    UPDATE table_sessions ts SET
-      subtotal = t.subtotal, discount_total = t.discount_total, charge_total = t.charge_total, grand_total = t.grand_total
-    FROM (
-      SELECT coalesce(sum(subtotal), 0) AS subtotal, coalesce(sum(discount_total), 0) AS discount_total,
-             coalesce(sum(charge_total), 0) AS charge_total, coalesce(sum(grand_total), 0) AS grand_total
-        FROM orders WHERE table_session_id = ${sessionId} AND status <> 'cancelled'
-    ) t
-    WHERE ts.id = ${sessionId}`.execute(db);
 }
 
 async function lockOrder(ctx: CounterContext, orderId: string) {

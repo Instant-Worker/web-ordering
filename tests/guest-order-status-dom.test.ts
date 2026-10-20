@@ -119,6 +119,27 @@ describe("the guest's order status page", () => {
     expect(host.textContent).not.toContain("sudah kami kembalikan");
   });
 
+  it("never asks the guest to pay at the counter for a Rp0 order, before or after it is done (#524)", () => {
+    const free = { paymentStatus: "pay_at_counter" as const, subtotal: 0, grandTotal: 0, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
+    for (const status of ["placed", "preparing", "completed"] as const) {
+      show(placed({ ...free, status }));
+      expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Tidak ada yang perlu dibayar.");
+      expect(host.textContent!.toLowerCase()).not.toContain("bayar di kasir");
+      const total = [...host.querySelectorAll(".success-card > div")].at(-1)!;
+      expect(total.textContent).toBe("TotalRp0");
+    }
+    order.value = { ...order.value, copy: getOrderingCopy("en"), locale: "en" };
+    show(placed({ ...free, status: "completed" }));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Nothing to pay.");
+    expect(host.textContent!.toLowerCase()).not.toContain("pay at the cashier");
+  });
+
+  it("still asks for payment at the counter when something is due", () => {
+    show(placed({}));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Tunjukkan nomor ini dan bayar di kasir.");
+    expect(host.textContent).toContain("Bayar di kasir");
+  });
+
   it("labels the total row from the bill words, which have no refund word (#387)", () => {
     const copy = getOrderingCopy("id");
     expect(copy.billLabel.paid).toBe("Lunas");
