@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoSendBlock } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoSendBlock } from "../_lib/promo-send-block";
 import { useId, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -197,7 +197,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
           {screen.groups.map((g) => (
             <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
               <input type="radio" name="kelompok" value={g.key} checked={g.key === group.key} onChange={() => setGroupKey(g.key)} disabled={sent} />
-              {g.label} · {count(measure ? g.audience : g.audience + g.heldOut)}
+              {promoChipLabel(g, { measure, scheduled: Boolean(sendAt) })}
             </label>
           ))}
         </div>

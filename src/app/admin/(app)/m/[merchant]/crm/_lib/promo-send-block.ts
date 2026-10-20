@@ -37,3 +37,13 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
   const held = state.measure && state.heldOut > 0 ? ` ${count(state.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : "";
   return `${count(state.audience)} orang sudah disaring: setuju terima promo, punya nomor${cap}.${held}`;
 }
+
+/**
+ * A group chip's text. For a send now it carries the screen's count (with the held-out guests when
+ * results are not measured, since they are sent to as well). With a date picked that count is
+ * today's, so the chip shows the label only (review 5588933791).
+ */
+export function promoChipLabel(group: { label: string; audience: number; heldOut: number }, state: { measure: boolean; scheduled: boolean }): string {
+  if (state.scheduled) return group.label;
+  return `${group.label} · ${count(state.measure ? group.audience : group.audience + group.heldOut)}`;
+}
