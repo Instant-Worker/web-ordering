@@ -71,6 +71,14 @@ async function loadMethod(ctx: CounterContext, code: string) {
   return { ...method, range };
 }
 
+const TEST_ORDER_UNPAID = "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.";
+
+/** Whether a table bill holds a test order: such a bill takes no money (ADR-058, #512). */
+async function billHoldsTestOrder(ctx: CounterContext, sessionId: string) {
+  const row = await ctx.db.selectFrom("orders").select("id").where("table_session_id", "=", sessionId).where("store_id", "=", ctx.device.storeId).where("is_test", "=", true).executeTakeFirst();
+  return Boolean(row);
+}
+
 export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   requirePermission(ctx.actor, "payment.take");
   if (Boolean(input.orderId) === Boolean(input.tableSessionId)) {
@@ -108,7 +116,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
   checkMethodRange(method.range, input.amount);
 
   const target = input.orderId ? { kind: "order" as const, id: input.orderId } : { kind: "session" as const, id: input.tableSessionId! };
-  // No money is taken for a test order (ADR-058); the database refuses it too.
+  // No money is taken for a test order, or for a table bill holding one (ADR-058, #512); the database refuses both too (0048, 0087).
   if (input.orderId) {
     const order = await ctx.db
       .selectFrom("orders")
@@ -116,7 +124,9 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
       .where("id", "=", input.orderId)
       .where("merchant_id", "=", ctx.device.merchantId)
       .executeTakeFirst();
-    if (order?.is_test) throw new CounterError("invalid_state", "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.");
+    if (order?.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNPAID);
+  } else if (await billHoldsTestOrder(ctx, input.tableSessionId!)) {
+    throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
   }
   await lockKey(ctx.db, `${target.kind}:${target.id}`);
   const { grandTotal, paid } = await balance(ctx, target);
@@ -244,6 +254,10 @@ export async function balance(ctx: CounterContext, target: { kind: "order" | "se
   if (session.status !== "open" && session.status !== "bill_requested") {
     throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
   }
+  // A bill holding a test order takes no money (ADR-058), as a test order on its own does: a cash,
+  // card or QRIS payment through the bill is refused here, before any QRIS code is made, and the
+  // payments trigger refuses the row too (0087, #512).
+  if (await billHoldsTestOrder(ctx, session.id)) throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
   await refuseWhileCounterQrisOpen(ctx, "table_session_id", session.id);
   return { grandTotal: Number(session.grand_total), paid: await paidAmount(ctx, "table_session_id", session.id) };
 }
