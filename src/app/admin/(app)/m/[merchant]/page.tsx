@@ -59,7 +59,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           <h1>Ringkasan</h1>
           <p className="admin-muted">
             Ringkasan penjualan {access.merchantName}
-            {where}, dihitung sama seperti laporan penjualan: hanya order yang sudah dibayar.
+            {where}, dihitung sama seperti laporan penjualan: hanya pesanan yang sudah dibayar.
           </p>
         </div>
       </header>

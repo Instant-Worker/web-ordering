@@ -424,8 +424,14 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
   const order = await getOrder(origin.db, origin.storeId, orderId);
   // A scheduled order's first tickets wait for its release time (ADR-043), and a guest order paid at
   // the counter's for its payment (#442); a reprint ("Cetak ulang dapur") is a person's call.
+  const held = await origin.db.selectFrom("orders").select(["kitchen_release_at", "kitchen_awaits_payment"]).where("id", "=", order.id).executeTakeFirstOrThrow();
+  // A guest order paid at the counter reaches the kitchen only once it is paid (#442), so not through a
+  // reprint either: that would give the kitchen its first ticket for food nobody paid for (#523). The flag
+  // is the one `releaseAwaitingKitchen` clears when the settling payment lands.
+  if (reprint && held.kitchen_awaits_payment) {
+    throw new CounterError("invalid_state", "Pesanan ini masuk dapur setelah lunas. Terima bayar dulu.", { reason: "awaits_payment" });
+  }
   if (!reprint) {
-    const held = await origin.db.selectFrom("orders").select(["kitchen_release_at", "kitchen_awaits_payment"]).where("id", "=", order.id).executeTakeFirstOrThrow();
     if (held.kitchen_awaits_payment) return { jobs: [] as PrintJobView[], unroutedItemIds: [] as string[], heldUntil: null };
     if (held.kitchen_release_at && held.kitchen_release_at.getTime() > origin.at.getTime()) {
       return { jobs: [] as PrintJobView[], unroutedItemIds: [] as string[], heldUntil: held.kitchen_release_at };

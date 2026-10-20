@@ -30,6 +30,23 @@ export function realOrder(alias = "o"): RawBuilder<SqlBool> {
   return sql<SqlBool>`NOT ${sql.ref(`${alias}.is_test`)}`;
 }
 
+/**
+ * A table's bill is the sum of its orders that were not cancelled, never a test order (ADR-058, #521).
+ * The one place a bill's totals are written: Counter, guest ordering and the test-order deletes all call
+ * it, in the transaction that changed the bill's orders.
+ */
+export async function recomputeTableSession(db: Kysely<DB>, sessionId: string): Promise<void> {
+  await sql`
+    UPDATE table_sessions ts SET
+      subtotal = t.subtotal, discount_total = t.discount_total, charge_total = t.charge_total, grand_total = t.grand_total
+    FROM (
+      SELECT coalesce(sum(subtotal), 0) AS subtotal, coalesce(sum(discount_total), 0) AS discount_total,
+             coalesce(sum(charge_total), 0) AS charge_total, coalesce(sum(grand_total), 0) AS grand_total
+        FROM orders o WHERE o.table_session_id = ${sessionId} AND o.status <> 'cancelled' AND ${realOrder("o")}
+    ) t
+    WHERE ts.id = ${sessionId}`.execute(db);
+}
+
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** A new pass for one store of the merchant; the token goes into the link Studio opens and is not stored. */
@@ -116,7 +133,8 @@ export const TEST_ORDER_MONEY_TABLES = ["payments", "refunds", "refund_items"] a
 async function deleteTestOrders(db: Kysely<DB>, orderIds: readonly string[]): Promise<number> {
   if (orderIds.length === 0) return 0;
   const run = async (trx: Kysely<DB>) => {
-    const tests = (await trx.selectFrom("orders").select("id").where("id", "in", [...orderIds]).where("is_test", "=", true).execute()).map((o) => o.id);
+    const rows = await trx.selectFrom("orders").select(["id", "table_session_id"]).where("id", "in", [...orderIds]).where("is_test", "=", true).execute();
+    const tests = rows.map((o) => o.id);
     if (tests.length === 0) return 0;
     const items = trx.selectFrom("order_items").select("id").where("order_id", "in", tests);
     const voids = trx.selectFrom("order_item_voids").select("id").where("order_id", "in", tests);
@@ -133,6 +151,11 @@ async function deleteTestOrders(db: Kysely<DB>, orderIds: readonly string[]): Pr
     await trx.deleteFrom("pos_followups").where("order_id", "in", tests).execute();
     await trx.deleteFrom("print_jobs").where("order_id", "in", tests).execute();
     const deleted = await trx.deleteFrom("orders").where("id", "in", tests).where("is_test", "=", true).executeTakeFirst();
+    // A bill that held one of them is summed again in this transaction, so its total never keeps an
+    // order that is gone (#521).
+    for (const sessionId of new Set(rows.map((o) => o.table_session_id).filter((id): id is string => id !== null))) {
+      await recomputeTableSession(trx, sessionId);
+    }
     return Number(deleted.numDeletedRows);
   };
   // Counter commands already run in a transaction; Studio and the sweep get their own.

@@ -41,7 +41,7 @@ export default async function SalesReportPage({
   const ordersLink = `/admin/m/${slug}/orders?${qs}`;
 
   const kpis = [
-    { label: "Order", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `yang sudah dibayar; ${formatNumber(s.cancelledOrders)} order batal tidak dihitung` : "yang sudah dibayar", color: "var(--crm-accent)" },
+    { label: "Pesanan", value: s.orders, format: "number" as const, note: s.cancelledOrders ? `yang sudah dibayar; ${formatNumber(s.cancelledOrders)} pesanan batal tidak dihitung` : "yang sudah dibayar", color: "var(--crm-accent)" },
     { label: "Penjualan kotor", value: s.gross, format: "rupiah" as const, note: "jumlah subtotal", color: "var(--crm-accent)" },
     { label: "Diskon", value: s.discounts, format: "rupiah" as const, note: "promo dan diskon kasir", color: "var(--crm-warm)" },
     { label: "Pajak & biaya", value: s.charges, format: "rupiah" as const, note: "pajak, servis, biaya lain", color: "var(--crm-warm)" },
@@ -49,7 +49,7 @@ export default async function SalesReportPage({
       label: "Penjualan bersih",
       value: s.net,
       format: "rupiah" as const,
-      note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per order`,
+      note: s.rounding ? `termasuk pembulatan ${formatIdr(s.rounding)}` : `rata-rata ${formatIdr(s.averageOrder)} per pesanan`,
       color: "var(--crm-good)",
     },
     { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "uang yang kembali ke tamu, sudah tidak masuk penjualan bersih", color: "var(--crm-bad)" },
@@ -89,47 +89,47 @@ export default async function SalesReportPage({
         <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
           <strong>Belum ada penjualan dibayar. {formatNumber(s.unpaidOrders)} pesanan belum dibayar.</strong>
           <span>Penjualan masuk laporan setelah pesanannya dibayar.</span>
-          <Link href={ordersLink}>Buka daftar order</Link>
+          <Link href={ordersLink}>Buka daftar pesanan</Link>
         </section>
       ) : s.orders === 0 ? (
         <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
           <strong>Belum ada penjualan di periode ini</strong>
-          <span>Pilih rentang tanggal lain, atau lihat semua order termasuk yang batal di halaman Order.</span>
-          <Link href={ordersLink}>Buka daftar order</Link>
+          <span>Pilih rentang tanggal lain, atau lihat semua pesanan termasuk yang batal di halaman Pesanan.</span>
+          <Link href={ordersLink}>Buka daftar pesanan</Link>
         </section>
       ) : (
         <>
           <section className="crm-card crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>
             <header>
               <h2>Penjualan bersih per hari</h2>
-              <Link href={ordersLink}>Lihat order</Link>
+              <Link href={ordersLink}>Lihat pesanan</Link>
             </header>
             <BarChart
-              label={`Penjualan bersih ${formatIdr(s.net)} dari ${formatNumber(s.orders)} order dalam ${report.daily.length} hari`}
+              label={`Penjualan bersih ${formatIdr(s.net)} dari ${formatNumber(s.orders)} pesanan dalam ${report.daily.length} hari`}
               data={report.daily.map((d) => ({
                 key: d.date,
                 axis: dayLabel(d.date),
                 value: d.net,
-                title: `${dayLabel(d.date)}: ${formatNumber(d.orders)} order, ${formatIdr(d.net)}`,
+                title: `${dayLabel(d.date)}: ${formatNumber(d.orders)} pesanan, ${formatIdr(d.net)}`,
               }))}
             />
           </section>
 
           <section className="crm-card crm-section crm-rise" style={{ "--i": 8 } as CSSProperties}>
             <header>
-              <h2>Order per jam (jam lokal tiap cabang)</h2>
+              <h2>Pesanan per jam (jam lokal tiap cabang)</h2>
               <span className="admin-muted">
                 paling ramai {String(busiest.hour).padStart(2, "0")}.00-{String(busiest.hour).padStart(2, "0")}.59
               </span>
             </header>
             <BarChart
-              label={`Order per jam menurut jam lokal tiap cabang, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} order`}
+              label={`Pesanan per jam menurut jam lokal tiap cabang, paling ramai pukul ${busiest.hour} dengan ${formatNumber(busiest.orders)} pesanan`}
               axisEvery={3}
               data={report.hours.map((h) => ({
                 key: String(h.hour),
                 axis: `${String(h.hour).padStart(2, "0")}`,
                 value: h.orders,
-                title: `${String(h.hour).padStart(2, "0")}.00: ${formatNumber(h.orders)} order, ${formatIdr(h.net)}`,
+                title: `${String(h.hour).padStart(2, "0")}.00: ${formatNumber(h.orders)} pesanan, ${formatIdr(h.net)}`,
               }))}
             />
           </section>
@@ -196,7 +196,7 @@ export default async function SalesReportPage({
                 rows={report.channels.map((c) => ({
                   label: channelLabel(c.channel),
                   value: c.net,
-                  display: `${formatIdr(c.net)} · ${formatNumber(c.orders)} order`,
+                  display: `${formatIdr(c.net)} · ${formatNumber(c.orders)} pesanan`,
                   color: "var(--crm-warm)",
                 }))}
               />
