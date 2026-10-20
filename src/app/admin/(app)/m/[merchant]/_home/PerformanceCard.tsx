@@ -159,7 +159,7 @@ export function PerformanceCard({ slug, performance: p }: { slug: string; perfor
                 <>
                   {channelLabel(p.topChannel.channel)}{" "}
                   <small>
-                    {formatIdr(p.topChannel.net)} · {formatNumber(p.topChannel.orders)} order
+                    {formatIdr(p.topChannel.net)} · {formatNumber(p.topChannel.orders)} pesanan
                   </small>
                 </>
               ) : (
