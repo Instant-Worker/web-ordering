@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
@@ -78,8 +79,14 @@ export function validateQuickPromo(input: QuickPromoInput): void {
 }
 
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
-function oneOffName(label: string, key: string): string {
-  return `${label.trim().slice(0, 60)} · ${key.slice(0, 12)}`;
+/**
+ * The hidden group's name, unique per merchant (crm_segments' name index). It ends in a hash of the
+ * whole creation key: the first 12 characters were not enough, since keys share prefixes such as
+ * "saran-" or "lagi-", and a cancelled suggestion sent again collided (#511 CI). The same key still
+ * gives the same name, so a repeated tap stays one promo.
+ */
+export function oneOffName(label: string, key: string): string {
+  return `${label.trim().slice(0, 60)} · ${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
 }
 
 async function lockCreationKey(trx: CrmTx, merchantId: string, key: string) {

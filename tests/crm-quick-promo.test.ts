@@ -22,7 +22,7 @@ import {
   type OutgoingMessage,
   type SendResult,
 } from "@/server/crm/messaging";
-import { SEND_GRACE_MS, createQuickPromo, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
@@ -77,6 +77,20 @@ class UnconfiguredSender implements MessageSender {
     throw new ProviderNotConfigured("Template WhatsApp belum punya ID Qontak.");
   }
 }
+
+describe("hidden group name of a one-off promo (#511 CI)", () => {
+  it("differs for keys that share a long prefix", () => {
+    expect(oneOffName("Ajak balik", "saran-batal-0001")).not.toBe(oneOffName("Ajak balik", "saran-batal-0002"));
+    const uuidA = "saran-0f1e2d3c-aaaa-4bbb-8ccc-000000000001";
+    const uuidB = "saran-0f1e2d3c-aaaa-4bbb-8ccc-000000000002";
+    expect(oneOffName("Ajak balik", uuidA)).not.toBe(oneOffName("Ajak balik", uuidB));
+  });
+
+  it("stays the same for the same key, and fits the 80-character limit", () => {
+    expect(oneOffName("Ajak balik", "saran-batal-0001")).toBe(oneOffName(" Ajak balik ", "saran-batal-0001"));
+    expect(oneOffName("x".repeat(200), `lagi-${"f".repeat(36)}`).length).toBeLessThanOrEqual(80);
+  });
+});
 
 describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", () => {
   let db: Kysely<DB>;
@@ -142,6 +156,15 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(await c.selectFrom("crm_voucher_programs").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(1);
     expect(await listSegments(c, menu.merchantId)).toEqual([]);
     expect(await listVoucherPrograms(c, menu.merchantId)).toEqual([]);
+  });
+
+  it("makes two promos with the same name from keys that share a long prefix (#511 CI)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-awalan", 3, "08137050");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0001", templateId: promoTemplate }), known, null, at(1));
+    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0002", templateId: promoTemplate }), known, null, at(1));
+    expect(second.created).toBe(true);
+    expect(second.campaignId).not.toBe(first.campaignId);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
   });
 
   it("makes nothing when one part fails, and refuses another merchant's message or dish", async () => {
