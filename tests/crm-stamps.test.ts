@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { debitPoints, listLedger } from "@/server/crm/points";
+import { debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points";
 import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
 import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
@@ -333,6 +333,14 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       for (let i = 0; i < 4; i++) customerId = (await visit(menu, phone, at(i))).customerId;
       expect(await balance(customerId)).toBe(8); // Rp28.000 → 2 points, four times
       expect(await rewards(menu, customerId)).toHaveLength(0);
+    });
+
+    it("refuses paying for an order with stamps", async () => {
+      const { menu } = await fullCardMerchant("kartu-tanpa-bayar");
+      const { customerId } = await visit(menu, nextPhone(), at(0));
+      await expect(
+        holdPointsForOrder(crm, { merchantId: menu.merchantId, customerId, orderId: crypto.randomUUID(), points: 1, orderSubtotal: 50_000, now: at(1) }),
+      ).rejects.toThrow("Program ini memakai kartu stempel.");
     });
 
     it("refuses point rewards in stamp mode", async () => {
