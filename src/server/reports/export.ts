@@ -70,8 +70,8 @@ export function* salesCsvLines(report: SalesReport, filter: ReportFilter, storeN
   yield csvLine(["Catatan", SALES_RULE]);
   yield csvLine(["Catatan", REFUND_RULE]);
   yield csvLine(["Catatan", "Per jam memakai jam lokal tiap toko"]);
-  yield csvLine(["Ringkasan", "Order dihitung", s.orders]);
-  yield csvLine(["Ringkasan", "Order batal", s.cancelledOrders]);
+  yield csvLine(["Ringkasan", "Pesanan dihitung", s.orders]);
+  yield csvLine(["Ringkasan", "Pesanan batal", s.cancelledOrders]);
   yield csvLine(["Ringkasan", "Penjualan kotor", null, null, s.gross]);
   yield csvLine(["Ringkasan", "Diskon", null, null, s.discounts]);
   yield csvLine(["Ringkasan", "Pajak & biaya", null, null, s.charges]);

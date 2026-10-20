@@ -73,7 +73,7 @@ Writes (each is a command; the command type is what a sync push uses):
 | `DELETE orders/:id/discounts/:discountId` | `order.remove_discount` | none | `order.discount`, or `order.create` for the cashier whose manager approval the discount carries; anyone else gets `403` with `details.reason` `manager_required` and a message naming who can |
 | `POST orders/:id/cancel` | `order.cancel` | `{ reason, wasted?, lines?: [{ itemId, wasted }], approvalId? }` (`wasted` per line in `lines`, else the body's, else `false`) | `order.create` if the kitchen has nothing; otherwise `order.void` or a manager's approval, as for a void (#363). The answer is the order plus `refundsGiven`, the refunds this cancel made; the order's `refunds` lists every refund on it, so the "kembalikan" notice reads `refundsGiven` (#426) |
 | `DELETE orders/:id` | `order.delete_test` | none; online only; test orders only (`invalid_state` for any other order) | `order.cancel` |
-| `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | |
+| `POST orders/:id/print-kitchen` | `print.kitchen` | `{ reprint? }` | A reprint of a guest order still waiting for its counter payment (`kitchenAwaitsPayment`) is `409 invalid_state` with `details.reason: "awaits_payment"`: it reaches the kitchen once paid (#442, #523), and the order sheet hides the button meanwhile |
 | `POST payments` | `payment.create` | `{ id, orderId \| tableSessionId, method, amount, tendered?, referenceNo?, edcTerminalId?, cardLast4?, confirmDuplicateReference?, printReceipt?, shiftId? }` | `payment.take` |
 | `POST table-sessions` | `table_session.open` | `{ id, tableId, guestCount? }` | `table.manage` |
 | `POST table-sessions/:id/move` | `table_session.move` | `{ toTableId }` | `table.manage` |

@@ -12,7 +12,7 @@ vi.mock("server-only", () => ({}));
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { TEST_ORDER_CHILD_TABLES, TEST_ORDER_MONEY_TABLES, countTestOrders, createTestPass, deleteMerchantTestOrders, deleteTestOrder, sweepExpiredTestOrders, realOrder } =
   await import("@/server/order/test-orders");
-const { applyDiscount, cancelOrder, deleteTestOrderAtCounter, voidItems } = await import("@/server/counter/orders");
+const { applyDiscount, cancelOrder, deleteTestOrderAtCounter, recomputeTableSession, voidItems } = await import("@/server/counter/orders");
 const { requestApproval } = await import("@/server/counter/approvals");
 const { CounterError } = await import("@/server/counter/errors");
 const { salesReport } = await import("@/server/reports/sales");
@@ -21,7 +21,8 @@ const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { takeOrderStock } = await import("@/server/payments/settlement");
 const { takeOrderIngredients } = await import("@/server/costing/deduction");
 const { createMerchantAccount } = await import("@/server/onboarding/service");
-const { settle } = await import("@/server/counter/payments");
+const { balance, settle } = await import("@/server/counter/payments");
+const { closeTableSession, listTables } = await import("@/server/counter/tables");
 type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
@@ -316,6 +317,85 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     expect(await deleteMerchantTestOrders(db, MERCHANT, [STORE])).toBe(1);
     expect(await db.selectFrom("orders").select("id").where("id", "=", id).executeTakeFirst()).toBeUndefined();
     expect(await countTestOrders(db, MERCHANT)).toBe(0);
+  });
+
+  it("leaves a test order out of a table bill's total, and lowers the total when the test order is deleted at Counter or swept (#521)", async () => {
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-1").executeTakeFirstOrThrow();
+    const bill = (await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr" }).returning("id").executeTakeFirstOrThrow()).id;
+    let n = 0;
+    const onBill = (total: number, test: boolean) =>
+      db
+        .insertInto("orders")
+        .values({
+          merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: `B${String(++n).padStart(3, "0")}`,
+          subtotal: total, grand_total: total, rounding_mode: "none", status: "placed", payment_status: "on_bill", table_session_id: bill,
+          ...(test ? { is_test: true, test_expires_at: new Date(NOON.getTime() + 24 * 3600_000) } : {}),
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+    const total = async () => Number((await db.selectFrom("table_sessions").select("grand_total").where("id", "=", bill).executeTakeFirstOrThrow()).grand_total);
+    // What the bill read before #521, with the test order counted in.
+    const stale = (amount: number) => db.updateTable("table_sessions").set({ subtotal: amount, grand_total: amount }).where("id", "=", bill).execute();
+
+    await onBill(30_000, false);
+    const atCounter = (await onBill(12_000, true)).id;
+    await recomputeTableSession(db, bill);
+    expect(await total()).toBe(30_000);
+
+    const member = await db.selectFrom("memberships").select(["id", "user_id"]).where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow();
+    const device = await db.selectFrom("ordering_devices").select(["id", "code", "name"]).where("store_id", "=", STORE).executeTakeFirstOrThrow();
+    const ctx = {
+      db,
+      device: { id: device.id, code: device.code, name: device.name, storeId: STORE, storeCode: "TBT", storeName: "Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT, merchantSlug: "nostro-cafe", merchantName: "Nostro" },
+      actor: { sessionId: null, membershipId: member.id, userId: member.user_id, fullName: "Kasir", email: "kasir@uji.test", roleName: "Owner", permissions: new Set(["order.create", "order.cancel", "payment.take"]) },
+      now: NOON,
+      at: NOON,
+      offline: false,
+      orderBaseUrl: null,
+    } as unknown as CounterContext;
+
+    await stale(42_000);
+    expect(await deleteTestOrderAtCounter(ctx, { orderId: atCounter })).toEqual({ orderId: atCounter, deleted: true });
+    expect(await total()).toBe(30_000);
+
+    await onBill(9_000, true);
+    await stale(39_000);
+    const swept = await sweepExpiredTestOrders(db, new Date(NOON.getTime() + 25 * 3600_000));
+    expect(swept.deleted).toBeGreaterThanOrEqual(1);
+    expect(await total()).toBe(30_000);
+
+    // With the test orders gone, the bill takes payment for the real order's total.
+    expect(await balance(ctx, { kind: "session", id: bill })).toMatchObject({ grandTotal: 30_000, paid: 0 });
+  });
+
+  it("lets Counter close a bill whose only live order is a test order, and does not count it on the table (review 5588463811 of #528)", async () => {
+    const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).where("qr_token", "=", "dev-table-2").executeTakeFirstOrThrow();
+    const bill = (await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, opened_via: "qr" }).returning("id").executeTakeFirstOrThrow()).id;
+    await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: "C001",
+        subtotal: 15_000, grand_total: 15_000, rounding_mode: "none", status: "placed", payment_status: "on_bill", table_session_id: bill,
+        is_test: true, test_expires_at: new Date(NOON.getTime() + 24 * 3600_000),
+      })
+      .execute();
+    const member = await db.selectFrom("memberships").select(["id", "user_id"]).where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow();
+    const device = await db.selectFrom("ordering_devices").select(["id", "code", "name"]).where("store_id", "=", STORE).executeTakeFirstOrThrow();
+    const ctx = {
+      db,
+      device: { id: device.id, code: device.code, name: device.name, storeId: STORE, storeCode: "TBT", storeName: "Tebet", timezone: "Asia/Jakarta", merchantId: MERCHANT, merchantSlug: "nostro-cafe", merchantName: "Nostro" },
+      actor: { sessionId: null, membershipId: member.id, userId: member.user_id, fullName: "Kasir", email: "kasir@uji.test", roleName: "Owner", permissions: new Set(["table.manage"]) },
+      now: NOON,
+      at: NOON,
+      offline: false,
+      orderBaseUrl: null,
+    } as unknown as CounterContext;
+
+    const onTable = (await listTables({ db, device: ctx.device, now: NOON })).find((t) => t.session?.id === bill);
+    expect(onTable?.session?.orderCount).toBe(0);
+
+    await closeTableSession(ctx, { tableSessionId: bill });
+    expect((await db.selectFrom("table_sessions").select("status").where("id", "=", bill).executeTakeFirstOrThrow()).status).toBe("cancelled");
   });
 
   it("knows every table that points at a test order's rows without a cascade, at any depth, so a new one cannot break the sweep", async () => {

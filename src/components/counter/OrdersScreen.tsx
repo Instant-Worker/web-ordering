@@ -20,6 +20,7 @@ import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
 import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
+import { canReprintKitchen } from "@/lib/counter/kitchen-reprint";
 import { formatPercent } from "@/lib/counter/percent";
 
 /* Orders at this store: the open ones (earlier days included) or everything today, with payment and reprints. */
@@ -369,9 +370,11 @@ export function OrderSheet({
             </>
           ) : (
             <>
-              <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => void run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
-                Cetak ulang dapur
-              </button>
+              {canReprintKitchen(order) ? (
+                <button type="button" className="c-btn c-btn-ghost" disabled={busy} onClick={() => void run("Tiket dapur dikirim ulang.", () => client.send("POST", `orders/${order.id}/print-kitchen`, { reprint: true }))}>
+                  Cetak ulang dapur
+                </button>
+              ) : null}
               {order.table && snapshot?.config?.printing?.tableChecker ? (
                 <button
                   type="button"

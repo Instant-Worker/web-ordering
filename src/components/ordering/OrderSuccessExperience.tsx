@@ -85,6 +85,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
   if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
   const onBill = order.paymentStatus === "on_bill";
+  // A Rp0 order paid at the counter has nothing due: no pay prompt and a plain "Total" (#524).
+  const nothingDue = order.paymentStatus === "pay_at_counter" && order.grandTotal === 0;
   return (
     <main className="success-screen">
       <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
@@ -105,6 +107,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
                 ? copy.orderPartlyRefunded
                 : onBill && order.tableCode
                 ? copy.orderReceivedBill(order.tableCode)
+                : nothingDue
+                ? copy.orderNothingDue
                 : copy.orderReceivedCounter}
       </p>
       {refundOnly && refundPaused ? (
@@ -127,7 +131,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
-        <OrderBill order={order} copy={copy} totalLabel={billTotalLabel(order.paymentStatus, copy)} />
+        <OrderBill order={order} copy={copy} totalLabel={nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
       </section>
       {order.status === "completed" ? <OrderFeedback orderId={order.id} /> : null}
       {/* Only once the server has the order as paid; the card asks the server whether it may play. */}

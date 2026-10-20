@@ -158,7 +158,21 @@ describe.skipIf(!testDatabaseUrl)("shift totals and cash at the till against Pos
     // Counter refuses it as it refuses paying a test order on its own.
     const refused = await call("POST", "payments", { body: { id: randomUUID(), tableSessionId: bill.id, method: "cash_at_counter", amount: 7_000 } });
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toMatchObject({ code: "invalid_state", message: "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba." });
+    expect(refused.body.error).toMatchObject({ code: "invalid_state", message: "Pesanan uji tidak dibayar. Hapus pesanan ini setelah selesai mencoba.", details: { reason: "test_order" } });
+
+    // The same answer, reason included, for a test order paid on its own (#521).
+    const alone = await db
+      .insertInto("orders")
+      .values({
+        merchant_id: MERCHANT, store_id: STORE, source: "qr_table", channel: "dine_in", business_date: DAY, order_no: `A${String(++orderNo).padStart(3, "0")}`,
+        subtotal: 7_000, grand_total: 7_000, rounding_mode: "none", status: "placed", payment_status: "pay_at_counter",
+        is_test: true, test_expires_at: new Date(NOON.getTime() + 3_600_000),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const aloneRefused = await call("POST", "payments", { body: { id: randomUUID(), orderId: alone.id, method: "cash_at_counter", amount: 7_000 } });
+    expect(aloneRefused.status).toBe(409);
+    expect(aloneRefused.body.error).toMatchObject({ code: "invalid_state", details: { reason: "test_order" } });
 
     // The database refuses the row too (0087), whoever writes it.
     const cash = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "cash_at_counter").executeTakeFirstOrThrow();

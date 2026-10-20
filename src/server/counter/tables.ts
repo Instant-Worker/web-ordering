@@ -3,6 +3,7 @@ import type { DB } from "@/server/db/types";
 import { lockKey, requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
+import { realOrder } from "@/server/order/test-orders";
 import { getOrder } from "./orders";
 import { businessDateAt } from "./time";
 
@@ -28,7 +29,7 @@ export async function listTables(ctx: Pick<CounterContext, "db" | "device"> & { 
       "s.guest_count",
       "s.opened_at",
       "s.grand_total",
-      sql<number>`(SELECT count(*)::int FROM orders o WHERE o.table_session_id = s.id AND o.status <> 'cancelled')`.as("order_count"),
+      sql<number>`(SELECT count(*)::int FROM orders o WHERE o.table_session_id = s.id AND o.status <> 'cancelled' AND ${realOrder("o")})`.as("order_count"),
     ])
     .where("t.store_id", "=", ctx.device.storeId)
     .where("t.is_active", "=", true)
@@ -202,6 +203,8 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
       .select("id")
       .where("table_session_id", "=", session.id)
       .where("status", "!=", "cancelled")
+      // A test order is not owed money, so it does not hold the bill open (review 5588463811 of #528).
+      .where(realOrder("orders"))
       .executeTakeFirst();
     if (live) throw new CounterError("invalid_state", "Bill meja ini belum lunas.", { reason: "unpaid" });
   }
