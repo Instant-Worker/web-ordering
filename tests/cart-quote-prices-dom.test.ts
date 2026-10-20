@@ -46,11 +46,11 @@ const quote = (lineTotal: number): OrderQuote => ({
   payment: "counter", minOrderAmount: 0, preorder: null, lineTotals: [lineTotal],
 });
 
-function context() {
+function context(lines: CartLine[] = [line]) {
   return {
     tenant: { ...tenant, guestPayment: { DINE_IN: "counter", TAKEAWAY: "counter" } },
     menu,
-    cart: { tenantId: tenant.id, serviceMode: "TAKEAWAY", lines: [line] },
+    cart: { tenantId: tenant.id, serviceMode: "TAKEAWAY", lines },
     copy,
     locale: "id",
     setLocale: () => undefined,
@@ -114,5 +114,32 @@ describe("the cart after the server reprices it (#520)", () => {
     const text = host.textContent ?? "";
     expect(host.querySelector(".cart-line strong")?.textContent).toContain("Rp25.000");
     expect(text).not.toContain(copy.linePricesUpdated);
+  });
+
+  /** The guest taps + or − on the cart: the lines change and the next quote is not back yet. */
+  async function changeLines(lines: CartLine[]) {
+    order.value = context(lines);
+    // The same tree as `showAndQuote`, so the cart stays mounted as it does on the page.
+    await act(async () => root!.render(createElement(Profiler, { id: "cart", onRender: () => void (commits += 1) }, createElement(CartExperience))));
+  }
+  const shownLineTotals = () => [...host.querySelectorAll(".cart-line .cart-line__actions > strong")].map((el) => el.textContent);
+
+  it("keeps the server's unit price while the next quote is on its way, so + never flashes the old price (#525 QA N1)", async () => {
+    requestQuote.mockResolvedValue({ ok: true, value: quote(27000) });
+    await showAndQuote();
+    requestQuote.mockReturnValue(new Promise(() => undefined));
+    await changeLines([{ ...line, quantity: 3 }]);
+    // 3 x the server's Rp13.500, not 3 x the cart's Rp12.500.
+    expect(shownLineTotals()).toEqual(["Rp40.500"]);
+    expect(host.querySelector(".checkout-dock__total strong")?.textContent).toBe("Rp40.500");
+    expect(host.textContent).toContain(copy.linePricesUpdated);
+  });
+
+  it("prices a line the last quote never saw at the cart's own price until its quote comes (#525 QA N1)", async () => {
+    requestQuote.mockResolvedValue({ ok: true, value: quote(27000) });
+    await showAndQuote();
+    requestQuote.mockReturnValue(new Promise(() => undefined));
+    await changeLines([line, { ...line, id: "line-2", quantity: 1, note: "Tanpa gula" }]);
+    expect(shownLineTotals()).toEqual(["Rp27.000", "Rp12.500"]);
   });
 });

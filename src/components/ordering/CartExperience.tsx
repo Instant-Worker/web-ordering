@@ -8,7 +8,7 @@ import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
 import { motionDuration } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
-import type { MenuItem, OrderQuote } from "@/types/ordering";
+import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
 import { ItemSheet } from "./ItemSheet";
 import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
@@ -52,12 +52,11 @@ export function CartExperience() {
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
     }, motionDuration.base);
   }
-  const promoQuote = useCartQuote();
+  const { quote: promoQuote, unitPrices } = useCartQuote();
   // The server's price for each line once its quote differs from what the cart holds, e.g. back from
   // checkout after Studio changed a price (#520); the cart's own prices otherwise.
-  // `useCartQuote` returns only a quote for these very lines, so it is matched to them as is.
-  const linePrices = checkoutLineTotals(cart.lines, promoQuote?.lineTotals ? { signature: "", totals: promoQuote.lineTotals } : null, "");
-  const total = promoQuote ? promoQuote.subtotal : getCartTotal(cart.lines);
+  const linePrices = cartLineTotals(cart.lines, promoQuote, unitPrices);
+  const total = promoQuote ? promoQuote.subtotal : linePrices.totals.reduce((sum, value) => sum + value, 0);
   const discountTotal = promoQuote?.discountTotal ?? 0;
   const totals = { line_count: cart.lines.length, item_count: getCartQuantity(cart.lines), subtotal_rupiah: total };
   // The cart as the guest found it when the page opened.
@@ -276,13 +275,13 @@ export function CartExperience() {
  * shows one the server would not apply. A quote for an older cart is dropped; one that only agrees with
  * the cart is not kept, so it changes nothing on screen.
  */
-function useCartQuote(): OrderQuote | null {
+function useCartQuote(): { quote: OrderQuote | null; unitPrices: ReadonlyMap<string, number> } {
   const { tenant, cart, entry } = useOrder();
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const guestPayment = serviceMode ? tenant.guestPayment?.[serviceMode] : undefined;
   const priced = guestPayment === "counter" || guestPayment === "bill" || (guestPayment === "online" && Boolean(tenant.onlinePayment));
   const signature = cartSignature(serviceMode ?? null, cart.lines);
-  const [quoted, setQuoted] = useState<{ signature: string; quote: OrderQuote } | null>(null);
+  const [quoted, setQuoted] = useState<{ signature: string; quote: OrderQuote; unitPrices: ReadonlyMap<string, number> } | null>(null);
   useEffect(() => {
     if (!priced || !serviceMode || !cart.lines.length) return;
     let current = true;
@@ -291,7 +290,7 @@ function useCartQuote(): OrderQuote | null {
       // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
       if (!current || !result.ok) return;
       const quote = result.value;
-      if (quote.discountTotal > 0 || quote.subtotal !== getCartTotal(cart.lines)) setQuoted({ signature, quote });
+      if (quote.discountTotal > 0 || quote.subtotal !== getCartTotal(cart.lines)) setQuoted({ signature, quote, unitPrices: unitPricesOf(cart.lines, quote) });
     }, 400);
     return () => {
       current = false;
@@ -299,5 +298,34 @@ function useCartQuote(): OrderQuote | null {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
   }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id]);
-  return quoted && quoted.signature === signature ? quoted.quote : null;
+  return { quote: quoted && quoted.signature === signature ? quoted.quote : null, unitPrices: quoted?.unitPrices ?? NO_PRICES };
+}
+
+const NO_PRICES: ReadonlyMap<string, number> = new Map();
+
+/** The server's price for one unit of each quoted line, by line id; a total that does not divide evenly is left out. */
+function unitPricesOf(lines: readonly CartLine[], quote: OrderQuote): ReadonlyMap<string, number> {
+  const totals = quote.lineTotals;
+  if (!totals || totals.length !== lines.length) return NO_PRICES;
+  return new Map(
+    lines.flatMap((line, index) => {
+      const unit = totals[index] / line.quantity;
+      return Number.isSafeInteger(unit) ? [[line.id, unit] as const] : [];
+    }),
+  );
+}
+
+/**
+ * What each cart line costs on screen. With a quote for these very lines, the server's totals. While the
+ * next quote is on its way after "+" or "−", a line the last quote priced keeps that unit price, so the
+ * old price never flashes back (#525 QA N1); a line it never saw shows the cart's own until its quote.
+ */
+function cartLineTotals(lines: readonly CartLine[], quote: OrderQuote | null, unitPrices: ReadonlyMap<string, number>) {
+  if (quote?.lineTotals) return checkoutLineTotals(lines, { signature: "", totals: quote.lineTotals }, "");
+  const own = lines.map(getCartLineTotal);
+  const totals = lines.map((line, index) => {
+    const unit = unitPrices.get(line.id);
+    return unit === undefined ? own[index] : unit * line.quantity;
+  });
+  return { totals, changed: totals.some((value, index) => value !== own[index]) };
 }
