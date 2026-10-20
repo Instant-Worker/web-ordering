@@ -3,11 +3,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { customerSummary, favouritesLine, skippedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
-import { listCustomers, updateProfile, type CustomerFilter } from "@/server/crm/customers";
+import { customerExportHref, type CustomerListState } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
+import { CUSTOMER_FILTERS, listCustomers, updateProfile, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { GIVE_VOUCHER_DAYS, giveReward, giveVoucher } from "@/server/crm/give-voucher";
 import { listCustomerMessages, saveTemplate } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { listMemberReport, memberReportCsv, parseMemberFilters } from "@/server/crm/member-report";
 import { ensureProgram } from "@/server/crm/program";
 import { monthStart } from "@/server/crm/time";
 import { listCustomerVouchers, listVoucherPrograms, voidVoucher } from "@/server/crm/vouchers";
@@ -115,13 +117,72 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
     const elsewhere = await order(other, "081390000001", new Date(now.getTime() - 2 * day));
     await updateProfile(c, other.merchantId, elsewhere, { name: "Lain", birthDate: "1990-10-05" });
 
+    // Last came seven months ago: past the lapsed rule's 180 days, so not "Lama tidak datang" (PM CRM on #511).
+    const ancient = await order(menu, "081390000004", new Date("2026-03-10T05:00:00Z"));
+
     const ids = async (filter: CustomerFilter) =>
       (await listCustomers(c, menu.merchantId, { filter, now })).items.map((item) => item.id).sort();
-    expect(await ids("all")).toEqual([fresh, lapsed, gold].sort());
+    expect(await ids("all")).toEqual([fresh, lapsed, gold, ancient].sort());
     expect(await ids("new")).toEqual([fresh]);
     expect(await ids("lapsed")).toEqual([lapsed]);
     expect(await ids("top_level")).toEqual([gold]);
     expect(await ids("birthday")).toEqual([lapsed]);
+  });
+
+  it("downloads the rows the list shows, for every chip, a search and a sort (review of #511, major 2)", async () => {
+    const menu = await seedMerchant(db, "unduh-a");
+    const other = await seedMerchant(db, "unduh-b");
+    await ensureProgram(c, menu.merchantId);
+    const fresh = await order(menu, "081394000001", new Date(now.getTime() - 2 * day));
+    const lapsed = await order(menu, "081394000002", new Date("2026-08-01T05:00:00Z"));
+    await order(menu, "081394000002", new Date("2026-08-15T05:00:00Z"));
+    const gold = await order(menu, "081394000003", new Date("2026-09-20T05:00:00Z"));
+    await order(menu, "081394000004", new Date("2026-03-10T05:00:00Z"));
+    await updateProfile(c, menu.merchantId, lapsed, { name: "Tamu lama", birthDate: "1990-10-02" });
+    const goldTier = await c.selectFrom("crm_tiers").select("id").where("merchant_id", "=", menu.merchantId).orderBy("rank", "desc").executeTakeFirstOrThrow();
+    await c.updateTable("crm_customers").set({ tier_id: goldTier.id }).where("id", "=", gold).execute();
+    await order(other, "081394000001", new Date(now.getTime() - 2 * day));
+
+    const base = `/admin/m/unduh-a/crm/customers`;
+    const states: CustomerListState[] = [
+      ...CUSTOMER_FILTERS.map((f) => ({ filter: f.key })),
+      { q: "Tamu lama" },
+      { q: "Tamu lama", filter: "lapsed" },
+      { q: "081394", sort: "spend" },
+      { filter: "all", sort: "new" },
+    ];
+    for (const state of states) {
+      const list = await listCustomers(c, menu.merchantId, {
+        search: state.q,
+        filter: state.filter as CustomerFilter | undefined,
+        sort: state.sort as CustomerListQuery["sort"],
+        pageSize: 100,
+        now,
+      });
+      const href = customerExportHref(base, state);
+      const filters = { ...parseMemberFilters(new URL(href, "https://studio.test").searchParams), now };
+      const file = await listMemberReport(c, menu.merchantId, filters, { scope: null, pageSize: 100 });
+      const label = JSON.stringify(state);
+      expect(file.total, label).toBe(list.total);
+      expect(file.items.map((r) => r.id).sort(), label).toEqual(list.items.map((r) => r.id).sort());
+      const csv = await memberReportCsv(c, menu.merchantId, filters, { scope: null, fullContact: true, storeName: () => "" });
+      expect(csv.rows, label).toBe(list.total);
+    }
+    // Sorted by spend, the file keeps the list's order.
+    const bySpend = await listCustomers(c, menu.merchantId, { sort: "spend", pageSize: 100, now });
+    const spendFile = await listMemberReport(
+      c,
+      menu.merchantId,
+      { ...parseMemberFilters(new URL(customerExportHref(base, { sort: "spend" }), "https://studio.test").searchParams), now },
+      { scope: null, pageSize: 100 },
+    );
+    expect(spendFile.items.map((r) => r.totalSpent)).toEqual(bySpend.items.map((r) => r.totalSpent));
+    // The reverse case: the chips really narrow the file; "Semua" is everyone of this merchant only.
+    const everyone = await listMemberReport(c, menu.merchantId, { ...parseMemberFilters(new URLSearchParams()), now }, { scope: null, pageSize: 100 });
+    expect(everyone.total).toBe(4);
+    const lapsedFile = await listMemberReport(c, menu.merchantId, { ...parseMemberFilters(new URLSearchParams("filter=lapsed")), now }, { scope: null, pageSize: 100 });
+    expect(lapsedFile.items.map((r) => r.id)).toEqual([lapsed]);
+    expect(fresh).not.toBe(lapsed);
   });
 
   it("gives one one-off voucher for a double tap, hidden from the voucher list, and Batalkan voids it", async () => {
