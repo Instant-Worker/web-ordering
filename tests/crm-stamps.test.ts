@@ -127,6 +127,25 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     await expect(saveProgram(crm, menu.merchantId, PROGRAM_DEFAULTS)).rejects.toThrow(PROGRAM_MODE_LOCKED);
   });
 
+  it("leaves a balance of exactly 0 when some of the hidden points were already past their date (review 5592637619, minor 1)", async () => {
+    const menu = await merchant("stempel-poin-lewat");
+    const phone = nextPhone();
+    // 5 points earned now expire after 12 months; 5 more, earned a year later, are still live at the switch.
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(0) }), at(0));
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(380) }), at(380));
+    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, at(380)))!.customerId;
+    expect(await balance(customerId)).toBe(10);
+    await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(390) });
+    expect(await balance(customerId)).toBe(0);
+    const kinds = (await listLedger(crm, menu.merchantId, customerId)).map((entry) => [entry.kind, entry.points]);
+    expect(kinds).toEqual(expect.arrayContaining([["expire", -5], ["adjust", -5]]));
+    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    // The guest's card starts empty: the old points are not drawn as stamps.
+    const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+    const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(391) });
+    expect(view.member?.stampCard?.filled).toBe(0);
+  });
+
   it("keeps the strict lock for a never-saved programme once any customer redeemed (PM condition on decision 2)", async () => {
     const menu = await merchant("stempel-pernah-tukar");
     const customerId = await memberWithPoints(menu);
