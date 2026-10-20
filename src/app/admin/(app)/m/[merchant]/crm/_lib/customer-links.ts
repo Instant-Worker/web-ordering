@@ -5,6 +5,18 @@ export interface CustomerListState {
   sort?: string;
   filter?: string;
   page?: number;
+  /** The customer open in the panel beside the list, on a wide screen (#544, design crm-d2). */
+  panel?: string;
+}
+
+export const CUSTOMER_PANEL_PARAM = "pelanggan";
+/** Wide enough for the list and the panel side by side; narrower screens open the customer's page. */
+export const CUSTOMER_PANEL_MEDIA = "(min-width: 1100px)";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The customer id the address asks the panel to show, or null for anything that is not one. */
+export function panelCustomerId(value: string | undefined): string | null {
+  return value && UUID.test(value) ? value : null;
 }
 
 /** A Daftar pelanggan link; defaults ("recent", "all", page 1) stay out of the address. */
@@ -15,6 +27,7 @@ export function customerListHref(base: string, state: CustomerListState): string
   if (state.sort && state.sort !== "recent") next.set("sort", state.sort);
   if (state.filter && state.filter !== "all") next.set("filter", state.filter);
   if (state.page && state.page > 1) next.set("page", String(state.page));
+  if (state.panel) next.set(CUSTOMER_PANEL_PARAM, state.panel);
   const qs = next.toString();
   return qs ? `${base}?${qs}` : base;
 }

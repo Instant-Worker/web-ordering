@@ -52,8 +52,9 @@
   color: var(--studio-primary-strong);
 }
 
+/* Solid primary: 7.0:1 on the page and 7.8:1 on a card. The pale mix it replaces measured 2.3-2.6:1 (#544). */
 .admin :focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline: 3px solid var(--studio-primary);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -552,7 +553,8 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 .admin-form select:focus,
 .admin-form textarea:focus {
   border-color: var(--studio-primary);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--studio-primary) 16%, transparent);
+  /* A 1px border change alone is not a visible focus ring (#544): a solid 2px ring outside it. */
+  box-shadow: 0 0 0 2px var(--studio-primary);
   outline: none;
 }
 
@@ -713,7 +715,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
 }
 
 .studio-switch input:focus-visible + .studio-switch-track {
-  outline: 3px solid color-mix(in srgb, var(--studio-primary) 55%, white);
+  outline: 3px solid var(--studio-primary);
   outline-offset: 2px;
 }
 

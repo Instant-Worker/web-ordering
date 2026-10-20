@@ -13,6 +13,8 @@ import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 import { WAITING_FOR_WHATSAPP, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { PROMO_SENTENCE_MAX, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
+import { customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
+import { crmTabs } from "@/lib/studio/crm-tabs";
 
 vi.mock("server-only", () => ({}));
 
@@ -106,6 +108,74 @@ describe("honest copy (#544 points 7 to 10)", () => {
   it("says who a promo leaves out for no consent, and where to record it", () => {
     expect(promoConsentNote(0)).toBeNull();
     expect(promoConsentNote(5)).toBe("5 pelanggan belum setuju terima promo, jadi tidak dihitung. Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.");
+  });
+});
+
+describe("focus, tabs and the customer beside the list (#544 point 11)", () => {
+  const css = read("src/app/admin/studio.css");
+  const token = (name: string) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))![1];
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const contrast = (a: string, b: string) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  it("draws the focus ring in solid primary, at least 3:1 on the page and on a card", () => {
+    const rule = css.slice(css.indexOf(".admin :focus-visible {"), css.indexOf("}", css.indexOf(".admin :focus-visible {")));
+    expect(rule).toContain("outline: 3px solid var(--studio-primary);");
+    expect(rule).not.toContain("color-mix");
+    expect(contrast(token("studio-primary"), token("studio-bg"))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token("studio-primary"), token("studio-surface"))).toBeGreaterThanOrEqual(3);
+  });
+
+  it("gives a focused field a solid ring, not only a pale shadow", () => {
+    expect(css).toContain("box-shadow: 0 0 0 2px var(--studio-primary);");
+    expect(read(`${CRM_UI}/crm.css`)).toContain("box-shadow: 0 0 0 2px var(--crm-accent);");
+  });
+
+  it("has no second row of sub-tabs", () => {
+    const tabs = read(`${CRM_UI}/_ui/CrmTabs.tsx`);
+    expect(tabs).not.toContain("crm-subtabs");
+    expect(tabs).not.toContain("sections.map");
+  });
+
+  it("still links every page under a tab from that tab's own page", () => {
+    const BASE = "/admin/m/kedai/crm";
+    const pageOf: Record<string, string> = {
+      [`${BASE}/customers`]: `${CRM_UI}/customers/page.tsx`,
+      [`${BASE}/program`]: `${CRM_UI}/program/page.tsx`,
+      [`${BASE}/messages`]: `${CRM_UI}/messages/page.tsx`,
+    };
+    for (const tab of crmTabs(BASE).filter((t) => t.sections.length)) {
+      const source = read(pageOf[tab.href]);
+      for (const section of tab.sections.filter((s) => s.href !== tab.href)) {
+        // Either the shared "Lihat juga" line or a link of the page's own.
+        const linked = source.includes("<TabPages") || source.includes(`\${base}${section.href.slice(BASE.length)}\``);
+        expect(linked, `${section.label} from ${tab.label}`).toBe(true);
+      }
+    }
+  });
+
+  it("opens a customer beside the list on a wide screen, keeping the list's query", () => {
+    const id = "0f6c5e9e-0000-4000-8000-000000000001";
+    expect(customerListHref("/c", { q: "rani", filter: "all", page: 2, panel: id })).toBe(`/c?q=rani&page=2&pelanggan=${id}`);
+    expect(customerListHref("/c", { q: "rani", page: 2 })).toBe("/c?q=rani&page=2");
+    expect(panelCustomerId(id)).toBe(id);
+    expect(panelCustomerId("1; drop table")).toBeNull();
+    expect(panelCustomerId(undefined)).toBeNull();
+  });
+
+  it("reads the panel's customer with the list's branch scope and contact masking", () => {
+    const page = read(`${CRM_UI}/customers/page.tsx`);
+    expect(page).toContain("getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view)");
+    expect(page).toContain("<CustomerRowLink");
+    expect(page).toContain("Buka detail lengkap");
   });
 });
 

@@ -3,14 +3,16 @@ import type { CSSProperties } from "react";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { contactFor } from "@/server/crm/contact";
-import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
+import { CUSTOMER_FILTERS, getCustomer, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { contactView } from "../_lib/contact";
 import { customerExportAllowed } from "../_lib/access";
-import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "../_lib/customer-links";
+import { clearSearchHref, customerExportHref, customerListHref, filterHref, panelCustomerId } from "../_lib/customer-links";
+import { CustomerRowLink, PanelHeading } from "../_ui/CustomerRowLink";
+import { TabPages } from "../_ui/TabPages";
 import { crmDb } from "@/server/crm/db";
 import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
 import { listTiers } from "@/server/crm/program";
-import { avatarColor, formatAgo, formatIdr, formatNumber, initials } from "../_ui/format";
+import { avatarColor, customerSummary, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
 export const metadata = { title: "Daftar pelanggan · Servana Studio" };
 
@@ -41,15 +43,21 @@ export default async function CustomersPage({
   // Staff who may only read CRM get phone and email masked by the query itself (#550).
   const view = contactView(access);
   const fullContact = view === "full";
-  const [result, mayExport] = await Promise.all([
+  // The customer open beside the list on a wide screen (#544, design crm-d2): the same query, scope
+  // and masking as their own page.
+  const panelId = panelCustomerId(query.pelanggan);
+  const [result, mayExport, panelCustomer] = await Promise.all([
     listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
     customerExportAllowed(access),
+    panelId ? getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view) : Promise.resolve(null),
   ]);
+  const panel = panelCustomer && panelCustomer.status !== "merged" ? panelCustomer : null;
   const contactOf = (c: { phone: string | null; email: string | null }) =>
     c.phone ? (fullContact ? contactFor("phone", c.phone, "full") : c.phone) : c.email ?? "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
   const link = (p: number) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page: p });
+  const panelLink = (id?: string) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page, panel: id });
   const filterLink = (key: CustomerFilter) => filterHref(base, query.q, key);
   const now = new Date();
 
@@ -62,6 +70,7 @@ export default async function CustomersPage({
             {formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Pesanan, total belanja, dan poin mereka dihitung dari semua cabang."}
           </p>
+          <TabPages crmBase={`/admin/m/${slug}/crm`} tabHref={base} />
         </div>
       </header>
 
@@ -125,66 +134,111 @@ export default async function CustomersPage({
         )}
       </p>
 
-      <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties}>
-        {result.items.length === 0 ? (
-          <div className="crm-empty">
-            <strong>{query.q ? `Tidak ada pelanggan dengan "${query.q}"` : filter !== "all" ? "Belum ada pelanggan di sini" : "Belum ada pelanggan terdaftar"}</strong>
-            <span>
-              {query.q
-                ? "Cek lagi nomornya, atau cari pakai nama. Tamu yang belum pernah memasukkan no. HP tidak ada di daftar ini."
-                : "Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan poin, di menu QR atau di kasir."}
-            </span>
-            {query.q ? (
-              <Link href={clearSearchHref(base, filter)}>Hapus pencarian</Link>
-            ) : filter === "all" ? (
-              <Link href={`/admin/m/${slug}/crm/program`}>Mulai program poin</Link>
-            ) : null}
-          </div>
-        ) : (
-          <table className="crm-table">
-            <thead>
-              <tr>
-                <th scope="col">Pelanggan</th>
-                <th scope="col">Level</th>
-                <th scope="col" className="crm-num">
-                  Poin
-                </th>
-                <th scope="col" className="crm-num crm-hide-sm">
-                  Pesanan
-                </th>
-                <th scope="col" className="crm-num crm-hide-sm">
-                  Total belanja
-                </th>
-                <th scope="col" className="crm-hide-sm">
-                  Terakhir datang
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.items.map((c, i) => (
-                <tr key={c.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
-                  <td>
-                    <Link href={`${base}/${c.id}`} className="crm-person">
-                      <span className="crm-avatar" style={{ "--avatar": avatarColor(c.id) } as CSSProperties} aria-hidden="true">
-                        {initials(c.name)}
-                      </span>
-                      <span>
-                        <strong>{c.name ?? "Tanpa nama"}</strong>
-                        <small>{contactOf(c)}</small>
-                      </span>
-                    </Link>
-                  </td>
-                  <td>{c.tierName && <span className="crm-chip" style={{ "--chip": c.tierColor ?? undefined } as CSSProperties}>{c.tierName}</span>}</td>
-                  <td className="crm-num">{formatNumber(c.pointsBalance)}</td>
-                  <td className="crm-num crm-hide-sm">{formatNumber(c.orderCount)}</td>
-                  <td className="crm-num crm-hide-sm">{formatIdr(c.totalSpent)}</td>
-                  <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
+      <div className={panel ? "crm-list-panel" : undefined}>
+        <section className="crm-card crm-rise" style={{ "--i": 2, padding: "6px 8px" } as CSSProperties}>
+          {result.items.length === 0 ? (
+            <div className="crm-empty">
+              <strong>{query.q ? `Tidak ada pelanggan dengan "${query.q}"` : filter !== "all" ? "Belum ada pelanggan di sini" : "Belum ada pelanggan terdaftar"}</strong>
+              <span>
+                {query.q
+                  ? "Cek lagi nomornya, atau cari pakai nama. Tamu yang belum pernah memasukkan no. HP tidak ada di daftar ini."
+                  : "Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan poin, di menu QR atau di kasir."}
+              </span>
+              {query.q ? (
+                <Link href={clearSearchHref(base, filter)}>Hapus pencarian</Link>
+              ) : filter === "all" ? (
+                <Link href={`/admin/m/${slug}/crm/program`}>Mulai program poin</Link>
+              ) : null}
+            </div>
+          ) : (
+            <table className="crm-table">
+              <thead>
+                <tr>
+                  <th scope="col">Pelanggan</th>
+                  <th scope="col">Level</th>
+                  <th scope="col" className="crm-num">
+                    Poin
+                  </th>
+                  <th scope="col" className="crm-num crm-hide-sm">
+                    Pesanan
+                  </th>
+                  <th scope="col" className="crm-num crm-hide-sm">
+                    Total belanja
+                  </th>
+                  <th scope="col" className="crm-hide-sm">
+                    Terakhir datang
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {result.items.map((c, i) => (
+                  <tr key={c.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
+                    <td>
+                      <CustomerRowLink href={`${base}/${c.id}`} panelHref={panelLink(c.id)} selected={panel?.id === c.id} className="crm-person">
+                        <span className="crm-avatar" style={{ "--avatar": avatarColor(c.id) } as CSSProperties} aria-hidden="true">
+                          {initials(c.name)}
+                        </span>
+                        <span>
+                          <strong>{c.name ?? "Tanpa nama"}</strong>
+                          <small>{contactOf(c)}</small>
+                        </span>
+                      </CustomerRowLink>
+                    </td>
+                    <td>{c.tierName && <span className="crm-chip" style={{ "--chip": c.tierColor ?? undefined } as CSSProperties}>{c.tierName}</span>}</td>
+                    <td className="crm-num">{formatNumber(c.pointsBalance)}</td>
+                    <td className="crm-num crm-hide-sm">{formatNumber(c.orderCount)}</td>
+                    <td className="crm-num crm-hide-sm">{formatIdr(c.totalSpent)}</td>
+                    <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+        {panel && (
+          <aside className="crm-card crm-side-panel" aria-labelledby="crm-panel-name">
+            <header className="crm-person">
+              <span className="crm-avatar" style={{ "--avatar": avatarColor(panel.id) } as CSSProperties} aria-hidden="true">
+                {initials(panel.name)}
+              </span>
+              <PanelHeading id="crm-panel-name" customerId={panel.id}>
+                {panel.status === "erased" ? "Data dihapus" : (panel.name ?? "Tanpa nama")}
+              </PanelHeading>
+            </header>
+            {panel.identities.length > 0 && (
+              <ul className="crm-side-contact">
+                {panel.identities.map((identity) => (
+                  <li key={identity.id}>{view === "full" ? contactFor(identity.kind, identity.value, "full") : identity.value}</li>
+                ))}
+              </ul>
+            )}
+            <dl className="crm-side-facts">
+              <div>
+                <dt>Level</dt>
+                <dd>{panel.tier ? <span className="crm-chip" style={{ "--chip": panel.tier.color } as CSSProperties}>{panel.tier.name}</span> : "Belum ada"}</dd>
+              </div>
+              <div>
+                <dt>Poin</dt>
+                <dd>{formatNumber(panel.pointsBalance)}</dd>
+              </div>
+              <div>
+                <dt>Terdaftar</dt>
+                <dd>{formatDate(panel.createdAt)}</dd>
+              </div>
+            </dl>
+            <p>{customerSummary({ ...panel, lastStoreName: null }, now)}</p>
+            {!fullContact && <p className="admin-muted">No. HP dan email disamarkan.</p>}
+            <p className="crm-side-actions">
+              <Link href={`${base}/${panel.id}`} className="admin-button admin-button-link">
+                Buka detail lengkap
+              </Link>
+              <Link href={panelLink()} className="admin-button admin-button-quiet admin-button-link">
+                Tutup
+              </Link>
+            </p>
+          </aside>
         )}
-      </section>
+      </div>
 
       {pages > 1 && (
         <nav className="crm-pager" aria-label="Halaman">

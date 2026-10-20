@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TabPages } from "../_ui/TabPages";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -221,6 +222,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           {storeScope && (
             <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Pesan dikirim ke pelanggan semua cabang, jadi isi pesan, promo, dan pesan otomatis hanya bisa dilihat.</p>
           )}
+          <TabPages crmBase={`/admin/m/${slug}/crm`} tabHref={`/admin/m/${slug}/crm/messages`} />
         </div>
       </header>
 
