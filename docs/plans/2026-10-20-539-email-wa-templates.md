@@ -116,7 +116,7 @@ The specs above were read as specs, not instructions. What the code does today (
      - the WhatsApp sender sends free text (`CRM_WHATSAPP_PROVIDER=openwa`, from #527); and
      - the row has no Qontak id.
    - System texts are read-only.
-   - Storage: owner decision 1. Tests: pure validation and lock rules; a DB suite for save, reset, edited-not-overwritten and merchant scoping.
+   - Storage: migration 0093 (decision 1). Tests: pure validation and lock rules; a DB suite for save, reset, edited-not-overwritten and merchant scoping.
 3. **HTML email renderer (pure)**
    - `renderEmailHtml(input)` takes the brand, subject, body text, optional reward card, optional button, the footer parts in the `footerParts` shape, purpose and preheader. It returns `{ html, text }`.
    - Layout:
@@ -193,32 +193,24 @@ The specs above were read as specs, not instructions. What the code does today (
 ## Rollout
 
 - No env change in this issue. Editing turns on by itself once #527 ships `CRM_WHATSAPP_PROVIDER=openwa`.
-- Migration only if owner decision 1 picks option B.
+- Migration 0093 (additive: index swap and one nullable column) runs on start before the app (ADR-031).
 - Roll back by reverting the PR: stored edits stay in the table and unedited rows read the catalogue again.
 - Manual step: QA smokes the editor and a test email after the deploy.
 
-## Owner decisions (asked before building the dependent unit)
+## Owner decisions (answered by the coordinator, 20 Oct 2026)
 
-1. **Storage for email variants and "edited" (unit 2).**
-   - A, no migration: an email style row uses a channel-qualified key that fits the 0079 check (`promo_email.lapsed.santai`). "Edited" means the body differs from the current and previous defaults.
-   - B, migration 0092: the unique index becomes `(merchant_id, channel, style_key)`, and a nullable `body_edited_at` records an edit (cleared by reset).
-   - Recommended: B, since "edited" is then explicit, not inferred from text.
-2. **Decision record.** Amend ADR-069 (styles) with "free-text senders may edit; defaults never overwrite edits; HTML email layout", or take ADR-076.
-3. **Email texts while WhatsApp uses Qontak.** Email has no Meta approval. Recommended: email texts stay editable; only the WhatsApp texts lock.
-4. **Email for style promos and automations.** Today styles go out on WhatsApp only (`ensureStyleTemplate` writes `channel: 'whatsapp'`). Options:
-   - the email tab edits texts used where email is sent;
-   - sending style promos by email as well is a separate issue.
-5. **"Kirim tes ke nomor saya"** needs a free-text WhatsApp sender, so it waits for #527.
-6. **Date format** in `{{hadiah}}`/`{{berlaku_sampai}}`: the designs show "31 Okt", while today it reads "31 Oktober 2026". Recommended: keep today's long form, which is not in the 8 approved changes.
+1. **Storage: option B, migration 0093.** 0092 belongs to #535. The unique index becomes `(merchant_id, channel, style_key)`, and a nullable `body_edited_at` marks a merchant edit; reset clears it.
+2. **Decision record: amend ADR-069.** There is no new ADR.
+3. **Email texts while WhatsApp uses Qontak:** they stay editable. Only WhatsApp texts lock.
+4. **Style promos by email:** a separate issue, #540. Here the email tab edits the texts used wherever email is sent.
+5. **"Kirim tes":** it waits for OpenWA (PR #531, closing #527).
+6. **Date:** keep the long form ("31 Oktober 2026").
 
 ## Size
 
-- Units 1–4 come to about 1,800 code lines, over the 1,000 guide.
-- Proposed split:
-  - **PR A:** units 1–3, the texts, model and renderer with no UI.
-  - **PR B:** unit 4, the editor.
-  - **PR C:** units 5–6, after #535 and #527 land.
-- Each PR goes from main, one after the other, with no stacking.
+The owner wants bigger PRs: one goal, up to about 2,500 lines, at most 5 open. So this work goes in two PRs, each from main:
+- **PR 1:** units 1–4.
+- **PR 2:** units 5–6, after #535 and #531 merge.
 
 ## Plan review
 
