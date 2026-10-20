@@ -7,11 +7,24 @@ import ts from "typescript";
  * field, and the server reads one of them.
  *
  * Only literal values are compared (`id="x"`, `id={"x"}`, `id={`x`}`): an id built from a prop or a
- * useId() differs per instance and cannot collide in source. Elements on different sides of a `? :`
- * or a `&&`/`||`, or in two `return` statements of one function, never render together, so they may
- * share a value. Radio buttons and checkboxes share a name by design, and so do submit buttons (only the
- * one pressed sends its value), so they are left out of the name check. A literal id inside a .map()
- * row repeats on every row and is reported on its own.
+ * useId() differs per instance and cannot collide in source. Two elements never render together, so they
+ * may share a value, when they sit on different sides of one `? :` or `&&`/`||`, in two `return`
+ * statements of one function, or under guards that contradict each other: `{x && …}` beside `{!x && …}`,
+ * or `{x ? … : null}` beside `{x ? null : …}`. Guards are compared by their source text, one `!` at a
+ * time, so `!x` contradicts `x` but `x === 1` does not contradict `x === 2`. Text says nothing about which
+ * binding a name refers to, so only guards written in the same function are compared: a `.map()`
+ * parameter that shadows an outer `x` is not taken as that `x`.
+ *
+ * Radio buttons, checkboxes, submit and image buttons share a name by design (one value is sent, or the
+ * checked ones make a list), and so does a <select multiple>, so they are left out of the name check. A
+ * field rendered per row of a .map() repeats once per row by design: it is compared with the fields of
+ * its own row and with fields outside any row, but not with the fields of another .map(). A literal id
+ * inside a .map() row repeats on every row and is reported on its own.
+ *
+ * A known exception is marked with a `form-fields-allow <reason>` comment on the reported line or the
+ * line above it. The comment has to start the line or follow a `{`, `}` or `>`, so the marker inside a
+ * string does not count. The reason is required: a bare `form-fields-allow` is ignored and the problem
+ * stays.
  *
  * The scan reads one file at a time: fields a form gets from another component are not compared with it.
  */
@@ -28,16 +41,25 @@ export interface FormFieldProblem {
 interface Seen {
   node: ts.Node;
   line: number;
+  /** For a name: the .map() callback the field is rendered in per row, if any. */
+  row?: ts.Node;
 }
 
 /** Types whose fields share one name by design: one value is sent, or several make a list. */
-const GROUPED_TYPES = new Set(["radio", "checkbox", "submit"]);
+const GROUPED_TYPES = new Set(["radio", "checkbox", "submit", "image"]);
 
 function attribute(element: ts.JsxOpeningLikeElement, name: string): ts.JsxAttribute | undefined {
   for (const prop of element.attributes.properties) {
     if (ts.isJsxAttribute(prop) && prop.name.getText() === name) return prop;
   }
   return undefined;
+}
+
+/** A boolean attribute that is present and not `={false}`. */
+function isSet(attr: ts.JsxAttribute | undefined): boolean {
+  if (!attr) return false;
+  const init = attr.initializer;
+  return !(init && ts.isJsxExpression(init) && init.expression?.kind === ts.SyntaxKind.FalseKeyword);
 }
 
 function literalValue(attr: ts.JsxAttribute | undefined): string | null {
@@ -67,9 +89,61 @@ function componentOf(node: ts.Node): ts.Node {
   return found ?? node.getSourceFile();
 }
 
+/** A render guard: the source text of a condition and whether it must hold (true) or fail (false). */
+interface Guard {
+  text: string;
+  holds: boolean;
+  /** The function the condition is written in: the same text in another function may name another binding. */
+  scope: ts.Node | undefined;
+}
+
+function unwrap(expr: ts.Expression): ts.Expression {
+  while (ts.isParenthesizedExpression(expr)) expr = expr.expression;
+  return expr;
+}
+
+/** A condition as a guard, with each leading `!` flipping it. */
+function guardOf(expr: ts.Expression, holds: boolean): Guard {
+  let current = unwrap(expr);
+  while (ts.isPrefixUnaryExpression(current) && current.operator === ts.SyntaxKind.ExclamationToken) {
+    holds = !holds;
+    current = unwrap(current.operand);
+  }
+  return { text: current.getText(), holds, scope: functionOf(expr) };
+}
+
+/** The terms of `a && b && c` (or of `a || b || c`), each of which holds when the whole one does (or fails). */
+function terms(expr: ts.Expression, operator: ts.SyntaxKind): ts.Expression[] {
+  const inner = unwrap(expr);
+  if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === operator) return [...terms(inner.left, operator), ...terms(inner.right, operator)];
+  return [inner];
+}
+
+/** The guards that must hold for a node to render, from every `? :`, `&&` and `||` above it. */
+function guardsOf(node: ts.Node): Guard[] {
+  const guards: Guard[] = [];
+  let child = node;
+  for (let parent = node.parent; parent; child = parent, parent = parent.parent) {
+    if (ts.isConditionalExpression(parent) && child !== parent.condition) {
+      const holds = child === parent.whenTrue;
+      // `a && b ? x : y`: x needs both; y only needs one to fail, which is a single guard on the whole.
+      guards.push(...(holds ? terms(parent.condition, ts.SyntaxKind.AmpersandAmpersandToken).map((t) => guardOf(t, true)) : [guardOf(parent.condition, false)]));
+    } else if (ts.isBinaryExpression(parent) && child === parent.right) {
+      const kind = parent.operatorToken.kind;
+      if (kind === ts.SyntaxKind.AmpersandAmpersandToken) guards.push(...terms(parent.left, kind).map((t) => guardOf(t, true)));
+      else if (kind === ts.SyntaxKind.BarBarToken) guards.push(...terms(parent.left, kind).map((t) => guardOf(t, false)));
+    }
+  }
+  return guards;
+}
+
+function contradicts(a: Guard[], b: Guard[]): boolean {
+  return a.some((x) => b.some((y) => x.text === y.text && x.scope === y.scope && x.holds !== y.holds));
+}
+
 /**
  * Whether two nodes can never render together: they sit on different branches of the same conditional
- * expression or logical expression.
+ * expression or logical expression, in two returns of one function, or under contradicting guards.
  */
 function exclusive(a: ts.Node, b: ts.Node): boolean {
   const branchesOf = (node: ts.Node) => {
@@ -89,13 +163,15 @@ function exclusive(a: ts.Node, b: ts.Node): boolean {
     const branchB = pathB.get(split);
     if (branchB && branchB !== branchA) return true;
   }
+  if (contradicts(guardsOf(a), guardsOf(b))) return true;
   // An early return and the final return of the same function.
   const returnA = nearestReturn(a);
   const returnB = nearestReturn(b);
   return Boolean(returnA && returnB && returnA !== returnB && functionOf(returnA) === functionOf(returnB));
 }
 
-function inRowCallback(node: ts.Node): boolean {
+/** The nearest .map()/.flatMap() callback a node is rendered in, once per row. */
+function rowCallbackOf(node: ts.Node): ts.Node | undefined {
   for (let current = node.parent; current; current = current.parent) {
     if (
       (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
@@ -103,9 +179,13 @@ function inRowCallback(node: ts.Node): boolean {
       ts.isPropertyAccessExpression(current.parent.expression) &&
       ["map", "flatMap"].includes(current.parent.expression.name.text)
     )
-      return true;
+      return current;
   }
-  return false;
+  return undefined;
+}
+
+function inRowCallback(node: ts.Node): boolean {
+  return rowCallbackOf(node) !== undefined;
 }
 
 function nearestReturn(node: ts.Node): ts.ReturnStatement | undefined {
@@ -129,6 +209,15 @@ function isLogical(kind: ts.SyntaxKind): boolean {
   return kind === ts.SyntaxKind.AmpersandAmpersandToken || kind === ts.SyntaxKind.BarBarToken || kind === ts.SyntaxKind.QuestionQuestionToken;
 }
 
+/** Whether a line carries `form-fields-allow` followed by a reason, inside a `//` or a block comment. */
+export function hasAllowReason(line: string): boolean {
+  // The comment must start the line or follow a JSX brace or tag end, so a `//` inside a string does not count.
+  const match = /(?:^|[{}>])\s*(?:\/\/|\/\*)\s*form-fields-allow\b(.*)$/.exec(line);
+  if (!match) return false;
+  const reason = match[1].replace(/\*\/.*$/, "");
+  return /\w/.test(reason);
+}
+
 function openingOf(node: ts.Node): ts.JsxOpeningLikeElement | null {
   if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) return node;
   return null;
@@ -146,10 +235,17 @@ export function scanFormFields(file: string, source: string): FormFieldProblem[]
   const ids = new Map<ts.Node, Map<string, Seen[]>>();
   const forms: ts.JsxElement[] = [];
 
-  const record = (seen: Seen[], node: ts.Node, kind: "id" | "name", value: string) => {
-    const clash = seen.find((s) => !exclusive(s.node, node));
-    if (clash) problems.push({ file, line: lineOf(node), kind, value, firstLine: clash.line });
-    seen.push({ node, line: lineOf(node) });
+  const lines = source.split("\n");
+  const allowed = (line: number) => [lines[line - 1], lines[line - 2]].some((text) => text !== undefined && hasAllowReason(text));
+  const report = (problem: FormFieldProblem) => {
+    if (!allowed(problem.line)) problems.push(problem);
+  };
+
+  // Two fields compare unless they sit in different .map() rows: rows are separate lists of one value each.
+  const record = (seen: Seen[], node: ts.Node, kind: "id" | "name", value: string, row?: ts.Node) => {
+    const clash = seen.find((s) => (!s.row || !row || s.row === row) && !exclusive(s.node, node));
+    if (clash) report({ file, line: lineOf(node), kind, value, firstLine: clash.line });
+    seen.push({ node, line: lineOf(node), row });
   };
 
   const visit = (node: ts.Node) => {
@@ -158,7 +254,7 @@ export function scanFormFields(file: string, source: string): FormFieldProblem[]
     if (element) {
       const id = literalValue(attribute(element, "id"));
       // A literal id on an element rendered per row of a .map() repeats on every row.
-      if (id !== null && inRowCallback(element)) problems.push({ file, line: lineOf(element), kind: "id", value: id, firstLine: lineOf(element) });
+      if (id !== null && inRowCallback(element)) report({ file, line: lineOf(element), kind: "id", value: id, firstLine: lineOf(element) });
       else if (id !== null) {
         const scope = componentOf(element);
         const byValue = ids.get(scope) ?? new Map<string, Seen[]>();
@@ -182,10 +278,12 @@ export function scanFormFields(file: string, source: string): FormFieldProblem[]
         const name = literalValue(attribute(element, "name"));
         // A <button> submits by default, so it groups like type="submit" unless it says otherwise.
         const type = literalValue(attribute(element, "type")) ?? (tagName(element) === "button" ? "submit" : null);
-        if (name !== null && !(type && GROUPED_TYPES.has(type))) {
+        // A <select multiple> sends a list under one name.
+        const grouped = (type !== null && GROUPED_TYPES.has(type)) || isSet(attribute(element, "multiple"));
+        if (name !== null && !grouped) {
           const seen = names.get(name) ?? [];
           names.set(name, seen);
-          record(seen, element, "name", name);
+          record(seen, element, "name", name, rowCallbackOf(element));
         }
       }
       ts.forEachChild(node, walk);
