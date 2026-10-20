@@ -1770,12 +1770,14 @@ export interface RefundItems {
 export interface Refunds {
   amount: Int8;
   approval_id: string | null;
+  auto_attempted_at: Timestamp | null;
   completed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   order_id: string | null;
   payment_id: string;
   provider_ref: string | null;
+  provider_response: Json | null;
   reason: string;
   requested_by: string | null;
   shift_id: string | null;
@@ -1945,6 +1947,12 @@ export interface StoreDishPrices {
   dish_id: string;
   is_available: Generated<boolean>;
   price: Int8 | null;
+  store_id: string;
+}
+
+export interface StoreDishNotSold {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
   store_id: string;
 }
 
@@ -2331,6 +2339,7 @@ export interface DB {
   store_channels: StoreChannels;
   store_closures: StoreClosures;
   store_copies: StoreCopies;
+  store_dish_not_sold: StoreDishNotSold;
   store_dish_prices: StoreDishPrices;
   store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;

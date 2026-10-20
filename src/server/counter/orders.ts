@@ -594,6 +594,8 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   await recordSaleStock(ctx, lines, catalog, shift.id);
   await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
+  // Queues nothing until it is paid in full (CLAUDE.md), except an order with nothing to pay: the
+  // payment that settles it queues the push (payments.ts `settle`).
   await enqueueOrderPush(db, input.id);
   return getOrder(db, device.storeId, input.id, ctx.now);
 }
@@ -969,7 +971,7 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
     );
   }
   if (discount?.crm_voucher_redemption_id) {
-    throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+    throw new CounterError("invalid_state", "Diskon voucher pelanggan tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
   }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);

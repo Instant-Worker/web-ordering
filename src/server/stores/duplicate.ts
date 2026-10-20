@@ -79,9 +79,10 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
     money: true,
   },
   prices: {
-    label: "Harga dan ketersediaan menu",
-    help: "Ketersediaan dan harga khusus mengikuti cabang sumber. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
-    permissions: ["menu.price", "menu.availability"],
+    label: "Harga dan item yang dijual",
+    help: "Harga khusus dan item yang tidak dijual mengikuti cabang sumber. Status Habis tidak ikut disalin: Habis di cabang tujuan tetap, dan item yang baru dijual di cabang tujuan mulai Tersedia. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
+    // Which items the branch sells is a menu change (PM, #421), so menu.write too.
+    permissions: ["menu.price", "menu.availability", "menu.write"],
     money: true,
   },
   menu: {
@@ -772,6 +773,8 @@ const storePayments: GroupOps<PaymentsState> = {
 interface PricesState {
   dishes: { dish_id: string; channel: string; price: string | null; is_available: boolean; name: string; base_price: string }[];
   options: { option_id: string; channel: string | null; price_delta: string; name: string; base_delta: string }[];
+  /** Items the store does not sell (#421). Absent from a snapshot saved before migration 0089. */
+  notSold?: { dish_id: string; name: string }[];
 }
 
 const prices: GroupOps<PricesState> = {
@@ -799,8 +802,18 @@ const prices: GroupOps<PricesState> = {
       .orderBy("o.option_id")
       .orderBy("o.channel")
       .execute();
+    const notSold = await db
+      .selectFrom("store_dish_not_sold as ns")
+      .innerJoin("dishes as d", "d.id", "ns.dish_id")
+      .select(["ns.dish_id", "d.name", "d.merchant_id"])
+      .where("ns.store_id", "=", store.id)
+      .orderBy("d.name")
+      .orderBy("ns.dish_id")
+      .execute();
     refuseForeign(
-      dishes.filter((d) => d.merchant_id !== merchantId).length + options.filter((o) => o.merchant_id !== merchantId).length,
+      dishes.filter((d) => d.merchant_id !== merchantId).length +
+        options.filter((o) => o.merchant_id !== merchantId).length +
+        notSold.filter((n) => n.merchant_id !== merchantId).length,
       "Harga toko",
       store,
     );
@@ -820,23 +833,41 @@ const prices: GroupOps<PricesState> = {
         name: `${o.parent} – ${o.child}`,
         base_delta: String(o.base_delta),
       })),
+      notSold: notSold.map((n) => ({ dish_id: n.dish_id, name: n.name })),
     };
   },
-  // Keep: a dish or option price the target set itself stays; availability and every other price follow the source.
+  // Keep: a dish or option price the target set itself stays; every other price follows the source.
+  // Habis is not copied (PM, #421 and on #533): it is the target branch's own stock. An item the target
+  // sold before the copy and still sells keeps its Habis per channel; any other row is Tersedia, so an
+  // item the target starts selling because of the copy starts Tersedia. Other columns copy as they are.
   next: (source, target, ctx) => {
-    if (!ctx.keepTargetPrices) return source;
+    const key = (d: { dish_id: string; channel: string }) => `${d.dish_id}:${d.channel}`;
+    const notSoldBefore = new Set((target.notSold ?? []).map((n) => n.dish_id));
+    const ownHabis = new Map(target.dishes.filter((d) => !d.is_available && !notSoldBefore.has(d.dish_id)).map((d) => [key(d), d]));
+    const sold = (state: PricesState): PricesState => {
+      const notSoldAfter = new Set((state.notSold ?? []).map((n) => n.dish_id));
+      const habis = (d: { dish_id: string; channel: string }) => ownHabis.has(key(d)) && !notSoldAfter.has(d.dish_id);
+      const dishes = state.dishes.map((d) => ({ ...d, is_available: !habis(d) }));
+      // The target's Habis on a channel the source sets no price for: kept, at the base price.
+      for (const [k, own] of ownHabis) {
+        if (habis(own) && !dishes.some((d) => key(d) === k)) dishes.push({ ...own, price: null });
+      }
+      return { ...state, dishes };
+    };
+    if (!ctx.keepTargetPrices) return sold(source);
     const ownDish = new Map(target.dishes.filter((d) => d.price !== null).map((d) => [`${d.dish_id}:${d.channel}`, d]));
     const dishes = source.dishes.map((d) => {
       const own = ownDish.get(`${d.dish_id}:${d.channel}`);
       return own ? { ...d, price: own.price } : d;
     });
-    for (const [key, own] of ownDish) {
-      if (!dishes.some((d) => `${d.dish_id}:${d.channel}` === key)) dishes.push({ ...own, is_available: true });
+    for (const [k, own] of ownDish) {
+      if (!dishes.some((d) => key(d) === k)) dishes.push(own);
     }
     const optionKey = (o: PricesState["options"][number]) => `${o.option_id}:${o.channel ?? ""}`;
     const ownOptions = new Map(target.options.map((o) => [optionKey(o), o]));
     const options = [...source.options.filter((o) => !ownOptions.has(optionKey(o))), ...ownOptions.values()];
-    return { dishes, options };
+    // Which items the store sells follows the source (#421).
+    return sold({ dishes, options, notSold: source.notSold ?? [] });
   },
   kept: (source, target, ctx) => {
     if (!ctx.keepTargetPrices) return [];
@@ -859,11 +890,13 @@ const prices: GroupOps<PricesState> = {
       value: signedRupiah(o.price_delta),
       fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
     })),
+    ...(state.notSold ?? []).map((n) => ({ key: `not-sold:${n.dish_id}`, label: n.name, value: "tidak dijual di toko ini", fallback: "dijual" })),
   ],
   empty: "Harga dasar, semua item tersedia",
   records: (state) => [
     ...state.dishes.map((d) => ({ table: "store_dish_prices", key: `${d.dish_id}:${d.channel}`, value: { price: d.price, isAvailable: d.is_available } })),
     ...state.options.map((o) => ({ table: "option_price_overrides", key: `${o.option_id}:${o.channel ?? "all"}`, value: { priceDelta: o.price_delta } })),
+    ...(state.notSold ?? []).map((n) => ({ table: "store_dish_not_sold", key: n.dish_id, value: { notSold: true } })),
   ],
   write: async (trx, ctx, state) => {
     const storeId = ctx.target.id;
@@ -888,6 +921,19 @@ const prices: GroupOps<PricesState> = {
       await trx
         .insertInto("option_price_overrides")
         .values(state.options.map((o) => ({ store_id: storeId, option_id: o.option_id, channel: o.channel, price_delta: o.price_delta })))
+        .execute();
+    }
+    await trx
+      .deleteFrom("store_dish_not_sold")
+      .where("store_id", "=", storeId)
+      .where("dish_id", "in", (eb) => eb.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId))
+      .execute();
+    // A snapshot from before migration 0089 has no list: that store then sold every item.
+    const notSold = state.notSold ?? [];
+    if (notSold.length) {
+      await trx
+        .insertInto("store_dish_not_sold")
+        .values(notSold.map((n) => ({ store_id: storeId, dish_id: n.dish_id })))
         .execute();
     }
   },

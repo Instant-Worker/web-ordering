@@ -10,6 +10,7 @@ import { PUSH_MENU } from "@/server/pos/menu-jobs";
 import { DEFAULT_PRICE_CHANNEL, posPriceChannelOf } from "@/server/pos/factory";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
+import { notSoldElsewhere } from "./not-sold";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
@@ -247,29 +248,8 @@ async function copyGroups(
 }
 
 /**
- * Switches a new dish off at every branch but `storeId`, on each channel the branch has (enabled or
- * not, so a channel switched on later does not start selling it). Done once, when the dish is made.
- */
-async function offElsewhere(trx: Transaction<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
-  const rows = await trx
-    .selectFrom("store_channels as sc")
-    .innerJoin("stores as s", "s.id", "sc.store_id")
-    .select(["sc.store_id", "sc.channel"])
-    .where("s.merchant_id", "=", actor.merchantId)
-    .where("s.id", "!=", storeId)
-    .where("s.deleted_at", "is", null)
-    .execute();
-  if (!rows.length) return;
-  await trx
-    .insertInto("store_dish_prices")
-    .values(rows.map((row) => ({ store_id: row.store_id, dish_id: dishId, channel: row.channel, price: null, is_available: false })))
-    .execute();
-  await audit(trx, actor, "store_dish_prices", dishId, undefined, { source: "quick_add", shownAt: storeId, switchedOff: [...new Set(rows.map((row) => row.store_id))] });
-}
-
-/**
- * The active branches whose guests can order a dish: at least one enabled channel where it is not
- * switched off. For the screen after a quick add, which names them.
+ * The active branches whose guests can order a dish: branches that sell it (#421), with at least one
+ * enabled channel where it is not switched off. For the screen after a quick add, which names them.
  */
 export async function dishShownAt(db: Kysely<DB>, merchantId: string, dishId: string): Promise<{ id: string; name: string }[]> {
   return db
@@ -278,6 +258,9 @@ export async function dishShownAt(db: Kysely<DB>, merchantId: string, dishId: st
     .where("s.merchant_id", "=", merchantId)
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
+    .where(({ not, exists, selectFrom }) =>
+      not(exists(selectFrom("store_dish_not_sold as ns").select("ns.store_id").whereRef("ns.store_id", "=", "s.id").where("ns.dish_id", "=", dishId))),
+    )
     .where(({ exists, selectFrom }) =>
       exists(
         selectFrom("store_channels as sc")
@@ -317,8 +300,8 @@ export interface QuickAddInput {
   photo: ProcessedPhoto | null;
   tidy: boolean;
   /**
-   * The branch the item is added at (R-STU-4-04): it shows there only, and every other branch gets it
-   * switched off until staff switch it on. Null puts it on at every branch; only an account that
+   * The branch the item is added at (R-STU-4-04): it shows there only, and every other branch does not
+   * sell it ("Tidak dijual di cabang ini", #421) until staff choose "Jual di cabang ini". Null puts it on at every branch; only an account that
    * manages every branch may do that.
    */
   storeId?: string | null;
@@ -369,7 +352,8 @@ export async function quickAddDish(db: Kysely<DB>, storage: ObjectStorage | null
         dishId,
       );
       await copyGroups(trx, actor, dishId, input.groupIds, "quick_add", { canChangePrice: input.canChangePrice });
-      if (storeId !== null) await offElsewhere(trx, actor, dishId, storeId);
+      // The other branches do not sell it (#421): not "Habis", off their menus altogether.
+      if (storeId !== null) await notSoldElsewhere(trx, actor, dishId, storeId);
       if (stored) await insertDishPhotoRow(trx, actor, dishId, stored, { tidy: input.tidy });
       return dishId;
     });
@@ -490,7 +474,15 @@ export async function newItemPosStatus(
     return integration ? [{ store, integration }] : [];
   });
   if (served.length === 0) return [];
-  // The same rule loadPosMenu applies: a row with is_available = false for the push's price channel.
+  // The same rules loadPosMenu applies: not sold at the store (#421), or a row with
+  // is_available = false for the push's price channel.
+  const notSold = await db
+    .selectFrom("store_dish_not_sold as ns")
+    .innerJoin("stores as s", "s.id", "ns.store_id")
+    .select("ns.store_id")
+    .where("s.merchant_id", "=", merchantId)
+    .where("ns.dish_id", "=", dishId)
+    .execute();
   const switchedOff = await db
     .selectFrom("store_dish_prices as sp")
     .innerJoin("stores as s", "s.id", "sp.store_id")
@@ -523,7 +515,7 @@ export async function newItemPosStatus(
     .execute();
   return served.map(({ store, integration }) => {
     const channel = channelOf(integration.config);
-    if (switchedOff.some((row) => row.store_id === store.id && row.channel === channel)) {
+    if (notSold.some((row) => row.store_id === store.id) || switchedOff.some((row) => row.store_id === store.id && row.channel === channel)) {
       return { storeId: store.id, storeName: store.name, provider: integration.name, state: "off" as const };
     }
     const push = pushes.find((j) => j.integration_id === integration.id && j.entity_id === store.id);

@@ -20,6 +20,38 @@ import { issueVoucher, redeemReward, saveVoucherProgram, type VoucherProgramInpu
 
 vi.mock("server-only", () => ({}));
 
+/*
+ * A gate on the guest session read, so a test can stop a checkout between its repeat check and its
+ * pricing (#529): placeGuestOrder reads the session right after the check. Off unless a test arms it,
+ * and then it holds one read only.
+ */
+const sessionGate = vi.hoisted(() => ({ hold: null as null | { reached: () => void; released: Promise<void> } }));
+vi.mock("@/server/crm/guest", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/server/crm/guest")>();
+  return {
+    ...actual,
+    readGuestSession: async (...args: Parameters<typeof actual.readGuestSession>) => {
+      const hold = sessionGate.hold;
+      if (hold) {
+        sessionGate.hold = null;
+        hold.reached();
+        await hold.released;
+      }
+      return actual.readGuestSession(...args);
+    },
+  };
+});
+
+/** Holds the next guest session read: `atGate` resolves once a checkout waits there, `release` lets it go on. */
+function pauseNextSessionRead() {
+  let reached!: () => void;
+  let release!: () => void;
+  const atGate = new Promise<void>((resolve) => (reached = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  sessionGate.hold = { reached, released };
+  return { atGate, release };
+}
+
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { GuestLoyaltyError, identifyGuest, loyaltyView, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
 
@@ -658,6 +690,53 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute()).toHaveLength(1);
       expect(await db.selectFrom("crm_voucher_redemptions").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(1);
       expect(await db.selectFrom("order_discounts").select("id").where("order_id", "=", results[0].order.id).execute()).toHaveLength(1);
+    });
+
+    it("returns the first order to a twin checkout that passed the repeat check before it was saved, instead of refusing its voucher (#529)", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId);
+      const token = await signIn(phone);
+      const input = order([{ dish: "Croissant" }], 20_000, { voucherCode: code });
+      // The twin finds no order yet, then waits before pricing while the first checkout saves and uses the voucher.
+      const gate = pauseNextSessionRead();
+      const twin = placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token });
+      await gate.atGate;
+      const first = await placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token });
+      gate.release();
+      const replay = await twin;
+      expect(first.created).toBe(true);
+      expect(replay.created).toBe(false);
+      expect(replay.order.id).toBe(first.order.id);
+      expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", input.idempotencyKey).execute()).toHaveLength(1);
+      expect(await db.selectFrom("crm_voucher_redemptions").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(1);
+      expect(await db.selectFrom("order_discounts").select("id").where("order_id", "=", first.order.id).execute()).toHaveLength(1);
+    });
+
+    it("returns the first order to a twin checkout whose price changed after the first was saved, instead of price_changed (#529)", async () => {
+      const token = await signIn(nextPhone());
+      const category = await db.selectFrom("categories").select("id").where("merchant_id", "=", MERCHANT).where("name", "=", "Kopi").executeTakeFirstOrThrow();
+      const roti = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Roti Bakar 529", base_price: 15_000 }).returning("id").executeTakeFirstOrThrow()).id;
+      await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: roti, sort_order: 99 }).execute();
+      const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId: roti, qty: 1, note: null, options: [] }], expectedGrandTotal: 15_000 });
+      try {
+        const gate = pauseNextSessionRead();
+        const twin = placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token });
+        await gate.atGate;
+        const first = await placeGuestOrder(db, SLUG, TAKEAWAY, input, NOON, { memberToken: token });
+        // Studio raises the price before the twin is priced: on its own it would be refused with price_changed.
+        await db.updateTable("dishes").set({ base_price: 18_000 }).where("id", "=", roti).execute();
+        gate.release();
+        const replay = await twin;
+        expect(replay).toMatchObject({ created: false });
+        expect(replay.order.id).toBe(first.order.id);
+        expect(replay.order.grandTotal).toBe(15_000);
+        // A new checkout of the same cart is still told the price changed.
+        const fresh = { ...input, idempotencyKey: randomUUID() };
+        await expect(placeGuestOrder(db, SLUG, TAKEAWAY, fresh, NOON, { memberToken: token })).rejects.toMatchObject({ code: "price_changed" });
+      } finally {
+        await db.updateTable("dishes").set({ is_active: false }).where("id", "=", roti).execute();
+      }
     });
 
     it("lets only one of two members take the last use of a shared code", async () => {

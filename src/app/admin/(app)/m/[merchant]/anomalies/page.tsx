@@ -163,7 +163,7 @@ export default async function ShiftAnomaliesPage({
       <section className="crm-card crm-section anomaly-about crm-rise" style={{ "--i": 13 } as CSSProperties} aria-labelledby="anomaly-about">
         <h2 id="anomaly-about">Cara kerja tanda ini</h2>
         <ul>
-          <li>Di bawah ambang peringatan tidak ada tanda. Satu item dibatalkan sesekali itu biasa; promo dan voucher member bukan diskon manual.</li>
+          <li>Di bawah ambang peringatan tidak ada tanda. Satu item dibatalkan sesekali itu biasa; promo dan voucher pelanggan bukan diskon manual.</li>
           <li>Kasir baru dibandingkan dengan cabangnya, bukan ditandai karena belum punya riwayat. Cabang yang riwayatnya belum cukup hanya ditandai untuk jumlah besar.</li>
           <li>
             Penilaian &quot;Wajar&quot; tiga kali pada jenis yang sama membuat cabang itu baru ditandai lagi bila angkanya jauh lebih besar. Shift yang dinilai

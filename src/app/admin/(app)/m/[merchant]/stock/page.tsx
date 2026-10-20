@@ -22,6 +22,7 @@ import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
 import { negativeStockStores } from "@/server/costing/ingredients";
 import { recordStockAction, saveStockSettingsAction, setSoldOutAction, setTrackStockAction, startTrackingAction } from "./actions";
 import { StockTabs } from "./StockTabs";
+import { NOT_SOLD_HERE } from "@/lib/menu/not-sold";
 
 export const metadata = { title: "Stok · Servana Studio" };
 
@@ -29,6 +30,8 @@ const STATE: Record<StockRow["state"], { label: string; tone: string }> = {
   ok: { label: "Aman", tone: "success" },
   low: { label: "Menipis", tone: "warning" },
   out: { label: "Habis, tamu tidak bisa memesan", tone: "danger" },
+  // #421: not "Habis"; the branch does not sell the item, so guests there do not see it.
+  not_sold: { label: NOT_SOLD_HERE, tone: "neutral" },
 };
 
 const pcs = (n: number) => n.toLocaleString("id-ID", { maximumFractionDigits: 3 });
@@ -149,19 +152,24 @@ export default async function StockPage({
                       <span className="studio-dot" aria-hidden="true" /> {STATE[row.state].label}
                     </span>
                   </div>
-                  <p className="studio-stock-qty">
-                    <strong>{pcs(row.qtyOnHand)}</strong>
-                    <span>tersisa</span>
-                  </p>
+                  {/* Not sold here: the chip says so; no count and no stock to record (Hermes on #533). */}
+                  {row.state !== "not_sold" && (
+                    <p className="studio-stock-qty">
+                      <strong>{pcs(row.qtyOnHand)}</strong>
+                      <span>tersisa</span>
+                    </p>
+                  )}
                 </div>
-                <StockEntryForm
-                  action={record}
-                  storeId={store.id}
-                  itemId={row.dishId}
-                  itemName={row.name}
-                  onHand={row.qtyOnHand}
-                  reasons={STOCK_OUT_REASONS}
-                />
+                {row.state !== "not_sold" && (
+                  <StockEntryForm
+                    action={record}
+                    storeId={store.id}
+                    itemId={row.dishId}
+                    itemName={row.name}
+                    onHand={row.qtyOnHand}
+                    reasons={STOCK_OUT_REASONS}
+                  />
+                )}
                 <details className="admin-details">
                   <summary>Peringatan dan habis otomatis</summary>
                   <ActionForm action={settings} className="admin-form admin-form-grid">

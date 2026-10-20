@@ -50,6 +50,11 @@ describe("staff input", () => {
     expect(safeNext("/admin/m/nostro/sales\\evil")).toBe("/admin");
     expect(safeNext("/admin/m/nostro/sales?next=https://evil.example")).toBe("/admin");
     expect(safeNext("/admin/platform")).toBe("/admin");
+    // #522: a query may carry a time ("10:00") or a form-encoded space ("+"); the path may not.
+    expect(safeNext("/admin/m/nostro/sales?from=2026-10-19T10:00&q=nasi+goreng")).toBe("/admin/m/nostro/sales?from=2026-10-19T10:00&q=nasi+goreng");
+    expect(safeNext("/admin/m/nostro:evil/sales")).toBe("/admin");
+    expect(safeNext("/admin/m/nostro/sales+x")).toBe("/admin");
+    expect(safeNext("/admin/m/nostro/sales?next=javascript:alert(1)")).toBe("/admin");
   });
 });
 

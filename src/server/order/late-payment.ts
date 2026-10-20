@@ -25,9 +25,9 @@ export type LateOrderCheck = { ok: true } | { ok: false; reason: "closed" | "una
 
 /**
  * The opening of why the order was not revived, as staff read it in Studio (Pembayaran > Refund
- * menunggu). Only an expired order ran out of time to pay; one its own payment ended (a denied or
- * failed payment, the only cancelled orders that reach this check) is said to have ended instead, so
- * the owner is not told a timeout happened that did not (review of #383).
+ * menunggu). Only an expired order reaches this check now: an order its own payment ended is never
+ * revived (ADR-074, online.ts `PAYMENT_ENDED_REFUND`). The other wording stays for any other status,
+ * so the owner is never told a timeout happened that did not (review of #383).
  */
 function lateOpening(status: OrderStatus): string {
   return status === "expired" ? "Pembayaran online masuk setelah waktu bayar habis" : "Pembayaran online masuk setelah pesanan ini berakhir";

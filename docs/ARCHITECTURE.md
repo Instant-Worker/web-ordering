@@ -90,7 +90,7 @@ interface PaymentProvider {
 }
 ```
 
-`createCheckout` and `getStatus` are built (`src/lib/integrations/payment-provider.ts`, ADR-034); cancel and refund are not yet. Each merchant connects its own gateway account in Servana Studio. `src/server/payments/gateway.ts` picks the provider for a merchant; the order and payment domain (`src/server/payments/online.ts`) and the guest pages see only this contract, and `src/server/payments/midtrans/` is the only code that knows Midtrans. A pay-first order is saved as `pending_payment` with `payment_status = pending` and holds no stock; the transaction that verifies its payment moves it to `placed`, takes its stock and queues `push_order`.
+`createCheckout` and `getStatus` are built (`src/lib/integrations/payment-provider.ts`, ADR-034), and so are `cancel` and `refund` (ADR-074): `refund` takes an idempotency key and answers `refunded`, `cancelled` or `refused` with the gateway's redacted answer; it is used for a late payment on an order its own payment ended, and a refusal leaves the refund for staff. Each merchant connects its own gateway account in Servana Studio. `src/server/payments/gateway.ts` picks the provider for a merchant; the order and payment domain (`src/server/payments/online.ts`) and the guest pages see only this contract, and `src/server/payments/midtrans/` is the only code that knows Midtrans. A pay-first order is saved as `pending_payment` with `payment_status = pending` and holds no stock; the transaction that verifies its payment moves it to `placed`, takes its stock and queues `push_order`.
 
 ## POS integration contract
 

@@ -12,6 +12,7 @@ import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type Prov
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { revalidateLateOrder } from "@/server/order/late-payment";
 import { EXPIRY_GRACE_MS, closeMismatchEvents, keptAmount, lockOrderForPayment, takeOrderStock, voucherHoldUntil } from "./settlement";
+import { refundThroughGateway } from "./auto-refund";
 
 export { EXPIRY_GRACE_MS, endPaymentForCounter, takeOrderStock } from "./settlement";
 
@@ -198,10 +199,16 @@ export type ApplyOutcome =
   | "needs_refund"
   | "needs_review";
 
-/** Why an order was cancelled when its payment failed; a late settlement may still bring it back. */
+/** Why an order was cancelled when its payment failed. A late settlement never brings it back (#489). */
 export const PAYMENT_ENDED = "payment_failed";
 
-/** Orders a late payment may bring back: still waiting, or ended by the payment clock. */
+/**
+ * Why a late settlement for an order its own payment ended is returned, as staff read it in Studio
+ * (#489 option B, ADR-074): the guest was told the payment failed and may have ordered again.
+ */
+export const PAYMENT_ENDED_REFUND = "Pembayaran online masuk setelah pesanan ini berakhir karena pembayarannya gagal, jadi pesanan tidak diteruskan ke dapur.";
+
+/** Orders a late payment may bring back: still waiting, or ended by the payment clock (#366). */
 const REVIVABLE = ["pending_payment", "expired"];
 
 /** Runs in the caller's transaction when it has one (a Counter command), otherwise in a new one. */
@@ -226,6 +233,8 @@ export interface AppliedStatus {
   orderId: string;
   storeId: string;
   refundRupiah?: number;
+  /** A refund row to send back through the gateway once this commits (#489). */
+  autoRefundId?: string;
 }
 
 /** Outcomes after which the payment is settled one way or the other. */
@@ -353,8 +362,14 @@ async function applyIn(
       // refund (a pending `refunds` row staff action in Studio) and reported. When the order cannot take
       // any of it (paid another way, cancelled by the shop, or owing more than this payment) it is left
       // exactly as it is and the whole payment is flagged.
-      const flagRefund = async (refundAmount: number, reason: string, outcome: ApplyOutcome) => {
-        await trx.insertInto("refunds").values({ order_id: payment.order_id, payment_id: payment.id, amount: refundAmount, reason, status: "pending", created_at: now }).execute();
+      const flagRefund = async (refundAmount: number, reason: string, outcome: ApplyOutcome, auto = false): Promise<AppliedStatus> => {
+        const refund = await trx
+          .insertInto("refunds")
+          .values({ order_id: payment.order_id, payment_id: payment.id, amount: refundAmount, reason, status: "pending", created_at: now })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        // Sent back through the gateway after commit (auto-refund.ts); staff are told only if that fails.
+        if (auto) return { ...result(outcome, refundAmount), autoRefundId: refund.id };
         captureServerError(new Error(`online payment needs a refund (${outcome})`), {
           service: "order",
           tags: { area: "payments", payment_id: payment.id, order_id: payment.order_id, status: payment.order_status, outcome, refund_rupiah: refundAmount },
@@ -364,13 +379,13 @@ async function applyIn(
       // The reasons are shown to staff in Studio (Pembayaran > Refund menunggu).
       const alreadyPaid = "Pesanan sudah dibayar dengan cara lain sebelum pembayaran online ini masuk.";
       if (payment.order_payment_status === "paid") return flagRefund(amount, alreadyPaid, "duplicate_payment");
-      const revivable =
-        REVIVABLE.includes(payment.order_status) || (payment.order_status === "cancelled" && payment.cancel_reason === PAYMENT_ENDED);
-      if (!revivable) {
+      // Ended by its own payment: never revived, whatever the store and menu say now; the money goes back (#489 option B).
+      if (payment.order_status === "cancelled" && payment.cancel_reason === PAYMENT_ENDED) return flagRefund(amount, PAYMENT_ENDED_REFUND, "needs_refund", true);
+      if (!REVIVABLE.includes(payment.order_status)) {
         const why = payment.order_status === "cancelled" ? "Pesanan dibatalkan toko sebelum pembayaran online ini masuk." : "Pesanan tidak menunggu pembayaran lagi saat pembayaran online ini masuk.";
         return flagRefund(amount, why, "needs_refund");
       }
-      // The order stopped waiting before the money came (expired, or ended by its payment), so it was not
+      // The order stopped waiting before the money came (it expired), so it was not
       // a reservation: it is revived only if the store takes orders now and every item is still sold at
       // its saved price (#366). Otherwise the payment stays paid and its whole amount waits for a refund.
       if (payment.order_status !== "pending_payment") {
@@ -460,7 +475,8 @@ async function applyIn(
         .execute();
       await orderHistory("pending_payment", orderStatus, `payment ${payment.id} ${ended}${options.note ? ` (${options.note})` : ""}`);
       // The order ended unpaid, so what it held at checkout is given back (ADR-035). A late settlement
-      // that revives it commits the voucher again (commitOrderLoyalty).
+      // that revives an expired order commits the voucher again (commitOrderLoyalty); one its own payment
+      // ended is never revived (ADR-074).
       await releaseOrderLoyalty(trx, merchantId, payment.order_id, now);
     }
     return result(ended === "expired" ? "expired" : "ended");
@@ -471,9 +487,10 @@ async function applyIn(
  * Ends a pending payment without the gateway's word, when the gateway cannot be asked (its account is
  * gone, or it does not answer) and the payment is well past its time. `reason` is kept in the
  * payment's `provider_status` (prefixed `servana:`) and in the order's history. A settlement the
- * gateway still reports later goes through applyProviderStatus like any late payment: it revives the
- * order, or, when the order was paid another way meanwhile, is recorded as `duplicate_payment` and
- * reported for a refund.
+ * gateway still reports later goes through applyProviderStatus like any late payment: it may revive the
+ * expired order (#366), or, when the order was paid another way meanwhile, is recorded as
+ * `duplicate_payment` and reported for a refund. (An order cancelled because its own payment failed is
+ * never revived; its late payment goes back through the gateway, ADR-074.)
  */
 export async function expirePaymentLocally(db: Kysely<DB>, merchantId: string, paymentId: string, reason: string, now: Date = new Date()): Promise<ApplyOutcome> {
   const applied = await applyProviderStatus(
@@ -520,6 +537,7 @@ export async function checkOverduePayment(db: Kysely<DB>, merchantId: string, or
     if (status.state !== "paid" && status.state !== "review") return;
     const applied = await applyProviderStatus(db, merchantId, payment.id, status, "status_check", now);
     await afterPaid(db, applied, payment.id, "status_check", now);
+    await refundAfterCommit(db, gateway, applied, now);
   } catch (error) {
     console.error(`overdue payment ${payment.id} could not be checked before a counter command`, error);
     if (!(error instanceof PaymentProviderError && error.retryable)) captureServerError(error, { service: "order", tags: { area: "payments", payment_id: payment.id } });
@@ -553,6 +571,19 @@ async function afterPaid(
   }
 }
 
+/**
+ * After a status committed: a late payment for an order its own payment ended goes back through the
+ * gateway (#489). Never throws; a failure leaves the refund in Refund menunggu for staff.
+ */
+async function refundAfterCommit(db: Kysely<DB>, gateway: PaymentGateway, applied: AppliedStatus, now: Date) {
+  if (!applied.autoRefundId) return;
+  try {
+    await refundThroughGateway(db, gateway, applied.autoRefundId, now);
+  } catch (error) {
+    captureServerError(error, { service: "order", tags: { area: "payments", refund_id: applied.autoRefundId } });
+  }
+}
+
 /** Asks the gateway for a payment's status and applies it. */
 export async function syncPayment(
   db: Kysely<DB>,
@@ -566,6 +597,7 @@ export async function syncPayment(
   const status = await gateway.provider.getStatus(paymentId);
   const applied = await applyProviderStatus(db, merchantId, paymentId, status, source, now, options);
   await afterPaid(db, applied, paymentId, source, now);
+  await refundAfterCommit(db, gateway, applied, now);
   return applied.outcome;
 }
 

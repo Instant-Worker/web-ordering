@@ -4,7 +4,7 @@ import { unstable_rethrow, useRouter } from "next/navigation";
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, CloudOff, LoaderCircle, Undo2 } from "lucide-react";
 import type { ActionState } from "./action-state";
-import { beginSend, leaveKey, leaveMessageFor, recordLeaveFailure, sendOnLeave, settleLeaveFailures } from "./leave-saves";
+import { beginSend, leaveKey, leaveMessageFor, recordLeaveFailure, recordLeaveSaved, sendOnLeave, settleLeaveFailures } from "./leave-saves";
 
 type Action = (state: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -218,6 +218,9 @@ function invalidReason(form: HTMLFormElement): string {
   return `periksa ${label}. ${field?.validationMessage ?? ""}`.trim();
 }
 
+/** How long after a tap on a link (or Back) a save that answers still counts as leaving the form. */
+const NAVIGATION_MS = 10_000;
+
 /**
  * A form that saves itself: while typing, a moment after the last key; at once when a choice is
  * picked or a field is left. Enter saves too. A save that arrives while one runs waits for it, so
@@ -256,6 +259,11 @@ export function AutoSaveForm({
   const inflight = useRef<Promise<void>>(Promise.resolve());
   // Set when the form unmounts: a save still running then reports to the next page, not here.
   const leaving = useRef(false);
+  // When a tap on a link to another page, or Back, started leaving. The router holds that navigation
+  // until a running save's server action answers, so the save succeeds with the form still here and
+  // `leaving` still false (QA of #533). A save answering within NAVIGATION_MS of it says "tersimpan"
+  // on the next page.
+  const navigatingAt = useRef<number | null>(null);
   // Read by a save after the form is gone, so set while it renders (see the effect below).
   const labelRef = useRef(ariaLabel);
   const typedOn = useRef("");
@@ -328,8 +336,13 @@ export function AutoSaveForm({
         // Saved: coming back online has nothing left to retry (Hermes review 5564633254 on #295).
         lostConnection.current = false;
         // Newer values saved: a notice of this form's older, failed send must not offer them again.
-        if (newest()) settleLeaveFailures(key);
+        const isNewest = newest();
+        if (isNewest) settleLeaveFailures(key);
         if (!leaving.current) report(formId, { kind: "saved", at: Date.now(), undoable });
+        // Leaving while it ran (tapping a link blurs the field, which starts this save): the editor's
+        // "Tersimpan" goes with the editor, so the next page says it (#422, QA of #515 and #533).
+        const navigating = navigatingAt.current !== null && Date.now() - navigatingAt.current < NAVIGATION_MS;
+        if ((leaving.current || navigating) && isNewest) recordLeaveSaved(key, what, href);
       }
     } catch (error) {
       if (leaving.current) {
@@ -375,6 +388,29 @@ export function AutoSaveForm({
     typedOn.current = window.location.pathname + window.location.search;
     typed(formId, () => void save());
   }, [delay, save, typed, formId]);
+
+  // Leaving starts with a tap on a link to another page of this site (Studio's links are Next links,
+  // which the router follows) or with Back. Read in the capture phase, before Link takes the click.
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+      if (!(anchor instanceof HTMLAnchorElement) || (anchor.target && anchor.target !== "_self") || anchor.hasAttribute("download")) return;
+      const to = new URL(anchor.href, window.location.href);
+      if (to.origin !== window.location.origin) return;
+      if (to.pathname === window.location.pathname && to.search === window.location.search) return;
+      navigatingAt.current = Date.now();
+    };
+    const onPopState = () => {
+      navigatingAt.current = Date.now();
+    };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, []);
 
   // React's onChange fires on every key in a text field; the native change event fires when a
   // choice is picked or a field is left, which is when a save should not wait.

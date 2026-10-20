@@ -18,6 +18,7 @@ import { registerCounterDevice, type CounterActor } from "@/server/counter/auth"
 import type { CounterContext } from "@/server/counter/context";
 import { CounterError } from "@/server/counter/errors";
 import { createOrder } from "@/server/counter/orders";
+import { takePayment } from "@/server/counter/payments";
 import { printDocument } from "@/server/counter/printing";
 import { buildSnapshot } from "@/server/counter/snapshot";
 import { migrate } from "@/server/db/migrations";
@@ -320,6 +321,11 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     expect(text).toMatch(/2 x Kue titipan\s+25\.000/);
     expect(text).toMatch(/TOTAL\s+51\.700/);
 
+    // It goes to ESB once paid in full (owner, 20 Okt): nothing is queued before.
+    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
+    await db.transaction().execute((trx) =>
+      takePayment(ctx(trx, [...CASHIER, "payment.take"]), { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: 51_700, tendered: 51_700 }),
+    );
     const push = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).executeTakeFirstOrThrow();
     const transport = new FixtureEsbTransport();
     expect(await runOrderPushJob(db, push.id, new EsbPosAdapter(transport))).toBe("succeeded");

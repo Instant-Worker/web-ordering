@@ -113,6 +113,15 @@ describe("POST /api/whatsapp/openwa/inbound", () => {
     const invalid = await POST(new NextRequest("https://servana.test/api/whatsapp/openwa/inbound", { method: "POST", body: "{not json" }));
     expect(invalid.status).toBe(400);
   });
+
+  it("caps the body in bytes, so multi-byte text under the character count is still refused", async () => {
+    const { POST } = await import("@/app/api/whatsapp/openwa/inbound/route");
+    // 30,000 characters of three bytes each: 90 KB, over the 64 KB cap.
+    const raw = JSON.stringify({ event: "message.received", data: { body: "€".repeat(30_000) } });
+    const response = await POST(new NextRequest("https://servana.test/api/whatsapp/openwa/inbound", { method: "POST", body: raw }));
+    expect(response.status).toBe(413);
+    expect(route.handle).not.toHaveBeenCalled();
+  });
 });
 
 describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from OpenWA's webhook", () => {

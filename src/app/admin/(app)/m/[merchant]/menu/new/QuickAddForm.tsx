@@ -303,7 +303,10 @@ export function QuickAddForm({
                 </label>
               ))}
             </div>
-            <p className="admin-muted">Cabang lain belum menjual item ini sampai Anda menyalakannya di editor.</p>
+            <p className="admin-muted">
+              Cabang lain yang sudah ada tidak menjual item ini sampai Anda menyalakannya di editor. Cabang yang dibuat nanti langsung
+              menjualnya.
+            </p>
           </fieldset>
         ) : (
           defaultStoreId && <input type="hidden" name="storeId" value={defaultStoreId} />
