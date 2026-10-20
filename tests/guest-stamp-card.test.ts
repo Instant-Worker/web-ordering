@@ -107,3 +107,38 @@ describe("stamp copy in both languages (#405 unit 7)", () => {
     expect(sheet).toContain("copy.loyalty.stamps.earnOnly");
   });
 });
+
+describe("an unverified number in stamp mode (#405, PM CRM: no exception to #365)", () => {
+  function renderUnverified(m: LoyaltyMember | null): string {
+    const view: LoyaltyView = {
+      active: true,
+      requiresVerification: true,
+      verificationAvailable: true,
+      available: true,
+      session: { phone: "+62 812-xxxx-7890", verified: false },
+      canSpend: false,
+      member: m,
+      mode: "stamps",
+      stampsPerCard: 9,
+    };
+    const noop = () => {};
+    return renderToStaticMarkup(
+      createElement(LoyaltySummary, { copy, view, member: m, voucherCode: null, busy: null, date: (iso: string) => iso.slice(0, 10), onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop }),
+    );
+  }
+
+  it("asks to verify to see stamps and rewards, in PM CRM's words", () => {
+    expect(copy.loyalty.stamps.verifyToView).toBe("Verifikasi nomor Anda untuk melihat stempel dan hadiah.");
+    expect(renderUnverified(null)).toContain(copy.loyalty.stamps.verifyToView);
+  });
+
+  it("never shows a stamp count or a full card, even if an account reached the sheet", () => {
+    const html = renderUnverified(member({ filled: 9, perCard: 9, waitingVerification: true }, 9));
+    expect(html).not.toContain('role="img"');
+    expect(html).not.toContain("loyalty-stamp");
+    expect(html).not.toContain(copy.loyalty.stamps.fullWaiting);
+    expect(html).not.toContain(copy.loyalty.stamps.label(9, 9));
+    expect(html).not.toMatch(/\b9\b/);
+    expect(html).not.toContain(voucher.name);
+  });
+});
