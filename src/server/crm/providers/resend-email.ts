@@ -1,4 +1,5 @@
-import { ProviderError, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
+import { fromHeader, headerSafe, parseMailbox } from "../email-envelope";
+import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
 import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
@@ -19,27 +20,41 @@ export interface ResendConfig {
 
 export const RESEND_DEFAULT_BASE_URL = "https://api.resend.com";
 
-/** Reads the settings; null when the API key or the sender address is missing. */
+/**
+ * Reads the settings; null when the API key or the sender address is missing, or when the sender or
+ * reply-to address is not one valid address (#535): email then stays off instead of failing per message.
+ */
 export function resendConfig(env: Record<string, string | undefined>): ResendConfig | null {
   const apiKey = env.RESEND_API_KEY?.trim();
   const from = env.CRM_EMAIL_FROM?.trim();
-  if (!apiKey || !from) return null;
+  if (!apiKey || !from || !parseMailbox(from)) return null;
+  const replyTo = env.CRM_EMAIL_REPLY_TO?.trim() || null;
+  if (replyTo && !parseMailbox(replyTo)) return null;
   return {
     apiKey,
     from,
-    replyTo: env.CRM_EMAIL_REPLY_TO?.trim() || null,
+    replyTo,
     baseUrl: (env.RESEND_BASE_URL?.trim() || RESEND_DEFAULT_BASE_URL).replace(/\/+$/, ""),
   };
 }
 
-/** The JSON body for one email. Exported for tests. */
+/**
+ * The JSON body for one email. Exported for tests. From is always CRM_EMAIL_FROM's address, so mail
+ * leaves only from the domain verified with Resend; the merchant's name only replaces the display
+ * name. Plain text only: there is no `html` until the designed layout lands, and that layout must
+ * escape every value it shows.
+ */
 export function resendPayload(message: OutgoingMessage, config: Pick<ResendConfig, "from" | "replyTo">): Record<string, unknown> {
+  const from = fromHeader(message.email?.fromName ?? null, config.from);
+  if (parseMailbox(from)?.domain !== parseMailbox(config.from)?.domain) throw new Error("From must stay on CRM_EMAIL_FROM's domain.");
+  const headers = Object.fromEntries(Object.entries(message.email?.headers ?? {}).map(([name, value]) => [headerSafe(name), headerSafe(value)]));
   return {
-    from: config.from,
+    from,
     to: [message.to],
-    subject: message.subject ?? "",
+    subject: headerSafe(message.subject ?? ""),
     text: message.body,
     ...(config.replyTo ? { reply_to: config.replyTo } : {}),
+    ...(Object.keys(headers).length ? { headers } : {}),
   };
 }
 
@@ -55,13 +70,24 @@ export class ResendEmailSender implements MessageSender {
     if (message.channel !== "email") throw new ProviderError("The email sender only sends email.", false);
     if (message.otp) throw new ProviderError("Verification codes are sent by WhatsApp only.", false);
     if (!message.subject) throw new ProviderError("An email needs a subject.", false);
+    // A promo without its one-click unsubscribe waits in the queue until the links can be made (#535).
+    if (message.purpose === "marketing" && !message.email?.headers["List-Unsubscribe"]) {
+      throw new ProviderNotConfigured("Email promo menunggu tautan berhenti langganan: atur CRM_UNSUBSCRIBE_SECRET dan alamat https publik (SITE_URL).");
+    }
+    let body: string;
+    try {
+      body = JSON.stringify(resendPayload(message, this.config));
+    } catch (error) {
+      // A line break in the subject or a header, or a From off the verified domain: sending again cannot help.
+      throw new ProviderError(error instanceof Error ? error.message : "Email could not be built.", false);
+    }
     const secrets = [this.config.apiKey];
     const request: HttpRequest = {
       method: "POST",
       url: `${this.config.baseUrl}/emails`,
       // The message id makes a resend after a lost answer return the first email instead of a second one.
       headers: { authorization: `Bearer ${this.config.apiKey}`, "content-type": "application/json", "idempotency-key": message.id },
-      body: JSON.stringify(resendPayload(message, this.config)),
+      body,
     };
     let response: HttpResponse;
     try {
