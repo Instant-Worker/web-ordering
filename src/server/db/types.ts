@@ -1770,12 +1770,14 @@ export interface RefundItems {
 export interface Refunds {
   amount: Int8;
   approval_id: string | null;
+  auto_attempted_at: Timestamp | null;
   completed_at: Timestamp | null;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   order_id: string | null;
   payment_id: string;
   provider_ref: string | null;
+  provider_response: Json | null;
   reason: string;
   requested_by: string | null;
   shift_id: string | null;

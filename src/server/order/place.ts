@@ -1322,6 +1322,34 @@ export async function placeGuestOrder(
   // after a lost answer gets its order back, even when another tab has since switched table or link.
   const repeat = await existingOrder(db, storeId, input.idempotencyKey);
   if (repeat) return { order: await resumeOnlineOrder(db, merchant.id, entry, repeat.id, input, options, now), created: false };
+
+  const progress = { committed: false };
+  try {
+    return await placeNewGuestOrder(db, merchant, entry, input, now, options, progress);
+  } catch (error) {
+    // A twin checkout with the same key can save its order after the check above and before this one is
+    // refused: its voucher is then used, a promo spent or a price changed since. Its order is the answer
+    // to this checkout too, so the replay wins over the refusal (#529). Only before this call saved
+    // anything: once its own order is in, a later refusal is about that order.
+    if (!progress.committed && error instanceof GuestOrderError) {
+      const twin = await existingOrder(db, storeId, input.idempotencyKey);
+      if (twin) return { order: await resumeOnlineOrder(db, merchant.id, entry, twin.id, input, options, now), created: false };
+    }
+    throw error;
+  }
+}
+
+/** The new-order half of placeGuestOrder, after the repeat check; `progress.committed` turns true once its transaction commits. */
+async function placeNewGuestOrder(
+  db: Kysely<DB>,
+  merchant: Awaited<ReturnType<typeof findMerchant>>,
+  entry: ResolvedEntry,
+  input: GuestOrderInput,
+  now: Date,
+  options: PlaceGuestOrderOptions,
+  progress: { committed: boolean },
+): Promise<PlaceGuestOrderResult> {
+  const storeId = entry.storeId;
   checkCartStore(entry.storeId, input.storeId);
   checkCartTable(entry.table?.id ?? null, input.tableId);
 
@@ -1488,7 +1516,8 @@ export async function placeGuestOrder(
       // It goes to the kitchen now, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
-      // On the bill, or with nothing to pay, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
+      // With nothing to pay it goes to the POS now; on a table bill it waits until Counter settles the bill
+      // (CLAUDE.md: ESB only once fully paid), so this queues nothing for it. A store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
@@ -1515,6 +1544,7 @@ export async function placeGuestOrder(
     }
     throw error;
   }
+  progress.committed = true;
   if (replayOf) return { order: await resumeOnlineOrder(db, merchant.id, entry, replayOf, input, options, now), created: false };
 
   if (gateway) {
