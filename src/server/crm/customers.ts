@@ -136,6 +136,7 @@ export async function mergeCustomers(trx: CrmTx, merchantId: string, keepId: str
   await trx.updateTable("crm_vouchers").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_voucher_redemptions").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_consents").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
+  await trx.updateTable("crm_unsubscribe_log").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_messages").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_tier_changes").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
   await trx.updateTable("crm_member_tokens").set(move).where("merchant_id", "=", merchantId).where("customer_id", "=", dropId).execute();
