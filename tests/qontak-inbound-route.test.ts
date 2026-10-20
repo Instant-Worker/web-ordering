@@ -40,4 +40,10 @@ describe("POST /api/whatsapp/qontak/inbound", () => {
     expect(reported.map((e) => e.properties.outcome)).toEqual(["unknown_merchant", "ambiguous", "not_locked", "activated", "unauthorized"]);
     expect(JSON.stringify(reported)).not.toContain("AKTIFKAN");
   });
+
+  it("caps the body in bytes, so multi-byte text under the character count is still refused", async () => {
+    // 30,000 characters of three bytes each: 90 KB, over the 64 KB cap.
+    expect((await call({ id: "m", text: "€".repeat(30_000) })).status).toBe(413);
+    expect(inbound.handle).not.toHaveBeenCalled();
+  });
 });
