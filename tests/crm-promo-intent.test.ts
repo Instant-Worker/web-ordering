@@ -64,9 +64,17 @@ describe("Mau kirim apa? without AI (#400 unit 7)", () => {
   });
 
   it("leaves what it does not understand empty, and never invents a dish", () => {
-    expect(match("tolong bantu saya")).toEqual({ group: null, reward: null, validDays: null, style: null });
+    expect(match("tolong bantu saya")).toEqual({ group: null, reward: null, validDays: null, style: null, missingDish: null });
     // A dish that is not on this menu is not picked, and its "gratis" is not read as an amount.
-    expect(match("gratis nasi goreng ke semua")).toEqual({ group: "everyone", reward: null, validDays: null, style: null });
+    expect(match("gratis nasi goreng ke semua")).toEqual({ group: "everyone", reward: null, validDays: null, style: null, missingDish: "nasi goreng" });
+  });
+
+  it("names a free item that is not on the menu, so the screen asks for one instead of keeping Rp10.000 (QA on #551)", () => {
+    expect(match("gratis croissant buat pelanggan setia, kirim yang formal")).toMatchObject({ group: "loyal", reward: null, missingDish: "croissant" });
+    expect(match("gratis 1 roti bakar untuk yang ulang tahun").missingDish).toBe("roti bakar");
+    // On the menu: picked, nothing missing.
+    expect(match("gratis kopi susu buat semua")).toMatchObject({ reward: { kind: "free_dish" }, missingDish: null });
+    expect(match("voucher 10 ribu").missingDish).toBeNull();
   });
 
   it("keeps amounts within the screen's limits", () => {
@@ -83,17 +91,20 @@ describe("the same check for AI output", () => {
       reward: { kind: "amount", amount: 10_000 },
       validDays: 14,
       style: "santai",
+      missingDish: null,
     });
     expect(checkPromoIntent({ group: "vip", reward: { kind: "cashback", amount: 1 }, validDays: 0.5, style: "puitis", body: "Halo!" }, DISHES)).toEqual({
       group: null,
       reward: null,
       validDays: null,
       style: null,
+      missingDish: null,
     });
     // A dish id from another merchant's menu, or made up, is dropped.
-    expect(checkPromoIntent({ reward: { kind: "free_dish", dishId: "d-lain" } }, DISHES).reward).toBeNull();
+    expect(checkPromoIntent({ reward: { kind: "free_dish", dishId: "d-lain" } }, DISHES)).toMatchObject({ reward: null, missingDish: "" });
+    expect(checkPromoIntent({ missingDish: "croissant!!" }, DISHES).missingDish).toBe("croissant");
     expect(checkPromoIntent({ reward: { kind: "amount", amount: 10_000.5 } }, DISHES).reward).toBeNull();
-    expect(checkPromoIntent("not an object", DISHES)).toEqual({ group: null, reward: null, validDays: null, style: null });
+    expect(checkPromoIntent("not an object", DISHES)).toEqual({ group: null, reward: null, validDays: null, style: null, missingDish: null });
   });
 });
 

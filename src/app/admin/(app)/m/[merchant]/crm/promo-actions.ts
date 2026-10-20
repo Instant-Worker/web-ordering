@@ -108,7 +108,9 @@ export async function readPromoSentence(slug: string, sentence: string): Promise
   if (!assistant?.isModel || !(await aiAssistEnabled(context))) return keywords();
   if (!(await consumeRate(db, "ai_merchant", merchantId))) return keywords();
   try {
-    const intent = checkPromoIntent(await assistant.pickPromo({ sentence: text, dishes }), dishes);
+    const picked = checkPromoIntent(await assistant.pickPromo({ sentence: text, dishes }), dishes);
+    // The model can only pick menu ids, so a free item that is not on the menu is named by the rules (#551).
+    const intent = picked.reward ? picked : { ...picked, missingDish: picked.missingDish ?? matchPromoIntent(text, dishes).missingDish };
     trackAiUse(context, "pick_promo", { ok: true });
     return { ok: true, intent, by: "ai" };
   } catch (error) {

@@ -11,8 +11,13 @@ import { crmOverview } from "@/server/crm/reports";
 import { DailyChart, Meters } from "./_ui/Charts";
 import { CountUp } from "./_ui/CountUp";
 import { SOURCE_LABELS, formatIdr, formatNumber, formatPercent, levelsLine, monthCards, monthHeading } from "./_ui/format";
+import { hasPermission } from "@/server/auth/policy";
 import { loadReadyCards } from "./_lib/suggestions";
+import { promoHref } from "./_lib/promo-links";
+import { loadStarterCard } from "./_lib/starter";
+import { PromoAsk } from "./_ui/PromoAsk";
 import { ReadySuggestions } from "./_ui/ReadySuggestions";
+import { StarterPack } from "./_ui/StarterPack";
 
 export const metadata = { title: "Ringkasan pelanggan · Servana Studio" };
 
@@ -25,14 +30,17 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const crm = crmDb(getDb());
   const now = new Date();
   const from = new Date(now.getTime() - PERIOD_DAYS * 86_400_000);
-  const [overview, reco, ready, month, program] = await Promise.all([
+  const [overview, reco, ready, month, program, starter] = await Promise.all([
     crmOverview(crm, access.merchantId, from, now, storeScope),
     recommendationPerformance(crm, access.merchantId, from, storeScope),
     loadReadyCards(slug, access, storeScope, now),
     monthNumbers(crm, access.merchantId, now, storeScope),
     readSavedProgram(crm, access.merchantId),
+    loadStarterCard(access, storeScope),
   ]);
   const base = `/admin/m/${slug}/crm`;
+  // A promo reaches customers of every store, so staff limited to some stores cannot send one.
+  const canSend = hasPermission(access, "crm.campaign") && !storeScope;
   const whatsAppOn = senderModes().whatsapp !== "off";
   const pointsOn = Boolean(program?.isActive);
   const cards = monthCards(month);
@@ -46,9 +54,11 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
           <h1>Ringkasan pelanggan</h1>
           {storeScope && <p className="admin-muted">Hanya cabang yang Anda kelola: pelanggan yang pernah memesan di sana dan pesanan di cabang tersebut.</p>}
         </div>
-        <Link href={`${base}/messages`} className="admin-button admin-button-link">
-          Kirim promo
-        </Link>
+        {canSend && (
+          <Link href={promoHref(base)} className="admin-button admin-button-link">
+            Kirim promo
+          </Link>
+        )}
       </header>
 
       <section className="crm-card crm-status-line crm-rise" aria-label="Status" style={{ "--i": 1 } as CSSProperties}>
@@ -71,7 +81,9 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
         )}
       </section>
 
-      {!program && (
+      {/* One tap from here (#544 point 5). Kept mounted once saved, so its "Batalkan" toast survives the refresh. */}
+      <StarterPack slug={slug} card={starter} settingsHref={`${base}/program#aturan-poin`} />
+      {!program && !starter && (
         <section className="crm-card crm-empty crm-rise" style={{ "--i": 2 } as CSSProperties}>
           <strong>Mulai program poin</strong>
           <p>
@@ -83,6 +95,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
           </Link>
         </section>
       )}
+
+      {canSend && <PromoAsk crmBase={base} id="crm-ringkasan-ask" />}
 
       <ReadySuggestions slug={slug} data={ready} />
 

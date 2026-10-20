@@ -1792,6 +1792,23 @@
   font: inherit;
 }
 
+/* "Mau kirim apa?" on Hari ini and Ringkasan (#544): the same field, plus the way to pick by hand. */
+.crm-ask-entry {
+  margin-bottom: 16px;
+}
+
+.crm-ask-or {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 0;
+}
+
+.crm-ask-or .admin-button {
+  min-height: 44px;
+}
+
 .crm-picked {
   margin-left: 6px;
   padding: 1px 8px;

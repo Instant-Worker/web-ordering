@@ -28,7 +28,7 @@ export { CRM_TIME_ZONE, localDate };
 export const TEMPLATE_VARIABLES = [
   { key: "nama", label: "Nama depan pelanggan", example: "Rani" },
   { key: "poin", label: "Saldo poin", example: "1.250" },
-  { key: "tier", label: "Nama tier", example: "Silver" },
+  { key: "tier", label: "Nama level", example: "Silver" },
   { key: "kode_voucher", label: "Kode voucher", example: "K7PQ-3XMA" },
   { key: "nilai_voucher", label: "Nilai voucher", example: "Rp25.000" },
   { key: "berlaku_sampai", label: "Voucher atau poin berlaku sampai", example: "12 Oktober 2026" },
