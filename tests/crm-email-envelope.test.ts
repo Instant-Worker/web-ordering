@@ -15,7 +15,7 @@ describe("email envelope", () => {
     expect(email.headers).toEqual({ "List-Unsubscribe": `<${links.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" });
     expect(email.text.startsWith("Halo Rani, ada promo.\n\n-- \n")).toBe(true);
     expect(email.text).toContain("Nostro Cafe\nJl. Tebet Raya No. 1, Jakarta\n+62 812 0000 1111");
-    expect(email.text).toContain("Anda menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
+    expect(email.text).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
     expect(email.text).toContain(`Berhenti terima email promo: ${links.page}`);
   });
 
@@ -23,28 +23,28 @@ describe("email envelope", () => {
     const email = buildEmail({ purpose: "transactional", body: "Poinmu bertambah.", identity, unsubscribe: links });
     expect(email.headers).toEqual({});
     expect(email.text).toContain("Nostro Cafe");
-    expect(email.text).toContain("Email ini dikirim karena Anda pelanggan Nostro Cafe.");
+    expect(email.text).toContain("Email ini dikirim karena kamu pelanggan Nostro Cafe.");
     expect(email.text).not.toContain("Berhenti");
   });
 
   it("gives the same footer as parts, for the HTML layout to show later", () => {
     expect(footerParts({ purpose: "marketing", identity, unsubscribe: links })).toEqual({
       identity: ["Nostro Cafe", "Jl. Tebet Raya No. 1, Jakarta", "+62 812 0000 1111"],
-      reason: "Anda menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.",
+      reason: "Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.",
       unsubscribePage: links.page,
     });
     expect(footerParts({ purpose: "transactional", identity, unsubscribe: links }).unsubscribePage).toBeNull();
     expect(unsubscribeHeaders("transactional", null)).toEqual({});
-    expect(() => unsubscribeHeaders("marketing", null)).toThrow(/unsubscribe/i);
+    expect(() => unsubscribeHeaders("marketing", null)).toThrow(/berhenti langganan/);
   });
 
   it("refuses to build a promo without its unsubscribe link", () => {
-    expect(() => buildEmail({ purpose: "marketing", body: "Promo", identity, unsubscribe: null })).toThrow(/unsubscribe/i);
+    expect(() => buildEmail({ purpose: "marketing", body: "Promo", identity, unsubscribe: null })).toThrow(/berhenti langganan/);
   });
 
   it("leaves out an identity line that is empty, and flattens one that holds line breaks or control characters", () => {
     const email = buildEmail({ purpose: "transactional", body: "Isi", identity: { senderName: "Nostro\r\nBcc: x@y.z", address: null, contact: "  " }, unsubscribe: null });
-    expect(email.text).toBe("Isi\n\n-- \nNostro Bcc: x@y.z\nEmail ini dikirim karena Anda pelanggan Nostro Bcc: x@y.z.");
+    expect(email.text).toBe("Isi\n\n-- \nNostro Bcc: x@y.z\nEmail ini dikirim karena kamu pelanggan Nostro Bcc: x@y.z.");
   });
 
   it("builds both links from an https base and refuses anything else", () => {
@@ -85,7 +85,7 @@ describe("sender address", () => {
 
   it("refuses a header value with a line break", () => {
     expect(headerSafe("Promo minggu ini")).toBe("Promo minggu ini");
-    expect(() => headerSafe("Promo\r\nBcc: x@y.z")).toThrow();
+    expect(() => headerSafe("Promo\r\nBcc: x@y.z")).toThrow("Subjek atau header email berisi baris baru.");
     expect(() => headerSafe("Promo\nX")).toThrow();
   });
 });

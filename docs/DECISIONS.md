@@ -610,6 +610,7 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
   - A POST to the link withdraws consent: no cookie, no login, no redirect.
   - A GET only redirects to the page, because link scanners open every link and must not unsubscribe anyone.
   - The page confirms with a button and offers undo. Undo only reverses an unsubscribe, so a link never grants consent that was not given.
+  - No undo while one of the customer's email addresses is suppressed: after a complaint or a hard bounce promos stay off whatever consent says, and the page says so instead of offering "Batalkan" (QA of #546).
   - There is no `mailto:` address: nothing reads mail sent to us.
 - **Records.** Consent stays in `crm_consents` (source `unsubscribe`). It moves only when the state changes, under a lock on the customer, so repeats and double posts write one row. `crm_unsubscribe_log` records every request, changed or not, with its action and where it came from (`one_click`, `page`, `complaint`). No token or address is kept.
 - **Checked at send, not only at queueing.** Consent and suppression are checked again just before a message leaves. A promo whose consent was withdrawn after it was queued, WhatsApp included, is suppressed (`no_consent`), as is an email to a suppressed address (`email_bounced`, `email_complained`).
@@ -620,7 +621,7 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
   - Email is plain text. The HTML layout (#539) reuses `footerParts`, `unsubscribeHeaders` and `unsubscribeLinks` (`src/server/crm/email-envelope.ts`) and must escape what it shows.
 - **Resend webhook** at `/api/crm/email/resend`, closed without `RESEND_WEBHOOK_SECRET`.
   - **Signature.** Calls are verified with Resend's Svix signature (`svix-id`, `svix-timestamp`, `svix-signature`; HMAC-SHA256 with the `whsec_` key, five minutes either side). An unsigned call is answered 401 and stored nowhere.
-  - **Storage.** Each event is stored once per Svix id in `crm_email_events`, without its subject or free text, kept 90 days, in the transaction that applies it.
+  - **Storage.** Each event is stored once per Svix id in `crm_email_events`, without its addresses, subject or free text (the message id leads to the address), kept 90 days, in the transaction that applies it.
   - **Effects.** The message the event names gives the merchant; the body never does.
     - `email.delivered` moves `sent` to `delivered`.
     - A permanent `email.bounced`, or one whose type cannot be read, suppresses the address for every email at that merchant and fails the message. A transient bounce changes nothing.

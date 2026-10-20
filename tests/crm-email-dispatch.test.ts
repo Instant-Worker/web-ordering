@@ -60,7 +60,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
   const queue = (customerId: string, to: string, purpose: "marketing" | "transactional", templateId = purpose === "marketing" ? promoTemplate : accountTemplate, channel = "email") =>
     db
       .insertInto("crm_messages")
-      .values({ merchant_id: menu.merchantId, customer_id: customerId, template_id: templateId, channel, purpose, dedupe_key: randomUUID(), to_address: to, body: "Halo Rani", send_after: T0 })
+      .values({ merchant_id: menu.merchantId, customer_id: customerId, template_id: templateId, channel, purpose, dedupe_key: randomUUID(), to_address: to, body: "Halo Rani", variables: JSON.stringify({ nama: "Rani\r\nBcc: x@evil.id" }), send_after: T0 })
       .returning("id")
       .executeTakeFirstOrThrow();
   const row = (id: string) => db.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("id", "=", id).executeTakeFirstOrThrow();
@@ -70,7 +70,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     crm = crmDb(db);
     menu = await seedMerchant(db, "nostro");
     const save = (name: string, channel: "email" | "whatsapp", purpose: "marketing" | "transactional") =>
-      saveTemplate(crm, menu.merchantId, null, { name, channel, purpose, subject: channel === "email" ? "Kabar Nostro" : null, body: "Halo {{nama}}", providerTemplateName: channel === "whatsapp" ? "promo_v1" : null });
+      saveTemplate(crm, menu.merchantId, null, { name, channel, purpose, subject: channel === "email" ? "Kabar Nostro untuk {{nama}}" : null, body: "Halo {{nama}}", providerTemplateName: channel === "whatsapp" ? "promo_v1" : null });
     promoTemplate = await save("Promo email", "email", "marketing");
     accountTemplate = await save("Poin email", "email", "transactional");
     waPromoTemplate = await save("Promo WA", "whatsapp", "marketing");
@@ -89,6 +89,8 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
     const sent = sender.sent.find((m) => m.id === promo.id)!;
     expect(sent.purpose).toBe("marketing");
+    // {{nama}} in the subject is filled from the message's variables, on one line (QA #546 S3-2).
+    expect(sent.subject).toBe("Kabar Nostro untuk Rani Bcc: x@evil.id");
     expect(sent.email?.fromName).toBe("Nostro Cafe");
     const oneClick = /^<https:\/\/servana\.example\.id\/api\/crm\/email\/unsubscribe\/(v1\.[^>]+)>$/.exec(sent.email!.headers["List-Unsubscribe"]);
     expect(oneClick).not.toBeNull();
@@ -106,7 +108,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     await dispatchDueMessages(crm, sender, at(2), 100, { sender: lookup(), env });
     const sent = sender.sent.find((m) => m.id === account.id)!;
     expect(sent.email?.headers).toEqual({});
-    expect(sent.body).toBe("Halo Rani\n\n-- \nNostro Cafe\nJl. Tebet Raya 1\n021-111\nEmail ini dikirim karena Anda pelanggan Nostro Cafe.");
+    expect(sent.body).toBe("Halo Rani\n\n-- \nNostro Cafe\nJl. Tebet Raya 1\n021-111\nEmail ini dikirim karena kamu pelanggan Nostro Cafe.");
   });
 
   it("does not send a promo whose consent was withdrawn after it was queued, by email or WhatsApp", async () => {

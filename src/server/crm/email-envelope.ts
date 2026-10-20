@@ -38,7 +38,7 @@ function oneLine(value: string | null | undefined, max = 200): string {
 
 /** A header value as given; a line break in it would start a new header, so it is refused, not cleaned. */
 export function headerSafe(value: string): string {
-  if (/[\r\n\u0000]/.test(value)) throw new Error("A header value may not contain a line break.");
+  if (/[\r\n\u0000]/.test(value)) throw new Error("Subjek atau header email berisi baris baru.");
   return value;
 }
 
@@ -59,16 +59,16 @@ export function footerParts(input: { purpose: MessagePurpose; identity: EmailIde
   const name = oneLine(input.identity.senderName) || "kami";
   const identity = [name, oneLine(input.identity.address), oneLine(input.identity.contact)].filter(Boolean);
   if (input.purpose === "marketing") {
-    if (!input.unsubscribe) throw new Error("A promo email needs its unsubscribe link.");
-    return { identity, reason: `Anda menerima email ini karena setuju menerima promo dari ${name} lewat email.`, unsubscribePage: input.unsubscribe.page };
+    if (!input.unsubscribe) throw new Error("Email promo wajib punya tautan berhenti langganan.");
+    return { identity, reason: `Kamu menerima email ini karena setuju menerima promo dari ${name} lewat email.`, unsubscribePage: input.unsubscribe.page };
   }
-  return { identity, reason: `Email ini dikirim karena Anda pelanggan ${name}.`, unsubscribePage: null };
+  return { identity, reason: `Email ini dikirim karena kamu pelanggan ${name}.`, unsubscribePage: null };
 }
 
 /** The headers a promo needs (RFC 8058); none for an account email. */
 export function unsubscribeHeaders(purpose: MessagePurpose, unsubscribe: UnsubscribeLinks | null): Record<string, string> {
   if (purpose !== "marketing") return {};
-  if (!unsubscribe) throw new Error("A promo email needs its unsubscribe link.");
+  if (!unsubscribe) throw new Error("Email promo wajib punya tautan berhenti langganan.");
   return { "List-Unsubscribe": headerSafe(`<${unsubscribe.oneClick}>`), "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" };
 }
 

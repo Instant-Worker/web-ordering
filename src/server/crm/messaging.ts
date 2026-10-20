@@ -1185,6 +1185,12 @@ const SEND_LEASE_MS = 10 * 60_000;
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
 /** The template variables stored with a message, or null when there are none or they are malformed. */
+/** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
+function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
+  if (subject === null) return null;
+  return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
+}
+
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
   if (typeof value === "string") {
@@ -1340,7 +1346,7 @@ export async function dispatchDueMessages(
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: message.subject,
+        subject: sentSubject(message.subject, storedVariables(message.variables)),
         body,
         purpose: message.purpose === "marketing" ? "marketing" : "transactional",
         email: envelope,

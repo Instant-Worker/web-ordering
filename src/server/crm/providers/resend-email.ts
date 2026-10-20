@@ -46,7 +46,7 @@ export function resendConfig(env: Record<string, string | undefined>): ResendCon
  */
 export function resendPayload(message: OutgoingMessage, config: Pick<ResendConfig, "from" | "replyTo">): Record<string, unknown> {
   const from = fromHeader(message.email?.fromName ?? null, config.from);
-  if (parseMailbox(from)?.domain !== parseMailbox(config.from)?.domain) throw new Error("From must stay on CRM_EMAIL_FROM's domain.");
+  if (parseMailbox(from)?.domain !== parseMailbox(config.from)?.domain) throw new Error("Alamat pengirim harus memakai domain CRM_EMAIL_FROM.");
   const headers = Object.fromEntries(Object.entries(message.email?.headers ?? {}).map(([name, value]) => [headerSafe(name), headerSafe(value)]));
   return {
     from,

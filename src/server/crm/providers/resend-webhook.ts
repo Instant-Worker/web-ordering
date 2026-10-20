@@ -81,12 +81,14 @@ export function parseResendEvent(body: unknown): ResendEvent | null {
 }
 
 export const MASKED = "[disembunyikan]";
-/** Kept as they are: what an audit needs to trace the event to a message and an address. */
-const KEEP = new Set(["type", "created_at", "data", "email_id", "to", "from", "bounce", "subType", "sub_type"]);
+/** Kept as they are: what an audit needs to trace the event to a message. The message id leads to the address. */
+const KEEP = new Set(["type", "created_at", "data", "email_id", "bounce", "subType", "sub_type"]);
+/** Masked: addresses (personal data) and free text. */
+const MASK = new Set(["to", "from", "subject", "message"]);
 
 /**
- * The body as it is stored: ids, addresses, types and times stay; the subject, bounce message and any
- * other free text are masked, and fields we do not know (headers, content) are dropped.
+ * The body as it is stored: ids, types and times stay; the addresses, subject and bounce message are
+ * masked, and fields we do not know (headers, content) are dropped.
  */
 export function redactResendEvent(body: unknown): unknown {
   const walk = (value: unknown): unknown => {
@@ -95,7 +97,7 @@ export function redactResendEvent(body: unknown): unknown {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value)) {
         if (KEEP.has(k)) out[k] = walk(v);
-        else if (k === "subject" || k === "message") out[k] = MASKED;
+        else if (MASK.has(k)) out[k] = Array.isArray(v) ? v.slice(0, 20).map(() => MASKED) : MASKED;
       }
       return out;
     }

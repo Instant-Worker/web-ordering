@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { crmDb, type CrmDb } from "@/server/crm/db";
+import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, recordConsent } from "@/server/crm/customers";
-import { changeConsentByToken, unsubscribeState } from "@/server/crm/unsubscribe";
+import { suppressAddress } from "@/server/crm/email-suppression";
+import { applyConsentRequest, changeConsentByToken, unsubscribeState } from "@/server/crm/unsubscribe";
 import { signUnsubscribeToken } from "@/server/crm/unsubscribe-token";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -29,7 +30,7 @@ describe.skipIf(!testDatabaseUrl)("email unsubscribe against PostgreSQL", () => 
   const subscriber = async (merchant: Menu = menu) => {
     const customerId = (await identifyCustomer(crm, merchant.merchantId, { email: `tamu${++seq}@contoh.test` }, T0))!.customerId;
     await recordConsent(crm, merchant.merchantId, customerId, "email", true, "checkout", null, T0);
-    return { customerId, token: signUnsubscribeToken({ merchantId: merchant.merchantId, customerId, channel: "email" }, env)! };
+    return { customerId, email: `tamu${seq}@contoh.test`, token: signUnsubscribeToken({ merchantId: merchant.merchantId, customerId, channel: "email" }, env)! };
   };
   const consents = (customerId: string) => db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).orderBy("id").execute();
   const log = (customerId: string) => db.selectFrom("crm_unsubscribe_log").select(["action", "via", "changed"]).where("customer_id", "=", customerId).orderBy("id").execute();
@@ -110,5 +111,26 @@ describe.skipIf(!testDatabaseUrl)("email unsubscribe against PostgreSQL", () => 
     await changeConsentByToken(crm, token, "withdraw", "one_click", at(1), env);
     const whatsapp = await db.selectFrom("crm_current_consents").select("granted").where("customer_id", "=", customerId).where("channel", "=", "whatsapp").executeTakeFirstOrThrow();
     expect(whatsapp.granted).toBe(true);
+  });
+
+  it("offers no undo after a spam complaint, and says promos stay off even if consent is given again (QA #546 S3-1)", async () => {
+    const { customerId, email, token } = await subscriber();
+    // What the Resend webhook does on email.complained.
+    await suppressAddress(crm, menu.merchantId, email, "complaint", null, at(1));
+    await inTransaction(crm, (trx) => applyConsentRequest(trx, { merchantId: menu.merchantId, customerId, channel: "email", action: "withdraw", via: "complaint", now: at(1) }));
+    expect(await unsubscribeState(crm, token, env)).toMatchObject({ subscribed: false, canUndo: false, blocked: "complaint" });
+    expect(await changeConsentByToken(crm, token, "undo", "page", at(2), env)).toMatchObject({ subscribed: false, canUndo: false, blocked: "complaint" });
+    expect((await consents(customerId)).at(-1)).toEqual({ granted: false, source: "unsubscribe" });
+    // Consent given again at checkout does not lift the complaint: the page must not claim promos arrive.
+    await recordConsent(crm, menu.merchantId, customerId, "email", true, "checkout", null, at(3));
+    expect(await unsubscribeState(crm, token, env)).toMatchObject({ subscribed: true, blocked: "complaint" });
+  });
+
+  it("says when the address bounced, and leaves a WhatsApp token unaffected by email suppression", async () => {
+    const { customerId, email, token } = await subscriber();
+    await suppressAddress(crm, menu.merchantId, email, "hard_bounce", null, at(1));
+    expect(await unsubscribeState(crm, token, env)).toMatchObject({ blocked: "bounced" });
+    const wa = signUnsubscribeToken({ merchantId: menu.merchantId, customerId, channel: "whatsapp" }, env)!;
+    expect(await unsubscribeState(crm, wa, env)).toMatchObject({ blocked: null });
   });
 });

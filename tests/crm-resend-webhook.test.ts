@@ -75,7 +75,9 @@ describe("Resend webhook events", () => {
 
   it("keeps what an audit needs and masks the subject and any free text", () => {
     const kept = redactResendEvent({ ...JSON.parse(BODY), data: { ...JSON.parse(BODY).data, headers: [{ name: "Authorization", value: "Bearer x" }], text: "isi" } });
-    expect(kept).toMatchObject({ type: "email.bounced", data: { email_id: "em_1", to: ["rani@contoh.test"], subject: "[disembunyikan]", bounce: { type: "Permanent", message: "[disembunyikan]" } } });
+    // The recipient is masked too: the message id already leads to it (QA #546 S4-4).
+    expect(kept).toMatchObject({ type: "email.bounced", data: { email_id: "em_1", to: ["[disembunyikan]"], subject: "[disembunyikan]", bounce: { type: "Permanent", message: "[disembunyikan]" } } });
+    expect(JSON.stringify(kept)).not.toContain("rani@contoh.test");
     expect(JSON.stringify(kept)).not.toContain("Bearer");
     expect(JSON.stringify(kept)).not.toContain("isi");
   });
