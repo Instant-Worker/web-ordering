@@ -371,6 +371,23 @@ export async function listTiers(db: CrmConn, merchantId: string): Promise<Tier[]
   }));
 }
 
+/**
+ * Stamps for an order in stamp mode (ADR-075): one when its counted spend (completed, after refunds)
+ * reaches the minimum, however large the order; none for an order that counts nothing.
+ */
+export function stampsForOrder(counted: number, minSpend: number): number {
+  return counted > 0 && counted >= minSpend ? 1 : 0;
+}
+
+/**
+ * The programme for an order being applied, read with a share lock so it waits for a Studio save that
+ * is switching the mode (`saveProgram` holds the row for update) instead of earning in the old mode.
+ */
+export async function programForEarning(trx: CrmTx, merchantId: string): Promise<Program> {
+  await ensureProgram(trx, merchantId);
+  return toProgram(await trx.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).forShare().executeTakeFirstOrThrow());
+}
+
 /** Points for a spend: whole points only, rounded down, so a refund can never leave a fraction. */
 export function pointsForSpend(amount: number, spendPerPoint: number, multiplier = 1): number {
   if (amount <= 0 || spendPerPoint <= 0) return 0;

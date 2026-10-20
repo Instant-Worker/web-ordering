@@ -10,7 +10,7 @@ import {
   restoreRedeemedPoints,
   settlePointHolds,
 } from "./points";
-import { ensureProgram, pointsForSpend, reevaluateTiers, type TierChange } from "./program";
+import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { onOrderApplied } from "./messaging";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
@@ -96,7 +96,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
       }
     }
 
-    const program = await ensureProgram(trx, merchantId);
+    const program = await programForEarning(trx, merchantId);
     let customerId: string | null = null;
     if (snapshot.contact && (snapshot.contact.phone || snapshot.contact.email)) {
       customerId = (await identifyCustomer(trx, merchantId, snapshot.contact, now))?.customerId ?? null;
@@ -108,7 +108,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
       ? await trx.updateTable("crm_orders").set(values).where("id", "=", existing.id).returningAll().executeTakeFirstOrThrow()
       : await trx
           .insertInto("crm_orders")
-          .values({ ...values, merchant_id: merchantId, source_order_id: orderId })
+          .values({ ...values, merchant_id: merchantId, source_order_id: orderId, earned_in: program.mode })
           .returningAll()
           .executeTakeFirstOrThrow();
     await replaceItems(trx, order.id, snapshot);
@@ -125,10 +125,13 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
     const previousCustomer = existing?.customer_id ? await resolveCustomerId(trx, merchantId, existing.customer_id) : null;
     let pointsEarned = order.points_earned;
     let multiplier = order.earn_multiplier === null ? null : Number(order.earn_multiplier);
+    // An order keeps the mode it earned in (ADR-075). After a switch its points were already taken
+    // back or spent, so it neither earns nor reverses anything in the new mode.
+    const sameMode = (order.earned_in ?? "points") === program.mode;
 
     // The order was moved to another customer (a phone number corrected at the counter): the first
     // customer's points for it are taken back before the new one earns.
-    if (previousCustomer && previousCustomer !== customerId && pointsEarned > 0) {
+    if (sameMode && previousCustomer && previousCustomer !== customerId && pointsEarned > 0) {
       await debitPoints(trx, {
         merchantId,
         customerId: previousCustomer,
@@ -146,9 +149,10 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
     }
 
     const counted = countedSpend(snapshot);
-    if (customerId) {
-      if (multiplier === null) multiplier = await currentMultiplier(trx, customerId);
-      let target = pointsForSpend(counted, program.spendPerPoint, multiplier);
+    if (customerId && sameMode) {
+      // A stamp is one per order, with no level multiplier.
+      if (multiplier === null) multiplier = program.mode === "stamps" ? 1 : await currentMultiplier(trx, customerId);
+      let target = program.mode === "stamps" ? stampsForOrder(counted, program.stampMinSpend) : pointsForSpend(counted, program.spendPerPoint, multiplier);
       // A paused programme stops new points but still takes back points of refunded orders.
       if (!program.isActive) target = Math.min(target, pointsEarned);
       const sequence = await nextSequence(trx, merchantId, order.id);
@@ -193,7 +197,8 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
     }
 
     if (UNDONE.has(snapshot.status) || snapshot.paymentStatus === "refunded") {
-      await restoreRedeemedPoints(trx, merchantId, orderId, program, now);
+      // Points spent on an order from the other mode would come back as the wrong unit.
+      if (sameMode) await restoreRedeemedPoints(trx, merchantId, orderId, program, now);
       await restoreOrderVouchers(trx, merchantId, orderId, now);
     }
 

@@ -14,6 +14,11 @@ ALTER TABLE crm_programs
   ADD COLUMN stamp_reward_program_id uuid,
   ADD CONSTRAINT crm_programs_stamp_reward_fk FOREIGN KEY (merchant_id, stamp_reward_program_id) REFERENCES crm_voucher_programs (merchant_id, id);
 
+-- The mode an order earned in. A switch between modes happens only with every balance at 0, but an
+-- older order can still be refunded or moved afterwards; it must never take back stamps for points it
+-- earned, or earn a stamp for an order from points mode. Null = before this migration, so points.
+ALTER TABLE crm_orders ADD COLUMN earned_in text CHECK (earned_in IN ('points', 'stamps'));
+
 -- A starter-pack run records the mode it set up (0081); the stamp preset is a run too.
 ALTER TABLE crm_setup_runs DROP CONSTRAINT crm_setup_runs_mode_check;
 ALTER TABLE crm_setup_runs ADD CONSTRAINT crm_setup_runs_mode_check CHECK (mode IN ('points', 'stamps'));

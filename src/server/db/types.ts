@@ -398,6 +398,7 @@ export interface CrmOrders {
   device_id: string | null;
   discount_total: Generated<Int8>;
   earn_multiplier: Numeric | null;
+  earned_in: string | null;
   grand_total: Generated<Int8>;
   id: Generated<string>;
   identified_by: Generated<string>;
