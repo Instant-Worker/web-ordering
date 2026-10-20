@@ -26,14 +26,6 @@ export function whatsAppNeedsTemplate(env: Record<string, string | undefined> = 
   return whatsAppProvider(env) !== "openwa";
 }
 
-/**
- * Who sends WhatsApp, as the text editor needs it (#539): OpenWA (#527) sends free text, so the
- * owner may edit WhatsApp texts; Qontak and Meta send only approved templates.
- */
-export function styleTextProvider(env: Record<string, string | undefined> = process.env): "qontak" | "meta" | "openwa" {
-  return env.CRM_WHATSAPP_PROVIDER?.trim().toLowerCase() === "openwa" ? "openwa" : whatsAppProvider(env);
-}
-
 function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
   const provider = whatsAppProvider(env);
   if (provider === "meta") return whatsAppCloudConfig(env) !== null;

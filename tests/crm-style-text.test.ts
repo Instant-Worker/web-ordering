@@ -4,7 +4,6 @@ import type { DB } from "@/server/db/types";
 import { STYLE_VARIABLES, placeholders, styleTextError, styleTextLock, styleVariableSet } from "@/lib/crm/style-text";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { emailSubject, getTemplate, listTemplates } from "@/server/crm/messaging";
-import { styleTextProvider } from "@/server/crm/providers";
 import {
   MESSAGE_STYLES,
   automationStyleKey,
@@ -79,13 +78,6 @@ describe("who may edit a text (#539, owner decision 3)", () => {
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: null, whatsAppProvider: "openwa" })).toBeNull();
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "0f8e0c1a-1111-4222-8333-444455556666", whatsAppProvider: "openwa" })).toBe("qontak");
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "  ", whatsAppProvider: "openwa" })).toBeNull();
-  });
-
-  it("reads OpenWA from CRM_WHATSAPP_PROVIDER, and Qontak otherwise", () => {
-    expect(styleTextProvider({ CRM_WHATSAPP_PROVIDER: "openwa" })).toBe("openwa");
-    expect(styleTextProvider({ CRM_WHATSAPP_PROVIDER: " OpenWA " })).toBe("openwa");
-    expect(styleTextProvider({ CRM_WHATSAPP_PROVIDER: "meta" })).toBe("meta");
-    expect(styleTextProvider({})).toBe("qontak");
   });
 });
 
@@ -170,7 +162,7 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     const { previous, text } = await resetStyleText(crm, menu.merchantId, { key, channel: "whatsapp" }, openwa);
     expect(previous).toEqual({ subject: null, body: mine });
     expect(text).toMatchObject({ body: findStyle(key)!.body, edited: false });
-    const undone = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, ...previous }, openwa);
+    const undone = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", ...previous }, openwa);
     expect(undone).toMatchObject({ body: mine, edited: true });
     // Saving the default's own words is not an edit: the next default reaches it.
     const same = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: findStyle(key)!.body }, openwa);

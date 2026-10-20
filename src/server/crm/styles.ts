@@ -410,7 +410,7 @@ export async function setProviderTemplate(
 
 // ---------------------------------------------------------------- Editable texts (#539)
 
-/** The WhatsApp sender as the editor sees it: OpenWA (#527) sends free text, the others templates. */
+/** The WhatsApp sender (`whatsAppProvider()`): OpenWA (#527) sends free text, Qontak and Meta templates. */
 export type StyleTextProvider = "qontak" | "meta" | "openwa";
 
 /** One style's text on one channel, as Studio › Kirim pesan › Isi pesan shows it. */
