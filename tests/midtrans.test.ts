@@ -278,6 +278,15 @@ describe("Midtrans refund for a late payment (#489, ADR-074)", () => {
     expect(calls.find((call) => call.method === "POST")!.url).toBe(`https://api.sandbox.midtrans.com/v2/${ORDER_ID}/cancel`);
   });
 
+  it("keeps the transaction id as the reference of a cancel whose answer leaves it out (review 5589574096 of #536)", async () => {
+    const { transport } = midtrans(statusOf("capture", { fraud_status: "accept", payment_type: "credit_card" }), {
+      status: 200,
+      body: { status_code: "200", order_id: ORDER_ID, transaction_status: "cancel" },
+    });
+    const provider = new MidtransPaymentProvider({ environment: "sandbox", serverKey: SERVER_KEY }, transport);
+    expect(await provider.refund(refundRequest)).toMatchObject({ outcome: "cancelled", providerRef: "tx-1" });
+  });
+
   it("answers refused, with Midtrans's message, when the method or account cannot refund", async () => {
     const { transport } = midtrans(statusOf("settlement", { payment_type: "bank_transfer" }), {
       status: 200,
