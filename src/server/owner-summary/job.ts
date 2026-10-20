@@ -9,7 +9,7 @@ import {
   type SummaryContent,
 } from "@/lib/owner-summary/content";
 import { dueBusinessDate } from "@/lib/owner-summary/schedule";
-import { ProviderError, ProviderNotConfigured, senderModes, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
+import { ProviderError, ProviderNotConfigured, senderModes, whatsAppNeedsTemplate, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
 import type { DB } from "@/server/db/types";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
@@ -221,7 +221,8 @@ export async function dispatchOwnerSummaryMessages(
     let sent: SendResult;
     try {
       const template = templateFor(message.kind, env);
-      if (mode === "live" && !template) {
+      // OpenWA sends the rendered text and needs no approved template (ADR-073).
+      if (mode === "live" && !template && whatsAppNeedsTemplate(env)) {
         throw new ProviderNotConfigured(
           `Template WhatsApp ${message.kind === "consent" ? "konfirmasi (OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE)" : "ringkasan (OWNER_SUMMARY_WHATSAPP_TEMPLATE)"} belum diatur.`,
         );

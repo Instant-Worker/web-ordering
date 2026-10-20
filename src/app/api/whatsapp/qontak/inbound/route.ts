@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 const INBOUND = systemActor("whatsapp_inbound");
 
-/** A text message is small; anything larger is not one. */
+/** A text message is small; anything larger is not one. Counted in UTF-8 bytes, not characters. */
 const MAX_BYTES = 64 * 1024;
 
 export async function POST(request: NextRequest) {
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "rate_limited" }, { status: 429 });
   }
   const raw = await request.text();
-  if (raw.length > MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
+  if (new TextEncoder().encode(raw).length > MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
   let body: unknown;
   try {
     body = JSON.parse(raw);

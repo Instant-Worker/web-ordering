@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { crmDb } from "@/server/crm/db";
-import { TEMPLATE_VARIABLES, whatsAppProvider } from "@/server/crm/messaging";
+import { TEMPLATE_VARIABLES, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/messaging";
 import { listCustomWhatsAppTemplates, listStyleSetup, numberedBody, styleVariables } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import { getPlatformMerchant } from "@/server/platform/merchants";
@@ -89,7 +89,8 @@ function ProviderForm({
 /**
  * The merchant's WhatsApp set-up (#400, ADR-069). The owner picks a message style in Studio and never
  * sees a template id; a platform admin registers each style in the merchant's Qontak account and
- * enters its id here. Messages with a style that has no id wait in the queue.
+ * enters its id here. Messages with a style that has no id wait in the queue. A provider that sends
+ * free text (OpenWA, ADR-073) needs no id, so the page only says every style is ready.
  */
 export default async function PlatformWhatsAppPage({ params }: { params: Promise<{ slug: string }> }) {
   await requirePlatformAdmin();
@@ -101,6 +102,37 @@ export default async function PlatformWhatsAppPage({ params }: { params: Promise
   const [styles, custom] = await Promise.all([listStyleSetup(crm, merchant.id), listCustomWhatsAppTemplates(crm, merchant.id)]);
   const qontak = whatsAppProvider() === "qontak";
   const ready = styles.filter((s) => s.providerTemplateName).length;
+
+  if (!whatsAppNeedsTemplate()) {
+    return (
+      <>
+        <Link href={`/admin/platform/merchants/${merchant.slug}`} className="platform-back">
+          <ArrowLeft size={16} aria-hidden="true" /> {merchant.name}
+        </Link>
+        <header className="studio-page-head">
+          <p className="studio-eyebrow">Merchant · /{merchant.slug}</p>
+          <h1>Penyiapan WhatsApp</h1>
+          <p>
+            WhatsApp dikirim lewat OpenWA sebagai teks biasa, jadi tidak perlu template atau ID template. Semua {styles.length} gaya pesan
+            {custom.length > 0 ? ` dan ${custom.length} template buatan merchant` : ""} siap dikirim.
+          </p>
+        </header>
+        <section className="studio-section" aria-labelledby="wa-styles">
+          <h2 id="wa-styles">Gaya pesan</h2>
+          <ul className="platform-wa-list">
+            {styles.map(({ style }) => (
+              <li key={style.key}>
+                <strong>{style.label}</strong>{" "}
+                <span className="studio-chip" data-tone="success">
+                  Siap
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </>
+    );
+  }
 
   return (
     <>

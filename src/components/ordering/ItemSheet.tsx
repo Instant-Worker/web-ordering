@@ -8,7 +8,7 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
-import { groupElementId, groupKey, shownGroups, toggleOption, type Selections } from "@/lib/ordering/customization";
+import { choicesPriceRupiah, defaultSelections, groupElementId, groupKey, setOptionQty, shownGroups, toggleOption, type Selections } from "@/lib/ordering/customization";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import type { MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
@@ -44,7 +44,8 @@ export function ItemSheet({
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState("");
   // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
-  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>({});
+  // The sheet opens with what Studio marks "Langsung terpilih" already picked (#447).
+  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => defaultSelections(item.modifierGroups));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const sheetRef = useRef<HTMLElement>(null);
@@ -55,9 +56,7 @@ export function ItemSheet({
     () => resolveSelectedModifierOptions(item, selectionsByGroup),
     [item, selectionsByGroup],
   );
-  const unitPrice =
-    item.priceRupiah +
-    selectedModifierOptions.reduce((total, option) => total + option.priceDeltaRupiah, 0);
+  const unitPrice = item.priceRupiah + choicesPriceRupiah(selectedModifierOptions);
   // A special price replaces the dish's own price per portion; customizations keep theirs (ADR-044).
   const promoSaving = item.available && item.promo?.priceRupiah != null ? item.priceRupiah - item.promo.priceRupiah : 0;
 
@@ -104,6 +103,15 @@ export function ItemSheet({
     // A message for this group goes; so does one for a group that is no longer shown.
     const shown = new Set(shownGroups(item.modifierGroups, next).map((entry) => entry.key));
     setErrors((current) => Object.fromEntries(Object.entries(current).filter(([k]) => k !== key && shown.has(k))));
+  }
+
+  /** The per-option "−" and "+" of an option Studio lets be taken more than once (#447). */
+  function setOptionCount(path: readonly string[], group: ModifierGroup, optionId: string, qty: number) {
+    const next = setOptionQty(selectionsByGroup, path, group, optionId, qty);
+    if (next === selectionsByGroup) return;
+    setSelectionsByGroup(next);
+    const key = groupKey(path, group.id);
+    setErrors((current) => Object.fromEntries(Object.entries(current).filter(([k]) => k !== key)));
   }
 
   function addItem(event: React.MouseEvent<HTMLButtonElement>) {
@@ -168,7 +176,7 @@ export function ItemSheet({
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
 
-          <CustomizationGroups groups={item.modifierGroups} selections={selectionsByGroup} errors={errors} copy={copy} onToggle={selectOption} />
+          <CustomizationGroups groups={item.modifierGroups} selections={selectionsByGroup} errors={errors} copy={copy} onToggle={selectOption} onQty={setOptionCount} />
 
           {/* No field when the store turned "Tamu boleh menulis catatan" off: the server would refuse the note. */}
           {notesAllowed ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}
