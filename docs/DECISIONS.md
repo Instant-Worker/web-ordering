@@ -593,7 +593,7 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 
 ### ADR-073: WhatsApp can go through a self-hosted OpenWA gateway
 
-**Status:** accepted (2026-10-20, issue #527). Amends ADR-035's provider choice. No migration.
+**Status:** accepted (2026-10-20, issue #527). Amends ADR-035's provider choice. Migration `0088` widens the inbound provider check.
 
 - **The decision.** The owner set up OpenWA (https://github.com/rmyndharis/OpenWA), a self-hosted WhatsApp API gateway on the same Coolify as Servana, and asked for WhatsApp to go through it. `CRM_WHATSAPP_PROVIDER=openwa` picks it; Qontak stays the default and Meta the other option, so switching back is an env change.
 - **Free text, no templates.** OpenWA drives WhatsApp Web on an ordinary account, so there are no approved templates. The adapter (`src/server/crm/providers/openwa.ts`) sends the body Servana already rendered; a verification code goes as a short text of its own (`otpText`). With OpenWA nothing waits for a provider template id: `whatsAppNeedsTemplate` is false, so verification codes are offered without `QONTAK_OTP_TEMPLATE_ID`, the daily summary and its confirmation go out without `OWNER_SUMMARY_*_WHATSAPP_TEMPLATE`, and every CRM message style counts as ready.
