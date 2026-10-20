@@ -33,13 +33,11 @@ export interface BuiltEmail {
 
 /** A value for one line: control characters and line breaks become spaces, runs of spaces one. */
 function oneLine(value: string | null | undefined, max = 200): string {
-  // eslint-disable-next-line no-control-regex
   return (value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 /** A header value as given; a line break in it would start a new header, so it is refused, not cleaned. */
 export function headerSafe(value: string): string {
-  // eslint-disable-next-line no-control-regex
   if (/[\r\n\u0000]/.test(value)) throw new Error("A header value may not contain a line break.");
   return value;
 }
@@ -100,7 +98,6 @@ const ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@([a-z0-9](?:[a-z0-9-]{0,61}[a-z0
 /** One mailbox, `Name <address>` or a bare address; null for anything else, a list or a line break included. */
 export function parseMailbox(value: string): Mailbox | null {
   const trimmed = value.trim();
-  // eslint-disable-next-line no-control-regex
   if (!trimmed || /[\r\n\u0000,]/.test(trimmed)) return null;
   const named = /^(.*?)\s*<([^<>]+)>$/.exec(trimmed);
   const rawAddress = (named ? named[2] : trimmed).trim().toLowerCase();
