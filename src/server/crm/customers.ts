@@ -1,9 +1,11 @@
-import { sql } from "kysely";
+import { sql, type Expression, type SqlBool } from "kysely";
 import { normalizeEmail, normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
+import { LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
+import { segmentCondition } from "./segments";
 import { localDate, monthStart } from "./time";
 
 export interface ContactInput {
@@ -248,8 +250,29 @@ export const CUSTOMER_FILTERS = [
 ] as const;
 export type CustomerFilter = (typeof CUSTOMER_FILTERS)[number]["key"];
 
-/** "Lama tidak datang": ordered before, and not for this many days (the lapsed promo group's rule). */
-export const LAPSED_DAYS = 30;
+/**
+ * Customer `c` matches a Daftar pelanggan chip. The one predicate behind the list and its download
+ * ("Unduh daftar", review of #511), so the file always holds the rows on screen. "Lama tidak datang"
+ * and "Ulang tahun bulan ini" are the promo groups' own rules (`LAPSED_RULES`, `birthdayMonth`).
+ */
+export function customerFilterCondition(filter: CustomerFilter | undefined, merchantId: string, now: Date) {
+  return (eb: CustomerEb): Expression<SqlBool> => {
+    switch (filter) {
+      case "new":
+        return eb("c.created_at", ">=", monthStart(now));
+      case "lapsed":
+        return segmentCondition(LAPSED_RULES, merchantId, now)(eb);
+      case "birthday":
+        return segmentCondition({ birthdayMonth: localDate(now).month }, merchantId, now)(eb);
+      case "top_level":
+        // The merchant's highest level above the first one; with one level nobody is "highest".
+        return sql<SqlBool>`c.tier_id IN (SELECT id FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0
+          AND rank = (SELECT max(rank) FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0))`;
+      default:
+        return sql<SqlBool>`true`;
+    }
+  };
+}
 
 export interface CustomerListQuery {
   filter?: CustomerFilter;
@@ -308,19 +331,7 @@ export async function listCustomers(
     .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
   const now = query.now ?? new Date();
-  if (query.filter === "new") base = base.where("c.created_at", ">=", monthStart(now));
-  if (query.filter === "lapsed") {
-    base = base.where("c.order_count", ">", 0).where("c.last_order_at", "<", new Date(now.getTime() - LAPSED_DAYS * 86_400_000));
-  }
-  if (query.filter === "birthday") base = base.where(sql<number>`extract(month from c.birth_date)`, "=", localDate(now).month);
-  if (query.filter === "top_level") {
-    // The merchant's highest level above the first one; with one level nobody is "highest".
-    base = base.where(
-      "t.rank",
-      "=",
-      sql<number>`(SELECT max(rank) FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0)`,
-    );
-  }
+  if (query.filter && query.filter !== "all") base = base.where(customerFilterCondition(query.filter, merchantId, now));
   const search = customerSearch(query.search);
   if (search) base = base.where(search);
   const totalRow = await base.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow();
