@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { STORE_PRICES_HEADING, notSoldSentence } from "@/lib/menu/not-sold";
+import { NOT_SOLD_HERE, STORE_PRICES_HEADING, notSoldSentence, stockLine } from "@/lib/menu/not-sold";
 
 // #522 point 4 (PM, option b): the quick add screen names the branches that do not sell the new item,
 // as they were when it was added, instead of "Cabang lain belum menjualnya", which a branch added
@@ -46,5 +46,20 @@ describe("the Salin dari group for prices", () => {
     expect(block).toContain('label: "Harga dan item yang dijual"');
     expect(block).toMatch(/Habis tidak ikut disalin/);
     expect(block).not.toMatch(/Ketersediaan dan harga khusus mengikuti/);
+  });
+});
+
+// Hermes on #533: the item editor's per-branch stock list said "0 tersisa" at a branch that does not sell it.
+describe("the item editor's stock line", () => {
+  it("says the branch does not sell it instead of a count", () => {
+    expect(stockLine("not_sold", 0)).toBe(NOT_SOLD_HERE);
+    expect(stockLine("out", 0)).toBe("0 tersisa");
+    expect(stockLine("ok", 1250)).toBe("1.250 tersisa");
+  });
+
+  it("is what the item editor renders", () => {
+    const page = readFileSync(path.join(process.cwd(), "src/app/admin/(app)/m/[merchant]/menu/[dishId]/page.tsx"), "utf8");
+    expect(page).toContain("stockLine(row.state, row.qtyOnHand)");
+    expect(page).not.toMatch(/qtyOnHand\.toLocaleString\("id-ID"\)\}\s*tersisa/);
   });
 });

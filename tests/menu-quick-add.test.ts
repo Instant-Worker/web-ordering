@@ -23,7 +23,7 @@ const { addStarterRoles } = await import("@/server/staff/roles");
 const { loadMenuSnapshot } = await import("@/server/order/menu");
 const { isDishAvailable, loadCatalog, markedSoldOut, onCounterMenu } = await import("@/server/counter/catalog");
 const { loadSummaryFacts } = await import("@/server/owner-summary/facts");
-const { listStoreStock } = await import("@/server/menu/stock");
+const { dishStockByStore, listStoreStock } = await import("@/server/menu/stock");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -580,6 +580,10 @@ describe.skipIf(!testDatabaseUrl)("quick add against PostgreSQL", () => {
     // Counting stock, 0 left at Dua reads "Tidak dijual di cabang ini" on Stok, not "Habis".
     await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", id).execute();
     expect((await listStoreStock(db, actor, dua.id)).find((r) => r.dishId === id)?.state).toBe("not_sold");
+    expect((await dishStockByStore(db, actor, id)).filter((r) => r.storeId === dua.id || r.storeId === satu.id).map((r) => [r.storeName, r.state])).toEqual([
+      ["Cabang QA Dua", "not_sold"],
+      ["Cabang QA Satu", "out"],
+    ]);
     expect((await listStoreStock(db, actor, satu.id)).find((r) => r.dishId === id)?.state).toBe("out");
     expect((await loadSummaryFacts(db, actor.merchantId, "2026-10-20", null)).soldOut.filter((f) => f.dish === "Kopi Cabang Satu")).toEqual([{ dish: "Kopi Cabang Satu", store: "Cabang QA Satu" }]);
     await db.updateTable("dishes").set({ track_stock: false }).where("id", "=", id).execute();

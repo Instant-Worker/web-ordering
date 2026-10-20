@@ -48,7 +48,7 @@ import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { SELL_AT_STORE_PERMISSION, dishNotSoldStores } from "@/server/menu/not-sold";
-import { NOT_SOLD_HERE, STORE_PRICES_HEADING } from "@/lib/menu/not-sold";
+import { NOT_SOLD_HERE, STORE_PRICES_HEADING, stockLine } from "@/lib/menu/not-sold";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
 import { RecipeSection } from "./RecipeSection";
@@ -1206,7 +1206,7 @@ export default async function DishPage({
                 <li key={row.storeId}>
                   <span>{row.storeName}</span>
                   <strong data-state={row.state}>
-                    {row.qtyOnHand.toLocaleString("id-ID")} tersisa
+                    {stockLine(row.state, row.qtyOnHand)}
                   </strong>
                   {canStock && (
                     <Link href={`/admin/m/${slug}/stock?store=${row.storeId}`}>

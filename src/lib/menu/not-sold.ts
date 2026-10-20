@@ -22,3 +22,11 @@ export function notSoldSentence(names: readonly string[]): string | null {
   // Quick add makes items, so the item heading.
   return `Belum dijual di ${list}. Nyalakan per cabang di editor item, bagian ${STORE_PRICES_HEADING.item}.`;
 }
+
+/**
+ * One branch's line in the item editor's stock list: the count, or that the branch does not sell the
+ * item (Hermes on #533), so a branch that does not sell it never reads "0 tersisa".
+ */
+export function stockLine(state: string, qtyOnHand: number): string {
+  return state === "not_sold" ? NOT_SOLD_HERE : `${qtyOnHand.toLocaleString("id-ID")} tersisa`;
+}

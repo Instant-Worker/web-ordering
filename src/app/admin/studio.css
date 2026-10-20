@@ -4723,6 +4723,7 @@ details[open] > :not(summary) {
 
 .studio-stock-mini [data-state="low"] { color: var(--studio-warning); }
 .studio-stock-mini [data-state="out"] { color: var(--danger); }
+.studio-stock-mini [data-state="not_sold"] { color: var(--studio-muted); font-weight: 500; }
 
 /* ---------------------------------------------------------------- stock page */
 
