@@ -15,7 +15,7 @@ import { printKitchenTickets } from "./printing";
  * payment can settle it any more (`Tagihan ini sudah lunas`), so the change releases it: when payments
  * cover the new total it is settled as the last payment would have settled it; at Rp0 with nothing
  * paid it goes to the kitchen as an Rp0 order does when placed. Runs in the change's transaction,
- * after the reprice; does nothing for any other order.
+ * after the reprice. A cashier's own order comped to Rp0 is queued for the POS.
  */
 export async function releaseIfNothingDue(ctx: CounterContext, orderId: string): Promise<void> {
   const order = await ctx.db
@@ -24,7 +24,14 @@ export async function releaseIfNothingDue(ctx: CounterContext, orderId: string):
     .where("id", "=", orderId)
     .where("store_id", "=", ctx.device.storeId)
     .executeTakeFirst();
-  if (!order?.kitchen_awaits_payment || order.status === "cancelled" || order.status === "expired") return;
+  if (!order || order.status === "cancelled" || order.status === "expired") return;
+  if (!order.kitchen_awaits_payment) {
+    // Already in the kitchen (a cashier's own order): a comp to Rp0 with nothing paid has nothing left
+    // to settle it, so it goes to the POS now, as an Rp0 order does when placed (CLAUDE.md: ESB once
+    // fully paid; nothing to pay is paid in full). Queueing is a no-op for any order still owed.
+    if (Number(order.grand_total) === 0) await enqueueOrderPush(ctx.db, order.id);
+    return;
+  }
   const paid = await paidAmount(ctx, "order_id", order.id);
   if (Number(order.grand_total) - paid > 0) return;
   if (paid > 0) return settle(ctx, { kind: "order", id: order.id });

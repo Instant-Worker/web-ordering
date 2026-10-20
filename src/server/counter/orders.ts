@@ -594,6 +594,8 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   await recordSaleStock(ctx, lines, catalog, shift.id);
   await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
+  // Queues nothing until it is paid in full (CLAUDE.md), except an order with nothing to pay: the
+  // payment that settles it queues the push (payments.ts `settle`).
   await enqueueOrderPush(db, input.id);
   return getOrder(db, device.storeId, input.id, ctx.now);
 }

@@ -22,8 +22,26 @@ const PUSH_ORDER = "push_order";
 /**
  * Payment states that allow the kitchen to start: paid, paid by an aggregator, open bill, pay at
  * counter, and partly refunded (still a sale: some of it was paid for and kept). A full refund is not.
+ * The POS is stricter (POS_PAID).
  */
 export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded"];
+
+/**
+ * Payment states that let an order go to ESB: paid in full (owner, 20 Okt 2026, CLAUDE.md: "harus lunas
+ * baru kirim"). An online payment is paid once it reaches the finality policy (payments/online.ts); an
+ * order paid at the counter or on a table bill once Counter records full payment (`settle`, which
+ * queues the push). A part payment leaves it owed, so it waits.
+ */
+export const POS_PAID = ["paid", "paid_by_partner", "partially_refunded"];
+
+/** Still owed at the till: Counter's full payment queues the push (counter/payments.ts `settle`). */
+const OWED_AT_TILL = ["pay_at_counter", "on_bill"];
+
+/** Paid in full for the POS: a paid state, or an order paid at the counter with nothing to pay (Rp0). A Rp0 order on a bill goes with its bill. */
+function posPaid(order: { payment_status: string; grand_total?: string | number | bigint | null }): boolean {
+  if (POS_PAID.includes(order.payment_status)) return true;
+  return order.payment_status === "pay_at_counter" && order.grand_total !== undefined && order.grand_total !== null && Number(order.grand_total) === 0;
+}
 
 /**
  * Order states that are still a sale the POS should have. Counter can move an order on (the kitchen
@@ -33,13 +51,19 @@ export const PUSHABLE_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_c
 export const PUSHABLE_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
 
 /** Why an order must not go to the POS now, or null when it may. Checked when queued and again just before sending. */
-export function pushBlocker(order: { status: string; payment_status: string; is_test?: boolean; kitchen_awaits_payment?: boolean }): string | null {
+export function pushBlocker(order: {
+  status: string;
+  payment_status: string;
+  grand_total?: string | number | bigint | null;
+  is_test?: boolean;
+  kitchen_awaits_payment?: boolean;
+}): string | null {
   // A test order (ADR-058) never reaches the POS; checked first, whatever its status says.
   if (order.is_test) return "test order is never pushed";
   // A guest order paid at the counter goes once Counter has it paid in full (R-ORD-5-04, #442).
   if (order.kitchen_awaits_payment) return `order awaits payment at the counter${BLOCKED}`;
   if (!PUSHABLE_ORDER_STATUS.includes(order.status)) return `order ${order.status}${BLOCKED}`;
-  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) return `order payment ${order.payment_status}${BLOCKED}`;
+  if (!posPaid(order)) return `order payment ${order.payment_status}${BLOCKED}`;
   return null;
 }
 
@@ -94,7 +118,7 @@ export async function findPosIntegration(db: Kysely<DB>, merchantId: string, sto
 export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise<string | null> {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "merchant_id", "store_id", "payment_status", "status", "kitchen_release_at", "is_test", "kitchen_awaits_payment"])
+    .select(["id", "merchant_id", "store_id", "payment_status", "grand_total", "status", "kitchen_release_at", "is_test", "kitchen_awaits_payment"])
     .where("id", "=", orderId)
     .executeTakeFirstOrThrow();
   // A test order (ADR-058) never goes to the POS: no job, as for a store without one.
@@ -105,8 +129,10 @@ export async function enqueueOrderPush(db: Kysely<DB>, orderId: string): Promise
   // is queued now, due then. Payment finality is unchanged: an unpaid paid-first order is refused above.
   // A release time already past is simply due at once.
   const runAt = order.kitchen_release_at ?? sql<Date>`now()`;
+  // Owed at the till (a cashier's order, a table bill): no job yet; Counter's full payment queues it.
+  if (!posPaid(order) && OWED_AT_TILL.includes(order.payment_status)) return null;
   // The job checks the order again (status and payment) just before it sends (runOrderPushJob).
-  if (!PUSHABLE_PAYMENT.includes(order.payment_status)) {
+  if (!posPaid(order)) {
     throw new PosError(`order ${orderId} is ${order.payment_status}; it goes to the POS after payment`, false);
   }
   const integration = await findPosIntegration(db, order.merchant_id, order.store_id);
@@ -437,7 +463,7 @@ export async function runOrderPushJob(db: Kysely<DB>, jobId: string, adapter: Po
       const current = await trx
         .selectFrom("orders as o")
         .innerJoin("integrations as i", "i.merchant_id", "o.merchant_id")
-        .select(["o.status", "o.payment_status", "o.is_test", "o.kitchen_awaits_payment"])
+        .select(["o.status", "o.payment_status", "o.grand_total", "o.is_test", "o.kitchen_awaits_payment"])
         .where("i.id", "=", job.integration_id)
         .where("o.id", "=", job.entity_id)
         .where((eb) => eb.or([eb("i.store_id", "is", null), eb("i.store_id", "=", eb.ref("o.store_id"))]))

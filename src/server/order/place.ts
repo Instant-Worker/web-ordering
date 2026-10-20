@@ -1516,7 +1516,8 @@ async function placeNewGuestOrder(
       // It goes to the kitchen now, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
-      // On the bill, or with nothing to pay, so it goes to the POS now (CLAUDE.md); a store without a POS gets no job.
+      // With nothing to pay it goes to the POS now; on a table bill it waits until Counter settles the bill
+      // (CLAUDE.md: ESB only once fully paid), so this queues nothing for it. A store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
