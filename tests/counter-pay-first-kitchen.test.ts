@@ -156,6 +156,23 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(view.items[0].pinFree).toEqual({ until: null });
   });
 
+  it("refuses \"Cetak ulang dapur\" while the order waits for its payment, and reprints once it is paid (#523)", async () => {
+    const id = await place(TAKEAWAY, kopi, 40_000);
+    await expect(call("POST", `orders/${id}/print-kitchen`, { reprint: true })).rejects.toThrow(/HTTP 409: .*"code":"invalid_state".*"reason":"awaits_payment"/);
+    expect(await tickets(id)).toEqual([]);
+    expect(await db.selectFrom("order_items").select(["kitchen_printed_at", "kitchen_sent_at"]).where("order_id", "=", id).execute()).toEqual([{ kitchen_printed_at: null, kitchen_sent_at: null }]);
+    // A part payment does not open it either.
+    await pay(id, 15_000);
+    await expect(call("POST", `orders/${id}/print-kitchen`, { reprint: true })).rejects.toThrow(/awaits_payment/);
+    expect(await tickets(id)).toEqual([]);
+
+    await pay(id, 25_000);
+    expect(await tickets(id)).toHaveLength(1);
+    const again = await call("POST", `orders/${id}/print-kitchen`, { reprint: true });
+    expect(again.jobs).toHaveLength(1);
+    expect(await tickets(id)).toHaveLength(2);
+  });
+
   it("releases nothing on a part payment, and everything once on the payment that settles it", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     await pay(id, 15_000);
