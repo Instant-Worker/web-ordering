@@ -3,6 +3,7 @@ import type { CrmTables, CrmConn } from "./db";
 import { inTransaction, toInt } from "./db";
 import { CrmError } from "./errors";
 import { checkKnownIds, customerInScope, type StoreScope } from "./scope";
+import { localDate } from "./time";
 
 /**
  * Who a segment contains. Every rule is optional and all given rules must hold. Stored as JSON on
@@ -26,6 +27,15 @@ export interface SegmentRules {
   sources?: string[];
   /** Birthday in this month (1-12). */
   birthdayMonth?: number;
+  /**
+   * Birthday in the Jakarta month of the clock the rule is read at: the count's and the send's, so
+   * "Ulang tahun bulan ini" booked for next month greets next month's birthdays (review 5588763881).
+   */
+  birthdayThisMonth?: true;
+  /** Birthday from today through the next N days, in Jakarta's calendar (0-31; ready suggestions, #400). */
+  birthdayWithinDays?: number;
+  /** Has points that expire within the next N days (1-90; ready suggestions, #400). */
+  pointsExpiringWithinDays?: number;
   /** Joined in the last N days. */
   joinedWithinDays?: number;
   /** Agreed to marketing on this channel. */
@@ -41,17 +51,17 @@ export interface SegmentPreset {
 
 /** Ready-made segments from the RFM idea (recency, frequency, spend), shown in Studio as a starting point. */
 export const SEGMENT_PRESETS: readonly SegmentPreset[] = [
-  { key: "new", name: "Pelanggan baru", description: "Bergabung 30 hari terakhir dan baru order sekali.", rules: { joinedWithinDays: 30, maxOrders: 1 } },
-  { key: "loyal", name: "Pelanggan setia", description: "Minimal 5 order dan masih order 30 hari terakhir.", rules: { minOrders: 5, orderedWithinDays: 30 } },
+  { key: "new", name: "Pelanggan baru", description: "Bergabung 30 hari terakhir dan baru memesan sekali.", rules: { joinedWithinDays: 30, maxOrders: 1 } },
+  { key: "loyal", name: "Pelanggan setia", description: "Minimal 5 pesanan dan masih memesan 30 hari terakhir.", rules: { minOrders: 5, orderedWithinDays: 30 } },
   {
     key: "at_risk",
     name: "Hampir hilang",
-    description: "Pernah order minimal 2 kali, tapi tidak order 30 hari terakhir.",
+    description: "Pernah memesan minimal 2 kali, tapi tidak memesan 30 hari terakhir.",
     rules: { minOrders: 2, inactiveForDays: 30, orderedWithinDays: 90 },
   },
-  { key: "lost", name: "Sudah lama tidak order", description: "Tidak order 90 hari terakhir.", rules: { minOrders: 1, inactiveForDays: 90 } },
+  { key: "lost", name: "Sudah lama tidak datang", description: "Tidak memesan 90 hari terakhir.", rules: { minOrders: 1, inactiveForDays: 90 } },
   { key: "big_spender", name: "Belanja besar", description: "Total belanja minimal Rp1.000.000.", rules: { minSpent: 1_000_000 } },
-  { key: "kiosk", name: "Pengguna kiosk", description: "Pernah order lewat kiosk.", rules: { sources: ["kiosk"] } },
+  { key: "kiosk", name: "Pengguna kiosk", description: "Pernah memesan lewat kiosk.", rules: { sources: ["kiosk"] } },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -77,6 +87,9 @@ export function parseSegmentRules(input: unknown): SegmentRules {
   count("minPoints", 100_000_000);
   count("joinedWithinDays", 3650);
   count("birthdayMonth", 12);
+  count("birthdayWithinDays", 31);
+  count("pointsExpiringWithinDays", 90);
+  if (rules.pointsExpiringWithinDays === 0) throw new CrmError("Poin hangus dalam 1 sampai 90 hari.");
   if (rules.birthdayMonth === 0) throw new CrmError("Bulan ulang tahun 1 sampai 12.");
   const ids = (key: "tierIds" | "boughtDishIds" | "storeIds") => {
     const value = raw[key];
@@ -92,13 +105,33 @@ export function parseSegmentRules(input: unknown): SegmentRules {
     rules.sources = [...new Set(raw.sources as string[])];
   }
   if (raw.consentChannel === "whatsapp" || raw.consentChannel === "email") rules.consentChannel = raw.consentChannel;
+  if (raw.birthdayThisMonth === true) rules.birthdayThisMonth = true;
   if (rules.minOrders !== undefined && rules.maxOrders !== undefined && rules.minOrders > rules.maxOrders) {
-    throw new CrmError("Minimal order tidak boleh lebih besar dari maksimal order.");
+    throw new CrmError("Minimal pesanan tidak boleh lebih besar dari maksimal pesanan.");
   }
   if (rules.orderedWithinDays !== undefined && rules.inactiveForDays !== undefined && rules.inactiveForDays >= rules.orderedWithinDays) {
-    throw new CrmError('"Tidak order selama" harus lebih pendek dari "pernah order dalam".');
+    throw new CrmError('"Tidak memesan selama" harus lebih pendek dari "Pernah memesan dalam".');
   }
   return rules;
+}
+
+/**
+ * The calendar days (month and day) from today through `within` days ahead, in CRM_TIME_ZONE. A
+ * 29 February birthday is celebrated on 28 February in a year without one.
+ */
+export function birthdayDays(now: Date, within: number): { month: number; day: number }[] {
+  const days: { month: number; day: number }[] = [];
+  const { year, month, day } = localDate(now);
+  const start = Date.UTC(year, month - 1, day);
+  for (let i = 0; i <= within; i++) {
+    const d = new Date(start + i * 86_400_000);
+    const m = d.getUTCMonth() + 1;
+    const dd = d.getUTCDate();
+    days.push({ month: m, day: dd });
+    const leap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    if (m === 2 && dd === 28 && !leap(d.getUTCFullYear())) days.push({ month: 2, day: 29 });
+  }
+  return days;
 }
 
 type Eb = ExpressionBuilder<CrmTables & { c: CrmTables["crm_customers"] }, "c">;
@@ -139,6 +172,27 @@ export function segmentCondition(rules: SegmentRules, merchantId: string, now: D
     if (rules.tierIds?.length) parts.push(eb("c.tier_id", "in", rules.tierIds));
     if (rules.joinedWithinDays !== undefined) parts.push(eb("c.created_at", ">=", days(rules.joinedWithinDays)));
     if (rules.birthdayMonth !== undefined) parts.push(eb(sql`extract(month from c.birth_date)`, "=", rules.birthdayMonth));
+    if (rules.birthdayThisMonth) parts.push(eb(sql`extract(month from c.birth_date)`, "=", localDate(now).month));
+    if (rules.birthdayWithinDays !== undefined) {
+      const days = birthdayDays(now, rules.birthdayWithinDays);
+      parts.push(
+        eb.or(days.map(({ month, day }) => eb.and([eb(sql`extract(month from c.birth_date)`, "=", month), eb(sql`extract(day from c.birth_date)`, "=", day)]))),
+      );
+    }
+    if (rules.pointsExpiringWithinDays !== undefined) {
+      parts.push(
+        eb.exists(
+          eb
+            .selectFrom("crm_point_lots as l")
+            .select(sql`1`.as("one"))
+            .where("l.merchant_id", "=", merchantId)
+            .whereRef("l.customer_id", "=", "c.id")
+            .where("l.points_remaining", ">", 0)
+            .where("l.expires_at", ">", now)
+            .where("l.expires_at", "<=", new Date(now.getTime() + rules.pointsExpiringWithinDays * 86_400_000)),
+        ),
+      );
+    }
     if (rules.boughtDishIds?.length || rules.storeIds?.length || rules.sources?.length) {
       parts.push(
         eb.exists(

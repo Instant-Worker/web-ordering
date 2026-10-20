@@ -153,10 +153,12 @@ jobs:
           set -o pipefail
           npm run typecheck 2>&1 | tee reports/typecheck.log
 
-      # Auto merge decides which PR waits for which from commit overlap; these fixtures pin that rule.
+      # Auto merge decides which PR waits for which from commit overlap, and reads Hermes's verdict on the head; these fixtures pin both rules.
       - name: Auto merge rule fixtures
         shell: bash
-        run: scripts/ci/auto-merge-carried.test.sh
+        run: |-
+          scripts/ci/auto-merge-carried.test.sh
+          scripts/ci/auto-merge-review.test.sh
 
       - name: Upload logs
         if: always()

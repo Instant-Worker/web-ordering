@@ -126,7 +126,7 @@ export type EventCatalog = {
   "studio.sign_up_failed": { reason: "missing" | "invalid" | "rate_limited" | "email_taken" };
   "studio.action_denied": StaffActionProps & { action: StudioAction | CrmAction };
   "studio.action_rejected": StaffActionProps & { action: StudioAction | CrmAction; reason: "input" | "rule" | "storage" };
-  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
+  "studio.ai_used": { merchant_id: string; feature: "describe_dish" | "suggest_customizations" | "extract_menu" | "draft_message" | "pick_promo"; ok: boolean; reason?: string; dish_count?: number; file_count?: number };
   "studio.menu_imported": { merchant_id: string; dish_count: number; category_count: number };
   /** "Ceritakan usaha" was answered (#159). Only the chosen options, never the store name. */
   "studio.onboarding_profile_saved": { merchant_id: string; business_type: string; store_band: string; guest_channels: string };
@@ -206,6 +206,7 @@ export const CRM_ACTIONS = [
   "feedback_settings_saved",
   "win_campaign_saved",
   "starter_pack_applied", "starter_pack_undone",
+  "suggestion_sent", "points_reminder_switched_on",
 ] as const;
 export type CrmAction = (typeof CRM_ACTIONS)[number];
 type CrmActionEvents = { [A in CrmAction as `crm.${A}`]: StaffActionProps };

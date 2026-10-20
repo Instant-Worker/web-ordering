@@ -1,4 +1,5 @@
 import { formatIdr } from "@/lib/ordering/cart";
+import type { MonthNumbers } from "@/server/crm/month-summary";
 
 export { formatIdr };
 
@@ -23,6 +24,29 @@ export function formatAgo(date: Date | null | undefined, now = new Date()): stri
   if (days < 30) return `${days} hari lalu`;
   if (days < 365) return `${Math.floor(days / 30)} bulan lalu`;
   return `${Math.floor(days / 365)} tahun lalu`;
+}
+
+/**
+ * "Ringkasan orang ini" (#400 unit 9, design crm-3): one sentence of visits, last visit and spend.
+ * The store is named only when the caller knows where the last visit was.
+ */
+export function customerSummary(
+  facts: { orderCount: number; lastOrderAt: Date | null; lastStoreName: string | null; totalSpent: number },
+  now = new Date(),
+): string {
+  if (facts.orderCount <= 0) return "Belum pernah memesan.";
+  const ago = facts.lastOrderAt ? `, terakhir ${formatAgo(facts.lastOrderAt, now)}${facts.lastStoreName ? ` di ${facts.lastStoreName}` : ""}` : "";
+  return `Datang ${formatNumber(facts.orderCount)} kali${ago}. Total belanja ${formatIdr(facts.totalSpent)}.`;
+}
+
+/** "Yang disukai: Kopi Susu (9×), Croissant (5×)": dishes ordered, most first, at most three. */
+export function favouritesLine(items: readonly { name: string; orderCount: number }[]): string | null {
+  const ordered = items
+    .filter((item) => item.orderCount > 0)
+    .sort((a, b) => b.orderCount - a.orderCount)
+    .slice(0, 3);
+  if (!ordered.length) return null;
+  return `Yang disukai: ${ordered.map((item) => `${item.name} (${formatNumber(item.orderCount)}×)`).join(", ")}`;
 }
 
 /** Initials for an avatar: "Rani Putri" → "RP"; no name → "?". */
@@ -62,3 +86,109 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   campaign_cancelled: "promo dibatalkan",
   promo_cap: "sudah menerima promo minggu ini",
 };
+
+const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
+
+/**
+ * Why a guest got no promo, on the customer page (PM CRM on #511): "Tidak dikirimi promo: sudah dapat
+ * promo minggu ini (12 Okt)", with the day of the promo that counted. Other reasons keep their line.
+ */
+export function skippedLine(message: { suppressedReason: string | null; capBy: Date | null }, capDays: number): string | null {
+  if (message.suppressedReason !== "promo_cap") return null;
+  const window = capDays === 7 ? "minggu ini" : `dalam ${formatNumber(capDays)} hari terakhir`;
+  return `Tidak dikirimi promo: sudah dapat promo ${window}${message.capBy ? ` (${dayMonth.format(message.capBy)})` : ""}`;
+}
+
+const monthName = new Intl.DateTimeFormat("id-ID", { month: "long", timeZone: "Asia/Jakarta" });
+const dayOfMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", timeZone: "Asia/Jakarta" });
+
+/** "1–19 September": the days a period covers, named as the owner reads them (PM CRM on #511). */
+export function periodLabel(p: { from: Date; to: Date }): string {
+  const lastDay = dayOfMonth.format(new Date(Math.max(p.from.getTime(), p.to.getTime() - 1)));
+  return `${lastDay === "1" ? "1" : `1\u2013${lastDay}`} ${monthName.format(p.from)}`;
+}
+
+/** "1–19 Oktober, dibanding 1–19 September": the two spans of the Ringkasan numbers. */
+export function monthHeading(periods: MonthNumbers["periods"]): string {
+  return `${periodLabel(periods.current)}, dibanding ${periodLabel(periods.previous)}`;
+}
+
+export interface MonthCard {
+  key: "new" | "returning" | "revenue" | "points";
+  label: string;
+  value: number;
+  format: "number" | "percent" | "rupiah";
+  /** "+12 dibanding 1–19 September"; the tone says whether the change is good news. */
+  change: string;
+  tone: "good" | "warn" | "";
+  sentence: string;
+}
+
+function change(current: number, previous: number, show: (n: number) => string, against: string): { change: string; tone: MonthCard["tone"] } {
+  const diff = current - previous;
+  if (diff === 0) return { change: `sama dengan ${against}`, tone: "" };
+  return { change: `${diff > 0 ? "+" : "\u2212"}${show(Math.abs(diff))} dibanding ${against}`, tone: diff > 0 ? "good" : "warn" };
+}
+
+/**
+ * The four numbers of Ringkasan, each with one sentence and last month beside it (#400 unit 9, spec
+ * §6): new customers, customers who came back, their spend, and points not yet used in rupiah. The
+ * points card is left out before a programme is saved.
+ */
+export function monthCards(numbers: MonthNumbers): MonthCard[] {
+  const { current, previous } = numbers;
+  const against = periodLabel(numbers.periods.previous);
+  const rate = (f: MonthNumbers["current"]) => (f.buyers ? Math.round((f.returning / f.buyers) * 100) : 0);
+  const newChange = change(current.newMembers, previous.newMembers, formatNumber, against);
+  const cards: MonthCard[] = [
+    {
+      key: "new",
+      label: "pelanggan baru",
+      value: current.newMembers,
+      format: "number",
+      ...newChange,
+      sentence:
+        newChange.tone === "warn"
+          ? "Lebih sedikit tamu mendaftar dibanding bulan lalu. Ingatkan kasir menanyakan nomor HP saat membayar."
+          : "Tamu yang mengisi nomor HP atau email saat memesan.",
+    },
+    {
+      key: "returning",
+      label: "datang lagi",
+      value: rate(current) / 100,
+      format: "percent",
+      ...change(rate(current), rate(previous), (n) => `${n}%`, against),
+      sentence: current.buyers
+        ? `${formatNumber(current.returning)} dari ${formatNumber(current.buyers)} pelanggan yang memesan bulan ini sudah pernah datang sebelumnya.`
+        : "Belum ada pelanggan terdaftar yang memesan bulan ini.",
+    },
+    {
+      key: "revenue",
+      label: "belanja pelanggan terdaftar",
+      value: current.memberRevenue,
+      format: "rupiah",
+      ...change(current.memberRevenue, previous.memberRevenue, formatIdr, against),
+      sentence: "Dari pesanan selesai pelanggan terdaftar, setelah refund.",
+    },
+  ];
+  if (current.pointsValue !== null && previous.pointsValue !== null) {
+    cards.push({
+      key: "points",
+      label: "poin beredar",
+      value: current.pointsValue,
+      format: "rupiah",
+      ...change(current.pointsValue, previous.pointsValue, formatIdr, against),
+      // More points out is neither good nor bad by itself.
+      tone: "",
+      sentence: "Poin yang belum ditukar pelanggan, dihitung dengan perkiraan nilai 1 poin.",
+    });
+  }
+  return cards;
+}
+
+/** "Level pelanggan: Silver 120 · Gold 30": the levels above the first, with their counts. */
+export function levelsLine(tiers: readonly { name: string; members: number }[]): string | null {
+  const above = tiers.slice(1);
+  if (!above.length) return null;
+  return `Level pelanggan: ${above.map((t) => `${t.name} ${formatNumber(t.members)}`).join(" · ")}`;
+}

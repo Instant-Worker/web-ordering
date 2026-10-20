@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartLineUnitPrice, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
 import { adoptOtherTabCart, cartStorageKey, rememberLineIds, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
@@ -154,6 +154,7 @@ export function OrderProvider({
         serviceModes: tenant.serviceModes,
         menuFor: (mode) => (mode && menus[mode]) || firstMenu,
         now: Date.now(),
+        keepEmpty: true,
       });
     } catch {
       // Storage can be blocked; the cart then lasts for this visit only.
@@ -171,6 +172,8 @@ export function OrderProvider({
         if (over.length && entry.maxQtyPerItem !== undefined) {
           showToast(getOrderingCopy(storedLocale()).qtyOver(entry.maxQtyPerItem, over.map((dish) => dish.name)));
         }
+        // A line whose choices no longer fit the menu left the cart: say which dish, never silently (#525 QA N3).
+        if (restored.dropped.length) showToast(getOrderingCopy(storedLocale()).choicesChanged(restored.dropped));
       }
       setCartRestored(true);
     });
@@ -287,7 +290,7 @@ export function OrderProvider({
       dish_id: line.menuItemId,
       dish_name: line.menuItemName,
       quantity: line.quantity,
-      unit_price_rupiah: line.basePriceRupiah + line.selectedModifierOptions.reduce((sum, option) => sum + option.priceDeltaRupiah, 0),
+      unit_price_rupiah: getCartLineUnitPrice(line),
       customization_count: line.selectedModifierOptions.length,
       has_note: line.note.length > 0,
       method,

@@ -1,6 +1,6 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
 import { mergeCartLine, repriceCartLines } from "./cart";
-import { findSelectedOption } from "./customization";
+import { findSelectedOption, optionMaxQty } from "./customization";
 
 /*
  * The guest's cart kept in this browser (#164), so a reload or a switch to a payment app does not lose
@@ -26,9 +26,21 @@ export interface RestoredCart {
    * line that tab removed from one it never saw. Null on a cart saved without it.
    */
   known: string[] | null;
+  /**
+   * The dishes of saved lines whose choices no longer fit the menu (an option gone, or taken more often
+   * than Studio now allows), dropped here, so the page can say so (#525 QA N3). One name per line.
+   */
+  dropped: string[];
 }
 
-/** Enough for any cart a guest builds in one visit; older ids fall off first. */
+/**
+ * How many line ids a tab remembers in `known` (#500, #514). Older ids fall off first, which is a
+ * trade-off and not a guarantee: on a table kept open long enough for its tabs to have held more
+ * than 200 lines, a tab left open since the start can bring back a line another tab removed, once
+ * that line's id has fallen off the other tab's `known`. The cap keeps every save small, since the
+ * whole list is written with each change. A guest seeing a line come back can remove it again, and
+ * the server prices only what is sent at checkout, so nothing is ordered without being seen.
+ */
 export const KNOWN_IDS_MAX = 200;
 
 /** One cart per merchant, store and table: a cart from table 3 does not follow the guest to the takeaway link. */
@@ -59,6 +71,9 @@ function readOption(value: unknown): SelectedModifierOption | null {
   // Absent on a cart saved before nested customizations (#364): the option is then at level 1.
   const parents = o.parentOptionIds;
   if (parents !== undefined && (!Array.isArray(parents) || parents.length > 10 || !parents.every(isText))) return null;
+  // Absent on a cart saved before options could be taken more than once (#447): the option is then taken once.
+  const quantity = o.quantity;
+  if (quantity !== undefined && (!Number.isInteger(quantity) || (quantity as number) < 2 || (quantity as number) > 99)) return null;
   return {
     modifierGroupId: o.modifierGroupId,
     modifierGroupName: o.modifierGroupName,
@@ -66,6 +81,7 @@ function readOption(value: unknown): SelectedModifierOption | null {
     modifierOptionName: o.modifierOptionName,
     priceDeltaRupiah: o.priceDeltaRupiah,
     ...(parents?.length ? { parentOptionIds: [...(parents as string[])] } : {}),
+    ...(quantity !== undefined ? { quantity: quantity as number } : {}),
   };
 }
 
@@ -95,7 +111,14 @@ function readLine(value: unknown, tenantId: string): CartLine | null {
  */
 export function restoreCart(
   raw: string | null,
-  context: { tenantId: string; serviceModes: ServiceMode[]; menuFor: (mode: ServiceMode | null) => MenuSnapshot; now: number },
+  context: {
+    tenantId: string;
+    serviceModes: ServiceMode[];
+    menuFor: (mode: ServiceMode | null) => MenuSnapshot;
+    now: number;
+    /** Return an emptied cart rather than null when every line was dropped for changed choices, so the page can say so. */
+    keepEmpty?: boolean;
+  },
 ): RestoredCart | null {
   if (!raw) return null;
   let parsed: unknown;
@@ -113,14 +136,21 @@ export function restoreCart(
   const mode = context.serviceModes.includes(cart.serviceMode as ServiceMode) ? (cart.serviceMode as ServiceMode) : (context.serviceModes[0] ?? null);
   const menu = context.menuFor(mode);
   const items = new Map(menu.menuItems.map((item) => [item.id, item]));
+  const dropped: string[] = [];
   const lines = cart.lines
     .map((line) => readLine(line, context.tenantId))
     .filter((line): line is CartLine => {
       const item = line && items.get(line.menuItemId);
       if (!item) return false;
-      return line.selectedModifierOptions.every((option) => findSelectedOption(item.modifierGroups, option) !== null);
+      // An option the menu no longer has there, or no longer lets be taken that often (#447), drops the line.
+      const fits = line.selectedModifierOptions.every((option) => {
+        const found = findSelectedOption(item.modifierGroups, option);
+        return found !== null && (option.quantity ?? 1) <= optionMaxQty(found.option);
+      });
+      if (!fits) dropped.push(line.menuItemName);
+      return fits;
     });
-  if (!lines.length) return null;
+  if (!lines.length && !(context.keepEmpty && dropped.length)) return null;
 
   const attempt = stored.attempt as Record<string, unknown> | null;
   const known = stored.known;
@@ -128,6 +158,7 @@ export function restoreCart(
     cart: { tenantId: context.tenantId, serviceMode: mode, lines: repriceCartLines(lines, menu) },
     attempt: attempt && isText(attempt.signature) && isText(attempt.key) ? { signature: attempt.signature, key: attempt.key } : null,
     known: Array.isArray(known) && known.length <= KNOWN_IDS_MAX && known.every(isText) ? [...known] : null,
+    dropped,
   };
 }
 
@@ -141,7 +172,7 @@ function lineContent(line: CartLine): string {
     line.basePriceRupiah,
     line.quantity,
     line.note,
-    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? []]),
+    line.selectedModifierOptions.map((o) => [o.modifierGroupId, o.modifierOptionId, o.modifierOptionName, o.priceDeltaRupiah, o.parentOptionIds ?? [], o.quantity ?? 1]),
   ]);
 }
 

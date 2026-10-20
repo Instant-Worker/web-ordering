@@ -7,7 +7,10 @@ import type { ModifierGroup, ModifierOption, SelectedModifierOption } from "@/ty
  * every level again against the menu in the database; this only follows the menu it was sent.
  */
 
-/** The item sheet's picks: the option ids picked in each group, keyed by `groupKey`. */
+/**
+ * The item sheet's picks: the option ids picked in each group, keyed by `groupKey`. An option taken more
+ * than once is listed that many times (#447), so a group's count is the list's length, as the server counts.
+ */
 export type Selections = Record<string, string[]>;
 
 /** One group's key in `Selections`. A level-1 group's key is its id. */
@@ -65,6 +68,58 @@ export function toggleOption(selections: Selections, path: readonly string[], gr
   return result;
 }
 
+/**
+ * Sets how many times a picked option is taken (#447): from 1 up to the option's own maximum and what the
+ * group's maximum leaves beside the other picks. Anything outside that leaves the picks as they are;
+ * unpicking is the checkbox's job (`toggleOption`).
+ */
+export function setOptionQty(selections: Selections, path: readonly string[], group: ModifierGroup, optionId: string, qty: number): Selections {
+  const key = groupKey(path, group.id);
+  const current = selections[key] ?? [];
+  const option = group.modifierOptions.find((o) => o.id === optionId);
+  if (!option || !current.includes(optionId) || !Number.isInteger(qty)) return selections;
+  const others = current.filter((id) => id !== optionId);
+  if (qty < 1 || qty > optionMaxQty(option) || others.length + qty > group.maxSelections) return selections;
+  if (current.length - others.length === qty) return selections;
+  return { ...selections, [key]: [...others, ...Array.from({ length: qty }, () => optionId)] };
+}
+
+/** How many times one portion may take an option. */
+export function optionMaxQty(option: Pick<ModifierOption, "maxQty">): number {
+  return option.maxQty ?? 1;
+}
+
+/**
+ * The picks a dish's sheet opens with: the options Studio marks "Langsung terpilih" (#447), and the marked
+ * options below each of them. A group never starts with more than it takes; a one-pick group takes its first.
+ */
+export function defaultSelections(groups: readonly ModifierGroup[], path: readonly string[] = []): Selections {
+  let result: Selections = {};
+  for (const group of groups) {
+    const picked = group.modifierOptions.filter((option) => option.isDefault).slice(0, group.maxSelections);
+    if (!picked.length) continue;
+    result[groupKey(path, group.id)] = picked.map((option) => option.id);
+    for (const option of picked) {
+      if (option.modifierGroups?.length) result = { ...result, ...defaultSelections(option.modifierGroups, [...path, option.id]) };
+    }
+  }
+  return result;
+}
+
+/** How many of a picked option one unit of the dish takes: its own quantity times each parent's (#447). */
+export function unitsPerPortion(selected: readonly SelectedModifierOption[], option: SelectedModifierOption): number {
+  const quantities = new Map(selected.map((s) => [choiceKey(s), s.quantity ?? 1]));
+  const parents = option.parentOptionIds ?? [];
+  let units = option.quantity ?? 1;
+  for (let i = 1; i <= parents.length; i += 1) units *= quantities.get(parents.slice(0, i).join("/")) ?? 1;
+  return units;
+}
+
+/** What a line's picks add to one portion's price, each option once per unit it is taken, as the server prices it. */
+export function choicesPriceRupiah(selected: readonly SelectedModifierOption[]): number {
+  return selected.reduce((total, option) => total + option.priceDeltaRupiah * unitsPerPortion(selected, option), 0);
+}
+
 /** A picked option's place in the tree: its parents' ids and its own. */
 export function choiceKey(selected: Pick<SelectedModifierOption, "parentOptionIds" | "modifierOptionId">): string {
   return [...(selected.parentOptionIds ?? []), selected.modifierOptionId].join("/");
@@ -94,16 +149,15 @@ export interface SentOption {
 }
 
 /**
- * The picks as the server takes them: each option under the one it was picked under. Every option is
- * one per unit of its parent, so the server's price (`qty x parent units`) is the dish price plus each
- * delta, as the page adds it up.
+ * The picks as the server takes them: each option under the one it was picked under, with how many one
+ * unit of its parent takes. The server prices `qty x parent units`, as `choicesPriceRupiah` adds it up.
  */
 export function optionTree(selected: readonly SelectedModifierOption[]): SentOption[] {
   const roots: SentOption[] = [];
   const byKey = new Map<string, SentOption>();
   const parentsFirst = [...selected].sort((a, b) => (a.parentOptionIds?.length ?? 0) - (b.parentOptionIds?.length ?? 0));
   for (const option of parentsFirst) {
-    const node: SentOption = { optionId: option.modifierOptionId, qty: 1 };
+    const node: SentOption = { optionId: option.modifierOptionId, qty: option.quantity ?? 1 };
     byKey.set(choiceKey(option), node);
     const parent = option.parentOptionIds?.length ? byKey.get(option.parentOptionIds.join("/")) : undefined;
     // A pick whose parent is missing goes at the top, where the server refuses it rather than the page guessing.
@@ -150,7 +204,8 @@ export function pickedTree(selected: readonly SelectedModifierOption[]): PickedN
   const byKey = new Map<string, PickedNode>();
   const parentsFirst = [...selected].sort((a, b) => (a.parentOptionIds?.length ?? 0) - (b.parentOptionIds?.length ?? 0));
   for (const option of parentsFirst) {
-    const node: PickedNode = { key: choiceKey(option), name: option.modifierOptionName, children: [] };
+    const name = option.quantity && option.quantity > 1 ? `${option.quantity}× ${option.modifierOptionName}` : option.modifierOptionName;
+    const node: PickedNode = { key: choiceKey(option), name, children: [] };
     byKey.set(node.key, node);
     const parent = option.parentOptionIds?.length ? byKey.get(option.parentOptionIds.join("/")) : undefined;
     (parent ? parent.children : roots).push(node);

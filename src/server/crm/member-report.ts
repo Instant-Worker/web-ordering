@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
-import { customerSearch } from "./customers";
+import { CUSTOMER_FILTERS, customerFilterCondition, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
 import { LEDGER_LABELS } from "./labels";
 import { readProgram } from "./program";
@@ -95,6 +95,10 @@ export interface MemberFilters {
   pointsMax?: number;
   spendMin?: number;
   spendMax?: number;
+  /** A Daftar pelanggan chip ("Unduh daftar" carries it, review of #511); "all" is no filter. */
+  filter?: Exclude<CustomerFilter, "all">;
+  /** The clock the chip reads; defaults to now. */
+  now?: Date;
   sort: MemberSort;
   dir: SortDirection;
 }
@@ -119,6 +123,7 @@ export function parseMemberFilters(params: ReportParams): MemberFilters {
     pointsMax,
     spendMin,
     spendMax,
+    filter: CUSTOMER_FILTERS.find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
     sort: sort ?? DEFAULT_MEMBER_SORT.sort,
     dir: sort ? (dir === "asc" ? "asc" : "desc") : DEFAULT_MEMBER_SORT.dir,
   };
@@ -137,6 +142,7 @@ export function memberFilterParams(filters: MemberFilters): URLSearchParams {
   set("points_max", filters.pointsMax);
   set("spend_min", filters.spendMin);
   set("spend_max", filters.spendMax);
+  set("filter", filters.filter);
   if (filters.sort !== DEFAULT_MEMBER_SORT.sort || filters.dir !== DEFAULT_MEMBER_SORT.dir) {
     params.set("sort", filters.sort);
     params.set("dir", filters.dir);
@@ -166,12 +172,13 @@ const firstPhone = sql<string | null>`(SELECT i.value FROM crm_identities i
 const firstEmail = sql<string | null>`(SELECT i.value FROM crm_identities i
   WHERE i.merchant_id = c.merchant_id AND i.customer_id = c.id AND i.kind = 'email' ORDER BY i.created_at LIMIT 1)`;
 
-/** Customer `c` passes every member filter. */
-function memberMatches(filters: MemberFilters) {
+/** Customer `c` passes every member filter. The chip is the list's own predicate (`customerFilterCondition`). */
+function memberMatches(filters: MemberFilters, merchantId: string) {
   return (eb: CustomerEb) => {
     const and = [];
     const search = customerSearch(filters.search);
     if (search) and.push(search(eb));
+    if (filters.filter) and.push(customerFilterCondition(filters.filter, merchantId, filters.now ?? new Date())(eb));
     if (filters.tierId) and.push(eb("c.tier_id", "=", filters.tierId));
     if (filters.storeId) and.push(eb(firstStore, "=", filters.storeId));
     if (filters.joinedFrom) and.push(eb("c.created_at", ">=", wibDayStart(filters.joinedFrom)));
@@ -200,7 +207,8 @@ function memberOrder(filters: MemberFilters) {
     case "joined":
       return sql`c.created_at ${dir}`;
     case "last_visit":
-      return sql`c.last_order_at ${dir} NULLS LAST`;
+      // Ties as Daftar pelanggan breaks them, so "Unduh daftar" keeps the list's order (review 5588323952).
+      return sql`c.last_order_at ${dir} NULLS LAST, c.created_at ${dir}`;
   }
 }
 
@@ -211,7 +219,7 @@ function memberBase(db: CrmConn, merchantId: string, filters: MemberFilters, sco
     .where("c.merchant_id", "=", merchantId)
     .where("c.status", "=", "active")
     .where(customerInScope(scope))
-    .where(memberMatches(filters));
+    .where(memberMatches(filters, merchantId));
 }
 
 async function memberRows(db: CrmConn, merchantId: string, filters: MemberFilters, scope: StoreScope, limit: number, offset: number): Promise<MemberReportRow[]> {

@@ -5,7 +5,7 @@ import type {
   MenuSnapshot,
   SelectedModifierOption,
 } from "@/types/ordering";
-import { choiceKey, findSelectedOption, shownGroups, type Selections } from "./customization";
+import { choiceKey, choicesPriceRupiah, findSelectedOption, shownGroups, type Selections } from "./customization";
 
 export function formatIdr(amountRupiah: number): string {
   if (!Number.isInteger(amountRupiah)) {
@@ -39,13 +39,15 @@ export function validateModifierSelections(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
 
-  for (const { group: modifierGroup, key, selected } of shownGroups(menuItem.modifierGroups, selectionsByGroup)) {
-    if (selected.length < modifierGroup.minSelections) {
+  for (const { group: modifierGroup, key } of shownGroups(menuItem.modifierGroups, selectionsByGroup)) {
+    // An option taken twice counts twice, as the server counts it (#447).
+    const count = selectionsByGroup[key]?.length ?? 0;
+    if (count < modifierGroup.minSelections) {
       errors[key] =
         modifierGroup.minSelections === modifierGroup.maxSelections
           ? messages.chooseExactly(modifierGroup.minSelections)
           : messages.chooseAtLeast(modifierGroup.minSelections);
-    } else if (selected.length > modifierGroup.maxSelections) {
+    } else if (count > modifierGroup.maxSelections) {
       errors[key] = messages.chooseAtMost(modifierGroup.maxSelections);
     }
   }
@@ -58,26 +60,24 @@ export function resolveSelectedModifierOptions(
   menuItem: MenuItem,
   selectionsByGroup: Selections,
 ): SelectedModifierOption[] {
-  return shownGroups(menuItem.modifierGroups, selectionsByGroup).flatMap(({ group, path, selected }) =>
-    selected.map((modifierOption) => ({
-      modifierGroupId: group.id,
-      modifierGroupName: group.name,
-      modifierOptionId: modifierOption.id,
-      modifierOptionName: modifierOption.name,
-      priceDeltaRupiah: modifierOption.priceDeltaRupiah,
-      ...(path.length ? { parentOptionIds: path } : {}),
-    })),
+  return shownGroups(menuItem.modifierGroups, selectionsByGroup).flatMap(({ group, path, key, selected }) =>
+    selected.map((modifierOption) => {
+      const quantity = (selectionsByGroup[key] ?? []).filter((id) => id === modifierOption.id).length;
+      return {
+        modifierGroupId: group.id,
+        modifierGroupName: group.name,
+        modifierOptionId: modifierOption.id,
+        modifierOptionName: modifierOption.name,
+        priceDeltaRupiah: modifierOption.priceDeltaRupiah,
+        ...(path.length ? { parentOptionIds: path } : {}),
+        ...(quantity > 1 ? { quantity } : {}),
+      };
+    }),
   );
 }
 
-export function getCartLineUnitPrice(line: CartLine): number {
-  return (
-    line.basePriceRupiah +
-    line.selectedModifierOptions.reduce(
-      (total, modifierOption) => total + modifierOption.priceDeltaRupiah,
-      0,
-    )
-  );
+export function getCartLineUnitPrice(line: Pick<CartLine, "basePriceRupiah" | "selectedModifierOptions">): number {
+  return line.basePriceRupiah + choicesPriceRupiah(line.selectedModifierOptions);
 }
 
 export function getCartLineTotal(line: CartLine): number {
@@ -94,8 +94,10 @@ export function getCartQuantity(lines: CartLine[]): number {
 
 function sameChoices(a: CartLine, b: Omit<CartLine, "id">): boolean {
   if (a.menuItemId !== b.menuItemId || a.note !== b.note) return false;
-  const aIds = a.selectedModifierOptions.map(choiceKey).sort();
-  const bIds = b.selectedModifierOptions.map(choiceKey).sort();
+  // 2x Boba and 1x Boba are different lines (#447).
+  const pickKey = (option: SelectedModifierOption) => `${choiceKey(option)}x${option.quantity ?? 1}`;
+  const aIds = a.selectedModifierOptions.map(pickKey).sort();
+  const bIds = b.selectedModifierOptions.map(pickKey).sort();
   return aIds.length === bIds.length && aIds.every((id, index) => id === bIds[index]);
 }
 

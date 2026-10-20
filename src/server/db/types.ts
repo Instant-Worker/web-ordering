@@ -515,6 +515,26 @@ export interface CrmSetupRuns {
   undone_by: string | null;
 }
 
+export interface CrmSuggestions {
+  audience: number;
+  campaign_id: string | null;
+  created_at: Generated<Timestamp>;
+  day: Timestamp;
+  expires_at: Timestamp;
+  held_out: Generated<number>;
+  holdout_percent: Generated<number>;
+  holdout_seed: Generated<string>;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  reward_amount: number | null;
+  reward_min_spend: number | null;
+  reward_valid_days: number | null;
+  rules: Json;
+  status: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface CrmTierChanges {
   changed_at: Generated<Timestamp>;
   customer_id: string;
@@ -2215,6 +2235,7 @@ export interface DB {
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
   crm_setup_runs: CrmSetupRuns;
+  crm_suggestions: CrmSuggestions;
   crm_tier_changes: CrmTierChanges;
   crm_tiers: CrmTiers;
   crm_tracking_sessions: CrmTrackingSessions;
