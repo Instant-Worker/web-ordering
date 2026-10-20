@@ -478,6 +478,9 @@ export interface CrmPrograms {
   redeem_requires_verified: Generated<boolean>;
   saved_at: Timestamp | null;
   spend_per_point: Generated<Int8>;
+  stamp_min_spend: Generated<Int8>;
+  stamp_reward_program_id: string | null;
+  stamps_per_card: Generated<number>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
 }

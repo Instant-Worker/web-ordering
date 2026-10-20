@@ -1,0 +1,19 @@
+-- Kartu stempel digital (#405, ADR-075): a second mode of the points programme. One stamp per
+-- completed order at or above a minimum spend; a full card issues a free-item voucher by itself.
+-- A stamp is one unit in the same ledger as points, so expiry, refunds and holds stay the same code.
+-- Additive only: every existing programme keeps mode 'points', and the previous app version ignores
+-- the new columns (DEFAULTS RULE: no stored setting is rewritten here).
+ALTER TABLE crm_programs DROP CONSTRAINT crm_programs_mode_check;
+ALTER TABLE crm_programs
+  ADD CONSTRAINT crm_programs_mode_check CHECK (mode IN ('points', 'stamps')),
+  -- Rupiah of an order's counted spend (after refunds) that earns its one stamp.
+  ADD COLUMN stamp_min_spend bigint NOT NULL DEFAULT 15000 CHECK (stamp_min_spend BETWEEN 0 AND 10000000),
+  -- Stamps on one card: "beli 9 gratis 1".
+  ADD COLUMN stamps_per_card int NOT NULL DEFAULT 9 CHECK (stamps_per_card BETWEEN 3 AND 20),
+  -- The hidden free-item voucher programme a full card issues from; null until the owner picks the item.
+  ADD COLUMN stamp_reward_program_id uuid,
+  ADD CONSTRAINT crm_programs_stamp_reward_fk FOREIGN KEY (merchant_id, stamp_reward_program_id) REFERENCES crm_voucher_programs (merchant_id, id);
+
+-- A starter-pack run records the mode it set up (0081); the stamp preset is a run too.
+ALTER TABLE crm_setup_runs DROP CONSTRAINT crm_setup_runs_mode_check;
+ALTER TABLE crm_setup_runs ADD CONSTRAINT crm_setup_runs_mode_check CHECK (mode IN ('points', 'stamps'));
