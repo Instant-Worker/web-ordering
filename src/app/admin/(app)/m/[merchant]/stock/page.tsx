@@ -152,19 +152,24 @@ export default async function StockPage({
                       <span className="studio-dot" aria-hidden="true" /> {STATE[row.state].label}
                     </span>
                   </div>
-                  <p className="studio-stock-qty">
-                    <strong>{pcs(row.qtyOnHand)}</strong>
-                    <span>tersisa</span>
-                  </p>
+                  {/* Not sold here: the chip says so; no count and no stock to record (Hermes on #533). */}
+                  {row.state !== "not_sold" && (
+                    <p className="studio-stock-qty">
+                      <strong>{pcs(row.qtyOnHand)}</strong>
+                      <span>tersisa</span>
+                    </p>
+                  )}
                 </div>
-                <StockEntryForm
-                  action={record}
-                  storeId={store.id}
-                  itemId={row.dishId}
-                  itemName={row.name}
-                  onHand={row.qtyOnHand}
-                  reasons={STOCK_OUT_REASONS}
-                />
+                {row.state !== "not_sold" && (
+                  <StockEntryForm
+                    action={record}
+                    storeId={store.id}
+                    itemId={row.dishId}
+                    itemName={row.name}
+                    onHand={row.qtyOnHand}
+                    reasons={STOCK_OUT_REASONS}
+                  />
+                )}
                 <details className="admin-details">
                   <summary>Peringatan dan habis otomatis</summary>
                   <ActionForm action={settings} className="admin-form admin-form-grid">

@@ -66,3 +66,15 @@ describe("the item editor's stock line", () => {
     expect(page).not.toMatch(/qtyOnHand\.toLocaleString\("id-ID"\)\}\s*tersisa/);
   });
 });
+
+// Hermes on #533 (review 5589418313): the Stok card of a branch that does not sell the item showed
+// "0 tersisa" beside the "Tidak dijual di cabang ini" chip, and offered to record stock for it.
+describe("the Stok card for an item the branch does not sell", () => {
+  const page = readFileSync(path.join(process.cwd(), "src/app/admin/(app)/m/[merchant]/stock/page.tsx"), "utf8");
+  const card = page.slice(page.indexOf('className="studio-stock-qty"') - 200, page.indexOf("<details", page.indexOf('className="studio-stock-qty"')));
+
+  it("shows no count and no stock form, only the chip", () => {
+    expect(card).toMatch(/row\.state !== "not_sold" && \(\s*<p className="studio-stock-qty">/);
+    expect(card).toMatch(/row\.state !== "not_sold" && \(\s*<StockEntryForm/);
+  });
+});
