@@ -124,7 +124,7 @@ export async function takePayment(ctx: CounterContext, input: PaymentInput) {
       .where("id", "=", input.orderId)
       .where("merchant_id", "=", ctx.device.merchantId)
       .executeTakeFirst();
-    if (order?.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNPAID);
+    if (order?.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
   } else if (await billHoldsTestOrder(ctx, input.tableSessionId!)) {
     throw new CounterError("invalid_state", TEST_ORDER_UNPAID, { reason: "test_order" });
   }
