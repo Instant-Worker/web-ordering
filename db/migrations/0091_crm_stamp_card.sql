@@ -25,7 +25,8 @@ ALTER TABLE crm_setup_runs ADD CONSTRAINT crm_setup_runs_mode_check CHECK (mode 
 
 -- A mode switch before the first save takes back hidden points with an `adjust` entry, "Program
 -- diganti sebelum dimulai" (PM CRM, #405). The system writes it, so it may have no staff member when a
--- platform admin saves; such an entry is told apart by its key. Every other `adjust` still needs the
+-- platform admin saves; such an entry is told apart by its key. The `program-switch:` prefix is reserved
+-- for `clearForModeSwitch` (src/server/crm/program.ts): never reuse it for an adjust a person makes. Every other `adjust` still needs the
 -- staff member and a note. The constraint is found by its definition, as in 0074.
 DO $$
 DECLARE
