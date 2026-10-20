@@ -6,7 +6,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { createQuickPromo, sendAgain } from "@/server/crm/quick-promo";
+import { createQuickPromo, promoSendTime, sendAgain } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
 import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
@@ -67,7 +67,8 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
       access.membershipId,
       now,
     );
-    const counted = await promoAudience(crm, merchantId, rules, now, {
+    // The toast's count, at the time the promo goes out, as createQuickPromo counted it.
+    const counted = await promoAudience(crm, merchantId, rules, promoSendTime(input.sendAt, now), {
       purpose: "marketing",
       capDays: await promoCapDays(crm, merchantId),
       holdoutPercent: input.holdoutPercent,

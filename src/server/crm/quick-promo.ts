@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { promoAudience, sendAgainAudience } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
@@ -80,13 +81,10 @@ export function validateQuickPromo(input: QuickPromoInput): void {
 }
 
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
-/**
- * A promo nobody would receive is refused, and nothing of it is kept (QA re-smoke of #511, R4). The
- * screen disables "Kirim" at 0 already; this catches a count that changed since the screen loaded,
- * a ready suggestion and "Kirim lagi". The first is the screen's own wording.
- */
-export const NO_AUDIENCE = "Belum ada pelanggan di kelompok ini yang bisa dikirimi.";
-export const NO_AUDIENCE_AGAIN = "Tidak ada pelanggan yang bisa dikirimi promo ini lagi: semuanya sudah datang lagi, masih memegang vouchernya, atau baru menerima promo.";
+/** When a promo goes out: the picked time, or right after the grace period that lets "Batalkan" work. */
+export function promoSendTime(picked: Date | null, now: Date): Date {
+  return picked && picked.getTime() > now.getTime() + SEND_GRACE_MS ? picked : new Date(now.getTime() + SEND_GRACE_MS);
+}
 
 /**
  * The hidden group's name, unique per merchant (crm_segments' name index). It ends in a hash of the
@@ -152,7 +150,7 @@ export async function createQuickPromo(
       known.segment,
     );
     const voucherProgramId = await oneOffVoucherProgram(trx, merchantId, input.reward, input.rewardValidDays, known);
-    const sendAt = input.sendAt && input.sendAt.getTime() > now.getTime() + SEND_GRACE_MS ? input.sendAt : new Date(now.getTime() + SEND_GRACE_MS);
+    const sendAt = promoSendTime(input.sendAt, now);
     const row = await trx
       .insertInto("crm_campaigns")
       .values({
@@ -172,8 +170,10 @@ export async function createQuickPromo(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    // Counted as the send counts (`promoAudience`); the throw rolls back the group, voucher and promo.
-    const counted = await promoAudience(trx, merchantId, input.rules, now, {
+    // Counted as the send counts (`promoAudience`), at the time it will go out: a promo booked past
+    // the weekly cap reaches people who are capped today (review 5588323952). The throw rolls back
+    // the group, the voucher programme and the promo.
+    const counted = await promoAudience(trx, merchantId, input.rules, sendAt, {
       purpose: "marketing",
       capDays: await promoCapDays(trx, merchantId),
       holdoutPercent: input.holdoutPercent,

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
+import { promoSendBlock } from "../_lib/promo-send-block";
 import { useId, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -82,15 +83,13 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
   const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null);
   const preview = pieces(style.body, { nama: screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
 
-  const blocked = !screen.whatsAppReady
-    ? "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya."
-    : !style.ready
-      ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain."
-      : audience === 0
-        ? "Belum ada pelanggan di kelompok ini yang bisa dikirimi."
-        : reward === "free_dish" && !dish
-          ? "Pilih item menu yang digratiskan."
-          : null;
+  const blocked = promoSendBlock({
+    whatsAppReady: screen.whatsAppReady,
+    styleReady: style.ready,
+    audience,
+    scheduled: Boolean(sendAt),
+    freeDishMissing: reward === "free_dish" && !dish,
+  });
 
   const send = () =>
     start(async () => {
@@ -294,7 +293,13 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         </Link>
       ) : (
         <button type="button" className="admin-button crm-sheet-send" onClick={send} disabled={pending || blocked !== null}>
-          {pending ? "Mengirim…" : sendAt ? `Jadwalkan untuk ${count(audience)} orang` : `Kirim sekarang ke ${count(audience)} orang`}
+          {pending
+            ? "Mengirim…"
+            : sendAt
+              ? audience > 0
+                ? `Jadwalkan untuk ${count(audience)} orang`
+                : "Jadwalkan"
+              : `Kirim sekarang ke ${count(audience)} orang`}
         </button>
       )}
       {toast.element}
