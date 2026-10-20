@@ -201,7 +201,7 @@ Test first in each unit. Units 1, 2 and 6a are pure and run locally. Units 3–6
   - **PR 2:** Unit 6 and its docs.
   
   The coordinator's 5-PR cap decides when each opens.
-- **Owner decisions needed** (the plan proceeds with the first option of each until answered):
+- **Answered 20 Oct 2026** (coordinator, for the owner): (a) store the customer last ordered at, else the first active store, no new column; (b) keep the deployment-wide `CRM_EMAIL_REPLY_TO`; (c) yes; (d) yes. One PR with the webhook included (the bundle limit allows ~2,000 lines), commits per unit. Migration `0092`, ADR-076. The decisions as first asked:
   1. **Footer address and contact.** There is no merchant-level address or contact email. Options:
      - (a) the address and phone of the store the customer last ordered at, else the merchant's first active store;
      - (b) a new merchant setting, "Alamat & kontak untuk email", in Studio, which needs a column and a Studio field.
