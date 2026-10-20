@@ -2,9 +2,10 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
-import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
+import { contactFor } from "@/server/crm/contact";
 import { CUSTOMER_FILTERS, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
-import { canSeeFullContact } from "../_lib/contact";
+import { contactView } from "../_lib/contact";
+import { customerExportAllowed } from "../_lib/access";
 import { clearSearchHref, customerExportHref, customerListHref, filterHref } from "../_lib/customer-links";
 import { crmDb } from "@/server/crm/db";
 import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
@@ -37,11 +38,15 @@ export default async function CustomersPage({
   const page = Math.max(1, Number(query.page) || 1);
   const filter: CustomerFilter = CUSTOMER_FILTERS.find((f) => f.key === query.filter)?.key ?? "all";
   const activeNote = CUSTOMER_FILTERS.find((f) => f.key === filter)?.note;
-  const result = await listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter });
-  // Full numbers only for staff who may edit customers (design crm-2); everyone else reads them masked.
-  const fullContact = canSeeFullContact(access);
+  // Staff who may only read CRM get phone and email masked by the query itself (#550).
+  const view = contactView(access);
+  const fullContact = view === "full";
+  const [result, mayExport] = await Promise.all([
+    listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
+    customerExportAllowed(access),
+  ]);
   const contactOf = (c: { phone: string | null; email: string | null }) =>
-    c.phone ? (fullContact ? formatPhone(c.phone) : maskPhone(c.phone)) : c.email ? (fullContact ? c.email : maskEmail(c.email)) : "";
+    c.phone ? (fullContact ? contactFor("phone", c.phone, "full") : c.phone) : c.email ?? "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
   const link = (p: number) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page: p });
@@ -106,11 +111,13 @@ export default async function CustomersPage({
       <p className="crm-list-meta crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <span className="admin-muted">
           {formatNumber(result.total)} pelanggan
-          {!fullContact && " · No. HP disamarkan. Hanya staf yang boleh mengubah data pelanggan bisa melihat nomor lengkap."}
+          {!fullContact && " · No. HP dan email disamarkan. Nomor lengkap hanya untuk staf yang boleh mengubah atau mengirimi pelanggan."}
         </span>
-        <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })} className="admin-button admin-button-quiet" download>
-          Unduh daftar (Excel/CSV)
-        </a>
+        {mayExport && (
+          <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })} className="admin-button admin-button-quiet" download>
+            Unduh daftar (Excel/CSV)
+          </a>
+        )}
         {exportIsCapped(result.total) && (
           <small className="admin-muted">
             File hanya berisi {formatNumber(REPORT_EXPORT_LIMIT)} pelanggan pertama dari {formatNumber(result.total)}. Persempit pencarian atau saringan untuk sisanya.

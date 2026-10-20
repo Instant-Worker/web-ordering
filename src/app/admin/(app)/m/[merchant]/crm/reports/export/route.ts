@@ -1,26 +1,27 @@
 import type { NextRequest } from "next/server";
-import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
-import { fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
+import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { canSeeFullContact } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay, wantsFullContact } from "@/server/crm/member-report";
+import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { staffActor } from "@/server/telemetry/staff";
 import { trackServer } from "@/server/telemetry/posthog";
 
-// CSV of the member report or the point ledger, with the filters on screen (#99). Needs crm.read, like
-// the reports; full contact needs the permission in _lib/contact.ts, and is masked otherwise.
+// CSV of the member report or the point ledger, with the filters on screen (#99). Only the owner (and
+// platform support) may download it (#550); their file carries contact in full (#551).
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
   const context = await requireCrmAccess(slug);
+  if (!(await customerExportAllowed(context.access))) return new Response("Unduhan data pelanggan hanya untuk pemilik usaha.", { status: 403 });
   const search = request.nextUrl.searchParams;
   const report = search.get("report");
   if (report !== "members" && report !== "points") return new Response("Laporan tidak dikenal.", { status: 400 });
 
   const merchantId = context.access.merchantId;
-  const fullContact = fullContactAllowed(context.access, wantsFullContact(search));
+  const fullContact = canSeeFullContact(context.access);
   const stores = await loadStoreNames(getDb(), merchantId);
   const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : "") };
   const crm = crmDb(getDb());

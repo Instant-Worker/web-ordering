@@ -47,15 +47,40 @@ export function maskEmail(email: string): string {
 }
 
 /**
- * The contact a report shows for a customer: the phone number, or the email when there is none.
- * Masked unless `full`. An Indonesian number keeps the national form staff read ("0812-****-7890"),
- * which also keeps a spreadsheet from reading a leading "+" as a formula.
+ * Whether CRM screens and exports show a customer's contact in full or masked (#550, UU PDP). Masking
+ * happens in the server functions that read customers, so a masked viewer's response never carries
+ * the full number or email.
+ */
+export type ContactView = "full" | "masked";
+
+/** "+6281234565678" → "0812****5678": the first and last four digits, in the national form staff read. */
+export function maskStaffPhone(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  const national = digits.startsWith("62") ? `0${digits.slice(2)}` : digits;
+  if (national.length < 9) return "****";
+  return `${digits.startsWith("62") ? "" : "+"}${national.slice(0, 4)}****${national.slice(-4)}`;
+}
+
+/** "jamal@gmail.com" → "j***@gmail.com". */
+export function maskStaffEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "***";
+  return `${email[0]}***${email.slice(at)}`;
+}
+
+/** A phone number or email as `view` allows; a full number in the national form "0812-3456-7890". */
+export function contactFor(kind: "phone" | "email", value: string, view: ContactView): string {
+  if (kind === "phone") return view === "full" ? formatPhone(value) : maskStaffPhone(value);
+  return view === "full" ? value : maskStaffEmail(value);
+}
+
+/**
+ * The contact a report shows for a customer: the phone number, or the email when there is none, in
+ * the same forms as the screens (#551). The national form also keeps a spreadsheet from reading a
+ * leading "+" as a formula.
  */
 export function reportContact(phone: string | null, email: string | null, full: boolean): string {
-  if (phone) {
-    if (full) return formatPhone(phone);
-    return phone.startsWith("+62") ? maskPhone(phone).replace(/^\+62 /, "0") : maskPhone(phone);
-  }
-  if (email) return full ? email : maskEmail(email);
+  if (phone) return contactFor("phone", phone, full ? "full" : "masked");
+  if (email) return contactFor("email", email, full ? "full" : "masked");
   return "";
 }

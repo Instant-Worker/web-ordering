@@ -1,18 +1,31 @@
 import { hasPermission } from "@/server/auth/policy";
+import type { ContactView } from "@/server/crm/contact";
+
+type Access = { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> };
 
 /**
- * Who may see full phone numbers and emails in CRM reports and their CSV exports. Reports mask
- * contact by default, since an export carries every matching member at once. There is no permission
- * for this alone yet (adding one needs a migration), so it rides on `crm.write`: staff who may edit
- * customer profiles already see and change their contact details.
+ * Who sees customers' phone numbers and emails in full (PM CRM on #550, UU PDP). Staff who may only
+ * read CRM, such as the default Manajer toko, see them masked ("0812****5678"); staff who may change
+ * customers or message them see them in full, since both already work with the contact.
  */
-export const FULL_CONTACT_PERMISSION = "crm.write";
+export function canSeeFullContact(access: Access): boolean {
+  return hasPermission(access, "crm.write") || hasPermission(access, "crm.campaign");
+}
 
-export function canSeeFullContact(access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> }): boolean {
-  return hasPermission(access, FULL_CONTACT_PERMISSION);
+/** What the customer queries return for this staff member: masking happens in the query (#550). */
+export function contactView(access: Access): ContactView {
+  return canSeeFullContact(access) ? "full" : "masked";
 }
 
 /** Full contact only when the staff member asked for it and may see it. */
-export function fullContactAllowed(access: { isPlatformAdmin?: boolean; permissions: ReadonlySet<string> }, requested: boolean): boolean {
+export function fullContactAllowed(access: Access, requested: boolean): boolean {
   return requested && canSeeFullContact(access);
+}
+
+/**
+ * The customer export is the owner's alone (#550): one file carries every customer at once. Platform
+ * admins keep it for support, as they keep every page. The owner's file is in full (#551).
+ */
+export function mayExportCustomers(who: { viaPlatform: boolean; owner: boolean }): boolean {
+  return who.viaPlatform || who.owner;
 }

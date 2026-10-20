@@ -1,5 +1,5 @@
 import { sql, type Expression, type SqlBool } from "kysely";
-import { normalizeEmail, normalizePhone } from "./contact";
+import { maskStaffEmail, maskStaffPhone, normalizeEmail, normalizePhone, type ContactView } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
@@ -290,6 +290,8 @@ export interface CustomerListQuery {
   pageSize?: number;
   /** Only customers who ordered at one of these stores; null or absent means all. */
   scope?: StoreScope;
+  /** "masked" for staff who may only read CRM (#550): phone and email leave this function masked. */
+  contact?: ContactView;
 }
 
 /**
@@ -370,8 +372,8 @@ export async function listCustomers(
     items: rows.map((row) => ({
       id: row.id,
       name: row.full_name,
-      phone: row.phone,
-      email: row.email,
+      phone: row.phone && query.contact === "masked" ? maskStaffPhone(row.phone) : row.phone,
+      email: row.email && query.contact === "masked" ? maskStaffEmail(row.email) : row.email,
       tierName: row.tier_name,
       tierColor: row.tier_color,
       pointsBalance: toInt(row.points_balance),
@@ -413,6 +415,8 @@ export async function getCustomer(
   customerId: string,
   now = new Date(),
   scope: StoreScope = null,
+  /** "masked" for staff who may only read CRM (#550): identities leave this function masked. */
+  contact: ContactView = "full",
 ): Promise<CustomerDetail | null> {
   const row = await db
     .selectFrom("crm_customers as c")
@@ -485,7 +489,12 @@ export async function getCustomer(
     totalSpent: toInt(row.total_spent),
     firstOrderAt: row.first_order_at,
     lastOrderAt: row.last_order_at,
-    identities: identities.map((i) => ({ id: i.id, kind: i.kind as "phone" | "email", value: i.value, verifiedAt: i.verified_at })),
+    identities: identities.map((i) => ({
+      id: i.id,
+      kind: i.kind as "phone" | "email",
+      value: contact === "full" ? i.value : i.kind === "phone" ? maskStaffPhone(i.value) : maskStaffEmail(i.value),
+      verifiedAt: i.verified_at,
+    })),
     consents: consents.map((c) => ({
       channel: c.channel as ConsentChannel,
       granted: Boolean(c.granted),
