@@ -1,8 +1,16 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
+import { openWaConfig } from "@/server/crm/providers/openwa";
+import { openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import { qontakConfig } from "@/server/crm/providers/qontak";
-import { parseQontakInbound, redactQontakInbound, verifyQontakWebhookToken, qontakWebhookSecret } from "@/server/crm/providers/qontak-inbound";
+import {
+  parseQontakInbound,
+  redactQontakInbound,
+  verifyQontakWebhookToken,
+  qontakWebhookSecret,
+  type InboundWhatsAppMessage,
+} from "@/server/crm/providers/qontak-inbound";
 import type { DB } from "@/server/db/types";
 import { isLocked, parseActivation } from "./activation";
 import { phoneResendState } from "./settings";
@@ -13,7 +21,7 @@ export type InboundOutcome = "activated" | "not_keyword" | "not_locked" | "ambig
 
 export interface InboundResult {
   status: 200 | 401 | 503;
-  outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured";
+  outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured" | "ignored";
 }
 
 /**
@@ -29,19 +37,60 @@ export async function handleQontakInbound(db: Kysely<DB>, request: { token: stri
   if (!verifyQontakWebhookToken(env, request.token)) return { status: 401, outcome: "unauthorized" };
 
   const message = parseQontakInbound(request.body);
-  const activation = message === null ? null : parseActivation(message.text);
-  const keyword = activation !== null;
-  // An event without a message id still gets one row: the hash of its body, so a resend is the same row.
-  const providerMessageId = message?.providerMessageId ?? `body:${createHash("sha256").update(request.raw).digest("hex")}`;
+  const keyword = message !== null && parseActivation(message.text) !== null;
+  return recordInbound(db, {
+    provider: "qontak",
+    message,
+    // An event without a message id still gets one row: the hash of its body, so a resend is the same row.
+    providerMessageId: message?.providerMessageId ?? bodyId(request.raw),
+    payload: redactQontakInbound(request.body, { keep: keyword ? "text" : null }),
+    channelId: config.channelIntegrationId,
+    now,
+  });
+}
 
+/**
+ * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Same
+ * rules as Qontak's: nothing is written before the signature holds, every signed event is stored once,
+ * and only the activation keyword changes anything. Events other than an incoming message (delivery
+ * acks, session status) are acknowledged without a row.
+ */
+export async function handleOpenWaInbound(db: Kysely<DB>, request: { signature: string | null; body: unknown; raw: string }, env: Env = process.env, now = new Date()): Promise<InboundResult> {
+  const config = openWaConfig(env);
+  if (!config || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
+  if (!verifyOpenWaSignature(env, request.raw, request.signature)) return { status: 401, outcome: "unauthorized" };
+  const event = typeof request.body === "object" && request.body !== null ? (request.body as { event?: unknown }).event : undefined;
+  if (event !== "message.received") return { status: 200, outcome: "ignored" };
+
+  const message = parseOpenWaInbound(request.body);
+  const keyword = message !== null && parseActivation(message.text) !== null;
+  return recordInbound(db, {
+    provider: "openwa",
+    message,
+    providerMessageId: message?.providerMessageId ?? bodyId(request.raw),
+    payload: redactOpenWaInbound(request.body, message, { keep: keyword ? "text" : null }),
+    channelId: config.sessionId,
+    now,
+  });
+}
+
+const bodyId = (raw: string) => `body:${createHash("sha256").update(raw).digest("hex")}`;
+
+/** Stores one authenticated event and applies it, in one transaction; a resend is "duplicate". */
+async function recordInbound(
+  db: Kysely<DB>,
+  input: { provider: "qontak" | "openwa"; message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
+): Promise<InboundResult> {
+  const { message, now } = input;
+  const activation = message === null ? null : parseActivation(message.text);
   return db.transaction().execute(async (trx) => {
     const event = await trx
       .insertInto("whatsapp_inbound_events")
       .values({
-        provider: "qontak",
-        provider_message_id: providerMessageId,
+        provider: input.provider,
+        provider_message_id: input.providerMessageId,
         from_phone: message?.fromPhone ?? null,
-        payload: JSON.stringify(redactQontakInbound(request.body, { keep: keyword ? "text" : null })),
+        payload: JSON.stringify(input.payload),
         outcome: "unrecognised",
         received_at: now,
       })
@@ -50,7 +99,7 @@ export async function handleQontakInbound(db: Kysely<DB>, request: { token: stri
       .executeTakeFirst();
     if (!event) return { status: 200, outcome: "duplicate" } as const;
 
-    const decided = await decide(trx, message, activation, config.channelIntegrationId, now);
+    const decided = await decide(trx, message, activation, input.channelId, now);
     await trx
       .updateTable("whatsapp_inbound_events")
       .set({ outcome: decided.outcome, merchant_id: decided.merchantId, recipient_id: decided.recipientId })
@@ -68,15 +117,15 @@ interface Decision {
 
 async function decide(
   trx: Transaction<DB>,
-  message: ReturnType<typeof parseQontakInbound>,
+  message: InboundWhatsAppMessage | null,
   activation: ReturnType<typeof parseActivation>,
-  channelIntegrationId: string,
+  channelId: string,
   now: Date,
 ): Promise<Decision> {
   const none = (outcome: InboundOutcome): Decision => ({ outcome, merchantId: null, recipientId: null });
   if (!message) return none("unrecognised");
-  // A message to another number connected in the same Qontak account is not ours to read.
-  if (message.channelId !== channelIntegrationId) return none("other_channel");
+  // A message to another number on the same Qontak account or OpenWA gateway is not ours to read.
+  if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
   if (!activation) return none("not_keyword");
 

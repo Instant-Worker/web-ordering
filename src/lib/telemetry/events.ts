@@ -292,10 +292,12 @@ type SystemEvents = {
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
-  /** One call to Qontak's inbound webhook and what it decided (ADR-065); never the message itself. */
+  /** One call to the inbound WhatsApp webhook (Qontak ADR-065, OpenWA ADR-073) and what it decided; never the message itself. */
   "crm.whatsapp_inbound": {
-    outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured";
+    outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored";
     status: number;
+    /** Left out for Qontak, which came first. */
+    provider?: "openwa";
   };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };

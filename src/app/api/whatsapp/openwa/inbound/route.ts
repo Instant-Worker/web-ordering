@@ -1,0 +1,40 @@
+import type { NextRequest } from "next/server";
+import { getDb } from "@/server/db/client";
+import { clientIp } from "@/server/http/client-ip";
+import { consumeRate } from "@/server/limits";
+import { handleOpenWaInbound } from "@/server/owner-summary/reply";
+import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
+
+// OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 of the raw body (`X-OpenWA-Signature`).
+export const dynamic = "force-dynamic";
+
+const INBOUND = systemActor("whatsapp_inbound");
+
+/** A text message is small; anything larger is not one. */
+const MAX_BYTES = 64 * 1024;
+
+export async function POST(request: NextRequest) {
+  if (!process.env.DATABASE_URL) return Response.json({ error: "unavailable" }, { status: 503 });
+  const db = getDb();
+  if (!(await consumeRate(db, "whatsapp_inbound_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
+    return Response.json({ error: "rate_limited" }, { status: 429 });
+  }
+  // The signature covers the bytes as sent, so the body is read as text before it is parsed.
+  const raw = await request.text();
+  if (raw.length > MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    return Response.json({ error: "invalid" }, { status: 400 });
+  }
+  try {
+    const result = await handleOpenWaInbound(db, { signature: request.headers.get("x-openwa-signature"), body, raw });
+    trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status }, INBOUND);
+    return Response.json({ outcome: result.outcome }, { status: result.status });
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { area: "owner_summary", route: "openwa_inbound" } });
+    // Nothing was applied (one transaction); OpenWA retries the delivery.
+    return Response.json({ error: "retry" }, { status: 500 });
+  }
+}
