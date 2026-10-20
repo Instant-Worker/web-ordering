@@ -14,8 +14,15 @@ vi.mock("server-only", () => ({}));
  */
 
 const ROOTS = ["src/app/admin/(app)/m/[merchant]/crm", "src/app/admin/(app)/m/[merchant]/saran-tambahan"];
-/** CRM cards on the Studio home page (QA smoke of #511: "Order" and "Rata-rata per order" there). */
-const HOME_CARDS = ["src/app/admin/(app)/m/[merchant]/_home/PerformanceCard.tsx", "src/app/admin/(app)/m/[merchant]/_home/CustomersCard.tsx"];
+/**
+ * The Studio home page and its CRM cards (QA smoke of #511: "Order" and "Rata-rata per order" on the
+ * cards; QA re-smoke R3: "hanya order yang sudah dibayar" under Ringkasan).
+ */
+const HOME_CARDS = [
+  "src/app/admin/(app)/m/[merchant]/page.tsx",
+  "src/app/admin/(app)/m/[merchant]/_home/PerformanceCard.tsx",
+  "src/app/admin/(app)/m/[merchant]/_home/CustomersCard.tsx",
+];
 /**
  * Server folders whose refusals reach a CRM page as the form's error. Only those messages are read
  * there (the text of `new CrmError(…)` and the like): the rest is SQL, column names and placeholders.
