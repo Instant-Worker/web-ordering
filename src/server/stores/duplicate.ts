@@ -79,9 +79,10 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
     money: true,
   },
   prices: {
-    label: "Harga dan ketersediaan menu",
-    help: "Ketersediaan dan harga khusus mengikuti cabang sumber. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
-    permissions: ["menu.price", "menu.availability"],
+    label: "Harga dan item yang dijual",
+    help: "Harga khusus dan item yang tidak dijual mengikuti cabang sumber. Status Habis tidak ikut disalin: semua item yang dijual mulai Tersedia. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
+    // Which items the branch sells is a menu change (PM, #421), so menu.write too.
+    permissions: ["menu.price", "menu.availability", "menu.write"],
     money: true,
   },
   menu: {
@@ -835,9 +836,15 @@ const prices: GroupOps<PricesState> = {
       notSold: notSold.map((n) => ({ dish_id: n.dish_id, name: n.name })),
     };
   },
-  // Keep: a dish or option price the target set itself stays; availability and every other price follow the source.
+  // Keep: a dish or option price the target set itself stays; every other price follows the source.
+  // Habis is not copied (PM, #421): every item the target sells starts Tersedia, so a row left with
+  // no price of its own is the same as no row and is dropped.
   next: (source, target, ctx) => {
-    if (!ctx.keepTargetPrices) return source;
+    const sold = (state: PricesState): PricesState => {
+      const dishes = state.dishes.filter((d) => d.price !== null).map((d) => ({ ...d, is_available: true }));
+      return { ...state, dishes };
+    };
+    if (!ctx.keepTargetPrices) return sold(source);
     const ownDish = new Map(target.dishes.filter((d) => d.price !== null).map((d) => [`${d.dish_id}:${d.channel}`, d]));
     const dishes = source.dishes.map((d) => {
       const own = ownDish.get(`${d.dish_id}:${d.channel}`);
@@ -849,8 +856,8 @@ const prices: GroupOps<PricesState> = {
     const optionKey = (o: PricesState["options"][number]) => `${o.option_id}:${o.channel ?? ""}`;
     const ownOptions = new Map(target.options.map((o) => [optionKey(o), o]));
     const options = [...source.options.filter((o) => !ownOptions.has(optionKey(o))), ...ownOptions.values()];
-    // Which items the store sells is availability: it follows the source (#421).
-    return { dishes, options, notSold: source.notSold ?? [] };
+    // Which items the store sells follows the source (#421).
+    return sold({ dishes, options, notSold: source.notSold ?? [] });
   },
   kept: (source, target, ctx) => {
     if (!ctx.keepTargetPrices) return [];

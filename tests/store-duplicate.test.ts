@@ -288,7 +288,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const prices = group(preview, "prices");
     expect(prices.before).toContain("Kopi Susu Nostro (makan di tempat): harga dasar Rp28.000, tersedia");
     expect(prices.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
-    expect(prices.after).toContain("Butter Croissant (bawa pulang): harga dasar Rp32.000, tidak tersedia");
+    // PM, #421: Habis is not copied. Tebet's croissant is Habis for takeaway; Bintaro does not get that row.
+    expect([...prices.before, ...prices.after].join("\n")).not.toMatch(/tidak tersedia/);
     expect(prices.before).toContain("Butter Croissant: dijual");
     expect(prices.after).toContain("Butter Croissant: tidak dijual di toko ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
@@ -340,7 +341,6 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.map((p) => [p.dish_id, p.channel, p.price === null ? null : Number(p.price), p.is_available]).sort()).toEqual(
       [
         [kopi, "dine_in", 30000, true],
-        [croissant, "takeaway", null, false],
       ].sort(),
     );
     const option = await db.selectFrom("option_price_overrides").select("price_delta").where("store_id", "=", bintaro).execute();
@@ -373,7 +373,6 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ["merchant_rounding", bintaro],
       ["store_payment_methods", await methodId("qris")],
       ["store_payment_methods", await methodId("cash_at_counter")],
-      ["store_dish_prices", `${croissant}:takeaway`],
       ["store_dish_prices", `${kopi}:dine_in`],
       ["option_price_overrides", `${optionId}:all`],
       ["store_dish_not_sold", croissant],
@@ -446,8 +445,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   it("refuses each group without each of its permissions, before writing anything", async () => {
     const auditBefore = (await auditRows(rspi)).length;
     const cases = COPY_GROUPS.flatMap((g) => duplicate.COPY_GROUP_INFO[g].permissions.map((permission) => [g, permission] as const));
-    // menu.price and menu.availability are refused one at a time.
-    expect(cases.filter(([g]) => g === "prices").map(([, p]) => p)).toEqual(["menu.price", "menu.availability"]);
+    // menu.price, menu.availability and menu.write (which items the store sells, PM #421) are refused one at a time.
+    expect(cases.filter(([g]) => g === "prices").map(([, p]) => p)).toEqual(["menu.price", "menu.availability", "menu.write"]);
     for (const [g, permission] of cases) {
       const can = (p: string) => p !== permission;
       const label = duplicate.COPY_GROUP_INFO[g].label.replace(/[&]/g, "\\&");
@@ -795,10 +794,21 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       expect(result.after).toEqual(["Kopi Susu Nostro (makan di tempat): Rp31.000, tersedia", "1 lainnya tetap sama"]);
     });
 
-    it("prices: availability", async () => {
+    // PM, #421: Habis is not copied; every item the new branch sells starts Tersedia.
+    it("prices: Habis at the source is not copied", async () => {
       await setPrices(b, 30000, true, 7000);
-      await setPrices(a, 30000, false, 7000);
-      expect((await preview("prices")).after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tidak tersedia");
+      await setPrices(a, 31000, false, 7000);
+      const result = await preview("prices");
+      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp31.000, tersedia");
+      expect(result.after.join("\n")).not.toMatch(/tidak tersedia/);
+    });
+
+    it("prices: Habis at the target becomes Tersedia", async () => {
+      await setPrices(b, 30000, false, 7000);
+      await setPrices(a, 30000, true, 7000);
+      const result = await preview("prices");
+      expect(result.before).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tidak tersedia");
+      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
     });
 
     it("prices: one option price", async () => {

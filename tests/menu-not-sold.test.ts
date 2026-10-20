@@ -36,3 +36,15 @@ describe("the section the sentence points to", () => {
     expect(page).not.toContain(`"${STORE_PRICES_HEADING.item}"`);
   });
 });
+
+// PM, #421: "Salin dari" copies prices and which items the branch sells, not Habis.
+describe("the Salin dari group for prices", () => {
+  const source = readFileSync(path.join(process.cwd(), "src/server/stores/duplicate.ts"), "utf8");
+  const block = source.slice(source.indexOf("  prices: {"), source.indexOf("  menu: {"));
+
+  it("is named Harga dan item yang dijual and says Habis is not copied", () => {
+    expect(block).toContain('label: "Harga dan item yang dijual"');
+    expect(block).toMatch(/Habis tidak ikut disalin/);
+    expect(block).not.toMatch(/Ketersediaan dan harga khusus mengikuti/);
+  });
+});
