@@ -6,7 +6,7 @@ import { ensureProgram, reevaluateTiers, windowStart } from "./program";
 import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 import { segmentCondition } from "./segments";
-import { localDate, monthStart } from "./time";
+import { monthStart } from "./time";
 
 export interface ContactInput {
   phone?: string | null;
@@ -258,7 +258,7 @@ export const CUSTOMER_FILTERS: readonly { key: CustomerFilter; label: string; no
 /**
  * Customer `c` matches a Daftar pelanggan chip. The one predicate behind the list and its download
  * ("Unduh daftar", review of #511), so the file always holds the rows on screen. "Lama tidak datang"
- * and "Ulang tahun bulan ini" are the promo groups' own rules (`LAPSED_RULES`, `birthdayMonth`).
+ * and "Ulang tahun bulan ini" are the promo groups' own rules (`LAPSED_RULES`, `birthdayThisMonth`).
  */
 export function customerFilterCondition(filter: CustomerFilter | undefined, merchantId: string, now: Date) {
   return (eb: CustomerEb): Expression<SqlBool> => {
@@ -268,7 +268,7 @@ export function customerFilterCondition(filter: CustomerFilter | undefined, merc
       case "lapsed":
         return segmentCondition(LAPSED_RULES, merchantId, now)(eb);
       case "birthday":
-        return segmentCondition({ birthdayMonth: localDate(now).month }, merchantId, now)(eb);
+        return segmentCondition({ birthdayThisMonth: true }, merchantId, now)(eb);
       case "top_level":
         // The merchant's highest level above the first one; with one level nobody is "highest".
         return sql<SqlBool>`c.tier_id IN (SELECT id FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0

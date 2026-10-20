@@ -27,6 +27,11 @@ export interface SegmentRules {
   sources?: string[];
   /** Birthday in this month (1-12). */
   birthdayMonth?: number;
+  /**
+   * Birthday in the Jakarta month of the clock the rule is read at: the count's and the send's, so
+   * "Ulang tahun bulan ini" booked for next month greets next month's birthdays (review 5588763881).
+   */
+  birthdayThisMonth?: true;
   /** Birthday from today through the next N days, in Jakarta's calendar (0-31; ready suggestions, #400). */
   birthdayWithinDays?: number;
   /** Has points that expire within the next N days (1-90; ready suggestions, #400). */
@@ -100,6 +105,7 @@ export function parseSegmentRules(input: unknown): SegmentRules {
     rules.sources = [...new Set(raw.sources as string[])];
   }
   if (raw.consentChannel === "whatsapp" || raw.consentChannel === "email") rules.consentChannel = raw.consentChannel;
+  if (raw.birthdayThisMonth === true) rules.birthdayThisMonth = true;
   if (rules.minOrders !== undefined && rules.maxOrders !== undefined && rules.minOrders > rules.maxOrders) {
     throw new CrmError("Minimal pesanan tidak boleh lebih besar dari maksimal pesanan.");
   }
@@ -166,6 +172,7 @@ export function segmentCondition(rules: SegmentRules, merchantId: string, now: D
     if (rules.tierIds?.length) parts.push(eb("c.tier_id", "in", rules.tierIds));
     if (rules.joinedWithinDays !== undefined) parts.push(eb("c.created_at", ">=", days(rules.joinedWithinDays)));
     if (rules.birthdayMonth !== undefined) parts.push(eb(sql`extract(month from c.birth_date)`, "=", rules.birthdayMonth));
+    if (rules.birthdayThisMonth) parts.push(eb(sql`extract(month from c.birth_date)`, "=", localDate(now).month));
     if (rules.birthdayWithinDays !== undefined) {
       const days = birthdayDays(now, rules.birthdayWithinDays);
       parts.push(

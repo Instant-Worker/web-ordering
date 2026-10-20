@@ -26,6 +26,7 @@ function describeRules(rules: SegmentRules, tiers: Tier[], stores: Map<string, s
   if (rules.minPoints !== undefined) out.push(`poin ≥ ${formatNumber(rules.minPoints)}`);
   if (rules.joinedWithinDays !== undefined) out.push(`bergabung ${rules.joinedWithinDays} hari terakhir`);
   if (rules.birthdayMonth !== undefined) out.push(`ulang tahun ${MONTHS[rules.birthdayMonth - 1]}`);
+  if (rules.birthdayThisMonth) out.push("ulang tahun bulan ini");
   if (rules.tierIds?.length) out.push(`level ${rules.tierIds.map((id) => tiers.find((t) => t.id === id)?.name ?? "?").join("/")}`);
   if (rules.storeIds?.length) out.push(`di ${rules.storeIds.map((id) => stores.get(id) ?? "?").join("/")}`);
   if (rules.sources?.length) out.push(`lewat ${rules.sources.map((s) => SOURCE_LABELS[s] ?? s).join("/")}`);
