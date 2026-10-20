@@ -278,6 +278,8 @@ export async function holdPointsForOrder(
   return inTransaction(db, async (trx) => {
     const program = await ensureProgram(trx, input.merchantId);
     if (!program.isActive) throw new CrmError("Program poin sedang tidak aktif.", "program_inactive");
+    // A stamp buys only the card's own reward (ADR-075).
+    if (program.mode === "stamps") throw new CrmError("Program ini memakai kartu stempel.", "stamp_mode");
     await lockCustomer(trx, input.merchantId, input.customerId);
     if (program.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
       throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
