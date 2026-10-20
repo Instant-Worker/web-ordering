@@ -24,6 +24,12 @@ export const GUEST_MAX_DEPTH = 5;
  */
 export const GUEST_ITEM_NOTE_MAX = 140;
 
+/**
+ * The most times a guest order may take one option. Studio lets staff set up to 99 ("Boleh diambil berapa
+ * kali"); the guest menu offers no more than this, so the server never refuses what the sheet allowed (#447).
+ */
+export const GUEST_OPTION_QTY_MAX = 10;
+
 export const channelOf: Record<ServiceMode, "dine_in" | "takeaway"> = { DINE_IN: "dine_in", TAKEAWAY: "takeaway" };
 
 export function cartItems(lines: readonly CartLine[]) {

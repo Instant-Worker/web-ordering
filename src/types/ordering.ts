@@ -160,6 +160,10 @@ export interface ModifierOption {
   name: string;
   nameEn?: string;
   priceDeltaRupiah: number;
+  /** How many times one portion may take the option (Studio's "Boleh diambil berapa kali"); absent means once (#447). */
+  maxQty?: number;
+  /** Picked when the dish's sheet opens (Studio's "Langsung terpilih"); absent means not (#447). */
+  isDefault?: true;
   /**
    * The groups of the option's own dish (level 2 and deeper), shown under the option once it is picked.
    * Absent when there are none. The server sends them only as deep as a guest order may go (#364).
@@ -254,6 +258,8 @@ export interface SelectedModifierOption {
   priceDeltaRupiah: number;
   /** The options this one was picked under, outermost first; absent at level 1 (#364). */
   parentOptionIds?: string[];
+  /** How many of the option one unit of its parent takes, when more than 1; absent means 1 (#447). */
+  quantity?: number;
 }
 
 export interface AmountRange {

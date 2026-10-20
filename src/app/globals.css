@@ -1503,6 +1503,20 @@ button.service-chip:active .service-chip__swap {
   border-bottom: 0;
 }
 
+/* The "−" and "+" of an option taken more than once (#447), under it on the right, where the thumb is. */
+/* Two classes, so these win over .quantity-control--compact further down. */
+.quantity-control.modifier-option__qty {
+  width: max-content;
+  margin: 0 0 12px auto;
+  grid-template-columns: 44px 30px 44px;
+}
+
+/* A full 44 by 44 target for each of them (#525 QA N2). */
+.quantity-control.modifier-option__qty button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .modifier-option {
   min-height: 54px;
   display: flex;
