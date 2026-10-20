@@ -13,7 +13,8 @@ name: Auto merge
 #          commit status `servana-reviewer` (Hermes, bound to the head) is `success`.
 #     (a) is the review itself; (b) is the label and status Hermes derives from it. #511 and #525 were
 #     approved by review on their heads but waited, because the label and status were never set.
-#     A verdict of CHANGES_REQUESTED on the head blocks whatever the labels say. Hermes's reviews of its
+#     A verdict of CHANGES_REQUESTED on the head blocks whatever the labels say, and so does a
+#     `review:re-requested` label added after the approval (the author asked for another look). Hermes's reviews of its
 #     own PRs are COMMENTED (GitHub refuses self-approval), so those still go through (b);
 #   - check runs `CI Report` and `PR hygiene` completed with `success`;
 #   - no label `do-not-merge` (the reviewer's or the owner's hold);
@@ -79,8 +80,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          # The account Hermes reviews with.
-          REVIEWER_LOGIN: jamalbaharun
+          # The account Hermes reviews with; the repository variable REVIEWER_LOGIN overrides it.
+          REVIEWER_LOGIN: ${{ vars.REVIEWER_LOGIN || 'jamalbaharun' }}
         run: |
           set -euo pipefail
           api="https://api.github.com/repos/${REPO}"
@@ -98,16 +99,24 @@ jobs:
                 elif .state == "CHANGES_REQUESTED" then "changes"
                 else "none" end'
           }
-          reviews_of() {
+          # When the reviewer's latest verdict was submitted (same reviews on stdin), empty if none.
+          verdict_time() {
+            jq -r --arg who "${REVIEWER_LOGIN}" '
+              [.[] | select(.user.login == $who and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+              | sort_by(.submitted_at) | last | .submitted_at // ""'
+          }
+          # Every page of a list endpoint, as one JSON array.
+          all_pages() {
             local page=1 all="[]" chunk
             while :; do
-              chunk="$(get "${api}/pulls/$1/reviews?per_page=100&page=${page}")"
+              chunk="$(get "$1?per_page=100&page=${page}")"
               all="$(jq -s 'add' <<<"${all}${chunk}")"
               [ "$(jq 'length' <<<"${chunk}")" -eq 100 ] || break
               page=$((page + 1))
             done
             printf '%s' "${all}"
           }
+          reviews_of() { all_pages "${api}/pulls/$1/reviews"; }
 
           # Commits each open pull request adds on top of main, one sorted file per PR, read once and
           # only when some pull request has passed every other gate. The endpoint lists at most 250.
@@ -154,9 +163,17 @@ jobs:
             head="$(jq -r '.head.sha' <<<"${info}")"
             labels="$(jq -r '.labels[].name' <<<"${info}")"
             why=""
-            verdict="$(reviews_of "${pr}" | review_verdict "${head}")"
+            reviews="$(reviews_of "${pr}")"
+            verdict="$(review_verdict "${head}" <<<"${reviews}")"
             case "${verdict}" in
-              approved) ;;
+              approved)
+                # The author asked for another look after this approval (P6): wait for it.
+                if grep -qx 'review:re-requested' <<<"${labels}"; then
+                  since="$(verdict_time <<<"${reviews}")"
+                  asked="$(all_pages "${api}/issues/${pr}/events" | jq -r '[.[] | select(.event == "labeled" and .label.name == "review:re-requested")] | last | .created_at // ""')"
+                  if [[ "${asked}" > "${since}" ]]; then why="review re-requested after the approval of ${head:0:8}"; fi
+                fi
+                ;;
               changes) why="the latest review of ${head:0:8} requests changes" ;;
               *)
                 grep -qx 'review:approved' <<<"${labels}" || why="no review:approved label"

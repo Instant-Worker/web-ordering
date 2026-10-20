@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
-# Fixtures for `review_verdict` in .github/workflows/auto-merge.yml: does the reviewer's latest verdict approve the head.
+# Fixtures for `review_verdict` in .github/workflows/auto-merge.yml (and its copy in ci.yml's deploy gate): does the reviewer's latest verdict approve the head.
 # Runs the function as written in the workflow, so the test and the merge rule cannot drift apart.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
 eval "$(sed -n '/^          review_verdict() {/,/^          }/p' "${here}/.github/workflows/auto-merge.yml")"
 declare -F review_verdict >/dev/null || { echo "review_verdict not found in auto-merge.yml"; exit 1; }
+# The deploy gate in ci.yml judges merged pull requests by the same rule; its copy must not drift.
+merge_copy="$(sed -n '/^          review_verdict() {/,/^          }/p' "${here}/.github/workflows/auto-merge.yml")"
+deploy_copy="$(sed -n '/^          review_verdict() {/,/^          }/p' "${here}/.github/workflows/ci.yml")"
+if [ -z "${deploy_copy}" ] || [ "${merge_copy}" != "${deploy_copy}" ]; then
+  echo "FAIL review_verdict in ci.yml differs from auto-merge.yml"; exit 1
+fi
+echo "ok   ci.yml and auto-merge.yml share review_verdict"
 REVIEWER_LOGIN=jamalbaharun
 fail=0
 r() { printf '{"user":{"login":"%s"},"state":"%s","commit_id":"%s","submitted_at":"%s"}' "$1" "$2" "$3" "$4"; }

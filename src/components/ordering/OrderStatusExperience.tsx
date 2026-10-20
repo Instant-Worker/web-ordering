@@ -149,7 +149,8 @@ export function OrderStatusExperience({ orderId }: { orderId: string }) {
         <XCircle size={36} aria-hidden="true" />
         <h1>{expired ? copy.paidAfterExpiryTitle : copy.paidAfterPaymentEndTitle}</h1>
         <p className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</p>
-        <p>{expired ? copy.paidAfterExpiryBody : copy.paidAfterPaymentEndBody}</p>
+        {/* The gateway already took it back (#489): nothing for the guest to ask at the cashier. */}
+        <p>{expired ? copy.paidAfterExpiryBody : order.refundPending === 0 ? copy.paidAfterPaymentEndRefunded : copy.paidAfterPaymentEndBody}</p>
       </main>
     );
   }
