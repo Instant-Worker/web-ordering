@@ -6,7 +6,9 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { debitPoints, listLedger } from "@/server/crm/points";
 import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
-import { getVoucherProgram, listVoucherPrograms } from "@/server/crm/vouchers";
+import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
+import { markPhoneVerified } from "@/server/crm/guest";
+import { STAMP_CARD_FULL_NOTE } from "@/server/crm/stamps";
 import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -244,6 +246,108 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       await order(menu, phone, { orderId: old.orderId, qty: 2, refunded: 10_000, when: at(4) });
       expect(await balance(old.customerId)).toBe(1);
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+  });
+
+  describe("a full card issues the free item (#405 unit 4)", () => {
+    const card = (menu: Menu, extra: Partial<Parameters<typeof saveProgram>[2]> = {}) => ({ ...stamps(menu), stampsPerCard: 3, redeemRequiresVerified: false, ...extra });
+    async function fullCardMerchant(slug: string, extra: Partial<Parameters<typeof saveProgram>[2]> = {}) {
+      const menu = await merchant(slug);
+      const program = await saveProgram(crm, menu.merchantId, card(menu, extra), { dishes: dishes(menu) });
+      return { menu, rewardProgramId: program.stampRewardProgramId! };
+    }
+    async function visit(menu: Menu, phone: string, when: Date, orderId?: string, refunded?: number) {
+      const snapshot = orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Kopi Susu" }], refunded, at: when });
+      const result = await applyOrderSnapshot(crm, snapshot, when);
+      return { customerId: result.customerId!, orderId: snapshot.orderId };
+    }
+    const rewards = (menu: Menu, customerId: string) =>
+      crm.selectFrom("crm_vouchers").select(["program_id", "reason"]).where("merchant_id", "=", menu.merchantId).where("customer_id", "=", customerId).execute();
+
+    it("issues one free-item voucher on the last stamp of the card and starts a new card", async () => {
+      const { menu, rewardProgramId } = await fullCardMerchant("kartu-penuh");
+      const phone = nextPhone();
+      await visit(menu, phone, at(0));
+      await visit(menu, phone, at(1));
+      const { customerId } = await visit(menu, phone, at(2));
+      expect(await rewards(menu, customerId)).toEqual([{ program_id: rewardProgramId, reason: "reward" }]);
+      expect(await balance(customerId)).toBe(0);
+      expect((await listLedger(crm, menu.merchantId, customerId))[0]).toMatchObject({ kind: "redeem", points: -3, note: STAMP_CARD_FULL_NOTE });
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("does not issue twice when the same order snapshot arrives again", async () => {
+      const { menu } = await fullCardMerchant("kartu-ulang");
+      const phone = nextPhone();
+      await visit(menu, phone, at(0));
+      await visit(menu, phone, at(1));
+      const last = await visit(menu, phone, at(2));
+      await visit(menu, phone, at(2), last.orderId);
+      await visit(menu, phone, at(3), last.orderId);
+      expect(await rewards(menu, last.customerId)).toHaveLength(1);
+      expect(await balance(last.customerId)).toBe(0);
+    });
+
+    it("waits for a verified number when the programme asks for one, then issues every full card", async () => {
+      const { menu } = await fullCardMerchant("kartu-tunggu", { redeemRequiresVerified: true });
+      const phone = nextPhone();
+      let customerId = "";
+      for (let i = 0; i < 6; i++) customerId = (await visit(menu, phone, at(i))).customerId;
+      expect(await rewards(menu, customerId)).toHaveLength(0);
+      expect(await balance(customerId)).toBe(6); // two full cards, kept for the guest
+      const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+      await markPhoneVerified(crm, menu.merchantId, identity.value, at(7));
+      expect(await rewards(menu, customerId)).toHaveLength(2);
+      expect(await balance(customerId)).toBe(0);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("keeps the voucher when a stamped order is refunded afterwards, and the balance never goes below 0", async () => {
+      const { menu } = await fullCardMerchant("kartu-refund");
+      const phone = nextPhone();
+      await visit(menu, phone, at(0));
+      await visit(menu, phone, at(1));
+      const last = await visit(menu, phone, at(2));
+      await visit(menu, phone, at(3), last.orderId, 28_000);
+      expect(await rewards(menu, last.customerId)).toHaveLength(1);
+      expect(await balance(last.customerId)).toBe(0);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("never issues a card voucher in points mode (reverse case)", async () => {
+      const menu = await merchant("kartu-mode-poin");
+      await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+      const phone = nextPhone();
+      let customerId = "";
+      for (let i = 0; i < 4; i++) customerId = (await visit(menu, phone, at(i))).customerId;
+      expect(await balance(customerId)).toBe(8); // Rp28.000 → 2 points, four times
+      expect(await rewards(menu, customerId)).toHaveLength(0);
+    });
+
+    it("refuses point rewards in stamp mode", async () => {
+      const { menu } = await fullCardMerchant("kartu-tanpa-tukar");
+      const { customerId } = await visit(menu, nextPhone(), at(0));
+      const programId = await saveVoucherProgram(crm, menu.merchantId, null, {
+        name: "Diskon 10rb",
+        discountType: "amount",
+        value: 10_000,
+        maxDiscount: null,
+        minSpend: 0,
+        freeDishId: null,
+        storeIds: null,
+        channels: null,
+        sharedCode: null,
+        validDays: 30,
+        startsAt: null,
+        endsAt: null,
+        usageLimit: null,
+        perCustomerLimit: 1,
+        pointsCost: 1,
+        minTierRank: 0,
+        isActive: true,
+      });
+      await expect(redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(1) })).rejects.toThrow("Program ini memakai kartu stempel.");
+      expect(await balance(customerId)).toBe(1);
     });
   });
 });
