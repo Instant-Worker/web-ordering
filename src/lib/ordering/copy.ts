@@ -321,6 +321,8 @@ const id = {
   },
   orderReceived: "Pesanan diterima",
   orderReceivedCounter: "Tunjukkan nomor ini dan bayar di kasir.",
+  // A Rp0 order has nothing to pay, so it does not send the guest to the cashier (#524).
+  orderNothingDue: "Tidak ada yang perlu dibayar.",
   orderReceivedBill: (table: string) => `Pesanan masuk tagihan meja ${table}. Bayar di kasir saat selesai.`,
   orderNumber: "Nomor pesanan",
   tableLabel: "Meja",
@@ -843,6 +845,7 @@ const en: OrderingCopy = {
   },
   orderReceived: "Order received",
   orderReceivedCounter: "Show this number and pay at the cashier.",
+  orderNothingDue: "Nothing to pay.",
   orderReceivedBill: (table: string) => `Added to table ${table}'s bill. Pay at the cashier when you're done.`,
   orderNumber: "Order number",
   tableLabel: "Table",
