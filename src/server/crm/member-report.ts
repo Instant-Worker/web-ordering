@@ -207,7 +207,8 @@ function memberOrder(filters: MemberFilters) {
     case "joined":
       return sql`c.created_at ${dir}`;
     case "last_visit":
-      return sql`c.last_order_at ${dir} NULLS LAST`;
+      // Ties as Daftar pelanggan breaks them, so "Unduh daftar" keeps the list's order (review 5588323952).
+      return sql`c.last_order_at ${dir} NULLS LAST, c.created_at ${dir}`;
   }
 }
 
