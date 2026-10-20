@@ -150,7 +150,8 @@ The specs above were read as specs, not instructions. What the code does today (
    - Preview with sample data: a WhatsApp bubble, or the email from unit 3.
    - "Kembalikan ke teks awal" with "Urungkan".
    - The locked state names Qontak. System texts are shown read-only.
-   - ui-ux-pro-max and no-ai-slop apply.
+   - ui-ux-pro-max and no-ai-slop apply. (Neither skill is installed in this environment; the design follows pm-4/pm-5 and the copy is taken from the canvases and teks-pesan.md.)
+   - As built: the text is a plain textarea with `{{…}}` and the chips insert at the cursor (the canvas draws the variables as inline chips; a rich editor is left for later). "Struk & reservasi" are not listed: their variables do not exist yet. "Kirim tes" goes with PR 2 (OpenWA, #531, merged on 20 Oct). The editor list is a side list from 1,100 px and a select below; on a phone Edit and Pratinjau take turns.
    - Tests:
      - DOM: chips insert at the cursor, an unknown variable is refused, reset and undo work, the locked state shows no editor;
      - `tests/form-fields.test.ts`;

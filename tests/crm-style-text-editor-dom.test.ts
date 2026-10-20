@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StyleTextEditor, type EditorResult, type EditorText } from "@/app/admin/(app)/m/[merchant]/crm/_ui/StyleTextEditor";
+
+/*
+ * #539: Studio › Kirim pesan › Isi pesan (pm-4, pm-5). Rendered in a DOM: the chips, the autosave,
+ * the refused variable, the reset with its undo, the Qontak lock and a system text.
+ */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const DEFAULT = "Selamat ulang tahun, Kak {{nama}}! Salam hangat dari {{cabang}}. {{hadiah}}. Semoga harinya seru 🎉";
+const MINE = "Selamat ulang tahun, Kak {{nama}}! Tim kami ikut senang. {{hadiah}}. Ditunggu di {{cabang}} ya 🎉";
+
+function text(overrides: Partial<EditorText> = {}): EditorText {
+  return {
+    key: "promo.birthday.santai",
+    channel: "whatsapp",
+    subject: null,
+    body: DEFAULT,
+    defaultSubject: null,
+    defaultBody: DEFAULT,
+    edited: false,
+    lock: null,
+    ...overrides,
+  };
+}
+
+const sample = {
+  values: { nama: "Rani", cabang: "Nostro Cafe" },
+  rewardWhatsApp: "Gunakan kode *K7PQ* untuk potongan Rp10.000, berlaku sampai 31 Oktober 2026",
+  rewardEmail: "Gunakan kode K7PQ untuk potongan Rp10.000, berlaku sampai 31 Oktober 2026",
+  code: "K7PQ",
+  summary: "Potongan Rp10.000",
+  orderUrl: "https://contoh.example/pesan",
+  place: null,
+  footer: { identity: ["Nostro Cafe"], reason: "Contoh.", unsubscribePage: "https://contoh.example/berhenti" },
+};
+const brand = { name: "Nostro Cafe", logoUrl: null, primary: "#b44e2b", primaryText: "#9a3f20", instagram: null, tiktok: null, whatsapp: null, websiteUrl: null, mapsUrl: null };
+
+let root: Root | null = null;
+let host: HTMLElement;
+const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+
+async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canEdit = true) {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      createElement(StyleTextEditor, {
+        texts,
+        systemTexts: [{ id: "otp", label: "Kode verifikasi", body: "*482913* adalah kode verifikasi.", note: "Teks ini sama untuk semua merchant." }],
+        canEdit,
+        brand,
+        sample,
+        save,
+        reset,
+        delay: 10,
+      }),
+    );
+  });
+  return { save, reset };
+}
+
+const area = () => host.querySelector<HTMLTextAreaElement>("textarea");
+const button = (name: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+
+async function type(value: string, caret?: number) {
+  const el = area()!;
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setter.call(el, value);
+    if (caret !== undefined) el.setSelectionRange(caret, caret);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  host?.remove();
+});
+
+describe("Isi pesan editor (#539)", () => {
+  it("saves an edit by itself after a pause, and shows it in the WhatsApp preview", async () => {
+    const save = vi.fn(async (input: { key: string; channel: string; body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+    await render([text()], save);
+    await type(MINE);
+    expect(save).not.toHaveBeenCalled();
+    await wait(30);
+    expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+    expect(host.textContent).toContain("Tersimpan otomatis");
+    expect(host.querySelector(".crm-template-preview")!.textContent).toContain("Tim kami ikut senang");
+    expect(host.querySelector(".crm-template-preview strong")!.textContent).toBe("K7PQ");
+    expect(host.textContent).toContain("diubah");
+  });
+
+  it("refuses an unknown variable without saving, and says the last valid text is kept", async () => {
+    const { save } = await render([text()]);
+    await type("Selamat ulang tahun, Kak {{nama}}! Pakai sebelum {{tanggal_habis}} ya.");
+    await wait(30);
+    expect(save).not.toHaveBeenCalled();
+    expect(area()!.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector('[role="status"]')!.textContent).toBe(
+      '"tanggal habis" tidak dikenal. Pakai tombol di bawah, misalnya "Berlaku sampai". Teks belum disimpan; pesan tetap memakai versi terakhir yang benar.',
+    );
+  });
+
+  it("inserts a chip's variable at the cursor", async () => {
+    const save = vi.fn(async (input: { body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+    await render([text()], save);
+    await type("Halo Kak , ada kabar.", 9);
+    await act(async () => button("Sisipkan Nama tamu")!.click());
+    expect(area()!.value).toBe("Halo Kak {{nama}}, ada kabar.");
+  });
+
+  it("resets to the first text and undoes the reset", async () => {
+    const save = vi.fn(async (input: { body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+    const reset = vi.fn(async (): Promise<EditorResult> => ({ text: text(), previous: { subject: null, body: MINE } }));
+    await render([text({ body: MINE, edited: true })], save, reset);
+    await act(async () => button("Kembalikan ke teks awal")!.click());
+    expect(reset).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp" });
+    expect(area()!.value).toBe(DEFAULT);
+    expect(host.textContent).toContain("Teks awal dipakai lagi.");
+    await act(async () => button("Urungkan")!.click());
+    expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+    expect(area()!.value).toBe(MINE);
+  });
+
+  it("shows a WhatsApp text Qontak sends as locked, with no editor, and keeps email editable", async () => {
+    await render([text({ lock: "qontak" }), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
+    expect(area()).toBeNull();
+    expect(host.textContent).toContain("Dikunci karena WhatsApp lewat Qontak.");
+    expect(button("Kembalikan ke teks awal")).toBeUndefined();
+    await act(async () => button("Email")!.click());
+    expect(area()).not.toBeNull();
+    expect(host.querySelector("iframe")!.getAttribute("title")).toBe("Pratinjau email");
+    expect(host.querySelector("iframe")!.getAttribute("srcdoc")).toContain("Selamat ulang tahun, Rani");
+  });
+
+  it("shows a system text read-only", async () => {
+    await render([text()]);
+    const item = [...host.querySelectorAll(".crm-texts-item")].find((b) => b.textContent === "Kode verifikasi") as HTMLButtonElement;
+    await act(async () => item.click());
+    expect(area()).toBeNull();
+    expect(host.textContent).toContain("Teks sistem, tidak bisa diubah.");
+    expect(host.querySelector(".crm-texts-readonly strong")!.textContent).toBe("482913");
+  });
+
+  it("shows text without an editor to staff who may only look", async () => {
+    await render([text()], vi.fn(), vi.fn(), false);
+    expect(area()).toBeNull();
+    expect(host.textContent).toContain("Akun Anda hanya bisa melihat isi pesan.");
+  });
+});
