@@ -3,7 +3,7 @@ import { join } from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { formatIdr } from "@/lib/ordering/cart";
-import { checkoutButtonText } from "@/lib/ordering/checkout-mode";
+import { checkoutButtonText, paymentAsked } from "@/lib/ordering/checkout-mode";
 import { getOrderingCopy, NO_PAYMENT_MESSAGE } from "@/lib/ordering/copy";
 import { reservationCopy } from "@/lib/ordering/reservation-copy";
 
@@ -14,6 +14,26 @@ import { reservationCopy } from "@/lib/ordering/reservation-copy";
  */
 
 const id = getOrderingCopy("id");
+
+describe("what checkout asks the guest to pay (#534, #547)", () => {
+  it("asks for no payment once the server priced the order at Rp0, whatever the channel takes", () => {
+    for (const payment of ["counter", "bill", "online"] as const) {
+      expect(paymentAsked(payment, { nothingDue: true })).toBe("none");
+      expect(paymentAsked(payment, { nothingDue: false })).toBe(payment);
+      // Before the first quote, and from an older server, the channel's own payment.
+      expect(paymentAsked(payment, null)).toBe(payment);
+      expect(paymentAsked(payment, {})).toBe(payment);
+    }
+  });
+
+  it("says there is nothing to pay in both languages, without the cashier", () => {
+    const en = getOrderingCopy("en");
+    expect(id.nothingDueTitle).toBe("Tidak ada yang perlu dibayar");
+    expect(en.nothingDueTitle).toBe("Nothing to pay");
+    expect(id.nothingDueBody.toLowerCase()).not.toContain("kasir");
+    expect(en.nothingDueBody.toLowerCase()).not.toContain("cashier");
+  });
+});
 
 describe("the checkout button", () => {
   it("reads \"Kirim pesanan\" for pay at the counter and on a bill, also after a price change", () => {

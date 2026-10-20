@@ -246,10 +246,13 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
   it("counts today's sales so far like the sales report for today, within the viewer's stores (#188)", async () => {
     await order(a.merchant, a.tebet, TODAY, "cancelled", "dine_in", 70000);
     await order(a.merchant, a.tebet, TODAY, "pending_payment", "takeaway", 40000);
+    // Rp0 orders have nothing to pay, at the till or on a bill, so they are never "belum dibayar" (#534).
+    await order(a.merchant, a.tebet, TODAY, "placed", "takeaway", 0, [], "pay_at_counter");
+    await order(a.merchant, a.tebet, TODAY, "placed", "dine_in", 0, [], "on_bill");
     const scope = { merchantId: a.merchant, storeIds: null };
     const today = await daySales(db, scope, TODAY);
     // The takeaway order still waiting for its online payment is unpaid, as the order list's "masih menunggu
-    // pembayaran" counts it; the cancelled one is in neither (#372).
+    // pembayaran" counts it; the cancelled one is in neither (#372), and neither is an Rp0 one (#534).
     expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
     const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
     expect({ orders: today.orders, net: today.net, unpaidOrders: today.unpaidOrders }).toEqual({
