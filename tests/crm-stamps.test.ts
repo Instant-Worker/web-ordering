@@ -5,7 +5,7 @@ import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { debitPoints, listLedger } from "@/server/crm/points";
-import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, readProgram, saveProgram } from "@/server/crm/program";
+import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
 import { getVoucherProgram, listVoucherPrograms } from "@/server/crm/vouchers";
 import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -134,5 +134,116 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) })).rejects.toThrow(PROGRAM_MODE_LOCKED);
     expect(await balance(customerId)).toBeGreaterThan(0);
     expect((await listLedger(crm, menu.merchantId, customerId)).map((entry) => entry.note)).not.toContain(PROGRAM_SWITCHED_NOTE);
+  });
+
+  describe("earning in stamp mode (#405 unit 3)", () => {
+    async function stampMerchant(slug: string) {
+      const menu = await merchant(slug);
+      await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) });
+      return menu;
+    }
+    /** Applies one order (or a later version of it) and returns the customer. */
+    async function order(menu: Menu, phone: string, input: { orderId?: string; dish?: string; qty?: number; refunded?: number; status?: string; when?: Date }) {
+      const when = input.when ?? at(0);
+      const snapshot = orderSnapshot(menu, {
+        orderId: input.orderId,
+        phone,
+        lines: [{ dish: input.dish ?? "Kopi Susu", qty: input.qty ?? 1 }],
+        refunded: input.refunded,
+        status: input.status,
+        at: when,
+      });
+      const result = await applyOrderSnapshot(crm, snapshot, when);
+      return { customerId: result.customerId!, orderId: snapshot.orderId };
+    }
+
+    it("gives one stamp per completed order at or above the minimum, however large the order", async () => {
+      const menu = await stampMerchant("stempel-dapat");
+      const phone = nextPhone();
+      const { customerId } = await order(menu, phone, { qty: 6 }); // Rp168.000: still 1 stamp
+      expect(await balance(customerId)).toBe(1);
+      await order(menu, phone, { dish: "Es Teh Lemon" }); // Rp20.000 ≥ Rp15.000
+      expect(await balance(customerId)).toBe(2);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("gives no stamp below the minimum spend", async () => {
+      const menu = await stampMerchant("stempel-kurang");
+      await saveProgram(crm, menu.merchantId, { ...stamps(menu), stampMinSpend: 30_000 }, { dishes: dishes(menu) });
+      const { customerId } = await order(menu, nextPhone(), {}); // Rp28.000 < Rp30.000
+      expect(await balance(customerId)).toBe(0);
+    });
+
+    it("ignores the tier multiplier: a ×2 level still gets one stamp", async () => {
+      const menu = await stampMerchant("stempel-level");
+      await saveTiers(crm, menu.merchantId, [{ id: null, name: "Semua", minSpend: 0, earnMultiplier: 2, benefits: null, color: "#8a8f98" }]);
+      const { customerId } = await order(menu, nextPhone(), {});
+      expect(await balance(customerId)).toBe(1);
+    });
+
+    it("keeps the stamp after a partial refund that leaves the minimum, and takes it back below it or on a full refund", async () => {
+      const menu = await stampMerchant("stempel-refund");
+      const phone = nextPhone();
+      const first = await order(menu, phone, {}); // Rp28.000
+      await order(menu, phone, { orderId: first.orderId, refunded: 10_000, when: at(1) }); // Rp18.000 left
+      expect(await balance(first.customerId)).toBe(1);
+      await order(menu, phone, { orderId: first.orderId, refunded: 20_000, when: at(2) }); // Rp8.000 left
+      expect(await balance(first.customerId)).toBe(0);
+
+      const second = await order(menu, phone, { when: at(3) });
+      expect(await balance(second.customerId)).toBe(1);
+      await order(menu, phone, { orderId: second.orderId, refunded: 28_000, when: at(4) });
+      expect(await balance(second.customerId)).toBe(0);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("never goes below 0 when the refunded order's stamp was already spent", async () => {
+      const menu = await stampMerchant("stempel-sudah-dipakai");
+      const phone = nextPhone();
+      const { customerId, orderId } = await order(menu, phone, {});
+      await inTransaction(crm, (trx) =>
+        debitPoints(trx, { merchantId: menu.merchantId, customerId, kind: "redeem", points: 1, idempotencyKey: `spent:${customerId}`, now: at(0) }),
+      );
+      await order(menu, phone, { orderId, refunded: 28_000, when: at(1) });
+      expect(await balance(customerId)).toBe(0);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("gives no stamp while the programme is paused, but still takes one back on a refund", async () => {
+      const menu = await stampMerchant("stempel-jeda");
+      const phone = nextPhone();
+      const earned = await order(menu, phone, {});
+      await saveProgram(crm, menu.merchantId, { ...stamps(menu), isActive: false }, { dishes: dishes(menu) });
+      await order(menu, phone, { when: at(1) });
+      expect(await balance(earned.customerId)).toBe(1);
+      await order(menu, phone, { orderId: earned.orderId, refunded: 28_000, when: at(2) });
+      expect(await balance(earned.customerId)).toBe(0);
+    });
+
+    it("leaves another merchant's ledger alone", async () => {
+      const menu = await stampMerchant("stempel-sini");
+      const other = await merchant("poin-sana");
+      const phone = nextPhone();
+      const here = await order(menu, phone, {});
+      const there = await order(other, phone, {});
+      expect(await balance(here.customerId)).toBe(1);
+      expect(await balance(there.customerId)).toBe(2); // points mode: Rp28.000 / Rp10.000
+    });
+
+    it("never turns a refund of an order earned in points mode into a lost stamp (orders keep the mode they earned in)", async () => {
+      const menu = await merchant("stempel-pesanan-lama");
+      const phone = nextPhone();
+      const old = await order(menu, phone, { qty: 2 }); // points mode, never saved: 5 hidden points
+      expect(await balance(old.customerId)).toBe(5);
+      await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) }); // zeroed
+      await order(menu, phone, { when: at(2) });
+      expect(await balance(old.customerId)).toBe(1);
+      await order(menu, phone, { orderId: old.orderId, qty: 2, refunded: 56_000, when: at(3) });
+      expect(await balance(old.customerId)).toBe(1);
+      // And a partial refund of the old order earns no stamp either.
+      await order(menu, phone, { orderId: old.orderId, qty: 2, refunded: 10_000, when: at(4) });
+      expect(await balance(old.customerId)).toBe(1);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
   });
 });

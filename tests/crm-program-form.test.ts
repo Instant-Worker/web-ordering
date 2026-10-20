@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { DEFAULT_PROGRAM, promoCapForForm, validateProgram } from "@/server/crm/program";
+import { DEFAULT_PROGRAM, promoCapForForm, stampsForOrder, validateProgram } from "@/server/crm/program";
 
 vi.mock("server-only", () => ({}));
 
@@ -94,5 +94,19 @@ describe("stamp card fields (#405 unit 2, decision 4)", () => {
 
   it("refuses a mode that is neither points nor stamps", () => {
     expect(() => validateProgram({ ...DEFAULT_PROGRAM, mode: "cashback" as never })).toThrow(/Mode program/);
+  });
+});
+
+describe("stampsForOrder (#405 unit 3)", () => {
+  it("gives one stamp at or above the minimum and none below it, never more than one", () => {
+    expect(stampsForOrder(15_000, 15_000)).toBe(1);
+    expect(stampsForOrder(14_999, 15_000)).toBe(0);
+    expect(stampsForOrder(5_000_000, 15_000)).toBe(1);
+  });
+
+  it("gives none for an order that counts nothing, even with no minimum", () => {
+    expect(stampsForOrder(0, 0)).toBe(0);
+    expect(stampsForOrder(-1, 0)).toBe(0);
+    expect(stampsForOrder(1, 0)).toBe(1);
   });
 });
