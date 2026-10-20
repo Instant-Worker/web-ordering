@@ -21,7 +21,7 @@ The CRM PM ran the five personas of spec §7 against production after #511 (repo
 
 ## Principles that apply
 
-`general.md` G2, G3, G4; `code.md` C4, C5, C6; `testing.md` T1, T2, T6; `frontend.md` F1, F3, F5; `data-security.md` D1 (every new query scopes by `merchant_id`), D9 (the "Pelanggan" default applies to new merchants only). No migration, no risky path.
+`general.md` G2, G3, G4; `code.md` C4, C5, C6; `testing.md` T1, T2, T6; `frontend.md` F1, F3, F5; `data-security.md` D1 (every new query scopes by `merchant_id`), D9 (the "Pelanggan" and "Manajer toko" defaults apply to new merchants only). No migration. One risky path: `src/server/staff` (#550), which needs the owner's sign-off.
 
 ## Units
 
@@ -30,7 +30,17 @@ The CRM PM ran the five personas of spec §7 against production after #511 (repo
 3. **Automatic message switches (point 4).** Five switches on Kirim pesan, shown whether or not WhatsApp is connected. Switching one on activates the merchant's automation of that kind or creates it in the Santai style. The starter pack creates its three automations even when their style is not ready yet. While WhatsApp is off, an active automation queues nothing, so no backlog goes out late. DB tests in `tests/crm-starter.test.ts` and a new `tests/crm-automation-switch.test.ts`.
 4. **Honest copy (points 7, 8, 9, 10).** Voucher toast depends on `otpSendingAvailable()`. Badge and checkbox read the saved programme; undo from Riwayat confirms. `DEFAULT_TIERS[0]` becomes "Pelanggan" for new merchants. "Hadiah lainnya" folded. The promo screen counts customers left out for no consent and says how to record it. DB test for the count, unit tests for the copy.
 5. **Focus, sub-tabs, desktop panel (point 11).** Focus ring solid primary (≈7:1); CRM inputs get a 2px ring. The sub-tab row goes; the pages it reached keep a link from their tab page. On wide screens a row opens a detail panel to the right of the list (`?pelanggan=<id>`), phones still open the full page. `tests/crm-tabs.test.ts` updated.
+0. **#548 first, as its own commit.** A CRM-only member is sent from the Studio home to the first page their role opens (`studioLandingHref`), and `/mulai` links there, instead of the sign-up page that sent them back. Guard test `tests/studio-landing.test.ts`.
+0. **#550 and #551 items 3–4 (PM decision, option A).** The starter "Manajer toko" role gets `crm.read` for new merchants only (`STARTER_ROLES`; existing roles untouched, no migration). Staff with `crm.read` alone get phone and email masked by the query (`0812****5678`, `j***@gmail.com`) on the list, the detail page and the reports; a full number still finds the customer. Customer downloads are for the owner (and platform staff) only, in the buttons and in `reports/export`. The owner sees and downloads full contacts, phone as `0812-3456-7890`. Permission labels say what each CRM permission shows. Tests in `tests/crm-contact-access.test.ts`, including that a `crm.read` response holds no raw phone or email.
 6. **Suggestions answer.** DB test that a five-customer merchant gets a birthday suggestion once a consented customer has a birthday within 7 days. After Studio saves a birthday or a promo consent, suggestions refresh for that merchant, so the card appears without waiting up to 20 hours.
+
+## Departures during the work
+
+- #549 is point 4; #551 items 1–2 (Kirim promo link, "gratis croissant" for a dish not on the menu) and the `{{tier}}` label land in unit 1.
+- Suggestions also refresh when Studio saves a birthday or a promo consent (unit 4), so the answer can be checked the same day.
+- The feedback page's "Minta dihubungi" contact stays unmasked for `crm.read`: the guest asked to be contacted. For the PM to confirm.
+- Sub-tab pages are linked from their tab's page by a "Lihat juga" line (`TabPages`); the desktop panel opens at 1100px and wider.
+- A merchant with a saved programme but no points reward has no one-tap way to add one; Paket awal covers merchants that have not started (1 tap on Hari ini, Ringkasan or Poin & hadiah). Left for a follow-up.
 
 ## Definition of Done
 
@@ -58,5 +68,5 @@ No migration, no env var. Existing merchants keep "Member" until the owner renam
 - Coherence: units 1–5 map to the eleven points; unit 6 answers the question.
 - Feasibility: every unit reuses existing helpers (`StarterPack`, `SendAgain`, `promoAudience`, `ensureStyleTemplate`, `refreshSuggestions`). No new table or column, so no migration.
 - Rules: new queries scope by `merchant_id`. No money path. The automation guard changes queueing only while WhatsApp is off, which is what the switch note promises.
-- Risk: no CODEOWNERS path. The diff will be close to the 1,000-line guide; it stays one PR because the issue is one persona fix and the owner asked for one PR.
+- Risk: `src/server/staff` (roles, permission labels) is a CODEOWNERS path, added with #550. The diff will be close to the 1,000-line guide; it stays one PR because the issue is one persona fix and the owner asked for one PR.
 - Finding applied: `StarterPack` must stay mounted after the apply refreshes the page, or its "Batalkan" toast disappears; Hari ini and Ringkasan render it always (card null once saved), and the apply revalidates Hari ini too.
