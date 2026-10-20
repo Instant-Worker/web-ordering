@@ -120,7 +120,7 @@
 .crm-tab-pages a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 48px;
   padding: 0 10px;
   color: var(--crm-accent);
   font-weight: 600;
@@ -1793,7 +1793,7 @@
 }
 
 .crm-ask-or .admin-button {
-  min-height: 44px;
+  min-height: 48px;
 }
 
 /* Ringkasan's "Promo terakhir · Kirim lagi" (#544). */
@@ -1817,7 +1817,7 @@
 .crm-last-promo-actions a {
   display: inline-flex;
   align-items: center;
-  min-height: 44px;
+  min-height: 48px;
 }
 
 /* Pesan otomatis as five switches (#544, #549). */
@@ -1843,7 +1843,7 @@
 
 .crm-auto-switch {
   align-items: flex-start;
-  min-height: 44px;
+  min-height: 48px;
 }
 
 .crm-auto-body {
