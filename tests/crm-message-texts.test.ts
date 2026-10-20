@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { MESSAGE_STYLES, PREVIOUS_BODIES, findStyle, promoStyleKey, automationStyleKey, styleSubject } = await import("@/server/crm/styles");
+const { MESSAGE_STYLES, findStyle, promoStyleKey, automationStyleKey, styleSubject } = await import("@/server/crm/styles");
 const { templateVariables } = await import("@/server/crm/messaging");
 
 /*
@@ -66,17 +66,6 @@ describe("the approved message texts (#539)", () => {
       expect(subject, style.key).toBeTruthy();
       expect(subject!.match(EMOJI) ?? [], style.key).toEqual([]);
       for (const key of templateVariables(subject!)) expect(["nama", "cabang", "tier", "poin_hangus", "berlaku_sampai"], style.key).toContain(key);
-    }
-  });
-
-  it("remembers every text it replaced, so a row nobody edited can take the new default", () => {
-    // The texts main shipped before #539, one per style.
-    expect(PREVIOUS_BODIES.get(promoStyleKey("lapsed", "santai"))).toContain(
-      "Halo {{nama}}, sudah lama nggak mampir ke {{cabang}}. Kami kangen! {{hadiah}}. Ditunggu ya.",
-    );
-    for (const style of MESSAGE_STYLES) {
-      const previous = PREVIOUS_BODIES.get(style.key) ?? [];
-      expect(previous, style.key).not.toContain(style.body);
     }
   });
 });

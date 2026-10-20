@@ -87,7 +87,6 @@ The specs above were read as specs, not instructions. What the code does today (
 
 1. **New default texts and reward sentence**
    - `styles.ts` gets the approved bodies for all four promo kinds × three styles and the three automations × two styles, plus email subjects per style.
-   - The replaced texts are kept as `PREVIOUS_BODIES`, so an untouched row is still recognised as untouched.
    - `rewardSentence(program, voucher, { bold })`:
      - `*code*` on WhatsApp, plain in email;
      - "(min. belanja …)";
@@ -100,6 +99,7 @@ The specs above were read as specs, not instructions. What the code does today (
      - `{{hadiah}}` follows a full stop;
      - reward sentence cases incl. no reward;
      - a Qontak-registered row's body is untouched.
+   - Found while building: the email subject left with its `{{…}}` unfilled at dispatch. It is now filled from the values stored at enqueue (`emailSubject`).
 2. **Editable texts, server side**
    - The effective text of a style for a merchant and channel:
      - a row the merchant edited keeps its body;
@@ -216,7 +216,7 @@ The owner wants bigger PRs: one goal, up to about 2,500 lines, at most 5 open. S
 
 - **Coherence:** units 1–6 cover the issue's items 1–4. Out of scope, as the issue says: struk, Poin saya and reservation variables.
 - **Feasibility:**
-  - Unit 2's "edited" rule rests on the fact that no style row was editable before (`styles.ts:151-171`), so every stored style body is a catalogue text. `PREVIOUS_BODIES` must list every text ever shipped; git history of `styles.ts` gives them.
+  - Unit 2's "edited" rule rests on the fact that no style row was editable before (`styles.ts:151-171`), so every stored style body is a catalogue text. With migration 0093, `body_edited_at` marks an edit, so no list of past texts is needed (built first as `PREVIOUS_BODIES`, dropped once option B was chosen).
   - Unit 5 cannot start before #535 merges.
   - The OpenWA lock reads an env value #527 introduces. Until then everything stays locked, which is safe.
 - **Rules:**

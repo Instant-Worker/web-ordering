@@ -3,6 +3,7 @@ import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { effectiveStyleText } from "./styles";
 import type { SenderNames, SenderNamesLookup } from "./contracts";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
@@ -124,6 +125,8 @@ const templateColumns = [
   "provider_template_name",
   "provider_variables",
   "approval_status",
+  "style_key",
+  "body_edited_at",
 ] as const;
 
 type TemplateRow = {
@@ -136,16 +139,20 @@ type TemplateRow = {
   provider_template_name: string | null;
   provider_variables: string[] | null;
   approval_status: string;
+  style_key: string | null;
+  body_edited_at: Date | null;
 };
 
+/** A style row reads its effective text: the merchant's words, the approved words, or the current default (#539). */
 function toTemplate(row: TemplateRow): Template {
+  const text = effectiveStyleText(row);
   return {
     id: row.id,
     name: row.name,
     channel: row.channel as MessageChannel,
     purpose: row.purpose as MessagePurpose,
-    subject: row.subject,
-    body: row.body,
+    subject: text.subject,
+    body: text.body,
     providerTemplateName: row.provider_template_name,
     providerVariables: row.provider_variables,
     approvalStatus: row.approval_status as Template["approvalStatus"],
@@ -1178,6 +1185,14 @@ const SEND_LEASE_MS = 10 * 60_000;
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
 /** The template variables stored with a message, or null when there are none or they are malformed. */
+/**
+ * An email's subject as the guest reads it: its {{nama}}, {{cabang}}… filled from the values stored
+ * with the message at enqueue (#539). Before this the subject left with its braces.
+ */
+export function emailSubject(subject: string | null, variables: Record<string, string> | null): string | null {
+  return subject === null ? null : renderTemplate(subject, variables ?? {}).trim();
+}
+
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
   if (typeof value === "string") {
@@ -1215,7 +1230,7 @@ export async function dispatchDueMessages(
     const rows = await trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.variables", "m.attempts", "t.subject", "t.body as template_body", "t.provider_template_name", "t.provider_variables"])
+      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.variables", "m.attempts", "t.subject", "t.body as template_body", "t.provider_template_name", "t.provider_variables", "t.style_key", "t.body_edited_at"])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
       .where("m.channel", "in", [...sender.channels])
@@ -1241,17 +1256,20 @@ export async function dispatchDueMessages(
   let waiting = 0;
   for (const message of due) {
     let result: SendResult;
+    // The template's effective text (#539): a style row nobody edited reads the current default.
+    const template = effectiveStyleText({ ...message, body: message.template_body });
+    const variables = storedVariables(message.variables);
     try {
       result = await sender.send({
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: message.subject,
+        subject: emailSubject(template.subject, variables),
         body: message.body ?? "",
         providerTemplateName: message.provider_template_name,
-        variables: storedVariables(message.variables),
+        variables,
         // The template's order, else the order of first use in its body (the rendered body has no {{ }}).
-        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(message.template_body),
+        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(template.body),
       });
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {

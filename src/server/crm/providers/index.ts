@@ -13,6 +13,14 @@ export function whatsAppProvider(env: Record<string, string | undefined> = proce
   return env.CRM_WHATSAPP_PROVIDER?.trim().toLowerCase() === "meta" ? "meta" : "qontak";
 }
 
+/**
+ * Who sends WhatsApp, as the text editor needs it (#539): OpenWA (#527) sends free text, so the
+ * owner may edit WhatsApp texts; Qontak and Meta send only approved templates.
+ */
+export function styleTextProvider(env: Record<string, string | undefined> = process.env): "qontak" | "meta" | "openwa" {
+  return env.CRM_WHATSAPP_PROVIDER?.trim().toLowerCase() === "openwa" ? "openwa" : whatsAppProvider(env);
+}
+
 function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
   return whatsAppProvider(env) === "meta" ? whatsAppCloudConfig(env) !== null : qontakConfig(env) !== null;
 }
