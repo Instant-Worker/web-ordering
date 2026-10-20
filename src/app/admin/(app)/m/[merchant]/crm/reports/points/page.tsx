@@ -99,7 +99,7 @@ export default async function PointsReportPage({
       ]
     : [
         outstandingCard,
-        { label: "Diberikan", value: summary.earned, note: "dari order dan bonus", color: "var(--crm-good)" },
+        { label: "Diberikan", value: summary.earned, note: "dari pesanan dan bonus", color: "var(--crm-good)" },
         { label: "Ditukar", value: summary.redeemed, note: "setelah dikurangi yang dikembalikan", color: "var(--crm-warm)" },
         { label: "Hangus", value: summary.expired, note: `lewat masa berlaku · ${transactions("expire")}`, color: "var(--crm-bad)" },
       ];
@@ -202,7 +202,7 @@ export default async function PointsReportPage({
                     Poin
                   </th>
                   <th scope="col" className="crm-hide-sm">
-                    Order
+                    Pesanan
                   </th>
                   <th scope="col" className="crm-hide-sm">
                     Catatan

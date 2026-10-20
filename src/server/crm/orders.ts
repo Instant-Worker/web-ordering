@@ -360,6 +360,7 @@ function rootOf(id: string, items: OrderSnapshot["items"]) {
 export interface CustomerOrder {
   id: string;
   orderNo: string;
+  storeId: string;
   source: string;
   channel: string;
   status: string;
@@ -395,6 +396,7 @@ export async function listCustomerOrders(db: CrmConn, merchantId: string, custom
     return {
       id: order.id,
       orderNo: order.order_no,
+      storeId: order.store_id,
       source: order.source,
       channel: order.channel,
       status: order.status,

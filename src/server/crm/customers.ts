@@ -1,9 +1,12 @@
-import { sql } from "kysely";
+import { sql, type Expression, type SqlBool } from "kysely";
 import { normalizeEmail, normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { ensureProgram, reevaluateTiers, windowStart } from "./program";
+import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
+import { segmentCondition } from "./segments";
+import { monthStart } from "./time";
 
 export interface ContactInput {
   phone?: string | null;
@@ -237,7 +240,49 @@ export interface CustomerListItem {
   createdAt: Date;
 }
 
+export const CUSTOMER_FILTER_KEYS = ["all", "new", "lapsed", "top_level", "birthday"] as const;
+export type CustomerFilter = (typeof CUSTOMER_FILTER_KEYS)[number];
+
+/**
+ * The chips of Daftar pelanggan (design crm-2). A chip whose rule leaves people out says so under the
+ * chips: "Lama tidak datang" stops at 6 months, as on the promo screen (review 5588323952).
+ */
+export const CUSTOMER_FILTERS: readonly { key: CustomerFilter; label: string; note?: string }[] = [
+  { key: "all", label: "Semua" },
+  { key: "new", label: "Baru bulan ini" },
+  { key: "lapsed", label: "Lama tidak datang", note: LAPSED_NOTE },
+  { key: "top_level", label: "Level tertinggi" },
+  { key: "birthday", label: "Ulang tahun bulan ini" },
+];
+
+/**
+ * Customer `c` matches a Daftar pelanggan chip. The one predicate behind the list and its download
+ * ("Unduh daftar", review of #511), so the file always holds the rows on screen. "Lama tidak datang"
+ * and "Ulang tahun bulan ini" are the promo groups' own rules (`LAPSED_RULES`, `birthdayThisMonth`).
+ */
+export function customerFilterCondition(filter: CustomerFilter | undefined, merchantId: string, now: Date) {
+  return (eb: CustomerEb): Expression<SqlBool> => {
+    switch (filter) {
+      case "new":
+        return eb("c.created_at", ">=", monthStart(now));
+      case "lapsed":
+        return segmentCondition(LAPSED_RULES, merchantId, now)(eb);
+      case "birthday":
+        return segmentCondition({ birthdayThisMonth: true }, merchantId, now)(eb);
+      case "top_level":
+        // The merchant's highest level above the first one; with one level nobody is "highest".
+        return sql<SqlBool>`c.tier_id IN (SELECT id FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0
+          AND rank = (SELECT max(rank) FROM crm_tiers WHERE merchant_id = ${merchantId} AND rank > 0))`;
+      default:
+        return sql<SqlBool>`true`;
+    }
+  };
+}
+
 export interface CustomerListQuery {
+  filter?: CustomerFilter;
+  /** The clock the filters read; defaults to now. */
+  now?: Date;
   search?: string;
   tierId?: string;
   sort?: "recent" | "spend" | "points" | "new";
@@ -290,6 +335,8 @@ export async function listCustomers(
     .where("c.status", "=", "active")
     .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
+  const now = query.now ?? new Date();
+  if (query.filter && query.filter !== "all") base = base.where(customerFilterCondition(query.filter, merchantId, now));
   const search = customerSearch(query.search);
   if (search) base = base.where(search);
   const totalRow = await base.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow();

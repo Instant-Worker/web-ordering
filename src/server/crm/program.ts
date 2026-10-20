@@ -126,6 +126,24 @@ export async function ensureProgram(db: CrmConn, merchantId: string): Promise<Pr
   });
 }
 
+/**
+ * "Batas promo" bounds (PM CRM on #511): a guest gets at most one promo a week, so the owner may
+ * lengthen the cap but never shorten or switch it off. The birthday greeting is exempt (`skipPromoCap`).
+ */
+export const PROMO_CAP_MIN_DAYS = 7;
+export const PROMO_CAP_MAX_DAYS = 90;
+
+/**
+ * The Batas promo the programme form shows. The column still allows 0–90 (migration 0078, and old
+ * rows are never rewritten), but the form only accepts 7–90. A stored value outside that range would
+ * fail the browser's own min/max check on a folded field, so "Simpan aturan" did nothing and said
+ * nothing (QA re-smoke of #511, R2). The form shows the nearest allowed value instead and says so.
+ */
+export function promoCapForForm(stored: number): { days: number; storedOutside: boolean } {
+  const days = Math.min(PROMO_CAP_MAX_DAYS, Math.max(PROMO_CAP_MIN_DAYS, Math.round(stored)));
+  return { days, storedOutside: days !== stored };
+}
+
 export interface ProgramInput {
   isActive: boolean;
   spendPerPoint: number;
@@ -135,6 +153,8 @@ export interface ProgramInput {
   maxRedeemPercent: number;
   redeemRequiresVerified: boolean;
   tierWindowMonths: number;
+  /** "Batas promo" (#400 unit 5): at most one promo per customer in this many days. Left as it is when absent. */
+  promoCapDays?: number;
 }
 
 export function validateProgram(input: ProgramInput): void {
@@ -148,7 +168,8 @@ export function validateProgram(input: ProgramInput): void {
   whole(input.pointsExpiryMonths, 1, 60, "Masa berlaku poin (bulan)");
   whole(input.minRedeemPoints, 1, 1_000_000, "Minimal poin ditukar");
   whole(input.maxRedeemPercent, 1, 100, "Maksimal bayar dengan poin (%)");
-  whole(input.tierWindowMonths, 1, 36, "Periode hitung tier (bulan)");
+  whole(input.tierWindowMonths, 1, 36, "Periode hitung level (bulan)");
+  if (input.promoCapDays !== undefined) whole(input.promoCapDays, PROMO_CAP_MIN_DAYS, PROMO_CAP_MAX_DAYS, "Batas promo (hari)");
   if (input.pointValue > input.spendPerPoint) {
     throw new CrmError("Nilai 1 poin tidak boleh lebih besar dari belanja untuk mendapat 1 poin.");
   }
@@ -168,6 +189,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
       max_redeem_percent: input.maxRedeemPercent,
       redeem_requires_verified: input.redeemRequiresVerified,
       tier_window_months: input.tierWindowMonths,
+      ...(input.promoCapDays !== undefined ? { promo_cap_days: input.promoCapDays } : {}),
       updated_at: new Date(),
       saved_at: new Date(),
     })

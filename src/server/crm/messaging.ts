@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
+import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import type { SenderNames, SenderNamesLookup } from "./contracts";
 import { CrmError } from "./errors";
+import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
 import { senderNameForCustomer } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
@@ -20,8 +22,8 @@ export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
 export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
 
-/** Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM. */
-export const CRM_TIME_ZONE = "Asia/Jakarta";
+// Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM.
+export { CRM_TIME_ZONE, localDate };
 
 export const TEMPLATE_VARIABLES = [
   { key: "nama", label: "Nama depan pelanggan", example: "Rani" },
@@ -48,38 +50,8 @@ export function renderTemplate(body: string, vars: Partial<Record<TemplateVariab
   return body.replace(PLACEHOLDER, (_, key: string) => vars[key as TemplateVariable] ?? "").replace(/[ \t]{2,}/g, " ");
 }
 
-/** {{hadiah}} for a message without a reward: an invitation, so the sentence around it still reads. */
-export const NO_REWARD_SENTENCE = "Kunjungi kami kapan saja";
-
-/**
- * {{hadiah}}: the reward in one sentence, without a closing full stop (the styles add it). Amounts
- * are integer rupiah; the code and the date are the voucher's own.
- */
-export function rewardSentence(
-  program: { name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number } | null,
-  voucher: { code: string; expiresAt: Date } | null,
-): string {
-  if (!program || !voucher) return NO_REWARD_SENTENCE;
-  const what =
-    program.discountType === "percent"
-      ? `diskon ${program.value}%${program.maxDiscount ? ` (maksimal ${formatIdr(program.maxDiscount)})` : ""}`
-      : program.discountType === "amount"
-        ? `potongan ${formatIdr(program.value)}`
-        : `hadiah ${program.name.trim()}`;
-  const minimum = program.minSpend > 0 ? ` dengan belanja minimal ${formatIdr(program.minSpend)}` : "";
-  return `Gunakan kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
-}
-
-export function formatDateId(date: Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CRM_TIME_ZONE }).format(date);
-}
-
-/** The calendar date in CRM_TIME_ZONE as { year, month, day }. */
-export function localDate(now: Date): { year: number; month: number; day: number } {
-  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: CRM_TIME_ZONE }).formatToParts(now);
-  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
-  return { year: get("year"), month: get("month"), day: get("day") };
-}
+// {{hadiah}}: one pure module, so the promo screen's preview and the sent message use the same words.
+export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 
 // ---------------------------------------------------------------- Sender
 
@@ -1449,6 +1421,14 @@ export async function listCustomerMessages(db: CrmConn, merchantId: string, cust
     .leftJoin("crm_campaigns as c", "c.id", "m.campaign_id")
     .leftJoin("crm_automations as a", "a.id", "m.automation_id")
     .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.body", "m.created_at", "m.sent_at", "t.name as template_name", "c.name as campaign_name", "a.name as automation_name"])
+    // A promo skipped by the cap: the earlier promo that counted, as `hadRecentPromo` saw it (PM CRM on #511).
+    .select(
+      sql<Date | null>`CASE WHEN m.suppressed_reason = 'promo_cap' THEN (
+        SELECT max(p.created_at) FROM crm_messages p
+         WHERE p.merchant_id = m.merchant_id AND p.customer_id = m.customer_id AND p.purpose = 'marketing'
+           AND p.status IN ('queued', 'sent', 'delivered', 'read') AND p.created_at < m.created_at
+      ) END`.as("cap_by"),
+    )
     .where("m.merchant_id", "=", merchantId)
     .where("m.customer_id", "=", customerId)
     .orderBy("m.created_at", "desc")
@@ -1459,6 +1439,7 @@ export async function listCustomerMessages(db: CrmConn, merchantId: string, cust
     channel: r.channel as MessageChannel,
     status: r.status,
     suppressedReason: r.suppressed_reason,
+    capBy: r.cap_by ? new Date(r.cap_by) : null,
     body: r.body,
     createdAt: r.created_at,
     sentAt: r.sent_at,

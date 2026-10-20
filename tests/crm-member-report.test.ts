@@ -448,7 +448,7 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(lines[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Poin,No. pesanan,Cabang,Catatan`);
     expect(lines[1]).toBe("2026-03-17 11:00,Ran***,0812-****-0001,Ditukar,-30,,,");
     expect(lines[2]).toBe("2026-03-14 11:00,Ran***,0812-****-0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
-    expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812-\*\*\*\*-0001,Dapat dari order,\d+,T-\d+,Blok M,$/);
+    expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812-\*\*\*\*-0001,Dapat dari pesanan,\d+,T-\d+,Blok M,$/);
     expect(csv).not.toContain("Rani Putri");
     const full = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: true, storeName });
     expect(full.csv.split("\r\n")[1]).toBe("2026-03-17 11:00,Rani Putri,0812-1111-0001,Ditukar,-30,,,");

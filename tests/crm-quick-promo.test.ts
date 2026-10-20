@@ -22,7 +22,11 @@ import {
   type OutgoingMessage,
   type SendResult,
 } from "@/server/crm/messaging";
-import { SEND_GRACE_MS, createQuickPromo, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
+import { sendAgainAudience } from "@/server/crm/suggestions";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
+import { PROMO_GROUPS } from "@/server/crm/promo-groups";
+import { promoAudienceNote, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -77,6 +81,20 @@ class UnconfiguredSender implements MessageSender {
   }
 }
 
+describe("hidden group name of a one-off promo (#511 CI)", () => {
+  it("differs for keys that share a long prefix", () => {
+    expect(oneOffName("Ajak balik", "saran-batal-0001")).not.toBe(oneOffName("Ajak balik", "saran-batal-0002"));
+    const uuidA = "saran-0f1e2d3c-aaaa-4bbb-8ccc-000000000001";
+    const uuidB = "saran-0f1e2d3c-aaaa-4bbb-8ccc-000000000002";
+    expect(oneOffName("Ajak balik", uuidA)).not.toBe(oneOffName("Ajak balik", uuidB));
+  });
+
+  it("stays the same for the same key, and fits the 80-character limit", () => {
+    expect(oneOffName("Ajak balik", "saran-batal-0001")).toBe(oneOffName(" Ajak balik ", "saran-batal-0001"));
+    expect(oneOffName("x".repeat(200), `lagi-${"f".repeat(36)}`).length).toBeLessThanOrEqual(80);
+  });
+});
+
 describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", () => {
   let db: Kysely<DB>;
   let c: CrmDb;
@@ -126,7 +144,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
   it("makes group, one-off voucher and campaign once for a double tap, hidden from the saved lists", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-sekali", 3, "08137000");
-    const input = base({ creationKey: "tap-aaaaaaaaaaaa", templateId: promoTemplate });
+    const input = base({ creationKey: "tap-aaaaaaaaaaaa", templateId: promoTemplate, holdoutPercent: 0 });
     const [a, b] = await Promise.all([
       createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
       createQuickPromo(c, menu.merchantId, input, known, null, at(1)),
@@ -143,6 +161,15 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(await listVoucherPrograms(c, menu.merchantId)).toEqual([]);
   });
 
+  it("makes two promos with the same name from keys that share a long prefix (#511 CI)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-awalan", 3, "08137050");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "saran-awalan-sama-0002", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    expect(second.created).toBe(true);
+    expect(second.campaignId).not.toBe(first.campaignId);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
+  });
+
   it("makes nothing when one part fails, and refuses another merchant's message or dish", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-gagal", 1, "08137100");
     const other = await merchantWith("promo-lain", 1, "08137200");
@@ -154,20 +181,105 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-cccccccccccc", templateId: promoTemplate, reward: { kind: "free_dish", dishId: foreignDish, minSpend: 0 } }), known, null, at(1)),
     ).rejects.toThrow(/Item menu/);
     // The same key in another merchant is another promo.
-    const mine = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: promoTemplate }), known, null, at(1));
-    const theirs = await createQuickPromo(c, other.menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: other.promoTemplate }), other.known, null, at(1));
+    const mine = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    const theirs = await createQuickPromo(c, other.menu.merchantId, base({ creationKey: "tap-shared-000001", templateId: other.promoTemplate, holdoutPercent: 0 }), other.known, null, at(1));
     expect(mine.created && theirs.created).toBe(true);
     expect(mine.campaignId).not.toBe(theirs.campaignId);
+  });
+
+  it("counts a scheduled promo at its send time: past the cap it is made and sent, inside the cap it is refused (review 5588323952)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-jadwal", 3, "08137700");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-first-001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    expect((await messagesOf(first.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+
+    // Booked on day 2 for day 20: the weekly cap has long passed by then, so everyone is reachable.
+    const later = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "jadwal-later-001", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(20) }),
+      known,
+      null,
+      at(2),
+    );
+    expect(later.created).toBe(true);
+    await runDueCampaigns(c, at(20, 1));
+    expect((await messagesOf(later.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+
+    // The reverse cases: booked for day 5, or sent now on day 2, everyone is still inside the cap.
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-inside-01", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(5) }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-now-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+  });
+
+  it("greets the birthdays of the month a scheduled promo goes out, not the month it was made (review 5588763881)", async () => {
+    const birthday = PROMO_GROUPS.find((g) => g.key === "birthday")!;
+    // T0 is 2 March 2026; at(40) is 11 April.
+    const { menu, customers, promoTemplate, known } = await merchantWith("promo-ultah-april", 2, "08137800");
+    const [march, april] = customers;
+    await c.updateTable("crm_customers").set({ birth_date: "1990-03-15" }).where("id", "=", march).execute();
+    await c.updateTable("crm_customers").set({ birth_date: "1992-04-15" }).where("id", "=", april).execute();
+    const booked = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "ultah-april-0001", templateId: promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)), sendAt: at(40) }),
+      known,
+      null,
+      at(0),
+    );
+    expect(booked.created).toBe(true);
+    await runDueCampaigns(c, at(40, 1));
+    expect((await messagesOf(booked.campaignId)).map((m) => m.customer_id)).toEqual([april]);
+
+    // Only April birthdays: booked from March for April it is made and reaches them; sent now in March it reaches nobody.
+    const only = await merchantWith("promo-ultah-hanya", 2, "08137900");
+    await c.updateTable("crm_customers").set({ birth_date: "1991-04-20" }).where("id", "in", only.customers).execute();
+    await expect(
+      createQuickPromo(c, only.menu.merchantId, base({ creationKey: "ultah-hanya-now1", templateId: only.promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)) }), only.known, null, at(0)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    const next = await createQuickPromo(
+      c,
+      only.menu.merchantId,
+      base({ creationKey: "ultah-hanya-0001", templateId: only.promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)), sendAt: at(40) }),
+      only.known,
+      null,
+      at(0),
+    );
+    expect(next.created).toBe(true);
+    await runDueCampaigns(c, at(40, 1));
+    expect((await messagesOf(next.campaignId)).map((m) => m.customer_id).sort()).toEqual([...only.customers].sort());
   });
 
   it("caps promos at one per customer per week across promos and promo automations, never account messages", async () => {
     const { menu, customers, promoTemplate, known } = await merchantWith("promo-batas", 4, "08137300");
     const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-first-000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    // Two promos booked before either goes out: each is counted at its own send time, when nobody has
+    // had a promo yet, so both are made. At send time the cap (`hadRecentPromo`) holds the later one back.
+    const second = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "cap-second-00001", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(3) }),
+      known,
+      null,
+      at(1),
+    );
     await runDueCampaigns(c, at(1, 1));
     expect((await messagesOf(first.campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued", "queued"]);
+    expect(await messagesOf(second.campaignId)).toEqual([]);
 
-    // Same week: a second promo and a promo automation are both held back by the cap.
-    const second = await createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-second-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(3));
+    // A promo made now would reach nobody: refused, and nothing of it is kept (QA re-smoke of #511, R4).
+    const campaignsBefore = await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    const segmentsBefore = await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "cap-nobody-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(2)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    expect(await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(campaignsBefore.length);
+    expect(await c.selectFrom("crm_segments").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(segmentsBefore.length);
+
+    // Same week: the scheduled second promo and a promo automation are both held back by the cap.
     await runDueCampaigns(c, at(3, 1));
     const capped = await messagesOf(second.campaignId);
     expect(capped.every((m) => m.status === "suppressed" && m.suppressed_reason === "promo_cap" && !m.voucher_id)).toBe(true);
@@ -274,8 +386,13 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     // Ten days on, past the weekly cap.
     const again = await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10));
     expect((await sendAgain(c, menu.merchantId, first.campaignId, "again-second-001", null, at(10))).created).toBe(false);
+    // The toast's "Mengirim ke N orang" (QA smoke of #511): counted before the send, as the send counts.
+    const expected = await sendAgainAudience(c, menu.merchantId, again.campaignId, at(10, 1));
+    expect(await sendAgainAudience(c, "00000000-0000-4000-8000-000000000000", again.campaignId, at(10, 1))).toBeNull();
     await runDueCampaigns(c, at(10, 1));
     const second = await messagesOf(again.campaignId);
+    expect(second.filter((m) => m.status === "queued").length).toBe(expected);
+    expect(expected).toBeGreaterThan(0);
     const reached = new Set(second.map((m) => m.customer_id));
     expect(reached.has(returning)).toBe(false);
     for (const id of stillHolding) expect(reached.has(id)).toBe(false);
@@ -286,6 +403,48 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     for (const id of reached) expect(inHoldout(first.campaignId, id, 20)).toBe(held.has(id));
     const row = await c.selectFrom("crm_campaigns").select(["source_campaign_id", "holdout_seed"]).where("id", "=", again.campaignId).executeTakeFirstOrThrow();
     expect(row).toEqual({ source_campaign_id: first.campaignId, holdout_seed: first.campaignId });
+
+    // Everyone left was just sent the second promo: a third one now reaches nobody and is refused.
+    const before = await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    await expect(sendAgain(c, menu.merchantId, first.campaignId, "again-third-0001", null, at(10, 2))).rejects.toThrow(NO_AUDIENCE_AGAIN);
+    expect(await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(before.length);
   });
 });
 
+
+describe("Kirim on the promo screen (QA re-smoke of #511, R4; review 5588323952)", () => {
+  const ready = { whatsAppReady: true, styleReady: true, freeDishMissing: false };
+
+  it("is blocked for a send now to nobody, with the server's own words", () => {
+    expect(promoSendBlock({ ...ready, audience: 0, scheduled: false })).toBe(NO_AUDIENCE);
+  });
+
+  it("is not blocked by the page-load count once a date is picked: the server counts at that date (the reverse case)", () => {
+    expect(promoSendBlock({ ...ready, audience: 0, scheduled: true })).toBeNull();
+    expect(promoSendBlock({ ...ready, audience: 3, scheduled: false })).toBeNull();
+  });
+
+  it("still says why for the other blocks, scheduled or not", () => {
+    expect(promoSendBlock({ ...ready, whatsAppReady: false, audience: 3, scheduled: true })).toMatch(/WhatsApp belum tersambung/);
+    expect(promoSendBlock({ ...ready, styleReady: false, audience: 3, scheduled: false })).toMatch(/belum disetujui/);
+    expect(promoSendBlock({ ...ready, freeDishMissing: true, audience: 3, scheduled: true })).toMatch(/Pilih item menu/);
+  });
+});
+
+describe("the sentence under Kirim (review 5588763881, minor)", () => {
+  const state = { audience: 12, heldOut: 2, capDays: 7, measure: true };
+
+  it("gives the screen's count and today's cap window for a send now", () => {
+    expect(promoAudienceNote({ ...state, scheduled: false })).toBe(
+      "12 orang sudah disaring: setuju terima promo, punya nomor, belum dapat promo 7 hari terakhir. 2 orang lagi sengaja tidak dikirimi untuk mengukur hasil.",
+    );
+  });
+
+  it("promises no number and no 'hari terakhir' once a date is picked (the reverse case)", () => {
+    const note = promoAudienceNote({ ...state, scheduled: true });
+    expect(note).toBe(
+      "Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor, dan belum dapat promo 7 hari sebelum waktu kirim. Sebagian sengaja tidak dikirimi untuk mengukur hasil.",
+    );
+    expect(note).not.toMatch(/12|hari terakhir/);
+  });
+});

@@ -1,0 +1,304 @@
+"use client";
+
+import Link from "next/link";
+import { promoCapHref } from "../_lib/program-links";
+import { promoAudienceNote, promoSendBlock } from "../_lib/promo-send-block";
+import { useId, useState, useTransition } from "react";
+import { formatIdr } from "@/lib/ordering/cart";
+import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
+import type { PromoScreen } from "../_lib/promo";
+import { readPromoSentence, sendQuickPromo } from "../promo-actions";
+import { useSendToast } from "./SendToast";
+
+const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
+/** Shown in place of each customer's own voucher code. */
+const CODE_MASK = "••••••";
+const PERCENT = 10;
+
+type Picked = { group?: boolean; reward?: boolean; validDays?: boolean; style?: boolean };
+
+/** "dipilih AI" or "dipilih otomatis" (PM decision 2 of #400), next to what the sentence filled. */
+function PickedTag({ by }: { by: "ai" | "keywords" }) {
+  return <span className="crm-picked">{by === "ai" ? "dipilih AI" : "dipilih otomatis"}</span>;
+}
+
+type RewardChoice = "none" | "amount" | "percent" | "free_dish";
+
+/** The body split so filled-in parts can be highlighted; an unknown variable stays visible. */
+function pieces(body: string, vars: Record<string, string>) {
+  const parts: { text: string; filled: boolean }[] = [];
+  let last = 0;
+  for (const m of body.matchAll(/\{\{\s*([a-z_]+)\s*\}\}/g)) {
+    if (m.index > last) parts.push({ text: body.slice(last, m.index), filled: false });
+    parts.push(m[1] in vars ? { text: vars[m[1]], filled: true } : { text: m[0], filled: false });
+    last = m.index + m[0].length;
+  }
+  if (last < body.length) parts.push({ text: body.slice(last), filled: false });
+  return parts;
+}
+
+/**
+ * Kirim promo on one screen (#400 unit 5, design crm-6): Kepada siapa → Hadiah → Isi pesan → Kirim,
+ * four taps from Kirim pesan. The message is one of the approved styles with its gaps filled in; it
+ * cannot be typed, because WhatsApp only sends approved templates.
+ */
+export function QuickPromo({ slug, screen, programHref }: { slug: string; screen: PromoScreen; programHref: string }) {
+  const firstGroup = screen.groups.find((g) => g.audience > 0) ?? screen.groups[0];
+  const [groupKey, setGroupKey] = useState(firstGroup.key);
+  const [reward, setReward] = useState<RewardChoice>(screen.canReward ? "amount" : "none");
+  const [dishId, setDishId] = useState(screen.dishes[0]?.id ?? "");
+  const [styleKey, setStyleKey] = useState<string>("santai");
+  const [measure, setMeasure] = useState(true);
+  const [sendAt, setSendAt] = useState("");
+  const [amountValue, setAmountValue] = useState(screen.suggested.amount);
+  const [percentValue, setPercentValue] = useState(PERCENT);
+  const [validDaysValue, setValidDaysValue] = useState(screen.suggested.validDays);
+  const [sentence, setSentence] = useState("");
+  const [picked, setPicked] = useState<Picked>({});
+  const [pickedBy, setPickedBy] = useState<"ai" | "keywords">("keywords");
+  const [reading, startReading] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [pending, start] = useTransition();
+  const toast = useSendToast(slug);
+  const ids = { group: useId(), reward: useId(), style: useId(), more: useId() };
+
+  const group = screen.groups.find((g) => g.key === groupKey) ?? firstGroup;
+  const style = group.styles.find((s) => s.style === styleKey) ?? group.styles[0];
+  const audience = measure ? group.audience : group.audience + group.heldOut;
+  const { minSpend } = screen.suggested;
+  const amount = amountValue;
+  const validDays = validDaysValue;
+  const dish = screen.dishes.find((d) => d.id === dishId);
+  // The server's "now" plus the chosen validity, so the preview's date matches the voucher's.
+  const expires = new Date(new Date(screen.suggested.expiresAt).getTime() + (validDays - screen.suggested.validDays) * 86_400_000);
+  const program =
+    reward === "amount"
+      ? { name: "", discountType: "amount", value: amount, maxDiscount: null, minSpend }
+      : reward === "percent"
+        ? { name: "", discountType: "percent", value: percentValue, maxDiscount: null, minSpend }
+        : reward === "free_dish" && dish
+          ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
+          : null;
+  const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null);
+  const preview = pieces(style.body, { nama: screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
+
+  const blocked = promoSendBlock({
+    whatsAppReady: screen.whatsAppReady,
+    styleReady: style.ready,
+    audience,
+    scheduled: Boolean(sendAt),
+    freeDishMissing: reward === "free_dish" && !dish,
+  });
+
+  const send = () =>
+    start(async () => {
+      setError(null);
+      const result = await sendQuickPromo(slug, {
+        group: group.key,
+        reward:
+          reward === "amount"
+            ? { kind: "amount", amount }
+            : reward === "percent"
+              ? { kind: "percent", percent: percentValue }
+              : reward === "free_dish"
+                ? { kind: "free_dish", dishId }
+                : { kind: "none" },
+        minSpend,
+        validDays,
+        style: style.style,
+        measure,
+        sendAt: sendAt ? new Date(`${sendAt}:00+07:00`).toISOString() : null,
+        creationKey: screen.creationKey,
+        holdoutSeed: screen.holdoutSeed,
+      });
+      if (!result.ok) return setError(result.error);
+      setSent(true);
+      if (sendAt) toast.done(`Promo dijadwalkan untuk ${count(result.audience)} orang. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
+      else toast.sending(result.campaignId, result.audience);
+    });
+
+  const read = () =>
+    startReading(async () => {
+      setError(null);
+      const result = await readPromoSentence(slug, sentence);
+      if (!result.ok) return setError(result.error);
+      const { intent } = result;
+      const next: Picked = {};
+      if (intent.group && screen.groups.some((g) => g.key === intent.group)) {
+        setGroupKey(intent.group);
+        next.group = true;
+      }
+      if (intent.reward && (screen.canReward || intent.reward.kind === "none")) {
+        const r = intent.reward;
+        if (r.kind === "amount") setAmountValue(r.amount);
+        if (r.kind === "percent") setPercentValue(r.percent);
+        if (r.kind === "free_dish") setDishId(r.dishId);
+        setReward(r.kind);
+        next.reward = true;
+      }
+      if (intent.validDays) {
+        setValidDaysValue(intent.validDays);
+        next.validDays = true;
+      }
+      if (intent.style) {
+        setStyleKey(intent.style);
+        next.style = true;
+      }
+      setPicked(next);
+      setPickedBy(result.by);
+      if (!next.group && !next.reward && !next.validDays && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
+    });
+
+  const rewards: { key: RewardChoice; label: string }[] = screen.canReward
+    ? [
+        { key: "none", label: "Tanpa" },
+        { key: "amount", label: formatIdr(amount) },
+        { key: "percent", label: `${percentValue}%` },
+        ...(screen.dishes.length ? [{ key: "free_dish" as const, label: "Gratis 1 item" }] : []),
+      ]
+    : [{ key: "none", label: "Tanpa" }];
+
+  return (
+    <div className="crm-promo">
+      {!screen.whatsAppReady && (
+        <p className="crm-promo-warn" role="note">
+          Pesan belum bisa terkirim: WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.
+        </p>
+      )}
+
+      <form
+        className="crm-card crm-promo-ask"
+        onSubmit={(event) => {
+          event.preventDefault();
+          read();
+        }}
+      >
+        <label htmlFor={ids.more + "-ask"}>Mau kirim apa?</label>
+        <div>
+          <input
+            id={ids.more + "-ask"}
+            value={sentence}
+            onChange={(e) => setSentence(e.target.value)}
+            maxLength={300}
+            placeholder="Contoh: voucher 10 ribu buat yang sebulan nggak datang"
+            disabled={sent}
+          />
+          <button type="submit" className="admin-button" disabled={reading || sent || !sentence.trim()}>
+            {reading ? "Membaca…" : "Siapkan"}
+          </button>
+        </div>
+        <small className="admin-muted">Pilihan yang terisi dari kalimat Anda diberi tanda. Periksa sebelum mengirim.</small>
+      </form>
+
+      <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
+        <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
+        <div className="crm-chips">
+          {screen.groups.map((g) => (
+            <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
+              <input type="radio" name="kelompok" value={g.key} checked={g.key === group.key} onChange={() => setGroupKey(g.key)} disabled={sent} />
+              {g.label} · {count(measure ? g.audience : g.audience + g.heldOut)}
+            </label>
+          ))}
+        </div>
+        <p id={ids.group} className="admin-muted">
+          {group.note}
+        </p>
+      </fieldset>
+
+      <fieldset className="crm-card crm-promo-step" aria-describedby={ids.reward}>
+        <legend>Hadiah {picked.reward && <PickedTag by={pickedBy} />}</legend>
+        <div className="crm-chips">
+          {rewards.map((r) => (
+            <label key={r.key} className={r.key === reward ? "is-on" : undefined}>
+              <input type="radio" name="hadiah" value={r.key} checked={r.key === reward} onChange={() => setReward(r.key)} disabled={sent} />
+              {r.label}
+            </label>
+          ))}
+        </div>
+        {reward === "free_dish" && (
+          <label className="crm-promo-dish">
+            <span>Item yang digratiskan</span>
+            <select value={dishId} onChange={(e) => setDishId(e.target.value)} disabled={sent}>
+              {screen.dishes.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <p id={ids.reward} className="admin-muted">
+          {!screen.canReward
+            ? "Hadiah butuh izin voucher dari owner."
+            : reward === "none"
+              ? "Pesan tanpa voucher."
+              : (
+                <>
+                  Voucher pribadi, belanja minimal {formatIdr(minSpend)}, berlaku {validDays} hari.{" "}
+                  {picked.validDays && <PickedTag by={pickedBy} />}
+                </>
+              )}
+        </p>
+      </fieldset>
+
+      <fieldset className="crm-card crm-promo-step" aria-describedby={ids.style}>
+        <legend>Isi pesan {picked.style && <PickedTag by={pickedBy} />}</legend>
+        <div className="crm-chips">
+          {group.styles.map((s) => (
+            <label key={s.style} className={s.style === style.style ? "is-on" : undefined}>
+              <input type="radio" name="gaya" value={s.style} checked={s.style === style.style} onChange={() => setStyleKey(s.style)} disabled={sent} />
+              {s.label}
+              {!s.ready && <small> · belum disetujui</small>}
+            </label>
+          ))}
+        </div>
+        <div className="crm-sheet-preview">
+          <p className="crm-sheet-bubble">{preview.map((p, i) => (p.filled ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
+        </div>
+        <p id={ids.style} className="admin-muted">
+          Nama, cabang, hadiah, dan tanggal terisi otomatis. Gaya pesan sudah disetujui WhatsApp, jadi tidak bisa diketik bebas.
+        </p>
+      </fieldset>
+
+      <details className="crm-card crm-promo-more">
+        <summary>Pengaturan lanjutan</summary>
+        <p>
+          Batas promo: paling banyak 1 promo per {screen.capDays} hari per pelanggan.{" "}
+          <Link href={promoCapHref(programHref)}>Ubah di Poin &amp; hadiah</Link>
+        </p>
+        <label className="admin-check">
+          <input type="checkbox" checked={measure} onChange={(e) => setMeasure(e.target.checked)} disabled={sent} /> Ukur hasilnya: {screen.holdoutPercent}% pelanggan sengaja
+          tidak dikirimi, hasil dihitung 14 hari.
+        </label>
+        <label className="crm-promo-when">
+          <span>Jadwalkan (kosongkan untuk kirim sekarang)</span>
+          <input type="datetime-local" value={sendAt} onChange={(e) => setSendAt(e.target.value)} disabled={sent} />
+        </label>
+      </details>
+
+      <p className="admin-muted crm-sheet-note">
+        {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
+      </p>
+      {(error || (!sent && blocked)) && (
+        <p className="admin-error" role="alert">
+          {error ?? blocked}
+        </p>
+      )}
+      {sent ? (
+        <Link href={`/admin/m/${slug}/crm/messages`} className="admin-button admin-button-link crm-sheet-send">
+          Lihat hasil di Kirim pesan
+        </Link>
+      ) : (
+        <button type="button" className="admin-button crm-sheet-send" onClick={send} disabled={pending || blocked !== null}>
+          {pending
+            ? "Mengirim…"
+            : sendAt
+              ? "Jadwalkan"
+              : `Kirim sekarang ke ${count(audience)} orang`}
+        </button>
+      )}
+      {toast.element}
+    </div>
+  );
+}

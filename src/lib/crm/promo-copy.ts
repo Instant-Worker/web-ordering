@@ -1,0 +1,7 @@
+/**
+ * What Studio says when a promo would reach nobody (QA re-smoke of #511, R4). One copy for the promo
+ * screen (client) and the server's refusal. No imports, so client code can read it.
+ */
+export const NO_AUDIENCE = "Belum ada pelanggan di kelompok ini yang bisa dikirimi.";
+export const NO_AUDIENCE_AGAIN =
+  "Tidak ada pelanggan yang bisa dikirimi promo ini lagi: semuanya sudah datang lagi, masih memegang vouchernya, atau baru menerima promo.";

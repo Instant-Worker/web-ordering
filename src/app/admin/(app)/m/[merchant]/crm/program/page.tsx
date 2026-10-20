@@ -5,11 +5,13 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
-import { DEFAULT_PROGRAM, DEFAULT_TIERS, listTiers, pointsForSpend, readProgram } from "@/server/crm/program";
+import { promoCapDays } from "@/server/crm/messaging";
+import { DEFAULT_PROGRAM, DEFAULT_TIERS, PROMO_CAP_MAX_DAYS, PROMO_CAP_MIN_DAYS, listTiers, promoCapForForm, pointsForSpend, readProgram } from "@/server/crm/program";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
 import { StarterPack, StarterRuns } from "../_ui/StarterPack";
+import { advancedOpen } from "../_lib/program-links";
 import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
 export const metadata = { title: "Poin & hadiah · Servana Studio" };
@@ -20,19 +22,29 @@ export const metadata = { title: "Poin & hadiah · Servana Studio" };
  * "Minimal poin ditukar" and "Maksimal dibayar poin" are hidden until guests can pay with points;
  * their saved values travel with the form unchanged.
  */
-export default async function ProgramPage({ params }: { params: Promise<{ merchant: string }> }) {
+export default async function ProgramPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { merchant: slug } = await params;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, tiers, winCampaigns, starter, runs] = await Promise.all([
+  const [stored, tiers, winCampaigns, starter, runs, capDays] = await Promise.all([
     readProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
     loadStarterCard(access, storeScope),
     loadStarterHistory(access, storeScope),
+    promoCapDays(crm, access.merchantId),
   ]);
+  const cap = promoCapForForm(capDays);
+  // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
+  const showAdvanced = advancedOpen(await searchParams) || cap.storedOutside;
   const program = stored ?? {
     merchantId: access.merchantId,
     ...DEFAULT_PROGRAM,
@@ -117,7 +129,8 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
             <label className="admin-check">
               <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program poin aktif
             </label>
-            <details className="crm-details">
+            {/* Open when "Ubah di Poin & hadiah" on the promo screen asks for it (`promoCapHref`). */}
+            <details className="crm-details" open={showAdvanced}>
               <summary>Pengaturan lanjutan</summary>
               <div className="crm-details-body">
                 <div className="crm-fields">
@@ -129,7 +142,32 @@ export default async function ProgramPage({ params }: { params: Promise<{ mercha
                     <span>Level dihitung dari belanja (bulan terakhir)</span>
                     <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
                   </label>
+                  <label id="promo-cap">
+                    <span>Batas promo: 1 promo per pelanggan setiap (hari)</span>
+                    <input
+                      type="number"
+                      name="promoCapDays"
+                      min={PROMO_CAP_MIN_DAYS}
+                      max={PROMO_CAP_MAX_DAYS}
+                      step={1}
+                      inputMode="numeric"
+                      defaultValue={cap.days}
+                      required
+                      aria-describedby={cap.storedOutside ? "promo-cap-stored promo-cap-help" : "promo-cap-help"}
+                    />
+                  </label>
                 </div>
+                {cap.storedOutside && (
+                  <p id="promo-cap-stored" className="admin-warning">
+                    Batas promo yang tersimpan {formatNumber(capDays)} hari, di luar {PROMO_CAP_MIN_DAYS}–{PROMO_CAP_MAX_DAYS} hari. Kolom ini sudah diisi{" "}
+                    {cap.days} hari. Tekan Simpan aturan untuk memakainya.
+                  </p>
+                )}
+                <p id="promo-cap-help" className="admin-muted">
+                  Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Paling sedikit {PROMO_CAP_MIN_DAYS}{" "}
+                  hari, supaya tamu tidak menerima lebih dari satu promo seminggu. Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap
+                  terkirim.
+                </p>
               </div>
             </details>
             {canWrite && <SubmitButton>Simpan aturan</SubmitButton>}
