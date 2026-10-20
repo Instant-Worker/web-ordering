@@ -314,6 +314,16 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
     });
 
+    it("keeps the stamps and still syncs the order when the reward programme was switched off by hand", async () => {
+      const { menu, rewardProgramId } = await fullCardMerchant("kartu-hadiah-mati");
+      await crm.updateTable("crm_voucher_programs").set({ is_active: false }).where("id", "=", rewardProgramId).execute();
+      const phone = nextPhone();
+      let customerId = "";
+      for (let i = 0; i < 3; i++) customerId = (await visit(menu, phone, at(i))).customerId;
+      expect(await balance(customerId)).toBe(3);
+      expect(await rewards(menu, customerId)).toHaveLength(0);
+    });
+
     it("never issues a card voucher in points mode (reverse case)", async () => {
       const menu = await merchant("kartu-mode-poin");
       await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });

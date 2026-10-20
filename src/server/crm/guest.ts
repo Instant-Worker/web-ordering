@@ -4,6 +4,7 @@ import { resolveCustomerId, getCustomer } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { DEFAULT_PROGRAM, readProgram } from "./program";
 import type { ProviderLog } from "./sender";
+import { fillStampCardsAfterVerification } from "./stamps";
 import type { DiscountType } from "./vouchers";
 
 /*
@@ -199,6 +200,9 @@ export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: 
     .where("value", "=", phone)
     .where("verified_at", "is", null)
     .execute();
+  // A full stamp card that waited for this number is issued now (ADR-075).
+  const customerId = await memberIdForPhone(db, merchantId, phone);
+  if (customerId) await fillStampCardsAfterVerification(db, merchantId, customerId, now);
 }
 
 /** The active member of this merchant with the phone number, following merges; null when there is none. */

@@ -10,6 +10,7 @@ import {
   restoreRedeemedPoints,
   settlePointHolds,
 } from "./points";
+import { fillStampCards } from "./stamps";
 import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { onOrderApplied } from "./messaging";
@@ -207,6 +208,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
       .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
       .where("id", "=", order.id)
       .execute();
+    if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now);
 
     let firstOrder = false;
     let tierChanges: TierChange[] = [];

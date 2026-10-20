@@ -7,6 +7,7 @@ import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 import { segmentCondition } from "./segments";
 import { monthStart } from "./time";
+import { fillStampCardsAfterVerification } from "./stamps";
 
 export interface ContactInput {
   phone?: string | null;
@@ -542,6 +543,8 @@ export async function markVerified(db: CrmConn, merchantId: string, customerId: 
     .where("kind", "=", kind)
     .where("verified_at", "is", null)
     .execute();
+  // A full stamp card that waited for a verified number is issued now (ADR-075).
+  await fillStampCardsAfterVerification(db, merchantId, customerId, now);
 }
 
 export async function isVerified(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
