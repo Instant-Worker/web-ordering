@@ -19,7 +19,7 @@ import { Sheet } from "./Sheet";
 import { IconRefresh } from "./icons";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { CHANNEL_LABEL, ORDER_STATUS, PAYMENT_STATUS, lineAmount, optionLines, pickupOf, rupiah, timeOf } from "./format";
+import { CHANNEL_LABEL, ORDER_STATUS, lineAmount, paymentTag, optionLines, pickupOf, rupiah, timeOf } from "./format";
 import { canReprintKitchen } from "@/lib/counter/kitchen-reprint";
 import { formatPercent } from "@/lib/counter/percent";
 
@@ -76,6 +76,12 @@ export function OpenPriceNote({ item, range }: { item: OrderItemView; range: { m
 export function StatusTag({ map, value }: { map: Record<string, { label: string; tone: string }>; value: string }) {
   const entry = map[value] ?? { label: value, tone: "" };
   return <span className={`c-status${entry.tone ? ` c-status-${entry.tone}` : ""}`}>{entry.label}</span>;
+}
+
+/** An order's payment tag, "Tidak perlu bayar" when it owes nothing (#534). */
+export function PaymentTag({ order }: { order: { paymentStatus: string; nothingDue?: boolean } }) {
+  const tag = paymentTag({ paymentStatus: order.paymentStatus, nothingDue: order.nothingDue === true });
+  return <span className={`c-status${tag.tone ? ` c-status-${tag.tone}` : ""}`}>{tag.label}</span>;
 }
 
 /** Today's date at the store, to say "hari ini" or "besok" next to a pickup time. */
@@ -185,7 +191,7 @@ function OrderList() {
                 <span className="c-row-side">
                   {rupiah(row.grandTotal)}
                   <span className="c-row-tags">
-                    <StatusTag map={PAYMENT_STATUS} value={row.paymentStatus} />
+                    <PaymentTag order={row} />
                     <StatusTag map={ORDER_STATUS} value={row.status} />
                   </span>
                 </span>
@@ -436,7 +442,7 @@ export function OrderSheet({
             {order.customerName ? ` · ${order.customerName}` : ""}
           </p>
           <div className="c-row-tags">
-            <StatusTag map={PAYMENT_STATUS} value={order.paymentStatus} />
+            <PaymentTag order={order} />
             <StatusTag map={ORDER_STATUS} value={order.status} />
           </div>
           <GuestAnswers answers={order.formAnswers} />
