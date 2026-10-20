@@ -45,6 +45,9 @@ describe("the Salin dari group for prices", () => {
   it("is named Harga dan item yang dijual and says Habis is not copied", () => {
     expect(block).toContain('label: "Harga dan item yang dijual"');
     expect(block).toMatch(/Habis tidak ikut disalin/);
+    // PM on #533: the target keeps its own Habis; only items it starts selling start Tersedia.
+    expect(block).toMatch(/Habis di cabang tujuan tetap/);
+    expect(block).not.toMatch(/semua item yang dijual mulai Tersedia/);
     expect(block).not.toMatch(/Ketersediaan dan harga khusus mengikuti/);
   });
 });

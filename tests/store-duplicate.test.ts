@@ -806,12 +806,34 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       expect(result.after.join("\n")).not.toMatch(/tidak tersedia/);
     });
 
-    it("prices: Habis at the target becomes Tersedia", async () => {
+    // PM on #533: Habis is the target branch's own stock, not part of the copied menu. An item the target
+    // already sold keeps its Habis; an item it starts selling because of the copy starts Tersedia.
+    it("prices: the target keeps its own Habis, and an item it starts selling starts Tersedia", async () => {
       await setPrices(b, 30000, false, 7000);
-      await setPrices(a, 30000, true, 7000);
+      await setPrices(a, 31000, true, 7000);
       const result = await preview("prices");
-      expect(result.before).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tidak tersedia");
-      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
+      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp31.000, tidak tersedia");
+
+      // B does not sell the croissant and has an old Habis row for it; A sells it.
+      await db.insertInto("store_dish_not_sold").values({ store_id: b, dish_id: croissant }).execute();
+      await db.insertInto("store_dish_prices").values({ store_id: b, dish_id: croissant, channel: "takeaway", price: null, is_available: false }).execute();
+      try {
+        for (const keepTargetPrices of [false, true]) {
+          const req = { ...request(["prices"], a, b), keepTargetPrices };
+          await copy(owner, all, req);
+          const rows = await db.selectFrom("store_dish_prices").select(["dish_id", "channel", "price", "is_available"]).where("store_id", "=", b).execute();
+          expect(rows.find((r) => r.dish_id === kopi && r.channel === "dine_in"), `keep ${keepTargetPrices}`).toMatchObject({ is_available: false });
+          expect(rows.filter((r) => r.dish_id === croissant).every((r) => r.is_available), `keep ${keepTargetPrices}`).toBe(true);
+          expect(await db.selectFrom("store_dish_not_sold").select("dish_id").where("store_id", "=", b).execute()).toEqual([]);
+          // Back to the starting point for the other mode.
+          await db.deleteFrom("store_dish_prices").where("store_id", "=", b).where("dish_id", "=", croissant).execute();
+          await db.insertInto("store_dish_prices").values({ store_id: b, dish_id: croissant, channel: "takeaway", price: null, is_available: false }).execute();
+          await db.insertInto("store_dish_not_sold").values({ store_id: b, dish_id: croissant }).onConflict((oc) => oc.doNothing()).execute();
+        }
+      } finally {
+        await db.deleteFrom("store_dish_not_sold").where("store_id", "in", [a, b]).execute();
+        await db.deleteFrom("store_dish_prices").where("store_id", "in", [a, b]).where("dish_id", "=", croissant).execute();
+      }
     });
 
     it("prices: one option price", async () => {

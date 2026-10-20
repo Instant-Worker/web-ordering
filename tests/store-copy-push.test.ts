@@ -135,19 +135,20 @@ describe.skipIf(!testDatabaseUrl)("copying one store to many, with undo, against
     await db?.destroy();
   });
 
-  it("keeps each target's own prices by default, starts every item it sells Tersedia (Habis is not copied), and names what it kept", async () => {
+  it("keeps each target's own prices by default, keeps its own Habis (Habis is not copied), and names what it kept", async () => {
     const beforeRspi = await rowsOf(rspi);
     const { previews, results } = await push(owner, [bintaro, rspi]);
     const bintaroPreview = previews.find((p) => p.targetStoreId === bintaro)!.preview!;
     expect(bintaroPreview.kept).toEqual(["Ice Americano (makan di tempat) Rp30.000 dipertahankan"]);
     const prices = bintaroPreview.groups.find((g) => g.group === "prices")!;
-    expect(prices.after).toContain("Almond Croissant (makan di tempat): harga dasar Rp32.000, tersedia");
+    // Bintaro sells the croissant and has it Habis for dine-in: its own stock, kept (PM on #533).
+    expect(prices.after).toContain("Almond Croissant (makan di tempat): harga dasar Rp32.000, tidak tersedia");
     expect(previews.find((p) => p.targetStoreId === rspi)!.preview!.kept).toEqual(["Almond Croissant (bawa pulang) Rp38.000 dipertahankan"]);
     expect(results.map((r) => r.status)).toEqual(["copied", "copied"]);
 
     const after = await rowsOf(bintaro);
     expect(after.prices.find((p) => p.dish_id === kopi)).toMatchObject({ price: "30000", is_available: true });
-    expect(after.prices.find((p) => p.dish_id === croissant)).toMatchObject({ is_available: true });
+    expect(after.prices.find((p) => p.dish_id === croissant)).toMatchObject({ is_available: false });
     expect(after.options).toEqual([{ option_id: optionId, channel: null, price_delta: "7000" }]);
     expect(after.hours).toHaveLength(1);
     const rspiAfter = await rowsOf(rspi);

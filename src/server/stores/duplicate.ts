@@ -80,7 +80,7 @@ export const COPY_GROUP_INFO: Record<CopyGroup, CopyGroupInfo> = {
   },
   prices: {
     label: "Harga dan item yang dijual",
-    help: "Harga khusus dan item yang tidak dijual mengikuti cabang sumber. Status Habis tidak ikut disalin: semua item yang dijual mulai Tersedia. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
+    help: "Harga khusus dan item yang tidak dijual mengikuti cabang sumber. Status Habis tidak ikut disalin: Habis di cabang tujuan tetap, dan item yang baru dijual di cabang tujuan mulai Tersedia. Harga khusus cabang tujuan dipertahankan atau ditimpa sesuai pilihan di bawah.",
     // Which items the branch sells is a menu change (PM, #421), so menu.write too.
     permissions: ["menu.price", "menu.availability", "menu.write"],
     money: true,
@@ -837,18 +837,31 @@ const prices: GroupOps<PricesState> = {
     };
   },
   // Keep: a dish or option price the target set itself stays; every other price follows the source.
-  // Habis is not copied (PM, #421): every item the target sells starts Tersedia. Rows are kept as they
-  // are otherwise, so the copy and its undo stay row for row.
+  // Habis is not copied (PM, #421 and on #533): it is the target branch's own stock. An item the target
+  // sold before the copy and still sells keeps its Habis per channel; any other row is Tersedia, so an
+  // item the target starts selling because of the copy starts Tersedia. Other columns copy as they are.
   next: (source, target, ctx) => {
-    const sold = (state: PricesState): PricesState => ({ ...state, dishes: state.dishes.map((d) => ({ ...d, is_available: true })) });
+    const key = (d: { dish_id: string; channel: string }) => `${d.dish_id}:${d.channel}`;
+    const notSoldBefore = new Set((target.notSold ?? []).map((n) => n.dish_id));
+    const ownHabis = new Map(target.dishes.filter((d) => !d.is_available && !notSoldBefore.has(d.dish_id)).map((d) => [key(d), d]));
+    const sold = (state: PricesState): PricesState => {
+      const notSoldAfter = new Set((state.notSold ?? []).map((n) => n.dish_id));
+      const habis = (d: { dish_id: string; channel: string }) => ownHabis.has(key(d)) && !notSoldAfter.has(d.dish_id);
+      const dishes = state.dishes.map((d) => ({ ...d, is_available: !habis(d) }));
+      // The target's Habis on a channel the source sets no price for: kept, at the base price.
+      for (const [k, own] of ownHabis) {
+        if (habis(own) && !dishes.some((d) => key(d) === k)) dishes.push({ ...own, price: null });
+      }
+      return { ...state, dishes };
+    };
     if (!ctx.keepTargetPrices) return sold(source);
     const ownDish = new Map(target.dishes.filter((d) => d.price !== null).map((d) => [`${d.dish_id}:${d.channel}`, d]));
     const dishes = source.dishes.map((d) => {
       const own = ownDish.get(`${d.dish_id}:${d.channel}`);
       return own ? { ...d, price: own.price } : d;
     });
-    for (const [key, own] of ownDish) {
-      if (!dishes.some((d) => `${d.dish_id}:${d.channel}` === key)) dishes.push({ ...own, is_available: true });
+    for (const [k, own] of ownDish) {
+      if (!dishes.some((d) => key(d) === k)) dishes.push(own);
     }
     const optionKey = (o: PricesState["options"][number]) => `${o.option_id}:${o.channel ?? ""}`;
     const ownOptions = new Map(target.options.map((o) => [optionKey(o), o]));
