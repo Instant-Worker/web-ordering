@@ -48,8 +48,23 @@ describe("one-screen promo input (#400 unit 5)", () => {
   it("has four groups whose rules are valid segment rules, birthdays in this Jakarta month", () => {
     expect(PROMO_GROUPS.map((g) => g.key)).toEqual(["lapsed", "loyal", "birthday", "everyone"]);
     for (const group of PROMO_GROUPS) expect(parseSegmentRules(group.rules(NOW))).toEqual(group.rules(NOW));
-    // 31 October 18:00 UTC is 1 November in Jakarta.
-    expect(PROMO_GROUPS[2].rules(new Date("2026-10-31T18:00:00Z"))).toEqual({ birthdayMonth: 11 });
+    // "Bulan ini" is the month the promo goes out, resolved when it is counted and sent, never a
+    // month number frozen when it was made (review 5588763881).
+    expect(PROMO_GROUPS[2].rules(new Date("2026-10-31T18:00:00Z"))).toEqual({ birthdayThisMonth: true });
+    expect(PROMO_GROUPS[2].rules(new Date("2026-03-02T04:00:00Z"))).toEqual(PROMO_GROUPS[2].rules(new Date("2026-04-11T04:00:00Z")));
+  });
+
+  it("keeps no group rule that names a date or a month (review 5588763881)", () => {
+    for (const group of PROMO_GROUPS) {
+      const rules = group.rules(NOW);
+      expect(rules.birthdayMonth, group.key).toBeUndefined();
+    }
+  });
+
+  it("stores the birthday-this-month marker only as true (the reverse case)", () => {
+    expect(parseSegmentRules({ birthdayThisMonth: true })).toEqual({ birthdayThisMonth: true });
+    expect(parseSegmentRules({ birthdayThisMonth: "yes" })).toEqual({});
+    expect(parseSegmentRules({ birthdayThisMonth: false })).toEqual({});
   });
 });
 

@@ -25,6 +25,7 @@ import {
 import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
+import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import { promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
@@ -212,6 +213,44 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     await expect(
       createQuickPromo(c, menu.merchantId, base({ creationKey: "jadwal-now-00001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(2)),
     ).rejects.toThrow(NO_AUDIENCE);
+  });
+
+  it("greets the birthdays of the month a scheduled promo goes out, not the month it was made (review 5588763881)", async () => {
+    const birthday = PROMO_GROUPS.find((g) => g.key === "birthday")!;
+    // T0 is 2 March 2026; at(40) is 11 April.
+    const { menu, customers, promoTemplate, known } = await merchantWith("promo-ultah-april", 2, "08137800");
+    const [march, april] = customers;
+    await c.updateTable("crm_customers").set({ birth_date: "1990-03-15" }).where("id", "=", march).execute();
+    await c.updateTable("crm_customers").set({ birth_date: "1992-04-15" }).where("id", "=", april).execute();
+    const booked = await createQuickPromo(
+      c,
+      menu.merchantId,
+      base({ creationKey: "ultah-april-0001", templateId: promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)), sendAt: at(40) }),
+      known,
+      null,
+      at(0),
+    );
+    expect(booked.created).toBe(true);
+    await runDueCampaigns(c, at(40, 1));
+    expect((await messagesOf(booked.campaignId)).map((m) => m.customer_id)).toEqual([april]);
+
+    // Only April birthdays: booked from March for April it is made and reaches them; sent now in March it reaches nobody.
+    const only = await merchantWith("promo-ultah-hanya", 2, "08137900");
+    await c.updateTable("crm_customers").set({ birth_date: "1991-04-20" }).where("id", "in", only.customers).execute();
+    await expect(
+      createQuickPromo(c, only.menu.merchantId, base({ creationKey: "ultah-hanya-now1", templateId: only.promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)) }), only.known, null, at(0)),
+    ).rejects.toThrow(NO_AUDIENCE);
+    const next = await createQuickPromo(
+      c,
+      only.menu.merchantId,
+      base({ creationKey: "ultah-hanya-0001", templateId: only.promoTemplate, holdoutPercent: 0, rules: birthday.rules(at(0)), sendAt: at(40) }),
+      only.known,
+      null,
+      at(0),
+    );
+    expect(next.created).toBe(true);
+    await runDueCampaigns(c, at(40, 1));
+    expect((await messagesOf(next.campaignId)).map((m) => m.customer_id).sort()).toEqual([...only.customers].sort());
   });
 
   it("caps promos at one per customer per week across promos and promo automations, never account messages", async () => {
