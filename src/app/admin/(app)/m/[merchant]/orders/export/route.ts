@@ -12,5 +12,5 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { db, scope, stores } = await requireReportAccess(slug);
   const query = request.nextUrl.searchParams;
   const filter = parseOrderFilter(query, todayFor(stores, query.get("store")));
-  return csvResponse(`order-${slug}-${filter.from}-${filter.to}.csv`, orderCsvLines(exportStudioOrders(db, scope, filter)));
+  return csvResponse(`pesanan-${slug}-${filter.from}-${filter.to}.csv`, orderCsvLines(exportStudioOrders(db, scope, filter)));
 }

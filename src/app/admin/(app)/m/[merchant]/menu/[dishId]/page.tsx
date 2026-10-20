@@ -47,6 +47,8 @@ import { dishStockByStore } from "@/server/menu/stock";
 import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { SELL_AT_STORE_PERMISSION, dishNotSoldStores } from "@/server/menu/not-sold";
+import { NOT_SOLD_HERE, STORE_PRICES_HEADING, stockLine } from "@/lib/menu/not-sold";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
 import { RecipeSection } from "./RecipeSection";
@@ -66,6 +68,7 @@ import {
   removeOptionAction,
   saveDishCounterSettingsAction,
   saveStorePricesAction,
+  sellAtStoreAction,
   setPrimaryPhotoAction,
   updateDishAction,
   updateGroupAction,
@@ -669,19 +672,27 @@ function StorePrices({
   basePrice,
   showPrice,
   rows,
+  notSold,
   canPrice,
   canAvailability,
+  canChangeWhereSold,
 }: {
   slug: string;
   dishId: string;
   basePrice: number;
   showPrice: boolean;
   rows: StoreDishPrice[];
+  /** Branches that do not sell the item at all (#421): listed apart, with "Jual di cabang ini". */
+  notSold: { id: string; name: string }[];
   canPrice: boolean;
   canAvailability: boolean;
+  /** menu.write (PM, #421): only a menu editor changes which branches sell the item. */
+  canChangeWhereSold: boolean;
 }) {
   const stores = new Map<string, { name: string; rows: StoreDishPrice[] }>();
+  const notSoldIds = new Set(notSold.map((store) => store.id));
   for (const row of rows) {
+    if (notSoldIds.has(row.storeId)) continue;
     const store = stores.get(row.storeId) ?? { name: row.storeName, rows: [] };
     store.rows.push(row);
     stores.set(row.storeId, store);
@@ -691,9 +702,7 @@ function StorePrices({
   return (
     <section aria-labelledby="store-prices-title" className="admin-panel">
       <h2 id="store-prices-title">
-        {showPrice
-          ? "Harga dan ketersediaan per cabang"
-          : "Ketersediaan per cabang"}
+        {showPrice ? STORE_PRICES_HEADING.item : STORE_PRICES_HEADING.modifier}
       </h2>
       {showPrice && canPrice && (
         <p className="admin-muted">
@@ -706,10 +715,31 @@ function StorePrices({
           harga per toko” untuk mengubahnya.
         </p>
       )}
+      {notSold.length > 0 && (
+        <ul className="studio-not-sold" aria-label="Cabang yang tidak menjual item ini">
+          {notSold.map((store) => (
+            <li key={store.id}>
+              <div>
+                <strong>{store.name}</strong>
+                <span className="admin-muted">
+                  {NOT_SOLD_HERE}. Tamu dan kasir di cabang ini tidak melihatnya.
+                </span>
+              </div>
+              {canChangeWhereSold && (
+                <ActionForm action={sellAtStoreAction.bind(null, slug, dishId, store.id)}>
+                  <SubmitButton variant="quiet" aria-label={`Jual di ${store.name}`}>Jual di cabang ini</SubmitButton>
+                </ActionForm>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
       {stores.size === 0 ? (
-        <p className="admin-muted">
-          Belum ada cabang aktif dengan cara pesan yang menyala.
-        </p>
+        notSold.length === 0 && (
+          <p className="admin-muted">
+            Belum ada cabang aktif dengan cara pesan yang menyala.
+          </p>
+        )
       ) : (
         <ActionForm
           action={saveStorePricesAction.bind(null, slug, dishId)}
@@ -755,7 +785,7 @@ export default async function DishPage({
   }
   if (!isUuid(dishId)) notFound();
   const db = getDb();
-  const [dish, overview, candidates, reusable, storePrices, photos, restricted] =
+  const [dish, overview, candidates, reusable, storePrices, photos, restricted, notSold] =
     await Promise.all([
       getDishDetail(db, access.merchantId, dishId),
       getMenuOverview(db, access.merchantId),
@@ -764,6 +794,7 @@ export default async function DishPage({
       getDishStorePrices(db, access.merchantId, dishId, access.membershipId),
       listDishPhotos(db, access.merchantId, dishId),
       accessibleStoreIds(db, access.merchantId, access.membershipId),
+      dishNotSoldStores(db, access.merchantId, dishId, access.membershipId),
     ]);
   if (!dish) notFound();
   const actor = { merchantId: access.merchantId, membershipId: access.membershipId };
@@ -1125,8 +1156,10 @@ export default async function DishPage({
         basePrice={dish.basePrice}
         showPrice={dish.kind === "item"}
         rows={storePrices}
+        notSold={notSold}
         canPrice={permissions.canPrice}
         canAvailability={hasPermission(access, "menu.availability")}
+        canChangeWhereSold={hasPermission(access, SELL_AT_STORE_PERMISSION)}
       />
 
       <RecipeSection db={db} access={access} slug={slug} dish={dish} />
@@ -1173,7 +1206,7 @@ export default async function DishPage({
                 <li key={row.storeId}>
                   <span>{row.storeName}</span>
                   <strong data-state={row.state}>
-                    {row.qtyOnHand.toLocaleString("id-ID")} tersisa
+                    {stockLine(row.state, row.qtyOnHand)}
                   </strong>
                   {canStock && (
                     <Link href={`/admin/m/${slug}/stock?store=${row.storeId}`}>

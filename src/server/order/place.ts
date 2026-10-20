@@ -1231,7 +1231,7 @@ async function redeemVoucherOnOrder(
       name: hold.name,
       code: input.code,
       amount: hold.discount,
-      reason: "Voucher member",
+      reason: "Voucher pelanggan",
       crm_voucher_redemption_id: hold.redemptionId!,
     })
     .execute();

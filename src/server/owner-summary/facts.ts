@@ -193,7 +193,7 @@ async function voidedItems(db: Kysely<DB>, scope: ReportScope, filter: ReportFil
 /**
  * Dishes a guest cannot order now because they ran out: stock-tracked at 0 with automatic sold out
  * (as the guest menu decides, src/server/order/menu.ts), or marked unavailable on every channel at
- * Counter.
+ * Counter. An item the store does not sell at all is not sold out there (#421).
  */
 async function soldOutDishes(db: Kysely<DB>, merchantId: string): Promise<{ dish: string; store: string }[]> {
   const { rows } = await sql<{ dish: string; store: string }>`
@@ -202,6 +202,7 @@ async function soldOutDishes(db: Kysely<DB>, merchantId: string): Promise<{ dish
       JOIN stores s ON s.merchant_id = d.merchant_id AND s.deleted_at IS NULL AND s.is_active
       LEFT JOIN store_stock st ON st.store_id = s.id AND st.dish_id = d.id
      WHERE d.merchant_id = ${merchantId}::uuid AND d.deleted_at IS NULL AND d.is_active AND d.kind = 'item'
+       AND NOT EXISTS (SELECT 1 FROM store_dish_not_sold ns WHERE ns.store_id = s.id AND ns.dish_id = d.id)
        AND ((d.track_stock AND coalesce(st.auto_sold_out, true) AND coalesce(st.qty_on_hand, 0) <= 0)
             OR (EXISTS (SELECT 1 FROM store_dish_prices p WHERE p.store_id = s.id AND p.dish_id = d.id)
                 AND NOT EXISTS (SELECT 1 FROM store_dish_prices p WHERE p.store_id = s.id AND p.dish_id = d.id AND p.is_available)))
