@@ -58,9 +58,9 @@ function files(target: string): string[] {
 }
 
 /** Every string literal, template piece and JSX text in a file, with its line. */
-function texts(fileName: string): { line: number; text: string }[] {
+function texts(fileName: string): { line: number; text: string; jsx?: true }[] {
   const file = ts.createSourceFile(fileName, readFileSync(fileName, "utf8"), ts.ScriptTarget.Latest, true);
-  const out: { line: number; text: string }[] = [];
+  const out: { line: number; text: string; jsx?: true }[] = [];
   const visit = (node: ts.Node) => {
     // A module path is not copy, nor a log line for engineers (console, captureServerMessage).
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) return;
@@ -70,7 +70,7 @@ function texts(fileName: string): { line: number; text: string }[] {
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
       out.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.text });
     } else if (ts.isJsxText(node) && node.text.trim()) {
-      out.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.text.trim() });
+      out.push({ line: file.getLineAndCharacterOfPosition(node.getStart(file)).line + 1, text: node.text.trim(), jsx: true });
     }
     ts.forEachChild(node, visit);
   };
@@ -117,7 +117,7 @@ describe("owner copy in Studio", () => {
   it("calls them pesanan on the Pesanan page, as the menu does", () => {
     const page = "src/app/admin/(app)/m/[merchant]/orders/page.tsx";
     // Class names and keys ("reports-order") are not copy.
-    const found = texts(page).filter(({ text }) => !/^[a-z0-9-]+$/.test(text) && /\border\b/i.test(text.replace(/Servana Order/g, "")));
+    const found = texts(page).filter(({ text, jsx }) => (jsx || !/^[a-z0-9-]+$/.test(text)) && /\border\b/i.test(text.replace(/Servana Order/g, "")));
     expect(found).toEqual([]);
   });
 
@@ -131,8 +131,8 @@ describe("owner copy in Studio", () => {
     ];
     const found = files.flatMap((fileName) =>
       texts(fileName)
-        // Class names, keys and URL paths ("/order/") are not copy.
-        .filter(({ text }) => !/^[a-z0-9-]+$/.test(text) && !text.startsWith("/") && /\border\b/i.test(text.replace(/Servana Order/g, "")))
+        // Keys and URL paths ("/order/") are not copy, but JSX text is, even one word ("· 1 order", review of #528).
+        .filter(({ text, jsx }) => (jsx || !/^[a-z0-9-]+$/.test(text)) && !text.startsWith("/") && /\border\b/i.test(text.replace(/Servana Order/g, "")))
         .map(({ line, text }) => `${fileName}:${line}: "${text}"`),
     );
     expect(found).toEqual([]);
