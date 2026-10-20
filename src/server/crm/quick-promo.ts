@@ -1,7 +1,11 @@
+import { createHash } from "node:crypto";
 import { sql } from "kysely";
+import { formatIdr } from "@/lib/ordering/cart";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
+import { promoAudience, sendAgainAudience } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { getTemplate, validateCampaign } from "./messaging";
+import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
 import { checkSegmentIds, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
 import { saveVoucherProgram } from "./vouchers";
 
@@ -33,6 +37,11 @@ export interface QuickPromoInput {
   reward: PromoReward;
   rewardValidDays: number;
   holdoutPercent: number;
+  /**
+   * Fixes who lands in the holdout. A suggestion passes its own seed so the
+   * people it promised to hold back are the same people the send holds back.
+   */
+  holdoutSeed?: string;
   attributionDays: number;
   /** When to send; null is now (after SEND_GRACE_MS). */
   sendAt: Date | null;
@@ -41,6 +50,19 @@ export interface QuickPromoInput {
 export interface QuickPromoKnown {
   segment: KnownSegmentIds;
   dishIds: ReadonlySet<string>;
+  /** Names of the menu's dishes, so a free item's voucher is called "Gratis Kopi Susu". */
+  dishNames?: ReadonlyMap<string, string>;
+}
+
+/**
+ * What the one-off voucher is called where the guest sees it ("Poin saya", the cashier) and in
+ * {{hadiah}}: the reward itself, not the promo's internal name.
+ */
+export function rewardName(reward: PromoReward, dishName: string | null): string {
+  if (reward.kind === "amount") return `Potongan ${formatIdr(reward.amount)}`;
+  if (reward.kind === "percent") return `Diskon ${reward.percent}%`;
+  if (reward.kind === "free_dish") return `Gratis ${dishName?.trim() || "1 item"}`;
+  return "Tanpa hadiah";
 }
 
 const CREATION_KEY = /^[A-Za-z0-9_-]{8,80}$/;
@@ -59,8 +81,19 @@ export function validateQuickPromo(input: QuickPromoInput): void {
 }
 
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
-function oneOffName(label: string, key: string): string {
-  return `${label.trim().slice(0, 60)} · ${key.slice(0, 12)}`;
+/** When a promo goes out: the picked time, or right after the grace period that lets "Batalkan" work. */
+export function promoSendTime(picked: Date | null, now: Date): Date {
+  return picked && picked.getTime() > now.getTime() + SEND_GRACE_MS ? picked : new Date(now.getTime() + SEND_GRACE_MS);
+}
+
+/**
+ * The hidden group's name, unique per merchant (crm_segments' name index). It ends in a hash of the
+ * whole creation key: the first 12 characters were not enough, since keys share prefixes such as
+ * "saran-" or "lagi-", and a cancelled suggestion sent again collided (#511 CI). The same key still
+ * gives the same name, so a repeated tap stays one promo.
+ */
+export function oneOffName(label: string, key: string): string {
+  return `${label.trim().slice(0, 60)} · ${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
 }
 
 async function lockCreationKey(trx: CrmTx, merchantId: string, key: string) {
@@ -116,37 +149,8 @@ export async function createQuickPromo(
       now,
       known.segment,
     );
-    const reward = input.reward;
-    const voucherProgramId =
-      reward.kind === "none"
-        ? null
-        : await saveVoucherProgram(
-            trx,
-            merchantId,
-            null,
-            {
-              name: oneOffName(name, input.creationKey),
-              discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
-              value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
-              maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,
-              minSpend: reward.minSpend,
-              freeDishId: reward.kind === "free_dish" ? reward.dishId : null,
-              storeIds: null,
-              channels: null,
-              sharedCode: null,
-              validDays: input.rewardValidDays,
-              startsAt: null,
-              endsAt: null,
-              usageLimit: null,
-              perCustomerLimit: 1,
-              pointsCost: null,
-              minTierRank: 0,
-              isActive: true,
-            },
-            { storeIds: new Set(), dishIds: known.dishIds },
-            true,
-          );
-    const sendAt = input.sendAt && input.sendAt.getTime() > now.getTime() + SEND_GRACE_MS ? input.sendAt : new Date(now.getTime() + SEND_GRACE_MS);
+    const voucherProgramId = await oneOffVoucherProgram(trx, merchantId, input.reward, input.rewardValidDays, known);
+    const sendAt = promoSendTime(input.sendAt, now);
     const row = await trx
       .insertInto("crm_campaigns")
       .values({
@@ -156,6 +160,7 @@ export async function createQuickPromo(
         template_id: input.templateId,
         voucher_program_id: voucherProgramId,
         holdout_percent: input.holdoutPercent,
+        holdout_seed: input.holdoutSeed ?? null,
         attribution_days: input.attributionDays,
         status: "scheduled",
         scheduled_at: sendAt,
@@ -165,6 +170,16 @@ export async function createQuickPromo(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    // Counted as the send counts (`promoAudience`), at the time it will go out: a promo booked past
+    // the weekly cap reaches people who are capped today (review 5588323952). The throw rolls back
+    // the group, the voucher programme and the promo.
+    const counted = await promoAudience(trx, merchantId, input.rules, sendAt, {
+      purpose: "marketing",
+      capDays: await promoCapDays(trx, merchantId),
+      holdoutPercent: input.holdoutPercent,
+      seed: input.holdoutSeed ?? row.id,
+    });
+    if (counted.audience === 0) throw new CrmError(NO_AUDIENCE);
     return { campaignId: row.id, created: true };
   });
 }
@@ -216,6 +231,7 @@ export async function sendAgain(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
+    if (!(await sendAgainAudience(trx, merchantId, row.id, now))) throw new CrmError(NO_AUDIENCE_AGAIN);
     return { campaignId: row.id, created: true };
   });
 }
@@ -259,4 +275,44 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const claimed = toInt(counts.claimed);
   const waiting = status === "draft" || status === "scheduled" || status === "sending" || toInt(counts.unclaimed) > 0;
   return { status, undoable: status !== "cancelled" && claimed === 0 && waiting, recipients: toInt(counts.recipients), claimed };
+}
+
+/**
+ * The voucher programme a promo or a single gift makes on the spot (ADR-069): named after its reward,
+ * hidden from the saved list, one use per voucher. Null for "Tanpa".
+ */
+export async function oneOffVoucherProgram(
+  trx: CrmConn,
+  merchantId: string,
+  reward: PromoReward,
+  validDays: number,
+  known: { dishIds: ReadonlySet<string>; dishNames?: ReadonlyMap<string, string> },
+): Promise<string | null> {
+  if (reward.kind === "none") return null;
+  return saveVoucherProgram(
+    trx,
+    merchantId,
+    null,
+    {
+      name: rewardName(reward, reward.kind === "free_dish" ? (known.dishNames?.get(reward.dishId) ?? null) : null).slice(0, 80),
+      discountType: reward.kind === "free_dish" ? "free_dish" : reward.kind,
+      value: reward.kind === "amount" ? reward.amount : reward.kind === "percent" ? reward.percent : 0,
+      maxDiscount: reward.kind === "percent" ? reward.maxDiscount : null,
+      minSpend: reward.minSpend,
+      freeDishId: reward.kind === "free_dish" ? reward.dishId : null,
+      storeIds: null,
+      channels: null,
+      sharedCode: null,
+      validDays,
+      startsAt: null,
+      endsAt: null,
+      usageLimit: null,
+      perCustomerLimit: 1,
+      pointsCost: null,
+      minTierRank: 0,
+      isActive: true,
+    },
+    { storeIds: new Set(), dishIds: known.dishIds },
+    true,
+  );
 }

@@ -4,13 +4,16 @@ import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { canSeeFullContact } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
-import { formatPhone } from "@/server/crm/contact";
+import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
-import { listCustomerMessages } from "@/server/crm/messaging";
+import { listCustomerMessages, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
+import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
 import { customerInterests } from "@/server/crm/recommendations";
 import { listCustomerVouchers, listVoucherPrograms } from "@/server/crm/vouchers";
 import {
@@ -21,7 +24,8 @@ import {
   updateProfileAction,
   voidVoucherAction,
 } from "../../actions";
-import { Meters, Ring } from "../../_ui/Charts";
+import { Ring } from "../../_ui/Charts";
+import { GiveVoucher } from "../../_ui/GiveVoucher";
 import { CountUp } from "../../_ui/CountUp";
 import {
   LEDGER_LABELS,
@@ -29,12 +33,14 @@ import {
   SOURCE_LABELS,
   SUPPRESSED_REASONS,
   avatarColor,
-  formatAgo,
+  customerSummary,
+  favouritesLine,
   formatDate,
   formatDateTime,
   formatIdr,
   formatNumber,
   initials,
+  skippedLine,
 } from "../../_ui/format";
 
 export const metadata = { title: "Pelanggan · Servana Studio" };
@@ -64,25 +70,42 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const { merchant: slug, customerId } = await params;
   if (!UUID.test(customerId)) notFound();
   const { access, storeScope } = await requireCrmAccess(slug);
-  const crm = crmDb(getDb());
+  const db = getDb();
+  const crm = crmDb(db);
   const merchantId = access.merchantId;
-  const customer = await getCustomer(crm, merchantId, customerId, new Date(), storeScope);
+  const now = new Date();
+  const customer = await getCustomer(crm, merchantId, customerId, now, storeScope);
   if (!customer || customer.status === "merged") notFound();
-  const [orders, ledger, vouchers, messages, interests, programs] = await Promise.all([
+  const canWrite = hasPermission(access, "crm.write");
+  const canAdjust = hasPermission(access, "crm.points_adjust");
+  const erased = customer.status === "erased";
+  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays] = await Promise.all([
     listCustomerOrders(crm, merchantId, customerId, 15, storeScope),
     listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
     listCustomerMessages(crm, merchantId, customerId, 15),
     customerInterests(crm, merchantId, customerId),
     listVoucherPrograms(crm, merchantId, storeScope),
+    loadStoreNames(db, merchantId),
+    canWrite && !erased ? loadMenuIndex(db, merchantId) : null,
+    promoCapDays(crm, merchantId),
   ]);
-  const canWrite = hasPermission(access, "crm.write");
-  const canAdjust = hasPermission(access, "crm.points_adjust");
-  const erased = customer.status === "erased";
   const issuable = programs.filter((p) => p.isActive && !p.sharedCode);
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
   const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
   const hasChannel = (kind: "phone" | "email") => customer.identities.some((i) => i.kind === kind);
+  const fullContact = canSeeFullContact(access);
+  // The store of the last visit is named only when the latest completed order shown is that visit.
+  const lastCompleted = orders.find((o) => o.status === "completed");
+  const lastStoreName =
+    lastCompleted && customer.lastOrderAt && formatDate(lastCompleted.orderedAt) === formatDate(customer.lastOrderAt)
+      ? (stores.get(lastCompleted.storeId) ?? null)
+      : null;
+  const summary = customerSummary({ orderCount: customer.orderCount, lastOrderAt: customer.lastOrderAt, lastStoreName, totalSpent: customer.totalSpent }, now);
+  const favourites = favouritesLine(interests);
+  const dishes = menu?.dishes.map((d) => ({ id: d.id, name: d.name })) ?? [];
+  const favouriteDish = interests.find((item) => dishes.some((d) => d.id === item.dishId))?.dishId ?? null;
+  const firstName = (customer.name ?? "").trim().split(/\s+/)[0] || "pelanggan ini";
 
   return (
     <>
@@ -98,10 +121,15 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           <h1 style={{ marginBottom: 4 }}>{erased ? "Data dihapus" : (customer.name ?? "Tanpa nama")}</h1>
           <p className="crm-summary-meta">
             {customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
-            <span>Bergabung {formatDate(customer.createdAt)}</span>
             {customer.identities.map((identity) => (
               <span key={identity.id}>
-                {identity.kind === "phone" ? formatPhone(identity.value) : identity.value}
+                {identity.kind === "phone"
+                  ? fullContact
+                    ? formatPhone(identity.value)
+                    : maskPhone(identity.value)
+                  : fullContact
+                    ? identity.value
+                    : maskEmail(identity.value)}
                 {identity.verifiedAt && (
                   <span className="crm-status" data-tone="good" style={{ marginLeft: 6 }}>
                     terverifikasi
@@ -109,6 +137,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                 )}
               </span>
             ))}
+            <span>terdaftar {formatDate(customer.createdAt)}</span>
           </p>
         </div>
         {customer.tier && (
@@ -125,46 +154,20 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         )}
       </section>
 
-      <dl className="crm-facts crm-section crm-rise" style={{ "--i": 2, marginTop: 12 } as CSSProperties}>
-        <div>
-          <dt>Poin{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>
-            <CountUp value={customer.pointsBalance} />
-          </dd>
-        </div>
-        <div>
-          <dt>Nilai poin{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>
-            <CountUp value={customer.pointsValue} format="rupiah" />
-          </dd>
-        </div>
-        <div>
-          <dt>Pesanan selesai{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>
-            <CountUp value={customer.orderCount} />
-          </dd>
-        </div>
-        <div>
-          <dt>Total belanja{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>
-            <CountUp value={customer.totalSpent} format="rupiah" />
-          </dd>
-        </div>
-        <div>
-          <dt>Terakhir datang{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>{formatAgo(customer.lastOrderAt)}</dd>
-        </div>
-        <div>
-          <dt>Poin terdekat hangus{storeScope ? " (semua cabang)" : ""}</dt>
-          <dd>{customer.nextExpiry ? `${formatNumber(customer.nextExpiry.points)} · ${formatDate(customer.nextExpiry.expiresAt)}` : "-"}</dd>
-        </div>
-      </dl>
-
       <div className="crm-grid crm-two crm-section">
         <div className="crm-grid">
-          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties}>
+          <section className="crm-card crm-rise" style={{ "--i": 2 } as CSSProperties} aria-labelledby="crm-person-summary">
             <header>
-              <h2>Pesanan</h2>
+              <h2 id="crm-person-summary">Ringkasan orang ini</h2>
+              {storeScope && <span className="admin-muted">semua cabang</span>}
+            </header>
+            <p>{summary}</p>
+            {favourites && <p className="admin-muted">{favourites}</p>}
+          </section>
+
+          <section className="crm-card crm-rise" style={{ "--i": 3 } as CSSProperties} aria-labelledby="crm-person-orders">
+            <header>
+              <h2 id="crm-person-orders">Pesanan</h2>
               <span className="admin-muted">
                 {orders.length ? `${orders.length} terakhir` : ""}
                 {storeScope ? `${orders.length ? " · " : ""}di cabang Anda` : ""}
@@ -176,6 +179,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
               <ul className="crm-timeline">
                 {orders.map((order, i) => {
                   const status = ORDER_STATUS[order.status] ?? { label: "Berjalan", tone: "warn" };
+                  const store = stores.size > 1 ? stores.get(order.storeId) : undefined;
                   return (
                     <li key={order.id} style={{ "--i": i } as CSSProperties}>
                       <span className="crm-timeline-dot" style={{ "--dot": `var(--crm-${status.tone || "muted"})` } as CSSProperties} />
@@ -183,7 +187,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         <strong>{order.items.map((item) => `${item.qty > 1 ? `${item.qty}x ` : ""}${item.name}`).join(", ") || order.orderNo}</strong>
                         <br />
                         <small className="admin-muted">
-                          {formatDateTime(order.orderedAt)} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
+                          {formatDateTime(order.orderedAt)}
+                          {store && ` · ${store}`} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
                           {order.pointsEarned > 0 && ` · +${order.pointsEarned} poin`}
                         </small>
                       </span>
@@ -201,44 +206,62 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             )}
           </section>
 
-          <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
+          <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="crm-person-points">
             <header>
-              <h2>Riwayat poin</h2>
-              <span className="admin-muted">15 terakhir</span>
+              <h2 id="crm-person-points">Poin</h2>
+              {storeScope && <span className="admin-muted">semua cabang</span>}
             </header>
-            {ledger.length === 0 ? (
-              <p className="admin-muted">Belum ada poin.</p>
-            ) : (
-              <ul className="crm-timeline">
-                {ledger.map((entry, i) => (
-                  <li key={entry.id} style={{ "--i": i } as CSSProperties}>
-                    <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
-                    <span>
-                      <strong>{LEDGER_LABELS[entry.kind] ?? entry.kind}</strong>
-                      {entry.status === "held" && (
-                        <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
-                          ditahan
-                        </span>
-                      )}
-                      <br />
-                      <small className="admin-muted">
-                        {formatDateTime(entry.createdAt)}
-                        {entry.orderNo && ` · ${entry.orderNo}`}
-                        {entry.expiresAt && ` · berlaku s.d. ${formatDate(entry.expiresAt)}`}
-                        {entry.note && ` · ${entry.note}`}
-                      </small>
-                    </span>
-                    {/* A refund that found no points left writes 0 (#370): no colour, the note says what was short. */}
-                    <span className={`crm-num ${entry.points > 0 ? "crm-plus" : entry.points < 0 ? "crm-minus" : ""}`}>
-                      {entry.points > 0 ? "+" : ""}
-                      {formatNumber(entry.points)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            <p className="crm-points-line">
+              <strong>
+                <CountUp value={customer.pointsBalance} /> poin
+              </strong>{" "}
+              <span className="admin-muted">
+                ≈ <CountUp value={customer.pointsValue} format="rupiah" />
+              </span>
+            </p>
+            {customer.nextExpiry && (
+              <p className="admin-muted">
+                {formatNumber(customer.nextExpiry.points)} poin hangus {formatDate(customer.nextExpiry.expiresAt)}
+              </p>
             )}
+            <details className="crm-details" style={{ marginTop: 12 }}>
+              <summary>Riwayat poin</summary>
+              <div className="crm-details-body">
+                {ledger.length === 0 ? (
+                  <p className="admin-muted">Belum ada poin.</p>
+                ) : (
+                  <ul className="crm-timeline">
+                    {ledger.map((entry, i) => (
+                      <li key={entry.id} style={{ "--i": i } as CSSProperties}>
+                        <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
+                        <span>
+                          <strong>{LEDGER_LABELS[entry.kind] ?? entry.kind}</strong>
+                          {entry.status === "held" && (
+                            <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
+                              ditahan
+                            </span>
+                          )}
+                          <br />
+                          <small className="admin-muted">
+                            {formatDateTime(entry.createdAt)}
+                            {entry.orderNo && ` · ${entry.orderNo}`}
+                            {entry.expiresAt && ` · berlaku s.d. ${formatDate(entry.expiresAt)}`}
+                            {entry.note && ` · ${entry.note}`}
+                          </small>
+                        </span>
+                        {/* A refund that found no points left writes 0 (#370): no colour, the note says what was short. */}
+                        <span className={`crm-num ${entry.points > 0 ? "crm-plus" : entry.points < 0 ? "crm-minus" : ""}`}>
+                          {entry.points > 0 ? "+" : ""}
+                          {formatNumber(entry.points)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </details>
             {canAdjust && !erased && (
-              <details className="crm-details" style={{ marginTop: 12 }}>
+              <details className="crm-details">
                 <summary>Tambah atau kurangi poin</summary>
                 <div className="crm-details-body">
                   <ActionForm action={adjustPointsAction.bind(null, slug, customerId)} className="admin-form" resetOnSave>
@@ -270,9 +293,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         </div>
 
         <div className="crm-grid">
-          <section className="crm-card crm-rise" style={{ "--i": 5 } as CSSProperties}>
+          <section className="crm-card crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="crm-person-vouchers">
             <header>
-              <h2>Voucher</h2>
+              <h2 id="crm-person-vouchers">Voucher</h2>
             </header>
             <div className="crm-grid">
               {vouchers.length === 0 && <p className="admin-muted">Belum punya voucher.</p>}
@@ -282,7 +305,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                     <strong>{v.name}</strong>
                     <br />
                     <small className="admin-muted">
-                      {VOUCHER_STATUS[v.status]} · {v.status === "used" ? `dipakai ${formatDate(v.usedAt)}` : `s.d. ${formatDate(v.expiresAt)}`}
+                      {VOUCHER_STATUS[v.status]} · {v.status === "used" ? `dipakai ${formatDate(v.usedAt)}` : `berlaku sampai ${formatDate(v.expiresAt)}`}
                     </small>
                   </span>
                   <code>{v.code}</code>
@@ -295,46 +318,50 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                 </div>
               ))}
             </div>
-            {canWrite && !erased && issuable.length > 0 && (
-              <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
-                <label className="crm-search">
-                  Beri voucher
-                  <select name="programId" required defaultValue="">
-                    <option value="" disabled>
-                      Pilih voucher
-                    </option>
-                    {issuable.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <SubmitButton>Beri</SubmitButton>
-              </ActionForm>
-            )}
+            {!erased &&
+              (canWrite ? (
+                <>
+                  <GiveVoucher
+                    slug={slug}
+                    customerId={customerId}
+                    firstName={firstName}
+                    dishes={dishes}
+                    defaultDishId={favouriteDish}
+                    validDays={GIVE_VOUCHER_DAYS}
+                  />
+                  {issuable.length > 0 && (
+                    <details className="crm-details" style={{ marginTop: 12 }}>
+                      <summary>Beri voucher dari Poin &amp; hadiah</summary>
+                      <div className="crm-details-body">
+                        <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
+                          <label className="crm-search">
+                            Voucher
+                            <select name="programId" required defaultValue="">
+                              <option value="" disabled>
+                                Pilih voucher
+                              </option>
+                              {issuable.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <SubmitButton>Beri</SubmitButton>
+                        </ActionForm>
+                      </div>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <p className="admin-muted">Memberi voucher butuh izin voucher. Minta owner atau manajer.</p>
+              ))}
           </section>
 
-          {interests.length > 0 && (
-            <section className="crm-card crm-rise" style={{ "--i": 6 } as CSSProperties}>
-              <header>
-                <h2>Yang disukai</h2>
-                <span className="admin-muted">dari pesanan dan menu yang dilihat</span>
-              </header>
-              <Meters
-                rows={interests.map((item) => ({
-                  label: item.name,
-                  value: item.strength,
-                  display: item.orderCount ? `${item.orderCount}x dipesan` : "dilihat",
-                }))}
-              />
-            </section>
-          )}
-
-          <section className="crm-card crm-rise" style={{ "--i": 7 } as CSSProperties}>
+          <section className="crm-card crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="crm-person-messages">
             <header>
-              <h2>Mau terima promo</h2>
-              <span className="admin-muted">sesuai UU PDP</span>
+              <h2 id="crm-person-messages">Pesan</h2>
+              <span className="admin-muted">mau terima promo, sesuai UU PDP</span>
             </header>
             {(["whatsapp", "email"] as const).map((channel) => {
               const current = consent(channel);
@@ -342,13 +369,13 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
               return (
                 <div key={channel} className="crm-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
                   <span>
-                    <strong>{channel === "whatsapp" ? "WhatsApp" : "Email"}</strong>
+                    <strong>Mau terima promo lewat {channel === "whatsapp" ? "WhatsApp" : "email"}</strong>
                     <br />
                     <small className="admin-muted">
                       {!available
                         ? "Belum ada kontak"
                         : current
-                          ? `${current.granted ? "Setuju" : "Menolak"} · ${formatDate(current.recordedAt)} · lewat ${current.source}`
+                          ? `${current.granted ? "Ya" : "Tidak"} · dicatat ${formatDate(current.recordedAt)} lewat ${current.source}`
                           : "Belum pernah ditanya"}
                     </small>
                   </span>
@@ -356,24 +383,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                     <ActionForm action={setConsentAction.bind(null, slug, customerId)} announceSaved={false}>
                       <input type="hidden" name="channel" value={channel} />
                       <input type="hidden" name="granted" value={current?.granted ? "false" : "true"} />
-                      <SubmitButton variant="quiet">{current?.granted ? "Catat menolak" : "Catat setuju"}</SubmitButton>
+                      <SubmitButton variant="quiet">{current?.granted ? "Catat tidak mau terima promo" : "Catat mau terima promo"}</SubmitButton>
                     </ActionForm>
                   )}
                 </div>
               );
             })}
-          </section>
-
-          <section className="crm-card crm-rise" style={{ "--i": 8 } as CSSProperties}>
-            <header>
-              <h2>Pesan</h2>
-            </header>
             {messages.length === 0 ? (
-              <p className="admin-muted">Belum ada pesan.</p>
+              <p className="admin-muted">Belum ada pesan terkirim.</p>
             ) : (
               <ul className="crm-timeline">
                 {messages.map((m, i) => {
                   const status = MESSAGE_STATUS[m.status] ?? { label: m.status, tone: "" };
+                  const skipped = skippedLine(m, capDays);
                   return (
                     <li key={m.id} style={{ "--i": i } as CSSProperties}>
                       <span className="crm-timeline-dot" />
@@ -382,8 +404,14 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         <br />
                         <small className="admin-muted">
                           {m.channel === "whatsapp" ? "WhatsApp" : "Email"} · {formatDateTime(m.createdAt)}
-                          {m.suppressedReason && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
+                          {m.suppressedReason && !skipped && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
                         </small>
+                        {skipped && (
+                          <>
+                            <br />
+                            <small>{skipped}</small>
+                          </>
+                        )}
                       </span>
                       <span className="crm-status" data-tone={status.tone}>
                         {status.label}
@@ -396,7 +424,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
           </section>
 
           {canWrite && !erased && (
-            <section className="crm-card crm-rise" style={{ "--i": 9 } as CSSProperties}>
+            <section className="crm-card crm-rise" style={{ "--i": 7 } as CSSProperties} aria-labelledby="crm-person-more">
+              <header>
+                <h2 id="crm-person-more">Lainnya</h2>
+              </header>
               <details className="crm-details">
                 <summary>Ubah nama dan tanggal lahir</summary>
                 <div className="crm-details-body">

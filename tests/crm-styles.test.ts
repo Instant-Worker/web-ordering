@@ -120,7 +120,7 @@ describe("{{hadiah}}: the reward in one sentence", () => {
       "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000), berlaku sampai 2 November 2026",
     );
     expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
-      "Gunakan kode K7PQ-3XMA untuk hadiah Gratis 1 Kopi Susu, berlaku sampai 2 November 2026",
+      "Gunakan kode K7PQ-3XMA untuk gratis 1 Kopi Susu, berlaku sampai 2 November 2026",
     );
   });
 

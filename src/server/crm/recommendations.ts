@@ -549,7 +549,7 @@ export function validateOfferRule(
   }
   if (!input.placements.length || input.placements.some((p) => !PLACEMENTS.includes(p))) throw new CrmError("Pilih minimal satu tempat tampil.");
   if (input.sources && (!input.sources.length || input.sources.some((s) => !ORDER_SOURCES.includes(s)))) {
-    throw new CrmError("Sumber order tidak valid.");
+    throw new CrmError("Sumber pesanan tidak valid.");
   }
   if (!Number.isInteger(input.priority) || input.priority < -100 || input.priority > 100) throw new CrmError("Prioritas -100 sampai 100.");
 }

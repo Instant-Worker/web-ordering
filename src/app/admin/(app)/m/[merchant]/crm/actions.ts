@@ -139,6 +139,7 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
       maxRedeemPercent: whole(formData, "maxRedeemPercent", "Maksimal bayar dengan poin"),
       redeemRequiresVerified: checked(formData, "redeemRequiresVerified"),
       tierWindowMonths: whole(formData, "tierWindowMonths", "Periode hitung level"),
+      promoCapDays: formData.has("promoCapDays") ? whole(formData, "promoCapDays", "Batas promo") : undefined,
     });
   });
 }
