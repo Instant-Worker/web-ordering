@@ -223,6 +223,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ])
       .execute();
     await db.insertInto("option_price_overrides").values({ option_id: optionId, store_id: tebet, channel: null, price_delta: 7000 }).execute();
+    // #421: Tebet does not sell the croissant at all; which items a store sells is copied with prices.
+    await db.insertInto("store_dish_not_sold").values({ store_id: tebet, dish_id: croissant }).execute();
     await highlights.saveSchedule(db, owner, { categoryId }, tebet, [{ day: 1, open: "07:00", close: "11:00" }]);
     await highlights.saveFeatured(db, owner, tebet, [croissant, kopi]);
 
@@ -286,7 +288,10 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const prices = group(preview, "prices");
     expect(prices.before).toContain("Kopi Susu Nostro (makan di tempat): harga dasar Rp28.000, tersedia");
     expect(prices.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
-    expect(prices.after).toContain("Butter Croissant (bawa pulang): harga dasar Rp32.000, tidak tersedia");
+    // PM, #421: Habis is not copied. Tebet's croissant is Habis for takeaway; at Bintaro it starts Tersedia.
+    expect([...prices.before, ...prices.after].join("\n")).not.toMatch(/tidak tersedia/);
+    expect(prices.before).toContain("Butter Croissant: dijual");
+    expect(prices.after).toContain("Butter Croissant: tidak dijual di toko ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
     expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
@@ -336,11 +341,13 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.map((p) => [p.dish_id, p.channel, p.price === null ? null : Number(p.price), p.is_available]).sort()).toEqual(
       [
         [kopi, "dine_in", 30000, true],
-        [croissant, "takeaway", null, false],
+        // Habis at Tebet; Bintaro starts Tersedia (PM, #421).
+        [croissant, "takeaway", null, true],
       ].sort(),
     );
     const option = await db.selectFrom("option_price_overrides").select("price_delta").where("store_id", "=", bintaro).execute();
     expect(option.map((o) => Number(o.price_delta))).toEqual([7000]);
+    expect(await db.selectFrom("store_dish_not_sold").select("dish_id").where("store_id", "=", bintaro).execute()).toEqual([{ dish_id: croissant }]);
     expect(await highlights.getSchedule(db, owner.merchantId, { categoryId }, bintaro)).toEqual({
       ranges: [{ day: 1, open: "07:00", close: "11:00" }],
       inherited: false,
@@ -371,6 +378,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ["store_dish_prices", `${croissant}:takeaway`],
       ["store_dish_prices", `${kopi}:dine_in`],
       ["option_price_overrides", `${optionId}:all`],
+      ["store_dish_not_sold", croissant],
       ["store_dish_prices", `${croissant}:dine_in`],
       ["menu_schedules", `category:${categoryId}`],
       ["featured_dishes", bintaro],
@@ -440,8 +448,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
   it("refuses each group without each of its permissions, before writing anything", async () => {
     const auditBefore = (await auditRows(rspi)).length;
     const cases = COPY_GROUPS.flatMap((g) => duplicate.COPY_GROUP_INFO[g].permissions.map((permission) => [g, permission] as const));
-    // menu.price and menu.availability are refused one at a time.
-    expect(cases.filter(([g]) => g === "prices").map(([, p]) => p)).toEqual(["menu.price", "menu.availability"]);
+    // menu.price, menu.availability and menu.write (which items the store sells, PM #421) are refused one at a time.
+    expect(cases.filter(([g]) => g === "prices").map(([, p]) => p)).toEqual(["menu.price", "menu.availability", "menu.write"]);
     for (const [g, permission] of cases) {
       const can = (p: string) => p !== permission;
       const label = duplicate.COPY_GROUP_INFO[g].label.replace(/[&]/g, "\\&");
@@ -789,10 +797,43 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       expect(result.after).toEqual(["Kopi Susu Nostro (makan di tempat): Rp31.000, tersedia", "1 lainnya tetap sama"]);
     });
 
-    it("prices: availability", async () => {
+    // PM, #421: Habis is not copied; every item the new branch sells starts Tersedia.
+    it("prices: Habis at the source is not copied", async () => {
       await setPrices(b, 30000, true, 7000);
-      await setPrices(a, 30000, false, 7000);
-      expect((await preview("prices")).after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tidak tersedia");
+      await setPrices(a, 31000, false, 7000);
+      const result = await preview("prices");
+      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp31.000, tersedia");
+      expect(result.after.join("\n")).not.toMatch(/tidak tersedia/);
+    });
+
+    // PM on #533: Habis is the target branch's own stock, not part of the copied menu. An item the target
+    // already sold keeps its Habis; an item it starts selling because of the copy starts Tersedia.
+    it("prices: the target keeps its own Habis, and an item it starts selling starts Tersedia", async () => {
+      await setPrices(b, 30000, false, 7000);
+      await setPrices(a, 31000, true, 7000);
+      const result = await preview("prices");
+      expect(result.after).toContain("Kopi Susu Nostro (makan di tempat): Rp31.000, tidak tersedia");
+
+      // B does not sell the croissant and has an old Habis row for it; A sells it.
+      await db.insertInto("store_dish_not_sold").values({ store_id: b, dish_id: croissant }).execute();
+      await db.insertInto("store_dish_prices").values({ store_id: b, dish_id: croissant, channel: "takeaway", price: null, is_available: false }).execute();
+      try {
+        for (const keepTargetPrices of [false, true]) {
+          const req = { ...request(["prices"], a, b), keepTargetPrices };
+          await copy(owner, all, req);
+          const rows = await db.selectFrom("store_dish_prices").select(["dish_id", "channel", "price", "is_available"]).where("store_id", "=", b).execute();
+          expect(rows.find((r) => r.dish_id === kopi && r.channel === "dine_in"), `keep ${keepTargetPrices}`).toMatchObject({ is_available: false });
+          expect(rows.filter((r) => r.dish_id === croissant).every((r) => r.is_available), `keep ${keepTargetPrices}`).toBe(true);
+          expect(await db.selectFrom("store_dish_not_sold").select("dish_id").where("store_id", "=", b).execute()).toEqual([]);
+          // Back to the starting point for the other mode.
+          await db.deleteFrom("store_dish_prices").where("store_id", "=", b).where("dish_id", "=", croissant).execute();
+          await db.insertInto("store_dish_prices").values({ store_id: b, dish_id: croissant, channel: "takeaway", price: null, is_available: false }).execute();
+          await db.insertInto("store_dish_not_sold").values({ store_id: b, dish_id: croissant }).onConflict((oc) => oc.doNothing()).execute();
+        }
+      } finally {
+        await db.deleteFrom("store_dish_not_sold").where("store_id", "in", [a, b]).execute();
+        await db.deleteFrom("store_dish_prices").where("store_id", "in", [a, b]).where("dish_id", "=", croissant).execute();
+      }
     });
 
     it("prices: one option price", async () => {

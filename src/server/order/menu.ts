@@ -476,6 +476,10 @@ export async function loadMenuSnapshot(
     .where("d.kind", "=", "item")
     // Sold only at the till, where a cashier types its price; placement refuses it too (place.ts).
     .where("d.is_open_price", "=", false)
+    // Not sold at this store (#421): left off, not shown as sold out; placement refuses it (catalog.ts).
+    .where(({ not, exists, selectFrom }) =>
+      not(exists(selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "d.id").where("ns.store_id", "=", storeId))),
+    )
     .orderBy("c.sort_order")
     .orderBy("c.name")
     .orderBy("c.id")

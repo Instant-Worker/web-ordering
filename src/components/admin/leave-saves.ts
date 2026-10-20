@@ -110,7 +110,11 @@ export function savedFor(all: LeaveSaved[], path: string): LeaveSaved[] {
   return merchant === null ? all : all.filter((notice) => notice.merchant === merchant);
 }
 
-function recordLeaveSaved(key: string, what: string, href: string): void {
+/**
+ * Says on the next page that a form's edit saved after the form went away: one sent as it went
+ * (sendOnLeave), or one already running then, e.g. started by the blur of tapping a link (#522).
+ */
+export function recordLeaveSaved(key: string, what: string, href: string): void {
   const id = nextId++;
   saved = [...saved.filter((notice) => notice.key !== key), { id, key, what, merchant: merchantOfPath(href) }].slice(-MAX_LEAVE_FAILURES);
   emit();

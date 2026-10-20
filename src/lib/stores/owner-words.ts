@@ -23,7 +23,7 @@ export function ownerChannelName(channel: string, dineInMode: string | null): st
  * so the gateway is offered only when `gatewayHelps` (review 5567253271). Banner and preview share it.
  */
 export function noPaymentFix(gatewayHelps: boolean): string {
-  return gatewayHelps ? "Nyalakan Tunai, atau sambungkan payment gateway." : "Nyalakan Tunai atau EDC di Pembayaran.";
+  return gatewayHelps ? "Nyalakan Tunai, atau sambungkan Akun Midtrans di Pembayaran." : "Nyalakan Tunai atau EDC di Pembayaran.";
 }
 
 export function paymentTimingLabel(timing: string): string {

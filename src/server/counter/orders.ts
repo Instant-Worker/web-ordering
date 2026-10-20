@@ -969,7 +969,7 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
     );
   }
   if (discount?.crm_voucher_redemption_id) {
-    throw new CounterError("invalid_state", "Diskon voucher member tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+    throw new CounterError("invalid_state", "Diskon voucher pelanggan tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
   }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);

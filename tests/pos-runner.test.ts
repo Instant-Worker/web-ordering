@@ -813,6 +813,38 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     }
   });
 
+  // Hermes on #533: "Jual di cabang ini" changes what the branch's POS menu holds, so it queues a push.
+  it("queues a menu push for the branch when it sells an item again", async () => {
+    const { sellDishAtStore } = await import("@/server/menu/not-sold");
+    const waitingPushes = () =>
+      db
+        .selectFrom("integration_jobs")
+        .select("id")
+        .where("action", "=", PUSH_MENU)
+        .where("entity_id", "=", ids.store)
+        .where("status", "in", ["queued", "failed"])
+        .execute();
+    await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("action", "=", PUSH_MENU).where("status", "in", ["queued", "failed"]).execute();
+    await db.insertInto("store_dish_not_sold").values({ store_id: ids.store, dish_id: ids.pizza }).execute();
+    try {
+      expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeUndefined();
+      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await waitingPushes()).toHaveLength(1);
+      expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeDefined();
+      // A second tap changes nothing and queues nothing more.
+      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await waitingPushes()).toHaveLength(1);
+      // Hermes on #533: the sale is already committed when the push is queued, so a push that cannot be
+      // queued (the branch left the account in between) is reported, never thrown into a crash page.
+      const { queueMenuPushAfterSale } = await import("@/server/menu/not-sold");
+      await expect(queueMenuPushAfterSale(db, { merchantId: ids.otherMerchant, membershipId: null }, ids.store)).resolves.toBe("failed");
+      await expect(queueMenuPushAfterSale(db, actor(), ids.store)).resolves.toBe("queued");
+    } finally {
+      await db.deleteFrom("store_dish_not_sold").where("store_id", "=", ids.store).execute();
+      await db.updateTable("integration_jobs").set({ status: "dead", last_error: "reset" }).where("action", "=", PUSH_MENU).where("status", "in", ["queued", "failed"]).execute();
+    }
+  });
+
   it("keeps one queued menu push per store and sends the flattened menu", async () => {
     const first = (await enqueueMenuPush(db, actor(), ids.store))!;
     expect(await enqueueMenuPush(db, actor(), ids.store)).toBe(first);

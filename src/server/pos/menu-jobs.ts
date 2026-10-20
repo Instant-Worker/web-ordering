@@ -122,8 +122,9 @@ export async function enqueueMenuPush(
 
 /**
  * The store's menu as the POS receives it: every active dish in a category, with its customizations,
- * priced for `priceChannel`. A dish or add-on the store has switched off for that channel
- * (`store_dish_prices.is_available = false`) is left out; that is the only availability rule applied.
+ * priced for `priceChannel`. A dish or add-on the store does not sell (`store_dish_not_sold`, #421), or
+ * has switched off for that channel (`store_dish_prices.is_available = false`), is left out; those are
+ * the only availability rules applied.
  * Stock sold-out, dish schedules and the guest menu's "hide or grey out" setting are not: the POS
  * menu is the store's catalogue, and ESB's availability model is not known yet (docs/INTEGRATIONS.md).
  */
@@ -147,6 +148,9 @@ export async function loadPosMenu(
     .where("d.is_active", "=", true)
     .where("d.deleted_at", "is", null)
     .where((eb) => eb.or([eb("sp.is_available", "is", null), eb("sp.is_available", "=", true)]))
+    .where(({ not, exists, selectFrom }) =>
+      not(exists(selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "d.id").where("ns.store_id", "=", storeId))),
+    )
     .orderBy("c.sort_order")
     .orderBy("c.name")
     .orderBy("cd.sort_order")
@@ -179,6 +183,9 @@ export async function loadPosMenu(
       )
       .select(["o.id", "o.group_id", "o.child_dish_id", "o.price_delta"])
       .where((eb) => eb.or([eb("cp.is_available", "is", null), eb("cp.is_available", "=", true)]))
+      .where(({ not, exists, selectFrom }) =>
+        not(exists(selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "child.id").where("ns.store_id", "=", storeId))),
+      )
       .where("o.merchant_id", "=", merchantId)
       .where("child.merchant_id", "=", merchantId)
       .where("o.group_id", "in", levelGroups.map((group) => group.id))

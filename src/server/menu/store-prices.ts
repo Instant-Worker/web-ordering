@@ -214,6 +214,7 @@ export interface StoreItemAvailability {
 /**
  * The merchant's active menu items at one store for Stok's sold-out switches (#188). Empty when the
  * store is not one the staff member may manage, has no enabled channel, or belongs to another merchant.
+ * An item the store does not sell (#421) is left out: it is not "Habis" there, it is off the menu.
  */
 export async function listStoreItemAvailability(db: Kysely<DB>, actor: Actor, storeId: string): Promise<StoreItemAvailability[]> {
   const allowed = await accessibleStoreIds(db, actor.merchantId, actor.membershipId);
@@ -239,6 +240,9 @@ export async function listStoreItemAvailability(db: Kysely<DB>, actor: Actor, st
     .where("d.kind", "=", "item")
     .where("d.is_active", "=", true)
     .where("d.deleted_at", "is", null)
+    .where(({ not, exists, selectFrom }) =>
+      not(exists(selectFrom("store_dish_not_sold as ns").select("ns.dish_id").whereRef("ns.dish_id", "=", "d.id").where("ns.store_id", "=", storeId))),
+    )
     .groupBy(["d.id", "d.name"])
     .orderBy("d.name")
     .execute();

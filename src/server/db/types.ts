@@ -1948,6 +1948,12 @@ export interface StoreDishPrices {
   store_id: string;
 }
 
+export interface StoreDishNotSold {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  store_id: string;
+}
+
 export interface StoreEdcTerminals {
   bank: string;
   created_at: Generated<Timestamp>;
@@ -2331,6 +2337,7 @@ export interface DB {
   store_channels: StoreChannels;
   store_closures: StoreClosures;
   store_copies: StoreCopies;
+  store_dish_not_sold: StoreDishNotSold;
   store_dish_prices: StoreDishPrices;
   store_edc_terminals: StoreEdcTerminals;
   store_hours: StoreHours;
