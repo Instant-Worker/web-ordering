@@ -42,6 +42,7 @@ import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, 
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
+import { nothingDue } from "@/lib/ordering/nothing-due";
 import { findTestPass, recomputeTableSession, testOrderColumns } from "./test-orders";
 
 /*
@@ -459,6 +460,8 @@ export interface PlacedGuestOrder {
    * in the provider's dashboard (ADR-034), so the page says "returned" only once this is 0 (#387).
    */
   refundPending: number;
+  /** Whether it owes nothing and never did (#534): the page then asks for no payment and shows a plain "Total". */
+  nothingDue: boolean;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -564,6 +567,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     payment,
     cancellation: guestCancellation(order.status, order.cancel_reason),
     refundPending: Number(pendingRefund?.amount ?? 0),
+    nothingDue: nothingDue({ grandTotal: Number(order.grand_total), paymentStatus: order.payment_status }),
   };
 }
 
@@ -608,6 +612,8 @@ export interface GuestQuote {
   grandTotal: number;
   /** How this order is paid: at the counter, on the table's open bill, or online before the kitchen sees it. */
   payment: "counter" | "bill" | "online";
+  /** The total is Rp0: there is nothing to pay, so checkout asks for no payment and none is opened (#534, #547). */
+  nothingDue: boolean;
   minOrderAmount: number;
   /** Pickup slots when this store takes scheduled takeaway orders (ADR-043); null otherwise. */
   preorder: { timeZone: string; slots: { at: string; date: string; time: string }[] } | null;
@@ -852,6 +858,7 @@ async function prepareGuestOrder(
     roundingAmount: shown.totals.roundingAmount,
     grandTotal: shown.totals.grandTotal,
     payment: online ? "online" : onBill ? "bill" : "counter",
+    nothingDue: shown.totals.grandTotal === 0,
     minOrderAmount: channel.minOrderAmount,
     preorder: preorder
       ? { timeZone: store.timezone, slots: slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })) }
@@ -1400,8 +1407,8 @@ async function placeNewGuestOrder(
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
   // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
-  // order and an order with nothing to pay go to the kitchen when sent.
-  const awaitsPayment = !online && !onBill && !test && totals.grandTotal > 0;
+  // order and an order with nothing to pay (#534) go to the kitchen when sent.
+  const awaitsPayment = !online && !onBill && !test && !nothingDue({ grandTotal: totals.grandTotal, paymentStatus });
   const orderId = randomUUID();
   let replayOf: string | null = null;
   try {

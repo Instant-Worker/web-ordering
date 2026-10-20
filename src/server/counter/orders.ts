@@ -28,6 +28,7 @@ import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-pa
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { releaseIfNothingDue } from "./nothing-due";
+import { nothingDue } from "@/lib/ordering/nothing-due";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
 import { formatPercent } from "@/lib/counter/percent";
 
@@ -1304,6 +1305,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     kitchenHeldUntil: order.kitchen_release_at && !order.kitchen_released_at ? order.kitchen_release_at : null,
     /** A guest order paid at the counter: nothing reaches the kitchen, stock or the POS until it is paid in full (#442). */
     kitchenAwaitsPayment: order.kitchen_awaits_payment,
+    /** Rp0 with nothing ever taken: Counter asks for no payment and tags it "Tidak perlu bayar" (#534). */
+    nothingDue: nothingDue({ grandTotal: Number(order.grand_total), paymentStatus: order.payment_status }),
     /** While it waits: dishes its stock no longer covers, for a warning before payment that never blocks it (#442). */
     stockShort: order.kitchen_awaits_payment && !closedStatus ? await stockShortNames(db, storeId, orderId) : [],
     paidAt: order.paid_at,
@@ -1454,6 +1457,7 @@ function orderRow(row: {
     customerName: row.customer_name,
     modeName: row.order_mode_name,
     grandTotal: Number(row.grand_total),
+    nothingDue: nothingDue({ grandTotal: Number(row.grand_total), paymentStatus: row.payment_status }),
     placedAt: row.placed_at,
     scheduledAt: row.scheduled_at,
     isTest: row.is_test,

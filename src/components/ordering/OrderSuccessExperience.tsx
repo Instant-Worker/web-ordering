@@ -85,8 +85,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
   if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
   const onBill = order.paymentStatus === "on_bill";
-  // A Rp0 order paid at the counter has nothing due: no pay prompt and a plain "Total" (#524).
-  const nothingDue = order.paymentStatus === "pay_at_counter" && order.grandTotal === 0;
+  // An order with nothing to pay gets no pay prompt and a plain "Total" (#524); the server decides (#534).
+  const nothingDue = order.nothingDue === true;
   return (
     <main className="success-screen">
       <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>

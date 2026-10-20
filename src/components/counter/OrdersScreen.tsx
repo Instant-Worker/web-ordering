@@ -38,6 +38,8 @@ export interface OrderRow {
   customerName: string | null;
   modeName?: string | null;
   grandTotal: number;
+  /** The server's answer to "nothing to pay" (#534). */
+  nothingDue: boolean;
   placedAt: string | null;
   /** Pickup time of a scheduled takeaway order (ADR-043). */
   scheduledAt: string | null;
