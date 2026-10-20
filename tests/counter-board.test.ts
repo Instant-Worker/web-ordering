@@ -7,6 +7,7 @@ const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
   channel: "dine_in",
   tableSessionId: null,
   grandTotal: 32_000,
+  nothingDue: false,
   ...over,
 });
 
@@ -29,6 +30,10 @@ describe("Counter order board", () => {
   it("never offers payment on a table bill or a guest still paying online", () => {
     expect(boardAction(order({ paymentStatus: "on_bill", tableSessionId: "s1" }), true).kind).toBe("kitchen");
     expect(boardAction(order({ status: "pending_payment", paymentStatus: "pending" }), true)).toEqual({ kind: "none", label: "Menunggu bayar online" });
+  });
+
+  it("never asks for payment on an order the server says owes nothing (#534)", () => {
+    expect(boardAction(order({ paymentStatus: "pay_at_counter", grandTotal: 0, nothingDue: true }), true)).toEqual({ kind: "kitchen", status: "preparing", label: "Mulai buat" });
   });
 
   it("never offers payment on a test order, which is only deleted (ADR-058)", () => {

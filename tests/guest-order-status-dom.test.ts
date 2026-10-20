@@ -120,7 +120,7 @@ describe("the guest's order status page", () => {
   });
 
   it("never asks the guest to pay at the counter for a Rp0 order, before or after it is done (#524)", () => {
-    const free = { paymentStatus: "pay_at_counter" as const, subtotal: 0, grandTotal: 0, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
+    const free = { paymentStatus: "pay_at_counter" as const, subtotal: 0, grandTotal: 0, nothingDue: true, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
     for (const status of ["placed", "preparing", "completed"] as const) {
       show(placed({ ...free, status }));
       expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Tidak ada yang perlu dibayar.");
