@@ -613,6 +613,34 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **What the gateway says is kept.** Its answer, with secrets removed (`redactMidtransPayload`), goes in `refunds.provider_response`. A success marks the row `succeeded` with `completed_at` and the gateway's reference in `provider_ref`, so Studio's Refund menunggu does not list it. A refusal (the method has no refund through the API, such as a bank transfer or a QRIS acquirer that does not allow it, or the account is not allowed), a provider without `refund`, or no answer leaves the row `pending` with the reason extended: "Refund otomatis ditolak gateway (…). Kembalikan lewat dashboard gateway.", or for no answer "Refund otomatis tidak dijawab gateway. Cek dulu di dashboard gateway apakah dananya sudah kembali sebelum mengembalikan manual.", since the gateway may have acted. Staff then return it by hand and mark it as before. A row whose attempt never ran (the process stopped after the commit) also stays in Refund menunggu with the first reason.
 - **What the guest reads.** The status page keeps "Pesanan sudah berakhir". With no refund left pending it says the refund was asked for to the guest's payment method; while one is pending it says to show the order number at the cashier. Neither says the order cannot be made now, since it is never made.
 
+### ADR-076: CRM email carries a one-click unsubscribe, a sender footer, and stops at bounces and complaints
+
+**Status:** accepted (2026-10-20, issue #535). Migration `0092`. Amends ADR-035 (email through Resend). Owner decisions of 20 Oct 2026: the footer shows the store the customer last ordered at, no new merchant setting; one deployment-wide Reply-To; a hard bounce stops every email to the address; a complaint also withdraws email promo consent.
+
+- **Unsubscribe link.** Every promo email carries `List-Unsubscribe: <https://…/api/crm/email/unsubscribe/<token>>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), which Gmail and Yahoo ask of bulk senders. Its footer links the page `/admin/email/berhenti/<token>`.
+  - The token is `v1.<payload>.<HMAC-SHA256>` over merchant, customer and channel, signed with `CRM_UNSUBSCRIBE_SECRET` (at least 32 characters). It does not expire, because an unsubscribe link must work as long as the email sits in an inbox.
+  - A POST to the link withdraws consent: no cookie, no login, no redirect.
+  - A GET only redirects to the page, because link scanners open every link and must not unsubscribe anyone.
+  - The page confirms with a button and offers undo. Undo only reverses an unsubscribe, so a link never grants consent that was not given.
+  - No undo while one of the customer's email addresses is suppressed: after a complaint or a hard bounce promos stay off whatever consent says, and the page says so instead of offering "Batalkan" (QA of #546).
+  - There is no `mailto:` address: nothing reads mail sent to us.
+- **Records.** Consent stays in `crm_consents` (source `unsubscribe`). It moves only when the state changes, under a lock on the customer, so repeats and double posts write one row. `crm_unsubscribe_log` records every request, changed or not, with its action and where it came from (`one_click`, `page`, `complaint`). No token or address is kept.
+- **Checked at send, not only at queueing.** Consent and suppression are checked again just before a message leaves. A promo whose consent was withdrawn after it was queued, WhatsApp included, is suppressed (`no_consent`), as is an email to a suppressed address (`email_bounced`, `email_complained`).
+  - Without the secret or an https `SITE_URL`/`ORDER_BASE_URL`, the live email sender keeps promos queued (`ProviderNotConfigured`): a promo never leaves without its unsubscribe. Account email still goes.
+- **Footer and From.** Every email ends with the sender's name and the address and phone of the store the customer last ordered at (else the oldest active store). Then comes why it arrived: for a promo, the consent given and the unsubscribe link; for an account email, that the reader is the merchant's customer.
+  - From keeps `CRM_EMAIL_FROM`'s address and borrows the merchant's name, quoted and stripped of quotes, angle brackets and line breaks. A `CRM_EMAIL_FROM` or `CRM_EMAIL_REPLY_TO` that is not one valid address keeps email off.
+  - A line break in the subject or a header fails the message for good.
+  - Email is plain text. The HTML layout (#539) reuses `footerParts`, `unsubscribeHeaders` and `unsubscribeLinks` (`src/server/crm/email-envelope.ts`) and must escape what it shows.
+- **Resend webhook** at `/api/crm/email/resend`, closed without `RESEND_WEBHOOK_SECRET`.
+  - **Signature.** Calls are verified with Resend's Svix signature (`svix-id`, `svix-timestamp`, `svix-signature`; HMAC-SHA256 with the `whsec_` key, five minutes either side). An unsigned call is answered 401 and stored nowhere.
+  - **Storage.** Each event is stored once per Svix id in `crm_email_events`, without its addresses, subject or free text (the message id leads to the address), kept 90 days, in the transaction that applies it.
+  - **Effects.** The message the event names gives the merchant; the body never does.
+    - `email.delivered` moves `sent` to `delivered`.
+    - A permanent `email.bounced`, or one whose type cannot be read, suppresses the address for every email at that merchant and fails the message. A transient bounce changes nothing.
+    - `email.complained` suppresses promos to the address and withdraws email promo consent.
+  - **Suppressions.** `crm_email_suppressions` keeps only a SHA-256 of the address, so it outlives an erased profile without being a list of addresses.
+  - ASSUMPTION, to confirm with one captured event: the body shape `{type, data: {email_id, to, bounce: {type}}}`.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

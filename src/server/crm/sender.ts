@@ -25,6 +25,10 @@ export interface OutgoingMessage {
   providerVariables?: readonly string[] | null;
   /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
   otp?: { code: string } | null;
+  /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
+  purpose?: "transactional" | "marketing" | null;
+  /** Email only: the merchant's name for From, and the headers the envelope adds (List-Unsubscribe). */
+  email?: { fromName: string | null; headers: Readonly<Record<string, string>> } | null;
 }
 
 /** A provider call as it is kept for audit: secrets and codes already replaced. */
