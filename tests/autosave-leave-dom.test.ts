@@ -169,3 +169,71 @@ describe("leaving the item editor while its save is running", () => {
     expect(leaveSaved()).toEqual([]);
   });
 });
+
+/*
+ * QA smoke of #533 (#422): in the running app the router holds the navigation until the save's server
+ * action answers, so the editor is still mounted when the save succeeds, and unmounts only after.
+ * The tap on the link is what says the person is leaving.
+ */
+describe("leaving the item editor by a link while the router waits for its save", () => {
+  function link(href: string, target?: string) {
+    const a = document.createElement("a");
+    a.href = href;
+    if (target) a.target = target;
+    a.textContent = "Menu";
+    // As Next's Link does: the router navigates, not the browser.
+    a.addEventListener("click", (event) => event.preventDefault());
+    document.body.append(a);
+    return a;
+  }
+  async function commit(value: string) {
+    const input = host.querySelector<HTMLInputElement>('input[name="basePrice"]')!;
+    await act(async () => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  }
+  const tap = (a: HTMLAnchorElement) => act(async () => void a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })));
+  const slowSave = () => render(() => new Promise((resolve) => setTimeout(() => resolve({}), 40)));
+
+  it("says on the next page that the edit was saved, though the save answered before the editor closed", async () => {
+    await slowSave();
+    const menu = link("/admin/m/cafe/menu");
+    await commit("26000");
+    await tap(menu);
+    await wait(80);
+    // The save answered; the editor is still here, as the router has not moved yet.
+    expect(host.querySelector("form")).not.toBeNull();
+    expect(leaveSaved().map((notice) => notice.what)).toEqual(["Info dan harga"]);
+    await leave();
+    expect(leaveSaved().map((notice) => notice.what)).toEqual(["Info dan harga"]);
+    menu.remove();
+  });
+
+  it("says it after Back too", async () => {
+    await slowSave();
+    await commit("26000");
+    await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
+    await wait(80);
+    expect(leaveSaved().map((notice) => notice.what)).toEqual(["Info dan harga"]);
+  });
+
+  it("says nothing when staying: no link, a link to this page, or one that opens a new tab", async () => {
+    await slowSave();
+    const here = link(window.location.pathname + window.location.search);
+    const tab = link("/admin/m/cafe/menu", "_blank");
+    await commit("26000");
+    await wait(80);
+    await commit("27000");
+    await tap(here);
+    await wait(80);
+    await commit("28000");
+    await tap(tab);
+    await wait(80);
+    expect(leaveSaved()).toEqual([]);
+    here.remove();
+    tab.remove();
+  });
+});
+
