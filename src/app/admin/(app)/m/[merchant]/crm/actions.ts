@@ -140,7 +140,12 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
       redeemRequiresVerified: checked(formData, "redeemRequiresVerified"),
       tierWindowMonths: whole(formData, "tierWindowMonths", "Periode hitung level"),
       promoCapDays: formData.has("promoCapDays") ? whole(formData, "promoCapDays", "Batas promo") : undefined,
-    });
+      // A locked switch sends no mode (its radios are disabled), so the saved mode stays (#405).
+      mode: formData.get("mode") === "stamps" ? "stamps" : formData.get("mode") === "points" ? "points" : undefined,
+      stampMinSpend: formData.has("stampMinSpend") ? whole(formData, "stampMinSpend", "Minimal belanja per stempel") : undefined,
+      stampsPerCard: formData.has("stampsPerCard") ? whole(formData, "stampsPerCard", "Stempel per kartu") : undefined,
+      stampRewardDishId: optionalUuid(formData, "stampRewardDishId"),
+    }, { dishes: new Map((await loadMenuIndex(getDb(), merchantId)).dishes.map((d) => [d.id, d.name])) });
   });
 }
 

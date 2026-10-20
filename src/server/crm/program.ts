@@ -298,20 +298,9 @@ export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSa
     .orderBy("id")
     .forUpdate()
     .execute();
-  const held = await trx
-    .selectFrom("crm_point_transactions")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("status", "=", "held")
-    .executeTakeFirst();
-  if (holders.length === 0 && !held) return;
-  const redeemed = await trx
-    .selectFrom("crm_point_transactions")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("kind", "=", "redeem")
-    .executeTakeFirst();
-  if (!neverSaved || held || redeemed) throw new CrmError(PROGRAM_MODE_LOCKED, "mode_locked");
+  const state = switchState(neverSaved, holders.length > 0, await switchBlockers(trx, merchantId));
+  if (state === "free") return;
+  if (state === "locked") throw new CrmError(PROGRAM_MODE_LOCKED, "mode_locked");
   for (const { id } of holders) {
     const { points_balance } = await trx.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow();
     const points = toInt(points_balance);
@@ -323,11 +312,37 @@ export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSa
       points,
       // Lots already past their date are left to the expiry job, which records them as expired.
       allowPartial: true,
-      idempotencyKey: `program-switch:${id}`,
+      // One per switch: undoing a starter run can switch back later, under the programme row lock.
+      idempotencyKey: `program-switch:${id}:${now.getTime()}`,
       note: PROGRAM_SWITCHED_NOTE,
       now,
     });
   }
+}
+
+/** What a mode switch would do now: nothing to clear, take back hidden points, or be refused (ADR-075). */
+export type ModeSwitchState = "free" | "zero" | "locked";
+
+async function switchBlockers(db: CrmConn, merchantId: string): Promise<{ held: boolean; redeemed: boolean }> {
+  const [held, redeemed] = await Promise.all([
+    db.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", merchantId).where("status", "=", "held").executeTakeFirst(),
+    db.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", merchantId).where("kind", "=", "redeem").executeTakeFirst(),
+  ]);
+  return { held: Boolean(held), redeemed: Boolean(redeemed) };
+}
+
+function switchState(neverSaved: boolean, anyBalance: boolean, blockers: { held: boolean; redeemed: boolean }): ModeSwitchState {
+  if (!anyBalance && !blockers.held) return "free";
+  return neverSaved && !blockers.held && !blockers.redeemed ? "zero" : "locked";
+}
+
+/** For Poin & hadiah: whether the mode radios can switch, and whether a switch clears hidden points. */
+export async function modeSwitchState(db: CrmConn, merchantId: string): Promise<ModeSwitchState> {
+  const [row, holder] = await Promise.all([
+    db.selectFrom("crm_programs").select("saved_at").where("merchant_id", "=", merchantId).executeTakeFirst(),
+    db.selectFrom("crm_customers").select("id").where("merchant_id", "=", merchantId).where("points_balance", ">", "0").executeTakeFirst(),
+  ]);
+  return switchState(!row?.saved_at, Boolean(holder), await switchBlockers(db, merchantId));
 }
 
 const STAMP_REWARD_NAME_MAX = 80;

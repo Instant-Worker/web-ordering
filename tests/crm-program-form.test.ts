@@ -15,7 +15,9 @@ const PAGE = "src/app/admin/(app)/m/[merchant]/crm/program/page.tsx";
 
 function repeated(source: string, attribute: "name" | "id"): string[] {
   const values = [...source.matchAll(new RegExp(`\\b${attribute}="([^"]+)"`, "g"))].map((m) => m[1]);
-  return [...new Set(values.filter((value, i) => values.indexOf(value) !== i))];
+  // A radio group shares one name by design (Jenis program, #405); only the group's own name may repeat.
+  const radioNames = new Set([...source.matchAll(/<input[^>]*type="radio"[^>]*name="([^"]+)"/g)].map((m) => m[1]));
+  return [...new Set(values.filter((value, i) => values.indexOf(value) !== i && !(attribute === "name" && radioNames.has(value))))];
 }
 
 describe("Poin & hadiah programme form (#503 review)", () => {
