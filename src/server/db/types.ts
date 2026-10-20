@@ -1946,17 +1946,17 @@ export interface StoreCopies {
   undone_by: string | null;
 }
 
+export interface StoreDishNotSold {
+  created_at: Generated<Timestamp>;
+  dish_id: string;
+  store_id: string;
+}
+
 export interface StoreDishPrices {
   channel: string;
   dish_id: string;
   is_available: Generated<boolean>;
   price: Int8 | null;
-  store_id: string;
-}
-
-export interface StoreDishNotSold {
-  created_at: Generated<Timestamp>;
-  dish_id: string;
   store_id: string;
 }
 
