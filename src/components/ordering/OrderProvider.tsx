@@ -154,6 +154,7 @@ export function OrderProvider({
         serviceModes: tenant.serviceModes,
         menuFor: (mode) => (mode && menus[mode]) || firstMenu,
         now: Date.now(),
+        keepEmpty: true,
       });
     } catch {
       // Storage can be blocked; the cart then lasts for this visit only.
@@ -171,6 +172,8 @@ export function OrderProvider({
         if (over.length && entry.maxQtyPerItem !== undefined) {
           showToast(getOrderingCopy(storedLocale()).qtyOver(entry.maxQtyPerItem, over.map((dish) => dish.name)));
         }
+        // A line whose choices no longer fit the menu left the cart: say which dish, never silently (#525 QA N3).
+        if (restored.dropped.length) showToast(getOrderingCopy(storedLocale()).choicesChanged(restored.dropped));
       }
       setCartRestored(true);
     });

@@ -26,6 +26,11 @@ export interface RestoredCart {
    * line that tab removed from one it never saw. Null on a cart saved without it.
    */
   known: string[] | null;
+  /**
+   * The dishes of saved lines whose choices no longer fit the menu (an option gone, or taken more often
+   * than Studio now allows), dropped here, so the page can say so (#525 QA N3). One name per line.
+   */
+  dropped: string[];
 }
 
 /**
@@ -106,7 +111,14 @@ function readLine(value: unknown, tenantId: string): CartLine | null {
  */
 export function restoreCart(
   raw: string | null,
-  context: { tenantId: string; serviceModes: ServiceMode[]; menuFor: (mode: ServiceMode | null) => MenuSnapshot; now: number },
+  context: {
+    tenantId: string;
+    serviceModes: ServiceMode[];
+    menuFor: (mode: ServiceMode | null) => MenuSnapshot;
+    now: number;
+    /** Return an emptied cart rather than null when every line was dropped for changed choices, so the page can say so. */
+    keepEmpty?: boolean;
+  },
 ): RestoredCart | null {
   if (!raw) return null;
   let parsed: unknown;
@@ -124,18 +136,21 @@ export function restoreCart(
   const mode = context.serviceModes.includes(cart.serviceMode as ServiceMode) ? (cart.serviceMode as ServiceMode) : (context.serviceModes[0] ?? null);
   const menu = context.menuFor(mode);
   const items = new Map(menu.menuItems.map((item) => [item.id, item]));
+  const dropped: string[] = [];
   const lines = cart.lines
     .map((line) => readLine(line, context.tenantId))
     .filter((line): line is CartLine => {
       const item = line && items.get(line.menuItemId);
       if (!item) return false;
       // An option the menu no longer has there, or no longer lets be taken that often (#447), drops the line.
-      return line.selectedModifierOptions.every((option) => {
+      const fits = line.selectedModifierOptions.every((option) => {
         const found = findSelectedOption(item.modifierGroups, option);
         return found !== null && (option.quantity ?? 1) <= optionMaxQty(found.option);
       });
+      if (!fits) dropped.push(line.menuItemName);
+      return fits;
     });
-  if (!lines.length) return null;
+  if (!lines.length && !(context.keepEmpty && dropped.length)) return null;
 
   const attempt = stored.attempt as Record<string, unknown> | null;
   const known = stored.known;
@@ -143,6 +158,7 @@ export function restoreCart(
     cart: { tenantId: context.tenantId, serviceMode: mode, lines: repriceCartLines(lines, menu) },
     attempt: attempt && isText(attempt.signature) && isText(attempt.key) ? { signature: attempt.signature, key: attempt.key } : null,
     known: Array.isArray(known) && known.length <= KNOWN_IDS_MAX && known.every(isText) ? [...known] : null,
+    dropped,
   };
 }
 

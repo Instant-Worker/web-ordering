@@ -225,6 +225,27 @@ describe("an option taken more than once (#447)", () => {
     const lowered = { ...menu, menuItems: [{ ...menuItem, modifierGroups: [{ ...topping(menuItem), modifierOptions: topping(menuItem).modifierOptions.map((o) => ({ ...o, maxQty: 2 })) }] }] };
     expect(restoreCart(serializeCart(cart, null, context.now), { ...context, menuFor: () => lowered })).toBeNull();
   });
+
+  it("names the dishes it drops for changed choices when asked to keep an emptied cart, and drops nothing silently (#525 QA N3)", () => {
+    const menuItem = item("esteh");
+    const menu = { id: "db:s:dine_in", tenantId: "m", categories: [], menuItems: [menuItem] } as unknown as MenuSnapshot;
+    const context = { tenantId: "m", serviceModes: ["DINE_IN" as const], menuFor: () => menu, now: 1_000_000 };
+    const selections = setOptionQty(toggleOption({}, [], topping(menuItem), "o-boba"), [], topping(menuItem), "o-boba", 3);
+    const plain = { ...lineFor(menuItem, {}), id: "line-2" };
+    const cart = { tenantId: "m", serviceMode: "DINE_IN" as const, lines: [lineFor(menuItem, selections), plain] };
+    const lowered = { ...menu, menuItems: [{ ...menuItem, modifierGroups: [{ ...topping(menuItem), modifierOptions: topping(menuItem).modifierOptions.map((o) => ({ ...o, maxQty: 2 })) }] }] };
+
+    const partly = restoreCart(serializeCart(cart, null, context.now), { ...context, menuFor: () => lowered });
+    expect(partly?.cart.lines.map((l) => l.id)).toEqual(["line-2"]);
+    expect(partly?.dropped).toEqual(["Es Teh"]);
+
+    const onlyBoba = { ...cart, lines: [cart.lines[0]] };
+    const emptied = restoreCart(serializeCart(onlyBoba, null, context.now), { ...context, menuFor: () => lowered, keepEmpty: true });
+    expect(emptied?.cart.lines).toEqual([]);
+    expect(emptied?.dropped).toEqual(["Es Teh"]);
+    // Reverse: a cart where every choice still fits drops nothing.
+    expect(restoreCart(serializeCart(cart, null, context.now), context)?.dropped).toEqual([]);
+  });
 });
 
 describe("options Studio marks as preselected (#447)", () => {

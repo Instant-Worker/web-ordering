@@ -128,6 +128,9 @@ const id = {
   optionFewer: (option: string) => `Kurangi ${option}`,
   optionMore: (option: string) => `Tambah ${option}`,
   optionCount: (count: number, option: string) => `${option} ${count}×`,
+  /** A saved cart line whose choices no longer fit the menu, dropped when the page loads (#525 QA N3). */
+  choicesChanged: (dishes: readonly string[]) =>
+    `Pilihan untuk ${new Intl.ListFormat("id", { type: "conjunction" }).format([...new Set(dishes)])} berubah di menu, jadi dikeluarkan dari keranjang. Silakan tambahkan lagi.`,
   noteLabel: "Catatan untuk dapur",
   notePlaceholder: "Contoh: tidak pedas, saus dipisah",
   addNote: "Tambah catatan",
@@ -665,6 +668,8 @@ const en: OrderingCopy = {
   optionFewer: (option) => `Fewer ${option}`,
   optionMore: (option) => `More ${option}`,
   optionCount: (count, option) => `${option} ${count}×`,
+  choicesChanged: (dishes) =>
+    `The choices for ${new Intl.ListFormat("en", { type: "conjunction" }).format([...new Set(dishes)])} changed on the menu, so we took them out of your cart. Please add them again.`,
   noteLabel: "Note for the kitchen",
   notePlaceholder: "For example: not spicy, sauce on the side",
   addNote: "Add a note",
