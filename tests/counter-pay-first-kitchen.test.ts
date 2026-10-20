@@ -18,6 +18,7 @@ const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
 const { hashPassword } = await import("@/server/auth/password");
 const { getGuestOrder } = await import("@/server/order/place");
+const { closeTableSession } = await import("@/server/counter/tables");
 type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
@@ -270,6 +271,35 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
       expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
       expect(await row(id)).toMatchObject({ payment_status: "paid" });
       expect(await posJobs(id)).toHaveLength(1);
+    });
+
+    /** Closing as a cashier whose role holds only these permissions, in a command's transaction. */
+    const closeAs = (permissions: string[], tableSessionId: string) =>
+      db.transaction().execute((trx) => closeTableSession({ ...till(), db: trx, actor: { ...till().actor, permissions: new Set(permissions) } }, { tableSessionId }));
+
+    it("needs payment.take to close a bill that owes nothing, since closing it marks it paid (#556)", async () => {
+      const id = await place(TABLE_2, air, 0);
+      const tableSessionId = (await row(id)).table_session_id!;
+      await expect(closeAs(["table.manage"], tableSessionId)).rejects.toMatchObject({ code: "forbidden", details: { permission: "payment.take" } });
+      expect(await bill(tableSessionId)).toMatchObject({ status: "open" });
+      expect(await row(id)).toMatchObject({ payment_status: "on_bill" });
+      await closeAs(["table.manage", "payment.take"], tableSessionId);
+      expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
+      expect(await row(id)).toMatchObject({ payment_status: "paid" });
+    });
+
+    it("closes a paid bill, or an empty one, with table.manage alone (#556)", async () => {
+      const id = await place(TABLE_2, kopi, 40_000);
+      const paidBill = (await row(id)).table_session_id!;
+      await call("POST", "payments", { id: randomUUID(), tableSessionId: paidBill, method: "cash_at_counter", amount: 40_000, tendered: 40_000 });
+      await closeAs(["table.manage"], paidBill);
+      expect(await bill(paidBill)).toMatchObject({ status: "closed" });
+
+      const cancelled = await place(TABLE_2, kopi, 40_000);
+      const emptyBill = (await row(cancelled)).table_session_id!;
+      await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", cancelled).execute();
+      await closeAs(["table.manage"], emptyBill);
+      expect(await bill(emptyBill)).toMatchObject({ status: "cancelled" });
     });
 
     it("still refuses to close a bill that owes money", async () => {
