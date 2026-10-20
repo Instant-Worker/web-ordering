@@ -62,7 +62,7 @@ export function footerParts(input: { purpose: MessagePurpose; identity: EmailIde
     if (!input.unsubscribe) throw new Error("A promo email needs its unsubscribe link.");
     return { identity, reason: `Anda menerima email ini karena setuju menerima promo dari ${name} lewat email.`, unsubscribePage: input.unsubscribe.page };
   }
-  return { identity, reason: `Email ini dikirim karena Anda terdaftar sebagai member ${name}.`, unsubscribePage: null };
+  return { identity, reason: `Email ini dikirim karena Anda pelanggan ${name}.`, unsubscribePage: null };
 }
 
 /** The headers a promo needs (RFC 8058); none for an account email. */

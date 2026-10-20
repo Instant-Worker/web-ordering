@@ -23,7 +23,7 @@ describe("email envelope", () => {
     const email = buildEmail({ purpose: "transactional", body: "Poinmu bertambah.", identity, unsubscribe: links });
     expect(email.headers).toEqual({});
     expect(email.text).toContain("Nostro Cafe");
-    expect(email.text).toContain("Email ini dikirim karena Anda terdaftar sebagai member Nostro Cafe.");
+    expect(email.text).toContain("Email ini dikirim karena Anda pelanggan Nostro Cafe.");
     expect(email.text).not.toContain("Berhenti");
   });
 
@@ -44,7 +44,7 @@ describe("email envelope", () => {
 
   it("leaves out an identity line that is empty, and flattens one that holds line breaks or control characters", () => {
     const email = buildEmail({ purpose: "transactional", body: "Isi", identity: { senderName: "Nostro\r\nBcc: x@y.z", address: null, contact: "  " }, unsubscribe: null });
-    expect(email.text).toBe("Isi\n\n-- \nNostro Bcc: x@y.z\nEmail ini dikirim karena Anda terdaftar sebagai member Nostro Bcc: x@y.z.");
+    expect(email.text).toBe("Isi\n\n-- \nNostro Bcc: x@y.z\nEmail ini dikirim karena Anda pelanggan Nostro Bcc: x@y.z.");
   });
 
   it("builds both links from an https base and refuses anything else", () => {
