@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoSendBlock } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoConsentNote, promoSendBlock } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -234,6 +234,11 @@ export function QuickPromo({
         <p id={ids.group} className="admin-muted">
           {group.note}
         </p>
+        {promoConsentNote(group.noConsent) && (
+          <p className="crm-hint">
+            {promoConsentNote(group.noConsent)} <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.reward}>

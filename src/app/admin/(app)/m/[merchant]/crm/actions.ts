@@ -35,6 +35,8 @@ import { deleteSegment, parseSegmentRules, saveSegment } from "@/server/crm/segm
 import { getVoucherProgram, issueVoucher, listVoucherPrograms, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
 import { chancePercentToBp, saveWinCampaign, type WinCondition, type WinKind, type WinPrize } from "@/server/crm/win-campaigns";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { captureServerError } from "@/server/telemetry/posthog";
+import { refreshSuggestions } from "@/server/crm/suggestions";
 import type { CrmAction } from "@/lib/telemetry/events";
 import { CrmAssistantError, getCrmAssistant, parseMessageDraft } from "@/server/ai/crm-assistant";
 import { DRAFT_BRIEF_MAX } from "@/server/ai/crm-prompt";
@@ -299,10 +301,24 @@ export async function adjustPointsAction(slug: string, customerId: string, _prev
   });
 }
 
+/**
+ * A birthday or a promo consent can make a ready suggestion (#544 question): recount today's now
+ * instead of waiting for the nightly run, up to 20 hours away. The save already happened, so a
+ * failure here is reported, not shown.
+ */
+async function refreshReadySuggestions(crm: CrmDb, merchantId: string) {
+  try {
+    await refreshSuggestions(crm, merchantId, new Date());
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "refresh_suggestions" } });
+  }
+}
+
 export async function updateProfileAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
   return run("customer_profile_updated", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
     await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
+    await refreshReadySuggestions(crm, merchantId);
   });
 }
 
@@ -312,6 +328,7 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
     const channel = text(formData, "channel");
     if (channel !== "whatsapp" && channel !== "email") throw new InputError("Pilih WhatsApp atau email.");
     await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
+    await refreshReadySuggestions(crm, merchantId);
   });
 }
 

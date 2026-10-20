@@ -37,3 +37,12 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
   const held = state.measure && state.heldOut > 0 ? ` ${count(state.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : "";
   return `${count(state.audience)} orang sudah disaring: setuju terima promo, punya nomor${cap}.${held}`;
 }
+
+/**
+ * Who the count leaves out because they never agreed to receive promos (#544 point 10), or null when
+ * nobody is. Consent is recorded per customer, so the sentence says where.
+ */
+export function promoConsentNote(noConsent: number): string | null {
+  if (noConsent <= 0) return null;
+  return `${count(noConsent)} pelanggan belum setuju terima promo, jadi tidak dihitung. Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.`;
+}

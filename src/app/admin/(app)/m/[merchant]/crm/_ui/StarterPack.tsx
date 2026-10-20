@@ -161,13 +161,17 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
 export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory[] }) {
   const headingId = useId();
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
   if (!runs.length) return null;
   const undo = (runId: string) =>
     start(async () => {
       setError(null);
+      setDone(null);
       const result = await undoStarter(slug, runId);
-      if (!result.ok) setError(result.error);
+      // The persona test saw nothing change on screen after Batalkan here (#544, item 8).
+      if (result.ok) setDone("Dibatalkan. Pengaturan kembali seperti sebelumnya.");
+      else setError(result.error);
     });
   return (
     <section className="crm-card crm-section crm-starter-runs" aria-labelledby={headingId}>
@@ -192,6 +196,9 @@ export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory
           </li>
         ))}
       </ul>
+      <p className="admin-muted" role="status" aria-live="polite">
+        {done}
+      </p>
       {error && (
         <p className="admin-error" role="alert">
           {error}

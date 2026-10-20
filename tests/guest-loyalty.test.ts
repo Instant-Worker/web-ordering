@@ -353,7 +353,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
 
       const summary = await guestLoyalty(crm, { merchantId: MERCHANT, storeId: STORE, phone, now: NOON });
       expect(summary).toMatchObject({ active: true, requiresVerification: true });
-      expect(summary.member).toMatchObject({ firstName: "Rani", points: 250, pointsValue: 25_000, tier: { name: "Member", rank: 0 }, nextTier: { name: "Silver", remainingSpend: 1_000_000 } });
+      expect(summary.member).toMatchObject({ firstName: "Rani", points: 250, pointsValue: 25_000, tier: { name: "Pelanggan", rank: 0 }, nextTier: { name: "Silver", remainingSpend: 1_000_000 } });
       expect(summary.member!.nextExpiry?.points).toBe(250);
       expect(summary.member!.vouchers.map((v) => v.code)).toEqual([here.code]);
       const rewards = Object.fromEntries(summary.member!.rewards.map((r) => [r.name, r.affordable]));
@@ -578,7 +578,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       await identifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, verify: true, token, ip: nextIp() }, whatsapp, NOON);
       const verified = await verifyGuest(db, SLUG, TAKEAWAY, { phone: undefined, token, code: whatsapp.sent.at(-1)!.otp!.code, ip: nextIp() }, NOON);
       const view = await loyaltyView(db, SLUG, TAKEAWAY, verified.token, true, NOON);
-      expect(view).toMatchObject({ session: { verified: true }, canSpend: true, member: { firstName: "Rani", points: 500, tier: { name: "Member" } } });
+      expect(view).toMatchObject({ session: { verified: true }, canSpend: true, member: { firstName: "Rani", points: 500, tier: { name: "Pelanggan" } } });
       expect(view.member!.vouchers.map((voucher) => voucher.code)).toEqual([code]);
       // Without a WhatsApp sender the verified session still sees it: the code was checked when it was given.
       expect((await loyaltyView(db, SLUG, TAKEAWAY, verified.token, false, NOON)).member).toMatchObject({ points: 500 });

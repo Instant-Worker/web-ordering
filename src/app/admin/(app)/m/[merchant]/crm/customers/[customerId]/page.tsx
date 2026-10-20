@@ -10,7 +10,7 @@ import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { contactFor } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
-import { listCustomerMessages, promoCapDays } from "@/server/crm/messaging";
+import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
@@ -323,6 +323,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                     dishes={dishes}
                     defaultDishId={favouriteDish}
                     validDays={GIVE_VOUCHER_DAYS}
+                    guestCanUse={otpSendingAvailable()}
                   />
                   {issuable.length > 0 && (
                     <details className="crm-details" style={{ marginTop: 12 }}>

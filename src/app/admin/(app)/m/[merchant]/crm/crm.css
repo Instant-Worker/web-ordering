@@ -1868,6 +1868,11 @@
   border-radius: 10px;
 }
 
+/* .admin-check sets display: flex, which would otherwise beat the hidden attribute. */
+.crm .admin-check[hidden] {
+  display: none;
+}
+
 .crm-picked {
   margin-left: 6px;
   padding: 1px 8px;

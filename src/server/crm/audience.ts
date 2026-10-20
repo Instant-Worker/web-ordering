@@ -83,6 +83,43 @@ export async function promoAudience(
 }
 
 /**
+ * Customers of `rules` with a number who never agreed to receive promos by WhatsApp: the people a
+ * promo leaves out before any other filter. The promo screen names them, so "Semua · 0" is not a dead
+ * end for a new merchant whose guests were never asked (#544 point 10).
+ */
+export async function withoutPromoConsent(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date): Promise<number> {
+  const row = await db
+    .selectFrom("crm_customers as c")
+    .select((eb) => eb.fn.countAll<string>().as("n"))
+    .where(segmentCondition(rules, merchantId, now))
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("crm_identities as i")
+          .select(sql`1`.as("one"))
+          .where("i.merchant_id", "=", merchantId)
+          .whereRef("i.customer_id", "=", "c.id")
+          .where("i.kind", "=", "phone"),
+      ),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("crm_current_consents as cc")
+            .select(sql`1`.as("one"))
+            .whereRef("cc.customer_id", "=", "c.id")
+            .where("cc.channel", "=", "whatsapp")
+            .where("cc.purpose", "=", "marketing")
+            .where("cc.granted", "=", true),
+        ),
+      ),
+    )
+    .executeTakeFirstOrThrow();
+  return Number(row.n);
+}
+
+/**
  * How many people a "Kirim lagi" campaign reaches, for its toast (QA smoke of #511): its group, less
  * whoever `sendAgainSkips` leaves out, with the source's control group. Null for another merchant's.
  */
