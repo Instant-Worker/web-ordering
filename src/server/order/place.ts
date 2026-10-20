@@ -747,7 +747,7 @@ async function prepareGuestOrder(
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
   const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
-  const online = timing === "pay_per_order";
+  const paidOnline = timing === "pay_per_order";
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
 
@@ -857,7 +857,7 @@ async function prepareGuestOrder(
     charges: shown.totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: shown.totals.roundingAmount,
     grandTotal: shown.totals.grandTotal,
-    payment: online ? "online" : onBill ? "bill" : "counter",
+    payment: paidOnline ? "online" : onBill ? "bill" : "counter",
     nothingDue: shown.totals.grandTotal === 0,
     minOrderAmount: channel.minOrderAmount,
     preorder: preorder
@@ -870,6 +870,11 @@ async function prepareGuestOrder(
   }
   // The order mode's form, else the channel's own (ADR-038).
   const formTemplateId = entry.mode?.formTemplateId ?? channel.formTemplateId;
+  // An Rp0 order has nothing to pay, so it opens no payment: Midtrans refuses Rp0, and the order would be
+  // left waiting for a payment that cannot exist (#547). It is placed as an Rp0 order at the counter is,
+  // straight to the kitchen and, paid in full with nothing to pay, to the POS (`posPaid`). Never `paid`:
+  // no payment says so (CLAUDE.md).
+  const online = paidOnline && totals.grandTotal > 0;
   return { catalog, runtime, lines, totals, quote, onBill, online, promotions: saved.promotions, voucher, schedule: pickup.schedule, formTemplateId };
 }
 
