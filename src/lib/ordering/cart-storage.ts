@@ -28,7 +28,14 @@ export interface RestoredCart {
   known: string[] | null;
 }
 
-/** Enough for any cart a guest builds in one visit; older ids fall off first. */
+/**
+ * How many line ids a tab remembers in `known` (#500, #514). Older ids fall off first, which is a
+ * trade-off and not a guarantee: on a table kept open long enough for its tabs to have held more
+ * than 200 lines, a tab left open since the start can bring back a line another tab removed, once
+ * that line's id has fallen off the other tab's `known`. The cap keeps every save small, since the
+ * whole list is written with each change. A guest seeing a line come back can remove it again, and
+ * the server prices only what is sent at checkout, so nothing is ordered without being seen.
+ */
 export const KNOWN_IDS_MAX = 200;
 
 /** One cart per merchant, store and table: a cart from table 3 does not follow the guest to the takeaway link. */

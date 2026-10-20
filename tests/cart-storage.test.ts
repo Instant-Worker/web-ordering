@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CART_MAX_AGE_MS, cartStorageKey, restoreCart, serializeCart } from "@/lib/ordering/cart-storage";
 import type { CartLine, CartState, MenuItem, MenuSnapshot } from "@/types/ordering";
@@ -71,5 +73,33 @@ describe("sameCartLines (#390 review)", () => {
     expect(sameCartLines([a, b], [b, reordered])).toBe(true);
     expect(sameCartLines([a, b], [a, { ...b, quantity: 3 }])).toBe(false);
     expect(sameCartLines([a], [a, b])).toBe(false);
+  });
+});
+
+describe("the ids a tab remembers (#514)", () => {
+  const ids = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `line-${from + i}` }) as CartLine);
+
+  it("keeps the newest KNOWN_IDS_MAX ids and lets the oldest fall off, the trade-off named on the constant", async () => {
+    const { KNOWN_IDS_MAX, rememberLineIds } = await import("@/lib/ordering/cart-storage");
+    const known = rememberLineIds(rememberLineIds([], ids(KNOWN_IDS_MAX)), ids(5, KNOWN_IDS_MAX));
+    expect(known).toHaveLength(KNOWN_IDS_MAX);
+    expect(known).not.toContain("line-0");
+    expect(known.at(-1)).toBe(`line-${KNOWN_IDS_MAX + 4}`);
+  });
+
+  it("does not drop an id that is still in the cart, however many others came after it", async () => {
+    const { KNOWN_IDS_MAX, rememberLineIds } = await import("@/lib/ordering/cart-storage");
+    let known = rememberLineIds([], ids(1));
+    known = rememberLineIds(known, ids(KNOWN_IDS_MAX, 1));
+    // line-0 is still in this tab's cart: remembering the cart again moves it to the newest end.
+    known = rememberLineIds(known, ids(1));
+    expect(known).toContain("line-0");
+    expect(known).toHaveLength(KNOWN_IDS_MAX);
+  });
+
+  it("names the trade-off where the cap is set", () => {
+    const source = readFileSync(join(process.cwd(), "src/lib/ordering/cart-storage.ts"), "utf8");
+    const doc = source.slice(0, source.indexOf("export const KNOWN_IDS_MAX"));
+    expect(doc.slice(doc.lastIndexOf("/**"))).toMatch(/trade-off/);
   });
 });
