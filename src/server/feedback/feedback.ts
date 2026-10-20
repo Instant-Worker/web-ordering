@@ -1,7 +1,7 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
-import { normalizeEmail } from "@/server/crm/contact";
+import { maskStaffEmail, maskStaffPhone, normalizeEmail, type ContactView } from "@/server/crm/contact";
 import type { StoreScope } from "@/server/crm/scope";
 import type { DB } from "@/server/db/types";
 import { csvLine } from "@/server/reports/csv";
@@ -316,6 +316,26 @@ export interface FeedbackRow {
   channel: string;
   storeId: string;
   storeName: string;
+  /** True when `contactValue` is masked for this viewer (`feedbackContact`); it then has no link. */
+  contactMasked: boolean;
+}
+
+/**
+ * The contact a guest left in their feedback, as a viewer may see it (#550, PM decision on #544).
+ * Staff who see customers' contacts in full see it in full. Staff who may only read CRM see it in full
+ * only for feedback from a branch they manage, since the guest asked that branch to contact them;
+ * otherwise masked. This is the contact typed into the feedback, never the customer's own number, and
+ * it unmasks nothing on the customer pages.
+ */
+export function feedbackContact(
+  row: { storeId: string; contactChannel: string | null; contactValue: string | null },
+  view: ContactView,
+  scope: StoreScope,
+): { value: string | null; masked: boolean } {
+  if (!row.contactValue) return { value: row.contactValue, masked: false };
+  if (view === "full" || (scope !== null && scope.includes(row.storeId))) return { value: row.contactValue, masked: false };
+  const value = row.contactChannel === "email" ? maskStaffEmail(row.contactValue) : maskStaffPhone(row.contactValue);
+  return { value, masked: true };
 }
 
 function rows(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope) {
@@ -339,14 +359,16 @@ function rows(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope:
     .orderBy("f.id");
 }
 
-function toRow(row: Awaited<ReturnType<ReturnType<typeof rows>["execute"]>>[number]): FeedbackRow {
+function toRow(row: Awaited<ReturnType<ReturnType<typeof rows>["execute"]>>[number], view: ContactView, scope: StoreScope): FeedbackRow {
+  const contact = feedbackContact({ storeId: row.store_id, contactChannel: row.contact_channel, contactValue: row.contact_value }, view, scope);
   return {
     id: row.id,
     createdAt: new Date(row.created_at),
     rating: row.rating,
     comment: row.comment,
     contactChannel: row.contact_channel,
-    contactValue: row.contact_value,
+    contactValue: contact.value,
+    contactMasked: contact.masked,
     orderId: row.order_id,
     orderNo: row.order_no,
     channel: row.channel,
@@ -361,6 +383,8 @@ export async function listFeedback(
   filter: FeedbackFilter,
   scope: StoreScope,
   page: { page: number; pageSize: number },
+  /** "masked" for staff who may only read CRM: see `feedbackContact`. */
+  contact: ContactView = "full",
 ): Promise<{ items: FeedbackRow[]; total: number }> {
   const [items, total] = await Promise.all([
     rows(db, merchantId, filter, scope)
@@ -371,7 +395,7 @@ export async function listFeedback(
       .select((eb) => eb.fn.countAll<string>().as("count"))
       .executeTakeFirstOrThrow(),
   ]);
-  return { items: items.map(toRow), total: Number(total.count) };
+  return { items: items.map((row) => toRow(row, contact, scope)), total: Number(total.count) };
 }
 
 /** A spreadsheet holds this many rows comfortably; a longer range is narrowed by date. */
@@ -383,8 +407,14 @@ const CONTACT_LABELS: Record<string, string> = { whatsapp: "WhatsApp", email: "E
 const wib = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** The export as CSV lines (header first), for `csvResponse`, which adds the byte order mark. */
-export async function feedbackCsvLines(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope: StoreScope): Promise<string[]> {
-  const found = (await rows(db, merchantId, filter, scope).limit(FEEDBACK_EXPORT_MAX).execute()).map(toRow);
+export async function feedbackCsvLines(
+  db: Kysely<DB>,
+  merchantId: string,
+  filter: FeedbackFilter,
+  scope: StoreScope,
+  contact: ContactView = "full",
+): Promise<string[]> {
+  const found = (await rows(db, merchantId, filter, scope).limit(FEEDBACK_EXPORT_MAX).execute()).map((row) => toRow(row, contact, scope));
   return [
     csvLine(["Waktu (WIB)", "Cabang", "No. pesanan", "Cara pesan", "Nilai", "Komentar", "Kontak lewat", "Kontak"]),
     ...found.map((row) =>

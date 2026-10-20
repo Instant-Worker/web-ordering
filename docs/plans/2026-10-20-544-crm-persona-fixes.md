@@ -38,9 +38,9 @@ The CRM PM ran the five personas of spec §7 against production after #511 (repo
 
 - #549 is point 4; #551 items 1–2 (Kirim promo link, "gratis croissant" for a dish not on the menu) and the `{{tier}}` label land in unit 1.
 - Suggestions also refresh when Studio saves a birthday or a promo consent (unit 4), so the answer can be checked the same day.
-- The feedback page's "Minta dihubungi" contact stays unmasked for `crm.read`: the guest asked to be contacted. For the PM to confirm.
+- The feedback page's "Minta dihubungi" contact (PM decision): staff with `crm.read` alone see it in full only on feedback from a branch they manage, in the list and the file; elsewhere it is masked (`feedbackContact`). It is the contact the guest typed into the feedback and unmasks nothing on the customer pages.
 - Sub-tab pages are linked from their tab's page by a "Lihat juga" line (`TabPages`); the desktop panel opens at 1100px and wider.
-- A merchant with a saved programme but no points reward has no one-tap way to add one; Paket awal covers merchants that have not started (1 tap on Hari ini, Ringkasan or Poin & hadiah). Left for a follow-up.
+- A merchant with a saved programme but no points reward has no quick way to add one; Paket awal covers merchants that have not started (1 tap on Hari ini, Ringkasan or Poin & hadiah). Follow-up issue, to be done with #405.
 
 ## Definition of Done
 
