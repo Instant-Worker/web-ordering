@@ -136,6 +136,18 @@ describe("owner copy in Studio", () => {
     expect(found).toEqual([]);
   });
 
+  // QA of #533: the guard reads "order-" as a key, so the Pesanan download was still order-….csv. The
+  // file name is what the owner sees in their downloads.
+  it("names every CSV download in the owner's words", () => {
+    const found: string[] = [];
+    for (const fileName of files("src/app/admin")) {
+      for (const match of readFileSync(fileName, "utf8").matchAll(/csvResponse\(\s*`([^`$]*)/g)) {
+        if (/\b(order|orders|sales|report|profit|feedback)\b/i.test(match[1])) found.push(`${fileName}: ${match[1]}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
   it("calls them pesanan on the Pesanan page, as the menu does", () => {
     const page = "src/app/admin/(app)/m/[merchant]/orders/page.tsx";
     // Class names and keys ("reports-order") are not copy.

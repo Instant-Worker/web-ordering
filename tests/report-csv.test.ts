@@ -62,9 +62,9 @@ describe("CSV fields", () => {
       yield csvLine(["Dish", "Qty"]);
       yield csvLine(["Es Kopi Susu Gula Aren", 3]);
     }
-    const response = await csvResponse("order-nostro-2026-10-01.csv", lines());
+    const response = await csvResponse("pesanan-nostro-2026-10-01.csv", lines());
     expect(response.headers.get("content-type")).toBe("text/csv; charset=utf-8");
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="order-nostro-2026-10-01.csv"');
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="pesanan-nostro-2026-10-01.csv"');
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)).toBe(`${CSV_BOM}Dish,Qty\r\nEs Kopi Susu Gula Aren,3\r\n`);
