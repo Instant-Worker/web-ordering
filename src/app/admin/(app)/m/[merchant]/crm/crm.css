@@ -1901,3 +1901,9 @@
 .crm-levels-line {
   margin: 12px 0 0;
 }
+
+/* "Ubah di Poin & hadiah" lands on this field: keep it below the sticky header (58px) and the
+   sticky CRM tabs (48px links + 16px padding), with some room (QA re-smoke of #511, R1). */
+#promo-cap {
+  scroll-margin-top: 136px;
+}

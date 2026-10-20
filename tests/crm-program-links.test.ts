@@ -23,3 +23,27 @@ describe("'Ubah di Poin & hadiah' opens Batas promo (QA smoke of #511, S2)", () 
     expect(page).toContain('id="promo-cap"');
   });
 });
+
+describe("Batas promo lands below the sticky bars (QA re-smoke of #511, R1)", () => {
+  const css = readFileSync("src/app/admin/(app)/m/[merchant]/crm/crm.css", "utf8");
+  const px = (rule: string, prop: string) => {
+    const body = css.match(new RegExp(`(^|\\n)${rule.replace(/[.#]/g, "\\$&")} \\{([^}]*)\\}`))?.[2] ?? "";
+    const value = body.match(new RegExp(`(^|\\s)${prop}:\\s*(\\d+)px`))?.[2];
+    return value === undefined ? null : Number(value);
+  };
+
+  it("gives #promo-cap a scroll margin taller than the header and the CRM tabs together", () => {
+    const tabsTop = px(".crm-tabs", "top");
+    const tabLink = px(".crm-tabs a", "min-height");
+    expect(tabsTop).not.toBeNull();
+    expect(tabLink).not.toBeNull();
+    const margin = px("#promo-cap", "scroll-margin-top");
+    expect(margin).not.toBeNull();
+    // The tabs' own padding is 8px above and below.
+    expect(margin!).toBeGreaterThanOrEqual(tabsTop! + tabLink! + 16);
+  });
+
+  it("reads no margin for a rule that has none (the reverse case)", () => {
+    expect(px(".crm-tabs", "scroll-margin-top")).toBeNull();
+  });
+});
