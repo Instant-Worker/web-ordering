@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROGRAM, defaultModeFor, promoCapForForm, stampsForOrder, validateProgram } from "@/server/crm/program";
 import { BUSINESS_TYPES } from "@/server/onboarding/profile";
+import { loyaltyWords, stampProgress } from "@/server/crm/labels";
 
 vi.mock("server-only", () => ({}));
 
@@ -129,5 +130,60 @@ describe("where a programme row is first created (#405 unit 5)", () => {
     expect(relay.indexOf("ensureMerchantProgram(")).toBeGreaterThan(0);
     expect(relay.indexOf("ensureMerchantProgram(")).toBeLessThan(relay.indexOf("applyOrderSnapshot("));
     expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/layout.tsx", "utf8")).toContain("ensureMerchantProgram(");
+  });
+});
+
+describe("Poin & hadiah offers the stamp card (#405 unit 6)", () => {
+  const source = readFileSync(PAGE, "utf8");
+  const action = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
+  /** The opening tag of the input with this name. */
+  const inputTag = (name: string) => source.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`, "s"))?.[0] ?? "";
+
+  it("opens with the two modes as radio choices, in PM CRM's words", () => {
+    expect(source).toMatch(/name="mode"[\s\S]*?value="stamps"|value="stamps"[\s\S]*?name="mode"/);
+    expect(source).toContain("Stempel (beli X gratis 1)");
+    expect(source).toContain("Poin (dari nilai belanja)");
+  });
+
+  it("asks for the minimum spend, stamps per card and the reward item, and the action saves them with the mode", () => {
+    for (const name of ["stampMinSpend", "stampsPerCard", "stampRewardDishId"]) expect(source).toContain(`name="${name}"`);
+    expect(action).toMatch(/mode: /);
+    expect(action).toMatch(/stampMinSpend: /);
+    expect(action).toMatch(/stampsPerCard: /);
+    expect(action).toMatch(/stampRewardDishId: /);
+    expect(action).toMatch(/dishes: /);
+  });
+
+  it("puts no browser 'required' on a field the other mode hides, so Simpan aturan never fails silently (#511 R2)", () => {
+    for (const name of ["spendPerPoint", "stampMinSpend", "stampsPerCard"]) {
+      expect(inputTag(name), name).not.toBe("");
+      expect(inputTag(name), name).not.toMatch(/\brequired\b/);
+    }
+  });
+
+  it("shows the locked reason and support contact instead of a switch that would fail", () => {
+    expect(source).toContain("PROGRAM_MODE_LOCKED");
+    expect(source).toMatch(/modeSwitchState\(/);
+  });
+});
+
+describe("loyalty words by mode (#405 unit 6)", () => {
+  it("says stempel in stamp mode and poin in points mode", () => {
+    expect(loyaltyWords("stamps")).toMatchObject({ unit: "stempel", title: "Stempel", history: "Riwayat stempel", earn: "Dapat stempel dari pesanan" });
+    expect(loyaltyWords("points")).toMatchObject({ unit: "poin", title: "Poin", history: "Riwayat poin", earn: "Dapat dari pesanan" });
+  });
+
+  it("shows a card's progress, never more than a full card", () => {
+    expect(stampProgress(4, 9)).toBe("Stempel 4 dari 9");
+    expect(stampProgress(0, 9)).toBe("Stempel 0 dari 9");
+    expect(stampProgress(12, 9)).toBe("Stempel 9 dari 9");
+  });
+
+  it("is what the customer page and the points report read", () => {
+    const customer = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/[customerId]/page.tsx", "utf8");
+    const report = readFileSync("src/app/admin/(app)/m/[merchant]/crm/reports/points/page.tsx", "utf8");
+    expect(customer).toMatch(/loyaltyWords\(/);
+    expect(customer).toMatch(/stampProgress\(/);
+    expect(report).toMatch(/loyaltyWords\(/);
   });
 });

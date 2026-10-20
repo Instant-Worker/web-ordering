@@ -5,7 +5,7 @@ import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { debitPoints, listLedger } from "@/server/crm/points";
-import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
+import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
 import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
 import { markPhoneVerified } from "@/server/crm/guest";
@@ -398,6 +398,26 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       await ensureMerchantProgram(db, cafe.merchantId);
       const result = await applyOrderSnapshot(crm, orderSnapshot(cafe, { phone: nextPhone(), lines: [{ dish: "Kopi Susu", qty: 3 }], at: at(0) }), at(0));
       expect(await balance(result.customerId!)).toBe(1);
+    });
+  });
+
+  describe("what Poin & hadiah says about switching (#405 unit 6)", () => {
+    it("is free with no balances, zeroes hidden points before the first save, and is locked after it", async () => {
+      const menu = await merchant("status-ganti-mode");
+      expect(await modeSwitchState(crm, menu.merchantId)).toBe("free");
+      await memberWithPoints(menu);
+      expect(await modeSwitchState(crm, menu.merchantId)).toBe("zero");
+      await saveProgram(crm, menu.merchantId, PROGRAM_DEFAULTS);
+      expect(await modeSwitchState(crm, menu.merchantId)).toBe("locked");
+    });
+
+    it("is locked before the first save once anyone redeemed (PM condition)", async () => {
+      const menu = await merchant("status-pernah-tukar");
+      const customerId = await memberWithPoints(menu);
+      await inTransaction(crm, (trx) =>
+        debitPoints(trx, { merchantId: menu.merchantId, customerId, kind: "redeem", points: 1, idempotencyKey: `redeem-state:${customerId}`, now: at(0) }),
+      );
+      expect(await modeSwitchState(crm, menu.merchantId)).toBe("locked");
     });
   });
 });
