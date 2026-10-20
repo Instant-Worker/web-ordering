@@ -88,10 +88,19 @@ afterEach(async () => {
 describe("Isi pesan editor (#539)", () => {
   it("saves an edit by itself after a pause, and shows it in the WhatsApp preview", async () => {
     const save = vi.fn(async (input: { key: string; channel: string; body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
-    await render([text()], save);
-    await type(MINE);
-    expect(save).not.toHaveBeenCalled();
-    await wait(30);
+    // Fake timers: a busy CI worker can spend longer than the pause between typing and the first
+    // check, so real timers made "not yet saved" a race (CI on 1523e9e9).
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await render([text()], save);
+      await type(MINE);
+      await act(async () => void vi.advanceTimersByTime(9));
+      expect(save).not.toHaveBeenCalled();
+      await act(async () => void vi.advanceTimersByTime(1));
+    } finally {
+      vi.useRealTimers();
+    }
+    await wait(0);
     expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
     expect(host.textContent).toContain("Tersimpan otomatis");
     expect(host.querySelector(".crm-template-preview")!.textContent).toContain("Tim kami ikut senang");
