@@ -1,5 +1,5 @@
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
-import { contrast, mix, normalizeHex, textOn } from "@/lib/brand/palette";
+import { contrast, mix, normalizeHex, readableOn, textOn } from "@/lib/brand/palette";
 
 /**
  * The branded HTML email (#539, design canvas pm-1 and pm-2). One layout for every merchant: the
@@ -58,6 +58,8 @@ export interface EmailHtmlInput {
   purpose: "marketing" | "transactional";
   /** Owner emails are sent as Servana Studio, without the merchant's socials. */
   variant?: "merchant" | "studio";
+  /** Studio's preview: links stay visible but leave the Tab order, since they lead nowhere there. */
+  inert?: boolean;
 }
 
 /** The brand Servana's own emails to owners use (the daily summary). */
@@ -79,6 +81,8 @@ const LIGHT = { page: "#f3f1ee", card: "#ffffff", text: "#1d1c1a", muted: "#5f5c
 const DARK = { page: "#121110", card: "#1f1d1b", text: "#f1eee9", muted: "#b7b0a6", line: "#3a3734" };
 const FONT = "-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const MONO = "ui-monospace,'SF Mono',Menlo,Consolas,monospace";
+/** A long link or code breaks inside the column instead of widening it past a phone (QA smoke of #555). */
+const WRAP = "overflow-wrap:anywhere;word-break:break-word";
 
 const SOCIAL_NAMES: Record<BrandLinkKind, string> = {
   instagram: "Instagram",
@@ -124,7 +128,8 @@ export interface EmailColors {
 /** The colours the layout uses, from the brand's: the button text always reaches 4.5:1. */
 export function emailColors(brand: EmailBrand): EmailColors {
   const primary = normalizeHex(brand.primary) ?? SERVANA_STUDIO_BRAND.primary;
-  const primaryText = normalizeHex(brand.primaryText) ?? primary;
+  // The code and the card's dashed edge: at least 4.5:1 on white, whatever the brand passed (QA smoke of #555: a yellow edge was 1.43:1).
+  const primaryText = readableOn(normalizeHex(brand.primaryText) ?? primary, "#ffffff");
   return {
     primary,
     onPrimary: textOn(primary),
@@ -156,7 +161,7 @@ function paragraphs(text: string, color: string): string {
     .filter((p) => p.trim())
     .map(
       (p) =>
-        `<p class="em-text" style="margin:0 0 14px;font-size:16px;line-height:1.55;color:${color}">${bold(escapeHtml(p.trim())).replace(/\n/g, "<br>")}</p>`,
+        `<p class="em-text" style="margin:0 0 14px;font-size:16px;line-height:1.55;color:${color};${WRAP}">${bold(escapeHtml(p.trim())).replace(/\n/g, "<br>")}</p>`,
     )
     .join("");
 }
@@ -170,6 +175,7 @@ function firstSentence(text: string): string {
 /** The HTML email. The plain-text part beside it is #535's `buildEmail`. */
 export function renderEmailHtml(input: EmailHtmlInput): string {
   const studio = input.variant === "studio";
+  const tab = input.inert ? ' tabindex="-1"' : "";
   const brand = studio ? SERVANA_STUDIO_BRAND : input.brand;
   const c = emailColors(brand);
   const name = escapeHtml(brand.name.trim() || "Servana");
@@ -185,9 +191,9 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 
   const reward = input.reward
     ? `<tr><td style="padding:4px 32px 18px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-reward" style="border:2px dashed ${c.primary};border-radius:14px;background:${c.soft}"><tr><td align="center" style="padding:16px 18px;text-align:center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-reward" style="border:2px dashed ${c.primaryText};border-radius:14px;background:${c.soft}"><tr><td align="center" style="padding:16px 18px;text-align:center">
 <div class="em-muted" style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${LIGHT.muted}">Kode voucher</div>
-<div class="em-code" style="font-family:${MONO};font-size:28px;font-weight:800;letter-spacing:.14em;color:${c.primaryText};padding:4px 0">${escapeHtml(input.reward.code)}</div>
+<div class="em-code" style="font-family:${MONO};font-size:28px;font-weight:800;letter-spacing:.14em;color:${c.primaryText};padding:4px 0;${WRAP}">${escapeHtml(input.reward.code)}</div>
 <div class="em-text" style="font-size:14px;color:${LIGHT.text}">${escapeHtml(input.reward.summary)}</div>
 </td></tr></table></td></tr>`
     : "";
@@ -197,7 +203,7 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
     input.button && url
       ? `<tr><td align="center" style="padding:6px 32px 22px;text-align:center">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 auto"><tr><td style="border-radius:12px;background:${c.primary}">
-<a href="${escapeHtml(url)}" style="display:inline-block;padding:14px 28px;border-radius:12px;background:${c.primary};color:${c.onPrimary};font-size:16px;font-weight:800;text-decoration:none">${escapeHtml(input.button.label)}</a>
+<a href="${escapeHtml(url)}"${tab} style="display:inline-block;padding:14px 28px;border-radius:12px;background:${c.primary};color:${c.onPrimary};font-size:16px;font-weight:800;text-decoration:none">${escapeHtml(input.button.label)}</a>
 </td></tr></table>${
           input.button.note?.trim()
             ? `<div class="em-muted" style="padding-top:8px;font-size:13px;color:${LIGHT.muted}">${escapeHtml(input.button.note.trim())}</div>`
@@ -208,14 +214,14 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
   const socials = studio
     ? ""
     : brandLinks(brand)
-        .map((l) => `<a href="${escapeHtml(l.href)}" class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">${SOCIAL_NAMES[l.kind]}</a>`)
+        .map((l) => `<a href="${escapeHtml(l.href)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">${SOCIAL_NAMES[l.kind]}</a>`)
         .join(" &nbsp; ");
   const unsubscribe = input.purpose === "marketing" ? safeHttpsUrl(input.footer.unsubscribePage) : null;
   const footer = [
     socials ? `<div style="padding-bottom:8px">${socials}</div>` : "",
     input.footer.identity.length ? `<div style="padding-bottom:8px">${input.footer.identity.map(escapeHtml).join(" · ")}</div>` : "",
     `<div style="padding-bottom:8px">${escapeHtml(input.footer.reason)}${
-      unsubscribe ? ` <a href="${escapeHtml(unsubscribe)}" class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</a>` : ""
+      unsubscribe ? ` <a href="${escapeHtml(unsubscribe)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</a>` : ""
     }</div>`,
     `<div style="font-size:11px">Dikirim lewat Servana</div>`,
   ].join("");
@@ -236,7 +242,7 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 .em-text,.em-title,.em-name{color:${DARK.text}!important}
 .em-muted{color:${DARK.muted}!important}
 .em-line{border-color:${DARK.line}!important}
-.em-reward{background:${c.softDark}!important}
+.em-reward{background:${c.softDark}!important;border-color:${c.primaryTextDark}!important}
 .em-code{color:${c.primaryTextDark}!important}
 }
 </style>
@@ -251,10 +257,10 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 <td class="em-name" style="padding-left:10px;font-size:16px;font-weight:700;color:${LIGHT.text};vertical-align:middle">${name}</td>
 ${place ? `<td align="right" class="em-muted" style="font-size:13px;color:${LIGHT.muted};vertical-align:middle">${place}</td>` : ""}
 </tr></table></td></tr>
-<tr><td class="em-pad" style="padding:18px 32px 8px"><h1 class="em-title" style="margin:0 0 14px;font-size:28px;line-height:1.2;font-weight:800;color:${LIGHT.text}">${escapeHtml(input.subject)}</h1>${paragraphs(body, LIGHT.text)}</td></tr>
+<tr><td class="em-pad" style="padding:18px 32px 8px"><h1 class="em-title" style="margin:0 0 14px;font-size:28px;line-height:1.2;font-weight:800;color:${LIGHT.text};${WRAP}">${escapeHtml(input.subject)}</h1>${paragraphs(body, LIGHT.text)}</td></tr>
 ${reward}
 ${button}
-<tr><td class="em-pad em-line em-muted" style="padding:22px 32px 26px;border-top:1px solid ${LIGHT.line};font-size:13px;line-height:1.5;color:${LIGHT.muted}">${footer}</td></tr>
+<tr><td class="em-pad em-line em-muted" style="padding:22px 32px 26px;border-top:1px solid ${LIGHT.line};font-size:13px;line-height:1.5;color:${LIGHT.muted};${WRAP}">${footer}</td></tr>
 </table>
 </td></tr></table>
 </body>

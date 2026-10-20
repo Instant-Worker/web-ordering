@@ -36,7 +36,8 @@ const sample = {
   summary: "Potongan Rp10.000",
   orderUrl: "https://contoh.example/pesan",
   place: null,
-  footer: { identity: ["Nostro Cafe"], reason: "Contoh.", unsubscribePage: "https://contoh.example/berhenti" },
+  footer: { identity: ["Nostro Cafe"], reason: "Anda menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.", unsubscribePage: "https://contoh.example/berhenti" },
+  accountFooter: { identity: ["Nostro Cafe"], reason: "Email ini dikirim karena Anda pelanggan Nostro Cafe.", unsubscribePage: null },
 };
 const brand = { name: "Nostro Cafe", logoUrl: null, primary: "#b44e2b", primaryText: "#9a3f20", instagram: null, tiktok: null, whatsapp: null, websiteUrl: null, mapsUrl: null };
 
@@ -154,5 +155,64 @@ describe("Isi pesan editor (#539)", () => {
     await render([text()], vi.fn(), vi.fn(), false);
     expect(area()).toBeNull();
     expect(host.textContent).toContain("Akun Anda hanya bisa melihat isi pesan.");
+  });
+
+  describe("a text typed less than a pause ago (QA smoke of #555)", () => {
+    const saving = () => vi.fn(async (input: { key: string; channel: string; body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+
+    it("saves at once when the owner picks another style", async () => {
+      const save = saving();
+      await render([text(), text({ key: "promo.birthday.formal" })], save);
+      await type(MINE);
+      await act(async () => button("Formal")!.click());
+      expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+      await wait(30);
+      expect(save).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves when the page is hidden or left, and when the editor goes away", async () => {
+      const save = saving();
+      await render([text()], save);
+      await type(MINE);
+      await act(async () => void window.dispatchEvent(new Event("pagehide")));
+      expect(save).toHaveBeenCalledTimes(1);
+      await type(`${MINE} Sampai jumpa.`);
+      await act(async () => root?.unmount());
+      root = null;
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(save).toHaveBeenLastCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: `${MINE} Sampai jumpa.` });
+    });
+
+    it("does not save a refused text on the way out", async () => {
+      const save = saving();
+      await render([text()], save);
+      await type("Halo {{nama}}, pakai sebelum {{tanggal_habis}} ya.");
+      await act(async () => void window.dispatchEvent(new Event("pagehide")));
+      expect(save).not.toHaveBeenCalled();
+    });
+  });
+
+  it("puts focus back on the text after a reset and after its undo", async () => {
+    const save = vi.fn(async (input: { body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+    const reset = vi.fn(async (): Promise<EditorResult> => ({ text: text(), previous: { subject: null, body: MINE } }));
+    await render([text({ body: MINE, edited: true })], save, reset);
+    await act(async () => button("Kembalikan ke teks awal")!.click());
+    await wait(30);
+    expect(document.activeElement).toBe(area());
+    await act(async () => button("Urungkan")!.click());
+    await wait(30);
+    expect(document.activeElement).toBe(area());
+  });
+
+  it("gives an automatic message's email preview the customer reason, never the promo one", async () => {
+    const auto = (channel: "whatsapp" | "email") =>
+      text({ key: "auto.first_order.santai", channel, subject: channel === "email" ? "Makasih sudah pesan di {{cabang}}" : null, body: "Halo Kak {{nama}}, makasih sudah pesan di {{cabang}}." });
+    await render([text(), text({ channel: "email", subject: "Selamat", defaultSubject: "Selamat" }), auto("whatsapp"), auto("email")]);
+    const item = [...host.querySelectorAll(".crm-texts-item")].find((b) => b.textContent === "Setelah pesanan pertama") as HTMLButtonElement;
+    await act(async () => item.click());
+    await act(async () => button("Email")!.click());
+    const html = host.querySelector("iframe")!.getAttribute("srcdoc")!;
+    expect(html).toContain("Email ini dikirim karena Anda pelanggan Nostro Cafe.");
+    expect(html).not.toMatch(/promo/i);
   });
 });

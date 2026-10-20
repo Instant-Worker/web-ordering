@@ -236,3 +236,21 @@ The owner wants bigger PRs: one goal, up to about 2,500 lines, at most 5 open. S
   - The Qontak rule "a registered body is never rewritten" is kept and tested.
   - D9 is kept: stored rows are never rewritten. The new defaults reach untouched rows at read time, as the PM approved ("Teks bawaan berlaku untuk merchant baru dan untuk merchant yang belum mengubah teksnya").
 - **Risk:** `db/migrations` only under option B, a small additive migration. Email rendering must escape every value; unit 3 tests injection.
+
+## QA smoke of #555 (20 Oct): what was fixed in PR 1, what moves
+
+All four S3s are fixed in #555, each with a test:
+- **Draft lost within the 700 ms pause.** The waiting text now saves at once when the owner picks another message, channel or style, when the page is hidden or left (`pagehide`, `visibilitychange`), and when the editor unmounts on a route change.
+- **Touch targets.** All controls in the editor are at least 44 px (`tests/crm-style-text-touch.test.ts`).
+- **Long links.** Long links and codes wrap inside the 600 px column (`overflow-wrap:anywhere`).
+- **Automatic-message preview.** Its footer gives the customer reason with no unsubscribe link, not the promo one.
+
+S4s, also fixed in #555:
+- A WhatsApp edit refused under Qontak or Meta writes no row.
+- Focus goes back to the text after a reset and after "Urungkan".
+- The code card's dashed edge uses the readable shade of the brand colour.
+- The preview's links leave the Tab order (`inert`).
+
+Moved or handled elsewhere:
+- **`{{tier}}` chip label.** #544 renames it to "Nama level". `{{tier}}` is already filled at send time from the customer's new level (`messaging.ts` enqueue; `tests/crm-core.test.ts` "Selamat, kamu Silver!").
+- **For PR 2 and QA.** Not tested yet: real sending, rendering in Gmail, Outlook and Apple Mail, an image logo, screen readers, and migration 0093 over existing data.

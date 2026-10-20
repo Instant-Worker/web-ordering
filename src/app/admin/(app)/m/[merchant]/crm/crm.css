@@ -2019,7 +2019,7 @@
 }
 
 .crm-seg button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 0;
   border-radius: 10px;
@@ -2044,7 +2044,7 @@
 }
 
 .crm-texts-chip {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border: 1.5px solid var(--crm-line);
   border-radius: 999px;
@@ -2102,7 +2102,7 @@
 }
 
 .crm-texts-insert .crm-vars button {
-  min-height: 36px;
+  min-height: 44px;
   border-color: var(--crm-accent);
   color: var(--crm-accent);
   font-family: inherit;
@@ -2119,6 +2119,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Every control here is at least 44 px (QA smoke of #555); Studio's phone block raises buttons to 48. */
+.crm-texts-actions .admin-button {
+  min-height: 44px;
 }
 
 .crm-texts-lock {
@@ -2153,7 +2158,7 @@
 }
 
 .crm-texts-toast button {
-  min-height: 40px;
+  min-height: 44px;
   margin-left: auto;
   padding: 0 12px;
   border: 0;

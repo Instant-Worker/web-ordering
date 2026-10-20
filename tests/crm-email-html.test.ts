@@ -119,4 +119,26 @@ describe("the branded HTML email (#539, pm-1)", () => {
     expect(bodyWithoutReward("Halo Kak Rani.", sentence)).toBe("Halo Kak Rani.");
     expect(bodyWithoutReward("Halo Kak Rani.", null)).toBe("Halo Kak Rani.");
   });
+
+  it("breaks a long link inside the column instead of widening it on a phone (QA smoke of #555)", () => {
+    const html = renderEmailHtml({ ...promo, reward: null, body: `Lihat https://www.instagram.com/${"a".repeat(80)}/ ya.` });
+    expect(html).toMatch(/<p class="em-text" style="[^"]*overflow-wrap:anywhere;word-break:break-word/);
+    expect(html).toMatch(/<h1 class="em-title" style="[^"]*overflow-wrap:anywhere/);
+    expect(html).toMatch(/border-top:1px solid #e7e3dc;[^"]*overflow-wrap:anywhere/);
+  });
+
+  it("draws the code card's edge at 3:1 or more on its own background, even for a light brand", () => {
+    for (const primary of ["#f6d74a", "#7fd3c4", "#ffffff", "#b44e2b"]) {
+      const c = emailColors({ ...brand, primary, primaryText: primary });
+      expect(contrast(c.primaryText, c.soft), primary).toBeGreaterThanOrEqual(3);
+      expect(renderEmailHtml({ ...promo, brand: { ...brand, primary, primaryText: primary } })).toContain(`border:2px dashed ${c.primaryText}`);
+    }
+  });
+
+  it("keeps the preview's links out of the Tab order, and the sent email's in it", () => {
+    const preview = renderEmailHtml({ ...promo, inert: true });
+    expect(preview.match(/<a /g)!.length).toBeGreaterThan(0);
+    expect(preview.match(/<a /g)!.length).toBe(preview.match(/<a href="[^"]*" tabindex="-1"/g)!.length);
+    expect(renderEmailHtml(promo)).not.toContain('tabindex="-1"');
+  });
 });

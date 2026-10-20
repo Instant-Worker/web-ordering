@@ -481,6 +481,12 @@ const LOCK_MESSAGE: Record<Exclude<StyleTextLock, null>, string> = {
   meta: "Dikunci karena WhatsApp lewat Meta. Daftarkan teks baru di Meta, lalu minta admin Servana memasukkan namanya.",
 };
 
+/** A WhatsApp text under Qontak or Meta is refused before anything is written (QA smoke of #555: no row for a refused request). */
+function refuseLockedProvider(channel: StyleTextChannel, provider: StyleTextProvider): void {
+  const lock = styleTextLock({ channel, providerTemplateName: null, whatsAppProvider: provider });
+  if (lock) throw new CrmError(LOCK_MESSAGE[lock], "conflict");
+}
+
 function styleOrThrow(key: string): MessageStyle {
   const style = findStyle(key);
   if (!style) throw new CrmError("Gaya pesan tidak dikenal.", "not_found");
@@ -508,6 +514,7 @@ export async function saveStyleText(
   if (input.channel !== "whatsapp" && input.channel !== "email") throw new CrmError("Pilih WhatsApp atau email.");
   const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)]);
   if (error) throw new CrmError(error);
+  refuseLockedProvider(input.channel, options.provider);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
   const lock = styleTextLock({ channel: input.channel, providerTemplateName: row.provider_template_name, whatsAppProvider: options.provider });
   if (lock) throw new CrmError(LOCK_MESSAGE[lock], "conflict");
@@ -539,6 +546,7 @@ export async function resetStyleText(
   options: { provider: StyleTextProvider; now?: Date },
 ): Promise<{ previous: { subject: string | null; body: string }; text: StyleText }> {
   const style = styleOrThrow(input.key);
+  refuseLockedProvider(input.channel, options.provider);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
   const lock = styleTextLock({ channel: input.channel, providerTemplateName: row.provider_template_name, whatsAppProvider: options.provider });
   if (lock) throw new CrmError(LOCK_MESSAGE[lock], "conflict");

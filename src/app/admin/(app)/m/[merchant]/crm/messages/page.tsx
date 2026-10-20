@@ -225,6 +225,8 @@ function editorSample(sender: string, now: Date): EditorSample {
       reason: `Anda menerima email ini karena setuju menerima promo dari ${sender} lewat email.`,
       unsubscribePage: `${SAMPLE_SITE}/berhenti`,
     },
+    // Automatic messages are not promos: the reason #535 gives them, and no unsubscribe link.
+    accountFooter: { identity: [sender], reason: `Email ini dikirim karena Anda pelanggan ${sender}.`, unsubscribePage: null },
   };
 }
 

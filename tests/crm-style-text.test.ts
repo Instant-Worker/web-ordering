@@ -183,6 +183,16 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     );
   });
 
+  it("writes nothing for a WhatsApp text refused under Qontak or Meta (QA smoke of #555)", async () => {
+    const fresh = promoStyleKey("loyal", "formal");
+    const count = () =>
+      crm.selectFrom("crm_message_templates").select("id").where("merchant_id", "=", other.merchantId).where("style_key", "=", fresh).where("channel", "=", "whatsapp").execute();
+    expect(await count()).toHaveLength(0);
+    await expect(saveStyleText(crm, other.merchantId, { key: fresh, channel: "whatsapp", subject: null, body: "Halo {{nama}}, salam dari {{cabang}}." }, { provider: "qontak", now: T0 })).rejects.toThrow(/Dikunci/);
+    await expect(resetStyleText(crm, other.merchantId, { key: fresh, channel: "whatsapp" }, { provider: "meta", now: T0 })).rejects.toThrow(/Dikunci/);
+    expect(await count()).toHaveLength(0);
+  });
+
   it("freezes the words the admin registered with Qontak", async () => {
     const registered = promoStyleKey("lapsed", "formal");
     const row = await ensureStyleTemplate(crm, other.merchantId, registered);

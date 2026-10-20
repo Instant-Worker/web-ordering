@@ -40,7 +40,10 @@ export interface EditorSample {
   summary: string;
   orderUrl: string | null;
   place: string | null;
+  /** The footer of a promo, with its reason and unsubscribe link. */
   footer: EmailFooterParts;
+  /** The footer of an automatic message: why a customer gets it, no unsubscribe link. */
+  accountFooter: EmailFooterParts;
 }
 
 const PROMO_ITEMS: Record<string, string> = {
@@ -152,12 +155,42 @@ export function StyleTextEditor({
   const editable = canEdit && current !== undefined && current.lock === null;
   const system = systemTexts.find((s) => s.id === systemId) ?? null;
 
-  useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-
   const keep = (text: EditorText) => setStore((map) => new Map(map).set(slot(text.channel, text.key), text));
 
+  // The text waiting for its pause before it saves. Leaving it (another style, channel or message, a
+  // route change, a reload or a hidden tab) saves it at once instead of dropping it (QA smoke of #555).
+  const pending = useRef<{ key: string; channel: StyleTextChannel; subject: string | null; body: string } | null>(null);
+  const flushRef = useRef<() => void>(() => {});
+  // Kept current after each render, so the listeners below always save with the latest `save`.
+  useEffect(() => {
+    flushRef.current = () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      const input = pending.current;
+      pending.current = null;
+      if (!input) return;
+      void save(input).then(
+        (result) => result.text && setStore((map) => new Map(map).set(slot(result.text!.channel, result.text!.key), result.text!)),
+        () => undefined,
+      );
+    };
+  });
+
+  useEffect(() => {
+    const flush = () => flushRef.current();
+    const hidden = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+      // Unmounting is a route change inside Studio: the waiting text still saves.
+      flush();
+    };
+  }, []);
+
   const pick = (next: () => void) => {
-    if (timer.current) clearTimeout(timer.current);
+    flushRef.current();
     setDraft(null);
     setState({ kind: "idle" });
     setUndo(null);
@@ -165,6 +198,7 @@ export function StyleTextEditor({
   };
 
   const send = async (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => {
+    pending.current = null;
     setState({ kind: "saving" });
     const result = await save(input);
     if (result.error || !result.text) return setState({ kind: "failed", message: result.error ?? "Belum tersimpan. Coba lagi." });
@@ -176,10 +210,12 @@ export function StyleTextEditor({
     setDraft(next);
     setUndo(null);
     if (timer.current) clearTimeout(timer.current);
+    pending.current = null;
     const message = styleTextError({ channel, subject: next.subject, body: next.body }, variables);
     if (message) return setState({ kind: "invalid", message });
     setState({ kind: "idle" });
     const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
+    pending.current = target;
     timer.current = setTimeout(() => void send(target), delay);
   };
 
@@ -197,6 +233,7 @@ export function StyleTextEditor({
 
   const restore = async () => {
     if (timer.current) clearTimeout(timer.current);
+    pending.current = null;
     setState({ kind: "saving" });
     const result = await reset({ key, channel });
     if (result.error || !result.text) return setState({ kind: "failed", message: result.error ?? "Belum tersimpan. Coba lagi." });
@@ -204,6 +241,8 @@ export function StyleTextEditor({
     setDraft(null);
     setState({ kind: "idle" });
     if (result.previous) setUndo({ key, channel, ...result.previous });
+    // The button stays, so keyboard focus moves to the text it just changed.
+    requestAnimationFrame(() => area.current?.focus());
   };
 
   const undoReset = async () => {
@@ -211,6 +250,8 @@ export function StyleTextEditor({
     const input = undo;
     setUndo(null);
     await send(input);
+    // "Urungkan" disappears with the toast; focus goes back to the text instead of the page.
+    requestAnimationFrame(() => area.current?.focus());
   };
 
   const editedItem = (it: Item) => it.styles.some((s) => (["whatsapp", "email"] as const).some((c) => store.get(slot(c, it.keyOf(s)))?.edited));
@@ -227,7 +268,8 @@ export function StyleTextEditor({
           body: filledBody,
           reward: body.includes("{{hadiah}}") ? { sentence: sample.rewardEmail, code: sample.code, summary: sample.summary } : null,
           button: purpose === "marketing" && sample.orderUrl ? { label: "Pesan sekarang", url: sample.orderUrl } : null,
-          footer: sample.footer,
+          footer: purpose === "marketing" ? sample.footer : sample.accountFooter,
+          inert: true,
           purpose,
         })
       : "";
