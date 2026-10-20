@@ -135,7 +135,7 @@ describe.skipIf(!testDatabaseUrl)("copying one store to many, with undo, against
     await db?.destroy();
   });
 
-  it("keeps each target's own prices by default, copies availability, and names what it kept", async () => {
+  it("keeps each target's own prices by default, starts every item it sells Tersedia (Habis is not copied), and names what it kept", async () => {
     const beforeRspi = await rowsOf(rspi);
     const { previews, results } = await push(owner, [bintaro, rspi]);
     const bintaroPreview = previews.find((p) => p.targetStoreId === bintaro)!.preview!;

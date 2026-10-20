@@ -288,7 +288,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const prices = group(preview, "prices");
     expect(prices.before).toContain("Kopi Susu Nostro (makan di tempat): harga dasar Rp28.000, tersedia");
     expect(prices.after).toContain("Kopi Susu Nostro (makan di tempat): Rp30.000, tersedia");
-    // PM, #421: Habis is not copied. Tebet's croissant is Habis for takeaway; Bintaro does not get that row.
+    // PM, #421: Habis is not copied. Tebet's croissant is Habis for takeaway; at Bintaro it starts Tersedia.
     expect([...prices.before, ...prices.after].join("\n")).not.toMatch(/tidak tersedia/);
     expect(prices.before).toContain("Butter Croissant: dijual");
     expect(prices.after).toContain("Butter Croissant: tidak dijual di toko ini");
@@ -341,6 +341,8 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.map((p) => [p.dish_id, p.channel, p.price === null ? null : Number(p.price), p.is_available]).sort()).toEqual(
       [
         [kopi, "dine_in", 30000, true],
+        // Habis at Tebet; Bintaro starts Tersedia (PM, #421).
+        [croissant, "takeaway", null, true],
       ].sort(),
     );
     const option = await db.selectFrom("option_price_overrides").select("price_delta").where("store_id", "=", bintaro).execute();
@@ -373,6 +375,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       ["merchant_rounding", bintaro],
       ["store_payment_methods", await methodId("qris")],
       ["store_payment_methods", await methodId("cash_at_counter")],
+      ["store_dish_prices", `${croissant}:takeaway`],
       ["store_dish_prices", `${kopi}:dine_in`],
       ["option_price_overrides", `${optionId}:all`],
       ["store_dish_not_sold", croissant],

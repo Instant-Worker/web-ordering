@@ -837,13 +837,10 @@ const prices: GroupOps<PricesState> = {
     };
   },
   // Keep: a dish or option price the target set itself stays; every other price follows the source.
-  // Habis is not copied (PM, #421): every item the target sells starts Tersedia, so a row left with
-  // no price of its own is the same as no row and is dropped.
+  // Habis is not copied (PM, #421): every item the target sells starts Tersedia. Rows are kept as they
+  // are otherwise, so the copy and its undo stay row for row.
   next: (source, target, ctx) => {
-    const sold = (state: PricesState): PricesState => {
-      const dishes = state.dishes.filter((d) => d.price !== null).map((d) => ({ ...d, is_available: true }));
-      return { ...state, dishes };
-    };
+    const sold = (state: PricesState): PricesState => ({ ...state, dishes: state.dishes.map((d) => ({ ...d, is_available: true })) });
     if (!ctx.keepTargetPrices) return sold(source);
     const ownDish = new Map(target.dishes.filter((d) => d.price !== null).map((d) => [`${d.dish_id}:${d.channel}`, d]));
     const dishes = source.dishes.map((d) => {
