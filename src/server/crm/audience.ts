@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import type { CrmConn } from "./db";
-import { inHoldout, promoCapDays, sendAgainSkips } from "./messaging";
+import { chainHoldoutIds, promoCapDays, sendAgainSkips } from "./messaging";
+import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { getSegment, segmentCondition, type SegmentRules } from "./segments";
 
 /**
@@ -13,15 +14,28 @@ export interface AudienceOptions {
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   holdoutPercent: number;
+  /** Kept for callers; the count no longer depends on it, since the group's size is fixed (#587 item 5). */
   seed: string;
   /** Left out before the control group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
   exclude?: ReadonlySet<string>;
+  /** A "Kirim lagi" keeps its source's comparison group: these people, where still eligible. */
+  heldOutIds?: ReadonlySet<string>;
 }
 
 /**
- * How many customers a WhatsApp send to `rules` reaches, and how many the control group keeps back.
- * The same filters `enqueueMessage` applies: an active customer with a number, marketing consent for
- * a promo, no promo within the cap, outside the control group drawn with `seed`.
+ * What a send again of `sourceCampaignId` leaves out and keeps back (#593 review): who the chain
+ * brought back or still holds its voucher, and the chain's comparison group.
+ */
+export async function sendAgainOptions(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<{ exclude: Set<string>; heldOutIds: Set<string> }> {
+  const [exclude, heldOutIds] = await Promise.all([sendAgainSkips(db, merchantId, sourceCampaignId, now), chainHoldoutIds(db, merchantId, sourceCampaignId)]);
+  return { exclude, heldOutIds };
+}
+
+/**
+ * How many customers a WhatsApp send to `rules` reaches, and how many the comparison group keeps back:
+ * the same filters `enqueueMessage` applies, and the same group size the send draws (`holdoutSize`,
+ * none under 20 people). The draw itself happens once, at send (`runDueCampaigns`), so the number on
+ * the screen does not change each time it is opened (#587 item 5).
  */
 export async function promoAudience(
   db: CrmConn,
@@ -30,55 +44,8 @@ export async function promoAudience(
   now: Date,
   options: AudienceOptions,
 ): Promise<{ audience: number; heldOut: number }> {
-  const marketing = options.purpose === "marketing";
-  const since = new Date(now.getTime() - Math.max(0, options.capDays) * 86_400_000);
-  const rows = await db
-    .selectFrom("crm_customers as c")
-    .select("c.id")
-    .where(segmentCondition(rules, merchantId, now))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("crm_identities as i")
-          .select(sql`1`.as("one"))
-          .where("i.merchant_id", "=", merchantId)
-          .whereRef("i.customer_id", "=", "c.id")
-          .where("i.kind", "=", "phone"),
-      ),
-    )
-    .$if(marketing, (q) =>
-      q.where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("crm_current_consents as cc")
-            .select(sql`1`.as("one"))
-            .whereRef("cc.customer_id", "=", "c.id")
-            .where("cc.channel", "=", "whatsapp")
-            .where("cc.purpose", "=", "marketing")
-            .where("cc.granted", "=", true),
-        ),
-      ),
-    )
-    .$if(marketing && options.capDays > 0, (q) =>
-      q.where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom("crm_messages as m")
-              .select(sql`1`.as("one"))
-              .where("m.merchant_id", "=", merchantId)
-              .whereRef("m.customer_id", "=", "c.id")
-              .where("m.purpose", "=", "marketing")
-              .where("m.status", "in", ["queued", "sent", "delivered", "read"])
-              .where("m.created_at", ">", since),
-          ),
-        ),
-      ),
-    )
-    .execute();
-  const kept = options.exclude ? rows.filter(({ id }) => !options.exclude!.has(id)) : rows;
-  let heldOut = 0;
-  for (const { id } of kept) if (inHoldout(options.seed, id, options.holdoutPercent)) heldOut++;
+  const kept = await eligibleCustomerIds(db, merchantId, rules, now, options);
+  const heldOut = drawHoldout(options.seed, kept, options.holdoutPercent, options.heldOutIds).size;
   return { audience: kept.length - heldOut, heldOut };
 }
 
@@ -133,9 +100,10 @@ export async function sendAgainAudience(db: CrmConn, merchantId: string, campaig
   if (!campaign) return null;
   const segment = await getSegment(db, merchantId, campaign.segment_id);
   if (!segment) return null;
-  const [capDays, exclude] = await Promise.all([
+  const [capDays, exclude, heldOutIds] = await Promise.all([
     promoCapDays(db, merchantId),
     campaign.source_campaign_id ? sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : Promise.resolve(new Set<string>()),
+    campaign.source_campaign_id ? chainHoldoutIds(db, merchantId, campaign.source_campaign_id) : Promise.resolve(undefined),
   ]);
   const counted = await promoAudience(db, merchantId, segment.rules, now, {
     purpose: "marketing",
@@ -143,6 +111,7 @@ export async function sendAgainAudience(db: CrmConn, merchantId: string, campaig
     holdoutPercent: campaign.holdout_percent,
     seed: campaign.holdout_seed ?? campaign.id,
     exclude,
+    heldOutIds,
   });
   return counted.audience;
 }

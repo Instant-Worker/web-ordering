@@ -521,8 +521,11 @@ function StampCard({ copy, card }: { copy: OrderingCopy; card: NonNullable<Loyal
         <p className="loyalty-stamps__full">{copy.loyalty.stamps.waitingReward}</p>
       ) : left > 0 ? (
         <p className="loyalty-stamps__note">{copy.loyalty.stamps.left(left)}</p>
-      ) : null}
-      {card.waitingVerification || card.waitingReward ? null : <small>{copy.loyalty.stamps.rewardNote}</small>}
+      ) : (
+        // Full and the reward is on sale again: the voucher comes with the next order, not "langsung" (#579 item 1).
+        <p className="loyalty-stamps__full">{copy.loyalty.stamps.fullNext}</p>
+      )}
+      {left > 0 && !card.waitingVerification && !card.waitingReward ? <small>{copy.loyalty.stamps.rewardNote}</small> : null}
     </div>
   );
 }

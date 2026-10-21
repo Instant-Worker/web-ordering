@@ -25,3 +25,21 @@ export const PROMO_GROUPS: readonly PromoGroup[] = [
 export function findPromoGroup(key: string): PromoGroup | null {
   return PROMO_GROUPS.find((g) => g.key === key) ?? null;
 }
+
+/** Rules compared as values: keys in any order, undefined left out. */
+function canonical(rules: unknown): string {
+  return JSON.stringify(rules, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)))
+      : value,
+  );
+}
+
+/**
+ * The chip a promo was sent to, from its group's stored rules, not its name (#593 review): "Kirim
+ * lagi" opens the screen on it. Null when the rules match no chip.
+ */
+export function promoGroupForRules(rules: SegmentRules, now: Date): PromoGroup | null {
+  const wanted = canonical(rules);
+  return PROMO_GROUPS.find((g) => canonical(g.rules(now)) === wanted) ?? null;
+}

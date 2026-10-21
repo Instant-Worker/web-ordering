@@ -26,6 +26,9 @@ export const AUTOMATION_SWITCHES: readonly AutomationSwitchSpec[] = [
   { trigger: "tier_upgraded", name: "Naik level", days: 0, cooldownDays: 0 },
 ];
 
+/** Automatic messages about points and levels, which a stamp programme does not have. */
+export const POINTS_ONLY_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["points_expiring", "tier_upgraded"]);
+
 export interface AutomationSwitch {
   trigger: AutomationTrigger;
   name: string;
@@ -38,7 +41,7 @@ export interface AutomationSwitch {
   channel: string;
 }
 
-/** The five switches with their state for this merchant. */
+/** The five switches with their state for this merchant; three in stamp mode. */
 export async function listAutomationSwitches(db: CrmConn, merchantId: string): Promise<AutomationSwitch[]> {
   const rows = await db
     .selectFrom("crm_automations as a")
@@ -47,7 +50,13 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
     .where("a.merchant_id", "=", merchantId)
     .orderBy("a.created_at")
     .execute();
-  return AUTOMATION_SWITCHES.map((spec) => {
+  const program = await db.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).executeTakeFirst();
+  // A stamp card has no points to expire and no levels (ADR-075): those two switches are left out,
+  // unless one is on, so the owner can still switch it off (#579 item 2).
+  const shownSpecs = AUTOMATION_SWITCHES.filter(
+    (spec) => program?.mode !== "stamps" || !POINTS_ONLY_TRIGGERS.has(spec.trigger) || rows.some((r) => r.trigger === spec.trigger && r.is_active),
+  );
+  return shownSpecs.map((spec) => {
     const own = rows.filter((r) => r.trigger === spec.trigger);
     const shown = own.find((r) => r.is_active) ?? own[0];
     return {

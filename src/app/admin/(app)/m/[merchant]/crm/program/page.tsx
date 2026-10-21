@@ -64,7 +64,8 @@ export default async function ProgramPage({
   const showAdvanced = advancedOpen(await searchParams) || cap.storedOutside;
   const words = loyaltyWords(program.mode);
   // The guest's button on the menu: "Stempel saya" for a stamp card (copy.loyalty.stamps.words.open, #573 U-C).
-  const guestButton = program.mode === "stamps" ? "Stempel saya" : "Poin saya";
+  // Inside the form it follows the mode picked there, saved or not (#587 item 7).
+  const guestButton = <ByMode stamps="Stempel saya" points="Poin saya" />;
   const reward = program.stampRewardProgramId ? await getVoucherProgram(crm, access.merchantId, program.stampRewardProgramId) : null;
   const rewardName = menu.dishes.find((d) => d.id === reward?.freeDishId)?.name ?? null;
   // The saved reward stays pickable when it runs out, so the other rules still save (T-31).
@@ -90,7 +91,8 @@ export default async function ProgramPage({
   const base = `/admin/m/${slug}/crm`;
 
   return (
-    <>
+    // A wrapper for the mode CSS outside the rules form; `display: contents` keeps the layout (#599).
+    <div className="crm-program-page">
       <header className="crm-head crm-rise">
         <div>
           <h1>Poin & hadiah</h1>
@@ -193,6 +195,10 @@ export default async function ProgramPage({
                 <input name="pointsExpiryMonths" inputMode="numeric" defaultValue={program.pointsExpiryMonths} required />
               </label>
             </div>
+            {/* Points mode has no reward field of its own yet (#558): say where the reward is made (#587 item 7). */}
+            <p className="admin-muted crm-points-only">
+              Hadiah yang ditukar dengan poin dibuat di <Link href={`${base}/vouchers`}>Voucher</Link>: isi &ldquo;Tukar dengan poin&rdquo;.
+            </p>
             <input type="hidden" name="minRedeemPoints" value={program.minRedeemPoints} />
             <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
             <label className="admin-check">
@@ -202,26 +208,27 @@ export default async function ProgramPage({
             <p id="redeem-verified-help" className="admin-muted">
               Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;. Selama belum ada pengirim WhatsApp, tombol
               &ldquo;{guestButton}&rdquo; dan kolom voucher tidak tampil untuk tamu. Mati: tamu bisa mencatatkan nomor HP di &ldquo;{guestButton}&rdquo;
-              tanpa kode. Apa pun setelan ini, {words.unit} dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan{" "}
-              {program.mode === "stamps" ? "kartu stempel, voucher, serta riwayat stempel" : "saldo, level, voucher, serta riwayat poin"} hanya bisa
+              tanpa kode. Apa pun setelan ini, <ByMode stamps="stempel" points="poin" /> dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan{" "}
+              <ByMode stamps="kartu stempel, voucher, serta riwayat stempel" points="saldo, level, voucher, serta riwayat poin" /> hanya bisa
               dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
             </p>
             {/* Not started yet: the switch stays out of sight and on, since saving these rules is what starts it. */}
             <label className="admin-check" hidden={!saved}>
-              <input type="checkbox" name="isActive" defaultChecked={saved?.isActive ?? true} /> Program {words.unit} aktif
+              <input type="checkbox" name="isActive" defaultChecked={saved?.isActive ?? true} /> Program <ByMode stamps="stempel" points="poin" /> aktif
             </label>
             {/* Open when "Ubah di Poin & hadiah" on the promo screen asks for it (`promoCapHref`). */}
             <details className="crm-details" open={showAdvanced}>
               <summary>Pengaturan lanjutan</summary>
               <div className="crm-details-body">
                 <div className="crm-fields">
-                  <label>
+                  {/* Points and levels only: a stamp card has neither (#588). Hidden by CSS, so no browser check (#511 R2). */}
+                  <label className="crm-points-only">
                     <span>Perkiraan nilai 1 poin (untuk laporan, Rp)</span>
-                    <input name="pointValue" inputMode="numeric" defaultValue={program.pointValue} required />
+                    <input name="pointValue" inputMode="numeric" defaultValue={program.pointValue} />
                   </label>
-                  <label>
+                  <label className="crm-points-only">
                     <span>Level dihitung dari belanja (bulan terakhir)</span>
-                    <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} required />
+                    <input name="tierWindowMonths" inputMode="numeric" defaultValue={program.tierWindowMonths} />
                   </label>
                   <label id="promo-cap">
                     <span>Batas promo: 1 promo per pelanggan setiap (hari)</span>
@@ -246,12 +253,22 @@ export default async function ProgramPage({
                 )}
                 <p id="promo-cap-help" className="admin-muted">
                   Pelanggan yang sudah menerima promo dalam jumlah hari ini dilewati saat promo berikutnya dikirim. Paling sedikit {PROMO_CAP_MIN_DAYS}{" "}
-                  hari, supaya tamu tidak menerima lebih dari satu promo seminggu. Ucapan ulang tahun dan pesan akun, seperti poin akan hangus, tetap
+                  hari, supaya tamu tidak menerima lebih dari satu promo seminggu. Ucapan ulang tahun dan pesan akun, seperti <ByMode stamps="stempel" points="poin" /> akan hangus, tetap
                   terkirim.
                 </p>
               </div>
             </details>
-            {canWrite && <SubmitButton>{saved ? "Simpan aturan" : "Simpan dan mulai program poin"}</SubmitButton>}
+            {canWrite && (
+              <SubmitButton>
+                {saved ? (
+                  "Simpan aturan"
+                ) : (
+                  <>
+                    Simpan dan mulai program <ByMode stamps="stempel" points="poin" />
+                  </>
+                )}
+              </SubmitButton>
+            )}
           </fieldset>
         </ActionForm>
       </section>
@@ -272,7 +289,9 @@ export default async function ProgramPage({
       <details className="crm-card crm-section crm-rise crm-details" style={{ "--i": 3 } as CSSProperties}>
         <summary>
           <strong>Hadiah lainnya</strong>
-          <span className="admin-muted">Level pelanggan dan kartu gosok</span>
+          <span className="admin-muted">
+            <ByMode stamps="Kartu gosok" points="Level pelanggan dan kartu gosok" />
+          </span>
         </summary>
         <div className="crm-details-body">
           <section className="crm-section" aria-labelledby="judul-kartu-gosok">
@@ -281,7 +300,10 @@ export default async function ProgramPage({
               <Link href={`${base}/win-campaigns`}>{winCampaigns.length ? "Lihat kartu gosok" : "Buat kartu gosok"}</Link>
             </header>
           </section>
-          <section className="crm-section" aria-labelledby="judul-level">
+          {/* A stamp card has no levels (ADR-075, #588). */}
+          {/* Levels belong to points: hidden by CSS for a stamp card, saved or only picked (#599). */}
+          {(
+          <section className="crm-section crm-points-only" aria-labelledby="judul-level">
             <header>
               <h3 id="judul-level">Level pelanggan</h3>
               <span className="admin-muted">Level pertama mulai dari Rp0. Pelanggan langsung dipindah saat level diubah.</span>
@@ -341,14 +363,27 @@ export default async function ProgramPage({
               </ActionForm>
             )}
           </section>
+          )}
         </div>
       </details>
 
       <StarterRuns slug={slug} runs={runs} />
 
       <p className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
-        <Link href={`${base}/reports/points`}>{words.history}</Link>
+        <Link href={`${base}/reports/points`}>
+          <ByMode stamps="Riwayat stempel" points="Riwayat poin" />
+        </Link>
       </p>
+    </div>
+  );
+}
+
+/** Words that follow the mode picked in the rules form, saved or not: CSS shows one (crm.css, #587 item 7). */
+function ByMode({ stamps, points }: { stamps: string; points: string }) {
+  return (
+    <>
+      <span className="crm-stamps-only">{stamps}</span>
+      <span className="crm-points-only">{points}</span>
     </>
   );
 }

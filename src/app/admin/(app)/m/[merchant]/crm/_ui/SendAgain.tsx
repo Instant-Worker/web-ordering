@@ -1,35 +1,14 @@
-"use client";
+import Link from "next/link";
+import { promoAgainHref } from "../_lib/promo-links";
 
-import { useState, useTransition } from "react";
-import { sendPromoAgain } from "../promo-actions";
-import { useSendToast } from "./SendToast";
-
-/** "Kirim lagi" on a sent promo: one tap, then "Batalkan" on the toast until the first message is claimed. */
+/**
+ * "Kirim lagi" on a sent promo: opens Kirim promo with the same group picked. It never sends by itself
+ * (#587 item 6, PM decision), so an old promo cannot go out again without the owner seeing the count.
+ */
 export function SendAgain({ slug, campaignId }: { slug: string; campaignId: string }) {
-  const toast = useSendToast(slug);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  // One key per tap that went through: a double tap is one promo (sendAgain's creation key).
-  const [creationKey, setCreationKey] = useState(() => `lagi-${crypto.randomUUID()}`);
-  const send = () =>
-    start(async () => {
-      setError(null);
-      const result = await sendPromoAgain(slug, campaignId, creationKey);
-      if (!result.ok) return setError(result.error);
-      toast.sending(result.campaignId, result.audience);
-      setCreationKey(`lagi-${crypto.randomUUID()}`);
-    });
   return (
-    <>
-      <button type="button" className="admin-button admin-button-quiet" onClick={send} disabled={pending}>
-        {pending ? "Menyiapkan…" : "Kirim lagi"}
-      </button>
-      {error && (
-        <p className="admin-error" role="alert">
-          {error}
-        </p>
-      )}
-      {toast.element}
-    </>
+    <Link href={promoAgainHref(`/admin/m/${slug}/crm`, campaignId)} className="admin-button admin-button-quiet admin-button-link">
+      Kirim lagi
+    </Link>
   );
 }

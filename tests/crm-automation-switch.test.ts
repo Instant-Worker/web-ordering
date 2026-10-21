@@ -54,6 +54,17 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
     expect(switches.every((s) => s.channel === "whatsapp")).toBe(true);
   });
 
+  it("leaves out Poin mau hangus and Naik level for a stamp card, unless one is on (#579 item 2)", async () => {
+    const shop = await seedMerchant(db, "kedai-saklar-stempel");
+    await crm.insertInto("crm_programs").values({ merchant_id: shop.merchantId, mode: "stamps" }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ mode: "stamps" })).execute();
+    expect((await listAutomationSwitches(crm, shop.merchantId)).map((s) => s.trigger)).toEqual(["first_order", "birthday", "inactive"]);
+    // One left on from points mode stays in the list, so the owner can switch it off.
+    await switchAutomation(crm, shop.merchantId, "tier_upgraded", true);
+    expect((await listAutomationSwitches(crm, shop.merchantId)).map((s) => s.trigger)).toEqual(["first_order", "birthday", "inactive", "tier_upgraded"]);
+    await switchAutomation(crm, shop.merchantId, "tier_upgraded", false);
+    expect((await listAutomationSwitches(crm, shop.merchantId)).map((s) => s.trigger)).not.toContain("tier_upgraded");
+  });
+
   it("switches the birthday greeting on in one tap, and a second tap changes nothing", async () => {
     await switchAutomation(crm, menu.merchantId, "birthday", true);
     await switchAutomation(crm, menu.merchantId, "birthday", true);

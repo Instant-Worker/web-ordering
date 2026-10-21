@@ -21,7 +21,7 @@ import {
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
-import { emailBrandFrom, loadOwnWhatsAppNumber, loadSenderNames } from "@/server/crm-bridge";
+import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
@@ -50,6 +50,9 @@ import { campaignStatus, type PromoGate } from "../_lib/campaign-status";
 import { promoGate } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
+import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
+
+const STAMP_HIDDEN_TEXTS = /^auto\.(points_expiring|tier_upgraded)\./;
 
 export const metadata = { title: "Pesan · Servana Studio" };
 
@@ -89,6 +92,17 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
 
 function ReportView({ report }: { report: CampaignReport }) {
   const lift = report.liftPoints;
+  // Nobody was held back (under 20 recipients, or measuring off): no comparison to show (#599).
+  if (report.holdout.customers === 0) {
+    return (
+      <p className="crm-hint" style={{ marginTop: 12 }}>
+        {formatNumber(report.treated.converted)} dari {formatNumber(report.treated.customers)} penerima datang lagi · {formatIdr(report.treated.revenue)}.
+        Tanpa kelompok pembanding, jadi tambahan dari promo ini tidak diukur. Dihitung sampai {formatDate(report.windowEndsAt)}. Voucher dipakai{" "}
+        {formatNumber(report.vouchersUsed)} dari {formatNumber(report.vouchersIssued)}.
+        {report.cost > 0 && ` Biaya kirim ${formatIdr(report.cost)}.`}
+      </p>
+    );
+  }
   return (
     <div className="crm-grid" style={{ marginTop: 12 }}>
       <div className="crm-compare">
@@ -178,7 +192,9 @@ function CampaignRow({
               { label: "Sampai", value: c.delivered, display: formatNumber(c.delivered), color: "var(--crm-good)" },
               { label: "Dibaca", value: c.read, display: formatNumber(c.read), color: "var(--crm-good)" },
               { label: "Gagal", value: c.failed, display: formatNumber(c.failed), color: "var(--crm-bad)" },
-              { label: "Tidak dikirim", value: c.suppressed, display: formatNumber(c.suppressed), color: "var(--crm-muted)" },
+              { label: "Tidak dikirim", value: c.suppressed - c.expired, display: formatNumber(c.suppressed - c.expired), color: "var(--crm-muted)" },
+              // Stopped trying (#593): not a failure, and not a refusal either (#599).
+              { label: "Kedaluwarsa, tidak dikirim", value: c.expired, display: formatNumber(c.expired), color: "var(--crm-muted)" },
               // Kept apart from refusals: the weekly limit protecting guests from too many promos.
               { label: "Sudah dapat promo minggu ini", value: c.capped, display: formatNumber(c.capped), color: "var(--crm-muted)" },
               { label: "Sengaja tidak dikirimi", value: c.holdout, display: formatNumber(c.holdout), color: "var(--crm-warm)" },
@@ -187,7 +203,12 @@ function CampaignRow({
         )}
         {showResults && report && campaign.startedAt && <ReportView report={report} />}
         <p className="admin-muted">
-          Ukur hasilnya {campaign.holdoutPercent}% · hitung yang kembali dalam {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
+          {campaign.holdoutPercent > 0 && (!campaign.startedAt || c.holdout > 0)
+            ? `Ukur hasilnya ${campaign.holdoutPercent}%`
+            : campaign.holdoutPercent > 0
+              ? `Tidak diukur: di bawah ${HOLDOUT_MIN_GROUP} penerima, semua dikirimi`
+              : "Tidak diukur"}{" "}
+          · hitung yang kembali dalam {campaign.attributionDays} hari · dibuat {formatDate(campaign.createdAt)}
         </p>
         {/* A sent promo can still be cancelled while some of its messages wait unclaimed (cancelCampaign). */}
         {canSend && (["draft", "scheduled", "sending"].includes(campaign.status) || (campaign.status === "sent" && c.unclaimed > 0)) && (
@@ -284,7 +305,14 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const fakeChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "fake");
   const channelNames = (list: readonly ("whatsapp" | "email")[]) => list.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" dan ");
   const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
-  const [styleTexts, brandRow, senderNames] = await Promise.all([listStyleTexts(crm, merchantId, provider), getBrand(getDb(), merchantId), loadSenderNames(getDb(), merchantId)]);
+  const [allStyleTexts, brandRow, senderNames, crmProgram] = await Promise.all([
+    listStyleTexts(crm, merchantId, provider),
+    getBrand(getDb(), merchantId),
+    loadSenderNames(getDb(), merchantId),
+    ensureMerchantProgram(getDb(), merchantId),
+  ]);
+  // A stamp card has no points to expire and no levels: their texts are not offered (#599, as the switches).
+  const styleTexts = crmProgram.mode === "stamps" ? allStyleTexts.filter((t) => !STAMP_HIDDEN_TEXTS.test(t.key)) : allStyleTexts;
   const sender = senderNameFor(senderNames, null);
   // Where "Kirim tes" sends a WhatsApp: the person's own number that agreed to the daily summary (#259).
   const ownWhatsApp = canSend ? await loadOwnWhatsAppNumber(getDb(), merchantId, access.membershipId) : null;
@@ -381,7 +409,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         )}
       </section>
 
-      <section className="crm-section crm-rise" style={{ "--i": 3 } as CSSProperties}>
+      <section id="pesan-otomatis" className="crm-section crm-rise" style={{ "--i": 3 } as CSSProperties}>
         <header className="crm-head">
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>

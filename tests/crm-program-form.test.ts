@@ -260,7 +260,8 @@ describe("no leftover poin words or levels on Studio screens in stamp mode (#573
     expect(page).not.toMatch(/>Riwayat poin</);
     expect(page).not.toContain("atau hadiah yang ditukar dengan poin.</p>");
     expect(page).not.toMatch(/&ldquo;Poin saya&rdquo;/);
-    expect(page).toMatch(/\{words\.history\}<\/Link>/);
+    // Follows the mode picked in the form, saved or not (#599).
+    expect(page).toContain('<ByMode stamps="Riwayat stempel" points="Riwayat poin" />');
   });
 
   it("disables a Habis or unsold item in the starter pack's Item lain picker, with the reason (T-31)", () => {

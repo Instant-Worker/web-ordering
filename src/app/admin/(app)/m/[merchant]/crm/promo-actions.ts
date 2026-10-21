@@ -6,11 +6,13 @@ import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { createQuickPromo, promoSendTime, sendAgain } from "@/server/crm/quick-promo";
+import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
-import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
-import { getCampaign, promoCapDays, senderModes } from "@/server/crm/messaging";
-import { senderOffMessage } from "./_lib/campaign-status";
+import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
+import { sendAgainOptions } from "@/server/crm/audience";
+import { sendAgainSource } from "@/server/crm/send-again-source";
+import { SEND_AGAIN_REFUSED } from "@/lib/crm/promo-copy";
+import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
 import { INTENT_MAX_LENGTH, checkPromoIntent, matchPromoIntent, type PromoIntent } from "@/server/crm/promo-intent";
@@ -39,18 +41,23 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const mode = senderModes().whatsapp;
     if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     const input = parseQuickPromoForm(form, hasPermission(access, "crm.write"), now);
-    const key = promoStyleKey(input.group.key, input.style);
+    // "Kirim lagi" (#593 review 5600304483): the source promo's own group, name and message kind,
+    // read from the campaign, whatever the form's chip says.
+    const source = input.sourceCampaignId ? await sendAgainSource(crm, merchantId, input.sourceCampaignId, now) : null;
+    if (input.sourceCampaignId && !source) throw new CrmError(SEND_AGAIN_REFUSED);
+    const kind = source ? source.kind : input.group.key;
+    const key = promoStyleKey(kind, input.style);
     const ready = await readyStyleKeys(crm, merchantId);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
-    const rules = input.group.rules(now);
+    const rules = source ? source.rules : input.group.rules(now);
     const dishIds = new Set(menu.dishes.map((d) => d.id));
     const created = await createQuickPromo(
       crm,
       merchantId,
       {
         creationKey: input.creationKey,
-        name: input.group.label,
+        name: source ? `${source.name.replace(/( · lagi)+$/, "").slice(0, 70)} · lagi` : input.group.label,
         rules,
         templateId: template.id,
         reward: input.reward,
@@ -59,6 +66,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
         holdoutSeed: input.holdoutSeed,
         attributionDays: SUGGESTION_ATTRIBUTION_DAYS,
         sendAt: input.sendAt,
+        sourceCampaignId: input.sourceCampaignId,
       },
       {
         segment: { tierIds: new Set(), dishIds, storeIds: new Set(stores.keys()) },
@@ -69,11 +77,13 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
       now,
     );
     // The toast's count, at the time the promo goes out, as createQuickPromo counted it.
-    const counted = await promoAudience(crm, merchantId, rules, promoSendTime(input.sendAt, now), {
+    const sendTime = promoSendTime(input.sendAt, now);
+    const counted = await promoAudience(crm, merchantId, rules, sendTime, {
       purpose: "marketing",
       capDays: await promoCapDays(crm, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed,
+      ...(input.sourceCampaignId ? await sendAgainOptions(crm, merchantId, input.sourceCampaignId, sendTime) : {}),
     });
     result = { campaignId: created.campaignId, audience: counted.audience };
   } catch (error) {
@@ -119,40 +129,4 @@ export async function readPromoSentence(slug: string, sentence: string): Promise
     trackAiUse(context, "pick_promo", { ok: false, reason: "provider" });
     return keywords();
   }
-}
-
-/**
- * "Kirim lagi" on a sent promo (#400 unit 5, spec §10 F): the same group, message, reward and control
- * group, without the customers it brought back or who still hold its voucher. Two taps: this button,
- * then the toast's time to undo.
- */
-export async function sendPromoAgain(slug: string, campaignId: string, creationKey: string): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
-  const context = await requireMerchant(slug);
-  const { access } = context;
-  const merchantId = access.merchantId;
-  if (!hasPermission(access, "crm.campaign") || (await crmStoreScope(merchantId, access.membershipId))) {
-    trackStaffActionDenied("campaign_scheduled", context);
-    return { ok: false, error: DENIED };
-  }
-  if (!/^[0-9a-f-]{36}$/i.test(String(campaignId ?? ""))) return { ok: false, error: "Promo tidak ditemukan." };
-  let created: string;
-  let audience: number;
-  try {
-    const crm = crmDb(getDb());
-    // The source promo's own channel, as the old form's actions ask: an email promo is not WhatsApp's.
-    const source = await getCampaign(crm, merchantId, campaignId);
-    const off = source && senderOffMessage(source.channel, senderModes());
-    if (off) throw new CrmError(off);
-    created = (await sendAgain(crm, merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
-    audience = (await sendAgainAudience(crm, merchantId, created, new Date())) ?? 0;
-  } catch (error) {
-    if (error instanceof CrmError) {
-      trackStaffActionRejected("campaign_scheduled", context, "rule");
-      return { ok: false, error: error.message };
-    }
-    throw error;
-  }
-  trackStaffAction("crm", "campaign_scheduled", context);
-  revalidatePath(`/admin/m/${slug}/crm`, "layout");
-  return { ok: true, campaignId: created, audience };
 }

@@ -68,9 +68,22 @@ describe("the stamp card on Poin saya (#405 unit 7)", () => {
 
   it("says a full card waits for verification, in PM CRM's exact words", () => {
     const html = render("stamps", member({ filled: 9, perCard: 9, waitingVerification: true }, 9));
-    expect(copy.loyalty.stamps.fullWaiting).toBe("Kartu penuh! Verifikasi nomor Anda untuk menerima hadiah");
+    expect(copy.loyalty.stamps.fullWaiting).toBe("Kartu penuh! Verifikasi nomormu untuk menerima hadiah");
     expect(html).toContain(copy.loyalty.stamps.fullWaiting);
     expect(count(html, /class="loyalty-stamp loyalty-stamp--filled"/g)).toBe(9);
+  });
+
+  it("never promises a voucher right away on a full card once the reward is back on sale (#579 item 1)", () => {
+    const html = render("stamps", member({ filled: 9, perCard: 9, waitingVerification: false, waitingReward: false }, 9));
+    expect(html).toContain(copy.loyalty.stamps.fullNext);
+    expect(html).not.toContain(copy.loyalty.stamps.rewardNote);
+    expect(html).not.toContain("langsung");
+  });
+
+  it("speaks to the guest as kamu in every stamp line, like the rest of the sheet (#579 item 3)", () => {
+    for (const [key, line] of Object.entries(copy.loyalty.stamps)) {
+      if (typeof line === "string") expect(line, key).not.toMatch(/\bAnda\b/);
+    }
   });
 
   it("does not say it waits when the card is not full (reverse case)", () => {
@@ -129,7 +142,7 @@ describe("an unverified number in stamp mode (#405, PM CRM: no exception to #365
   }
 
   it("asks to verify to see stamps and rewards, in PM CRM's words", () => {
-    expect(copy.loyalty.stamps.verifyToView).toBe("Verifikasi nomor Anda untuk melihat stempel dan hadiah.");
+    expect(copy.loyalty.stamps.verifyToView).toBe("Verifikasi nomormu untuk melihat stempel dan hadiah.");
     expect(renderUnverified(null)).toContain(copy.loyalty.stamps.verifyToView);
   });
 
@@ -185,7 +198,7 @@ describe("the stamp expiry line (PM CRM on QA S4 item 5)", () => {
 describe("a full card while the reward is not on sale (#573 U-A, review 5594572092 minor 1)", () => {
   it("says the reward is unavailable here and the stamps are kept, instead of promising a voucher", () => {
     const html = render("stamps", member({ filled: 9, perCard: 9, waitingVerification: false, waitingReward: true }, 9));
-    expect(copy.loyalty.stamps.waitingReward).toBe("Kartu penuh, hadiah sedang tidak tersedia di cabang ini. Stempel Anda tetap.");
+    expect(copy.loyalty.stamps.waitingReward).toBe("Kartu penuh, hadiah sedang tidak tersedia di cabang ini. Stempelmu tetap.");
     expect(html).toContain(copy.loyalty.stamps.waitingReward);
     expect(html).not.toContain(copy.loyalty.stamps.rewardNote);
   });

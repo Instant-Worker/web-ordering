@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -11,6 +11,7 @@ import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { whatsAppSegments } from "@/lib/crm/whatsapp-text";
+import { SEND_AGAIN_MISSING } from "@/lib/crm/promo-copy";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
@@ -56,11 +57,13 @@ export function QuickPromo({
   /** A sentence typed on Hari ini or Ringkasan (#544): read once on load, as if "Siapkan" was tapped. */
   initialSentence?: string | null;
 }) {
+  // "Kirim lagi" shows the source promo's own group, fixed: never a chip it might not match (#593 review 5600304483).
+  const again = screen.again;
   const firstGroup = screen.groups.find((g) => g.audience > 0) ?? screen.groups[0];
   const [groupKey, setGroupKey] = useState(firstGroup.key);
   const [reward, setReward] = useState<RewardChoice>(screen.canReward ? "amount" : "none");
   const [dishId, setDishId] = useState(screen.dishes[0]?.id ?? "");
-  const [styleKey, setStyleKey] = useState<string>("santai");
+  const [styleKey, setStyleKey] = useState<string>(again?.style ?? "santai");
   const [measure, setMeasure] = useState(true);
   const [sendAt, setSendAt] = useState("");
   const [amountValue, setAmountValue] = useState(screen.suggested.amount);
@@ -76,7 +79,7 @@ export function QuickPromo({
   const toast = useSendToast(slug);
   const ids = { group: useId(), reward: useId(), style: useId(), more: useId() };
 
-  const group = screen.groups.find((g) => g.key === groupKey) ?? firstGroup;
+  const group = again ? again.group : (screen.groups.find((g) => g.key === groupKey) ?? firstGroup);
   const style = group.styles.find((s) => s.style === styleKey) ?? group.styles[0];
   const audience = measure ? group.audience : group.audience + group.heldOut;
   const { minSpend } = screen.suggested;
@@ -94,7 +97,8 @@ export function QuickPromo({
           ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
           : null;
   // The same variables the send fills: with "Tanpa" there is no code, value or date, so their words go (#584).
-  const vars = { nama: screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
+  // The name comes from the picked group (#587 item 8).
+  const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
 
   const blocked = promoSendBlock({
@@ -125,6 +129,8 @@ export function QuickPromo({
         sendAt: sendAt ? new Date(`${sendAt}:00+07:00`).toISOString() : null,
         creationKey: screen.creationKey,
         holdoutSeed: screen.holdoutSeed,
+        // Always the source on a send again: the server reads its group from that promo (#593 review 5600304483).
+        sourceCampaignId: again?.campaignId ?? null,
       });
       if (!result.ok) return setError(result.error);
       setSent(true);
@@ -139,7 +145,8 @@ export function QuickPromo({
       if (!result.ok) return setError(result.error);
       const { intent } = result;
       const next: Picked = {};
-      if (intent.group && screen.groups.some((g) => g.key === intent.group)) {
+      // A send again keeps its own group; the sentence fills only the reward, days and style.
+      if (!again && intent.group && screen.groups.some((g) => g.key === intent.group)) {
         setGroupKey(intent.group);
         next.group = true;
       }
@@ -226,16 +233,33 @@ export function QuickPromo({
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
         <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
-        <div className="crm-chips">
-          {screen.groups.map((g) => (
-            <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
-              <input type="radio" name="kelompok" value={g.key} checked={g.key === group.key} onChange={() => setGroupKey(g.key)} disabled={sent} />
-              {promoChipLabel(g, { measure, scheduled: Boolean(sendAt) })}
-            </label>
-          ))}
-        </div>
+        {screen.againMissing && (
+          <p className="crm-hint" role="note">
+            {SEND_AGAIN_MISSING}
+          </p>
+        )}
+        {again ? (
+          <p className="crm-promo-fixed">
+            <strong>{promoChipLabel(group, { measure, scheduled: Boolean(sendAt) })}</strong>
+          </p>
+        ) : (
+          <div className="crm-chips">
+            {screen.groups.map((g) => (
+              <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
+                <input type="radio" name="kelompok" value={g.key} checked={g.key === group.key} onChange={() => setGroupKey(g.key)} disabled={sent} />
+                {promoChipLabel(g, { measure, scheduled: Boolean(sendAt) })}
+              </label>
+            ))}
+          </div>
+        )}
         <p id={ids.group} className="admin-muted">
           {group.note}
+          {again && !sent && (
+            <>
+              .{" "}
+              <Link href={`/admin/m/${slug}/crm/messages/promo`}>Kirim ke kelompok lain sebagai promo baru</Link>
+            </>
+          )}
         </p>
         {promoConsentNote(group.noConsent, screen.canRecordConsent) && (
           <p className="crm-hint">
@@ -302,13 +326,18 @@ export function QuickPromo({
           ))}
         </div>
         <div className="crm-sheet-preview">
-          {/* Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4). */}
-          <p className="crm-sheet-bubble">
-            {whatsAppSegments(preview).map((p, i) => {
-              const text = p.bold ? <strong>{p.text}</strong> : p.text;
-              return p.filled ? <mark key={i}>{text}</mark> : <span key={i}>{text}</span>;
-            })}
-          </p>
+          {/* Nobody to greet: no "Halo Kak Agus" for an empty group (#587 item 8). */}
+          {audience === 0 && !sendAt ? (
+            <p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima.</p>
+          ) : (
+            // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
+            <p className="crm-sheet-bubble">
+              {whatsAppSegments(preview).map((p, i) => {
+                const text = p.bold ? <strong>{p.text}</strong> : p.text;
+                return p.filled ? <mark key={i}>{text}</mark> : <span key={i}>{text}</span>;
+              })}
+            </p>
+          )}
         </div>
         <p id={ids.style} className="admin-muted">
           Nama, cabang, hadiah, dan tanggal terisi otomatis. Kata-katanya bisa diubah di Isi pesan.
@@ -334,6 +363,20 @@ export function QuickPromo({
       <p className="admin-muted crm-sheet-note">
         {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
       </p>
+      {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
+      {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
+      {screen.sendWindow &&
+        !sendAt &&
+        promoSpreadNotes({
+          recipients: audience,
+          backlog: screen.sendWindow.backlog,
+          capacity: screen.sendWindow.capacity,
+          voucherExpiresAt: program ? expires : null,
+        }).map((note) => (
+          <p key={note} className="admin-warning crm-sheet-note">
+            {note}
+          </p>
+        ))}
       {(error || (!sent && blocked)) && (
         <p className="admin-error" role="alert">
           {error ?? blocked}
