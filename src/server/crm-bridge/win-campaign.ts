@@ -21,7 +21,8 @@ import { buildOrderSnapshot } from "./index";
  */
 
 async function snapshotFor(db: Kysely<DB>, merchantId: string, orderId: string) {
-  const snapshot = await buildOrderSnapshot(db, orderId);
+  // The guest waits for this; it never reads the receipts (review of #592).
+  const snapshot = await buildOrderSnapshot(db, orderId, undefined, { receipts: false });
   return snapshot && snapshot.merchantId === merchantId ? snapshot : null;
 }
 

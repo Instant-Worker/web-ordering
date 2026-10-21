@@ -1,17 +1,25 @@
 import { sql } from "kysely";
+import { applyOrderToCrm } from "@/server/crm-bridge";
 import { requirePermission } from "@/server/counter/auth";
 import type { CounterContext } from "@/server/counter/context";
 import { CounterError, notFound } from "@/server/counter/errors";
+import { captureServerError } from "@/server/telemetry/posthog";
 import { newReceiptToken, whatsAppReceiptsAvailable } from "./links";
 
 export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable";
 
+const PAID = new Set(["paid", "paid_by_partner"]);
+
 /**
  * "Kirim struk ke WA" on the Lunas screen (#402): one field for the receipt and the points. The number
  * goes onto the order, so the order's points follow it as with the cart's "No. HP pelanggan (poin)".
- * When WhatsApp can send, a receipt row with its own token is added, once per order and number; the
- * CRM relay then queues the message. When it cannot, only the number is kept ("Struk WA belum aktif"),
- * and no receipt goes out later either. A test order sends nothing (ADR-058).
+ *
+ * The answer is what really happened (review of #592): `queued` only when the WhatsApp message is in
+ * CRM's queue now. The order is applied to CRM in this transaction, as the relay would, and the
+ * message's row is read back. Anything else, WhatsApp not connected, a guest CRM will not message
+ * (erased, inactive, opted out), or a CRM error, is `unavailable`: the number is kept, the receipt row
+ * is rolled back, and nothing goes out later. A struk is proof of payment, so an unpaid order is
+ * refused (decision B of #595), and a test order sends nothing (ADR-058).
  */
 export async function sendReceiptAtCounter(
   ctx: CounterContext,
@@ -21,7 +29,7 @@ export async function sendReceiptAtCounter(
   requirePermission(ctx.actor, "order.create");
   const order = await ctx.db
     .selectFrom("orders")
-    .select(["id", "is_test", "customer_phone"])
+    .select(["id", "is_test", "customer_phone", "payment_status"])
     .where("id", "=", input.orderId)
     .where("merchant_id", "=", ctx.device.merchantId)
     .where("store_id", "=", ctx.device.storeId)
@@ -29,13 +37,17 @@ export async function sendReceiptAtCounter(
     .executeTakeFirst();
   if (!order) throw notFound("Pesanan");
   if (order.is_test) throw new CounterError("invalid_state", "Pesanan uji tidak mengirim struk.", { reason: "test_order" });
+  if (!PAID.has(order.payment_status)) throw new CounterError("invalid_state", "Struk dikirim setelah pesanan lunas.", { reason: "not_paid" });
 
   if (order.customer_phone !== input.phone) {
     // The order's CRM trigger announces the change, so the relay reads the new number.
     await ctx.db.updateTable("orders").set({ customer_phone: input.phone }).where("id", "=", order.id).execute();
   }
-  if (!whatsAppReceiptsAvailable(env)) return { orderId: order.id, phone: input.phone, receipt: "unavailable" };
+  const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: input.phone, receipt });
+  if (!whatsAppReceiptsAvailable(env)) return answer("unavailable");
 
+  // Everything from here is undone when the message did not reach the queue; the number above stays.
+  await sql`SAVEPOINT counter_receipt`.execute(ctx.db);
   const added = await ctx.db
     .insertInto("order_receipts")
     .values({
@@ -50,11 +62,27 @@ export async function sendReceiptAtCounter(
     .onConflict((oc) => oc.columns(["order_id", "phone"]).doNothing())
     .returning("id")
     .executeTakeFirst();
-  if (!added) return { orderId: order.id, phone: input.phone, receipt: "already_sent" };
-  // The same number as before changes no order column, so the relay is told about the receipt here.
-  await ctx.db
-    .insertInto("event_outbox")
-    .values({ merchant_id: ctx.device.merchantId, payload: sql`jsonb_build_object('type', 'order.changed', 'order_id', ${order.id}::uuid)` })
-    .execute();
-  return { orderId: order.id, phone: input.phone, receipt: "queued" };
+  if (!added) {
+    await sql`RELEASE SAVEPOINT counter_receipt`.execute(ctx.db);
+    return answer("already_sent");
+  }
+  let queued = false;
+  try {
+    await applyOrderToCrm(ctx.db, order.id, ctx.now);
+    const message = await ctx.db
+      .selectFrom("crm_messages")
+      .select("status")
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .where("dedupe_key", "=", `receipt:${order.id}:${input.phone}`)
+      .executeTakeFirst();
+    queued = message?.status === "queued";
+  } catch (error) {
+    captureServerError(error, { service: "counter", tags: { command: "order.send_receipt", merchant_id: ctx.device.merchantId, store_id: ctx.device.storeId } });
+  }
+  if (!queued) {
+    await sql`ROLLBACK TO SAVEPOINT counter_receipt`.execute(ctx.db);
+    return answer("unavailable");
+  }
+  await sql`RELEASE SAVEPOINT counter_receipt`.execute(ctx.db);
+  return answer("queued");
 }

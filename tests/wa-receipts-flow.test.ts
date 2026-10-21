@@ -75,6 +75,8 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
     });
     return (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON, options)).order.id;
   };
+  /** Paid at the counter: the moment a guest order's receipt is due (decision B, #595). */
+  const pay = (orderId: string) => db.updateTable("orders").set({ payment_status: "paid", paid_at: NOON }).where("id", "=", orderId).execute();
   const receipts = (orderId: string) =>
     db.selectFrom("crm_messages").select(["channel", "purpose", "status", "to_address", "body", "dedupe_key"]).where("merchant_id", "=", MERCHANT).where("dedupe_key", "like", `receipt:${orderId}:%`).orderBy("created_at").execute();
   const rows = (orderId: string) => db.selectFrom("order_receipts").selectAll().where("order_id", "=", orderId).orderBy("created_at").execute();
@@ -168,6 +170,35 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(await receipts(id)).toEqual([]);
     });
 
+    it("answers queued only when the message is in the queue: not for a guest CRM will not message (review of #592)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const first = await counterOrder();
+      expect(await call("POST", `orders/${first}/receipt`, { phone: "081234567870" })).toMatchObject({ receipt: "queued" });
+      // Queued means a queued WhatsApp row exists already, before any relay tick.
+      expect(await receipts(first)).toEqual([expect.objectContaining({ status: "queued", to_address: "+6281234567870" })]);
+
+      // The order's guest then erased from CRM: CRM skips the order, so a corrected number gets no
+      // receipt. The number is kept on the order, the receipt row is undone, and nothing goes later.
+      const crm = await db.selectFrom("crm_orders").select("customer_id").where("source_order_id", "=", first).executeTakeFirstOrThrow();
+      await db.updateTable("crm_customers").set({ status: "erased" }).where("id", "=", crm.customer_id!).execute();
+      expect(await call("POST", `orders/${first}/receipt`, { phone: "081234567871" })).toMatchObject({ receipt: "unavailable" });
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", first).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567871");
+      expect((await rows(first)).map((row) => row.phone)).toEqual(["+6281234567870"]);
+      await relayOrderEvents(db, NOON);
+      expect((await receipts(first)).map((m) => m.to_address)).toEqual(["+6281234567870"]);
+      await db.updateTable("crm_customers").set({ status: "active" }).where("id", "=", crm.customer_id!).execute();
+    });
+
+    it("refuses an unpaid order: a struk is proof of payment (#595, B)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = randomUUID();
+      await call("POST", "orders", { id, channel: "takeaway", printKitchen: false, items: [{ id: randomUUID(), dishId: kopi, qty: 1 }] });
+      const refused = await request("POST", `orders/${id}/receipt`, { phone: "081234567872" });
+      expect(refused.status).toBe(409);
+      expect(refused.json.error).toMatchObject({ code: "invalid_state", details: { reason: "not_paid" } });
+      expect(await rows(id)).toEqual([]);
+    });
+
     it("needs a public address for the link", async () => {
       vi.stubEnv("ORDER_BASE_URL", "");
       const id = await counterOrder();
@@ -210,9 +241,14 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
   describe("from a web order", () => {
     const snapshot = (id: string, webReceipts: boolean) => buildOrderSnapshot(db, id, undefined, { webReceipts, now: NOON });
 
-    it("links the status page once it is placed to pay at the counter, when the store sends receipts by WhatsApp", async () => {
+    it("sends nothing while an order placed to pay at the counter is unpaid, and the status page once it is paid (#595, B)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = await webOrder("081234567897");
+      // A struk is proof of payment: no message at all before the order is paid.
+      expect((await snapshot(id, true))!.receipts).toEqual([]);
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(id)).toEqual([]);
+      await pay(id);
       const snap = await snapshot(id, true);
       expect(snap!.receipts).toEqual([{ phone: "+6281234567897", link: `${BASE}/order/nostro-cafe/status/${id}` }]);
       await applyOrderSnapshot(crmDb(db), snap!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
@@ -227,8 +263,11 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
     it("follows the setting now that Studio shows it, and sends nothing when it is hidden again", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = await webOrder("081234567898");
+      await pay(id);
       expect((await buildOrderSnapshot(db, id, undefined, { now: NOON }))!.receipts).toEqual([{ phone: "+6281234567898", link: `${BASE}/order/nostro-cafe/status/${id}` }]);
       expect((await snapshot(id, false))!.receipts).toEqual([]);
+      // The win-campaign path skips the receipt lookups altogether (review of #592).
+      expect((await buildOrderSnapshot(db, id, undefined, { now: NOON, receipts: false }))!.receipts).toEqual([]);
     });
 
     it("sends nothing without a number, to a store that chose another channel, for an old order or a test order", async () => {
@@ -236,6 +275,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect((await snapshot(await webOrder(null), true))!.receipts).toEqual([]);
 
       const id = await webOrder("081234567899");
+      await pay(id);
       expect((await buildOrderSnapshot(db, id, undefined, { webReceipts: true, now: new Date(NOON.getTime() + 2 * 86_400_000) }))!.receipts).toEqual([]);
       await db.insertInto("store_settings").values({ store_id: STORE, receipt_channel: "none" }).onConflict((oc) => oc.column("store_id").doUpdateSet({ receipt_channel: "none" })).execute();
       expect((await snapshot(id, true))!.receipts).toEqual([]);
@@ -248,6 +288,44 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(await snapshot(await webOrder("081234567890", { testToken: pass.token }), true)).toBeNull();
     });
 
+    it("sends one struk for a table bill, only once the whole bill is paid (#595, B)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+      const session = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, status: "open" }).returning("id").executeTakeFirstOrThrow();
+      const onBill = async (phone: string | null, minutes: number) => {
+        const id = await webOrder(phone);
+        await db
+          .updateTable("orders")
+          .set({ source: "qr_table", table_session_id: session.id, payment_status: "on_bill", placed_at: new Date(NOON.getTime() - minutes * 60_000) })
+          .where("id", "=", id)
+          .execute();
+        return id;
+      };
+      const first = await onBill("081234567801", 30);
+      const second = await onBill("081234567802", 20);
+      const third = await onBill(null, 10);
+      const due = async () => Promise.all([first, second, third].map(async (id) => (await snapshot(id, true))!.receipts));
+
+      // On the bill, and the bill asked for: nothing yet.
+      expect(await due()).toEqual([[], [], []]);
+      await db.updateTable("table_sessions").set({ status: "bill_requested" }).where("id", "=", session.id).execute();
+      expect(await due()).toEqual([[], [], []]);
+      // One order paid while the bill is still open: still nothing.
+      await pay(first);
+      expect(await due()).toEqual([[], [], []]);
+
+      // The bill paid in full at the counter: one struk, to the bill's first number.
+      for (const id of [second, third]) await pay(id);
+      await db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", session.id).execute();
+      expect(await due()).toEqual([[{ phone: "+6281234567801", link: `${BASE}/order/nostro-cafe/status/${first}` }], [], []]);
+      await relayOrderEvents(db, NOON);
+      expect((await receipts(first)).map((m) => m.to_address)).toEqual(["+6281234567801"]);
+      expect(await receipts(second)).toEqual([]);
+      // Closed after paying: still the one struk, not another.
+      await db.updateTable("table_sessions").set({ status: "closed", closed_at: NOON }).where("id", "=", session.id).execute();
+      expect(await due()).toEqual([[{ phone: "+6281234567801", link: `${BASE}/order/nostro-cafe/status/${first}` }], [], []]);
+    });
+
     it("writes in Formal when the merchant's first-order thank-you is Formal", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const { ensureStyleTemplate } = await import("@/server/crm/styles");
@@ -257,6 +335,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         .values({ merchant_id: MERCHANT, trigger: "first_order", name: "Terima kasih", template_id: formal.id, is_active: true })
         .execute();
       const id = await webOrder("081234567880");
+      await pay(id);
       await applyOrderSnapshot(crmDb(db), (await snapshot(id, true))!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
       expect((await receipts(id))[0].body).toMatch(/^Terima kasih atas pesanan Anda di Nostro Cafe Tebet\. Struk pesanan .+ sebesar Rp40\.000 dapat dilihat di https:\/\/order\.example\.com\/order\/nostro-cafe\/status\/.+\. Terima kasih\.$/);
     });

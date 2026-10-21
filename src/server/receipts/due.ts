@@ -8,8 +8,13 @@ export interface DueReceipt {
   link: string;
 }
 
-/** Paid, or placed to pay at the counter or on the table's bill: the moment the spec sends a receipt. */
-const DUE_PAYMENT = new Set(["paid", "paid_by_partner", "pay_at_counter", "on_bill"]);
+/**
+ * Paid: a struk is proof of payment, so nothing goes before (PM ordering, decision B of #595). An order
+ * placed to pay at the counter waits for that payment; an order on a table's bill waits for the bill.
+ */
+const DUE_PAYMENT = new Set(["paid", "paid_by_partner"]);
+/** A table bill paid in full: paid at the counter, and closed after that. */
+const BILL_PAID = new Set(["paid", "closed"]);
 const NOT_DUE_STATUS = new Set(["pending_payment", "expired", "cancelled"]);
 const GUEST_SOURCES = new Set(["web", "qr_table"]);
 /** A receipt that could not go out within a day is not sent late. */
@@ -57,7 +62,41 @@ export async function dueReceipts(
       .where("e.store_id", "=", order.storeId)
       .where("s.merchant_id", "=", order.merchantId)
       .executeTakeFirst();
-    if (settings?.receipt_channel === "whatsapp") due.push({ phone: order.phone, link: statusPageLink(base, merchant.slug, order.id) });
+    if (settings?.receipt_channel === "whatsapp" && (await carriesTheStruk(db, order))) {
+      due.push({ phone: order.phone, link: statusPageLink(base, merchant.slug, order.id) });
+    }
   }
   return due;
+}
+
+/**
+ * Whether this order's guest gets the struk. An order on its own does. On a table bill, one struk goes
+ * for the whole bill once it is paid in full, to the first order on the bill that left a number
+ * (decision B of #595): not one per order, and nothing while the bill is open.
+ */
+async function carriesTheStruk(db: Kysely<DB>, order: { id: string; merchantId: string; storeId: string }): Promise<boolean> {
+  const own = await db
+    .selectFrom("orders as o")
+    .leftJoin("table_sessions as t", (join) => join.onRef("t.id", "=", "o.table_session_id").onRef("t.store_id", "=", "o.store_id"))
+    .select(["o.table_session_id", "t.status as bill_status"])
+    .where("o.id", "=", order.id)
+    .where("o.merchant_id", "=", order.merchantId)
+    .executeTakeFirst();
+  if (!own) return false;
+  if (!own.table_session_id) return true;
+  if (!own.bill_status || !BILL_PAID.has(own.bill_status)) return false;
+  const first = await db
+    .selectFrom("orders")
+    .select("id")
+    .where("merchant_id", "=", order.merchantId)
+    .where("store_id", "=", order.storeId)
+    .where("table_session_id", "=", own.table_session_id)
+    .where("customer_phone", "is not", null)
+    .where("is_test", "=", false)
+    .where("status", "not in", [...NOT_DUE_STATUS])
+    .orderBy("placed_at")
+    .orderBy("id")
+    .limit(1)
+    .executeTakeFirst();
+  return first?.id === order.id;
 }

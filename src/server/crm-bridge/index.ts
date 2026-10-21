@@ -72,7 +72,8 @@ export async function buildOrderSnapshot(
   db: Kysely<DB>,
   orderId: string,
   senderNames: (merchantId: string) => Promise<SenderNames> = (merchantId) => loadSenderNames(db, merchantId),
-  options: { now?: Date; webReceipts?: boolean } = {},
+  /** `receipts: false` skips the receipt lookups for a caller that never reads them (win campaigns). */
+  options: { now?: Date; webReceipts?: boolean; receipts?: boolean } = {},
 ): Promise<OrderSnapshot | null> {
   const order = await db
     .selectFrom("orders as o")
@@ -139,7 +140,7 @@ export async function buildOrderSnapshot(
   const senderName = senderNameFor(await senderNames(order.merchant_id), order.store_id);
   const identifiedBy: IdentifiedBy =
     !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
-  const receipts = await dueReceipts(
+  const receipts = options.receipts === false ? [] : await dueReceipts(
     db,
     {
       id: order.id,
@@ -148,7 +149,8 @@ export async function buildOrderSnapshot(
       source: order.source,
       status: order.status,
       paymentStatus: order.payment_status,
-      phone,
+      // Only the number on the order itself, never one from the guest's CRM profile (PM ordering, #592).
+      phone: order.customer_phone,
       placedAt: order.placed_at,
     },
     { now: options.now ?? new Date(), webReceipts: options.webReceipts },
@@ -231,38 +233,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
             .execute();
           eventIds.push(...same.map((row) => row.id));
         }
-        if (first.order_id) {
-          // Another tick may hold newer rows of the same order. Taking CRM's per-order lock before
-          // reading means whichever applies last also read last, so an older snapshot never
-          // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
-          await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${first.order_id}`}, 0))`.execute(trx);
-        }
-        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames, { now }) : null;
-        if (snapshot) {
-          await ensureMerchantProgram(trx, snapshot.merchantId);
-          const result = await applyOrderSnapshot(crmDb(trx), snapshot, now, { rewardOnSale: stampRewardOnSale(trx, snapshot.merchantId, snapshot.storeId) });
-          if (result.customerId) {
-            await trx
-              .updateTable("customers")
-              .set({ crm_customer_id: result.customerId })
-              .where("id", "=", sql<string>`(SELECT customer_id FROM orders WHERE id = ${snapshot.orderId})`)
-              .where("merchant_id", "=", snapshot.merchantId)
-              // One CRM member can stand for several ordering customers (a phone-only and an
-              // email-only guest CRM merged); the link is unique, so only the first keeps it.
-              .where(({ not, exists, selectFrom }) =>
-                not(
-                  exists(
-                    selectFrom("customers as other")
-                      .select("other.id")
-                      .where("other.merchant_id", "=", snapshot.merchantId)
-                      .where("other.crm_customer_id", "=", result.customerId!)
-                      .whereRef("other.id", "<>", "customers.id"),
-                  ),
-                ),
-              )
-              .execute();
-          }
-        }
+        if (first.order_id) await applyOrderToCrm(trx, first.order_id, now, senderNames);
         await trx.updateTable("event_outbox").set({ status: "sent", sent_at: now, last_error: null }).where("id", "in", eventIds).execute();
         return true;
       });
@@ -552,4 +523,48 @@ export async function loadSenderNames(db: Kysely<DB>, merchantId: string): Promi
     main?.brand_name?.trim() || main?.name || "",
     stores.map((s) => ({ id: s.id, name: s.name, brandName: s.brand_name ?? null })),
   );
+}
+
+/**
+ * Applies one order to CRM now, as one relay step does: its snapshot, under CRM's per-order lock, and
+ * the ordering customer's link to the CRM member. The relay calls it per order; Counter's "Kirim struk"
+ * calls it in its own transaction so it can tell the cashier whether a receipt was really queued (#592).
+ * Safe to repeat: a snapshot is the order's whole state and every message has a dedupe key.
+ */
+export async function applyOrderToCrm(
+  trx: Kysely<DB>,
+  orderId: string,
+  now: Date,
+  senderNames?: (merchantId: string) => Promise<SenderNames>,
+): Promise<void> {
+  // Another tick may hold newer rows of the same order. Taking CRM's per-order lock before
+  // reading means whichever applies last also read last, so an older snapshot never
+  // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
+  await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${orderId}`}, 0))`.execute(trx);
+  const snapshot = await buildOrderSnapshot(trx, orderId, senderNames, { now });
+  if (snapshot) {
+    await ensureMerchantProgram(trx, snapshot.merchantId);
+    const result = await applyOrderSnapshot(crmDb(trx), snapshot, now, { rewardOnSale: stampRewardOnSale(trx, snapshot.merchantId, snapshot.storeId) });
+    if (result.customerId) {
+      await trx
+        .updateTable("customers")
+        .set({ crm_customer_id: result.customerId })
+        .where("id", "=", sql<string>`(SELECT customer_id FROM orders WHERE id = ${snapshot.orderId})`)
+        .where("merchant_id", "=", snapshot.merchantId)
+        // One CRM member can stand for several ordering customers (a phone-only and an
+        // email-only guest CRM merged); the link is unique, so only the first keeps it.
+        .where(({ not, exists, selectFrom }) =>
+          not(
+            exists(
+              selectFrom("customers as other")
+                .select("other.id")
+                .where("other.merchant_id", "=", snapshot.merchantId)
+                .where("other.crm_customer_id", "=", result.customerId!)
+                .whereRef("other.id", "<>", "customers.id"),
+            ),
+          ),
+        )
+        .execute();
+    }
+  }
 }
