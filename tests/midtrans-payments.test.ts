@@ -367,6 +367,30 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await stockOnHand()).toBe(stockBefore);
   });
 
+  it("places an Rp0 cart with no payment: no Snap, no pending_payment order, and on to the kitchen and the POS (#547)", async () => {
+    const category = await db.selectFrom("categories").select("id").where("merchant_id", "=", MERCHANT).where("name", "=", "Kopi").executeTakeFirstOrThrow();
+    const air = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Air Mineral Gratis", base_price: 0 }).returning("id").executeTakeFirstOrThrow()).id;
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: air, sort_order: 1 }).execute();
+    const items = [{ dishId: air, qty: 1, note: null, options: [] as never[] }];
+    const key = randomUUID();
+    const { quote, result } = await place({ key, items });
+    // The channel is still paid online first; the total says there is nothing to pay.
+    expect(quote).toMatchObject({ grandTotal: 0, payment: "online", nothingDue: true });
+    expect(result).toMatchObject({ created: true, order: { status: "placed", paymentStatus: "pay_at_counter", grandTotal: 0, payment: null, nothingDue: true } });
+    expect(await paymentsOf(result.order.id)).toEqual([]);
+    expect(midtrans.snapBodies).toEqual([]);
+    expect(await orderRow(result.order.id)).toMatchObject({ status: "placed", kitchen_awaits_payment: false });
+    expect(kitchen.calls).toEqual([result.order.id]);
+    // Nothing to pay is paid in full, so ESB gets it now (CLAUDE.md: ESB once fully paid).
+    expect(await jobsOf(result.order.id)).toHaveLength(1);
+    // A retried checkout returns the same order, still with no payment.
+    const again = await place({ key, items });
+    expect(again.result).toMatchObject({ created: false, order: { id: result.order.id, status: "placed", payment: null } });
+    expect(await paymentsOf(result.order.id)).toEqual([]);
+    expect(midtrans.snapBodies).toEqual([]);
+    expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", key).where("status", "=", "pending_payment").execute()).toEqual([]);
+  });
+
   it("returns the same order and the same Snap token for a repeated or double-tapped checkout", async () => {
     const key = randomUUID();
     const [first, second] = await Promise.all([place({ key }), place({ key })]);

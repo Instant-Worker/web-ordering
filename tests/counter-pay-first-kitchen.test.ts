@@ -17,6 +17,8 @@ const { settle } = await import("@/server/counter/payments");
 const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
 const { hashPassword } = await import("@/server/auth/password");
+const { getGuestOrder } = await import("@/server/order/place");
+const { closeTableSession } = await import("@/server/counter/tables");
 type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
@@ -173,6 +175,17 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(2);
   });
 
+  it("answers that a cancelled order is closed, not \"Terima bayar dulu\", on \"Cetak ulang dapur\" (#534)", async () => {
+    for (const status of ["cancelled", "expired"] as const) {
+      const id = await place(TAKEAWAY, kopi, 40_000);
+      // Ended while it waited: the flag stays, but no payment can be taken any more.
+      await db.updateTable("orders").set({ status }).where("id", "=", id).execute();
+      expect(await row(id)).toMatchObject({ kitchen_awaits_payment: true });
+      await expect(call("POST", `orders/${id}/print-kitchen`, { reprint: true })).rejects.toThrow(/HTTP 409: .*"code":"invalid_state".*"reason":"closed"/);
+      expect(await tickets(id)).toEqual([]);
+    }
+  });
+
   it("releases nothing on a part payment, and everything once on the payment that settles it", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     await pay(id, 15_000);
@@ -260,6 +273,35 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
       expect(await posJobs(id)).toHaveLength(1);
     });
 
+    /** Closing as a cashier whose role holds only these permissions, in a command's transaction. */
+    const closeAs = (permissions: string[], tableSessionId: string) =>
+      db.transaction().execute((trx) => closeTableSession({ ...till(), db: trx, actor: { ...till().actor, permissions: new Set(permissions) } }, { tableSessionId }));
+
+    it("needs payment.take to close a bill that owes nothing, since closing it marks it paid (#556)", async () => {
+      const id = await place(TABLE_2, air, 0);
+      const tableSessionId = (await row(id)).table_session_id!;
+      await expect(closeAs(["table.manage"], tableSessionId)).rejects.toMatchObject({ code: "forbidden", details: { permission: "payment.take" } });
+      expect(await bill(tableSessionId)).toMatchObject({ status: "open" });
+      expect(await row(id)).toMatchObject({ payment_status: "on_bill" });
+      await closeAs(["table.manage", "payment.take"], tableSessionId);
+      expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
+      expect(await row(id)).toMatchObject({ payment_status: "paid" });
+    });
+
+    it("closes a paid bill, or an empty one, with table.manage alone (#556)", async () => {
+      const id = await place(TABLE_2, kopi, 40_000);
+      const paidBill = (await row(id)).table_session_id!;
+      await call("POST", "payments", { id: randomUUID(), tableSessionId: paidBill, method: "cash_at_counter", amount: 40_000, tendered: 40_000 });
+      await closeAs(["table.manage"], paidBill);
+      expect(await bill(paidBill)).toMatchObject({ status: "closed" });
+
+      const cancelled = await place(TABLE_2, kopi, 40_000);
+      const emptyBill = (await row(cancelled)).table_session_id!;
+      await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", cancelled).execute();
+      await closeAs(["table.manage"], emptyBill);
+      expect(await bill(emptyBill)).toMatchObject({ status: "cancelled" });
+    });
+
     it("still refuses to close a bill that owes money", async () => {
       const id = await place(TABLE_2, kopi, 40_000);
       const tableSessionId = (await row(id)).table_session_id!;
@@ -318,6 +360,10 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await posJobs(id)).toHaveLength(1);
+    // One answer for every screen (#534): the guest's page, Counter's list and its order sheet.
+    expect((await getGuestOrder(db, MERCHANT, id))?.nothingDue).toBe(true);
+    expect((await call("GET", `orders/${id}`)).nothingDue).toBe(true);
+    expect((await call("GET", "orders?scope=open")).find((o: Loose) => o.id === id)?.nothingDue).toBe(true);
   });
 
   it("warns before payment when the stock ran out while it waited, and still takes the payment (PM option A)", async () => {
@@ -336,8 +382,12 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
 
   it("releases an order a comp of the whole order leaves at Rp0, since no payment can settle it (review of #454)", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
+    expect((await getGuestOrder(db, MERCHANT, id))?.nothingDue).toBe(false);
+    expect((await call("GET", `orders/${id}`)).nothingDue).toBe(false);
     const view = await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" });
-    expect(view).toMatchObject({ grandTotal: 0, outstanding: 0, kitchenAwaitsPayment: false });
+    expect(view).toMatchObject({ grandTotal: 0, outstanding: 0, kitchenAwaitsPayment: false, nothingDue: true });
+    // The guest's page reads the same answer on its next poll, without a reload (#534).
+    expect((await getGuestOrder(db, MERCHANT, id))?.nothingDue).toBe(true);
     expect(await row(id)).toMatchObject({ payment_status: "pay_at_counter", kitchen_awaits_payment: false });
     expect((await row(id)).kitchen_released_at?.toISOString()).toBe(NOON.toISOString());
     expect(await tickets(id)).toHaveLength(1);

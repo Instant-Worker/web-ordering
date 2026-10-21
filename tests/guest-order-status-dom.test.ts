@@ -120,7 +120,7 @@ describe("the guest's order status page", () => {
   });
 
   it("never asks the guest to pay at the counter for a Rp0 order, before or after it is done (#524)", () => {
-    const free = { paymentStatus: "pay_at_counter" as const, subtotal: 0, grandTotal: 0, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
+    const free = { paymentStatus: "pay_at_counter" as const, subtotal: 0, grandTotal: 0, nothingDue: true, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
     for (const status of ["placed", "preparing", "completed"] as const) {
       show(placed({ ...free, status }));
       expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Tidak ada yang perlu dibayar.");
@@ -132,6 +132,19 @@ describe("the guest's order status page", () => {
     show(placed({ ...free, status: "completed" }));
     expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Nothing to pay.");
     expect(host.textContent!.toLowerCase()).not.toContain("pay at the cashier");
+  });
+
+  it.each([
+    ["on_bill", "placed"],
+    ["paid", "completed"],
+  ] as const)("says there is nothing to pay for an Rp0 order %s, never \"Lunas Rp0\" (#556 N-2)", (paymentStatus, status) => {
+    // An Rp0 order on a table bill, and the same order once closing the bill settled it with no payment.
+    const free = { tableCode: "7", channel: "dine_in", subtotal: 0, grandTotal: 0, nothingDue: true, items: [{ name: "Harga Nol", qty: 1, lineTotal: 0, options: [], note: null }] };
+    show(placed({ ...free, paymentStatus, status }));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe("Tidak ada yang perlu dibayar.");
+    expect(host.textContent).not.toContain("Pembayaran sudah kami terima");
+    const total = [...host.querySelectorAll(".success-card > div")].at(-1)!;
+    expect(total.textContent).toBe("TotalRp0");
   });
 
   it("still asks for payment at the counter when something is due", () => {
