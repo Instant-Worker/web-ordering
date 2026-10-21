@@ -4,12 +4,15 @@ import { formatIdr } from "@/lib/ordering/cart";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText } from "./styles";
-import type { SenderNames, SenderNamesLookup } from "./contracts";
+import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
+import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
+import { emailBlockedReason } from "./email-suppression";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
-import { senderNameForCustomer } from "./sender-names";
+import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
+import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
 /**
@@ -348,6 +351,11 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     .orderBy("created_at", "desc")
     .executeTakeFirst();
   if (!address) return suppress("no_address");
+  // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
+  if (template.channel === "email") {
+    const blocked = await emailBlockedReason(trx, input.merchantId, address.value, template.purpose);
+    if (blocked) return suppress(blocked);
+  }
 
   if (template.purpose === "marketing") {
     const consent = await trx
@@ -1185,12 +1193,10 @@ const SEND_LEASE_MS = 10 * 60_000;
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
 /** The template variables stored with a message, or null when there are none or they are malformed. */
-/**
- * An email's subject as the guest reads it: its {{nama}}, {{cabang}}… filled from the values stored
- * with the message at enqueue (#539). Before this the subject left with its braces.
- */
-export function emailSubject(subject: string | null, variables: Record<string, string> | null): string | null {
-  return subject === null ? null : renderTemplate(subject, variables ?? {}).trim();
+/** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
+function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
+  if (subject === null) return null;
+  return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
 }
 
 function storedVariables(value: unknown): Record<string, string> | null {
@@ -1219,18 +1225,82 @@ const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : n
  * claimed; the others wait in the queue. A provider that says a retry cannot help fails the message
  * at once. The redacted request and response of the last attempt are kept on the message.
  */
+/** What sending email needs beyond the queue (#535): who the merchant is, and the settings for unsubscribe links. */
+export interface EmailDispatch {
+  sender?: EmailSenderLookup;
+  env?: Record<string, string | undefined>;
+}
+
+/**
+ * Why a queued message may no longer go out, checked again just before sending (#535): consent can be
+ * withdrawn, and an address can bounce or complain, after the message was queued.
+ */
+async function sendBlockedReason(
+  db: CrmConn,
+  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null },
+): Promise<string | null> {
+  if (message.purpose === "marketing") {
+    const consent = await db
+      .selectFrom("crm_current_consents")
+      .select("granted")
+      .where("merchant_id", "=", message.merchant_id)
+      .where("customer_id", "=", message.customer_id)
+      .where("channel", "=", message.channel)
+      .where("purpose", "=", "marketing")
+      .executeTakeFirst();
+    if (!consent?.granted) return "no_consent";
+  }
+  if (message.channel === "email" && message.to_address) {
+    return emailBlockedReason(db, message.merchant_id, message.to_address, message.purpose === "marketing" ? "marketing" : "transactional");
+  }
+  return null;
+}
+
+/** The footer identity: the store the customer last ordered at, else the oldest active store (#535). */
+async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: string, customerId: string): Promise<EmailIdentity> {
+  if (!info) return { senderName: UNKNOWN_SENDER_NAME, address: null, contact: null };
+  const last = await db
+    .selectFrom("crm_orders")
+    .select("store_id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .orderBy("ordered_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const storeId = last?.store_id && info.stores[last.store_id] ? last.store_id : info.firstStoreId;
+  const store = storeId ? info.stores[storeId] : undefined;
+  return { senderName: senderNameFor(info.names, storeId), address: store?.address ?? null, contact: store?.phone ?? null };
+}
+
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
   now: Date,
   limit = 100,
+  email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   const due = await inTransaction(db, async (trx) => {
     const rows = await trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select(["m.id", "m.channel", "m.to_address", "m.body", "m.variables", "m.attempts", "t.subject", "t.body as template_body", "t.provider_template_name", "t.provider_variables", "t.style_key", "t.body_edited_at"])
+      .select([
+        "m.id",
+        "m.merchant_id",
+        "m.customer_id",
+        "m.channel",
+        "m.purpose",
+        "m.to_address",
+        "m.body",
+        "m.variables",
+        "m.attempts",
+        "t.subject",
+        "t.body as template_body",
+        "t.provider_template_name",
+        "t.provider_variables",
+        "t.style_key",
+        "t.body_edited_at",
+      ])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
       .where("m.channel", "in", [...sender.channels])
@@ -1254,7 +1324,32 @@ export async function dispatchDueMessages(
   let sent = 0;
   let failed = 0;
   let waiting = 0;
+  const env = email.env ?? process.env;
+  const senders = new Map<string, Promise<EmailSender | null>>();
   for (const message of due) {
+    const blocked = await sendBlockedReason(db, message);
+    if (blocked) {
+      await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
+      continue;
+    }
+    let body = message.body ?? "";
+    let envelope: { fromName: string | null; headers: Record<string, string> } | null = null;
+    if (message.channel === "email") {
+      if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
+      const identity = await emailIdentity(db, await senders.get(message.merchant_id)!, message.merchant_id, message.customer_id);
+      const token = signUnsubscribeToken({ merchantId: message.merchant_id, customerId: message.customer_id, channel: "email" }, env);
+      const base = emailPublicBaseUrl(env);
+      const links = token && base ? unsubscribeLinks(base, token) : null;
+      const purpose = message.purpose === "marketing" ? "marketing" : "transactional";
+      if (purpose === "marketing" && !links) {
+        // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
+        envelope = { fromName: identity.senderName, headers: {} };
+      } else {
+        const built = buildEmail({ purpose, body, identity, unsubscribe: links });
+        body = built.text;
+        envelope = { fromName: identity.senderName, headers: built.headers };
+      }
+    }
     let result: SendResult;
     // The template's effective text (#539): a style row nobody edited reads the current default.
     const template = effectiveStyleText({ ...message, body: message.template_body });
@@ -1264,8 +1359,10 @@ export async function dispatchDueMessages(
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: emailSubject(template.subject, variables),
-        body: message.body ?? "",
+        subject: sentSubject(template.subject, variables),
+        body,
+        purpose: message.purpose === "marketing" ? "marketing" : "transactional",
+        email: envelope,
         providerTemplateName: message.provider_template_name,
         variables,
         // The template's order, else the order of first use in its body (the rendered body has no {{ }}).

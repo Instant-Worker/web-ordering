@@ -99,7 +99,7 @@ The specs above were read as specs, not instructions. What the code does today (
      - `{{hadiah}}` follows a full stop;
      - reward sentence cases incl. no reward;
      - a Qontak-registered row's body is untouched.
-   - Found while building: the email subject left with its `{{…}}` unfilled at dispatch. It is now filled from the values stored at enqueue (`emailSubject`).
+   - Found while building: the email subject left with its `{{…}}` unfilled at dispatch. #535 (#546) fixed the same bug on main with `sentSubject`; on merging main this PR kept that one and passes it the style row's effective subject.
 2. **Editable texts, server side**
    - The effective text of a style for a merchant and channel:
      - a row the merchant edited keeps its body;

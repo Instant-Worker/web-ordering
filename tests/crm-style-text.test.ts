@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { STYLE_VARIABLES, placeholders, styleTextError, styleTextLock, styleVariableSet } from "@/lib/crm/style-text";
 import { crmDb, type CrmDb } from "@/server/crm/db";
-import { emailSubject, getTemplate, listTemplates } from "@/server/crm/messaging";
+import { getTemplate, listTemplates } from "@/server/crm/messaging";
 import {
   MESSAGE_STYLES,
   automationStyleKey,
@@ -98,14 +98,6 @@ describe("the text a style row sends (#539, DEFAULTS rule)", () => {
 
   it("leaves the merchant's own templates alone", () => {
     expect(effectiveStyleText({ ...row, style_key: null })).toEqual({ subject: null, body: row.body });
-  });
-});
-
-describe("an email's subject at send time (#539)", () => {
-  it("fills its variables from the values stored with the message", () => {
-    expect(emailSubject("Selamat ulang tahun, {{nama}}", { nama: "Rani", cabang: "Nostro Cafe" })).toBe("Selamat ulang tahun, Rani");
-    expect(emailSubject("Kabar dari {{cabang}}", null)).toBe("Kabar dari");
-    expect(emailSubject(null, { nama: "Rani" })).toBeNull();
   });
 });
 

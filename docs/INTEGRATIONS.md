@@ -198,6 +198,28 @@ The adapter is `src/server/crm/providers/openwa.ts`, written from OpenWA's publi
 
 Email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID). The sending domain must be verified in Resend and `CRM_EMAIL_FROM` must use it.
 
+Unsubscribe, footer and suppression (ADR-076, #535):
+
+- **Headers.** A promo email is sent with `headers` holding `List-Unsubscribe` (https) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. `from` is the merchant's name on `CRM_EMAIL_FROM`'s address, `reply_to` is `CRM_EMAIL_REPLY_TO`, and only `text` is sent (no `html` yet).
+- **Unsubscribe secret.** `CRM_UNSUBSCRIBE_SECRET` signs the unsubscribe links. Until it is set, and `SITE_URL` (or `ORDER_BASE_URL`) is https, promo email waits in the queue. Rotating it ends every link already sent, so rotate it only if it leaked.
+- **Webhook.** In Resend's dashboard, add the endpoint `https://<host>/api/crm/email/resend` for `email.delivered`, `email.bounced` and `email.complained`, and put its signing secret (`whsec_…`) in `RESEND_WEBHOOK_SECRET`. Without it the endpoint answers 503 and nothing is suppressed automatically.
+- ASSUMPTION, from Resend's documentation and not yet seen on our account:
+  - Resend passes both `List-Unsubscribe` headers through unchanged;
+  - webhook bodies look like `{type, created_at, data: {email_id, to: [address], bounce: {type: "Permanent" | "Transient"}}}`.
+  
+  Check the first real promo in Gmail ("Unsubscribe" next to the sender), and the first stored row of `crm_email_events`.
+
+#### DNS checklist for the sending domain
+
+No secret goes into DNS or into this repository; Resend shows the exact records for the domain.
+
+- [ ] **SPF.** The domain (or the subdomain Resend sends from) has one SPF record that includes Resend's sending host, as Resend's domain page shows. There is only one `v=spf1` record per name.
+- [ ] **DKIM.** The DKIM records Resend gives are published, and the domain shows as verified in Resend.
+- [ ] **DMARC.** `_dmarc.<domain>` exists. Start with `v=DMARC1; p=none; rua=mailto:<an inbox you read>` to collect reports. Move to `p=quarantine` once the reports show only Resend and your own mail servers passing.
+- [ ] **Alignment.** `CRM_EMAIL_FROM` uses the verified domain, so SPF or DKIM aligns with the From address.
+- [ ] **Unsubscribe host.** `SITE_URL` (or `ORDER_BASE_URL`) is https with a valid certificate. Gmail ignores a non-https one-click link, and the app refuses to send promos without it.
+- [ ] **Bounces and complaints.** The Resend webhook above is on, so a bounce or complaint stops further mail to that address.
+
 ### Behaviour without credentials
 
 | Setting | Development and tests | Production |
