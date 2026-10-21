@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
-import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
+import { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider } from "@/server/crm/providers";
 import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
@@ -124,7 +124,6 @@ describe("choosing OpenWA", () => {
     // Owner decision 2026-10-21 (ADR-073 as amended): Qontak and Meta are gone, so no env value can
     // switch the provider any more.
     expect(whatsAppProvider()).toBe("openwa");
-    expect(whatsAppProvider()).toBe("openwa");
     expect(senderModes({ ...env, NODE_ENV: "production" }).whatsapp).toBe("live");
     expect(senderModes({ CRM_WHATSAPP_PROVIDER: "openwa", NODE_ENV: "production" }).whatsapp).toBe("off");
     const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "m1", timestamp: 1 }) });
@@ -146,7 +145,6 @@ describe("choosing OpenWA", () => {
 
   it("sends verification codes and summaries without any approved template", () => {
     // Nothing waits for an approved template now that OpenWA is the only sender.
-    expect(whatsAppNeedsTemplate()).toBe(false);
     expect(otpSendingAvailable({ ...env, NODE_ENV: "production" })).toBe(true);
     const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
     expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });

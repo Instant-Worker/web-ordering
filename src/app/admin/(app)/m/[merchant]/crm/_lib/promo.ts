@@ -62,7 +62,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
   const holdoutSeed = randomUUID();
   const [capDays, ready, names, menu, stats, bodies] = await Promise.all([
     promoCapDays(crm, merchantId),
-    readyStyleKeys(crm, merchantId, false),
+    readyStyleKeys(crm, merchantId),
     loadSenderNames(db, merchantId),
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),

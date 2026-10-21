@@ -44,7 +44,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
   const [ready, names, capDays, bodies] = needs
     ? await Promise.all([
-        readyStyleKeys(crm, merchantId, false),
+        readyStyleKeys(crm, merchantId),
         loadSenderNames(db, merchantId),
         promoCapDays(crm, merchantId),
         styleBodies(crm, merchantId),

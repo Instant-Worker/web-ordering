@@ -4,18 +4,17 @@ import { STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChanne
 import { getTemplate, validateTemplate, type AutomationTrigger, type MessagePurpose, type Template } from "./messaging";
 
 /**
- * Message styles (#400, ADR-069). WhatsApp goes through OpenWA (ADR-073 as amended), which sends the
- * owner does not write a promo; they pick a style, and the name, sender, reward and dates fill the
- * blanks. Each style below is one template that must be registered word for word in the merchant's
- * rendered text, so a style is sent as written and needs no provider registration.
- * page. Copy reviewed by the PM CRM in the PR that added it (#400, answer 3; review on #438): final
- * Santai says "Kakak", Singkat uses no pronoun, Formal says "Anda".
+ * Message styles (#400, ADR-069). The owner does not write a promo; they pick a style, and the name,
+ * sender, reward and dates fill the blanks. WhatsApp goes through OpenWA (ADR-073 as amended), which
+ * sends the rendered text, so a style is sent as written and needs no provider registration. Copy
+ * reviewed by the PM CRM in the PR that added it (#400, answer 3; review on #438): final Santai says
+ * "Kakak", Singkat uses no pronoun, Formal says "Anda".
  *
  * Variables: {{nama}} first name, {{cabang}} sender name (store, merchant or brand; ADR-069),
  * {{hadiah}} one sentence about the reward or an invitation without one (always after a full stop or
  * an exclamation mark, since it starts with a capital), {{poin_hangus}},
- * {{berlaku_sampai}} and {{tier}} for the account messages. Meta refuses a template that starts or
- * ends with a variable, so every body starts and ends with words.
+ * {{berlaku_sampai}} and {{tier}} for the account messages. Every body starts and ends with words, so
+ * it reads as prose (teks-pesan.md, "Aturan menulis").
  */
 
 export type PromoKind = "lapsed" | "loyal" | "birthday" | "everyone";
@@ -273,7 +272,9 @@ export async function styleBodies(
  * Keys of the styles that can reach WhatsApp now. OpenWA (ADR-073) sends the text as written, so no
  * style waits for a provider registration: every style is ready.
  */
-export async function readyStyleKeys(_db: CrmConn, _merchantId: string, _needsProviderId = false): Promise<Set<string>> {
+// The per-merchant shape stays for the callers, so a future check needs no new call sites.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+export async function readyStyleKeys(_db: CrmConn, _merchantId: string): Promise<Set<string>> {
   return new Set(MESSAGE_STYLES.map((s) => s.key));
 }
 

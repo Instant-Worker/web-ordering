@@ -14,7 +14,7 @@ const { activationByReply, activationLink } = await import("@/server/owner-summa
 
 /*
  * OpenWA's webhook (ADR-073, #530): the HMAC signature, the body shape Hermes checked on the owner's
- * instance (issue #527), and the activation keyword through the same path as Qontak's.
+ * instance (issue #527), and the daily summary's activation keyword.
  */
 
 const SECRET = "c0ffee".repeat(10) + "abcd";
