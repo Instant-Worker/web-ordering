@@ -4,6 +4,7 @@ import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { maskPhone } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
+import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { CrmError } from "@/server/crm/errors";
 import {
   createOtp,
@@ -180,6 +181,7 @@ export async function identifyGuest(
   input: { phone: unknown; ip: string; verify?: unknown; token?: string | null },
   sender: MessageSender | null,
   now: Date = new Date(),
+  guard: WhatsAppGuard | null = null,
 ): Promise<IdentifyResult> {
   const verify = input.verify === true;
   const { merchantId } = await place(db, merchantSlug, entryRequest);
@@ -209,9 +211,12 @@ export async function identifyGuest(
       otp: { code: otp.code },
     });
     await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
+    // Counted in the number's hour, so a number failing its codes pauses promos (ADR-071).
+    if (guard) await recordWhatsAppOutcome(crm, guard, "sent", now);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "send failed";
     await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
+    if (guard) await recordWhatsAppOutcome(crm, guard, "failed", now);
     console.error(`verification code for merchant ${merchantId} was not sent`, reason);
     throw new GuestLoyaltyError("send_failed", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi.");
   }

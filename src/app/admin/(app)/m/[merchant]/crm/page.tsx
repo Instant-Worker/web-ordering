@@ -18,6 +18,7 @@ import { loadStarterCard } from "./_lib/starter";
 import { PromoAsk } from "./_ui/PromoAsk";
 import { SendAgain } from "./_ui/SendAgain";
 import { campaignStatus } from "./_lib/campaign-status";
+import { promoGate } from "@/server/crm/wa-sender-state";
 import { ReadySuggestions } from "./_ui/ReadySuggestions";
 import { StarterPack } from "./_ui/StarterPack";
 
@@ -48,7 +49,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const pointsOn = Boolean(program?.isActive);
   // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
   const lastPromo = canSend ? (campaigns.find((c) => c.status === "sent") ?? null) : null;
-  const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off") : null;
+  const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off", await promoGate(crm, new Date())) : null;
   const cards = monthCards(month);
   const levels = levelsLine(overview.tiers);
   const shownTotal = reco.reduce((s, r) => s + r.shown, 0);
@@ -117,6 +118,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
               {lastPromoStatus!.label}
             </span>
           </p>
+          {lastPromoStatus!.detail && <p className="crm-status-detail">{lastPromoStatus!.detail}</p>}
           <div className="crm-last-promo-actions">
             <SendAgain slug={slug} campaignId={lastPromo.id} />
             <Link href={`${base}/messages`}>Lihat hasilnya</Link>
