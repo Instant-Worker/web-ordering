@@ -174,6 +174,8 @@ export interface Snapshot {
     minAmount?: number | null;
     maxAmount?: number | null;
   };
+  /** Whether "Kirim struk ke WA" can send now (#402): WhatsApp connected and a public link. Absent on older servers. */
+  whatsappReceipt?: { available: boolean };
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
