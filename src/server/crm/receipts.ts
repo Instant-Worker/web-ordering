@@ -2,7 +2,9 @@ import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderSnapshot } from "./contracts";
 import type { CrmTx } from "./db";
 import { enqueueMessage, type EnqueueOutcome } from "./messaging";
-import { receiptStyleKey, ensureStyleTemplate, type AutomationStyle } from "./styles";
+import { receiptStyleKey, ensureStyleTemplate, findStyle, type AutomationStyle } from "./styles";
+import { receiptTextError } from "@/lib/crm/style-text";
+import { captureServerMessage } from "@/server/telemetry/posthog";
 
 /**
  * Santai or Formal for the receipt: the voice of the merchant's first-order thank-you, the account
@@ -34,7 +36,18 @@ export async function queueReceipts(
   const { snapshot } = input;
   const due = snapshot.receipts ?? [];
   if (!due.length) return [];
-  const template = await ensureStyleTemplate(trx, snapshot.merchantId, receiptStyleKey(await receiptStyle(trx, snapshot.merchantId)), "whatsapp");
+  const key = receiptStyleKey(await receiptStyle(trx, snapshot.merchantId));
+  const saved = await ensureStyleTemplate(trx, snapshot.merchantId, key, "whatsapp");
+  // Checked again at send time (PM ordering on #592, P-3): a text saved before the rule may carry a
+  // voucher or a link. The default struk goes instead, and the row is left for the owner to fix.
+  let template = saved;
+  if (receiptTextError(saved.subject, saved.body)) {
+    template = { ...saved, body: findStyle(key)!.body };
+    captureServerMessage("A saved struk text carries a voucher or a link; the default struk was sent", {
+      service: "crm",
+      tags: { merchant_id: snapshot.merchantId, style_key: key, template_id: saved.id },
+    });
+  }
   const outcomes: EnqueueOutcome[] = [];
   for (const receipt of due) {
     outcomes.push(

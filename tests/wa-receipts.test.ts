@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
+import { STYLE_VARIABLES, styleTextError } from "@/lib/crm/style-text";
 import {
   RECEIPT_TOKEN_LENGTH,
   counterReceiptLink,
@@ -86,5 +87,42 @@ describe("receipt links", () => {
     // Development's fake sender counts, so the flow can be tried end to end.
     expect(whatsAppReceiptsAvailable({ ORDER_BASE_URL: "http://localhost:3000", NODE_ENV: "development" })).toBe(true);
     expect(whatsAppReceiptsAvailable({ ORDER_BASE_URL: "http://localhost:3000", NODE_ENV: "development", CRM_MESSAGE_SENDER: "off" })).toBe(false);
+  });
+});
+
+describe("the owner's struk text: no promo, no link (PM ordering on #592, P-3)", () => {
+  const RECEIPT = STYLE_VARIABLES.receipt;
+  const REFUSED = "Struk tidak boleh berisi promo atau link.";
+  const ok = "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.";
+
+  it("refuses a voucher variable or a link on save, on WhatsApp and in an email subject", () => {
+    for (const extra of [
+      "Pakai kode {{kode_voucher}} ya.",
+      "Diskon {{nilai_voucher}} buat kamu.",
+      "Berlaku sampai {{berlaku_sampai}}.",
+      "Dapat {{hadiah}} nih.",
+      "Kode {{voucher_baru}} juga.",
+      "Pesan lagi di https://contoh.id ya.",
+      "Lihat http://contoh.id ya.",
+      "Mampir ke www.contoh.id ya.",
+      "Chat kami di wa.me/6281234567890 ya.",
+      "Chat kami di WA.ME/6281234567890 ya.",
+    ]) {
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${extra}` }, RECEIPT), extra).toBe(REFUSED);
+      expect(styleTextError({ channel: "email", subject: `Struk ${extra}`, body: ok }, RECEIPT), extra).toBe(REFUSED);
+    }
+  });
+
+  it("accepts the default texts, a text with its own chips, and leaves promo texts free to carry both", () => {
+    for (const key of [receiptStyleKey("santai"), receiptStyleKey("formal")]) {
+      const style = findStyle(key)!;
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: style.body }, RECEIPT)).toBeNull();
+      expect(styleTextError({ channel: "email", subject: style.subject, body: style.body }, RECEIPT)).toBeNull();
+    }
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Sampai jumpa lagi.` }, RECEIPT)).toBeNull();
+    // Words that only look like the rule's: "www" without a dot, "wa me", "http" without "://".
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Kopi www enak, wa me senang, http itu protokol.` }, RECEIPT)).toBeNull();
+    // A promo may carry a voucher and a link: the rule is the struk's alone.
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kak {{nama}}, pakai {{kode_voucher}} di https://contoh.id ya." }, STYLE_VARIABLES.promo)).toBeNull();
   });
 });

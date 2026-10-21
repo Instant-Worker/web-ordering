@@ -9,6 +9,11 @@ import type { DB } from "@/server/db/types";
 import { ALWAYS_ON_SALE } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
+const warned = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@/server/telemetry/posthog", async (original) => ({
+  ...(await original<typeof import("@/server/telemetry/posthog")>()),
+  captureServerMessage: (...args: unknown[]) => void warned.push(args),
+}));
 
 const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
 const { createTestPass } = await import("@/server/order/test-orders");
@@ -236,6 +241,54 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       const id = await counterOrder();
       expect((await request("POST", `orders/${id}/receipt`, { phone: "12" })).status).toBe(400);
       expect((await request("POST", `orders/${randomUUID()}/receipt`, { phone: "081234567895" })).status).toBe(404);
+    });
+  });
+
+  describe("the owner's struk text: no promo, no link (PM ordering on #592, P-3)", () => {
+    const KEY = "receipt.order.santai";
+    const DEFAULT = (orderNo: string, token: string) =>
+      `Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan ${orderNo} (Rp40.000) bisa dilihat di ${BASE}/order/nostro-cafe/struk/${token} ya.`;
+    const orderNo = async (id: string) => (await db.selectFrom("orders").select("order_no").where("id", "=", id).executeTakeFirstOrThrow()).order_no;
+    const setBody = async (body: string) => {
+      const { ensureStyleTemplate } = await import("@/server/crm/styles");
+      const template = await ensureStyleTemplate(crmDb(db), MERCHANT, KEY);
+      await db.updateTable("crm_message_templates").set({ body, body_edited_at: NOON }).where("id", "=", template.id).execute();
+    };
+    afterEach(async () => {
+      const { findStyle } = await import("@/server/crm/styles");
+      await setBody(findStyle(KEY)!.body);
+    });
+
+    it("refuses a voucher or a link when the owner saves it, and saves a clean edit", async () => {
+      const { saveStyleText } = await import("@/server/crm/styles");
+      const save = (body: string) => saveStyleText(crmDb(db), MERCHANT, { key: KEY, channel: "whatsapp", subject: null, body }, { provider: "openwa" });
+      const base = "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.";
+      await expect(save(`${base} Pakai {{kode_voucher}} ya.`)).rejects.toThrow("Struk tidak boleh berisi promo atau link.");
+      await expect(save(`${base} Pesan lagi di wa.me/6281234567890 ya.`)).rejects.toThrow("Struk tidak boleh berisi promo atau link.");
+      await expect(save(`${base} Sampai jumpa lagi.`)).resolves.toMatchObject({ body: `${base} Sampai jumpa lagi.` });
+    });
+
+    it("sends the default struk, and warns, when a saved text carries a voucher or a link", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      warned.length = 0;
+      // Saved before the rule, straight into the row.
+      await setBody("Makasih! Struk {{no_pesanan}} di {{link}}. Pakai {{kode_voucher}} di https://promo.example ya.");
+      const id = await counterOrder();
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567850" })).toMatchObject({ receipt: "queued" });
+      const [row] = await rows(id);
+      expect((await receipts(id)).map((m) => m.body)).toEqual([DEFAULT(await orderNo(id), row.token)]);
+      expect(warned).toEqual([[expect.stringContaining("struk"), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ style_key: KEY }) })]]);
+    });
+
+    it("sends the owner's clean edit as written, with no warning", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      warned.length = 0;
+      await setBody("Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya. Sampai jumpa lagi.");
+      const id = await counterOrder();
+      await call("POST", `orders/${id}/receipt`, { phone: "081234567851" });
+      const [row] = await rows(id);
+      expect((await receipts(id)).map((m) => m.body)).toEqual([`${DEFAULT(await orderNo(id), row.token)} Sampai jumpa lagi.`]);
+      expect(warned).toEqual([]);
     });
   });
 

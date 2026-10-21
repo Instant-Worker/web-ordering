@@ -51,6 +51,23 @@ export interface StyleTextInput {
   body: string;
 }
 
+/** Voucher variables: the named ones, and any other with "voucher" in its name. */
+const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
+/** A link written into the text, not the struk's own {{link}}. */
+const WRITTEN_LINK = /https?:\/\/|www\.|wa\.me/i;
+
+export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
+
+/**
+ * Why a struk text carries what a struk may not: a voucher variable or a written link (PM ordering on
+ * #592, P-3). Null when it is clean. Checked on save and again when a struk is sent.
+ */
+export function receiptTextError(subject: string | null, body: string): string | null {
+  const text = `${subject ?? ""} ${body}`;
+  const voucher = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  return voucher || WRITTEN_LINK.test(text) ? RECEIPT_TEXT_REFUSED : null;
+}
+
 /**
  * Why this text cannot be saved, in the words the editor shows, or null when it can. Only what would
  * break the message is refused (canvas v61, OpenWA only): a variable the style does not know, a broken
@@ -59,6 +76,11 @@ export interface StyleTextInput {
  */
 export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[]): string | null {
   const body = input.body.trim();
+  // The struk's own rule first, so a voucher variable reads as what it is, not as an unknown chip.
+  if (variables === STYLE_VARIABLES.receipt) {
+    const refused = receiptTextError(input.channel === "email" ? input.subject : null, body);
+    if (refused) return refused;
+  }
   const known = new Set(variables.map((v) => v.key));
   const texts = input.channel === "email" ? `${input.subject ?? ""} ${body}` : body;
   const unknown = placeholders(texts).find((key) => !known.has(key));
