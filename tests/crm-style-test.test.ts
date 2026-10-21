@@ -60,7 +60,7 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     await db?.destroy();
   });
 
-  it("emails the default text with sample data, marked as a test, with the code card and no unsubscribe", async () => {
+  it("emails the default text with sample data, marked as a test, with the code card and no unsubscribe link", async () => {
     const sender = new FakeMessageSender();
     await sendStyleTest(crm, sender, input());
     expect(sender.sent).toHaveLength(1);
@@ -73,6 +73,17 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sent.email?.headers).toEqual({});
     expect(sent.email?.html).toContain(`>${SAMPLE_CODE}</div>`);
     expect(sent.email?.html).not.toContain("/admin/email/berhenti/");
+    // The promo's own footer and button, as the customer gets them (QA of #594, #599 S4).
+    expect(sent.body).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
+    expect(sent.email?.html).toContain('href="https://pesan.servana.example.id/order/nostro"');
+    expect(sent.email?.html).not.toMatch(/<a [^>]*>Berhenti terima promo/);
+  });
+
+  it("gives a test of an automatic message the account footer, without a button", async () => {
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input({ key: "auto.first_order.santai", nonce: "n0nce-automatic-abcdef" }));
+    expect(sender.sent[0].body).toContain("Email ini dikirim karena kamu pelanggan Nostro Cafe.");
+    expect(sender.sent[0].email?.html).not.toContain("Pesan sekarang");
   });
 
   it("sends what the merchant saved, and a WhatsApp promo with its stop line and the code in bold", async () => {

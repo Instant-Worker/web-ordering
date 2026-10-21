@@ -1,4 +1,5 @@
 import { renderEmailHtml, type EmailBrand, type EmailReward } from "@/lib/crm/email-html";
+import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 import type { MessagePurpose } from "./messaging";
 
 type Env = Record<string, string | undefined>;
@@ -119,17 +120,34 @@ export function composeEmail(input: {
   brand?: EmailBrand | null;
   orderUrl?: string | null;
   reward?: EmailReward | null;
+  /**
+   * "Kirim tes" (QA of #594): a promo as the customer gets it, footer and button included, but sent to
+   * staff, so the unsubscribe words show without a link and without the one-click headers.
+   */
+  sample?: boolean;
 }): ComposedEmail {
-  const built = buildEmail(input);
   const purpose = input.purpose === "marketing" ? "marketing" : "transactional";
+  // The text part shows *x* as plain words; only the HTML can make them bold (#599 S4).
+  const plain = whatsAppRuns(input.body).map((run) => run.text).join("");
+  let built: BuiltEmail;
+  let footer: FooterParts;
+  if (input.sample && purpose === "marketing" && !input.unsubscribe) {
+    footer = { ...footerParts({ purpose, identity: input.identity, unsubscribe: { oneClick: "", page: "" } }), unsubscribePage: null };
+    const lines = [...footer.identity, footer.reason, "Berhenti terima email promo: tautannya ada di email yang diterima pelanggan."];
+    built = { text: `${plain.trimEnd()}\n\n-- \n${lines.join("\n")}`, headers: {} };
+  } else {
+    built = buildEmail({ ...input, body: plain });
+    footer = footerParts(input);
+  }
   const html = renderEmailHtml({
     brand: emailBrandOrDefault(input.brand, input.identity.senderName),
     subject: input.subject,
     body: input.body,
     reward: input.reward ?? null,
     button: purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null,
-    footer: footerParts(input),
+    footer,
     purpose,
+    sample: input.sample,
   });
   return { ...built, html };
 }

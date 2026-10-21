@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildEmail, emailPublicBaseUrl, footerParts, unsubscribeHeaders, fromHeader, headerSafe, parseMailbox, unsubscribeLinks } from "@/server/crm/email-envelope";
+import { buildEmail, composeEmail, emailPublicBaseUrl, footerParts, unsubscribeHeaders, fromHeader, headerSafe, parseMailbox, unsubscribeLinks } from "@/server/crm/email-envelope";
 
 /*
  * What a CRM email carries besides its body (#535): the sender's identity and why it came, the
@@ -92,5 +92,32 @@ describe("sender address", () => {
     expect(headerSafe("Promo minggu ini")).toBe("Promo minggu ini");
     expect(() => headerSafe("Promo\r\nBcc: x@y.z")).toThrow("Subjek atau header email berisi baris baru.");
     expect(() => headerSafe("Promo\nX")).toThrow();
+  });
+});
+
+describe("composeEmail (#539, QA of #594)", () => {
+  const identity = { senderName: "Nostro Cafe", address: "Jl. Tebet Raya 1", contact: null };
+  const links = { oneClick: "https://servana.example.id/api/crm/email/unsubscribe/tok", page: "https://servana.example.id/admin/email/berhenti/tok" };
+
+  it("writes the text part without WhatsApp's bold stars; the HTML shows them bold (#599 S4)", () => {
+    const email = composeEmail({ purpose: "marketing", subject: "Halo", body: "Pakai kode *K7PQ* di kasir ya.", identity, unsubscribe: links });
+    expect(email.text.startsWith("Pakai kode K7PQ di kasir ya.\n\n-- \n")).toBe(true);
+    expect(email.html).not.toContain("*K7PQ*");
+    expect(email.html).toContain("K7PQ");
+  });
+
+  it("gives a test of a promo the promo's footer and button, with the unsubscribe words but no link (#599 S4)", () => {
+    const email = composeEmail({ purpose: "marketing", subject: "[Tes] Halo", body: "Halo Rani.", identity, unsubscribe: null, orderUrl: "https://pesan.example.id/order/nostro", sample: true });
+    expect(email.headers).toEqual({});
+    expect(email.text).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
+    expect(email.text).toContain("Berhenti terima email promo: tautannya ada di email yang diterima pelanggan.");
+    expect(email.html).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
+    expect(email.html).toContain('href="https://pesan.example.id/order/nostro"');
+    expect(email.html).toContain("Berhenti terima promo");
+    expect(email.html).not.toMatch(/<a [^>]*>Berhenti terima promo/);
+  });
+
+  it("still refuses a real promo without its unsubscribe links", () => {
+    expect(() => composeEmail({ purpose: "marketing", subject: "Halo", body: "Halo.", identity, unsubscribe: null })).toThrow(/berhenti langganan/);
   });
 });

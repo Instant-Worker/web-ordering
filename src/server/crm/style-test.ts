@@ -98,9 +98,11 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     }
     const subject = `${STYLE_TEST_PREFIX}${sentSubject(text.subject, vars) ?? style.label}`;
     const store = input.emailSender?.firstStoreId ? input.emailSender.stores[input.emailSender.firstStoreId] : undefined;
-    // Sent as an account email: it goes to staff, so it carries no unsubscribe link that would lead nowhere.
+    // Built as the customer gets it, footer and button included (QA of #594). It goes to staff, so the
+    // unsubscribe words carry no link, and the provider sends it as an account email (no one-click headers).
     const built = composeEmail({
-      purpose: "transactional",
+      purpose: style.purpose,
+      sample: true,
       subject,
       body,
       identity: { senderName, address: store?.address ?? null, contact: store?.phone ?? null },
