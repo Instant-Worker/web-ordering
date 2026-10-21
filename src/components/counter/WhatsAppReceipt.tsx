@@ -2,7 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { CounterApiError, newUuid } from "@/lib/counter/api";
-import { receiptField, type ReceiptOutcome } from "@/lib/counter/receipt";
+import { receiptField, receiptFieldStart, type ReceiptOutcome } from "@/lib/counter/receipt";
 import { useCounter } from "./CounterProvider";
 
 /**
@@ -12,16 +12,17 @@ import { useCounter } from "./CounterProvider";
 export function WhatsAppReceipt({ orderId, initialPhone }: { orderId: string; initialPhone: string | null }) {
   const { snapshot, client, online } = useCounter();
   const available = snapshot?.whatsappReceipt?.available ?? false;
-  const [typed, setTyped] = useState(initialPhone ?? "");
-  const [outcome, setOutcome] = useState<{ phone: string; result: ReceiptOutcome } | null>(null);
+  const [typed, setTyped] = useState(() => receiptFieldStart(initialPhone));
+  // The server's answer per number this screen sent to, so going back to one shows what happened to it.
+  const [outcomes, setOutcomes] = useState<ReadonlyMap<string, ReceiptOutcome>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One key per number: a retry after a lost answer never queues a second receipt.
   const key = useRef<{ phone: string; id: string } | null>(null);
   const id = useId();
   const typedPhone = receiptField({ typed, available, online }).phone;
-  // The answer is shown only while the field still holds the number it was for.
-  const field = receiptField({ typed, available, online, outcome: outcome && outcome.phone === typedPhone ? outcome.result : undefined });
+  // The answer is shown only while the field holds the number it was for.
+  const field = receiptField({ typed, available, online, outcome: typedPhone ? outcomes.get(typedPhone) : undefined });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -31,7 +32,7 @@ export function WhatsAppReceipt({ orderId, initialPhone }: { orderId: string; in
     setError(null);
     try {
       const answer = await client.send<{ phone: string; receipt: ReceiptOutcome }>("POST", `orders/${orderId}/receipt`, { phone: field.phone }, key.current.id);
-      setOutcome({ phone: answer.phone, result: answer.receipt });
+      setOutcomes((current) => new Map(current).set(answer.phone, answer.receipt));
     } catch (e) {
       setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
     } finally {

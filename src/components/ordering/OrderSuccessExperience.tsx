@@ -257,7 +257,8 @@ export function CounterReceiptView({ order, storeName, timeZone, phoneMasked }: 
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={order.nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
       </section>
-      <p className="success-screen__lead">{copy.receiptSentTo(phoneMasked)}</p>
+      {/* Non-breaking space and hyphen: the masked number stays on one line at 390 px (#595). */}
+      <p className="success-screen__lead">{copy.receiptSentTo(phoneMasked.replace(/ /g, "\u00a0").replace(/-/g, "\u2011"))}</p>
       <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>
         {copy.browseMenu} <ChevronRight size={19} aria-hidden="true" />
       </button>
