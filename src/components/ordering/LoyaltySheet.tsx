@@ -1,12 +1,13 @@
 "use client";
 
-import { Gift, LogOut, Sparkles, Ticket, X } from "lucide-react";
+import { Gift, LogOut, QrCode, Sparkles, Ticket, X } from "lucide-react";
+import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderingCopy } from "@/lib/ordering/copy";
-import { fetchLoyalty, identifyMember, loyaltyText, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
+import { fetchLoyalty, fetchMemberQr, identifyMember, loyaltyText, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import { useExit } from "./motion";
@@ -324,6 +325,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
               onRedeem={(id) => void redeem(id)}
               onVerify={() => void requestSpendCode()}
               onSignOut={() => void signOut()}
+              memberQr={() => fetchMemberQr(tenant.slug)}
             />
           ) : null}
 
@@ -346,6 +348,7 @@ export function LoyaltySummary({
   onRedeem,
   onVerify,
   onSignOut,
+  memberQr,
 }: {
   copy: OrderingCopy;
   view: LoyaltyView;
@@ -357,6 +360,8 @@ export function LoyaltySummary({
   onRedeem: (programId: string) => void;
   onVerify: () => void;
   onSignOut: () => void;
+  /** A new one-time member QR for the cashier (#403); absent where the page cannot ask for one. */
+  memberQr?: () => Promise<MemberQrResult>;
 }) {
   // Spending needs a number verified by code, whatever the store's sign-in setting (ADR-064).
   const canSpend = view.canSpend;
@@ -418,6 +423,8 @@ export function LoyaltySummary({
               ) : null}
             </div>
           )}
+          {/* At the till the cashier scans this to see and use the same points and vouchers (#403). */}
+          {canSpend && memberQr ? <MemberQr copy={copy} load={memberQr} /> : null}
           {member.nextTier && !stamps ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? (
             <p className="loyalty-sheet__note">
@@ -526,6 +533,73 @@ function StampCard({ copy, card }: { copy: OrderingCopy; card: NonNullable<Loyal
         <p className="loyalty-stamps__full">{copy.loyalty.stamps.fullNext}</p>
       )}
       {left > 0 && !card.waitingVerification && !card.waitingReward ? <small>{copy.loyalty.stamps.rewardNote}</small> : null}
+    </div>
+  );
+}
+
+type MemberQrResult = { ok: true; value: { token: string; refreshInSeconds: number } } | { ok: false; error: { code: string; message: string } };
+
+/**
+ * "QR untuk kasir" (#403): a one-time member token drawn as a QR, redrawn every `refreshInSeconds`
+ * (60) while it is open, inside the token's 90 seconds. Only asked for when the guest opens it, so a
+ * sheet left open on the table does not keep making tokens unseen.
+ */
+export function MemberQr({ copy, load }: { copy: OrderingCopy; load: () => Promise<MemberQrResult> }) {
+  const [open, setOpen] = useState(false);
+  const [image, setImage] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // The latest loader, read when a QR is due: a new function on each render must not ask for a new token.
+  const loader = useRef(load);
+  useEffect(() => {
+    loader.current = load;
+  });
+
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const draw = async () => {
+      const result = await loader.current();
+      if (!live) return;
+      if (!result.ok) {
+        setImage(null);
+        setFailed(true);
+        return;
+      }
+      setFailed(false);
+      const url = await QRCode.toDataURL(result.value.token, { margin: 1, width: 280, errorCorrectionLevel: "M" }).catch(() => null);
+      if (!live) return;
+      setImage(url);
+      if (!url) setFailed(true);
+      timer = setTimeout(() => void draw(), Math.max(10, result.value.refreshInSeconds) * 1000);
+    };
+    void draw();
+    return () => {
+      live = false;
+      if (timer) clearTimeout(timer);
+      setImage(null);
+    };
+  }, [open]);
+
+  return (
+    <div className="loyalty-qr">
+      <button className="secondary-button" type="button" aria-expanded={open} aria-controls="loyalty-qr-panel" onClick={() => setOpen((value) => !value)}>
+        <QrCode size={17} aria-hidden="true" />
+        {open ? copy.loyalty.memberQrHide : copy.loyalty.memberQrShow}
+      </button>
+      {open ? (
+        <div id="loyalty-qr-panel" className="loyalty-qr__panel">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a data: URL drawn here; nothing for next/image to optimise */}
+          {image ? <img className="loyalty-qr__image" src={image} alt={copy.loyalty.memberQrLabel} width={220} height={220} /> : failed ? null : <ServingSpinner />}
+          {failed ? (
+            <p className="checkout-alert" role="alert">
+              {copy.loyalty.memberQrFailed}
+            </p>
+          ) : (
+            <p className="loyalty-sheet__note">{copy.loyalty.memberQrNote}</p>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

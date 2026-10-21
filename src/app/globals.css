@@ -4543,3 +4543,42 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
     animation: none;
   }
 }
+
+/* "QR untuk kasir" in Poin saya (#403): a member QR the cashier scans; white behind it so any scanner reads it. */
+.loyalty-qr {
+  display: grid;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.loyalty-qr > .secondary-button {
+  width: 100%;
+}
+
+.loyalty-qr__panel {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  background: #fff;
+  color: #1f1b17;
+  animation: rise-in var(--motion-base) var(--ease-enter);
+}
+
+.loyalty-qr__panel .loyalty-sheet__note {
+  text-align: center;
+  color: #4a433c;
+}
+
+.loyalty-qr__image {
+  width: min(220px, 70vw);
+  height: auto;
+  image-rendering: pixelated;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loyalty-qr__panel {
+    animation: none;
+  }
+}

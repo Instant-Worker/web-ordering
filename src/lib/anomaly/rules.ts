@@ -19,10 +19,18 @@ export type ThresholdSignal = (typeof THRESHOLD_SIGNALS)[number];
 
 /**
  * Events that flag a shift whenever they happen, with no baseline and no threshold the owner sets:
- * a member voucher whose discount was given twice (#145, ADR-062). Not in `SIGNALS`, so the threshold
- * panel and the owner's labels never see them.
+ * a member voucher whose discount was given twice (#145, ADR-062), and member vouchers used at the
+ * till for one number `MEMBER_REDEEM_REPEAT_AT` times or more in one shift (#403, ADR-077). Not in
+ * `SIGNALS`, so the threshold panel and the owner's labels never see them.
  */
-export const EVENT_SIGNALS = ["voucher_double_use"] as const;
+export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat"] as const;
+
+/**
+ * Member vouchers used at the till for the same number in one shift that flag it (#403). The PRD says
+ * "banyak penukaran ke nomor yang sama dalam satu shift" without a number; 3 is an assumption (ADR-077):
+ * a guest rarely pays three separate orders in one shift with three vouchers.
+ */
+export const MEMBER_REDEEM_REPEAT_AT = 3;
 export type EventSignal = (typeof EVENT_SIGNALS)[number];
 
 /** What one closed shift did, in integer rupiah. */
@@ -59,6 +67,11 @@ export interface ShiftMetrics {
    */
   voucherDoubleUseCount?: number;
   voucherDoubleUseValue?: number;
+  /**
+   * Numbers that got `MEMBER_REDEEM_REPEAT_AT` or more member vouchers at the till in the shift (#403),
+   * masked, with how many and their rupiah. Absent on rows written before rules 6.
+   */
+  memberRedeemRepeats?: { phone: string; count: number; amount: number }[];
 }
 
 /**
@@ -108,8 +121,10 @@ export const FLAG_AT = 30;
  * 5: a void more than 2 minutes after the order counts as after the kitchen even without a ticket, and
  * voids in the 2-minute correction window are their own lighter signal, `void_in_window` (#301). Shifts
  * scored at 4 are scored again, so each row carries both the double-used vouchers and the window voids.
+ * 6: member vouchers used at the till for one number 3 or more times in a shift flag it,
+ * `member_redeem_repeat` (#403, ADR-077).
  */
-export const RULES_VERSION = 5;
+export const RULES_VERSION = 6;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 
@@ -293,6 +308,25 @@ export function scoreShift(
       cashierMedian: null,
       text: `Voucher terpakai ganda pada ${doubleUses} pesanan: potongan ${formatIdr(amount)} diberikan lagi setelah vouchernya dipakai pesanan lain.`,
       short: `voucher terpakai ganda ${formatIdr(amount)}`,
+    });
+  }
+  // Many vouchers to one number can be a regular with a stack of rewards, or vouchers used for
+  // someone else's bill: a number worth a look, not a cause (#403).
+  const repeats = (metrics.memberRedeemRepeats ?? []).filter((r) => r.count >= MEMBER_REDEEM_REPEAT_AT);
+  if (repeats.length > 0) {
+    const count = repeats.reduce((sum, r) => sum + r.count, 0);
+    const amount = repeats.reduce((sum, r) => sum + r.amount, 0);
+    const list = repeats.map((r) => `${r.count} kali ke ${r.phone}`).join(", ");
+    reasons.push({
+      signal: "member_redeem_repeat",
+      points: FLAG_AT,
+      value: count,
+      amount,
+      count,
+      storeMedian: null,
+      cashierMedian: null,
+      text: `Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: ${list}, total potongan ${formatIdr(amount)}.`,
+      short: `voucher pelanggan berulang ${list}`,
     });
   }
   const score = Math.min(100, reasons.reduce((sum, r) => sum + r.points, 0));

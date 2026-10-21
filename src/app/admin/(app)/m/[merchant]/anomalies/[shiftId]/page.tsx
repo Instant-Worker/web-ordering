@@ -249,6 +249,42 @@ export default async function ShiftAnomalyPage({
         </section>
       )}
 
+      {shift.memberRedeems.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="member-redeems">
+          <h2 id="member-redeems">Voucher pelanggan berulang ({shift.memberRedeems.length})</h2>
+          <p className="admin-muted">Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, 3 kali atau lebih dalam shift ini. Nomornya disamarkan.</p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Nomor</th>
+                <th scope="col" className="crm-num">
+                  Potongan
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.memberRedeems.map((d) => (
+                <tr key={`${d.orderId}-${d.name}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
+                      </strong>
+                      {d.appliedBy ? <small>Oleh {d.appliedBy}</small> : null}
+                    </span>
+                  </td>
+                  <td>
+                    Tamu {d.guest} · {d.phone}
+                  </td>
+                  <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
       {approvals && (
         <section className="crm-card crm-section crm-rise" style={{ "--i": 6 } as CSSProperties} aria-labelledby="approvals">
           <h2 id="approvals">Persetujuan manajer ({approvals.entries.length})</h2>

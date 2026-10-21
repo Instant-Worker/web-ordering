@@ -7,6 +7,7 @@ import { CounterApiError } from "@/lib/counter/api";
 import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
+import { MemberPanel } from "./MemberPanel";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { IconCheck } from "./icons";
@@ -206,6 +207,14 @@ export function PaySheet({
     }
     return made.target;
   }
+
+  /** The order for "Pelanggan" (#403): vouchers go on one order, never on a table's bill. */
+  async function memberOrder(): Promise<string | null> {
+    const payFor = await payTarget();
+    return payFor && "orderId" in payFor ? payFor.orderId : null;
+  }
+  const memberLookup = snapshot?.memberLookup;
+  const memberOffered = Boolean(memberLookup?.available) && (target ? "orderId" in target : Boolean(prepare));
 
   async function pay() {
     if (!method || !ready) return;
@@ -467,6 +476,17 @@ export function PaySheet({
               ) : null}
             </button>
           </div>
+          {memberOffered ? (
+            <MemberPanel
+              api={client}
+              online={online}
+              codeAvailable={memberLookup?.codeAvailable ?? false}
+              initialPhone={receiptPhone}
+              locked={paid.length > 0 || retrying || Boolean(qris)}
+              ensureOrder={memberOrder}
+              onOrder={(order) => setOutstanding(order.outstanding)}
+            />
+          ) : null}
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}
           {rangeProblem ? <p className="c-error">{rangeProblem}</p> : null}
           <label className="c-switch">

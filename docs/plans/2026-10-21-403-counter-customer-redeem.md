@@ -45,7 +45,7 @@
 | L2 | Number with no member, or an erased guest | `new`: "Poin masuk ke nomor ini setelah pesanan." | none |
 | L3 | Points programme not saved or inactive | `off` | none |
 | L4 | Too many lookups from one device | 429 | none |
-| V1 | "Kirim kode", WhatsApp can send | `code_sent`, masked number | code row; number on the order |
+| V1 | "Kirim kode", WhatsApp can send | `code_sent`, masked number | code row (the number goes on the order at V4/V6) |
 | V2 | "Kirim kode", no WhatsApp | refused `verification_unavailable` ("pakai QR member") | none |
 | V3 | "Kirim kode", sending fails | `send_failed` | the code is closed, the failure stored |
 | V4 | Code right | `verified` with the member view | proof for this order (10 min); number verified; order's number set |
@@ -57,14 +57,14 @@
 | R1 | Use a voucher with a live proof | order repriced with the discount | hold (no timer), discount row with `applied_by` |
 | R2 | No proof, proof expired, proof for another order | refused `verification_required` | none |
 | R3 | Voucher of another guest, another merchant, store, channel, expired, used, held elsewhere, minimum spend, free dish missing | refused with `checkVoucher`'s reason | none |
-| R4 | The order has a member voucher already | refused `one_voucher` | none |
+| R4 | The order has a member voucher already (or another guest's proof would take it over) | refused `one_voucher` | none |
 | R5 | Order paid (part or all), being paid online, cancelled, completed, test | `assertChangeable`'s refusal | none |
 | R6 | Same command id again | the stored answer | none |
 | R7 | Guest erased after verifying | refused `not_found` | none |
 | R8 | Reward with points: affordable, tier, store | voucher bought and held on the order | points spent once (key) |
 | R9 | Reward refused after the points (min spend, etc.) | refused | nothing spent (one transaction) |
 | R10 | Offline | refused (online only) | none |
-| D1 | Remove a member voucher before any payment | order repriced | hold released; a reward voucher stays with the guest |
+| D1 | Remove a member voucher before any payment (the cashier who used it, or `order.discount`) | order repriced | hold released; a reward voucher stays with the guest |
 | D2 | Remove after a payment | refused (as today) | none |
 | P1 | Order paid at the counter | (existing) | hold committed, voucher used |
 | P2 | Order cancelled | (existing) | hold released |
@@ -73,7 +73,7 @@
 ## Units
 
 1. **Migration 0096 and the CRM bits.**
-   - `counter_member_proofs` (merchant, store, order, CRM customer id, phone, method, device, cashier, expires).
+   - `counter_member_proofs` (merchant, store, order, CRM customer id, method, device, cashier, expires). No number: it is read from the member, so erasing the guest leaves none (changed while building).
    - `MEMBER_TOKEN_TTL_SECONDS` becomes 90, with the guest QR redrawn every 60 s.
    - Tests: `tests/counter-member.test.ts` (DB).
 2. **Counter server** (`src/server/counter/member.ts`):
@@ -84,18 +84,18 @@
    - Tests: the table above, one table-driven DB test.
 3. **Anomaly**: the `member_redeem_repeat` event signal, `RULES_VERSION` 6, shown on the shift page. Tests in the anomaly suites.
 4. **Guest QR**: `POST /order/[slug]/loyalty/member-qr` (verified session only) and the QR in "Poin saya". Tests: route/DB and DOM.
-5. **Counter UI**: the "Pelanggan" section in `PaySheet`: lookup, Kirim kode / Pindai QR, voucher and reward list, remove. Tests: DOM, including the tap count.
+5. **Counter UI**: the "Pelanggan" section in `PaySheet`: lookup, Kirim kode / Pindai QR, voucher and reward list, remove. Tests: DOM, including the tap count. "Pindai QR member" needs no lookup first (the QR carries the number), so a QR voucher is two taps.
 6. **Docs**: ADR-077, `COUNTER_API.md`, the glossary if needed.
 
 ## Definition of Done
 
-- [ ] Every row of the decision table is a case in the table-driven DB test, with its side effect checked.
-- [ ] A voucher with a code takes 5 taps or fewer from the pay sheet (DOM test counts them).
-- [ ] The cashier never receives a full number, history or ledger (privacy guard test on Counter's answers).
-- [ ] Test orders, offline and other stores are refused.
-- [ ] The guest QR only for a verified session; one use, 90 s.
-- [ ] Anomaly event flags 3+ redemptions to one number in a shift.
-- [ ] `npm run check` and the full DB suite pass.
+- [x] Every row of the decision table is a case in the table-driven DB test, with its side effect checked.
+- [x] A voucher with a code takes 5 taps or fewer from the pay sheet (DOM test counts them).
+- [x] The cashier never receives a full number, history or ledger (privacy guard test on Counter's answers).
+- [x] Test orders, offline and other stores are refused.
+- [x] The guest QR only for a verified session; one use, 90 s.
+- [x] Anomaly event flags 3+ redemptions to one number in a shift.
+- [x] `npm run check` and the full DB suite pass.
 
 ## Verification
 

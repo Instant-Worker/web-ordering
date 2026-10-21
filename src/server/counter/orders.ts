@@ -726,7 +726,7 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
     .execute();
 }
 
-async function lockOrder(ctx: CounterContext, orderId: string) {
+export async function lockOrder(ctx: CounterContext, orderId: string) {
   // A bill has one lock order, and it starts at the session: the payment path takes
   // `session:<id>` (payments.ts:75) and only then writes the bill's order rows (payments.ts:156),
   // so this path must take `session:<id>` before it locks an order row or the two deadlock (#71).
@@ -757,7 +757,7 @@ async function lockOrder(ctx: CounterContext, orderId: string) {
  * whether money was already taken for it (or its bill). Only a void or cancel may change a paid order,
  * and it gives the difference back (refunds.ts); a discount on a paid order is refused.
  */
-async function assertChangeable(
+export async function assertChangeable(
   ctx: CounterContext,
   order: { id: string; status: string; table_session_id: string | null; is_test: boolean },
   change: "void" | "discount",
@@ -954,14 +954,16 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   const discount = await ctx.db
     .selectFrom("order_discounts as d")
     .leftJoin("manager_approvals as a", (join) => join.onRef("a.id", "=", "d.approval_id").on("a.merchant_id", "=", ctx.device.merchantId))
-    .select(["d.id", "d.crm_voucher_redemption_id", "a.requested_by as approvalRequestedBy"])
+    .select(["d.id", "d.crm_voucher_redemption_id", "d.applied_by", "a.requested_by as approvalRequestedBy"])
     .where("d.id", "=", input.discountId)
     .where("d.order_id", "=", order.id)
     .executeTakeFirst();
   // A discount a manager approved can be taken off again by the cashier who asked for it, without a
   // second PIN: removing it only raises what the guest pays (ADR-057). Anyone else, and any other
   // discount, needs the permission, so one cashier cannot undo another's approved discount.
-  if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId) {
+  // A member voucher the cashier put on at the till (#403) is theirs to take off again, like an approved discount.
+  const ownMemberVoucher = Boolean(discount?.crm_voucher_redemption_id) && discount?.applied_by === ctx.actor.membershipId;
+  if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId && !ownMemberVoucher) {
     // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it.
     throw new CounterError(
       "forbidden",
@@ -972,7 +974,23 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
     );
   }
   if (discount?.crm_voucher_redemption_id) {
-    throw new CounterError("invalid_state", "Diskon voucher pelanggan tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+    // Only a voucher used at the till (applied_by set) and still held: assertChangeable above already
+    // refused an order with a payment, so nothing was paid with this discount. The hold is given back
+    // in this transaction and the voucher returns to the guest (ADR-077, amending ADR-035). A guest's
+    // own voucher from Servana Order, or one already used, stays as it was.
+    const released = discount.applied_by
+      ? await ctx.db
+          .updateTable("crm_voucher_redemptions")
+          .set({ status: "released", hold_expires_at: null })
+          .where("id", "=", discount.crm_voucher_redemption_id)
+          .where("merchant_id", "=", ctx.device.merchantId)
+          .where("source_order_id", "=", order.id)
+          .where("status", "=", "held")
+          .executeTakeFirst()
+      : null;
+    if (!released || Number(released.numUpdatedRows) === 0) {
+      throw new CounterError("invalid_state", "Voucher pelanggan ini tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.", { reason: "member_voucher_locked" });
+    }
   }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
@@ -1332,6 +1350,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       reason: d.reason,
       // Typed in at the till (#413): the order sheet offers "Hapus"; a promo or a voucher it does not.
       manual: d.applied_by !== null && d.promotion_id === null && d.crm_voucher_redemption_id === null,
+      // A member voucher used at the till (#403): removable before any payment, which gives it back.
+      memberVoucher: d.applied_by !== null && d.crm_voucher_redemption_id !== null,
     })),
     payments: payments.map((p) => ({
       id: p.id,

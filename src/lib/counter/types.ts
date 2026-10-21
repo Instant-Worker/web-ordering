@@ -176,6 +176,8 @@ export interface Snapshot {
   };
   /** Whether "Kirim struk ke WA" can send now (#402): WhatsApp connected and a public link. Absent on older servers. */
   whatsappReceipt?: { available: boolean };
+  /** "Pelanggan" on the pay sheet (#403): points programme on; `codeAvailable` when a WhatsApp code can be sent. Absent on older servers. */
+  memberLookup?: { available: boolean; codeAvailable: boolean };
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
@@ -234,7 +236,8 @@ export interface OrderView {
   serverNow?: string;
   charges: { type: string; name: string; amount: number; isInclusive: boolean }[];
   /** `manual`: typed in at the till, so it can be removed again (#413); promos and vouchers are not. */
-  discounts: { id: string; name: string; amount: number; reason: string | null; manual?: boolean }[];
+  /** `memberVoucher`: a member's voucher used at the till (#403), removable before any payment. */
+  discounts: { id: string; name: string; amount: number; reason: string | null; manual?: boolean; memberVoucher?: boolean }[];
   /** The order's payments, and its bill's when it is on one; `kept` is what each holds after refunds. */
   payments: { id: string; method: string; amount: number; tendered: number | null; change: number | null; referenceNo: string | null; status: string; kept?: number; orderId?: string | null }[];
   /** What the payments keep, and what the order (or its bill) owes: a void gives back the difference. */

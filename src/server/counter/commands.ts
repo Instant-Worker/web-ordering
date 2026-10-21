@@ -51,6 +51,7 @@ import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
 import { sendReceiptAtCounter } from "@/server/receipts/counter";
+import { applyMemberVoucher, redeemMemberReward } from "./member";
 
 /*
  * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
@@ -257,6 +258,20 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "orders",
     recordId: (i) => i.orderId,
     run: (ctx, input) => sendReceiptAtCounter(ctx, input),
+  }),
+  // "Pakai" on a verified member's voucher (#403, ADR-077). Online only: the voucher is the CRM's.
+  "order.member_voucher": define(object({ orderId: uuid, code: string({ min: 1, max: 40 }) }), {
+    onlineOnly: true,
+    table: "order_discounts",
+    recordId: (i) => i.orderId,
+    run: applyMemberVoucher,
+  }),
+  // "Tukar" on a reward: the points buy a voucher that goes on the order. `id` is the purchase's key.
+  "order.member_reward": define(object({ orderId: uuid, id: uuid, programId: uuid }), {
+    onlineOnly: true,
+    table: "order_discounts",
+    recordId: (i) => i.orderId,
+    run: (ctx, input) => redeemMemberReward(ctx, { orderId: input.orderId, programId: input.programId, idempotencyKey: `counter:${input.id}` }),
   }),
   "payment.create": define(object({
       id: uuid,
@@ -500,7 +515,15 @@ export async function runCommand(db: Kysely<DB>, command: CommandEnvelope, optio
 }
 
 /** Commands that take money for an order or change it (see online-payment.ts). */
-const ONLINE_PAYMENT_CHECK = new Set(["payment.create", "order.void_items", "order.discount", "order.remove_discount", "order.cancel"]);
+const ONLINE_PAYMENT_CHECK = new Set([
+  "payment.create",
+  "order.void_items",
+  "order.discount",
+  "order.remove_discount",
+  "order.member_voucher",
+  "order.member_reward",
+  "order.cancel",
+]);
 
 async function applyCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {
   const def = COMMANDS[command.type];

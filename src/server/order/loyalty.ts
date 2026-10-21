@@ -21,6 +21,7 @@ import {
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { redeemReward } from "@/server/crm/vouchers";
+import { issueMemberToken } from "@/server/crm/members";
 import { loadSenderNames, stampRewardOnSale } from "@/server/crm-bridge";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { consumeRate } from "@/server/limits";
@@ -278,6 +279,32 @@ export async function redeemGuestReward(
     if (error instanceof CrmError) throw new GuestLoyaltyError("reward_refused", error.message, { reason: error.code });
     throw error;
   }
+}
+
+/** How often "Poin saya" draws a new member QR, well inside the token's 90 seconds (#403). */
+export const MEMBER_QR_REFRESH_SECONDS = 60;
+
+/**
+ * The member QR for "Poin saya" (#403, ADR-077): a one-time token the cashier scans to prove the guest
+ * owns the number. Only a session verified by WhatsApp code gets one, as for spending points, so a
+ * number typed without a code never shows a QR that opens its vouchers at the till.
+ */
+export async function issueGuestMemberQr(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  token: string | null | undefined,
+  now: Date = new Date(),
+): Promise<{ token: string; expiresAt: Date; refreshInSeconds: number }> {
+  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  const crm = crmDb(db);
+  const session = await requireSession(crm, merchantId, token, now);
+  // Per number, not per address: Poin saya asks every minute while the QR is open (#403).
+  await limit(db, "member_qr_phone", `${merchantId}:${session.phone}`, now, "Terlalu banyak QR dibuat. Tutup lalu buka lagi sebentar lagi.");
+  const customerId = await memberIdForPhone(crm, merchantId, session.phone);
+  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  const issued = await issueMemberToken(crm, merchantId, customerId, now);
+  return { token: issued.token, expiresAt: issued.expiresAt, refreshInSeconds: MEMBER_QR_REFRESH_SECONDS };
 }
 
 /** The number of this browser's live session, for a code asked for without typing it again. */

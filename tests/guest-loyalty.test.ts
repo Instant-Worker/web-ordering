@@ -54,7 +54,8 @@ function pauseNextSessionRead() {
 }
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
-const { GuestLoyaltyError, identifyGuest, loyaltyView, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
+const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
+const { MEMBER_TOKEN_TTL_SECONDS, redeemMemberToken } = await import("@/server/crm/members");
 const { loadSenderNames } = await import("@/server/crm-bridge");
 const { senderNameFor } = await import("@/server/crm/sender-names");
 
@@ -240,6 +241,45 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       // Without verification the programme needs no sender.
       await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
       expect(await loyaltyView(db, SLUG, TAKEAWAY, null, verification, NOON)).toMatchObject({ requiresVerification: false, available: true });
+    });
+  });
+
+  describe("member QR for the till (#403)", () => {
+    it("only a verified member's session gets one; it lasts 90 seconds, works once and only here", async () => {
+      expect(MEMBER_TOKEN_TTL_SECONDS).toBe(90);
+      expect(MEMBER_QR_REFRESH_SECONDS).toBeLessThan(MEMBER_TOKEN_TTL_SECONDS);
+      const phone = nextPhone();
+      const customerId = await member(phone, 100);
+      const token = await signIn(phone);
+      const qr = await issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON);
+      expect(qr.token).toMatch(/^svm_[A-Za-z0-9_-]{32}$/);
+      expect(qr.expiresAt.getTime() - NOON.getTime()).toBe(90_000);
+      expect(qr.refreshInSeconds).toBe(60);
+      expect(await redeemMemberToken(crm, randomUUID(), qr.token, null, minutes(1))).toBeNull();
+      expect(await redeemMemberToken(crm, MERCHANT, qr.token, null, minutes(1))).toBe(customerId);
+      expect(await redeemMemberToken(crm, MERCHANT, qr.token, null, minutes(1))).toBeNull();
+      const late = await issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON);
+      expect(await redeemMemberToken(crm, MERCHANT, late.token, null, new Date(NOON.getTime() + 90_000))).toBeNull();
+      // 20 per number in 15 minutes (a QR every minute while open), not per address.
+      for (let i = 2; i < 20; i++) await issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON);
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "rate_limited" });
+    });
+
+    it("refuses no session, a number typed without a code, a number with no member, and the programme off", async () => {
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, null, NOON))).toMatchObject({ code: "not_signed_in" });
+      const typed = nextPhone();
+      await member(typed);
+      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone: typed, verified: false, now: NOON, rewardOnSale: null });
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, unverified.token, NOON))).toMatchObject({ code: "verification_required" });
+      const stranger = await signIn(nextPhone());
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, stranger, NOON))).toMatchObject({ code: "not_found" });
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const token = await signIn(phone);
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, isActive: false });
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "program_inactive" });
+      const typedId = (await identifyCustomer(crm, MERCHANT, { phone: typed }, NOON))!.customerId;
+      expect(await db.selectFrom("crm_member_tokens").select("id").where("customer_id", "in", [customerId, typedId]).execute()).toEqual([]);
     });
   });
 

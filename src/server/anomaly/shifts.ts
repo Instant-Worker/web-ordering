@@ -1,6 +1,7 @@
 import { sql, type Kysely, type RawBuilder } from "kysely";
 import {
   BASELINE_DAYS,
+  MEMBER_REDEEM_REPEAT_AT,
   DEFAULT_THRESHOLDS,
   LABEL_LOOKBACK_DAYS,
   LABELS,
@@ -23,6 +24,7 @@ import type { DB, Json } from "@/server/db/types";
 import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
 import { realOrder } from "@/server/order/test-orders";
 import { captureServerError } from "@/server/telemetry/posthog";
+import { maskPhone } from "@/server/crm/contact";
 
 /*
  * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: voided dishes
@@ -255,9 +257,79 @@ async function doubleUsedVouchers(db: Kysely<DB>, shiftIds: readonly string[]): 
   }));
 }
 
+export interface MemberRedeem {
+  shiftId: string;
+  orderId: string;
+  orderNo: string;
+  name: string;
+  amount: number;
+  /** The guest's number, masked: the owner sees which redemptions share a number, not the number. */
+  phone: string;
+  /** Which number of the shift it is (1, 2, …): two numbers can share a mask. */
+  guest: number;
+  appliedBy: string | null;
+}
+
+/**
+ * Member vouchers a cashier used at the till (#403, ADR-077) on the shift's orders that were not
+ * cancelled, for numbers that got `MEMBER_REDEEM_REPEAT_AT` or more of them in the shift. A guest's own
+ * voucher from Servana Order has no `applied_by` and is left out.
+ */
+async function memberRedeems(db: Kysely<DB>, shiftIds: readonly string[]): Promise<MemberRedeem[]> {
+  if (shiftIds.length === 0) return [];
+  const rows = await db
+    .selectFrom("order_discounts as d")
+    .innerJoin("orders as o", "o.id", "d.order_id")
+    .leftJoin("memberships as m", "m.id", "d.applied_by")
+    .leftJoin("users as u", "u.id", "m.user_id")
+    .select(["o.shift_id", "o.id as order_id", "o.order_no", "o.customer_phone", "d.name", "d.amount", "u.full_name"])
+    .where("o.shift_id", "in", [...shiftIds])
+    .where(realOrder("o"))
+    .where("o.status", "<>", "cancelled")
+    .where("o.customer_phone", "is not", null)
+    .where("d.applied_by", "is not", null)
+    .where("d.crm_voucher_redemption_id", "is not", null)
+    .orderBy("o.order_no")
+    .orderBy("d.id")
+    .execute();
+  const key = (r: (typeof rows)[number]) => `${r.shift_id}:${r.customer_phone}`;
+  const per = new Map<string, number>();
+  for (const r of rows) per.set(key(r), (per.get(key(r)) ?? 0) + 1);
+  // Numbered in order of first redemption per shift.
+  const guests = new Map<string, number>();
+  const guestOf = (r: (typeof rows)[number]) => {
+    if (!guests.has(key(r))) guests.set(key(r), [...guests.keys()].filter((k) => k.startsWith(`${r.shift_id}:`)).length + 1);
+    return guests.get(key(r))!;
+  };
+  return rows
+    .filter((r) => (per.get(key(r)) ?? 0) >= MEMBER_REDEEM_REPEAT_AT)
+    .map((r) => ({
+      shiftId: r.shift_id!,
+      orderId: r.order_id,
+      orderNo: r.order_no,
+      name: r.name,
+      amount: Number(r.amount),
+      phone: maskPhone(r.customer_phone!),
+      guest: guestOf(r),
+      appliedBy: r.full_name,
+    }));
+}
+
+/** The repeats per masked number, as the score reads them. */
+function repeatsOf(rows: readonly MemberRedeem[]): { phone: string; count: number; amount: number }[] {
+  const byPhone = new Map<number, { phone: string; count: number; amount: number }>();
+  for (const r of rows) {
+    const entry = byPhone.get(r.guest) ?? { phone: r.phone, count: 0, amount: 0 };
+    entry.count += 1;
+    entry.amount += r.amount;
+    byPhone.set(r.guest, entry);
+  }
+  return [...byPhone.values()];
+}
+
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
   const ids = shifts.map((s) => s.id);
-  const [sales, voids, discounts, doubleUsed] = await Promise.all([
+  const [sales, voids, discounts, doubleUsed, redeems] = await Promise.all([
     sql<{ shift_id: string; rung_up: string; subtotal: string }>`
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
@@ -266,6 +338,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
     voidedItems(db, ids),
     manualDiscounts(db, ids),
     doubleUsedVouchers(db, ids),
+    memberRedeems(db, ids),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
   const out = new Map<string, ShiftMetrics>();
@@ -290,6 +363,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       cashDifference: shift.cash_difference === null ? null : Number(shift.cash_difference),
       voucherDoubleUseCount: doubleUsed.filter((row) => row.shiftId === shift.id).length,
       voucherDoubleUseValue: doubleUsed.filter((row) => row.shiftId === shift.id).reduce((sum, row) => sum + row.amount, 0),
+      memberRedeemRepeats: repeatsOf(redeems.filter((row) => row.shiftId === shift.id)),
     });
   }
   return out;
@@ -604,10 +678,11 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .where(sql<boolean>`${storeLimit("a.store_id", scope.storeIds)}`)
     .executeTakeFirst();
   if (!row) return null;
-  const [voids, discounts, doubleUsed, movements] = await Promise.all([
+  const [voids, discounts, doubleUsed, redeems, movements] = await Promise.all([
     voidedItems(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
     doubleUsedVouchers(db, [shiftId]),
+    memberRedeems(db, [shiftId]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
@@ -642,6 +717,8 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     voids,
     discounts,
     doubleUsedVouchers: doubleUsed,
+    /** Member vouchers used at the till for a number that got several in this shift (#403). */
+    memberRedeems: redeems,
     movements: movements.map((m) => ({ type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.created_at })),
   };
 }

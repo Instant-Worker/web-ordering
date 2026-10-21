@@ -1,0 +1,766 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+
+const { registerCounterDevice } = await import("@/server/counter/auth");
+const { handleCounterRequest } = await import("@/server/counter/http");
+const { PROOF_MINUTES } = await import("@/server/counter/member");
+const { hashPassword } = await import("@/server/auth/password");
+const { crmDb } = await import("@/server/crm/db");
+const { maskPhone } = await import("@/server/crm/contact");
+const { eraseCustomer, identifyCustomer } = await import("@/server/crm/customers");
+const { issueMemberToken } = await import("@/server/crm/members");
+const { adjustPoints } = await import("@/server/crm/points");
+const { ensureProgram, saveProgram, PROGRAM_DEFAULTS } = await import("@/server/crm/program");
+const { FakeMessageSender } = await import("@/server/crm/sender");
+const { issueVoucher, saveVoucherProgram } = await import("@/server/crm/vouchers");
+const { createTestPass } = await import("@/server/order/test-orders");
+const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
+type VoucherProgramInput = import("@/server/crm/vouchers").VoucherProgramInput;
+
+/*
+ * The guest at the till (#403, ADR-077), one case per row of the decision table in
+ * docs/plans/2026-10-21-403-counter-customer-redeem.md, each with its side effect checked: lookup
+ * (L), proof by WhatsApp code or member QR (V), using a voucher or reward on the order (R), removing
+ * it (D), paying or cancelling (P), and the shift anomaly (A). Then the privacy guard: no answer the
+ * cashier gets carries the full number, the history or the ledger.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
+const START = new Date("2026-10-21T08:00:00+07:00");
+const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
+const PASSWORD = "kasir-uji-2026";
+
+let phoneSeq = 1000;
+/** A fresh number per case, so codes and per-number limits of one case never meet another's. */
+const nextPhone = () => `+62813000${String(phoneSeq++).padStart(5, "0")}`;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON answers are read loosely; the assertions are the check
+type Loose = any;
+
+/** Raised by `noLeak` when an answer carries something the cashier must not see. */
+class LeakError extends Error {}
+
+/**
+ * The privacy guard (#403): an answer to the cashier never holds the full number (any spelling of its
+ * digits), a ledger or history, or the member's own id.
+ */
+function noLeak(answer: unknown, phone: string, customerId?: string) {
+  const text = JSON.stringify(answer);
+  const digits = phone.replace(/\D/g, "");
+  for (const form of [digits, digits.replace(/^62/, "0"), digits.replace(/^62/, "")]) {
+    if (text.replace(/\D/g, " ").split(/\s+/).includes(form)) throw new LeakError(`full number ${form} in ${text}`);
+  }
+  for (const key of ["ledger", "history", "orders", "lots", "email", "birth", "fullName", "full_name"]) {
+    if (text.includes(`"${key}"`)) throw new LeakError(`"${key}" in ${text}`);
+  }
+  if (customerId && text.includes(customerId)) throw new LeakError(`customer id in ${text}`);
+}
+
+describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () => {
+  let db: Kysely<DB>;
+  let crm: ReturnType<typeof crmDb>;
+  let kopi = "";
+  let otherStore = "";
+  let otherMerchant = "";
+  let deviceToken = "";
+  const sessions = { owner: "", sari: "" };
+  let as: keyof typeof sessions = "owner";
+  /** Each case runs 20 minutes after the last, so the 15-minute device limits start over. */
+  let clock = START;
+  const at = (minutes: number) => new Date(clock.getTime() + minutes * 60_000);
+  const whatsapp = new FakeMessageSender({ channels: ["whatsapp"] });
+
+  const base: VoucherProgramInput = {
+    name: "Potongan 10rb",
+    discountType: "amount",
+    value: 10_000,
+    maxDiscount: null,
+    minSpend: 0,
+    freeDishId: null,
+    storeIds: null,
+    channels: null,
+    sharedCode: null,
+    validDays: 30,
+    startsAt: null,
+    endsAt: null,
+    usageLimit: null,
+    perCustomerLimit: 1,
+    pointsCost: null,
+    minTierRank: 0,
+    isActive: true,
+  };
+
+  interface Opts {
+    now?: Date;
+    key?: string;
+    sender?: InstanceType<typeof FakeMessageSender> | null;
+  }
+  const request = async (method: string, route: string, body?: unknown, opts: Opts = {}) => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
+    if (sessions[as]) headers.authorization = `Bearer ${sessions[as]}`;
+    if (method !== "GET") headers["idempotency-key"] = opts.key ?? randomUUID();
+    const req = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await handleCounterRequest(db, req, route.split("?")[0].split("/"), {
+      now: opts.now ?? clock,
+      orderBaseUrl: null,
+      otpSender: opts.sender === undefined ? whatsapp : opts.sender,
+      otpGuard: null,
+    });
+    return { status: response.status, json: (await response.json()) as { data?: Loose; error?: Loose } };
+  };
+  const call = async (method: string, route: string, body?: unknown, opts: Opts = {}) => {
+    const { status, json } = await request(method, route, body, opts);
+    if (status !== 200) throw new Error(`HTTP ${status}: ${JSON.stringify(json.error)}`);
+    return json.data;
+  };
+  /** The refusal as `status:code:reason`, so a table row reads as one string. */
+  const refusal = async (method: string, route: string, body?: unknown, opts: Opts = {}) => {
+    const { status, json } = await request(method, route, body, opts);
+    if (status === 200) return "ok";
+    return `${status}:${json.error.code}${json.error.details?.reason ? `:${json.error.details.reason}` : ""}`;
+  };
+
+  /** A Counter order of two Kopi (Rp40.000), nothing paid. */
+  const newOrder = async () => {
+    const id = randomUUID();
+    await call("POST", "orders", { id, channel: "takeaway", printKitchen: false, items: [{ id: randomUUID(), dishId: kopi, qty: 2 }] });
+    return id;
+  };
+  const member = async (phone: string, points = 0, merchantId = MERCHANT) => {
+    const customerId = (await identifyCustomer(crmDb(db), merchantId, { phone, name: "Rani Putri" }, at(-120)))!.customerId;
+    if (points) await adjustPoints(crm, { merchantId, customerId, points, note: "Saldo awal", membershipId: randomUUID(), now: at(-90) });
+    return customerId;
+  };
+  const personalVoucher = async (customerId: string, input: Partial<VoucherProgramInput> = {}) => {
+    const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, ...input });
+    const voucher = await db.transaction().execute((trx) => issueVoucher(crmDb(trx) as never, { merchantId: MERCHANT, programId, customerId, reason: "manual", now: at(-60) }));
+    return { programId, code: voucher.code, id: voucher.id };
+  };
+  /** "Kirim kode" and the guest reading it out. A second code for a number is sent a minute later, as at a real till. */
+  const proveByCode = async (orderId: string, phone: string, now = clock) => {
+    await call("POST", `orders/${orderId}/member/code`, { phone }, { now });
+    const code = whatsapp.sent.at(-1)!.otp!.code;
+    return call("POST", `orders/${orderId}/member/verify`, { phone, code }, { now });
+  };
+  const proofs = (orderId: string) => db.selectFrom("counter_member_proofs").selectAll().where("order_id", "=", orderId).execute();
+  const redemptions = (orderId: string) =>
+    db.selectFrom("crm_voucher_redemptions").select(["status", "voucher_id", "hold_expires_at", "discount_amount"]).where("source_order_id", "=", orderId).orderBy("created_at").execute();
+  const voucherStatus = async (id: string) => (await db.selectFrom("crm_vouchers").select("status").where("id", "=", id).executeTakeFirstOrThrow()).status;
+  const pointsOf = async (customerId: string) =>
+    Number(
+      (await db.selectFrom("crm_point_lots").select((eb) => eb.fn.coalesce(eb.fn.sum<string>("points_remaining"), eb.lit(0)).as("p")).where("customer_id", "=", customerId).executeTakeFirstOrThrow()).p,
+    );
+  const order = (id: string) => db.selectFrom("orders").select(["customer_phone", "discount_total", "grand_total"]).where("id", "=", id).executeTakeFirstOrThrow();
+  const payCash = (orderId: string, amount: number) => call("POST", "payments", { id: randomUUID(), orderId, method: "cash_at_counter", amount, tendered: amount });
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("SET client_min_messages = warning; DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.query("UPDATE merchant_settings SET require_phone = false");
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl, max: 8 }) }) });
+    crm = crmDb(db);
+
+    kopi = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Pelanggan", base_price: 20_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Pelanggan", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: kopi, sort_order: 0 }).execute();
+    await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
+    otherStore = (await db.insertInto("stores").values({ merchant_id: MERCHANT, code: "BLM", name: "Nostro Cafe Blok M" }).returning("id").executeTakeFirstOrThrow()).id;
+    otherMerchant = (await db.insertInto("merchants").values({ name: "Kedai Lain", slug: "kedai-lain" }).returning("id").executeTakeFirstOrThrow()).id;
+    await ensureProgram(crm, MERCHANT);
+
+    // Budi owns the cafe; Sari is a cashier without `order.discount`.
+    const owner = await db.insertInto("users").values({ email: "budi@pelanggan.test", full_name: "Budi", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("memberships").values({ user_id: owner.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).execute();
+    const cashierRole = await db.insertInto("roles").values({ merchant_id: MERCHANT, name: "Kasir uji", is_system: false }).returning("id").executeTakeFirstOrThrow();
+    const codes = (await db.selectFrom("permissions").select("code").where("code", "<>", "order.discount").execute()).map((p) => p.code);
+    await db.insertInto("role_permissions").values(codes.map((code) => ({ role_id: cashierRole.id, permission_code: code }))).execute();
+    const sari = await db.insertInto("users").values({ email: "sari@pelanggan.test", full_name: "Sari", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("memberships").values({ user_id: sari.id, merchant_id: MERCHANT, role_id: cashierRole.id, status: "active" }).execute();
+
+    const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, START);
+    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    as = "sari";
+    sessions.sari = (await call("POST", "auth/login", { email: "sari@pelanggan.test", password: PASSWORD })).sessionToken;
+    as = "owner";
+    sessions.owner = (await call("POST", "auth/login", { email: "budi@pelanggan.test", password: PASSWORD })).sessionToken;
+    await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
+  });
+
+  beforeEach(async () => {
+    clock = new Date(clock.getTime() + 20 * 60_000);
+    as = "owner";
+    whatsapp.sent.length = 0;
+    whatsapp.failNext = 0;
+    await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: true });
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  // ------------------------------------------------------------------ The decision table
+  const rows: { row: string; run: () => Promise<void> }[] = [
+    // ---- Lookup: typing the number, before any proof.
+    {
+      row: "L1 an active member: masked name and level, nothing else",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const answer = await call("GET", `customers/lookup?phone=${encodeURIComponent(phone)}`);
+        expect(answer).toMatchObject({ state: "member", phone: maskPhone(phone), name: "Ran***", mode: "points" });
+        expect(Object.keys(answer).sort()).toEqual(["mode", "name", "phone", "state", "tier"]);
+        noLeak(answer, phone, customerId);
+      },
+    },
+    {
+      row: "L2 a number with no member, and an erased guest, answer the same 'new'",
+      run: async () => {
+        const stranger = nextPhone();
+        expect(await call("GET", `customers/lookup?phone=${encodeURIComponent(stranger)}`)).toEqual({ state: "new", phone: maskPhone(stranger) });
+        const erased = nextPhone();
+        await eraseCustomer(crm, MERCHANT, await member(erased, 100), null, at(-1));
+        expect(await call("GET", `customers/lookup?phone=${encodeURIComponent(erased)}`)).toEqual({ state: "new", phone: maskPhone(erased) });
+        // Another merchant's member is a stranger here.
+        const elsewhere = nextPhone();
+        await member(elsewhere, 0, otherMerchant);
+        expect((await call("GET", `customers/lookup?phone=${encodeURIComponent(elsewhere)}`)).state).toBe("new");
+      },
+    },
+    {
+      row: "L3 the points programme off answers 'off' before any lookup",
+      run: async () => {
+        const phone = nextPhone();
+        await member(phone);
+        await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, isActive: false });
+        expect(await call("GET", `customers/lookup?phone=${encodeURIComponent(phone)}`)).toEqual({ state: "off" });
+      },
+    },
+    {
+      row: "L4 too many lookups from one device: 429, and a bad number is 400",
+      run: async () => {
+        for (let i = 0; i < 60; i++) await call("GET", `customers/lookup?phone=${encodeURIComponent(nextPhone())}`);
+        expect(await refusal("GET", `customers/lookup?phone=${encodeURIComponent(nextPhone())}`)).toBe("429:rate_limited");
+        expect(await refusal("GET", "customers/lookup?phone=12", undefined, { now: at(16) })).toBe("400:invalid_input");
+      },
+    },
+
+    // ---- Verification: a code the guest reads out, or their member QR.
+    {
+      row: "V1 Kirim kode with WhatsApp: code_sent to the masked number, a code row",
+      run: async () => {
+        const phone = nextPhone();
+        const id = await newOrder();
+        const answer = await call("POST", `orders/${id}/member/code`, { phone });
+        expect(answer).toMatchObject({ state: "code_sent", phone: maskPhone(phone) });
+        expect(whatsapp.sent.at(-1)).toMatchObject({ to: phone, channel: "whatsapp" });
+        expect(whatsapp.sent.at(-1)!.otp!.code).toMatch(/^\d{6}$/);
+        const otp = await db.selectFrom("crm_phone_otps").select(["sent_at", "consumed_at"]).where("phone", "=", phone).executeTakeFirstOrThrow();
+        expect(otp.sent_at).not.toBeNull();
+        expect(otp.consumed_at).toBeNull();
+        noLeak(answer, phone);
+        // The number's own limit is the guest page's: 3 codes in 15 minutes, the till cannot add more.
+        await call("POST", `orders/${id}/member/code`, { phone });
+        await call("POST", `orders/${id}/member/code`, { phone });
+        expect(await refusal("POST", `orders/${id}/member/code`, { phone })).toBe("429:rate_limited");
+      },
+    },
+    {
+      row: "V2 Kirim kode without WhatsApp: verification_unavailable, nothing written",
+      run: async () => {
+        const phone = nextPhone();
+        const id = await newOrder();
+        expect(await refusal("POST", `orders/${id}/member/code`, { phone }, { sender: null })).toBe("409:unavailable:verification_unavailable");
+        expect(await db.selectFrom("crm_phone_otps").select("id").where("phone", "=", phone).execute()).toEqual([]);
+      },
+    },
+    {
+      row: "V3 sending fails: send_failed, and that code can never be entered",
+      run: async () => {
+        const phone = nextPhone();
+        await member(phone);
+        const id = await newOrder();
+        whatsapp.failNext = 1;
+        expect(await refusal("POST", `orders/${id}/member/code`, { phone })).toBe("409:unavailable:send_failed");
+        const otp = await db.selectFrom("crm_phone_otps").select(["sent_at", "consumed_at"]).where("phone", "=", phone).executeTakeFirstOrThrow();
+        expect(otp.sent_at).toBeNull();
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone, code: "123456" })).toBe("422:unprocessable:code_no_code");
+      },
+    },
+    {
+      row: "V4 the right code: verified with the member view; a 10-minute proof; the number verified and on the order",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const voucher = await personalVoucher(customerId, { name: "Voucher V4" });
+        const id = await newOrder();
+        const view = await proveByCode(id, phone);
+        expect(view).toMatchObject({ verified: true, phone: maskPhone(phone), member: { name: "Ran***", points: 500, mode: "points" }, applied: null });
+        expect(view.member.vouchers.map((v: Loose) => v.code)).toContain(voucher.code);
+        expect(Object.keys(view.member).sort()).toEqual(["mode", "name", "points", "rewards", "stampCard", "tier", "vouchers"]);
+        const [proof] = await proofs(id);
+        expect(proof).toMatchObject({ merchant_id: MERCHANT, store_id: STORE, customer_id: customerId, method: "code" });
+        expect(proof.expires_at.getTime() - clock.getTime()).toBe(PROOF_MINUTES * 60_000);
+        expect((await order(id)).customer_phone).toBe(phone);
+        const identity = await db.selectFrom("crm_identities").select("verified_at").where("value", "=", phone).executeTakeFirstOrThrow();
+        expect(identity.verified_at).not.toBeNull();
+        noLeak(view, phone, customerId);
+        // Read again while the proof lives; gone after it.
+        expect((await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES - 1) })).verified).toBe(true);
+        expect(await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES) })).toEqual({ verified: false });
+      },
+    },
+    {
+      row: "V5 a wrong code is counted and stored; expired, too many and no code are named",
+      run: async () => {
+        const phone = nextPhone();
+        await member(phone);
+        const id = await newOrder();
+        await call("POST", `orders/${id}/member/code`, { phone });
+        const code = whatsapp.sent.at(-1)!.otp!.code;
+        const wrong = code === "000000" ? "111111" : "000000";
+        const first = await request("POST", `orders/${id}/member/verify`, { phone, code: wrong });
+        expect(first.status).toBe(422);
+        expect(first.json.error.details).toMatchObject({ reason: "code_wrong", attemptsLeft: 4 });
+        // The refusal kept the try: the next wrong code has one fewer left.
+        expect((await request("POST", `orders/${id}/member/verify`, { phone, code: wrong })).json.error.details.attemptsLeft).toBe(3);
+        await request("POST", `orders/${id}/member/verify`, { phone, code: wrong });
+        await request("POST", `orders/${id}/member/verify`, { phone, code: wrong });
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone, code: wrong })).toBe("422:unprocessable:code_too_many");
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone, code })).toBe("422:unprocessable:code_too_many");
+        expect(await proofs(id)).toEqual([]);
+
+        const late = nextPhone();
+        await call("POST", `orders/${id}/member/code`, { phone: late });
+        const lateCode = whatsapp.sent.at(-1)!.otp!.code;
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone: late, code: lateCode }, { now: at(6) })).toBe("422:unprocessable:code_expired");
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone: nextPhone(), code: "123456" })).toBe("422:unprocessable:code_no_code");
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone, code: "12ab" })).toBe("400:invalid_input");
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone })).toBe("400:invalid_input");
+      },
+    },
+    {
+      row: "V6 a valid member QR: verified, the token used, a proof",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 120);
+        const id = await newOrder();
+        const { token } = await issueMemberToken(crm, MERCHANT, customerId, at(-1));
+        const view = await call("POST", `orders/${id}/member/verify`, { memberToken: token });
+        expect(view).toMatchObject({ verified: true, phone: maskPhone(phone), member: { points: 120 } });
+        expect(await proofs(id)).toMatchObject([{ customer_id: customerId, method: "member_qr" }]);
+        const used = await db.selectFrom("crm_member_tokens").select(["used_at", "used_device_id"]).where("customer_id", "=", customerId).executeTakeFirstOrThrow();
+        expect(used.used_at).not.toBeNull();
+        expect(used.used_device_id).not.toBeNull();
+        expect((await order(id)).customer_phone).toBe(phone);
+        noLeak(view, phone, customerId);
+      },
+    },
+    {
+      row: "V7 a used, expired, foreign or garbage QR: qr_invalid, no proof",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const id = await newOrder();
+        const { token } = await issueMemberToken(crm, MERCHANT, customerId, at(-1));
+        await call("POST", `orders/${id}/member/verify`, { memberToken: token });
+        const other = await newOrder();
+        expect(await refusal("POST", `orders/${other}/member/verify`, { memberToken: token })).toBe("422:unprocessable:qr_invalid");
+        const expired = await issueMemberToken(crm, MERCHANT, customerId, at(-2));
+        expect(await refusal("POST", `orders/${other}/member/verify`, { memberToken: expired.token })).toBe("422:unprocessable:qr_invalid");
+        const foreign = await issueMemberToken(crm, otherMerchant, await member(nextPhone(), 0, otherMerchant), at(-1));
+        expect(await refusal("POST", `orders/${other}/member/verify`, { memberToken: foreign.token })).toBe("422:unprocessable:qr_invalid");
+        expect(await refusal("POST", `orders/${other}/member/verify`, { memberToken: "svm_bukan-token" })).toBe("422:unprocessable:qr_invalid");
+        expect(await proofs(other)).toEqual([]);
+      },
+    },
+    {
+      row: "V8 verified, but no member (or an erased one): member null, no proof, the number on the order",
+      run: async () => {
+        const phone = nextPhone();
+        const id = await newOrder();
+        expect(await proveByCode(id, phone)).toEqual({ verified: true, phone: maskPhone(phone), member: null });
+        expect(await proofs(id)).toEqual([]);
+        expect((await order(id)).customer_phone).toBe(phone);
+        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false });
+      },
+    },
+    {
+      row: "V9 a test order, another store's order and an unknown order are refused",
+      run: async () => {
+        const phone = nextPhone();
+        const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, clock);
+        const input = parseGuestOrderInput({ idempotencyKey: randomUUID(), channel: "takeaway", items: [{ dishId: kopi, qty: 1, note: null, options: [] }], customerName: "Uji", expectedGrandTotal: 20_000 });
+        const test = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, clock, { testToken: pass.token })).order.id;
+        expect(await refusal("POST", `orders/${test}/member/code`, { phone })).toBe("409:invalid_state:test_order");
+        expect(await refusal("POST", `orders/${test}/member/verify`, { phone, code: "123456" })).toBe("409:invalid_state:test_order");
+        expect(await refusal("GET", `orders/${test}/member`)).toBe("409:invalid_state:test_order");
+        const elsewhere = await newOrder();
+        await db.updateTable("orders").set({ store_id: otherStore }).where("id", "=", elsewhere).execute();
+        expect(await refusal("POST", `orders/${elsewhere}/member/code`, { phone })).toBe("404:not_found");
+        expect(await refusal("POST", `orders/${randomUUID()}/member/verify`, { phone, code: "123456" })).toBe("404:not_found");
+        expect(whatsapp.sent).toEqual([]);
+      },
+    },
+
+    // ---- Using a voucher or reward on the order.
+    {
+      row: "R1 a voucher with a live proof: the order repriced; a hold with no timer; the discount by this cashier",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId, { name: "Voucher R1" });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const answer = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        expect(answer).toMatchObject({ discountTotal: 10_000, grandTotal: 30_000 });
+        expect(answer.discounts).toEqual([expect.objectContaining({ name: "Voucher R1", amount: 10_000, manual: false, memberVoucher: true })]);
+        expect(await redemptions(id)).toEqual([{ status: "held", voucher_id: voucher.id, hold_expires_at: null, discount_amount: "10000" }]);
+        expect(await voucherStatus(voucher.id)).toBe("active");
+        const view = await call("GET", `orders/${id}/member`);
+        expect(view.applied).toMatchObject({ name: "Voucher R1", amount: 10_000, removable: true });
+        // A held voucher is not offered again.
+        expect(view.member.vouchers.map((v: Loose) => v.code)).not.toContain(voucher.code);
+        noLeak(answer, phone, customerId);
+      },
+    },
+    {
+      row: "R2 no proof, an expired proof, or a proof for another order: verification_required",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const proven = await newOrder();
+        await proveByCode(proven, phone);
+        const other = await newOrder();
+        expect(await refusal("POST", `orders/${other}/member-voucher`, { code: voucher.code })).toBe("403:forbidden:verification_required");
+        expect(await refusal("POST", `orders/${proven}/member-voucher`, { code: voucher.code }, { now: at(PROOF_MINUTES) })).toBe("403:forbidden:verification_required");
+        expect(await redemptions(proven)).toEqual([]);
+        expect(await redemptions(other)).toEqual([]);
+      },
+    },
+    {
+      row: "R3 a voucher that is not this guest's or does not fit: checkVoucher's refusal, nothing held",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const someoneElse = await personalVoucher(await member(nextPhone()), { name: "Voucher orang lain" });
+        const expired = await personalVoucher(customerId, { name: "Voucher lama" });
+        await db.updateTable("crm_vouchers").set({ expires_at: at(-1) }).where("id", "=", expired.id).execute();
+        const used = await personalVoucher(customerId, { name: "Voucher terpakai" });
+        await db.updateTable("crm_vouchers").set({ status: "used", used_at: at(-5) }).where("id", "=", used.id).execute();
+        const minSpend = await personalVoucher(customerId, { name: "Voucher minimal", minSpend: 100_000 });
+        const blokM = await personalVoucher(customerId, { name: "Voucher Blok M", storeIds: [otherStore] });
+        const dineIn = await personalVoucher(customerId, { name: "Voucher makan di tempat", channels: ["dine_in"] });
+        const heldElsewhere = await personalVoucher(customerId, { name: "Voucher dipegang" });
+        const first = await newOrder();
+        await proveByCode(first, phone);
+        await call("POST", `orders/${first}/member-voucher`, { code: heldElsewhere.code });
+
+        const id = await newOrder();
+        await call("POST", `orders/${id}/member/verify`, { memberToken: (await issueMemberToken(crm, MERCHANT, customerId, clock)).token });
+        for (const code of [someoneElse.code, expired.code, used.code, minSpend.code, blokM.code, dineIn.code, heldElsewhere.code, "TIDAKADA"]) {
+          expect(await refusal("POST", `orders/${id}/member-voucher`, { code }), code).toMatch(/^422:unprocessable:/);
+        }
+        expect(await redemptions(id)).toEqual([]);
+        expect((await order(id)).discount_total).toBe("0");
+      },
+    },
+    {
+      row: "R4 a second member voucher on the same order: one_voucher",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const a = await personalVoucher(customerId, { name: "Voucher A" });
+        const b = await personalVoucher(customerId, { name: "Voucher B" });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await call("POST", `orders/${id}/member-voucher`, { code: a.code });
+        expect(await refusal("POST", `orders/${id}/member-voucher`, { code: b.code })).toBe("409:invalid_state:one_voucher");
+        expect((await redemptions(id)).map((r) => r.voucher_id)).toEqual([a.id]);
+        // Nor can another guest's proof take over the order while A's voucher is on it.
+        const other = nextPhone();
+        await member(other);
+        await call("POST", `orders/${id}/member/code`, { phone: other });
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone: other, code: whatsapp.sent.at(-1)!.otp!.code })).toBe("409:invalid_state:one_voucher");
+        expect((await order(id)).customer_phone).toBe(phone);
+      },
+    },
+    {
+      row: "R4b a bill promo on the order (a guest's QR order): bill_promo, never both (ADR-035)",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const promo = await db
+          .insertInto("promotions")
+          .values({ merchant_id: MERCHANT, name: "Promo siang", type: "amount", value: 5_000, starts_at: at(-600), ends_at: at(600) })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        await db.insertInto("order_discounts").values({ order_id: id, name: "Promo siang", amount: 5_000, promotion_id: promo.id }).execute();
+        expect(await refusal("POST", `orders/${id}/member-voucher`, { code: voucher.code })).toBe("409:invalid_state:bill_promo");
+        expect(await redemptions(id)).toEqual([]);
+      },
+    },
+    {
+      row: "R5 an order paid in part, or cancelled: assertChangeable's refusal",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const part = await newOrder();
+        await proveByCode(part, phone);
+        await payCash(part, 10_000);
+        expect(await refusal("POST", `orders/${part}/member-voucher`, { code: voucher.code })).toMatch(/^409:invalid_state/);
+        const cancelled = await newOrder();
+        await proveByCode(cancelled, phone, at(1));
+        await call("POST", `orders/${cancelled}/cancel`, { reason: "Tamu batal" });
+        expect(await refusal("POST", `orders/${cancelled}/member-voucher`, { code: voucher.code })).toMatch(/^409:invalid_state/);
+        expect(await redemptions(part)).toEqual([]);
+        expect(await redemptions(cancelled)).toEqual([]);
+      },
+    },
+    {
+      row: "R6 the same command id again: the stored answer, one hold",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const key = randomUUID();
+        const first = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { key });
+        const again = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { key });
+        expect(again.grandTotal).toBe(first.grandTotal);
+        expect(await redemptions(id)).toHaveLength(1);
+        expect((await db.selectFrom("order_discounts").select("id").where("order_id", "=", id).execute()).length).toBe(1);
+      },
+    },
+    {
+      row: "R7 the guest erased after verifying: not_found, and the view is closed",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await eraseCustomer(crm, MERCHANT, customerId, null, clock);
+        expect(await refusal("POST", `orders/${id}/member-voucher`, { code: voucher.code })).toBe("404:not_found:member_gone");
+        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false });
+        expect(await redemptions(id)).toEqual([]);
+      },
+    },
+    {
+      row: "R8 a reward bought with points goes on the order; the same key spends once",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar 100 poin", pointsCost: 100, perCustomerLimit: 5 });
+        const id = await newOrder();
+        const view = await proveByCode(id, phone);
+        expect(view.member.rewards).toEqual(expect.arrayContaining([{ programId, name: "Tukar 100 poin", pointsCost: 100, affordable: true }]));
+        const purchase = randomUUID();
+        const key = randomUUID();
+        const answer = await call("POST", `orders/${id}/member-reward`, { id: purchase, programId }, { key });
+        expect(answer).toMatchObject({ discountTotal: 10_000, grandTotal: 30_000, pointsSpent: 100 });
+        expect(await pointsOf(customerId)).toBe(400);
+        await call("POST", `orders/${id}/member-reward`, { id: purchase, programId }, { key });
+        expect(await pointsOf(customerId)).toBe(400);
+        const issued = await db.selectFrom("crm_vouchers").select("status").where("customer_id", "=", customerId).where("reason", "=", "reward").execute();
+        expect(issued).toEqual([{ status: "active" }]);
+        expect((await redemptions(id)).map((r) => r.status)).toEqual(["held"]);
+      },
+    },
+    {
+      row: "R9 a reward the order cannot use is refused and spends nothing",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const big = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar minimal 100rb", pointsCost: 100, minSpend: 100_000, perCustomerLimit: 5 });
+        const pricey = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar 900 poin", pointsCost: 900, perCustomerLimit: 5 });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        expect(await refusal("POST", `orders/${id}/member-reward`, { id: randomUUID(), programId: big })).toMatch(/^422:unprocessable:/);
+        expect(await refusal("POST", `orders/${id}/member-reward`, { id: randomUUID(), programId: pricey })).toMatch(/^422:unprocessable:/);
+        expect(await pointsOf(customerId)).toBe(500);
+        expect(await db.selectFrom("crm_vouchers").select("id").where("customer_id", "=", customerId).where("reason", "=", "reward").execute()).toEqual([]);
+        expect(await redemptions(id)).toEqual([]);
+      },
+    },
+    {
+      row: "R10 offline: both commands need a connection",
+      run: async () => {
+        const id = await newOrder();
+        const memberships = await db.selectFrom("counter_sessions").select("membership_id").orderBy("created_at", "desc").limit(1).executeTakeFirstOrThrow();
+        const command = (type: string, payload: unknown) => ({ commandId: randomUUID(), type, membershipId: memberships.membership_id, deviceCreatedAt: clock.toISOString(), payload });
+        const pushed = await call("POST", "sync/push", {
+          commands: [command("order.member_voucher", { orderId: id, code: "ABCDEFGH" }), command("order.member_reward", { orderId: id, id: randomUUID(), programId: randomUUID() })],
+        });
+        expect(pushed.results.map((r: Loose) => [r.status, r.error?.code])).toEqual([
+          ["rejected", "unprocessable"],
+          ["rejected", "unprocessable"],
+        ]);
+      },
+    },
+
+    // ---- Removing it again.
+    {
+      row: "D1 removing a member voucher before any payment: repriced, the hold released, the voucher back with the guest",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const voucher = await personalVoucher(customerId, { name: "Voucher D1" });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        as = "sari";
+        const applied = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        // Budi's voucher on another order is not Sari's to take off: she lacks order.discount.
+        as = "owner";
+        const budis = await newOrder();
+        const second = await personalVoucher(customerId, { name: "Voucher Budi" });
+        await proveByCode(budis, phone, at(1));
+        const budiApplied = await call("POST", `orders/${budis}/member-voucher`, { code: second.code });
+        as = "sari";
+        expect(await refusal("DELETE", `orders/${budis}/discounts/${budiApplied.discounts[0].id}`)).toBe("403:forbidden:manager_required");
+        // Her own she can.
+        const removed = await call("DELETE", `orders/${id}/discounts/${applied.discounts[0].id}`);
+        expect(removed).toMatchObject({ discountTotal: 0, grandTotal: 40_000, discounts: [] });
+        expect((await redemptions(id)).map((r) => r.status)).toEqual(["released"]);
+        expect(await voucherStatus(voucher.id)).toBe("active");
+        as = "owner";
+        const view = await call("GET", `orders/${id}/member`);
+        expect(view.applied).toBeNull();
+        expect(view.member.vouchers.map((v: Loose) => v.code)).toContain(voucher.code);
+
+        // A reward voucher stays with the guest once removed; the points are not given back.
+        const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar D1", pointsCost: 100, perCustomerLimit: 5 });
+        const rewarded = await call("POST", `orders/${id}/member-reward`, { id: randomUUID(), programId });
+        await call("DELETE", `orders/${id}/discounts/${rewarded.discounts[0].id}`);
+        const reward = await db.selectFrom("crm_vouchers").select("status").where("customer_id", "=", customerId).where("reason", "=", "reward").executeTakeFirstOrThrow();
+        expect(reward.status).toBe("active");
+        expect(await pointsOf(customerId)).toBe(400);
+      },
+    },
+    {
+      row: "D2 after a payment, or a guest's own voucher: removing is refused",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const applied = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        await payCash(id, 10_000);
+        expect(await refusal("DELETE", `orders/${id}/discounts/${applied.discounts[0].id}`)).toMatch(/^409:invalid_state/);
+        expect((await redemptions(id)).map((r) => r.status)).toEqual(["held"]);
+
+        // The guest's own voucher from Servana Order carries no cashier.
+        const own = await personalVoucher(customerId, { name: "Voucher tamu" });
+        const guest = await newOrder();
+        await proveByCode(guest, phone, at(1));
+        const ownApplied = await call("POST", `orders/${guest}/member-voucher`, { code: own.code });
+        await db.updateTable("order_discounts").set({ applied_by: null }).where("order_id", "=", guest).execute();
+        expect(await refusal("DELETE", `orders/${guest}/discounts/${ownApplied.discounts[0].id}`)).toBe("409:invalid_state:member_voucher_locked");
+        expect((await call("GET", `orders/${guest}/member`)).applied).toMatchObject({ removable: false });
+        expect((await redemptions(guest)).map((r) => r.status)).toEqual(["held"]);
+      },
+    },
+
+    // ---- Paying and cancelling (existing paths, checked with a Counter hold).
+    {
+      row: "P1 paid at the counter: the hold committed, the voucher used",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        await payCash(id, 30_000);
+        expect((await redemptions(id)).map((r) => r.status)).toEqual(["committed"]);
+        expect(await voucherStatus(voucher.id)).toBe("used");
+      },
+    },
+    {
+      row: "P2 cancelled: the hold released, the voucher back",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        await call("POST", `orders/${id}/cancel`, { reason: "Tamu batal" });
+        expect((await redemptions(id)).map((r) => r.status)).toEqual(["released"]);
+        expect(await voucherStatus(voucher.id)).toBe("active");
+      },
+    },
+  ];
+
+  for (const { row, run } of rows) it(row, run);
+
+  it("T4 the privacy guard catches a leak (broken once on purpose)", () => {
+    const phone = "+6281234567890";
+    expect(() => noLeak({ phone: maskPhone(phone) }, phone)).not.toThrow();
+    expect(() => noLeak({ phone }, phone)).toThrow(LeakError);
+    expect(() => noLeak({ phone: "081234567890" }, phone)).toThrow(LeakError);
+    expect(() => noLeak({ member: { ledger: [] } }, phone)).toThrow(LeakError);
+    expect(() => noLeak({ id: "c-1" }, phone, "c-1")).toThrow(LeakError);
+  });
+
+  // Last: it closes the shift the other cases share.
+  it("A1 three member vouchers to one number in a shift flag it, with the number masked", async () => {
+    const shift = await call("GET", "shifts/current");
+    const phone = nextPhone();
+    const customerId = await member(phone);
+    const two = nextPhone();
+    const twoId = await member(two);
+    for (let i = 0; i < 3; i++) {
+      const voucher = await personalVoucher(customerId, { name: `Voucher A1-${i}` });
+      const id = await newOrder();
+      await proveByCode(id, phone, at(i));
+      await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now: at(i) });
+      await payCash(id, 30_000);
+    }
+    // Two to another number is under the line.
+    for (let i = 0; i < 2; i++) {
+      const voucher = await personalVoucher(twoId, { name: `Voucher A1b-${i}` });
+      const id = await newOrder();
+      await proveByCode(id, two, at(5 + i));
+      await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now: at(5 + i) });
+      await payCash(id, 30_000);
+    }
+    const shiftId = shift.shift?.id ?? shift.id;
+    const summary = await call("GET", `shifts/${shiftId}`);
+    await call("POST", `shifts/${shiftId}/close`, { countedCash: summary.expectedCash ?? summary.cash?.expected ?? 0 });
+    const anomaly = await db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "rules_version"]).where("shift_id", "=", shiftId).executeTakeFirstOrThrow();
+    const reasons = anomaly.reasons as Loose[];
+    const repeat = reasons.find((r) => r.signal === "member_redeem_repeat");
+    expect(anomaly.flagged).toBe(true);
+    expect(anomaly.rules_version).toBe(6);
+    expect(repeat).toMatchObject({ count: 3, amount: 30_000 });
+    expect(repeat.text).toContain(maskPhone(phone));
+    expect(repeat.text).not.toContain(maskPhone(two));
+    noLeak(anomaly.reasons, phone);
+    noLeak(anomaly.metrics, phone);
+  });
+});

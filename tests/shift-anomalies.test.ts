@@ -579,8 +579,9 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   });
 
   it("counts a voucher used twice for the shift that was open when the late payment settled (#145)", async () => {
-    // Rules 4 count member vouchers used twice (#145) and rules 5 the correction-window voids (#301).
-    expect(RULES_VERSION).toBe(5);
+    // Rules 4 count member vouchers used twice (#145), rules 5 the correction-window voids (#301) and
+    // rules 6 member vouchers repeated to one number at the till (#403).
+    expect(RULES_VERSION).toBe(6);
     // At Pusat (the second merchant), on a day of its own: a morning and an evening shift.
     const morning = await shift(b.store, b.device, b.cashier, "2026-10-17", 7);
     const evening = await shift(b.store, b.device, b.cashier, "2026-10-17", 15);
@@ -640,7 +641,7 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
 
     expect(await refreshShiftAnomalies(db, { merchantId: b.merchant, storeIds: [b.store], from: date, to: date })).toBe(1);
     const row = await db.selectFrom("shift_anomalies").select(["rules_version", "metrics", "reasons", "flagged"]).where("shift_id", "=", s.id).executeTakeFirstOrThrow();
-    expect(row.rules_version).toBe(5);
+    expect(row.rules_version).toBe(RULES_VERSION);
     expect(row.metrics).toMatchObject({ voucherDoubleUseCount: 1, voucherDoubleUseValue: 10_000, voidInWindowCount: 2, voidInWindowValue: 120_000, voidAfterPrintCount: 0 });
     expect((row.reasons as { signal: string }[]).map((r) => r.signal)).toContain("voucher_double_use");
     expect(row.flagged).toBe(true);

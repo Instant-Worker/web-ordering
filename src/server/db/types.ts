@@ -135,6 +135,19 @@ export interface CounterCommands {
   type: string;
 }
 
+export interface CounterMemberProofs {
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  device_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  membership_id: string | null;
+  merchant_id: string;
+  method: string;
+  order_id: string;
+  store_id: string;
+}
+
 export interface CounterSessions {
   created_at: Generated<Timestamp>;
   device_id: string;
@@ -2289,6 +2302,7 @@ export interface DB {
   channels: Channels;
   charge_rules: ChargeRules;
   counter_commands: CounterCommands;
+  counter_member_proofs: CounterMemberProofs;
   counter_sessions: CounterSessions;
   crm_automations: CrmAutomations;
   crm_behavior_events: CrmBehaviorEvents;
