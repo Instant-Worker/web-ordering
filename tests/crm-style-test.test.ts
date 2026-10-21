@@ -119,3 +119,31 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect((error as Error).message).toBe("Tes belum terkirim: Email menolak pesannya. Coba lagi nanti.");
   });
 });
+
+describe("Kirim tes guards (source)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const actions = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
+  const action = actions.slice(actions.indexOf("export async function sendStyleTestAction"), actions.indexOf("export interface DraftTemplateState"));
+  const editor = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/StyleTextEditor.tsx", "utf8");
+
+  it("checks the permission, all stores and the rate before anything is sent", () => {
+    const at = (needle: string) => {
+      const i = action.indexOf(needle);
+      expect(i, needle).toBeGreaterThan(-1);
+      return i;
+    };
+    expect(at('hasPermission(context.access, "crm.campaign")')).toBeLessThan(at("requireAllStores("));
+    expect(at("requireAllStores(")).toBeLessThan(at('consumeRate(db, "style_test_user"'));
+    expect(at('consumeRate(db, "style_test_user"')).toBeLessThan(at("await sendStyleTest("));
+  });
+
+  it("takes the address from the session or the person's own number, never from the browser", () => {
+    expect(action).toContain('request.channel === "email" ? context.user.email : await loadOwnWhatsAppNumber(db, merchantId, context.access.membershipId)');
+    // Only key, channel and nonce are read from the request.
+    expect(action).not.toMatch(/\)\.(to|phone|email|address)\b/);
+  });
+
+  it("keeps the editor free of server code", () => {
+    expect(editor).not.toMatch(/from "@\/server\//);
+  });
+});
