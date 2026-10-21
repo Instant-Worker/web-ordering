@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { STYLE_TEXT_MAX, STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel, type StyleTextLock } from "@/lib/crm/style-text";
+import { STYLE_TEXT_MAX, STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 
@@ -14,7 +14,6 @@ export interface EditorText {
   defaultSubject: string | null;
   defaultBody: string;
   edited: boolean;
-  lock: StyleTextLock;
 }
 
 export interface EditorResult {
@@ -111,7 +110,7 @@ type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { k
  * Studio › Kirim pesan › Isi pesan (#539, canvas pm-4 and pm-5): each promo and automatic message,
  * per channel and style, with its preview. Saves itself after a pause; a text with an unknown
  * variable is not saved and the message keeps the last valid text. "Kembalikan ke teks awal" can be
- * undone. A text a previous provider approved is shown locked; system texts are read-only.
+ * undone. System texts are read-only.
  */
 export function StyleTextEditor({
   texts,
@@ -157,7 +156,7 @@ export function StyleTextEditor({
   const body = draft?.body ?? kept?.body ?? current?.body ?? "";
   const shownState: SaveState = kept ? { kind: "failed", message: kept.message } : state;
   const variables = STYLE_VARIABLES[styleVariableSet(key)];
-  const editable = canEdit && current !== undefined && current.lock === null;
+  const editable = canEdit && current !== undefined;
   const system = systemTexts.find((s) => s.id === systemId) ?? null;
 
   const forget = (at: string) =>
@@ -424,14 +423,7 @@ export function StyleTextEditor({
                 </div>
               </div>
 
-              {current?.lock === "registered" ? (
-                <div className="crm-texts-lock" role="note">
-                  <strong>Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.</strong>
-                  <span>Kata-katanya dipertahankan agar tamu menerima apa yang dulu disetujui. Hubungi admin Servana kalau perlu diubah.</span>
-                </div>
-              ) : !canEdit ? (
-                <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>
-              ) : null}
+              {!canEdit && <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>}
 
               {editable ? (
                 <>

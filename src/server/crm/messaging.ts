@@ -67,8 +67,8 @@ export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/rewa
 export { PROMO_STOP_LINE, withStopLine } from "./wa-guard";
 
 export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
-export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
-export { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
+export type { MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
+export { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
 
 // ---------------------------------------------------------------- Templates
 
@@ -209,7 +209,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
     body,
   };
   if (id) {
-    // A message style's text is fixed: it is what was registered with WhatsApp (styles.ts).
+    // A message style's text is edited in Isi pesan (saveStyleText in styles.ts), not here.
     const before = await db
       .selectFrom("crm_message_templates")
       .select(["body", "channel"])
@@ -1504,88 +1504,6 @@ export async function recordDeliveryStatus(
   if (current === -1 || DELIVERY_ORDER.indexOf(input.status) <= current) return false;
   await db.updateTable("crm_messages").set({ status: input.status }).where("id", "=", row.id).execute();
   return true;
-}
-
-/** How long after sending a message's delivery status is still asked for. */
-const STATUS_SYNC_DAYS = 3;
-/** The longest wait between two status checks of one message, in minutes. */
-const STATUS_SYNC_MAX_WAIT_MINUTES = 360;
-
-/**
- * Asks the provider where sent messages stand, for providers that are polled instead of calling back
- * Each run takes a bounded batch of messages still "sent" or "delivered" within
- * STATUS_SYNC_DAYS of sending, oldest check first; each message waits 1, 2, 4 ... minutes (at most
- * 6 hours) between checks. Status only moves forward, and a failure keeps the provider's reason.
- * Messages are claimed with SKIP LOCKED and a check timestamp, so two ticks never ask twice.
- */
-export async function syncDeliveryStatuses(
-  db: CrmConn,
-  sender: MessageSender | null,
-  now: Date,
-  limit = 50,
-): Promise<{ checked: number; updated: number; errors: number }> {
-  const channels = sender?.statusChannels ?? [];
-  if (!sender?.checkStatus || channels.length === 0) return { checked: 0, updated: 0, errors: 0 };
-  const since = new Date(now.getTime() - STATUS_SYNC_DAYS * 86_400_000);
-  const due = await inTransaction(db, async (trx) => {
-    const rows = await trx
-      .selectFrom("crm_messages")
-      .select(["id", "merchant_id", "channel", "status", "provider_message_id", sql<string | null>`provider_log->>'provider'`.as("provider")])
-      .where("status", "in", ["sent", "delivered"])
-      .where("provider_message_id", "is not", null)
-      .where("channel", "in", [...channels])
-      .where("sent_at", ">", since)
-      .where(
-        sql<boolean>`coalesce(status_checked_at, sent_at) + least(power(2, status_checks), ${STATUS_SYNC_MAX_WAIT_MINUTES}) * interval '1 minute' <= ${now}`,
-      )
-      .orderBy(sql`coalesce(status_checked_at, sent_at)`)
-      .limit(limit)
-      .forUpdate()
-      .skipLocked()
-      .execute();
-    if (rows.length) {
-      await trx
-        .updateTable("crm_messages")
-        .set((eb) => ({ status_checked_at: now, status_checks: eb("status_checks", "+", 1) }))
-        .where("id", "in", rows.map((r) => r.id))
-        .execute();
-    }
-    return rows;
-  });
-
-  let updated = 0;
-  let errors = 0;
-  for (const row of due) {
-    try {
-      const check = await sender.checkStatus({ channel: row.channel as MessageChannel, providerMessageId: row.provider_message_id!, provider: row.provider });
-      if (!check || check.status === "pending") continue;
-      if (await applyDeliveryState(db, row, check.status, check.error ?? null)) updated++;
-    } catch (error) {
-      // Asked again after the backoff; a provider that keeps refusing stops being asked after STATUS_SYNC_DAYS.
-      errors++;
-      console.error(`delivery status check for CRM message ${row.id} failed`, error instanceof Error ? error.message : error);
-    }
-  }
-  return { checked: due.length, updated, errors };
-}
-
-/** Moves one message forward to a provider's state; a failure after delivery is ignored, as in recordDeliveryStatus. */
-async function applyDeliveryState(
-  db: CrmConn,
-  row: { id: string; merchant_id: string; status: string },
-  status: "sent" | "delivered" | "read" | "failed",
-  error: string | null,
-): Promise<boolean> {
-  const scoped = db.updateTable("crm_messages").where("merchant_id", "=", row.merchant_id).where("id", "=", row.id).where("status", "=", row.status);
-  if (status === "failed") {
-    if (row.status === "read" || row.status === "delivered") return false;
-    const result = await scoped.set({ status: "failed", error: (error || "Gagal terkirim menurut penyedia.").slice(0, 500) }).executeTakeFirst();
-    return Number(result.numUpdatedRows) > 0;
-  }
-  const current = DELIVERY_ORDER.indexOf(row.status as (typeof DELIVERY_ORDER)[number]);
-  if (current === -1 || DELIVERY_ORDER.indexOf(status) <= current) return false;
-  const result = await scoped.set({ status }).executeTakeFirst();
-  return Number(result.numUpdatedRows) > 0;
 }
 
 export async function listCustomerMessages(db: CrmConn, merchantId: string, customerId: string, limit = 30) {

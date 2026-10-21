@@ -83,7 +83,7 @@ export class OpenWaSessionDown extends ProviderError {
 }
 
 export class OpenWaWhatsAppSender implements MessageSender {
-  // No statusChannels: OpenWA reports delivery by webhook only, so nothing polls it.
+  // OpenWA reports delivery by webhook only; the CRM tick polls no provider (ADR-035 as amended).
   readonly channels: readonly MessageChannel[] = ["whatsapp"];
 
   constructor(

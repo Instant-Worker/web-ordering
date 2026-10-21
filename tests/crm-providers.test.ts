@@ -185,9 +185,8 @@ describe("choosing the sender", () => {
   it("offers verification codes only with a sender that can send them", () => {
     expect(otpSendingAvailable({ NODE_ENV: "test" })).toBe(true);
     expect(otpSendingAvailable({ NODE_ENV: "production" })).toBe(false);
+    // OpenWA sends the code as text, so no template setting is read.
     expect(otpSendingAvailable({ ...waEnv, NODE_ENV: "production" })).toBe(true);
-    // OpenWA needs no template, so an empty template setting changes nothing.
-    expect(otpSendingAvailable({ ...waEnv, CRM_WHATSAPP_OTP_TEMPLATE: "", NODE_ENV: "production" })).toBe(true);
   });
 
   it("sends through the live adapter it picked, over the given transport", async () => {

@@ -61,7 +61,7 @@ describe("message styles (#400, ADR-069)", () => {
       expect(templateVariables(style.body).every((k) => KNOWN.has(k)), label).toBe(true);
       expect(style.body.length, label).toBeLessThanOrEqual(1024);
       expect(() => validateTemplate({ name: style.label.slice(0, 80), channel: "whatsapp", purpose: style.purpose, subject: null, body: style.body })).not.toThrow();
-      // Meta refuses a template that starts or ends with a variable.
+      // Every body starts and ends with words (teks-pesan.md).
       expect(style.body, label).not.toMatch(/^\s*\{\{/);
       expect(style.body, label).not.toMatch(/\}\}\s*$/);
       // Every style names its sender.
@@ -215,11 +215,10 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
   });
 
   it("has every style ready, because OpenWA sends the text as written", async () => {
-    // ADR-073 as amended: no provider registration, so nothing waits for an id. The third argument is
-    // kept for the caller's shape; it no longer filters anything.
+    // ADR-073 as amended: no provider registration, so nothing waits for an id.
     for (const key of MESSAGE_STYLES.map((s) => s.key)) {
-      expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key), key).toBe(true);
-      expect((await readyStyleKeys(crm, other.merchantId, false)).has(key), key).toBe(true);
+      expect((await readyStyleKeys(crm, menu.merchantId)).has(key), key).toBe(true);
+      expect((await readyStyleKeys(crm, other.merchantId)).has(key), key).toBe(true);
     }
   });
 
@@ -291,7 +290,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     const second = byCustomer.get(customers[1])!;
     expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \*\S+\* untuk potongan Rp10\.000 \(min\. belanja Rp30\.000\), berlaku sampai \d+ \w+ 2026\. Kami tunggu kunjungan Anda berikutnya\.$/);
     expect(second.body).toContain("berkunjung ke Bakmi Nostro.");
-    // The values for Qontak's numbered parameters are stored with the message.
+    // The values the text was filled with are stored with the message.
     const vars = (typeof first.variables === "string" ? JSON.parse(first.variables) : first.variables) as Record<string, string>;
     expect(vars).toMatchObject({ nama: "Rani", cabang: "Nostro Cafe" });
     expect(vars.hadiah).toMatch(/^Gunakan kode /);

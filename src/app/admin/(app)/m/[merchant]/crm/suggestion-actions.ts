@@ -65,7 +65,7 @@ export async function sendReadySuggestion(
     const kind = suggestion && SUGGESTION_PROMO_KIND[suggestion.kind];
     if (!suggestion || !kind) throw new CrmError("Saran ini sudah lewat. Muat ulang halaman untuk saran terbaru.");
     const key = promoStyleKey(kind, input.style as PromoStyle);
-    const ready = await readyStyleKeys(crm, merchantId, false);
+    const ready = await readyStyleKeys(crm, merchantId);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const template = await ensureStyleTemplate(crm, merchantId, key);
     const name = suggestion.kind === "birthday_week" ? "Ucapan ulang tahun" : "Ajak kembali pelanggan setia";
