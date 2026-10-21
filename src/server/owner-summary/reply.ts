@@ -2,7 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import { openWaConfig } from "@/server/crm/providers/openwa";
-import { openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
+import type { HttpTransport } from "@/server/crm/providers/http";
+import { openWaLidSender, openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import type { DB } from "@/server/db/types";
 import { isLocked, parseActivation } from "./activation";
@@ -24,16 +25,24 @@ export interface InboundResult {
  * transaction as what it changes; a redelivery is "duplicate" and changes nothing. The only change it
  * can make is the one ADR-054 allows: AKTIFKAN RINGKASAN from a number locked at exactly one merchant
  * counts as that number's consent and lifts the lock. Events other than an incoming message (delivery
- * acks, session status) are acknowledged without a row.
+ * acks, session status) are acknowledged without a row. A sender addressed by LID is resolved to its
+ * phone through OpenWA first (#563), and stays unrecognised when OpenWA cannot say.
  */
-export async function handleOpenWaInbound(db: Kysely<DB>, request: { signature: string | null; body: unknown; raw: string }, env: Env = process.env, now = new Date()): Promise<InboundResult> {
+export async function handleOpenWaInbound(
+  db: Kysely<DB>,
+  request: { signature: string | null; body: unknown; raw: string },
+  env: Env = process.env,
+  now = new Date(),
+  transport?: HttpTransport,
+): Promise<InboundResult> {
   const config = openWaConfig(env);
   if (!config || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
   if (!verifyOpenWaSignature(env, request.raw, request.signature)) return { status: 401, outcome: "unauthorized" };
   const event = typeof request.body === "object" && request.body !== null ? (request.body as { event?: unknown }).event : undefined;
   if (event !== "message.received") return { status: 200, outcome: "ignored" };
 
-  const message = parseOpenWaInbound(request.body);
+  const lid = openWaLidSender(request.body);
+  const message = parseOpenWaInbound(request.body, lid ? await resolveOpenWaLid(config, lid, transport) : null);
   const keyword = message !== null && parseActivation(message.text) !== null;
   return recordInbound(db, {
     message,
