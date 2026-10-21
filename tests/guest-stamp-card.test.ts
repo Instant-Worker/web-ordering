@@ -182,3 +182,22 @@ describe("the stamp expiry line (PM CRM on QA S4 item 5)", () => {
   });
 });
 
+describe("a full card while the reward is not on sale (#573 U-A, review 5594572092 minor 1)", () => {
+  it("says the reward is unavailable here and the stamps are kept, instead of promising a voucher", () => {
+    const html = render("stamps", member({ filled: 9, perCard: 9, waitingVerification: false, waitingReward: true }, 9));
+    expect(copy.loyalty.stamps.waitingReward).toBe("Kartu penuh, hadiah sedang tidak tersedia di cabang ini. Stempel Anda tetap.");
+    expect(html).toContain(copy.loyalty.stamps.waitingReward);
+    expect(html).not.toContain(copy.loyalty.stamps.rewardNote);
+  });
+
+  it("keeps the voucher note when the reward is on sale (reverse case)", () => {
+    const html = render("stamps", member({ filled: 4, perCard: 9, waitingVerification: false, waitingReward: false }));
+    expect(html).toContain(copy.loyalty.stamps.rewardNote);
+    expect(html).not.toContain(copy.loyalty.stamps.waitingReward);
+  });
+
+  it("has the English sentence too", () => {
+    expect(getOrderingCopy("en").loyalty.stamps.waitingReward).not.toMatch(/point/i);
+  });
+});
+

@@ -40,7 +40,7 @@ export interface LoyaltyMember {
   vouchers: LoyaltyVoucher[];
   rewards: LoyaltyReward[];
   /** Stamp mode (#405): the stamps on the current card; null in points mode. */
-  stampCard?: { filled: number; perCard: number; waitingVerification: boolean } | null;
+  stampCard?: { filled: number; perCard: number; waitingVerification: boolean; waitingReward?: boolean } | null;
 }
 
 export interface LoyaltyView {

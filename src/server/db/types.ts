@@ -347,6 +347,7 @@ export interface CrmMessages {
 export interface CrmMessageTemplates {
   approval_status: Generated<string>;
   body: string;
+  body_edited_at: Timestamp | null;
   channel: string;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
@@ -660,6 +661,23 @@ export interface CrmVouchers {
   source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWhatsappSenders {
+  first_promo_on: Timestamp | null;
+  next_promo_at: Timestamp | null;
+  pause_day: Timestamp | null;
+  paused_at: Timestamp | null;
+  paused_reason: string | null;
+  paused_until: Timestamp | null;
+  pauses_today: Generated<number>;
+  promo_count: Generated<number>;
+  promo_day: Timestamp | null;
+  sender_key: string;
+  updated_at: Generated<Timestamp>;
+  window_attempts: Generated<number>;
+  window_failures: Generated<number>;
+  window_started_at: Timestamp | null;
 }
 
 export interface CrmWinCampaigns {
@@ -2299,6 +2317,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;
   customers: Customers;

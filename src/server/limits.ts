@@ -71,7 +71,7 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Midtrans sends every merchant's notifications from its own few addresses, so the per-address limit
   // is only a backstop against a flood. Midtrans retries a notification that is refused.
   if (kind === "payment_notification_ip") return { limit: 6000, windowMs: 60 * 1000 };
-  // Qontak sends every inbound WhatsApp message to the business number from its own few addresses, so
+  // A provider may send every inbound WhatsApp message from its own few addresses, so
   // this is only a backstop against a flood before the secret is checked (ADR-065).
   if (kind === "whatsapp_inbound_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // Resend calls from its own few addresses for every merchant: a backstop before the signature (#535).

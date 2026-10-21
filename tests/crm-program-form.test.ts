@@ -191,7 +191,8 @@ describe("loyalty words by mode (#405 unit 6)", () => {
     const customer = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/[customerId]/page.tsx", "utf8");
     const report = readFileSync("src/app/admin/(app)/m/[merchant]/crm/reports/points/page.tsx", "utf8");
     expect(customer).toMatch(/loyaltyWords\(/);
-    expect(customer).toMatch(/stampProgress\(/);
+    // "Stempel N dari M" is rendered through StampProgress (tests/crm-stamp-studio.test.ts).
+    expect(customer).toMatch(/<StampProgress /);
     expect(report).toMatch(/loyaltyWords\(/);
   });
 });
@@ -230,5 +231,60 @@ describe("Riwayat stempel says stempel and gives stamps no rupiah value (#557 QA
   it("puts no rupiah value on stamps in circulation", () => {
     expect(source).toMatch(/words\.unit === "stempel"|stampMode/);
   });
+});
+
+describe("no leftover poin words or levels on Studio screens in stamp mode (#573 U-B, U-C)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+  const CRM = "src/app/admin/(app)/m/[merchant]/crm";
+
+  it("words the customer page's adjust form in the programme's unit, and hides the level badge and ring in stamp mode", () => {
+    const page = read(`${CRM}/customers/[customerId]/page.tsx`);
+    expect(page).not.toContain("<summary>Tambah atau kurangi poin</summary>");
+    expect(page).not.toContain("<span>Jumlah poin</span>");
+    expect(page).toMatch(/Tambah atau kurangi \{words\.unit\}/);
+    expect(page).toMatch(/!stampMode && customer\.tier && <span className="crm-chip"/);
+    expect(page).toMatch(/\{!stampMode && customer\.tier && \(\s*<Ring/);
+  });
+
+  // The live count itself is rendered from the database in tests/crm-stamp-studio.test.ts (#574 review, minor 4).
+  it("draws the customer page's stamp line and the list's count through the rendered components", () => {
+    expect(read(`${CRM}/customers/[customerId]/page.tsx`)).toMatch(/<StampProgress live=\{liveStamps\}/);
+    const list = read(`${CRM}/customers/page.tsx`);
+    expect(list).toMatch(/<ListLoyaltyHead stampMode=\{stampMode\}/);
+    expect(list).toMatch(/<ListLoyaltyCells stampMode=\{stampMode\}/);
+    expect(list).toMatch(/<PanelLoyaltyFacts stampMode=\{stampMode\}/);
+  });
+
+  it("names the guest button and the history in the programme's unit on Poin & hadiah", () => {
+    const page = read(PAGE);
+    expect(page).not.toMatch(/>Riwayat poin</);
+    expect(page).not.toContain("atau hadiah yang ditukar dengan poin.</p>");
+    expect(page).not.toMatch(/&ldquo;Poin saya&rdquo;/);
+    expect(page).toMatch(/\{words\.history\}<\/Link>/);
+  });
+
+  it("disables a Habis or unsold item in the starter pack's Item lain picker, with the reason (T-31)", () => {
+    expect(read(`${CRM}/_lib/starter.ts`)).toMatch(/loadRewardBlocks\(/);
+    const ui = read(`${CRM}/_ui/StarterPack.tsx`);
+    expect(ui).toMatch(/disabled=\{Boolean\(dish\.blocked\)\}/);
+    expect(ui).toMatch(/dish\.blocked \? `\$\{dish\.name\} \(\$\{dish\.blocked\}\)`/);
+  });
+});
+
+describe("a Studio page reads the programme's mode itself, not after the layout (#575)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+  const CRM = "src/app/admin/(app)/m/[merchant]/crm";
+
+  // The layout creates the row in the business type's mode, but Next.js renders the page beside it,
+  // so a page that only reads saw no row on the first visit and drew points (QA #575).
+  it.each([`${CRM}/program/page.tsx`, `${CRM}/_lib/starter.ts`, `${CRM}/customers/[customerId]/page.tsx`, `${CRM}/reports/points/page.tsx`])(
+    "%s gets the programme from ensureMerchantProgram",
+    (file) => {
+      const source = read(file);
+      expect(source).toMatch(/ensureMerchantProgram\(/);
+      expect(source).not.toMatch(/\breadProgram\(/);
+      expect(source).not.toMatch(/\bprogramMode\(/);
+    },
+  );
 });
 

@@ -11,6 +11,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import type { RewardOnSale } from "@/server/crm/stamps";
 import { defaultModeFor, ensureProgram, readProgram, type Program } from "@/server/crm/program";
 import { senderNameFor, senderNamesFrom } from "@/server/crm/sender-names";
+import { liveWhatsAppGuard, type StoreTimeZones } from "@/server/crm/wa-sender-state";
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
@@ -44,6 +45,21 @@ export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) 
 
 /** Who a merchant's CRM email is from, read once per run (#535). */
 export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
+
+/** Each merchant's branch time zones, for WhatsApp promo send hours (ADR-071), read once per run. */
+export const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
+
+export async function loadStoreTimeZones(db: Kysely<DB>, merchantId: string): Promise<StoreTimeZones> {
+  const stores = await db
+    .selectFrom("stores")
+    .select(["id", "timezone"])
+    .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
+    .orderBy("created_at")
+    .orderBy("id")
+    .execute();
+  return { byStore: Object.fromEntries(stores.map((s) => [s.id, s.timezone])), firstStoreId: stores[0]?.id ?? null };
+}
 
 /** The order as CRM needs it, read fresh. Null when the order no longer exists or is a test order. */
 export async function buildOrderSnapshot(
@@ -277,10 +293,12 @@ export async function runCrmTick(
 > {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
-  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db));
+  const guard = liveWhatsAppGuard(process.env, storeTimeZonesOnce(db));
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard);
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
-    ownerSummary = await runOwnerSummaries(db, sender, now);
+    // The guard goes in, so a failing number pauses promos whichever path is failing (ADR-071).
+    ownerSummary = await runOwnerSummaries(db, sender, now, process.env, guard);
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "owner_summary" } });
     report.errors.push(`owner_summary: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);

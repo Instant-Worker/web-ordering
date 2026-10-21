@@ -6,15 +6,17 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { contactFor } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
 import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
-import { loyaltyWords, stampProgress } from "@/server/crm/labels";
-import { DEFAULT_PROGRAM, readProgram } from "@/server/crm/program";
+import { loyaltyWords } from "@/server/crm/labels";
+import { StampProgress } from "../../_ui/LoyaltyFacts";
+import { DEFAULT_PROGRAM } from "@/server/crm/program";
+import { openStamps } from "@/server/crm/stamps";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
 import { customerInterests } from "@/server/crm/recommendations";
 import { listCustomerVouchers, listVoucherPrograms } from "@/server/crm/vouchers";
@@ -93,12 +95,16 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
     loadStoreNames(db, merchantId),
     canWrite && !erased ? loadMenuIndex(db, merchantId) : null,
     promoCapDays(crm, merchantId),
-    readProgram(crm, merchantId),
+    // Not readProgram: the layout's row may not exist yet on a first visit (#575).
+    ensureMerchantProgram(db, merchantId),
   ]);
   // Stamp mode (#405) names the same ledger in stempel.
   const mode = loyalty?.mode ?? DEFAULT_PROGRAM.mode;
   const words = loyaltyWords(mode);
   const perCard = loyalty?.stampsPerCard ?? DEFAULT_PROGRAM.stampsPerCard;
+  // A stamp card has no levels and counts live stamps only, as the guest card does (#573, review 5594572092).
+  const stampMode = mode === "stamps";
+  const liveStamps = stampMode ? await openStamps(crm, merchantId, customerId, now) : 0;
   const issuable = programs.filter((p) => p.isActive && !p.sharedCode);
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
   const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
@@ -128,7 +134,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         <div>
           <h1 style={{ marginBottom: 4 }}>{erased ? "Data dihapus" : (customer.name ?? "Tanpa nama")}</h1>
           <p className="crm-summary-meta">
-            {customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
+            {!stampMode && customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
             {customer.identities.map((identity) => (
               <span key={identity.id}>
                 {view === "full" ? contactFor(identity.kind, identity.value, "full") : identity.value}
@@ -142,7 +148,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             <span>terdaftar {formatDate(customer.createdAt)}</span>
           </p>
         </div>
-        {customer.tier && (
+        {!stampMode && customer.tier && (
           <Ring
             value={progress}
             color={customer.nextTier?.color ?? customer.tier.color}
@@ -215,7 +221,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             </header>
             {mode === "stamps" ? (
               <p className="crm-points-line">
-                <strong>{stampProgress(customer.pointsBalance, perCard)}</strong>
+                <StampProgress live={liveStamps} perCard={perCard} />
               </p>
             ) : (
               <p className="crm-points-line">
@@ -270,7 +276,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             </details>
             {canAdjust && !erased && (
               <details className="crm-details">
-                <summary>Tambah atau kurangi poin</summary>
+                <summary>Tambah atau kurangi {words.unit}</summary>
                 <div className="crm-details-body">
                   <ActionForm action={adjustPointsAction.bind(null, slug, customerId)} className="admin-form" resetOnSave>
                     <div className="crm-fields">
@@ -284,7 +290,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         </label>
                       </fieldset>
                       <label>
-                        <span>Jumlah poin</span>
+                        <span>Jumlah {words.unit}</span>
                         <input name="points" inputMode="numeric" required />
                       </label>
                     </div>

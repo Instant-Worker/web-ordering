@@ -15,8 +15,8 @@ export interface StarterCard {
   ownLine: string;
   /** The chips: the merchant's most ordered dishes, the first one picked. */
   choices: { id: string; name: string }[];
-  /** "Item lain…": the whole active menu. */
-  dishes: { id: string; name: string }[];
+  /** "Item lain…": the whole active menu; `blocked` says why an item cannot be the reward now (T-31). */
+  dishes: { id: string; name: string; blocked?: string | null }[];
   /** True while some automatic message cannot reach WhatsApp yet. */
   messagesWaiting: boolean;
   canApply: boolean;
@@ -111,8 +111,8 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
                       Pilih dari menu
                     </option>
                     {card.dishes.map((dish) => (
-                      <option key={dish.id} value={dish.id}>
-                        {dish.name}
+                      <option key={dish.id} value={dish.id} disabled={Boolean(dish.blocked)}>
+                        {dish.blocked ? `${dish.name} (${dish.blocked})` : dish.name}
                       </option>
                     ))}
                   </select>

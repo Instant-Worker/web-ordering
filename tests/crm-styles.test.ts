@@ -24,19 +24,14 @@ import {
   automationStyleKey,
   ensureStyleTemplate,
   findStyle,
-  listStyleSetup,
-  numberedBody,
   promoStyleKey,
   readyStyleKeys,
-  setProviderTemplate,
-  styleVariables,
 } from "@/server/crm/styles";
 import { saveSegment } from "@/server/crm/segments";
 import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
-import { setWhatsAppTemplate } from "@/server/platform/whatsapp";
 import { PlatformError } from "@/server/platform/merchants";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -96,32 +91,38 @@ describe("message styles (#400, ADR-069)", () => {
     }
   });
 
-  it("numbers the variables for Qontak in order of first use, or in the order the admin set", () => {
-    const body = "Halo {{nama}}, dari {{cabang}}. {{hadiah}}. Salam {{nama}}.";
-    expect(styleVariables({ key: "x.y.z", label: "", purpose: "marketing", body })).toEqual(["nama", "cabang", "hadiah"]);
-    expect(numberedBody(body, null)).toBe("Halo {{1}}, dari {{2}}. {{3}}. Salam {{1}}.");
-    expect(numberedBody(body, ["hadiah", "nama", "cabang"])).toBe("Halo {{2}}, dari {{3}}. {{1}}. Salam {{2}}.");
-  });
 });
 
 describe("{{hadiah}}: the reward in one sentence", () => {
   const voucher = { code: "K7PQ-3XMA", expiresAt: new Date("2026-11-02T05:00:00Z") };
   const program = { name: "Promo", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0 };
 
-  it("says the code, the amount in rupiah, any minimum and the last day", () => {
+  it("says the code, the amount in rupiah, any minimum and the last day (teks-pesan.md, #539)", () => {
     expect(rewardSentence(program, voucher)).toBe("Gunakan kode K7PQ-3XMA untuk potongan Rp10.000, berlaku sampai 2 November 2026");
     expect(rewardSentence({ ...program, minSpend: 30_000 }, voucher)).toBe(
-      "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 dengan belanja minimal Rp30.000, berlaku sampai 2 November 2026",
+      "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 (min. belanja Rp30.000), berlaku sampai 2 November 2026",
     );
   });
 
-  it("says a percentage with its cap, and a free dish by its name", () => {
+  it("bolds the code for WhatsApp only", () => {
+    expect(rewardSentence(program, voucher, { bold: true })).toBe("Gunakan kode *K7PQ-3XMA* untuk potongan Rp10.000, berlaku sampai 2 November 2026");
+    expect(rewardSentence(program, voucher, { bold: false })).not.toContain("*");
+  });
+
+  it("says a percentage with its cap, and a free dish by its name without sending the guest to the till", () => {
     expect(rewardSentence({ ...program, discountType: "percent", value: 10, maxDiscount: 25_000 }, voucher)).toBe(
       "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000), berlaku sampai 2 November 2026",
     );
-    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
-      "Gunakan kode K7PQ-3XMA untuk gratis 1 Kopi Susu, berlaku sampai 2 November 2026",
+    expect(rewardSentence({ ...program, discountType: "percent", value: 10, maxDiscount: 25_000, minSpend: 50_000 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000, min. belanja Rp50.000), berlaku sampai 2 November 2026",
     );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk 1 Kopi Susu gratis, berlaku sampai 2 November 2026",
+    );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Kopi Susu Gula Aren", value: 0 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk Kopi Susu Gula Aren gratis, berlaku sampai 2 November 2026",
+    );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Kopi", value: 0 }, voucher)).not.toMatch(/kasir/i);
   });
 
   it("invites the customer when there is no reward", () => {
@@ -183,7 +184,6 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
   let menu: Menu;
   let other: Menu;
   const T0 = new Date("2026-10-05T04:00:00Z");
-  const QONTAK_ID = "0f8e0c1a-1111-4222-8333-444455556666";
 
   beforeAll(async () => {
     db = await freshDatabase();
@@ -214,65 +214,13 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     ).rejects.toThrow(/tidak ditemukan/);
   });
 
-  it("takes the Qontak id and variable order from the admin, and checks them", async () => {
-    const key = promoStyleKey("everyone", "singkat");
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(false);
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, "promo_maret", null, { requireUuid: true })).rejects.toThrow(/UUID/);
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["nama", "hadiah"], { requireUuid: true })).rejects.toThrow(
-      /\{\{cabang\}\}/,
-    );
-    // Exactly the body's variables: an extra or a repeated one would shift Qontak's {{1}}…{{n}} (#438 review).
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "poin"], { requireUuid: true })).rejects.toThrow(
-      /\{\{poin\}\} yang tidak dipakai/,
-    );
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "nama"], { requireUuid: true })).rejects.toThrow(
-      /sama dua kali/,
-    );
-    const change = await setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah"], { requireUuid: true });
-    expect(change.before).toEqual({ providerTemplateName: null, providerVariables: null });
-    expect(change.after).toEqual({ providerTemplateName: QONTAK_ID, providerVariables: ["cabang", "nama", "hadiah"] });
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(true);
-    expect((await readyStyleKeys(crm, other.merchantId, true)).has(key)).toBe(false);
-    const setup = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
-    expect(setup).toMatchObject({ templateId: change.templateId, providerTemplateName: QONTAK_ID, body: findStyle(key)!.body });
-    // The page shows what was registered with Qontak: the saved row's body, even after the catalogue changes.
-    await crm.updateTable("crm_message_templates").set({ body: "Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}." }).where("id", "=", change.templateId).execute();
-    const saved = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
-    expect(saved.body).toBe("Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}.");
-    // A style not used yet shows the catalogue's body.
-    const unused = (await listStyleSetup(crm, other.merchantId)).find((s) => s.style.key === key)!;
-    expect(unused).toMatchObject({ templateId: null, body: findStyle(key)!.body });
-    // Another merchant's template id is not found from here.
-    await expect(setProviderTemplate(crm, other.merchantId, { templateId: change.templateId }, QONTAK_ID, null, { requireUuid: true })).rejects.toThrow(
-      /tidak ditemukan/,
-    );
-  });
-
-  it("records the platform admin's change in the platform audit log, and refuses what it cannot find", async () => {
-    const admin = await db.insertInto("users").values({ email: "teknis@servana.test", full_name: "Admin Teknis" }).returning("id").executeTakeFirstOrThrow();
-    const key = promoStyleKey("birthday", "formal");
-    const form = { styleKey: key, templateId: "", providerTemplateName: QONTAK_ID, providerVariables: "nama, cabang, hadiah" };
-    await setWhatsAppTemplate(db, admin.id, other.merchantId, form);
-    const log = await db.selectFrom("platform_audit_log").selectAll().where("action", "=", "whatsapp_template_set").execute();
-    expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ actor_user_id: admin.id, merchant_id: other.merchantId });
-    expect(log[0].detail).toMatchObject({ styleKey: key, from: { providerTemplateName: null }, to: { providerTemplateName: QONTAK_ID, providerVariables: ["nama", "cabang", "hadiah"] } });
-    expect((await readyStyleKeys(crm, other.merchantId, true)).has(key)).toBe(true);
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(false);
-    await expect(setWhatsAppTemplate(db, admin.id, other.merchantId, { ...form, styleKey: "promo.birthday.puitis" })).rejects.toBeInstanceOf(PlatformError);
-    await expect(setWhatsAppTemplate(db, admin.id, other.merchantId, { ...form, providerTemplateName: "bukan-uuid" })).rejects.toThrow(/UUID/);
-    // A refused change writes nothing to the log.
-    expect(await db.selectFrom("platform_audit_log").select("id").where("action", "=", "whatsapp_template_set").execute()).toHaveLength(1);
-  });
-
-  it("keeps the admin's id when the owner saves the same text, and drops it when the text changes", async () => {
-    const input = { name: "Info poin", channel: "whatsapp" as const, purpose: "transactional" as const, subject: null, body: "Halo {{nama}}, poinmu {{poin}}." };
-    const id = await saveTemplate(crm, menu.merchantId, null, input);
-    await setProviderTemplate(crm, menu.merchantId, { templateId: id }, QONTAK_ID, null, { requireUuid: true });
-    await saveTemplate(crm, menu.merchantId, id, { ...input, name: "Info poin baru" });
-    expect((await listTemplates(crm, menu.merchantId)).find((t) => t.id === id)).toMatchObject({ name: "Info poin baru", providerTemplateName: QONTAK_ID });
-    await saveTemplate(crm, menu.merchantId, id, { ...input, body: "Halo {{nama}}, poin kamu {{poin}}." });
-    expect((await listTemplates(crm, menu.merchantId)).find((t) => t.id === id)).toMatchObject({ providerTemplateName: null, providerVariables: null });
+  it("has every style ready, because OpenWA sends the text as written", async () => {
+    // ADR-073 as amended: no provider registration, so nothing waits for an id. The third argument is
+    // kept for the caller's shape; it no longer filters anything.
+    for (const key of MESSAGE_STYLES.map((s) => s.key)) {
+      expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key), key).toBe(true);
+      expect((await readyStyleKeys(crm, other.merchantId, false)).has(key), key).toBe(true);
+    }
   });
 
   it("fills the sender and the reward when a promo in a style goes out", async () => {
@@ -282,7 +230,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     ];
     const customers: string[] = [];
     for (const row of rows) {
-      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: row.phone, name: "Rani Putri", lines: [{ dish: "Kopi Susu" }], storeIndex: row.store, at: T0 }), T0);
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: row.phone, name: "Rani Putri", lines: [{ dish: "Kopi Susu" }], storeIndex: row.store, at: T0 }), T0, { rewardOnSale: ALWAYS_ON_SALE });
       const id = (await identifyCustomer(crm, menu.merchantId, { phone: row.phone }, T0))!.customerId;
       await recordConsent(crm, menu.merchantId, id, "whatsapp", true, "checkout", null, T0);
       customers.push(id);
@@ -341,7 +289,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     const byCustomer = new Map(sent.map((m) => [m.customer_id, m]));
     const first = byCustomer.get(customers[0])!;
     const second = byCustomer.get(customers[1])!;
-    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \S+ untuk potongan Rp10\.000 dengan belanja minimal Rp30\.000, berlaku sampai \d+ \w+ 2026\. Kami tunggu kedatangan Anda\.$/);
+    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \*\S+\* untuk potongan Rp10\.000 \(min\. belanja Rp30\.000\), berlaku sampai \d+ \w+ 2026\. Kami tunggu kunjungan Anda berikutnya\.$/);
     expect(second.body).toContain("berkunjung ke Bakmi Nostro.");
     // The values for Qontak's numbered parameters are stored with the message.
     const vars = (typeof first.variables === "string" ? JSON.parse(first.variables) : first.variables) as Record<string, string>;

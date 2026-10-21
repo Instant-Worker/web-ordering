@@ -20,21 +20,33 @@ import {
   type Template,
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
+import { getBrand } from "@/server/brand/read";
+import { loadSenderNames } from "@/server/crm-bridge";
+import { otpText } from "@/server/crm/providers/openwa";
+import { senderNameFor } from "@/server/crm/sender-names";
+import { listStyleTexts } from "@/server/crm/styles";
+import { CONSENT_TEMPLATE_TEXT, fillTemplate } from "@/lib/owner-summary/content";
+import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
+import type { EmailBrand } from "@/lib/crm/email-html";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { listSegments } from "@/server/crm/segments";
 import { listVoucherPrograms } from "@/server/crm/vouchers";
 import {
   cancelCampaignAction,
   draftTemplateAction,
+  resetStyleTextAction,
+  saveStyleTextAction,
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
 } from "../actions";
 import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
+import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
 import { listAutomationSwitches } from "@/server/crm/automation-switches";
-import { campaignStatus } from "../_lib/campaign-status";
+import { campaignStatus, type PromoGate } from "../_lib/campaign-status";
+import { promoGate } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
@@ -118,6 +130,7 @@ function CampaignRow({
   canSend,
   showResults,
   senderReady,
+  gate,
   index,
 }: {
   slug: string;
@@ -127,11 +140,12 @@ function CampaignRow({
   showResults: boolean;
   /** Whether the promo's own channel has a sender. */
   senderReady: boolean;
+  gate: PromoGate | null;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, senderReady);
+  const status = campaignStatus(campaign, senderReady, gate);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -150,6 +164,11 @@ function CampaignRow({
         </span>
       </summary>
       <div className="crm-details-body">
+        {status.detail && (
+          <p className="crm-status-detail" role="status">
+            {status.detail}
+          </p>
+        )}
         {!showResults && campaign.status !== "draft" && (
           <p className="admin-muted">Hasil promo mencakup pelanggan semua cabang, jadi hanya tampil untuk akun yang mengelola semua cabang.</p>
         )}
@@ -185,18 +204,73 @@ function CampaignRow({
   );
 }
 
+/** Reserved for examples (RFC 2606): the preview's links lead nowhere and say so. */
+const SAMPLE_SITE = "https://contoh.example";
+
+/**
+ * What the text editor's preview fills in (#539): a sample guest, this merchant's sender name and
+ * brand, and a sample voucher. Labelled "contoh data" on screen.
+ */
+function editorSample(sender: string, now: Date): EditorSample {
+  const expiresAt = new Date(now.getTime() + 7 * 86_400_000);
+  const code = "K7PQ-3XMA";
+  const program = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
+  const until = formatDateId(expiresAt);
+  return {
+    values: { nama: "Rani", cabang: sender, kode_voucher: code, berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver" },
+    rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
+    rewardEmail: rewardSentence(program, { code, expiresAt }),
+    code,
+    summary: `Potongan ${formatIdr(10_000)} · min. belanja ${formatIdr(50_000)} · sampai ${until}`,
+    orderUrl: `${SAMPLE_SITE}/pesan`,
+    place: null,
+    footer: {
+      identity: [sender],
+      reason: `Anda menerima email ini karena setuju menerima promo dari ${sender} lewat email.`,
+      unsubscribePage: `${SAMPLE_SITE}/berhenti`,
+    },
+    // Automatic messages are not promos: the reason #535 gives them, and no unsubscribe link.
+    accountFooter: { identity: [sender], reason: `Email ini dikirim karena Anda pelanggan ${sender}.`, unsubscribePage: null },
+  };
+}
+
+function systemTexts(sender: string): SystemText[] {
+  return [
+    {
+      id: "otp",
+      label: "Kode verifikasi",
+      body: otpText("482913"),
+      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Kode dikirim apa adanya lewat OpenWA, jadi kalimat ini yang melindungi tamu.',
+    },
+    {
+      id: "summary",
+      label: "Ringkasan harian",
+      body: "Baris-barisnya dibuat dari angka hari itu: penjualan bersih, pembatalan, shift kasir, stok, dan saran.",
+      note: "Isinya dibuat oleh aturan ringkasan harian dan dikirim ke pemilik, bukan ke tamu.",
+    },
+    {
+      id: "consent",
+      label: "Izin ringkasan harian",
+      body: fillTemplate(CONSENT_TEMPLATE_TEXT, ["Rani", sender, "(link)"]),
+      note: "Teks ini meminta izin penerima ringkasan harian, jadi sama untuk semua merchant.",
+    },
+  ];
+}
+
 export default async function MessagesPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
   const session = await requireCrmAccess(slug);
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, switches, segments, programs] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs, gate] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
+    // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
+    promoGate(crm, new Date()),
   ]);
   const reports = new Map(
     storeScope
@@ -214,6 +288,19 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const fakeChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "fake");
   const channelNames = (list: readonly ("whatsapp" | "email")[]) => list.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" dan ");
   const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
+  const [styleTexts, brandRow, senderNames] = await Promise.all([listStyleTexts(crm, merchantId, provider), getBrand(getDb(), merchantId), loadSenderNames(getDb(), merchantId)]);
+  const sender = senderNameFor(senderNames, null);
+  const emailBrand: EmailBrand = {
+    name: brandRow?.name ?? sender,
+    logoUrl: brandRow?.logoUrl ?? null,
+    primary: brandRow?.palette.primary ?? "#1f5c4b",
+    primaryText: brandRow?.palette.primaryText ?? "#1f5c4b",
+    instagram: brandRow?.instagram ?? null,
+    tiktok: brandRow?.tiktok ?? null,
+    whatsapp: brandRow?.whatsapp ?? null,
+    websiteUrl: brandRow?.websiteUrl ?? null,
+    mapsUrl: brandRow?.mapsUrl ?? null,
+  };
 
   return (
     <>
@@ -301,7 +388,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} index={i} />)
         )}
       </section>
 
@@ -376,8 +463,18 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
       <section className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
         <header className="crm-head">
           <h2 style={{ margin: 0 }}>Isi pesan</h2>
-          <span className="admin-muted">Variabel diisi otomatis per pelanggan.</span>
+          <span className="admin-muted">Teks promo dan pesan otomatis per gaya. Data dalam kurung kurawal diisi otomatis per pelanggan.</span>
         </header>
+        <StyleTextEditor
+          texts={styleTexts}
+          systemTexts={systemTexts(sender)}
+          canEdit={canSend}
+          brand={emailBrand}
+          sample={editorSample(sender, new Date())}
+          save={saveStyleTextAction.bind(null, slug)}
+          reset={resetStyleTextAction.bind(null, slug)}
+        />
+        <h3 className="crm-texts-own">Isi pesan buatan sendiri</h3>
         {canSend && (
           <details className="crm-details crm-new">
             <summary>+ Isi pesan baru</summary>
@@ -393,7 +490,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 <strong>{t.name}</strong>
                 <span className="crm-summary-meta">
                   {t.channel === "whatsapp" ? "WhatsApp" : "Email"} · {t.purpose === "marketing" ? "Promo" : "Info akun"}
-                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Menunggu disetujui WhatsApp, pesan ditahan dulu"}
                 </span>
               </span>
             </summary>

@@ -10,7 +10,7 @@ import { dispatchDueMessages, enqueueMessage, getTemplate, saveTemplate } from "
 import { ResendEmailSender, resendConfig } from "@/server/crm/providers/resend-email";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { readUnsubscribeToken } from "@/server/crm/unsubscribe-token";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 
 vi.mock("server-only", () => ({}));
@@ -83,7 +83,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
 
   it("sends a promo with the one-click headers and a footer from the store the customer last ordered at", async () => {
     const { customerId, email } = await customer();
-    await applyOrderSnapshot(crm, orderSnapshot(menu, { email, lines: [{ dish: "Kopi Susu" }], storeIndex: 1, at: T0 }), T0);
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { email, lines: [{ dish: "Kopi Susu" }], storeIndex: 1, at: T0 }), T0, { rewardOnSale: ALWAYS_ON_SALE });
     const promo = await queue(customerId, email, "marketing");
     const sender = new Capture();
     await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });

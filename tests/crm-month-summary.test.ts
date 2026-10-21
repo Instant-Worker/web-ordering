@@ -5,7 +5,7 @@ import { levelsLine, monthCards, monthHeading } from "@/app/admin/(app)/m/[merch
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { comparablePeriods, monthNumbers, type MonthFigures, type MonthNumbers } from "@/server/crm/month-summary";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -92,7 +92,7 @@ describe.skipIf(!testDatabaseUrl)("Ringkasan month numbers against PostgreSQL (#
   });
 
   const order = (menu: Menu, phone: string, at: string, storeIndex = 0) =>
-    applyOrderSnapshot(c, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: new Date(at), storeIndex }), new Date(at));
+    applyOrderSnapshot(c, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: new Date(at), storeIndex }), new Date(at), { rewardOnSale: ALWAYS_ON_SALE });
 
   it("counts new and returning customers and their spend per period, per merchant and store scope", async () => {
     const menu = await seedMerchant(db, "bulan-a");

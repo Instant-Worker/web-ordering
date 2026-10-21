@@ -10,6 +10,7 @@ import { reevaluateAllTiers } from "./program";
 import { computeAffinities } from "./recommendations";
 import { refreshSuggestions } from "./suggestions";
 import { expireVouchers, releaseExpiredVoucherHolds } from "./vouchers";
+import type { WhatsAppGuard } from "./wa-sender-state";
 import { captureServerError } from "@/server/telemetry/posthog";
 
 export interface MaintenanceReport {
@@ -45,6 +46,7 @@ export async function runCrmMaintenance(
   now = new Date(),
   senderNames?: SenderNamesLookup,
   emailSender?: EmailSenderLookup,
+  whatsAppGuard: WhatsAppGuard | null = null,
 ): Promise<MaintenanceReport> {
   const errors: string[] = [];
   // Each step stands alone: one that fails is reported and the others still run, so a broken
@@ -65,7 +67,7 @@ export async function runCrmMaintenance(
   const expiredVouchers = await step("expire_vouchers", 0, () => expireVouchers(db, now));
   const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now, senderNames));
   const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now, senderNames));
-  const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now, 100, { sender: emailSender }));
+  const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now, 100, { sender: emailSender, whatsAppGuard }));
   const statuses = await step("delivery_status", { checked: 0, updated: 0, errors: 0 }, () => syncDeliveryStatuses(db, sender, now));
   const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));
   await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
