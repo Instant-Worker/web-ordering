@@ -7,7 +7,8 @@ import { crmDb, type CrmConn } from "@/server/crm/db";
 import { formatDateId, senderModes } from "@/server/crm/messaging";
 import { readSavedProgram } from "@/server/crm/program";
 import type { StoreScope } from "@/server/crm/scope";
-import { listSetupRuns, popularDishIds, rewardIsHidden, starterPreset } from "@/server/crm/starter";
+import { STARTER_QUICK_PICKS, listSetupRuns, popularDishIds, rewardIsHidden, starterNewTriggers, starterPreset } from "@/server/crm/starter";
+import { starterMessagesPlan } from "@/lib/crm/starter-copy";
 import { automationStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
@@ -33,20 +34,22 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
   const preset = starterPreset((await ensureMerchantProgram(db, merchantId)).mode);
   // A hidden card reward must be on sale at every branch, as on the programme page (T-31, #573 U-B).
   const hidden = rewardIsHidden(preset);
-  const [menu, popular, ready, blocks] = await Promise.all([
+  const [menu, popular, ready, blocks, newTriggers] = await Promise.all([
     loadMenuIndex(db, merchantId),
     popularDishIds(crm, merchantId, now),
     readyStylesNow(crm, merchantId),
     hidden ? loadRewardBlocks(db, merchantId) : Promise.resolve(new Map<string, string>()),
+    starterNewTriggers(crm, merchantId, preset),
   ]);
   if (!menu.dishes.length) return null;
   const byId = new Map(menu.dishes.map((d) => [d.id, d.name]));
   const picks = popular.filter((id) => byId.has(id) && !blocks.has(id));
-  for (const d of menu.dishes) if (picks.length < 2 && !picks.includes(d.id) && !blocks.has(d.id)) picks.push(d.id);
+  for (const d of menu.dishes) if (picks.length < STARTER_QUICK_PICKS && !picks.includes(d.id) && !blocks.has(d.id)) picks.push(d.id);
   return {
     mode: preset.mode,
     programLine: preset.programLine,
     rewardLine: preset.rewardLine,
+    messagesLine: starterMessagesPlan(newTriggers),
     doneLine: preset.doneLine,
     waitLine: preset.waitLine,
     ownLine: preset.ownLine,

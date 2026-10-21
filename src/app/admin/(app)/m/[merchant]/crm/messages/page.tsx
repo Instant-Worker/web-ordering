@@ -392,7 +392,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
         )}
       </section>
 
-      <section className="crm-section crm-rise" style={{ "--i": 3 } as CSSProperties}>
+      <section id="pesan-otomatis" className="crm-section crm-rise" style={{ "--i": 3 } as CSSProperties}>
         <header className="crm-head">
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>

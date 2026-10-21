@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useId, useState, useTransition } from "react";
+import { starterMessagesDone } from "@/lib/crm/starter-copy";
 import { applyStarter, undoStarter } from "../starter-actions";
 
 /** The card as the server reads it from the preset of the programme's mode (src/server/crm/starter.ts). */
@@ -9,6 +10,8 @@ export interface StarterCard {
   mode: string;
   programLine: string;
   rewardLine: string;
+  /** The automatic WhatsApp messages the tap switches on, or null when it switches on none (#587 item 2). */
+  messagesLine: string | null;
   /** The toast after the tap; {item} is the dish picked. */
   doneLine: string;
   waitLine: string;
@@ -41,11 +44,12 @@ const OTHER = "";
  * stays mounted after the page refreshes without the card, so the toast survives the refresh.
  */
 export function StarterPack({ slug, card, settingsHref }: { slug: string; card: StarterCard | null; settingsHref: string }) {
+  const messagesHref = `/admin/m/${slug}/crm/messages#pesan-otomatis`;
   const headingId = useId();
   const [dishId, setDishId] = useState(card?.choices[0]?.id ?? "");
   const [other, setOther] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ runId: string; text: string } | { runId: null; text: string } | null>(null);
+  const [toast, setToast] = useState<{ runId: string | null; text: string; messages?: boolean } | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
@@ -61,7 +65,11 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
       if (!card) return;
       setError(null);
       const result = await applyStarter(slug, { mode: card.mode, dishId, creationKey: card.creationKey });
-      if (result.ok) setToast({ runId: result.runId, text: card.doneLine.replace("{item}", dishName) });
+      if (result.ok) {
+        // The toast names the automatic messages the tap switched on, with a way to switch them off (#587 item 2).
+        const messages = starterMessagesDone(result.triggers ?? []);
+        setToast({ runId: result.runId, text: [card.doneLine.replace("{item}", dishName), messages].filter(Boolean).join(" "), messages: Boolean(messages) });
+      }
       else setError(result.error);
     });
 
@@ -119,6 +127,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
                 </label>
               )}
             </li>
+            {card.messagesLine && <li>{card.messagesLine}</li>}
             {card.messagesWaiting && (
               <li className="crm-starter-wait">{card.waitLine}</li>
             )}
@@ -146,6 +155,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
       {toast && (
         <div className="crm-starter-toast" role="status" aria-live="polite">
           <span>{toast.text}</span>
+          {toast.messages && <Link href={messagesHref}>Matikan</Link>}
           {toast.runId && (
             <button type="button" onClick={() => undo(toast.runId!)} disabled={pending}>
               Batalkan
