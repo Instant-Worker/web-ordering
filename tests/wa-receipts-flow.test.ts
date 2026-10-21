@@ -288,7 +288,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(await snapshot(await webOrder("081234567890", { testToken: pass.token }), true)).toBeNull();
     });
 
-    it("sends one struk for a table bill, only once the whole bill is paid (#595, B)", async () => {
+    it("sends no struk for a table bill, paid or not, until a bill receipt page exists (#598)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
       const session = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, status: "open" }).returning("id").executeTakeFirstOrThrow();
@@ -303,27 +303,36 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       };
       const first = await onBill("081234567801", 30);
       const second = await onBill("081234567802", 20);
-      const third = await onBill(null, 10);
-      const due = async () => Promise.all([first, second, third].map(async (id) => (await snapshot(id, true))!.receipts));
+      const due = async () => Promise.all([first, second].map(async (id) => (await snapshot(id, true))!.receipts));
 
-      // On the bill, and the bill asked for: nothing yet.
-      expect(await due()).toEqual([[], [], []]);
-      await db.updateTable("table_sessions").set({ status: "bill_requested" }).where("id", "=", session.id).execute();
-      expect(await due()).toEqual([[], [], []]);
-      // One order paid while the bill is still open: still nothing.
-      await pay(first);
-      expect(await due()).toEqual([[], [], []]);
-
-      // The bill paid in full at the counter: one struk, to the bill's first number.
-      for (const id of [second, third]) await pay(id);
+      // Open, then paid in full and closed: never a struk that shows one order of the bill.
+      expect(await due()).toEqual([[], []]);
+      for (const id of [first, second]) await pay(id);
       await db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", session.id).execute();
-      expect(await due()).toEqual([[{ phone: "+6281234567801", link: `${BASE}/order/nostro-cafe/status/${first}` }], [], []]);
-      await relayOrderEvents(db, NOON);
-      expect((await receipts(first)).map((m) => m.to_address)).toEqual(["+6281234567801"]);
-      expect(await receipts(second)).toEqual([]);
-      // Closed after paying: still the one struk, not another.
+      expect(await due()).toEqual([[], []]);
       await db.updateTable("table_sessions").set({ status: "closed", closed_at: NOON }).where("id", "=", session.id).execute();
-      expect(await due()).toEqual([[{ phone: "+6281234567801", link: `${BASE}/order/nostro-cafe/status/${first}` }], [], []]);
+      expect(await due()).toEqual([[], []]);
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(first)).toEqual([]);
+      expect(await receipts(second)).toEqual([]);
+
+      // An order on its own, paid, still gets its struk: per-order receipts stay.
+      const alone = await webOrder("081234567803");
+      await pay(alone);
+      expect((await snapshot(alone, true))!.receipts).toEqual([{ phone: "+6281234567803", link: `${BASE}/order/nostro-cafe/status/${alone}` }]);
+    });
+
+    it("tells checkout to say so only when the store sends by WhatsApp and WhatsApp can send", async () => {
+      const { guestCheckoutRules } = await import("@/server/order/menu");
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      expect((await guestCheckoutRules(db, STORE)).whatsAppReceipt).toBe(true);
+      vi.stubEnv("CRM_MESSAGE_SENDER", "off");
+      expect((await guestCheckoutRules(db, STORE)).whatsAppReceipt).toBe(false);
+      vi.unstubAllEnvs();
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      await db.insertInto("store_settings").values({ store_id: STORE, receipt_channel: "email" }).onConflict((oc) => oc.column("store_id").doUpdateSet({ receipt_channel: "email" })).execute();
+      expect((await guestCheckoutRules(db, STORE)).whatsAppReceipt).toBe(false);
+      await db.updateTable("store_settings").set({ receipt_channel: null }).where("store_id", "=", STORE).execute();
     });
 
     it("writes in Formal when the merchant's first-order thank-you is Formal", async () => {

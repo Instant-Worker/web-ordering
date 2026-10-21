@@ -10,11 +10,9 @@ export interface DueReceipt {
 
 /**
  * Paid: a struk is proof of payment, so nothing goes before (PM ordering, decision B of #595). An order
- * placed to pay at the counter waits for that payment; an order on a table's bill waits for the bill.
+ * placed to pay at the counter waits for that payment. An order on a table's bill gets none yet (#598).
  */
 const DUE_PAYMENT = new Set(["paid", "paid_by_partner"]);
-/** A table bill paid in full: paid at the counter, and closed after that. */
-const BILL_PAID = new Set(["paid", "closed"]);
 const NOT_DUE_STATUS = new Set(["pending_payment", "expired", "cancelled"]);
 const GUEST_SOURCES = new Set(["web", "qr_table"]);
 /** A receipt that could not go out within a day is not sent late. */
@@ -38,6 +36,8 @@ export async function dueReceipts(
   const env = options.env ?? process.env;
   if (!DUE_PAYMENT.has(order.paymentStatus) || NOT_DUE_STATUS.has(order.status)) return [];
   if (!whatsAppReceiptsAvailable(env)) return [];
+  // Counter's rows too: a cashier's tap on an order of a bill answers "tidak bisa dikirim" (#598).
+  if (!(await carriesTheStruk(db, order))) return [];
   const base = receiptBaseUrl(env)!;
   const since = new Date(options.now.getTime() - FRESH_MS);
   const merchant = await db.selectFrom("merchants").select("slug").where("id", "=", order.merchantId).executeTakeFirst();
@@ -62,7 +62,7 @@ export async function dueReceipts(
       .where("e.store_id", "=", order.storeId)
       .where("s.merchant_id", "=", order.merchantId)
       .executeTakeFirst();
-    if (settings?.receipt_channel === "whatsapp" && (await carriesTheStruk(db, order))) {
+    if (settings?.receipt_channel === "whatsapp") {
       due.push({ phone: order.phone, link: statusPageLink(base, merchant.slug, order.id) });
     }
   }
@@ -70,33 +70,16 @@ export async function dueReceipts(
 }
 
 /**
- * Whether this order's guest gets the struk. An order on its own does. On a table bill, one struk goes
- * for the whole bill once it is paid in full, to the first order on the bill that left a number
- * (decision B of #595): not one per order, and nothing while the bill is open.
+ * Whether this order's guest gets the struk: an order on its own does. An order on a table's bill gets
+ * none, paid or not, until a bill receipt page exists (#598, PM ordering on #592): a struk that shows
+ * one order of a bill would mislead the guest about what was paid.
  */
-async function carriesTheStruk(db: Kysely<DB>, order: { id: string; merchantId: string; storeId: string }): Promise<boolean> {
+async function carriesTheStruk(db: Kysely<DB>, order: { id: string; merchantId: string }): Promise<boolean> {
   const own = await db
-    .selectFrom("orders as o")
-    .leftJoin("table_sessions as t", (join) => join.onRef("t.id", "=", "o.table_session_id").onRef("t.store_id", "=", "o.store_id"))
-    .select(["o.table_session_id", "t.status as bill_status"])
-    .where("o.id", "=", order.id)
-    .where("o.merchant_id", "=", order.merchantId)
-    .executeTakeFirst();
-  if (!own) return false;
-  if (!own.table_session_id) return true;
-  if (!own.bill_status || !BILL_PAID.has(own.bill_status)) return false;
-  const first = await db
     .selectFrom("orders")
-    .select("id")
+    .select("table_session_id")
+    .where("id", "=", order.id)
     .where("merchant_id", "=", order.merchantId)
-    .where("store_id", "=", order.storeId)
-    .where("table_session_id", "=", own.table_session_id)
-    .where("customer_phone", "is not", null)
-    .where("is_test", "=", false)
-    .where("status", "not in", [...NOT_DUE_STATUS])
-    .orderBy("placed_at")
-    .orderBy("id")
-    .limit(1)
     .executeTakeFirst();
-  return first?.id === order.id;
+  return own !== undefined && own.table_session_id === null;
 }
