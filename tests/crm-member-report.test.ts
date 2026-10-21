@@ -17,6 +17,7 @@ import {
   parseMemberFilters,
   parsePage,
   parsePointsFilters,
+  loyaltyExportColumns,
   pointLedgerCsv,
   pointsFilterParams,
   pointsSummary,
@@ -436,6 +437,18 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const everyone = await memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: true, storeName });
     expect(everyone.csv.split("\r\n").slice(1, 4).map((line) => line.split(",")[0])).toEqual(["Rani Putri", "\"'=Sari \"\"Kopi\"\"", "Dimas Wijaya"]);
 
+    // The columns follow the programme's mode through the helper the export route uses (QA and Hermes on #604):
+    // a stamp card has no Level column and no tier name, and its balance reads Stempel; points keep Level.
+    const byMode = (mode: string) => memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: false, storeName, ...loyaltyExportColumns(mode) });
+    const stamps = (await byMode("stamps")).csv.split("\r\n");
+    expect(stamps[0]).toBe(`${CSV_BOM}Nama,Kontak,Stempel,Total belanja (Rp),Kunjungan,Terakhir datang,Bergabung,Cabang pertama`);
+    expect(stamps[1]).toMatch(/^Ran\*\*\*,0812\*\*\*\*0001,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
+    expect(stamps.slice(1, 4).map((line) => line.split(",").length)).toEqual([8, 8, 8]);
+    const points = (await byMode("points")).csv.split("\r\n");
+    expect(points[0]).toBe(`${CSV_BOM}Nama,Kontak,Level,Poin,Total belanja (Rp),Kunjungan,Terakhir datang,Bergabung,Cabang pertama`);
+    expect(points[1]).toMatch(/^Ran\*\*\*,0812\*\*\*\*0001,Gold,\d+,316000,2,/);
+    expect(points.slice(1, 4).map((line) => line.split(",").length)).toEqual([9, 9, 9]);
+
     const scoped = await memberReportCsv(crm, menu.merchantId, filters(), { scope: [menu.storeIds[1]], fullContact: false, storeName });
     expect(scoped.rows).toBe(2);
     expect(scoped.csv).not.toContain("Sari");
@@ -453,5 +466,9 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const full = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: true, storeName });
     expect(full.csv.split("\r\n")[1]).toBe("2026-03-17 11:00,Rani Putri,0812-1111-0001,Ditukar,-30,,,");
     expect(csv).not.toContain("Merchant lain");
+
+    // A stamp card's ledger names its balance column Stempel, through the same helper as the route.
+    const stampLedger = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: false, storeName, ...loyaltyExportColumns("stamps") });
+    expect(stampLedger.csv.split("\r\n")[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Stempel,No. pesanan,Cabang,Catatan`);
   });
 });

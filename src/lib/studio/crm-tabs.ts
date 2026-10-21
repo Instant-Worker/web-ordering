@@ -18,6 +18,11 @@ export interface CrmTab {
   sections: CrmSection[];
 }
 
+/** The rules-and-rewards tab's name (PM CRM on #604): "Stempel & hadiah" for a stamp card; the address stays /program. */
+export function programTabLabel(mode: string = "points"): string {
+  return mode === "stamps" ? "Stempel & hadiah" : "Poin & hadiah";
+}
+
 /** The tabs; a stamp programme (#405) names its rules and history in stempel (#557 QA S4). */
 export function crmTabs(base: string, mode: string = "points"): CrmTab[] {
   const unit = mode === "stamps" ? "stempel" : "poin";
@@ -35,7 +40,7 @@ export function crmTabs(base: string, mode: string = "points"): CrmTab[] {
     },
     {
       href: `${base}/program`,
-      label: "Poin & hadiah",
+      label: programTabLabel(mode),
       sections: [
         { href: `${base}/program`, label: `Aturan ${unit}` },
         { href: `${base}/vouchers`, label: "Voucher" },

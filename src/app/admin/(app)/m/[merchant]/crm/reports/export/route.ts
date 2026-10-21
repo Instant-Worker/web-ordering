@@ -1,9 +1,10 @@
 import type { NextRequest } from "next/server";
 import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
-import { loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadStoreNames } from "@/server/crm-bridge";
+import { loyaltyWords } from "@/server/crm/labels";
 import { crmDb } from "@/server/crm/db";
-import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay, wantsFullContact } from "@/server/crm/member-report";
+import { loyaltyExportColumns, memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay, wantsFullContact } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { staffActor } from "@/server/telemetry/staff";
 import { trackServer } from "@/server/telemetry/posthog";
@@ -23,8 +24,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const merchantId = context.access.merchantId;
   const fullContact = fullContactAllowed(context.access, wantsFullContact(search));
-  const stores = await loadStoreNames(getDb(), merchantId);
-  const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : "") };
+  const [stores, program] = await Promise.all([loadStoreNames(getDb(), merchantId), ensureMerchantProgram(getDb(), merchantId)]);
+  const words = loyaltyWords(program.mode);
+  const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : ""), ...loyaltyExportColumns(program.mode) };
   const crm = crmDb(getDb());
   let result: { csv: string; rows: number };
   let filename: string;
@@ -34,7 +36,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   } else {
     const filters = parsePointsFilters(search);
     result = await pointLedgerCsv(crm, merchantId, filters, options);
-    filename = `poin-${slug}-${filters.from}-${filters.to}.csv`;
+    filename = `${words.unit}-${slug}-${filters.from}-${filters.to}.csv`;
   }
 
   // A bulk export of personal data: record who took it and how much, never what was in it.

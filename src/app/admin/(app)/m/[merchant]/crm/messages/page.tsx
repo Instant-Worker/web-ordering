@@ -45,14 +45,18 @@ import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
-import { listAutomationSwitches } from "@/server/crm/automation-switches";
+import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
 import { campaignStatus, type PromoGate } from "../_lib/campaign-status";
 import { promoGate } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
-import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
+import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence } from "../_ui/format";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
 
 const STAMP_HIDDEN_TEXTS = /^auto\.(points_expiring|tier_upgraded)\./;
+/** A stamp card has no points balance, levels or expiring points to fill in (#601 sweep). */
+const STAMP_TEMPLATE_VARIABLES = TEMPLATE_VARIABLES.filter((v) => !["poin", "tier", "poin_hangus"].includes(v.key)).map((v) =>
+  v.key === "berlaku_sampai" ? { ...v, label: "Voucher berlaku sampai" } : v,
+);
 
 export const metadata = { title: "Pesan · Servana Studio" };
 
@@ -61,7 +65,7 @@ export const metadata = { title: "Pesan · Servana Studio" };
  * The owner's own template. The WhatsApp template id and variable order are not here: a technical
  * admin enters them in the platform's WhatsApp set-up (#400). Changing a WhatsApp text clears them.
  */
-function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Template | null; aiDraft: boolean }) {
+function TemplateForm({ slug, template, aiDraft, stamps }: { slug: string; template: Template | null; aiDraft: boolean; stamps: boolean }) {
   return (
     <ActionForm action={saveTemplateAction.bind(null, slug)} className="admin-form">
       {template && <input type="hidden" name="id" value={template.id} />}
@@ -74,12 +78,12 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
           <span>Tujuan</span>
           <select name="purpose" defaultValue={template?.purpose ?? "marketing"}>
             <option value="marketing">Promo (butuh izin pelanggan)</option>
-            <option value="transactional">Info akun (poin, level, terima kasih)</option>
+            <option value="transactional">{accountPurposeLabel(stamps)}</option>
           </select>
         </label>
       </div>
       <TemplateEditor
-        variables={TEMPLATE_VARIABLES}
+        variables={stamps ? STAMP_TEMPLATE_VARIABLES : TEMPLATE_VARIABLES}
         defaultBody={template?.body ?? "Halo {{nama}}, "}
         defaultChannel={template?.channel ?? "whatsapp"}
         defaultSubject={template?.subject ?? ""}
@@ -91,7 +95,6 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
 }
 
 function ReportView({ report }: { report: CampaignReport }) {
-  const lift = report.liftPoints;
   // Nobody was held back (under 20 recipients, or measuring off): no comparison to show (#599).
   if (report.holdout.customers === 0) {
     return (
@@ -122,11 +125,7 @@ function ReportView({ report }: { report: CampaignReport }) {
         </div>
       </div>
       <p className="crm-hint">
-        {lift === null
-          ? "Selisih dengan yang tidak dikirimi muncul setelah kedua kelompok punya anggota."
-          : lift > 0
-            ? `Promo ini menambah ${lift.toFixed(1)} poin persentase pelanggan yang datang lagi.`
-            : "Belum terlihat tambahan dibanding yang tidak dikirimi."}{" "}
+        {liftSentence(report)}{" "}
         Dihitung sampai {formatDate(report.windowEndsAt)}. Voucher dipakai {formatNumber(report.vouchersUsed)} dari {formatNumber(report.vouchersIssued)}.
         {report.cost > 0 && ` Biaya kirim ${formatIdr(report.cost)}.`}
       </p>
@@ -217,7 +216,7 @@ function CampaignRow({
             <SubmitButton variant="danger">Batalkan promo</SubmitButton>
           </ActionForm>
         )}
-        {canSend && campaign.status === "sent" && <SendAgain slug={slug} campaignId={campaign.id} />}
+        {canSend && campaign.status === "sent" && campaign.channel === "whatsapp" && <SendAgain slug={slug} campaignId={campaign.id} />}
       </div>
     </details>
   );
@@ -429,7 +428,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                   <label>
                     <span>Dikirim saat</span>
                     <select name="trigger">
-                      {AUTOMATION_TRIGGERS.map((t) => (
+                      {/* A stamp card has no points to expire and no levels (#601 sweep). */}
+                      {AUTOMATION_TRIGGERS.filter((t) => crmProgram.mode !== "stamps" || !POINTS_ONLY_TRIGGERS.has(t.key)).map((t) => (
                         <option key={t.key} value={t.key}>
                           {t.name} · {t.description}
                         </option>
@@ -438,7 +438,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                   </label>
                   <label>
                     <span>
-                      Hari <small>untuk lama tidak datang / poin hangus</small>
+                      Hari <small>{crmProgram.mode === "stamps" ? "untuk lama tidak datang" : "untuk lama tidak datang / poin hangus"}</small>
                     </span>
                     <input name="days" inputMode="numeric" defaultValue={30} />
                   </label>
@@ -501,7 +501,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <details className="crm-details crm-new">
             <summary>+ Isi pesan baru</summary>
             <div className="crm-details-body">
-              <TemplateForm slug={slug} template={null} aiDraft={aiDraft} />
+              <TemplateForm slug={slug} template={null} aiDraft={aiDraft} stamps={crmProgram.mode === "stamps"} />
             </div>
           </details>
         )}
@@ -515,7 +515,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 </span>
               </span>
             </summary>
-            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} aiDraft={aiDraft} /> : <p className="crm-template-preview">{t.body}</p>}</div>
+            <div className="crm-details-body">{canSend ? <TemplateForm slug={slug} template={t} aiDraft={aiDraft} stamps={crmProgram.mode === "stamps"} /> : <p className="crm-template-preview">{t.body}</p>}</div>
           </details>
         ))}
       </section>

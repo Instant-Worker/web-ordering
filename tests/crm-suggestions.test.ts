@@ -297,6 +297,19 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
     expect((await listSuggestions(c, menu.merchantId, at(41))).map((x) => x.kind)).toEqual(["lapsed_loyal"]);
   });
 
+  it("suggests no points reminder for a stamp card, though its stamps expire (#601 sweep)", async () => {
+    const { menu } = await merchantWith("saran-stempel", "08138650", 2);
+    const lot = await c.selectFrom("crm_point_lots").select((eb) => eb.fn.min("expires_at").as("first")).where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow();
+    const now = new Date(new Date(lot.first as unknown as string).getTime() - 3 * day);
+    await c.insertInto("crm_programs").values({ merchant_id: menu.merchantId, mode: "stamps" }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ mode: "stamps" })).execute();
+    await refreshSuggestions(c, menu.merchantId, now);
+    expect((await listSuggestions(c, menu.merchantId, now)).map((s) => s.kind)).not.toContain("points_expiring");
+    // The same customers in points mode get the card (reverse case).
+    await c.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", menu.merchantId).execute();
+    await refreshSuggestions(c, menu.merchantId, new Date(now.getTime() + 60_000));
+    expect((await listSuggestions(c, menu.merchantId, new Date(now.getTime() + 60_000))).map((s) => s.kind)).toContain("points_expiring");
+  });
+
   it("turns the points card into the points reminder, once, and stops suggesting it", async () => {
     const { menu } = await merchantWith("saran-poin", "08138600", 2);
     const lot = await c

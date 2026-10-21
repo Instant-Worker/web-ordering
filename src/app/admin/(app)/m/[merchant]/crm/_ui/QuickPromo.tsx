@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -11,7 +11,6 @@ import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { whatsAppSegments } from "@/lib/crm/whatsapp-text";
-import { SEND_AGAIN_MISSING } from "@/lib/crm/promo-copy";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
@@ -101,12 +100,24 @@ export function QuickPromo({
   const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
 
+  // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
+  const spread = screen.sendWindow
+    ? {
+        recipients: audience,
+        backlog: screen.sendWindow.backlog,
+        capacity: screen.sendWindow.capacity,
+        promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
+        voucher: Boolean(program),
+      }
+    : null;
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
     styleReady: style.ready,
     audience,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
+    again: Boolean(again),
+    noneBeforeEnd: spread ? promoNoneBeforeEnd(spread) : null,
   });
 
   const send = () =>
@@ -233,9 +244,9 @@ export function QuickPromo({
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
         <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
-        {screen.againMissing && (
+        {screen.againRefusal && (
           <p className="crm-hint" role="note">
-            {SEND_AGAIN_MISSING}
+            {screen.againRefusal}
           </p>
         )}
         {again ? (
@@ -348,7 +359,7 @@ export function QuickPromo({
         <summary>Pengaturan lanjutan</summary>
         <p>
           Batas promo: paling banyak 1 promo per {screen.capDays} hari per pelanggan.{" "}
-          <Link href={promoCapHref(programHref)}>Ubah di Poin &amp; hadiah</Link>
+          <Link href={promoCapHref(programHref)}>Ubah di {screen.programLabel}</Link>
         </p>
         <label className="admin-check">
           <input type="checkbox" checked={measure} onChange={(e) => setMeasure(e.target.checked)} disabled={sent} /> Ukur hasilnya: {screen.holdoutPercent}% pelanggan sengaja
@@ -365,14 +376,9 @@ export function QuickPromo({
       </p>
       {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
       {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
-      {screen.sendWindow &&
+      {spread &&
         !sendAt &&
-        promoSpreadNotes({
-          recipients: audience,
-          backlog: screen.sendWindow.backlog,
-          capacity: screen.sendWindow.capacity,
-          voucherExpiresAt: program ? expires : null,
-        }).map((note) => (
+        promoSpreadNotes(spread).map((note) => (
           <p key={note} className="admin-warning crm-sheet-note">
             {note}
           </p>

@@ -1,8 +1,8 @@
 import { sql } from "kysely";
 import type { CrmConn } from "./db";
-import { chainHoldoutIds, promoCapDays, sendAgainSkips } from "./messaging";
+import { chainHoldoutIds, sendAgainSkips } from "./messaging";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
-import { getSegment, segmentCondition, type SegmentRules } from "./segments";
+import { segmentCondition, type SegmentRules } from "./segments";
 
 /**
  * Who a promo reaches. Used for the screens' counts, the "Kirim lagi" toast, and the refusal of a
@@ -85,34 +85,3 @@ export async function withoutPromoConsent(db: CrmConn, merchantId: string, rules
     .executeTakeFirstOrThrow();
   return Number(row.n);
 }
-
-/**
- * How many people a "Kirim lagi" campaign reaches, for its toast (QA smoke of #511): its group, less
- * whoever `sendAgainSkips` leaves out, with the source's control group. Null for another merchant's.
- */
-export async function sendAgainAudience(db: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<number | null> {
-  const campaign = await db
-    .selectFrom("crm_campaigns")
-    .select(["id", "segment_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
-    .where("merchant_id", "=", merchantId)
-    .where("id", "=", campaignId)
-    .executeTakeFirst();
-  if (!campaign) return null;
-  const segment = await getSegment(db, merchantId, campaign.segment_id);
-  if (!segment) return null;
-  const [capDays, exclude, heldOutIds] = await Promise.all([
-    promoCapDays(db, merchantId),
-    campaign.source_campaign_id ? sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : Promise.resolve(new Set<string>()),
-    campaign.source_campaign_id ? chainHoldoutIds(db, merchantId, campaign.source_campaign_id) : Promise.resolve(undefined),
-  ]);
-  const counted = await promoAudience(db, merchantId, segment.rules, now, {
-    purpose: "marketing",
-    capDays,
-    holdoutPercent: campaign.holdout_percent,
-    seed: campaign.holdout_seed ?? campaign.id,
-    exclude,
-    heldOutIds,
-  });
-  return counted.audience;
-}
-

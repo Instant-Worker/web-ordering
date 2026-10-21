@@ -3,7 +3,7 @@ import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
 import { CUSTOMER_FILTERS, customerFilterCondition, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
-import { LEDGER_LABELS } from "./labels";
+import { LEDGER_LABELS, loyaltyWords } from "./labels";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
@@ -298,18 +298,32 @@ export interface ExportOptions {
   /** Full names, phone numbers and emails; otherwise names are shortened and contact masked. */
   fullContact: boolean;
   storeName: (storeId: string | null) => string;
+  /** The balance column's name: "Stempel" for a stamp card, "Poin" otherwise (#601 sweep). */
+  unitTitle?: string;
+  /** False for a stamp card, which has no levels: the member CSV has no Level column (QA on #604). */
+  levels?: boolean;
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
+/**
+ * The loyalty columns an export writes for the programme's mode: the balance named in its own word,
+ * and no Level column for a stamp card, which has no levels (QA and Hermes on #604). The export route
+ * and the tests both read it, so the file a merchant downloads is the one the tests check.
+ */
+export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels">> {
+  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps" };
+}
+
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await memberRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
-  const header = ["Nama", "Kontak", "Level", "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
+  const levels = options.levels ?? true;
+  const header = ["Nama", "Kontak", ...(levels ? ["Level"] : []), options.unitTitle ?? "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [
       exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
-      r.tierName,
+      ...(levels ? [r.tierName] : []),
       r.pointsBalance,
       r.totalSpent,
       r.visits,
@@ -537,7 +551,7 @@ export async function listPointLedger(
 /** The point ledger as CSV, newest first, up to REPORT_EXPORT_LIMIT rows. */
 export async function pointLedgerCsv(db: CrmConn, merchantId: string, filters: PointsFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await ledgerRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
-  const header = ["Waktu", "Nama", "Kontak", "Jenis", "Poin", "No. pesanan", "Cabang", "Catatan"];
+  const header = ["Waktu", "Nama", "Kontak", "Jenis", options.unitTitle ?? "Poin", "No. pesanan", "Cabang", "Catatan"];
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [

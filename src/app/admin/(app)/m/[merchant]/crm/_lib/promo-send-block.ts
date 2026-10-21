@@ -1,4 +1,4 @@
-import { HOLDOUT_MIN_GROUP, NO_AUDIENCE } from "@/lib/crm/promo-copy";
+import { HOLDOUT_MIN_GROUP, NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 
 /**
  * Why "Kirim" on the promo screen is off, or null when it is on. The count on the screen is taken
@@ -12,11 +12,16 @@ export function promoSendBlock(state: {
   audience: number;
   scheduled: boolean;
   freeDishMissing: boolean;
+  /** `promoNoneBeforeEnd` for a send now: nobody would get it before it ends. */
+  noneBeforeEnd?: string | null;
+  /** A "Kirim lagi": nobody left says why, in the server's own words (#593 audit). */
+  again?: boolean;
 }): string | null {
   if (!state.whatsAppReady) return "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.";
   if (!state.styleReady) return "Gaya ini belum disetujui WhatsApp. Pilih gaya lain.";
-  if (state.audience === 0 && !state.scheduled) return NO_AUDIENCE;
+  if (state.audience === 0 && !state.scheduled) return state.again ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
   if (state.freeDishMissing) return "Pilih item menu yang digratiskan.";
+  if (state.noneBeforeEnd && !state.scheduled) return state.noneBeforeEnd;
   return null;
 }
 
@@ -68,25 +73,63 @@ export function promoSendDays(recipients: number, backlog: number, capacity: rea
 }
 
 /**
- * "Dikirim bertahap selama N hari" when the send does not fit today's remaining WhatsApp quota, and
- * the voucher warning when it expires before the last day's sending ends (#593, PM CRM). Main drops a
- * promo whose voucher has expired, so those guests get nothing, not a late promo: the wording says so.
- * Never blocks the send. Empty for a send that fits today.
+ * The note under a send again's fixed group (QA on #604): who it leaves out, and how many still wait
+ * for the first message behind the daily limit, so "· 0" while they wait is explained.
  */
-export function promoSpreadNotes(
-  state: { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; voucherExpiresAt: Date | null },
-): string[] {
-  if (state.recipients <= 0) return [];
-  const spread = promoSendDays(state.recipients, state.backlog, state.capacity);
-  const horizon = state.capacity.length;
+export function sendAgainNote(waiting: number): string {
+  const base = "penerima promo ini, tanpa yang sudah datang lagi, masih memegang vouchernya, atau masih menunggu pesannya";
+  return waiting > 0 ? `${base}. ${count(waiting)} tamu masih menunggu pesan promo ini karena batas harian WhatsApp, jadi belum dihitung` : base;
+}
+
+/** Nobody can be reached before the promo ends: Kirim is off (QA on #604). */
+export const NONE_BEFORE_END_VOUCHER = "Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.";
+// PM CRM's wording for a promo without a voucher, whose life is fixed at 7 days (b11eb09b).
+export const NONE_BEFORE_END_NO_VOUCHER = `Belum bisa dikirim: jatah WhatsApp ${PROMO_NO_VOUCHER_DAYS} hari ke depan sudah terpakai promo lain. Coba lagi besok.`;
+
+type SpreadState = { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; promoEndsAt: Date; voucher: boolean };
+
+/** The send days the promo has: those whose send hours end before it does. */
+const lifeDays = (state: SpreadState) => state.capacity.filter((day) => new Date(day.endsAt) <= state.promoEndsAt);
+
+/**
+ * Why Kirim is off because not one guest would get the promo before it ends (QA on #604): the
+ * WhatsApp queue fills its whole life, or its voucher ends before today's sending does. Null when at
+ * least one guest is reached; the spread note then says how many days and that some are not.
+ */
+export function promoNoneBeforeEnd(state: SpreadState): string | null {
+  if (state.recipients <= 0) return null;
+  if (promoSendDays(1, state.backlog, lifeDays(state))) return null;
+  return state.voucher ? NONE_BEFORE_END_VOUCHER : NONE_BEFORE_END_NO_VOUCHER;
+}
+
+/** What the screen says when part of a promo would outlive itself (#593 review 5600790556). */
+export const SPREAD_VOUCHER_WARNING = "Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.";
+export const SPREAD_NO_VOUCHER_WARNING = `Sebagian tamu tidak akan menerima promo karena promo tanpa voucher berhenti dikirim setelah ${PROMO_NO_VOUCHER_DAYS} hari. Kecilkan kelompok.`;
+
+/**
+ * "Dikirim bertahap selama N hari" when the send does not fit today's remaining WhatsApp quota, and a
+ * warning when part of it would go out after the promo itself ends (#593, PM CRM). A promo lives until
+ * its voucher expires, or `PROMO_NO_VOUCHER_DAYS` after it is queued without one; main drops what is
+ * still queued then, so those guests get nothing. The days counted never go past that end, so the
+ * note never promises more days than the promo has (review 5600790556). A day counts only when its
+ * send hours end before the promo does. Never blocks the send. Empty for a send that fits one day.
+ */
+export function promoSpreadNotes(state: SpreadState): string[] {
+  // Nobody reached at all is not "sebagian": Kirim is off with its own sentence (`promoNoneBeforeEnd`).
+  if (state.recipients <= 0 || promoNoneBeforeEnd(state)) return [];
+  const life = lifeDays(state);
   const notes: string[] = [];
-  // A send that fits one day is not spread, today or later (#593 review): no "selama 1 hari".
-  if (!spread) notes.push(`Dikirim bertahap selama lebih dari ${horizon} hari karena batas harian WhatsApp.`);
-  else if (spread.days > 1) notes.push(`Dikirim bertahap selama ${spread.days} hari karena batas harian WhatsApp.`);
-  const lastEnds = spread ? new Date(state.capacity[spread.last].endsAt) : null;
-  if (state.voucherExpiresAt && (!lastEnds || state.voucherExpiresAt < lastEnds)) {
-    notes.push("Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.");
+  const spread = promoSendDays(state.recipients, state.backlog, life);
+  if (spread) {
+    // A send that fits one day is not spread, today or later (#593 review): no "selama 1 hari".
+    if (spread.days > 1) notes.push(`Dikirim bertahap selama ${spread.days} hari karena batas harian WhatsApp.`);
+    return notes;
   }
+  // It does not all fit before the promo ends: it sends every day it can, then stops.
+  const sending = promoSendDays(1, state.backlog, life);
+  const days = sending ? life.length - sending.first : 0;
+  if (days > 1) notes.push(`Dikirim bertahap selama ${days} hari karena batas harian WhatsApp.`);
+  notes.push(state.voucher ? SPREAD_VOUCHER_WARNING : SPREAD_NO_VOUCHER_WARNING);
   return notes;
 }
 

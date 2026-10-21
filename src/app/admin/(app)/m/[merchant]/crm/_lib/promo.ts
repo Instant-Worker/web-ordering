@@ -1,13 +1,17 @@
 import "server-only";
+import { sendAgainNote } from "./promo-send-block";
+import { chainWaitingCount } from "@/server/crm/messaging";
+import { programTabLabel } from "@/lib/studio/crm-tabs";
+import { PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS, SEND_AGAIN_REFUSALS } from "@/lib/crm/promo-copy";
 import { randomUUID } from "node:crypto";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
-import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import { sendAgainOptions, type AudienceOptions } from "@/server/crm/audience";
-import { sendAgainSource } from "@/server/crm/send-again-source";
+import { lookUpSendAgain } from "@/server/crm/send-again-source";
 import type { SegmentRules } from "@/server/crm/segments";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
@@ -26,7 +30,8 @@ async function promoSendWindow(crm: CrmConn, now: Date): Promise<PromoScreen["se
   if (!guard) return null;
   const [view, capacity, backlog] = await Promise.all([
     promoGateView(crm, guard.config, guard.senderKey, now),
-    promoCapacity(crm, guard.config, guard.senderKey, now),
+    // As far ahead as the longest promo can live, so the spread note never runs out of days (#593 review 5600790556).
+    promoCapacity(crm, guard.config, guard.senderKey, now, PROMO_MAX_VALID_DAYS + 1),
     promoBacklog(crm),
   ]);
   return { from: hour(guard.config.hours[0]), to: hour(guard.config.hours[1]), limitToday: view.limitToday, capacity, backlog };
@@ -55,6 +60,10 @@ export interface PromoScreen {
   dishes: { id: string; name: string }[];
   /** The suggested amount and minimum spend (decision 6 of #400), in rupiah. */
   suggested: { amount: number; minSpend: number; validDays: number; /** ISO time a voucher made now would expire, for the preview. */ expiresAt: string };
+  /** The rules tab's name in the programme's mode, for "Ubah di …" (PM CRM on #604). */
+  programLabel: string;
+  /** ISO time a promo without a voucher queued now stops being sent (PROMO_NO_VOUCHER_DAYS). */
+  noVoucherEndsAt: string;
   capDays: number;
   holdoutPercent: number;
   /** A first name from the merchant's customers for the preview, and the sender name. */
@@ -75,18 +84,19 @@ export interface PromoScreen {
    * holds its voucher, and keeps its comparison group; the send always carries the promo as source.
    */
   again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null } | null;
-  /** "Kirim lagi" was tapped but the promo cannot be sent again; the screen says so (SEND_AGAIN_MISSING). */
-  againMissing: boolean;
+  /**
+   * "Kirim lagi" was tapped but the promo cannot be sent again: the sentence that says why
+   * (SEND_AGAIN_REFUSALS), so the screen never opens silently on another group. Null otherwise.
+   */
+  againRefusal: string | null;
 }
 
-/** Notes under the fixed group of a send again. */
-export const SEND_AGAIN_NOTE = "penerima promo ini, tanpa yang sudah datang lagi atau masih memegang vouchernya";
 
 /**
  * Everything the one-screen promo shows (#400 unit 5). The counts use the seed the send will use, so
  * "Kirim ke N orang" is the number of messages that go out.
  */
-export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreScope, now = new Date(), againId: string | null = null): Promise<PromoScreen | null> {
+export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreScope, now = new Date(), againId: string | null = null, againGiven = againId !== null): Promise<PromoScreen | null> {
   // A promo goes to customers of every store, so staff limited to some stores cannot send one.
   if (storeScope || !hasPermission(access, "crm.campaign")) return null;
   const db = getDb();
@@ -124,13 +134,16 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     };
   };
   // "Kirim lagi": the source promo's own group, never a chip it may or may not match.
-  const source = againId ? await sendAgainSource(crm, merchantId, againId, now) : null;
+  const found = againId ? await lookUpSendAgain(crm, merchantId, againId, now) : null;
+  const source = found?.ok ? found.source : null;
+  // An address id that is not a promo id is "missing" too (QA R4 of #601).
+  const againRefusal = found && !found.ok ? SEND_AGAIN_REFUSALS[found.reason] : againGiven && !found ? SEND_AGAIN_REFUSALS.missing : null;
   const again = source
     ? {
         campaignId: source.campaignId,
         style: source.style,
         group: await screenGroup(
-          { key: source.kind, label: source.name, note: SEND_AGAIN_NOTE },
+          { key: source.kind, label: source.name, note: sendAgainNote(await chainWaitingCount(crm, merchantId, source.campaignId)) },
           source.rules,
           await sendAgainOptions(crm, merchantId, source.campaignId, now),
         ),
@@ -148,6 +161,8 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       validDays: suggested.validDays,
       expiresAt: new Date(now.getTime() + suggested.validDays * 86_400_000).toISOString(),
     },
+    programLabel: programTabLabel((await ensureMerchantProgram(db, merchantId)).mode),
+    noVoucherEndsAt: new Date(now.getTime() + PROMO_NO_VOUCHER_DAYS * 86_400_000).toISOString(),
     capDays,
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
@@ -158,6 +173,6 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     creationKey: `promo-${randomUUID()}`,
     holdoutSeed,
     again,
-    againMissing: Boolean(againId) && !source,
+    againRefusal,
   };
 }

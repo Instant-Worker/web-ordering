@@ -6,9 +6,9 @@ import { answerUnsubscribe, type UnsubscribeFormState } from "./actions";
 function statusLine(state: UnsubscribeFormState, merchantName: string): string {
   if (state.blocked === "bounced") return `Alamat emailmu menolak email kami, jadi ${merchantName} tidak mengirim email lagi ke alamat ini.`;
   if (state.blocked === "complaint")
-    return `Kamu pernah menandai email kami sebagai spam, jadi email promo dari ${merchantName} tidak dikirim lagi. Email soal akun dan poin tetap dikirim.`;
+    return `Kamu pernah menandai email kami sebagai spam, jadi email promo dari ${merchantName} tidak dikirim lagi. Email soal akun tetap dikirim.`;
   if (state.subscribed) return `Kamu masih menerima email promo dari ${merchantName}.`;
-  if (state.canUndo) return `Kamu tidak akan menerima email promo dari ${merchantName} lagi. Email soal akun dan poin tetap dikirim.`;
+  if (state.canUndo) return `Kamu tidak akan menerima email promo dari ${merchantName} lagi. Email soal akun tetap dikirim.`;
   return `Kamu tidak menerima email promo dari ${merchantName}.`;
 }
 

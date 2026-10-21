@@ -159,12 +159,12 @@ export default async function CustomersPage({
               <span>
                 {query.q
                   ? "Cek lagi nomornya, atau cari pakai nama. Tamu yang belum pernah memasukkan no. HP tidak ada di daftar ini."
-                  : "Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan poin, di menu QR atau di kasir."}
+                  : `Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan ${stampMode ? "stempel" : "poin"}, di menu QR atau di kasir.`}
               </span>
               {query.q ? (
                 <Link href={clearSearchHref(base, filter)}>Hapus pencarian</Link>
               ) : filter === "all" ? (
-                <Link href={`/admin/m/${slug}/crm/program`}>Mulai program poin</Link>
+                <Link href={`/admin/m/${slug}/crm/program`}>{stampMode ? "Mulai program stempel" : "Mulai program poin"}</Link>
               ) : null}
             </div>
           ) : (

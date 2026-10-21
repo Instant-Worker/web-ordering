@@ -4,7 +4,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { loadMenuIndex, loadStoreNames, ensureMerchantProgram } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { listTiers, type Tier } from "@/server/crm/program";
 import { SEGMENT_PRESETS, countSegment, listSegments, sampleSegment, type SegmentRules, type SegmentSummary } from "@/server/crm/segments";
@@ -42,6 +42,7 @@ function SegmentForm({
   stores,
   dishes,
   disabled,
+  stamps,
 }: {
   slug: string;
   segment: SegmentSummary | null;
@@ -49,6 +50,8 @@ function SegmentForm({
   stores: [string, string][];
   dishes: { id: string; name: string }[];
   disabled: boolean;
+  /** A stamp card has no points balance and no levels: those rules keep their value, hidden (#601 sweep). */
+  stamps: boolean;
 }) {
   const r = segment?.rules ?? {};
   const num = (value: number | undefined) => (value === undefined ? "" : value);
@@ -88,10 +91,14 @@ function SegmentForm({
             <span>Minimal total belanja (Rp)</span>
             <input name="minSpent" inputMode="numeric" defaultValue={num(r.minSpent)} />
           </label>
-          <label>
-            <span>Minimal poin</span>
-            <input name="minPoints" inputMode="numeric" defaultValue={num(r.minPoints)} />
-          </label>
+          {stamps ? (
+            <input type="hidden" name="minPoints" value={num(r.minPoints)} />
+          ) : (
+            <label>
+              <span>Minimal poin</span>
+              <input name="minPoints" inputMode="numeric" defaultValue={num(r.minPoints)} />
+            </label>
+          )}
           <label>
             <span>Bergabung dalam (hari)</span>
             <input name="joinedWithinDays" inputMode="numeric" defaultValue={num(r.joinedWithinDays)} />
@@ -127,14 +134,18 @@ function SegmentForm({
             </select>
           </label>
         </div>
-        <fieldset className="crm-choices">
-          <legend>Level</legend>
-          {tiers.map((t) => (
-            <label key={t.id}>
-              <input type="checkbox" name="tierIds" value={t.id} defaultChecked={r.tierIds?.includes(t.id)} /> {t.name}
-            </label>
-          ))}
-        </fieldset>
+        {stamps ? (
+          r.tierIds?.map((id) => <input key={id} type="hidden" name="tierIds" value={id} />)
+        ) : (
+          <fieldset className="crm-choices">
+            <legend>Level</legend>
+            {tiers.map((t) => (
+              <label key={t.id}>
+                <input type="checkbox" name="tierIds" value={t.id} defaultChecked={r.tierIds?.includes(t.id)} /> {t.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <fieldset className="crm-choices">
           <legend>Pernah memesan lewat</legend>
           {Object.entries(SOURCE_LABELS).map(([value, label]) => (
@@ -170,12 +181,14 @@ export default async function SegmentsPage({
   const { open } = await searchParams;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  const [segments, tiers, menu, storeNames] = await Promise.all([
+  const [segments, tiers, menu, storeNames, loyalty] = await Promise.all([
     listSegments(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     loadMenuIndex(getDb(), access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
+    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
+  const stamps = loyalty.mode === "stamps";
   // Segments are the merchant's; staff limited to some stores see them read-only, counted over
   // their own stores' customers.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
@@ -233,7 +246,7 @@ export default async function SegmentsPage({
         <details className="crm-details crm-new crm-rise" style={{ "--i": 2, marginBottom: 12 } as CSSProperties}>
           <summary>+ Kelompok sendiri</summary>
           <div className="crm-details-body">
-            <SegmentForm slug={slug} segment={null} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={false} />
+            <SegmentForm slug={slug} segment={null} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={false} stamps={stamps} />
           </div>
         </details>
       )}
@@ -273,7 +286,7 @@ export default async function SegmentsPage({
                 )}
               </div>
             )}
-            <SegmentForm slug={slug} segment={segment} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={!canWrite} />
+            <SegmentForm slug={slug} segment={segment} tiers={tiers} stores={[...storeNames.entries()]} dishes={menu.dishes} disabled={!canWrite} stamps={stamps} />
             {canWrite && (
               <ActionForm action={deleteSegmentAction.bind(null, slug)} confirm={`Hapus kelompok "${segment.name}"?`} announceSaved={false}>
                 <input type="hidden" name="id" value={segment.id} />

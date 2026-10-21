@@ -1,3 +1,4 @@
+import { programTabLabel } from "@/lib/studio/crm-tabs";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
@@ -346,7 +347,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                   />
                   {issuable.length > 0 && (
                     <details className="crm-details" style={{ marginTop: 12 }}>
-                      <summary>Beri voucher dari Poin &amp; hadiah</summary>
+                      <summary>Beri voucher dari {programTabLabel(mode)}</summary>
                       <div className="crm-details-body">
                         <ActionForm action={issueVoucherAction.bind(null, slug, customerId)} className="admin-form crm-toolbar">
                           <label className="crm-search">

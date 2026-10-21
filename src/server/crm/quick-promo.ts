@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
-import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
-import { promoAudience, sendAgainAudience, sendAgainOptions } from "./audience";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_MAX_VALID_DAYS } from "@/lib/crm/promo-copy";
+import { promoAudience, sendAgainOptions } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
@@ -85,7 +85,7 @@ export function validateQuickPromo(input: QuickPromoInput): void {
   if (reward.kind === "amount" && !whole(reward.amount, 1_000)) throw new CrmError("Potongan minimal Rp1.000.");
   if (reward.kind === "percent" && !(whole(reward.percent, 1) && reward.percent <= 100)) throw new CrmError("Diskon persen antara 1 dan 100.");
   if (reward.kind === "free_dish" && !reward.dishId) throw new CrmError("Pilih item menu yang digratiskan.");
-  if (!whole(input.rewardValidDays, 1) || input.rewardValidDays > 90) throw new CrmError("Masa berlaku hadiah 1 sampai 90 hari.");
+  if (!whole(input.rewardValidDays, 1) || input.rewardValidDays > PROMO_MAX_VALID_DAYS) throw new CrmError(`Masa berlaku hadiah 1 sampai ${PROMO_MAX_VALID_DAYS} hari.`);
 }
 
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
@@ -133,12 +133,15 @@ async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string): Pr
   const source = await trx
     .selectFrom("crm_campaigns as k")
     .leftJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
-    .select(["k.status", "s.rules"])
+    .leftJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "k.template_id").onRef("t.merchant_id", "=", "k.merchant_id"))
+    .select(["k.status", "s.rules", "t.channel"])
     .where("k.merchant_id", "=", merchantId)
     .where("k.id", "=", sourceId)
     .executeTakeFirst();
   if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
   if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
+  // Kirim promo sends by WhatsApp: an email promo is not sent again by another channel (#593 audit).
+  if (source.channel !== "whatsapp") throw new CrmError("Promo ini dikirim lewat email, jadi tidak dikirim lagi lewat WhatsApp.");
   if (source.rules == null) throw new CrmError("Kelompok promo ini sudah tidak ada, jadi belum bisa dikirim lagi.", "not_found");
   return parseSegmentRules(source.rules);
 }
@@ -211,58 +214,6 @@ export async function createQuickPromo(
       ...(sourceId ? await sendAgainOptions(trx, merchantId, sourceId, sendAt) : {}),
     });
     if (counted.audience === 0) throw new CrmError(sourceId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE);
-    return { campaignId: row.id, created: true };
-  });
-}
-
-/**
- * "Kirim lagi": the same group, message, reward and control group as `sourceCampaignId`, sent now.
- * Customers the first send brought back or who still hold its voucher are left out when it runs
- * (`sendAgainSkips`).
- */
-export async function sendAgain(
-  db: CrmConn,
-  merchantId: string,
-  sourceCampaignId: string,
-  creationKey: string,
-  createdBy: string | null,
-  now = new Date(),
-): Promise<{ campaignId: string; created: boolean }> {
-  if (!CREATION_KEY.test(creationKey)) throw new CrmError("Muat ulang halaman, lalu kirim lagi.");
-  return inTransaction(db, async (trx) => {
-    await lockCreationKey(trx, merchantId, creationKey);
-    const existing = await campaignByKey(trx, merchantId, creationKey);
-    if (existing) return { campaignId: existing, created: false };
-    const source = await trx
-      .selectFrom("crm_campaigns")
-      .select(["id", "name", "status", "segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "attribution_days"])
-      .where("merchant_id", "=", merchantId)
-      .where("id", "=", sourceCampaignId)
-      .executeTakeFirst();
-    if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
-    if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
-    await marketingTemplate(trx, merchantId, source.template_id);
-    const row = await trx
-      .insertInto("crm_campaigns")
-      .values({
-        merchant_id: merchantId,
-        name: `${source.name.slice(0, 70)} · lagi`,
-        segment_id: source.segment_id,
-        template_id: source.template_id,
-        voucher_program_id: source.voucher_program_id,
-        holdout_percent: source.holdout_percent,
-        holdout_seed: source.holdout_seed ?? source.id,
-        attribution_days: source.attribution_days,
-        source_campaign_id: source.id,
-        status: "scheduled",
-        scheduled_at: new Date(now.getTime() + SEND_GRACE_MS),
-        creation_key: creationKey,
-        created_by: createdBy,
-        created_at: now,
-      })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    if (!(await sendAgainAudience(trx, merchantId, row.id, now))) throw new CrmError(NO_AUDIENCE_AGAIN);
     return { campaignId: row.id, created: true };
   });
 }

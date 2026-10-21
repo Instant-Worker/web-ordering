@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCrmAccess } from "../../_lib/access";
 import { loadPromoScreen } from "../../_lib/promo";
-import { promoAgainId, promoSentence } from "../../_lib/promo-links";
+import { promoAgainGiven, promoAgainId, promoSentence } from "../../_lib/promo-links";
 import { QuickPromo } from "../../_ui/QuickPromo";
 
 export const metadata = { title: "Kirim promo · Servana Studio" };
@@ -22,7 +22,7 @@ export default async function QuickPromoPage({
   const sentence = promoSentence(query);
   const againId = promoAgainId(query);
   const { access, storeScope } = await requireCrmAccess(slug);
-  const screen = await loadPromoScreen(access, storeScope, new Date(), againId);
+  const screen = await loadPromoScreen(access, storeScope, new Date(), againId, promoAgainGiven(query));
   if (!screen) notFound();
   const base = `/admin/m/${slug}/crm`;
   return (

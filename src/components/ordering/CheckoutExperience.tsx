@@ -555,7 +555,9 @@ function ServerCheckout({
               : phoneError
                 ? copy.phoneInvalid
                 : tenant.testMode === "on"
-                  ? copy.testPhoneHint
+                  ? stampMode
+                    ? copy.testPhoneHintStamps
+                    : copy.testPhoneHint
                   : stampMode
                     ? copy.phoneHintStamps
                     : copy.phoneHint}

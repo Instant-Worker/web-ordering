@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
+import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { readSavedProgram } from "@/server/crm/program";
 import { getDb } from "@/server/db/client";
@@ -21,11 +22,14 @@ export async function CustomersCard({ slug, access }: { slug: string; access: Me
   if (!hasPermission(access, "crm.read")) return null;
   const base = `/admin/m/${slug}/crm`;
   const storeScope = await crmStoreScope(access.merchantId, access.membershipId);
-  const [program, starter, ready] = await Promise.all([
+  const [program, starter, ready, loyalty] = await Promise.all([
     readSavedProgram(crmDb(getDb()), access.merchantId),
     loadStarterCard(access, storeScope),
     loadReadyCards(slug, access, storeScope),
+    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
+  // The merchant's mode before anything is saved, as Ringkasan reads it (#601 sweep).
+  const unit = loyalty.mode === "stamps" ? "stempel" : "poin";
   // Setting points up applies to every store and needs crm.write; so does the starter pack's button.
   const mayStart = !storeScope && hasPermission(access, "crm.write");
   const canSend = !storeScope && hasPermission(access, "crm.campaign");
@@ -38,10 +42,10 @@ export async function CustomersCard({ slug, access }: { slug: string; access: Me
       {startLink && (
         <section className="crm-card crm-ready-start crm-rise" aria-labelledby="pelanggan-mulai">
           <span className="crm-ready-tag">Pelanggan</span>
-          <h2 id="pelanggan-mulai">Mulai program poin</h2>
-          <p className="admin-muted">Tamu yang mengisi nomor HP saat pesan mengumpulkan poin dan bisa ditukar dengan hadiah. Anda bisa mengubahnya kapan saja.</p>
+          <h2 id="pelanggan-mulai">Mulai program {unit}</h2>
+          <p className="admin-muted">Tamu yang mengisi nomor HP saat pesan mengumpulkan {unit} dan bisa ditukar dengan hadiah. Anda bisa mengubahnya kapan saja.</p>
           <Link href={`${base}/program`} className="admin-button admin-button-link crm-ready-action">
-            Mulai program poin
+            Mulai program {unit}
           </Link>
         </section>
       )}

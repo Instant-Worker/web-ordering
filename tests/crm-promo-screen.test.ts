@@ -134,34 +134,120 @@ describe("a promo spread over days by the daily limit (#593, PM CRM)", () => {
     expect(promoSendDays(0, 0, week)).toBeNull();
   });
 
-  it("says nothing for a send that fits today, and says how many days for one that does not", async () => {
-    const { promoSpreadNotes } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
-    expect(promoSpreadNotes({ recipients: 30, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual([]);
-    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual(["Dikirim bertahap selama 4 hari karena batas harian WhatsApp."]);
-    // Today is full and everything goes tomorrow: one day, not spread (#593 review, minor 2).
-    expect(promoSpreadNotes({ recipients: 10, backlog: 0, capacity: days([0, 30, 30]), voucherExpiresAt: null })).toEqual([]);
-    // Behind a backlog that fills today, 10 people still go in one day.
-    expect(promoSpreadNotes({ recipients: 10, backlog: 30, capacity: week, voucherExpiresAt: null })).toEqual([]);
-    expect(promoSpreadNotes({ recipients: 0, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual([]);
+  // "Now" is 21 Oct 10.00 WIB; a promo without a voucher stops 7 days after it is queued.
+  const now = Date.UTC(2026, 9, 21, 3);
+  const noVoucherEnds = new Date(now + 7 * 86_400_000);
+  const long = days([...Array(7).fill(30), ...Array(85).fill(100)]);
+  const spread = (n: number) => `Dikirim bertahap selama ${n} hari karena batas harian WhatsApp.`;
+
+  // Every case of the note, capped at the promo's own life (#593 review 5600790556).
+  it.each([
+    { name: "fits today, no voucher", recipients: 30, backlog: 0, capacity: week, endsAt: noVoucherEnds, voucher: false, want: [] as string[] },
+    { name: "4 days, no voucher", recipients: 120, backlog: 0, capacity: week, endsAt: noVoucherEnds, voucher: false, want: [spread(4)] },
+    { name: "today full, all tomorrow: one day, not spread", recipients: 10, backlog: 0, capacity: days([0, 30, 30]), endsAt: noVoucherEnds, voucher: false, want: [] },
+    { name: "behind a backlog that fills today, still one day", recipients: 10, backlog: 30, capacity: week, endsAt: noVoucherEnds, voucher: false, want: [] },
+    { name: "nobody", recipients: 0, backlog: 0, capacity: week, endsAt: noVoucherEnds, voucher: false, want: [] },
+    { name: "2-day voucher, 4 days needed: says the 2 days it has, then the warning", recipients: 120, backlog: 0, capacity: week, endsAt: new Date(Date.UTC(2026, 9, 23, 5)), voucher: true, want: [spread(2), "VOUCHER"] },
+    { name: "14-day voucher outlasts the spread", recipients: 120, backlog: 0, capacity: week, endsAt: new Date(Date.UTC(2026, 10, 4)), voucher: true, want: [spread(4)] },
+    { name: "7-day voucher, 1000 people: 7 days, never 'lebih dari 60 hari'", recipients: 1000, backlog: 0, capacity: long, endsAt: new Date(now + 7 * 86_400_000), voucher: true, want: [spread(7), "VOUCHER"] },
+    { name: "no voucher, 1000 people: 7 days and the no-voucher warning", recipients: 1000, backlog: 0, capacity: long, endsAt: noVoucherEnds, voucher: false, want: [spread(7), "NO_VOUCHER"] },
+    // Nobody reached at all: no "Sebagian" note; Kirim is off instead (`promoNoneBeforeEnd`, QA on #604).
+    { name: "voucher ends before today's sending ends: no note, Kirim off", recipients: 10, backlog: 0, capacity: week, endsAt: new Date(Date.UTC(2026, 9, 21, 5)), voucher: true, want: [] },
+    { name: "backlog fills the voucher's whole life: no note, Kirim off", recipients: 10, backlog: 500, capacity: week, endsAt: new Date(Date.UTC(2026, 9, 23, 5)), voucher: true, want: [] },
+    { name: "backlog fills the 7 days of a promo without voucher: no note, Kirim off", recipients: 10, backlog: 5000, capacity: long, endsAt: noVoucherEnds, voucher: false, want: [] },
+    { name: "90-day voucher, 3000 people: fits in 35 days", recipients: 3000, backlog: 0, capacity: long, endsAt: new Date(now + 90 * 86_400_000), voucher: true, want: [spread(35)] },
+  ])("$name", async ({ recipients, backlog, capacity, endsAt, voucher, want }) => {
+    const { promoSpreadNotes, SPREAD_VOUCHER_WARNING, SPREAD_NO_VOUCHER_WARNING } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    const notes = promoSpreadNotes({ recipients, backlog, capacity, promoEndsAt: endsAt, voucher });
+    expect(notes).toEqual(want.map((w) => (w === "VOUCHER" ? SPREAD_VOUCHER_WARNING : w === "NO_VOUCHER" ? SPREAD_NO_VOUCHER_WARNING : w)));
+    expect(notes.join(" ")).not.toContain("lebih dari");
   });
 
-  it("warns, in what the system does, when the voucher expires before the last day's sending ends", async () => {
-    const { promoSpreadNotes } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
-    const warning = "Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.";
-    // 120 people take 4 days (ends 24 Oct 20.00 WIB); a 2-day voucher ends 23 Oct.
-    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: new Date(Date.UTC(2026, 9, 23, 5)) })).toEqual([
-      "Dikirim bertahap selama 4 hari karena batas harian WhatsApp.",
-      warning,
-    ]);
-    // A 14-day voucher outlasts the spread (reverse case).
-    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: new Date(Date.UTC(2026, 10, 4)) })).not.toContain(warning);
+  it.each([
+    { name: "voucher ends before today's sending ends", backlog: 0, endsAt: new Date(Date.UTC(2026, 9, 21, 5)), voucher: true, want: "VOUCHER" },
+    { name: "backlog fills the voucher's life", backlog: 500, endsAt: new Date(Date.UTC(2026, 9, 23, 5)), voucher: true, want: "VOUCHER" },
+    { name: "backlog fills a no-voucher promo's 7 days", backlog: 5000, endsAt: noVoucherEnds, voucher: false, want: "NO_VOUCHER" },
+    { name: "one guest still fits (reverse case)", backlog: 59, endsAt: new Date(Date.UTC(2026, 9, 23, 5)), voucher: true, want: null },
+  ])("turns Kirim off when nobody is reached before the promo ends: $name (QA on #604)", async ({ backlog, endsAt, voucher, want }) => {
+    const m = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    const state = { recipients: 10, backlog, capacity: long, promoEndsAt: endsAt, voucher };
+    const sentence = want === "VOUCHER" ? m.NONE_BEFORE_END_VOUCHER : want === "NO_VOUCHER" ? m.NONE_BEFORE_END_NO_VOUCHER : null;
+    expect(m.promoNoneBeforeEnd(state)).toBe(sentence);
+    const block = { whatsAppReady: true, styleReady: true, audience: 10, scheduled: false, freeDishMissing: false, noneBeforeEnd: m.promoNoneBeforeEnd(state) };
+    expect(m.promoSendBlock(block)).toBe(sentence);
+    // A scheduled send is counted at its own time, so it is not blocked by today's queue.
+    expect(m.promoSendBlock({ ...block, scheduled: true })).toBeNull();
+  });
+
+  it("keeps the warnings in the words PM approved, and looks as far ahead as the longest voucher", async () => {
+    const { SPREAD_VOUCHER_WARNING, SPREAD_NO_VOUCHER_WARNING } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(SPREAD_VOUCHER_WARNING).toBe("Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.");
+    const { NONE_BEFORE_END_VOUCHER } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(NONE_BEFORE_END_VOUCHER).toBe("Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.");
+    const { NONE_BEFORE_END_NO_VOUCHER } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(NONE_BEFORE_END_NO_VOUCHER).toBe("Belum bisa dikirim: jatah WhatsApp 7 hari ke depan sudah terpakai promo lain. Coba lagi besok.");
+    expect(SPREAD_NO_VOUCHER_WARNING).toBe("Sebagian tamu tidak akan menerima promo karena promo tanpa voucher berhenti dikirim setelah 7 hari. Kecilkan kelompok.");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("promoCapacity(crm, guard.config, guard.senderKey, now, PROMO_MAX_VALID_DAYS + 1)");
   });
 
   it("shows the notes for a send now, without blocking Kirim", () => {
     const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(ui).toMatch(/screen\.sendWindow &&\s*!sendAt &&\s*promoSpreadNotes\(/);
-    expect(ui).toContain("voucherExpiresAt: program ? expires : null");
+    expect(ui).toMatch(/spread &&\s*!sendAt &&\s*promoSpreadNotes\(spread\)/);
+    expect(ui).toContain("noneBeforeEnd: spread ? promoNoneBeforeEnd(spread) : null,");
+    expect(ui).toContain("promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt)");
     const block = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block.ts", "utf8");
     expect(block.slice(block.indexOf("export function promoSendBlock"), block.indexOf("const count"))).not.toContain("bertahap");
+  });
+});
+
+describe("Kirim lagi and the result card after the #593 audit (#601)", () => {
+  it("says why an address that is not a promo id opens a new promo (QA R4)", async () => {
+    const { promoAgainGiven, promoAgainId } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links");
+    const { SEND_AGAIN_REFUSALS } = await import("@/lib/crm/promo-copy");
+    expect(promoAgainGiven({ lagi: "bukan-id" })).toBe(true);
+    expect(promoAgainId({ lagi: "bukan-id" })).toBeNull();
+    expect(promoAgainGiven({})).toBe(false);
+    const loader = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8");
+    expect(loader).toContain("againGiven && !found ? SEND_AGAIN_REFUSALS.missing : null");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/promo/page.tsx", "utf8")).toContain("loadPromoScreen(access, storeScope, new Date(), againId, promoAgainGiven(query))");
+    for (const sentence of Object.values(SEND_AGAIN_REFUSALS)) expect(sentence).toMatch(/ini promo baru\.$/);
+  });
+
+  it("says how many guests still wait for the first message under a send again's group (QA on #604)", async () => {
+    const { sendAgainNote } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(sendAgainNote(0)).toBe("penerima promo ini, tanpa yang sudah datang lagi, masih memegang vouchernya, atau masih menunggu pesannya");
+    expect(sendAgainNote(1200)).toBe(
+      "penerima promo ini, tanpa yang sudah datang lagi, masih memegang vouchernya, atau masih menunggu pesannya. 1.200 tamu masih menunggu pesan promo ini karena batas harian WhatsApp, jadi belum dihitung",
+    );
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("note: sendAgainNote(await chainWaitingCount(crm, merchantId, source.campaignId))");
+  });
+
+  it("says a cancelled promo apart from one still sending (QA on #604)", async () => {
+    const { SEND_AGAIN_REFUSALS } = await import("@/lib/crm/promo-copy");
+    expect(SEND_AGAIN_REFUSALS.cancelled).toBe("Promo ini dibatalkan, jadi tidak bisa dikirim lagi ke kelompok yang sama; ini promo baru.");
+    expect(SEND_AGAIN_REFUSALS.cancelled).not.toContain("belum selesai");
+  });
+
+  it("uses the send-again words when nobody is left to send again to", async () => {
+    const { promoSendBlock } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    const { NO_AUDIENCE, NO_AUDIENCE_AGAIN } = await import("@/lib/crm/promo-copy");
+    const state = { whatsAppReady: true, styleReady: true, audience: 0, scheduled: false, freeDishMissing: false };
+    expect(promoSendBlock({ ...state, again: true })).toBe(NO_AUDIENCE_AGAIN);
+    expect(promoSendBlock(state)).toBe(NO_AUDIENCE);
+  });
+
+  it("shows Kirim lagi only on a WhatsApp promo, since Kirim promo sends by WhatsApp", () => {
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain('campaign.status === "sent" && campaign.channel === "whatsapp" && <SendAgain');
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/page.tsx", "utf8")).toContain('{lastPromo.channel === "whatsapp" && <SendAgain');
+  });
+
+  it("states the result as two rates, not \"50.0 poin persentase\" (QA R5)", async () => {
+    const { liftSentence } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/format");
+    const report = { liftPoints: 50, treated: { conversionRate: 0.625 }, holdout: { conversionRate: 0.125 } };
+    const sentence = liftSentence(report);
+    expect(sentence).toBe("Yang dikirimi promo lebih banyak datang lagi: 62,5% dibanding 12,5% yang tidak dikirimi.");
+    expect(sentence).not.toMatch(/poin persentase|\d\.\d/);
+    expect(liftSentence({ ...report, liftPoints: 0 })).toBe("Belum terlihat tambahan dibanding yang tidak dikirimi.");
+    expect(liftSentence({ ...report, liftPoints: null })).toBe("Selisih dengan yang tidak dikirimi muncul setelah kedua kelompok punya anggota.");
   });
 });
