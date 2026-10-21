@@ -36,7 +36,7 @@ export function paymentTarget(order: { id: string; table_session_id: string | nu
 }
 
 /** Paid payments that still keep money for the target, newest first, with what each keeps and whether it was cash. */
-async function keptPayments(ctx: CounterContext, target: PaidTarget) {
+async function keptPayments(ctx: Pick<CounterContext, "db" | "device">, target: PaidTarget, lock = true) {
   const rows = await ctx.db
     .selectFrom("payments as p")
     .innerJoin("merchant_payment_methods as mpm", "mpm.id", "p.merchant_payment_method_id")
@@ -47,8 +47,9 @@ async function keptPayments(ctx: CounterContext, target: PaidTarget) {
     .where("mpm.merchant_id", "=", ctx.device.merchantId)
     .orderBy(sql`coalesce(p.paid_at, p.created_at)`, "desc")
     .orderBy("p.id", "desc")
-    // The payment rows are locked so a payment and a refund on one bill queue behind each other.
-    .forUpdate("p")
+    // The payment rows are locked so a payment and a refund on one bill queue behind each other; a
+    // read for display only (the member view's `removable`) takes no lock.
+    .$if(lock, (q) => q.forUpdate("p"))
     .execute();
   return rows
     .map((row) => ({ id: row.id, kept: Number(row.kept), cash: row.type === "cash" && row.integration_id === null }))
@@ -56,8 +57,8 @@ async function keptPayments(ctx: CounterContext, target: PaidTarget) {
 }
 
 /** True when money was taken for the order or its bill and not all of it has gone back. */
-export async function isPaid(ctx: CounterContext, order: { id: string; table_session_id: string | null }): Promise<boolean> {
-  return (await keptPayments(ctx, paymentTarget(order))).length > 0;
+export async function isPaid(ctx: Pick<CounterContext, "db" | "device">, order: { id: string; table_session_id: string | null }, lock = true): Promise<boolean> {
+  return (await keptPayments(ctx, paymentTarget(order), lock)).length > 0;
 }
 
 /** What the target owes now: the order's total (nothing once cancelled), or the bill's. */

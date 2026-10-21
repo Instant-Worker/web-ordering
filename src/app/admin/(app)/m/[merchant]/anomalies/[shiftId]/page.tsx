@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { MEMBER_REDEEM_REPEAT_AT, memberRedeemCount } from "@/lib/anomaly/rules";
 import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
@@ -251,8 +252,11 @@ export default async function ShiftAnomalyPage({
 
       {shift.memberRedeems.length > 0 && (
         <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="member-redeems">
-          <h2 id="member-redeems">Voucher pelanggan berulang ({shift.memberRedeems.length})</h2>
-          <p className="admin-muted">Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, 3 kali atau lebih dalam shift ini. Voucher yang dihapus lalu dipakai lagi tetap dihitung setiap kali dipakai. Nomornya disamarkan.</p>
+          {/* The same count as the reason above it: uses, with removals named apart (QA M4 on #607). */}
+          <h2 id="member-redeems">Voucher pelanggan berulang ({memberRedeemCount(shift.memberRedeems)})</h2>
+          <p className="admin-muted">
+            Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, {MEMBER_REDEEM_REPEAT_AT} kali atau lebih dalam shift ini. Voucher yang dihapus lalu dipakai lagi tetap dihitung setiap kali dipakai. Nomornya disamarkan.
+          </p>
           <table className="crm-table">
             <thead>
               <tr>

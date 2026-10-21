@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { Fragment, useRef, useState, type FormEvent } from "react";
 import type { ShiftSummary } from "@/lib/counter/types";
 import { edcTerminalLabel } from "@/lib/printing/layout";
+import { releasedHoldsNote } from "@/lib/counter/member-copy";
 import { useCounter } from "./CounterProvider";
 import { DayCloseButton, SalesBreakdown } from "./DayClose";
 import { OpenShiftScreen } from "./Gates";
@@ -319,7 +320,8 @@ function CloseShift({ shift, text, setText }: { shift: ShiftSummary; text: strin
     setBusy(false);
     if (!done) return;
     const printError = (done as { printError?: string | null }).printError;
-    notify(printError ? "error" : "success", printError ? `Shift ditutup. Laporan tidak tercetak: ${printError}` : "Shift ditutup.");
+    const released = releasedHoldsNote((done as { shift?: ShiftSummary }).shift?.releasedVoucherHolds);
+    notify(printError ? "error" : "success", printError ? `Shift ditutup.${released} Laporan tidak tercetak: ${printError}` : `Shift ditutup.${released}`);
     void syncPrints().catch(() => undefined);
     await refresh().catch(() => undefined);
   }

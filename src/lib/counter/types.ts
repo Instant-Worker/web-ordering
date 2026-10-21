@@ -97,6 +97,8 @@ export interface Cashier {
 
 export interface ShiftSummary {
   id: string;
+  /** On the answer to closing it: orders left open whose member voucher went back to the guest (#607). */
+  releasedVoucherHolds?: number;
   status: string;
   openedAt: string;
   openingCash: number;
@@ -177,7 +179,7 @@ export interface Snapshot {
   /** Whether "Kirim struk ke WA" can send now (#402): WhatsApp connected and a public link. Absent on older servers. */
   whatsappReceipt?: { available: boolean };
   /** "Pelanggan" on the pay sheet (#403): points programme on; `codeAvailable` when a WhatsApp code can be sent. Absent on older servers. */
-  memberLookup?: { available: boolean; codeAvailable: boolean };
+  memberLookup?: { available: boolean; codeAvailable: boolean; mode?: "points" | "stamps" };
   printers: CounterPrinter[];
   /** The merchant's brand from Servana Studio, once it sends one; read with readBrand. */
   brand?: unknown;
@@ -209,6 +211,8 @@ export interface OrderView {
   businessDate?: string;
   today?: string;
   customerName: string | null;
+  /** The number on the order, masked (#606); absent on older servers. */
+  customerPhoneMasked?: string | null;
   /** The store's order mode the guest used, such as "Room Service" (ADR-038). */
   modeName?: string | null;
   /** The guest's answers to the order form, as saved on the order. */

@@ -5,6 +5,7 @@ import { realOrder } from "@/server/order/test-orders";
 import { requirePermission } from "./auth";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
+import { releaseOpenOrderHolds } from "./member-holds";
 
 /*
  * A cashier shift runs from the opening cash to the counted drawer. The drawer should hold the
@@ -57,6 +58,9 @@ export async function closeShift(ctx: CounterContext, input: { shiftId: string; 
   if (shift.status === "closed") throw new CounterError("invalid_state", "Shift ini sudah ditutup.");
   if (shift.device_id !== ctx.device.id) throw new CounterError("forbidden", "Shift ini dibuka di perangkat lain.");
 
+  // Orders left open on this shift give their member vouchers back (Hermes on #607); the count goes in
+  // the close summary, so the cashier sees it.
+  const releasedVoucherHolds = await releaseOpenOrderHolds(ctx, { shiftId: shift.id });
   const summary = await shiftSummary(ctx.db, ctx.device.storeId, shift.id);
   await ctx.db
     .updateTable("cashier_shifts")
@@ -71,7 +75,7 @@ export async function closeShift(ctx: CounterContext, input: { shiftId: string; 
     .where("id", "=", shift.id)
     .execute();
   await scoreClosedShiftSafely(ctx.db, ctx.device.merchantId, shift.id, ctx.now);
-  return shiftSummary(ctx.db, ctx.device.storeId, shift.id);
+  return { ...(await shiftSummary(ctx.db, ctx.device.storeId, shift.id)), releasedVoucherHolds };
 }
 
 export async function addCashMovement(

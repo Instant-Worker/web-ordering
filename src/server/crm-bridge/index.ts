@@ -19,6 +19,7 @@ import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { dueReceipts } from "@/server/receipts/due";
+import { purgeMemberProofs } from "@/server/counter/member-holds";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
 /**
@@ -274,7 +275,7 @@ export async function runCrmTick(
   db: Kysely<DB>,
   now = new Date(),
 ): Promise<
-  { relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport; inboundEvents: { deleted: number; trimmed: number } } & MaintenanceReport
+  { relay: { applied: number; failed: number }; ownerSummary: OwnerSummaryReport; inboundEvents: { deleted: number; trimmed: number }; memberProofsPurged: number } & MaintenanceReport
 > {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
@@ -288,6 +289,14 @@ export async function runCrmTick(
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "owner_summary" } });
     report.errors.push(`owner_summary: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
+  // Counter's member proofs are for one order and 10 minutes; kept a day past that (Hermes on #607).
+  let memberProofsPurged = 0;
+  try {
+    memberProofsPurged = await purgeMemberProofs(db, now);
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "purge_member_proofs" } });
+    report.errors.push(`purge_member_proofs: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
   // Inbound WhatsApp events are kept 90 days, a consent record longer (ADR-065).
   let inboundEvents = { deleted: 0, trimmed: 0 };
   try {
@@ -296,7 +305,7 @@ export async function runCrmTick(
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "inbound_retention" } });
     report.errors.push(`inbound_retention: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
-  return { relay, ownerSummary, inboundEvents, ...report };
+  return { relay, ownerSummary, inboundEvents, memberProofsPurged, ...report };
 }
 
 /** What one store sells on one channel right now, in the shape recommendations filter on. */

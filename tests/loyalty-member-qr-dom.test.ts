@@ -51,6 +51,25 @@ describe("QR untuk kasir", () => {
     expect(html(false)).not.toContain(copy.loyalty.memberQrShow);
   });
 
+  it("M2 on #607: the note under the QR is in stempel for a stamp card, in either language", async () => {
+    for (const lang of ["id", "en"] as const) {
+      const words = getOrderingCopy(lang);
+      const view: LoyaltyView = { active: true, mode: "stamps", requiresVerification: false, verificationAvailable: true, available: true, session: { phone: "+62 812-xxxx-7890", verified: true }, canSpend: true, member };
+      const noop = () => {};
+      act(() =>
+        root!.render(
+          createElement(LoyaltySummary, { copy: words, view, member, voucherCode: null, busy: null, date: (iso: string) => iso, onUse: noop, onRedeem: noop, onVerify: noop, onSignOut: noop, memberQr: async () => ({ ok: true as const, value: { token: "t", refreshInSeconds: 60 } }) }),
+        ),
+      );
+      await act(async () => host.querySelector<HTMLButtonElement>("button[aria-controls=loyalty-qr-panel]")!.click());
+      await settle();
+      expect(host.textContent).toContain(words.loyalty.stamps.words.memberQrNote);
+      expect(host.textContent).not.toContain(words.loyalty.memberQrNote);
+      act(() => root!.unmount());
+      root = createRoot(host);
+    }
+  });
+
   it("asks only when opened, redraws every minute, stops when closed, and ignores re-renders", async () => {
     let n = 0;
     const load = vi.fn(async () => ({ ok: true as const, value: { token: `svm_${String(++n).padStart(32, "0")}`, refreshInSeconds: 60 } }));

@@ -966,12 +966,25 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   // A member voucher the cashier put on at the till (#403) is theirs to take off again, like an approved discount.
   const ownMemberVoucher = Boolean(discount?.crm_voucher_redemption_id) && discount?.applied_by === ctx.actor.membershipId;
   if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId && !ownMemberVoucher) {
-    // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it.
+    // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it. A member
+    // voucher names the cashier who used it, who may take it off too (M5 on #607).
+    const usedBy =
+      discount?.crm_voucher_redemption_id && discount.applied_by
+        ? await ctx.db
+            .selectFrom("memberships as m")
+            .innerJoin("users as u", "u.id", "m.user_id")
+            .select("u.full_name")
+            .where("m.id", "=", discount.applied_by)
+            .where("m.merchant_id", "=", ctx.device.merchantId)
+            .executeTakeFirst()
+        : undefined;
     throw new CounterError(
       "forbidden",
-      discount?.approvalRequestedBy
-        ? "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya."
-        : "Menghapus diskon perlu izin manajer. Minta manajer menghapus diskon ini.",
+      usedBy
+        ? `Voucher pelanggan ini dipakai oleh kasir ${usedBy.full_name}. Minta ${usedBy.full_name} menghapusnya, atau minta manajer.`
+        : discount?.approvalRequestedBy
+          ? "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya."
+          : "Menghapus diskon perlu izin manajer. Minta manajer menghapus diskon ini.",
       { permission: "order.discount", reason: "manager_required" },
     );
   }
@@ -980,8 +993,10 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
     // refused an order with a payment, so nothing was paid with this discount. The hold is given back
     // in this transaction and the voucher returns to the guest (ADR-077, amending ADR-035). A guest's
     // own voucher from Servana Order, or one already used, stays as it was.
+    // A hold already given back (its expiry, or a shift or day close with the order open; Hermes on
+    // #607) has nothing left to release: the discount still comes off, so the bill stops showing it.
     const released = discount.applied_by
-      ? await ctx.db
+      ? ((await ctx.db
           .updateTable("crm_voucher_redemptions")
           .set({ status: "released", hold_expires_at: null })
           .where("id", "=", discount.crm_voucher_redemption_id)
@@ -989,7 +1004,15 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
           .where("source_order_id", "=", order.id)
           .where("status", "=", "held")
           .returning("customer_id")
-          .executeTakeFirst()
+          .executeTakeFirst()) ??
+        (await ctx.db
+          .selectFrom("crm_voucher_redemptions")
+          .select("customer_id")
+          .where("id", "=", discount.crm_voucher_redemption_id)
+          .where("merchant_id", "=", ctx.device.merchantId)
+          .where("source_order_id", "=", order.id)
+          .where("status", "=", "released")
+          .executeTakeFirst()))
       : undefined;
     if (!released) {
       throw new CounterError("invalid_state", "Voucher pelanggan ini tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.", { reason: "member_voucher_locked" });
@@ -1196,6 +1219,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.table_session_id",
       sql<string>`o.business_date::text`.as("business_date"),
       "o.customer_name",
+      "o.customer_phone",
       "o.notes",
       "o.order_mode_name",
       "o.form_answers",
@@ -1319,6 +1343,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     /** The server's time of this read, so Counter counts `pinFree.until` down without trusting its own clock (#363). */
     serverNow: now,
     customerName: order.customer_name,
+    // Masked: the till never gets a guest's full number back (#403). Paying from Pesanan names it (#606).
+    customerPhoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : null,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
     modeName: order.order_mode_name,

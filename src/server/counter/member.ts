@@ -1,6 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
-import { loadSenderNames, stampRewardOnSale } from "@/server/crm-bridge";
+import { stampRewardOnSale } from "@/server/crm-bridge";
 import { maskName, maskPhone } from "@/server/crm/contact";
 import type { CartLine } from "@/server/crm/contracts";
 import { crmDb } from "@/server/crm/db";
@@ -9,8 +9,7 @@ import { createOtp, guestLoyalty, markPhoneVerified, memberIdForPhone, recordOtp
 import { redeemMemberToken } from "@/server/crm/members";
 import { readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
-import { senderNameFor } from "@/server/crm/sender-names";
-import { holdVoucherForOrder, redeemReward, VOUCHER_HELD_MESSAGE } from "@/server/crm/vouchers";
+import { checkVoucher, computeDiscount, getVoucherProgram, holdVoucherForOrder, redeemReward, VOUCHER_HELD_MESSAGE } from "@/server/crm/vouchers";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
@@ -18,7 +17,9 @@ import { requirePermission, type CounterActor, type CounterDevice } from "./auth
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { recordMemberVoucherEvent } from "./member-events";
+import { counterHoldUntil } from "./member-holds";
 import { releaseIfNothingDue } from "./nothing-due";
+import { isPaid } from "./refunds";
 import { assertChangeable, getOrder, lockOrder, recomputeTableSession, repriceOrder } from "./orders";
 
 /*
@@ -34,6 +35,11 @@ import { assertChangeable, getOrder, lockOrder, recomputeTableSession, repriceOr
  */
 
 export const PROOF_MINUTES = 10;
+/** Counter's WhatsApp code lasts as long as its message says, in the PM's words on #607. */
+export const COUNTER_CODE_MINUTES = 10;
+
+type LoyaltyMode = "points" | "stamps";
+const unitOf = (mode: LoyaltyMode | undefined) => (mode === "stamps" ? "stempel" : "poin");
 
 const crm = (db: Kysely<DB>) => crmDb(db);
 
@@ -51,6 +57,32 @@ async function limit(db: Kysely<DB>, kind: Parameters<typeof consumeRate>[1], su
 async function liveProgram(db: Kysely<DB>, merchantId: string) {
   const program = await readSavedProgram(crm(db), merchantId);
   return program?.isActive ? program : null;
+}
+
+/** The live programme, or the refusal in its own unit (stempel for a stamp card, QA M2 on #607). */
+async function requireLiveProgram(db: Kysely<DB>, merchantId: string) {
+  const program = await readSavedProgram(crm(db), merchantId);
+  if (!program?.isActive) {
+    throw new CounterError("unavailable", `Program ${unitOf(program?.mode)} sedang tidak aktif.`, { reason: "program_inactive" });
+  }
+  return program;
+}
+
+/**
+ * What Counter's code names (B2 on #607): the brand of this store (its own brand, else the merchant's
+ * main brand, else the merchant's name; never "Servana") and the store's name, both from settings.
+ */
+async function counterCodeNames(db: Kysely<DB>, merchantId: string, storeId: string): Promise<{ brand: string; store: string }> {
+  const row = await db
+    .selectFrom("stores as s")
+    .innerJoin("merchants as m", "m.id", "s.merchant_id")
+    .leftJoin("brands as b", (join) => join.onRef("b.id", "=", "s.brand_id").onRef("b.merchant_id", "=", "s.merchant_id"))
+    .leftJoin("merchant_brand as mb", "mb.merchant_id", "m.id")
+    .select(["s.name as store_name", "b.brand_name as store_brand", "mb.brand_name as main_brand", "m.name as merchant_name"])
+    .where("s.id", "=", storeId)
+    .where("s.merchant_id", "=", merchantId)
+    .executeTakeFirstOrThrow();
+  return { brand: row.store_brand?.trim() || row.main_brand?.trim() || row.merchant_name, store: row.store_name };
 }
 
 /** The member's number, the verified one first. The proof keeps only the customer id, so an erased guest leaves no number behind. */
@@ -115,7 +147,7 @@ export async function lookupCustomer(db: Kysely<DB>, device: CounterDevice, acto
 async function orderAtStore(db: Kysely<DB>, device: CounterDevice, orderId: string) {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "is_test", "customer_phone"])
+    .select(["id", "is_test", "customer_phone", "channel", "subtotal", "discount_total", "status", "table_session_id"])
     .where("id", "=", orderId)
     .where("merchant_id", "=", device.merchantId)
     .where("store_id", "=", device.storeId)
@@ -139,15 +171,24 @@ export async function sendMemberCode(
   requirePermission(actor, "order.create");
   const phone = phoneOf(input.phone);
   await orderAtStore(db, device, input.orderId);
-  if (!(await liveProgram(db, device.merchantId))) throw new CounterError("unavailable", "Program poin sedang tidak aktif.", { reason: "program_inactive" });
+  const program = await requireLiveProgram(db, device.merchantId);
   if (!sender?.channels.includes("whatsapp")) {
     throw new CounterError("unavailable", "Kode WhatsApp belum aktif di toko ini. Pakai QR member dari HP tamu.", { reason: "verification_unavailable" });
   }
-  // The number's limit is the one the guest's own page uses, so the till cannot add codes on top.
-  await limit(db, "otp_send_phone", `${device.merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali ke nomor ini. Tunggu 15 menit lalu minta lagi.");
   await limit(db, "counter_otp_device", device.id, now, "Terlalu banyak kode dari perangkat ini. Coba lagi sebentar lagi.");
   const c = crm(db);
-  const otp = await createOtp(c, { merchantId: device.merchantId, phone, now });
+  // Only a member has anything to show (M7, PM on #607): a number with no member, or an erased guest's,
+  // is a new guest that starts from zero. No code is sent, and the order still collects on the number.
+  const customerId = await memberIdForPhone(c, device.merchantId, phone);
+  if (!customerId || !(await activeMember(db, device.merchantId, customerId))) {
+    const unit = unitOf(program.mode);
+    throw new CounterError("unprocessable", `Nomor ini belum punya ${unit}, jadi kode tidak dikirim. ${unit === "poin" ? "Poin" : "Stempel"} pesanan ini tetap masuk ke nomor ini.`, {
+      reason: "no_member",
+    });
+  }
+  // The number's limit is the one the guest's own page uses, so the till cannot add codes on top.
+  await limit(db, "otp_send_phone", `${device.merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali ke nomor ini. Tunggu 15 menit lalu minta lagi.");
+  const otp = await createOtp(c, { merchantId: device.merchantId, phone, now, ttlSeconds: COUNTER_CODE_MINUTES * 60 });
   try {
     const result = await sender.send({
       id: otp.id,
@@ -156,7 +197,7 @@ export async function sendMemberCode(
       subject: null,
       body: "Kode verifikasi nomor HP",
       providerTemplateName: null,
-      otp: { code: otp.code, senderName: senderNameFor(await loadSenderNames(db, device.merchantId), device.storeId) },
+      otp: { code: otp.code, counter: { ...(await counterCodeNames(db, device.merchantId, device.storeId)), unit: unitOf(program.mode), minutes: COUNTER_CODE_MINUTES } },
     });
     await recordOtpSend(c, device.merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
     if (guard) await recordWhatsAppOutcome(c, guard, "sent", now);
@@ -190,7 +231,7 @@ export async function verifyMember(
 ): Promise<MemberView> {
   requirePermission(actor, "order.create");
   const order = await orderAtStore(db, device, input.orderId);
-  if (!(await liveProgram(db, device.merchantId))) throw new CounterError("unavailable", "Program poin sedang tidak aktif.", { reason: "program_inactive" });
+  await requireLiveProgram(db, device.merchantId);
   await limit(db, "counter_verify_device", device.id, now, "Terlalu banyak percobaan dari perangkat ini. Coba lagi sebentar lagi.");
   const c = crm(db);
   let phone: string;
@@ -251,8 +292,21 @@ export async function verifyMember(
 
 // ---------------------------------------------------------------- What the cashier sees
 
+/** A voucher or reward the order cannot take now: `why` in the cashier's words (M5 on #607). */
+export interface Usable {
+  usable: boolean;
+  why: string | null;
+}
+
+export type AppliedVoucher = { discountId: string; name: string; amount: number; removable: boolean };
+
 export type MemberView =
-  | { verified: false }
+  | {
+      verified: false;
+      /** The number on the order, masked, and the member voucher already on it (M3 on #607). */
+      phone: string | null;
+      applied: AppliedVoucher | null;
+    }
   | { verified: true; phone: string; member: null }
   | {
       verified: true;
@@ -264,15 +318,48 @@ export type MemberView =
         points: number;
         tier: { name: string; color: string } | null;
         stampCard: { filled: number; perCard: number } | null;
-        vouchers: { code: string; name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number; expiresAt: Date }[];
-        rewards: { programId: string; name: string; pointsCost: number; affordable: boolean }[];
+        vouchers: ({ code: string; name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number; expiresAt: Date } & Usable)[];
+        rewards: ({ programId: string; name: string; pointsCost: number; affordable: boolean } & Usable)[];
       };
       /**
        * The member voucher on this order, when there is one: only one per order (ADR-035). `removable`
        * when it was used at the till; a guest's own voucher from Servana Order stays (ADR-077).
        */
-      applied: { discountId: string; name: string; amount: number; removable: boolean } | null;
+      applied: AppliedVoucher | null;
     };
+
+/** Order states where nothing on the bill changes any more (assertChangeable). */
+const OVER = new Set(["completed", "cancelled", "refunded", "expired"]);
+
+const rp = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
+
+/**
+ * A voucher or reward refusal in the cashier's words (M5 on #607). CRM's own sentences are written for
+ * the guest ("ke keranjang", "Masuk dengan nomor HP"); the till names what to do at the till.
+ */
+export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number }): string {
+  switch (code) {
+    case "not_owner":
+      return "Voucher ini milik pelanggan lain, bukan nomor yang terverifikasi di pesanan ini.";
+    case "identify":
+    case "verification_required":
+      return "Verifikasi pelanggan dulu (kode WhatsApp atau QR member).";
+    case "per_customer":
+      return "Pelanggan ini sudah memakai voucher ini.";
+    case "free_dish_missing":
+      return "Menu yang digratiskan voucher ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu.";
+    case "zero":
+      return "Voucher ini tidak memberi potongan untuk pesanan ini.";
+    case "tier":
+    case "tier_too_low":
+      return "Voucher ini untuk level pelanggan yang lebih tinggi.";
+    case "min_spend":
+      // CRM's sentence names the minimum ("Minimal belanja Rp50.000 untuk voucher ini."); the till adds the order's.
+      return `${order.minSpend ? `Minimal belanja ${rp(order.minSpend)} untuk voucher ini.` : fallback} Pesanan ini ${rp(order.subtotal)}.`;
+    default:
+      return fallback;
+  }
+}
 
 async function liveProof(db: Kysely<DB>, device: CounterDevice, orderId: string, now: Date) {
   return db
@@ -301,13 +388,18 @@ async function memberDiscount(db: Kysely<DB>, orderId: string) {
  */
 export async function memberView(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, orderId: string, now: Date): Promise<MemberView> {
   requirePermission(actor, "order.create");
-  await orderAtStore(db, device, orderId);
+  const order = await orderAtStore(db, device, orderId);
   const proof = await liveProof(db, device, orderId, now);
-  if (!proof) return { verified: false };
-  const member = await activeMember(db, device.merchantId, proof.customer_id);
+  const member = proof ? await activeMember(db, device.merchantId, proof.customer_id) : undefined;
   const phone = member ? await memberPhone(db, device.merchantId, member.id) : null;
-  // Erased since the proof (R7): nothing to show, and no number left to show.
-  if (!member || !phone) return { verified: false };
+  const applied = await memberDiscount(db, orderId);
+  // Removable as removeDiscount decides it (Hermes on #607): used at the till, on an order still open
+  // and with no payment, so the Android shell reads the same answer as the web panel.
+  const changeable = applied && applied.applied_by !== null && !OVER.has(order.status) && !(await isPaid({ db, device }, order, false));
+  const appliedView = applied ? { discountId: applied.id, name: applied.name, amount: Number(applied.amount), removable: Boolean(changeable) } : null;
+  // No proof, or erased since the proof (R7): nothing of the member to show. The order's own number
+  // (masked) and the voucher already on it still are, so paying from Pesanan shows them (M3 on #607).
+  if (!proof || !member || !phone) return { verified: false, phone: order.customer_phone ? maskPhone(order.customer_phone) : null, applied: appliedView };
   const loyalty = await guestLoyalty(crm(db), {
     merchantId: device.merchantId,
     storeId: device.storeId,
@@ -315,8 +407,8 @@ export async function memberView(db: Kysely<DB>, device: CounterDevice, actor: C
     now,
     rewardOnSale: stampRewardOnSale(db, device.merchantId, device.storeId),
   });
-  const applied = await memberDiscount(db, orderId);
   const m = loyalty.member;
+  const fits = await whatFits(db, device, order, member, m?.vouchers ?? [], m?.rewards ?? []);
   return {
     verified: true,
     phone: maskPhone(phone),
@@ -327,24 +419,87 @@ export async function memberView(db: Kysely<DB>, device: CounterDevice, actor: C
       points: m?.points ?? 0,
       tier: m?.tier ? { name: m.tier.name, color: m.tier.color } : null,
       stampCard: m?.stampCard ? { filled: m.stampCard.filled, perCard: m.stampCard.perCard } : null,
-      vouchers: (m?.vouchers ?? []).map((v) => ({ code: v.code, name: v.name, discountType: v.discountType, value: v.value, maxDiscount: v.maxDiscount, minSpend: v.minSpend, expiresAt: v.expiresAt })),
-      rewards: (m?.rewards ?? []).map((r) => ({ programId: r.programId, name: r.name, pointsCost: r.pointsCost, affordable: r.affordable })),
+      vouchers: (m?.vouchers ?? []).map((v) => ({
+        code: v.code,
+        name: v.name,
+        discountType: v.discountType,
+        value: v.value,
+        maxDiscount: v.maxDiscount,
+        minSpend: v.minSpend,
+        expiresAt: v.expiresAt,
+        ...fits.vouchers.get(v.code)!,
+      })),
+      rewards: (m?.rewards ?? []).map((r) => ({ programId: r.programId, name: r.name, pointsCost: r.pointsCost, affordable: r.affordable, ...fits.rewards.get(r.programId)! })),
     },
-    applied: applied ? { discountId: applied.id, name: applied.name, amount: Number(applied.amount), removable: applied.applied_by !== null } : null,
+    applied: appliedView,
   };
+}
+
+/**
+ * Which vouchers and rewards this order can take now (M5 on #607), by the same check "Pakai" runs, so
+ * the button is off with the reason before the tap. The server checks again on the tap; this only reads.
+ */
+async function whatFits(
+  db: Kysely<DB>,
+  device: CounterDevice,
+  order: Awaited<ReturnType<typeof orderAtStore>>,
+  member: { id: string; tier_rank: number | null },
+  vouchers: readonly { code: string; minSpend: number }[],
+  rewards: readonly { programId: string; pointsCost: number; affordable: boolean }[],
+) {
+  const { lines, dishPrice } = await orderCart(db, order.id);
+  const subtotal = Number(order.subtotal);
+  const discountBase = Math.max(0, subtotal - Number(order.discount_total));
+  const c = crm(db);
+  const out = { vouchers: new Map<string, Usable>(), rewards: new Map<string, Usable>() };
+  for (const v of vouchers) {
+    const check = await checkVoucher(c, {
+      merchantId: device.merchantId,
+      code: v.code,
+      customerId: member.id,
+      customerTierRank: member.tier_rank ?? 0,
+      storeId: device.storeId,
+      channel: order.channel,
+      subtotal,
+      discountBase,
+      lines,
+      dishPrice,
+      orderId: order.id,
+    });
+    out.vouchers.set(v.code, check.ok ? { usable: true, why: null } : { usable: false, why: cashierRefusal(check.code, check.reason, { subtotal, minSpend: v.minSpend }) });
+  }
+  for (const r of rewards) {
+    if (!r.affordable) {
+      out.rewards.set(r.programId, { usable: false, why: `Poin kurang: perlu ${r.pointsCost.toLocaleString("id-ID")} poin.` });
+      continue;
+    }
+    // The voucher a reward buys does not exist yet, so its programme is checked against the order.
+    const program = await getVoucherProgram(c, device.merchantId, r.programId);
+    const why = !program
+      ? "Hadiah ini sedang tidak tersedia."
+      : program.channels && !program.channels.includes(order.channel)
+        ? "Hadiah ini tidak berlaku untuk jenis pesanan ini."
+        : subtotal < program.minSpend
+          ? cashierRefusal("min_spend", "", { subtotal, minSpend: program.minSpend })
+          : computeDiscount(program, discountBase, lines, dishPrice) === null
+            ? "Menu yang digratiskan hadiah ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu."
+            : null;
+    out.rewards.set(r.programId, { usable: why === null, why });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- Using a voucher
 
 /** The order's lines as CRM's voucher check reads them, with what the dish promos left (ADR-044). */
-async function orderCart(ctx: CounterContext, orderId: string): Promise<{ lines: CartLine[]; dishPrice: (dishId: string) => number | null }> {
-  const items = await ctx.db
+async function orderCart(db: Kysely<DB>, orderId: string): Promise<{ lines: CartLine[]; dishPrice: (dishId: string) => number | null }> {
+  const items = await db
     .selectFrom("order_items")
     .select(["id", "parent_order_item_id", "dish_id", "customization_option_id", "depth", "qty", "unit_price", "line_total"])
     .where("order_id", "=", orderId)
     .where("voided_at", "is", null)
     .execute();
-  const promos = await ctx.db.selectFrom("order_discounts").select(["order_item_id", "amount"]).where("order_id", "=", orderId).where("order_item_id", "is not", null).execute();
+  const promos = await db.selectFrom("order_discounts").select(["order_item_id", "amount"]).where("order_id", "=", orderId).where("order_item_id", "is not", null).execute();
   const lineDiscount = new Map<string, number>();
   for (const p of promos) lineDiscount.set(p.order_item_id!, (lineDiscount.get(p.order_item_id!) ?? 0) + Number(p.amount));
   const topOf = new Map<string, string>();
@@ -379,7 +534,7 @@ async function redeemable(ctx: CounterContext, orderId: string) {
   }
   const member = await activeMember(ctx.db, ctx.device.merchantId, proof.customer_id);
   if (!member) throw new CounterError("not_found", "Pelanggan tidak ditemukan.", { reason: "member_gone" });
-  if (!(await liveProgram(ctx.db, ctx.device.merchantId))) throw new CounterError("unavailable", "Program poin sedang tidak aktif.", { reason: "program_inactive" });
+  await requireLiveProgram(ctx.db, ctx.device.merchantId);
   return { order, proof, member };
 }
 
@@ -408,7 +563,7 @@ async function holdOnOrder(
   customer: { id: string; tier_rank: number | null },
   code: string,
 ) {
-  const { lines, dishPrice } = await orderCart(ctx, order.id);
+  const { lines, dishPrice } = await orderCart(ctx.db, order.id);
   const subtotal = Number(order.subtotal);
   let hold;
   try {
@@ -426,15 +581,17 @@ async function holdOnOrder(
       dishPrice,
       now: ctx.now,
       orderId: order.id,
-      // No timer of its own: committed when the counter is paid, released when the order is cancelled (ADR-062).
-      holdUntil: null,
+      // Committed when the counter is paid, released when the order is cancelled, the shift or day is
+      // closed with the order still open, or the store's payment timeout plus a business day has passed
+      // (Hermes on #607): an abandoned order never keeps the guest's voucher.
+      holdUntil: await counterHoldUntil(ctx.db, ctx.device.storeId, ctx.now),
     });
   } catch (error) {
     // Another order took the same personal voucher at the same moment (crm_voucher_redemptions_voucher_uq).
     if ((error as { code?: string }).code === "23505") throw new CounterError("unprocessable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     throw error;
   }
-  if (!hold.ok) throw new CounterError("unprocessable", hold.reason, { reason: hold.code });
+  if (!hold.ok) throw new CounterError("unprocessable", cashierRefusal(hold.code, hold.reason, { subtotal }), { reason: hold.code });
   const discount = await ctx.db
     .insertInto("order_discounts")
     .values({
@@ -495,7 +652,7 @@ export async function redeemMemberReward(ctx: CounterContext, input: { orderId: 
       now: ctx.now,
     });
   } catch (error) {
-    if (error instanceof CrmError) throw new CounterError("unprocessable", error.message, { reason: error.code });
+    if (error instanceof CrmError) throw new CounterError("unprocessable", cashierRefusal(error.code, error.message, { subtotal: Number(order.subtotal) }), { reason: error.code });
     throw error;
   }
   await holdOnOrder(ctx, order, member, bought.code);

@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
-const { PROOF_MINUTES } = await import("@/server/counter/member");
+const { COUNTER_CODE_MINUTES, PROOF_MINUTES } = await import("@/server/counter/member");
 const { hashPassword } = await import("@/server/auth/password");
 const { crmDb } = await import("@/server/crm/db");
 const { maskPhone } = await import("@/server/crm/contact");
@@ -20,7 +20,10 @@ const { issueMemberToken } = await import("@/server/crm/members");
 const { adjustPoints } = await import("@/server/crm/points");
 const { ensureProgram, saveProgram, PROGRAM_DEFAULTS } = await import("@/server/crm/program");
 const { FakeMessageSender } = await import("@/server/crm/sender");
-const { issueVoucher, saveVoucherProgram } = await import("@/server/crm/vouchers");
+const { issueVoucher, releaseExpiredVoucherHolds, saveVoucherProgram } = await import("@/server/crm/vouchers");
+const { counterOtpText, openWaPayload } = await import("@/server/crm/providers/openwa");
+const { purgeMemberProofs } = await import("@/server/counter/member-holds");
+const { runCrmTick } = await import("@/server/crm-bridge");
 const { createTestPass } = await import("@/server/order/test-orders");
 const { shiftAnomalyDetail } = await import("@/server/anomaly/shifts");
 const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
@@ -165,6 +168,11 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       (await db.selectFrom("crm_point_lots").select((eb) => eb.fn.coalesce(eb.fn.sum<string>("points_remaining"), eb.lit(0)).as("p")).where("customer_id", "=", customerId).executeTakeFirstOrThrow()).p,
     );
   const order = (id: string) => db.selectFrom("orders").select(["customer_phone", "discount_total", "grand_total"]).where("id", "=", id).executeTakeFirstOrThrow();
+  /** A till hold's expiry (Hermes on #607): the store's payment timeout plus one business day. */
+  const holdUntil = async (now: Date) => {
+    const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+    return new Date(now.getTime() + (row.payment_timeout_min! + 24 * 60) * 60_000);
+  };
   const payCash = (orderId: string, amount: number) => call("POST", "payments", { id: randomUUID(), orderId, method: "cash_at_counter", amount, tendered: amount });
 
   beforeAll(async () => {
@@ -265,12 +273,14 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
 
     // ---- Verification: a code the guest reads out, or their member QR.
     {
-      row: "V1 Kirim kode with WhatsApp: code_sent to the masked number, a code row",
+      row: "V1 Kirim kode with WhatsApp: code_sent to the masked number, a code row lasting what its message says",
       run: async () => {
         const phone = nextPhone();
+        await member(phone);
         const id = await newOrder();
         const answer = await call("POST", `orders/${id}/member/code`, { phone });
         expect(answer).toMatchObject({ state: "code_sent", phone: maskPhone(phone) });
+        expect(new Date(answer.expiresAt).getTime() - clock.getTime()).toBe(COUNTER_CODE_MINUTES * 60_000);
         expect(whatsapp.sent.at(-1)).toMatchObject({ to: phone, channel: "whatsapp" });
         expect(whatsapp.sent.at(-1)!.otp!.code).toMatch(/^\d{6}$/);
         const otp = await db.selectFrom("crm_phone_otps").select(["sent_at", "consumed_at"]).where("phone", "=", phone).executeTakeFirstOrThrow();
@@ -325,7 +335,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         noLeak(view, phone, customerId);
         // Read again while the proof lives; gone after it.
         expect((await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES - 1) })).verified).toBe(true);
-        expect(await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES) })).toEqual({ verified: false });
+        expect(await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES) })).toEqual({ verified: false, phone: maskPhone(phone), applied: null });
       },
     },
     {
@@ -349,9 +359,10 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         expect(await proofs(id)).toEqual([]);
 
         const late = nextPhone();
+        await member(late);
         await call("POST", `orders/${id}/member/code`, { phone: late });
         const lateCode = whatsapp.sent.at(-1)!.otp!.code;
-        expect(await refusal("POST", `orders/${id}/member/verify`, { phone: late, code: lateCode }, { now: at(6) })).toBe("422:unprocessable:code_expired");
+        expect(await refusal("POST", `orders/${id}/member/verify`, { phone: late, code: lateCode }, { now: at(COUNTER_CODE_MINUTES) })).toBe("422:unprocessable:code_expired");
         expect(await refusal("POST", `orders/${id}/member/verify`, { phone: nextPhone(), code: "123456" })).toBe("422:unprocessable:code_no_code");
         expect(await refusal("POST", `orders/${id}/member/verify`, { phone, code: "12ab" })).toBe("400:invalid_input");
         expect(await refusal("POST", `orders/${id}/member/verify`, { phone })).toBe("400:invalid_input");
@@ -393,14 +404,61 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       },
     },
     {
-      row: "V8 verified, but no member (or an erased one): member null, no proof, the number on the order",
+      row: "V8 the member erased between the code and its check: verified, member null, no proof, the number on the order",
       run: async () => {
         const phone = nextPhone();
+        const customerId = await member(phone);
         const id = await newOrder();
-        expect(await proveByCode(id, phone)).toEqual({ verified: true, phone: maskPhone(phone), member: null });
+        await call("POST", `orders/${id}/member/code`, { phone });
+        const code = whatsapp.sent.at(-1)!.otp!.code;
+        await eraseCustomer(crm, MERCHANT, customerId, null, clock);
+        expect(await call("POST", `orders/${id}/member/verify`, { phone, code })).toEqual({ verified: true, phone: maskPhone(phone), member: null });
         expect(await proofs(id)).toEqual([]);
         expect((await order(id)).customer_phone).toBe(phone);
-        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false });
+        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false, phone: maskPhone(phone), applied: null });
+      },
+    },
+    {
+      row: "V8b M7: a number with no member, or an erased guest's, is a new guest: no_member, no code sent, nothing written",
+      run: async () => {
+        const fresh = nextPhone();
+        const erased = nextPhone();
+        await eraseCustomer(crm, MERCHANT, await member(erased), null, clock);
+        const id = await newOrder();
+        for (const phone of [fresh, erased]) {
+          const { status, json } = await request("POST", `orders/${id}/member/code`, { phone });
+          expect(`${status}:${json.error.details.reason}`).toBe("422:no_member");
+          expect(json.error.message).toBe("Nomor ini belum punya poin, jadi kode tidak dikirim. Poin pesanan ini tetap masuk ke nomor ini.");
+          expect(await db.selectFrom("crm_phone_otps").select("id").where("phone", "=", phone).execute()).toEqual([]);
+          // The same answer as the lookup gives both: new.
+          expect(await call("GET", `customers/lookup?phone=${encodeURIComponent(phone)}`)).toEqual({ state: "new", phone: maskPhone(phone) });
+        }
+        expect(whatsapp.sent).toEqual([]);
+      },
+    },
+    {
+      row: "V8c B2: the code message is the PM's, naming the brand and the store from settings, never Servana; stempel in stamp mode",
+      run: async () => {
+        const store = await db.selectFrom("stores").select("name").where("id", "=", STORE).executeTakeFirstOrThrow();
+        const brand = await db.insertInto("brands").values({ merchant_id: MERCHANT, brand_name: "Kopi Uji Merek" }).returning("id").executeTakeFirstOrThrow();
+        await db.updateTable("stores").set({ brand_id: brand.id }).where("id", "=", STORE).execute();
+        try {
+          const phone = nextPhone();
+          await member(phone);
+          const id = await newOrder();
+          await call("POST", `orders/${id}/member/code`, { phone });
+          const sent = whatsapp.sent.at(-1)!;
+          const text = openWaPayload(sent).text;
+          expect(text).toBe(
+            `Kode Kopi Uji Merek kamu: ${sent.otp!.code}. Sebutkan kode ini ke kasir ${store.name} untuk melihat poin dan memakai voucher. Berlaku ${COUNTER_CODE_MINUTES} menit. Jangan bagikan kode ini lewat telepon atau chat.`,
+          );
+          expect(text).not.toMatch(/servana|staf kami/i);
+        } finally {
+          await db.updateTable("stores").set({ brand_id: null }).where("id", "=", STORE).execute();
+        }
+        expect(counterOtpText("123456", { brand: "Kedai *Stempel*", store: "Cabang Satu", unit: "stempel", minutes: 10 })).toBe(
+          "Kode Kedai Stempel kamu: 123456. Sebutkan kode ini ke kasir Cabang Satu untuk melihat stempel dan memakai voucher. Berlaku 10 menit. Jangan bagikan kode ini lewat telepon atau chat.",
+        );
       },
     },
     {
@@ -423,7 +481,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
 
     // ---- Using a voucher or reward on the order.
     {
-      row: "R1 a voucher with a live proof: the order repriced; a hold with no timer; the discount by this cashier",
+      row: "R1 a voucher with a live proof: the order repriced; held until the payment timeout plus a business day; the discount by this cashier",
       run: async () => {
         const phone = nextPhone();
         const customerId = await member(phone);
@@ -433,7 +491,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         const answer = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
         expect(answer).toMatchObject({ discountTotal: 10_000, grandTotal: 30_000 });
         expect(answer.discounts).toEqual([expect.objectContaining({ name: "Voucher R1", amount: 10_000, manual: false, memberVoucher: true })]);
-        expect(await redemptions(id)).toEqual([{ status: "held", voucher_id: voucher.id, hold_expires_at: null, discount_amount: "10000" }]);
+        expect(await redemptions(id)).toEqual([{ status: "held", voucher_id: voucher.id, hold_expires_at: await holdUntil(clock), discount_amount: "10000" }]);
         expect(await voucherStatus(voucher.id)).toBe("active");
         const view = await call("GET", `orders/${id}/member`);
         expect(view.applied).toMatchObject({ name: "Voucher R1", amount: 10_000, removable: true });
@@ -566,7 +624,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         await proveByCode(id, phone);
         await eraseCustomer(crm, MERCHANT, customerId, null, clock);
         expect(await refusal("POST", `orders/${id}/member-voucher`, { code: voucher.code })).toBe("404:not_found:member_gone");
-        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false });
+        expect(await call("GET", `orders/${id}/member`)).toEqual({ verified: false, phone: maskPhone(phone), applied: null });
         expect(await redemptions(id)).toEqual([]);
       },
     },
@@ -578,7 +636,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar 100 poin", pointsCost: 100, perCustomerLimit: 5 });
         const id = await newOrder();
         const view = await proveByCode(id, phone);
-        expect(view.member.rewards).toEqual(expect.arrayContaining([{ programId, name: "Tukar 100 poin", pointsCost: 100, affordable: true }]));
+        expect(view.member.rewards).toEqual(expect.arrayContaining([{ programId, name: "Tukar 100 poin", pointsCost: 100, affordable: true, usable: true, why: null }]));
         const purchase = randomUUID();
         const key = randomUUID();
         const answer = await call("POST", `orders/${id}/member-reward`, { id: purchase, programId }, { key });
@@ -641,7 +699,10 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         await proveByCode(budis, phone, at(1));
         const budiApplied = await call("POST", `orders/${budis}/member-voucher`, { code: second.code });
         as = "sari";
-        expect(await refusal("DELETE", `orders/${budis}/discounts/${budiApplied.discounts[0].id}`)).toBe("403:forbidden:manager_required");
+        const refused = await request("DELETE", `orders/${budis}/discounts/${budiApplied.discounts[0].id}`);
+        expect(`${refused.status}:${refused.json.error.details.reason}`).toBe("403:manager_required");
+        // M5: it names who can take it off, not only a manager.
+        expect(refused.json.error.message).toBe("Voucher pelanggan ini dipakai oleh kasir Budi. Minta Budi menghapusnya, atau minta manajer.");
         // Her own she can.
         const removed = await call("DELETE", `orders/${id}/discounts/${applied.discounts[0].id}`);
         expect(removed).toMatchObject({ discountTotal: 0, grandTotal: 40_000, discounts: [] });
@@ -724,6 +785,156 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         expect(await refusal("DELETE", `orders/${guest}/discounts/${ownApplied.discounts[0].id}`)).toBe("409:invalid_state:member_voucher_locked");
         expect((await call("GET", `orders/${guest}/member`)).applied).toMatchObject({ removable: false });
         expect((await redemptions(guest)).map((r) => r.status)).toEqual(["held"]);
+      },
+    },
+
+    {
+      row: "D3 Hermes 3: `removable` follows the order: false once a payment is on it or it is cancelled",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await call("POST", `orders/${id}/member-voucher`, { code: (await personalVoucher(customerId)).code });
+        expect((await call("GET", `orders/${id}/member`)).applied.removable).toBe(true);
+        await payCash(id, 10_000);
+        expect((await call("GET", `orders/${id}/member`)).applied.removable).toBe(false);
+        const cancelled = await newOrder();
+        await proveByCode(cancelled, phone, at(1));
+        await call("POST", `orders/${cancelled}/member-voucher`, { code: (await personalVoucher(customerId)).code }, { now: at(1) });
+        await db.updateTable("orders").set({ status: "cancelled" }).where("id", "=", cancelled).execute();
+        expect((await call("GET", `orders/${cancelled}/member`, undefined, { now: at(1) })).applied.removable).toBe(false);
+      },
+    },
+    {
+      row: "M3 paying from Pesanan with no live proof: the view names the order's number (masked) and the voucher on it",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const applied = await call("POST", `orders/${id}/member-voucher`, { code: (await personalVoucher(customerId, { name: "Voucher M3" })).code });
+        const later = await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES + 1) });
+        expect(later).toEqual({ verified: false, phone: maskPhone(phone), applied: { discountId: applied.discounts[0].id, name: "Voucher M3", amount: 10_000, removable: true } });
+        noLeak(later, phone, customerId);
+        // #606: the order view carries the number masked, for the receipt after paying from Pesanan.
+        const view = await call("GET", `orders/${id}`);
+        expect(view.customerPhoneMasked).toBe(maskPhone(phone));
+        noLeak(view, phone);
+      },
+    },
+    {
+      row: "M5 a voucher or reward the order does not take: usable false with the reason in the cashier's words, and Pakai refused the same",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const fits = await personalVoucher(customerId, { name: "Voucher pas" });
+        const minSpend = await personalVoucher(customerId, { name: "Voucher minimal", minSpend: 50_000 });
+        const croissant = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Croissant Uji", base_price: 25_000 }).returning("id").executeTakeFirstOrThrow()).id;
+        const free = await personalVoucher(customerId, { name: "Gratis croissant", discountType: "free_dish", value: 0, freeDishId: croissant });
+        const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar croissant", discountType: "free_dish", value: 0, freeDishId: croissant, pointsCost: 100, perCustomerLimit: 5 });
+        const pricey = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar 900", pointsCost: 900, perCustomerLimit: 5 });
+        const id = await newOrder();
+        const view = await proveByCode(id, phone);
+        const voucher = (code: string) => view.member.vouchers.find((v: Loose) => v.code === code);
+        const rewardOf = (programId: string) => view.member.rewards.find((r: Loose) => r.programId === programId);
+        expect(voucher(fits.code)).toMatchObject({ usable: true, why: null });
+        expect(voucher(minSpend.code)).toMatchObject({ usable: false, why: "Minimal belanja Rp50.000 untuk voucher ini. Pesanan ini Rp40.000." });
+        expect(voucher(free.code)).toMatchObject({ usable: false, why: "Menu yang digratiskan voucher ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu." });
+        expect(rewardOf(reward)).toMatchObject({ affordable: true, usable: false, why: "Menu yang digratiskan hadiah ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu." });
+        expect(rewardOf(pricey)).toMatchObject({ affordable: false, usable: false, why: "Poin kurang: perlu 900 poin." });
+        // The server refuses the tap the same way, in the cashier's words, never the guest's ("keranjang", "Masuk").
+        for (const [code, text] of [
+          [minSpend.code, "Minimal belanja Rp50.000 untuk voucher ini. Pesanan ini Rp40.000."],
+          [free.code, "Tambahkan menunya ke pesanan dulu."],
+        ] as const) {
+          const refused = await request("POST", `orders/${id}/member-voucher`, { code });
+          expect(refused.status).toBe(422);
+          expect(refused.json.error.message).toContain(text);
+          expect(refused.json.error.message).not.toMatch(/keranjang|Masuk dengan/);
+        }
+        const notOwner = await request("POST", `orders/${id}/member-voucher`, { code: (await personalVoucher(await member(nextPhone()))).code });
+        expect(notOwner.json.error).toMatchObject({ message: "Voucher ini milik pelanggan lain, bukan nomor yang terverifikasi di pesanan ini.", details: { reason: "not_owner" } });
+        expect(await redemptions(id)).toEqual([]);
+        expect(await pointsOf(customerId)).toBe(500);
+      },
+    },
+    {
+      row: "H1 abandoned past the payment timeout plus a business day: the CRM tick releases the hold, the voucher is offered again",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId, { name: "Voucher H1" });
+        const abandoned = await newOrder();
+        await proveByCode(abandoned, phone);
+        await call("POST", `orders/${abandoned}/member-voucher`, { code: voucher.code });
+        const until = await holdUntil(clock);
+        await releaseExpiredVoucherHolds(crm, new Date(until.getTime() - 1));
+        expect((await redemptions(abandoned)).map((r) => r.status)).toEqual(["held"]);
+        await releaseExpiredVoucherHolds(crm, new Date(until.getTime() + 1));
+        expect((await redemptions(abandoned)).map((r) => r.status)).toEqual(["released"]);
+        const next = await newOrder();
+        const view = await proveByCode(next, phone, at(1));
+        expect(view.member.vouchers.map((v: Loose) => v.code)).toContain(voucher.code);
+        // The released discount can still come off the abandoned order; the voucher is already back.
+        const discountId = (await db.selectFrom("order_discounts").select("id").where("order_id", "=", abandoned).executeTakeFirstOrThrow()).id;
+        await call("DELETE", `orders/${abandoned}/discounts/${discountId}`);
+        expect((await order(abandoned)).discount_total).toBe("0");
+        expect((await db.selectFrom("counter_member_voucher_events").select("action").where("order_id", "=", abandoned).orderBy("seq").execute()).map((e) => e.action)).toEqual(["applied", "removed"]);
+      },
+    },
+    {
+      row: "H1b late payment after the release, the voucher used meanwhile: commitOrderVouchers flags the double use, nobody pays again",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId, { name: "Voucher H1b" });
+        const abandoned = await newOrder();
+        await proveByCode(abandoned, phone);
+        await call("POST", `orders/${abandoned}/member-voucher`, { code: voucher.code });
+        await releaseExpiredVoucherHolds(crm, new Date((await holdUntil(clock)).getTime() + 1));
+        const next = await newOrder();
+        await proveByCode(next, phone, at(1));
+        await call("POST", `orders/${next}/member-voucher`, { code: voucher.code }, { now: at(1) });
+        await payCash(next, 30_000);
+        await payCash(abandoned, 30_000);
+        const flagged = await db.selectFrom("order_discounts").select("double_used_at").where("order_id", "=", abandoned).executeTakeFirstOrThrow();
+        expect(flagged.double_used_at).not.toBeNull();
+        expect((await order(abandoned)).grand_total).toBe("30000");
+        expect(await voucherStatus(voucher.id)).toBe("used");
+      },
+    },
+    {
+      row: "H1c a reward on an abandoned order: released like a voucher; the guest keeps the reward voucher, the points stay spent (as on removal)",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 500);
+        const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar H1c", pointsCost: 100, perCustomerLimit: 5 });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        await call("POST", `orders/${id}/member-reward`, { id: randomUUID(), programId });
+        await releaseExpiredVoucherHolds(crm, new Date((await holdUntil(clock)).getTime() + 1));
+        const reward = await db.selectFrom("crm_vouchers").select(["status", "code"]).where("customer_id", "=", customerId).where("reason", "=", "reward").executeTakeFirstOrThrow();
+        expect(reward.status).toBe("active");
+        expect(await pointsOf(customerId)).toBe(400);
+        const view = await proveByCode(await newOrder(), phone, at(1));
+        expect(view.member.vouchers.map((v: Loose) => v.code)).toContain(reward.code);
+      },
+    },
+    {
+      row: "H4 the CRM tick deletes member proofs a day past their expiry",
+      run: async () => {
+        const phone = nextPhone();
+        await member(phone);
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        const [proof] = await proofs(id);
+        const day = 24 * 3_600_000;
+        await purgeMemberProofs(db, new Date(proof.expires_at.getTime() + day - 1));
+        expect(await proofs(id)).toHaveLength(1);
+        const tick = await runCrmTick(db, new Date(proof.expires_at.getTime() + day + 1));
+        expect(tick.memberProofsPurged).toBeGreaterThanOrEqual(1);
+        expect(await proofs(id)).toEqual([]);
       },
     },
 
@@ -854,6 +1065,50 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       const detail = await shiftAnomalyDetail(db, { merchantId: MERCHANT, storeIds: null }, shiftId);
       expect(page).toEqual(phones.map((_, g) => detail!.memberRedeems.filter((r) => r.guest === g + 1).map((r) => r.action)));
       noLeak(detail!.memberRedeems, phones[0]);
+    });
+  }
+
+  // ------------------------------------------------------------------ Closing with orders left open (Hermes on #607)
+  // Last of all: each row opens a shift of its own and closes the shift or the day.
+  /** An order on the open shift with a member voucher on it; paid in full when `pay`. */
+  const voucherLeftOn = async (minute: number, pay: boolean) => {
+    const phone = nextPhone();
+    const customerId = await member(phone);
+    const voucher = await personalVoucher(customerId, { name: `Voucher tutup ${minute}` });
+    const id = await newOrder();
+    await proveByCode(id, phone, at(minute));
+    await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now: at(minute) });
+    if (pay) await payCash(id, 30_000);
+    return { id, voucher };
+  };
+  const closeRows: { row: string; close: (shiftId: string) => Promise<number> }[] = [
+    {
+      row: "H2 a shift closed with orders still open gives their vouchers back and counts them in the answer",
+      close: async (shiftId) => {
+        const summary = await call("GET", `shifts/${shiftId}`);
+        const done = await call("POST", `shifts/${shiftId}/close`, { countedCash: summary.expectedCash });
+        return done.shift.releasedVoucherHolds;
+      },
+    },
+    {
+      row: "H2b a business day closed with orders still open gives their vouchers back and counts them in the report",
+      close: async () => (await call("POST", "day-closings", { allowOpenShifts: true })).releasedVoucherHolds,
+    },
+  ];
+  for (const { row, close } of closeRows) {
+    it(row, async () => {
+      await closeShift();
+      await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
+      const opened = await call("GET", "shifts/current");
+      const shiftId: string = opened.shift?.id ?? opened.id;
+      const paid = await voucherLeftOn(0, true);
+      const open = [await voucherLeftOn(1, false), await voucherLeftOn(2, false)];
+      expect(await close(shiftId)).toBe(2);
+      for (const o of open) {
+        expect((await redemptions(o.id)).map((r) => r.status)).toEqual(["released"]);
+        expect(await voucherStatus(o.voucher.id)).toBe("active");
+      }
+      expect((await redemptions(paid.id)).map((r) => r.status)).toEqual(["committed"]);
     });
   }
 });

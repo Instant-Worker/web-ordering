@@ -2852,6 +2852,19 @@ select.c-input {
   gap: 8px;
 }
 
+/* The number already on the order, masked, then Kirim and Nomor lain (#606). */
+.c-wa-receipt-row:has(.c-wa-receipt-phone) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.c-success p.c-wa-receipt-label,
+.c-wa-receipt-phone {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .c-success p.c-wa-receipt-note,
 .c-wa-receipt-note {
   min-height: 1.4em;

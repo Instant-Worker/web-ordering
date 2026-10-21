@@ -3,6 +3,7 @@ import type { DB } from "@/server/db/types";
 import { requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import { businessDate, loadStoreRuntime, type CounterContext } from "./context";
 import { CounterError } from "./errors";
+import { releaseOpenOrderHolds } from "./member-holds";
 
 /*
  * End of day. `close_business_day()` (ADR-014) writes an immutable snapshot of the store's business
@@ -33,10 +34,12 @@ export async function closeDay(
     });
   }
 
+  // Orders of the day still open give their member vouchers back (Hermes on #607).
+  const releasedVoucherHolds = await releaseOpenOrderHolds(ctx, { businessDate: date });
   const row = await sql<{ id: string }>`
     SELECT close_business_day(${ctx.device.storeId}::uuid, ${date}::date, ${ctx.actor.membershipId}::uuid, 'console',
                               ${ctx.device.id}::uuid, ${input.note ?? null}) AS id`.execute(ctx.db);
-  return dayReport(ctx.db, ctx.device.storeId, row.rows[0].id);
+  return { ...(await dayReport(ctx.db, ctx.device.storeId, row.rows[0].id)), releasedVoucherHolds };
 }
 
 class Rollback extends Error {

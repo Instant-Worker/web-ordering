@@ -253,7 +253,8 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     run: deleteTestOrderAtCounter,
   }),
   // "Kirim struk ke WA" on the Lunas screen (#402): the number for the receipt and the points.
-  "order.send_receipt": define(object({ orderId: uuid, phone }), {
+  // `orderPhone`: to the number already on the order, which the till only sees masked (#606).
+  "order.send_receipt": define(object({ orderId: uuid, phone: optional(phone), orderPhone: optional(boolean) }), {
     onlineOnly: true,
     table: "orders",
     recordId: (i) => i.orderId,

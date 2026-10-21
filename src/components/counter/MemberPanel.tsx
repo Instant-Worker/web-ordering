@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
+import { memberPanelText, type LoyaltyMode } from "@/lib/counter/member-copy";
 import { rupiah } from "./format";
 
 /*
@@ -12,15 +13,22 @@ import { rupiah } from "./format";
  * keeps the proof for this order for 10 minutes and decides everything; this panel only asks.
  *
  * A voucher with a code takes four taps: Cari, Kirim kode WA, Cek kode, Pakai. With the QR, two:
- * Pindai QR member (the scanner ends with Enter), Pakai.
+ * Pindai QR member (the scanner ends with Enter), Pakai. Each step moves the focus to the next one, so
+ * a scanner's keys and a keyboard land where they belong (QA B1 and M1 on #607).
  */
 
 export type CustomerLookup =
   | { state: "off" }
   | { state: "new"; phone: string }
-  | { state: "member"; phone: string; name: string; tier: { name: string; color: string } | null; mode: "points" | "stamps" };
+  | { state: "member"; phone: string; name: string; tier: { name: string; color: string } | null; mode: LoyaltyMode };
 
-export interface MemberVoucher {
+/** Whether the order can take it now, and why not in the cashier's words (M5 on #607); absent on older servers. */
+interface Usable {
+  usable?: boolean;
+  why?: string | null;
+}
+
+export interface MemberVoucher extends Usable {
   code: string;
   name: string;
   discountType: string;
@@ -30,8 +38,15 @@ export interface MemberVoucher {
   expiresAt: string;
 }
 
+export interface AppliedVoucher {
+  discountId: string;
+  name: string;
+  amount: number;
+  removable: boolean;
+}
+
 export type MemberView =
-  | { verified: false }
+  | { verified: false; phone?: string | null; applied?: AppliedVoucher | null }
   | { verified: true; phone: string; member: null }
   | {
       verified: true;
@@ -39,14 +54,14 @@ export type MemberView =
       expiresAt: string;
       member: {
         name: string;
-        mode: "points" | "stamps";
+        mode: LoyaltyMode;
         points: number;
         tier: { name: string; color: string } | null;
         stampCard: { filled: number; perCard: number } | null;
         vouchers: MemberVoucher[];
-        rewards: { programId: string; name: string; pointsCost: number; affordable: boolean }[];
+        rewards: ({ programId: string; name: string; pointsCost: number; affordable: boolean } & Usable)[];
       };
-      applied: { discountId: string; name: string; amount: number; removable: boolean } | null;
+      applied: AppliedVoucher | null;
     };
 
 /** What the panel needs of the Counter client: the same `get` and `send` as `useCounter().client`. */
@@ -85,6 +100,8 @@ export function MemberPanel({
   locked,
   ensureOrder,
   onOrder,
+  mode = "points",
+  orderId: knownOrder = null,
 }: {
   api: MemberApi;
   online: boolean;
@@ -98,11 +115,28 @@ export function MemberPanel({
   ensureOrder: () => Promise<string | null>;
   /** The order after a voucher went on or came off, for the amount due. */
   onOrder: (order: { outstanding: number }) => void;
+  /** The programme's unit, from the snapshot: stempel for a stamp card (M2 on #607). */
+  mode?: LoyaltyMode;
+  /**
+   * An order that already exists, paid from Pesanan: the panel opens with its number (masked) and the
+   * member voucher already on it, or the member still proved (M3 on #607).
+   */
+  orderId?: string | null;
 }) {
   const id = useId();
+  const ids = {
+    phone: `${id}-phone`,
+    send: `${id}-send`,
+    scan: `${id}-scan`,
+    code: `${id}-code`,
+    qr: `${id}-qr`,
+    who: `${id}-who`,
+    verified: `${id}-verified`,
+    applied: `${id}-applied`,
+  };
   const [phone, setPhone] = useState(initialPhone ?? "");
   const [lookup, setLookup] = useState<CustomerLookup | null>(null);
-  const [orderId, setOrderId] = useState<string | null>(null);
+  const [orderId, setOrderId] = useState<string | null>(knownOrder);
   const [proof, setProof] = useState<"code" | "qr" | null>(null);
   const [codeNote, setCodeNote] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -113,17 +147,55 @@ export function MemberPanel({
   const [camera, setCamera] = useState(false);
   // One key per voucher or reward until the server answers, so a tap after a lost answer is the same command.
   const keys = useRef(new Map<string, { key: string; purchase: string }>());
+  // Where the focus goes once the step's answer is drawn, and where it came from (B1, M1 on #607): a
+  // button that turns disabled while busy drops the focus to the page, so it is put back on purpose.
+  const focusNext = useRef<string | null>(null);
+  const cameFrom = useRef<HTMLElement | null>(null);
   const cameraSupported = typeof window !== "undefined" && "BarcodeDetector" in window && Boolean(navigator.mediaDevices?.getUserMedia);
   const disabled = busy || locked || !online;
+  const text = memberPanelText(mode);
+
+  useEffect(() => {
+    if (busy) return;
+    const wanted = focusNext.current ? document.getElementById(focusNext.current) : null;
+    if (wanted) {
+      if ((wanted as HTMLButtonElement).disabled) return;
+      focusNext.current = null;
+      cameFrom.current = null;
+      wanted.focus();
+      return;
+    }
+    const back = cameFrom.current;
+    if (!back || focusNext.current) return;
+    cameFrom.current = null;
+    const lost = !document.activeElement || document.activeElement === document.body;
+    if (lost && back.isConnected && !(back as HTMLButtonElement).disabled) back.focus();
+  });
+
+  // Paying an order that exists already (M3 on #607): what the server knows of its guest, once.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !knownOrder || !online) return;
+    opened.current = true;
+    void api
+      .get<MemberView>(`orders/${knownOrder}/member`)
+      .then(setView)
+      .catch(() => undefined);
+  }, [api, knownOrder, online]);
 
   async function run(action: () => Promise<void>) {
+    cameFrom.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch (e) {
+      focusNext.current = null;
       // The proof ran out between two taps: back to proving the number.
-      if (e instanceof CounterApiError && e.details?.reason === "verification_required") setView(null);
+      if (e instanceof CounterApiError && e.details?.reason === "verification_required") {
+        setView(null);
+        focusNext.current = ids.scan;
+      }
       setError(message(e));
     } finally {
       setBusy(false);
@@ -144,7 +216,9 @@ export function MemberPanel({
       setView(null);
       setProof(null);
       setCodeNote(null);
-      setLookup(await api.get<CustomerLookup>(`customers/lookup?phone=${encodeURIComponent(phone.trim())}`));
+      const found = await api.get<CustomerLookup>(`customers/lookup?phone=${encodeURIComponent(phone.trim())}`);
+      setLookup(found);
+      focusNext.current = found.state === "off" ? ids.phone : found.state === "member" && codeAvailable ? ids.send : ids.scan;
     });
   };
 
@@ -155,6 +229,7 @@ export function MemberPanel({
       setProof("code");
       setCode("");
       setCodeNote(`Kode dikirim ke WhatsApp ${sent.phone}, berlaku sampai ${time(sent.expiresAt)}.`);
+      focusNext.current = ids.code;
     });
 
   const verify = (body: { phone?: string; code?: string; memberToken?: string }) =>
@@ -164,6 +239,7 @@ export function MemberPanel({
       setView(answer);
       setProof(null);
       setCamera(false);
+      focusNext.current = answer.verified && answer.member ? ids.who : ids.verified;
     });
 
   const checkCode = (event: React.FormEvent) => {
@@ -193,6 +269,7 @@ export function MemberPanel({
         throw e;
       }
       await refresh(target);
+      focusNext.current = ids.applied;
     });
 
   const remove = (discountId: string) =>
@@ -200,9 +277,28 @@ export function MemberPanel({
       const target = await order();
       onOrder(await api.send<{ outstanding: number }>("DELETE", `orders/${target}/discounts/${discountId}`, undefined, api.newId()));
       await refresh(target);
+      focusNext.current = ids.who;
     });
 
   const member = view?.verified && view.member ? view : null;
+  // An order paid from Pesanan with no live proof: its number and voucher, without the member (M3).
+  const onOrderOnly = view && !view.verified ? view : null;
+  const shownApplied = member?.applied ?? onOrderOnly?.applied ?? null;
+  const proving = !view || Boolean(onOrderOnly);
+
+  const appliedRow = shownApplied ? (
+    <div id={ids.applied} tabIndex={-1} className="c-member-item c-member-applied">
+      <span>
+        <strong>{shownApplied.name}</strong>
+        <small>Dipakai di pesanan ini · −{rupiah(shownApplied.amount)}</small>
+      </span>
+      {shownApplied.removable ? (
+        <button type="button" className="c-btn c-btn-ghost" disabled={disabled} aria-label={`Hapus voucher ${shownApplied.name}`} onClick={() => remove(shownApplied.discountId)}>
+          Hapus
+        </button>
+      ) : null}
+    </div>
+  ) : null;
 
   return (
     <section className="c-member" aria-labelledby={`${id}-title`}>
@@ -210,13 +306,20 @@ export function MemberPanel({
         Pelanggan
       </h3>
 
+      {onOrderOnly?.phone && !lookup ? (
+        <p className="c-member-note" role="status">
+          {text.orderPhone(onOrderOnly.phone)}
+        </p>
+      ) : null}
+      {!member && appliedRow ? <div className="c-member-card">{appliedRow}</div> : null}
+
       {!member ? (
         <form className="c-member-row" onSubmit={find}>
-          <label className="c-member-label" htmlFor={`${id}-phone`}>
+          <label className="c-member-label" htmlFor={ids.phone}>
             No. HP pelanggan
           </label>
           <input
-            id={`${id}-phone`}
+            id={ids.phone}
             className="c-input"
             type="tel"
             inputMode="tel"
@@ -228,7 +331,7 @@ export function MemberPanel({
             onChange={(e) => {
               setPhone(e.target.value);
               setLookup(null);
-              setView(null);
+              if (!onOrderOnly) setView(null);
               setProof(null);
             }}
           />
@@ -240,25 +343,22 @@ export function MemberPanel({
 
       {lookup && !member ? (
         <p className="c-member-note" role="status">
-          {lookup.state === "off"
-            ? "Program poin sedang tidak aktif."
-            : lookup.state === "new"
-              ? "Belum ada poin di nomor ini. Poin masuk ke nomor ini setelah pesanan."
-              : `${lookup.name}${lookup.tier ? ` · ${lookup.tier.name}` : ""}. Poin pesanan ini masuk ke nomor ini.`}
+          {lookup.state === "off" ? text.off : lookup.state === "new" ? text.newNumber : text.member(`${lookup.name}${lookup.tier ? ` · ${lookup.tier.name}` : ""}`)}
         </p>
       ) : null}
 
-      {lookup?.state === "member" && !view ? <p className="c-member-hint">Untuk melihat poin dan memakai voucher, minta tamu membuktikan nomornya.</p> : null}
+      {lookup?.state === "member" && proving ? <p className="c-member-hint">{text.proveHint}</p> : null}
 
-      {!view && lookup?.state !== "off" ? (
+      {proving && lookup?.state !== "off" ? (
         <div className="c-member-actions">
           {lookup?.state === "member" && codeAvailable ? (
-            <button type="button" className="c-btn c-btn-ghost" disabled={disabled} onClick={sendCode}>
+            <button id={ids.send} type="button" className="c-btn c-btn-ghost" disabled={disabled} onClick={sendCode}>
               Kirim kode WA
             </button>
           ) : null}
           {/* The QR needs no number typed: the guest's phone carries it. */}
           <button
+            id={ids.scan}
             type="button"
             className="c-btn c-btn-ghost"
             disabled={disabled}
@@ -266,6 +366,9 @@ export function MemberPanel({
             onClick={() => {
               setProof("qr");
               setToken("");
+              setError(null);
+              // The scanner types into whatever has the focus, then Enter: the field must have it (B1).
+              focusNext.current = ids.qr;
             }}
           >
             Pindai QR member
@@ -273,13 +376,13 @@ export function MemberPanel({
         </div>
       ) : null}
 
-      {proof === "code" && !view ? (
+      {proof === "code" && proving ? (
         <form className="c-member-row" onSubmit={checkCode}>
-          <label className="c-member-label" htmlFor={`${id}-code`}>
+          <label className="c-member-label" htmlFor={ids.code}>
             Kode dari WhatsApp tamu
           </label>
           <input
-            id={`${id}-code`}
+            id={ids.code}
             className="c-input"
             inputMode="numeric"
             autoComplete="one-time-code"
@@ -299,7 +402,7 @@ export function MemberPanel({
         </form>
       ) : null}
 
-      {proof === "qr" && !view ? (
+      {proof === "qr" && proving ? (
         <form
           className="c-member-row"
           onSubmit={(e) => {
@@ -307,11 +410,11 @@ export function MemberPanel({
             checkToken(token);
           }}
         >
-          <label className="c-member-label" htmlFor={`${id}-qr`}>
+          <label className="c-member-label" htmlFor={ids.qr}>
             QR member dari HP tamu
           </label>
           <input
-            id={`${id}-qr`}
+            id={ids.qr}
             className="c-input"
             autoComplete="off"
             autoCapitalize="off"
@@ -329,19 +432,19 @@ export function MemberPanel({
               {camera ? "Tutup kamera" : "Pakai kamera"}
             </button>
           ) : null}
-          {camera ? <QrCamera onValue={checkToken} onError={(text) => (setCamera(false), setError(text))} /> : null}
+          {camera ? <QrCamera onValue={checkToken} onError={(problem) => (setCamera(false), setError(problem))} /> : null}
         </form>
       ) : null}
 
       {view?.verified && !view.member ? (
-        <p className="c-member-note" role="status">
-          Nomor {view.phone} terverifikasi. Belum ada poin atau voucher; poin pesanan ini masuk ke nomor ini.
+        <p id={ids.verified} tabIndex={-1} className="c-member-note" role="status">
+          {text.verifiedNoMember(view.phone)}
         </p>
       ) : null}
 
       {member?.member ? (
         <div className="c-member-card">
-          <p className="c-member-who">
+          <p id={ids.who} tabIndex={-1} className="c-member-who">
             <strong>{member.member.name}</strong>
             <span>
               {member.phone}
@@ -354,65 +457,63 @@ export function MemberPanel({
               : `${member.member.points.toLocaleString("id-ID")} poin`}
           </p>
 
-          {member.applied ? (
-            <div className="c-member-item c-member-applied">
-              <span>
-                <strong>{member.applied.name}</strong>
-                <small>Dipakai di pesanan ini · −{rupiah(member.applied.amount)}</small>
-              </span>
-              {member.applied.removable ? (
-                <button type="button" className="c-btn c-btn-ghost" disabled={disabled} aria-label={`Hapus voucher ${member.applied.name}`} onClick={() => remove(member.applied!.discountId)}>
-                  Hapus
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          {appliedRow}
 
           {member.member.vouchers.length ? (
             <ul className="c-member-list" aria-label="Voucher pelanggan">
-              {member.member.vouchers.map((v) => (
-                <li key={v.code} className="c-member-item">
-                  <span>
-                    <strong>{v.name}</strong>
-                    <small>
-                      {voucherValue(v)} · sampai {new Date(v.expiresAt).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}
-                    </small>
-                  </span>
-                  <button
-                    type="button"
-                    className="c-btn c-btn-primary"
-                    disabled={disabled || Boolean(member.applied)}
-                    aria-label={`Pakai voucher ${v.name}`}
-                    onClick={() => command(`voucher:${v.code}`, "member-voucher", () => ({ code: v.code }))}
-                  >
-                    Pakai
-                  </button>
-                </li>
-              ))}
+              {member.member.vouchers.map((v, i) => {
+                const why = v.usable === false ? (v.why ?? "Voucher ini belum bisa dipakai di pesanan ini.") : null;
+                return (
+                  <li key={v.code} className="c-member-item">
+                    <span>
+                      <strong>{v.name}</strong>
+                      <small>
+                        {voucherValue(v)} · sampai {new Date(v.expiresAt).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}
+                      </small>
+                      {why ? <small id={`${id}-why-v${i}`}>{why}</small> : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="c-btn c-btn-primary"
+                      disabled={disabled || Boolean(member.applied) || Boolean(why)}
+                      aria-label={`Pakai voucher ${v.name}`}
+                      aria-describedby={why ? `${id}-why-v${i}` : undefined}
+                      onClick={() => command(`voucher:${v.code}`, "member-voucher", () => ({ code: v.code }))}
+                    >
+                      Pakai
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : (
             <p className="c-member-note">Belum ada voucher yang bisa dipakai di cabang ini.</p>
           )}
 
           {member.member.rewards.length ? (
-            <ul className="c-member-list" aria-label="Tukar poin">
-              {member.member.rewards.map((r) => (
-                <li key={r.programId} className="c-member-item">
-                  <span>
-                    <strong>{r.name}</strong>
-                    <small>{r.pointsCost.toLocaleString("id-ID")} poin</small>
-                  </span>
-                  <button
-                    type="button"
-                    className="c-btn c-btn-ghost"
-                    disabled={disabled || Boolean(member.applied) || !r.affordable}
-                    aria-label={`Tukar ${r.pointsCost} poin untuk ${r.name}`}
-                    onClick={() => command(`reward:${r.programId}`, "member-reward", (purchase) => ({ id: purchase, programId: r.programId }))}
-                  >
-                    {r.affordable ? "Tukar" : "Poin kurang"}
-                  </button>
-                </li>
-              ))}
+            <ul className="c-member-list" aria-label={text.rewardsLabel}>
+              {member.member.rewards.map((r, i) => {
+                const why = r.affordable && r.usable === false ? (r.why ?? "Hadiah ini belum bisa dipakai di pesanan ini.") : null;
+                return (
+                  <li key={r.programId} className="c-member-item">
+                    <span>
+                      <strong>{r.name}</strong>
+                      <small>{text.rewardCost(r.pointsCost)}</small>
+                      {why ? <small id={`${id}-why-r${i}`}>{why}</small> : null}
+                    </span>
+                    <button
+                      type="button"
+                      className="c-btn c-btn-ghost"
+                      disabled={disabled || Boolean(member.applied) || !r.affordable || Boolean(why)}
+                      aria-label={text.rewardAria(r.name, r.pointsCost, r.affordable)}
+                      aria-describedby={why ? `${id}-why-r${i}` : undefined}
+                      onClick={() => command(`reward:${r.programId}`, "member-reward", (purchase) => ({ id: purchase, programId: r.programId }))}
+                    >
+                      {r.affordable ? "Tukar" : text.rewardShort}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
 
@@ -421,7 +522,7 @@ export function MemberPanel({
         </div>
       ) : null}
 
-      {!online ? <p className="c-member-note">Perlu internet untuk memakai poin dan voucher.</p> : null}
+      {!online ? <p className="c-member-note">{text.offline}</p> : null}
       <p className="c-field-error" role="alert">
         {error ?? ""}
       </p>

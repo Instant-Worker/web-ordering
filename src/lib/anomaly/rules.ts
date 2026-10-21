@@ -356,3 +356,13 @@ export function relaxedSignals(labelled: readonly { label: AnomalyLabel; signals
   }
   return relaxed;
 }
+
+/**
+ * The shift page's count for its member-voucher rows (QA M4 on #607): uses, the number the reason
+ * counts, with the removals said apart, never the rows (a use and its removal are two rows).
+ */
+export function memberRedeemCount(rows: readonly { action: "applied" | "removed" }[]): string {
+  const uses = rows.filter((r) => r.action === "applied").length;
+  const removed = rows.length - uses;
+  return removed ? `${uses} kali dipakai, ${removed} dihapus lagi` : `${uses} kali dipakai`;
+}

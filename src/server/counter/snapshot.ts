@@ -125,7 +125,8 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     whatsappReceipt: { available: whatsAppReceiptsAvailable() },
     // "Pelanggan" on the pay sheet (#403): the points programme on, and whether a WhatsApp code can be sent
     // (without it, only the guest's member QR proves the number).
-    memberLookup: { available: program?.isActive === true, codeAvailable: program?.isActive === true && otpSendingAvailable() },
+    // `mode` words the panel in stempel for a stamp card (QA M2 on #607).
+    memberLookup: { available: program?.isActive === true, codeAvailable: program?.isActive === true && otpSendingAvailable(), mode: program?.mode === "stamps" ? "stamps" : "points" },
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };

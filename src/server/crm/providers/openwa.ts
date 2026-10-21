@@ -1,5 +1,5 @@
 import { OTP_TTL_SECONDS } from "../guest";
-import { ProviderError, type MessageChannel, type ProviderLog, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
+import { ProviderError, type CounterCodeText, type MessageChannel, type ProviderLog, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
 import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
@@ -56,9 +56,24 @@ export function otpText(code: string, senderName?: string | null): string {
   return `*${code}* adalah kode verifikasi ${name || "Anda"}. Berlaku ${minutes} menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.`;
 }
 
+const plainName = (name: string) => name.replace(/[\s*_~`]+/g, " ").trim();
+
+/**
+ * Counter's code (#403), read out by the guest to the cashier, in the PM's words on #607. The guest
+ * page's warning "termasuk staf kami" would contradict the till, so this one warns against phone and
+ * chat only. Brand and store come from the merchant's settings.
+ */
+export function counterOtpText(code: string, text: CounterCodeText): string {
+  return `Kode ${plainName(text.brand)} kamu: ${code}. Sebutkan kode ini ke kasir ${plainName(text.store)} untuk melihat ${text.unit} dan memakai voucher. Berlaku ${text.minutes} menit. Jangan bagikan kode ini lewat telepon atau chat.`;
+}
+
 /** The JSON body of one message. Exported for tests. */
 export function openWaPayload(message: OutgoingMessage): { chatId: string; text: string; linkPreview: boolean } {
-  const text = message.otp ? otpText(message.otp.code, message.otp.senderName) : message.body.trim();
+  const text = message.otp
+    ? message.otp.counter
+      ? counterOtpText(message.otp.code, message.otp.counter)
+      : otpText(message.otp.code, message.otp.senderName)
+    : message.body.trim();
   if (!text) throw new ProviderError("Pesan WhatsApp ini kosong.", false);
   // A preview fetch would leak the link (a consent link carries its token) to a page fetch; links stay plain.
   return { chatId: openWaChatId(message.to), text, linkPreview: false };

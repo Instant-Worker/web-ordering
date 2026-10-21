@@ -102,6 +102,48 @@ describe("Pelanggan on the pay sheet", () => {
       input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
 
+  /** A real tap: the focus follows the click, as on a tablet or with a mouse. */
+  const press = async (name: string | RegExp) => {
+    taps++;
+    await act(async () => {
+      const b = button(name);
+      b.focus();
+      b.click();
+    });
+  };
+  /**
+   * What a keyboard or a barcode scanner does (B1 on #607): every key goes to `document.activeElement`,
+   * and Enter submits the form of a focused field (when its submit button is on) or clicks a focused
+   * button. Nothing here picks the field, so a step that leaves the focus behind fails.
+   */
+  const keys = async (text: string) => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    for (const ch of text) {
+      await act(async () => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el) return;
+        if (ch === "\n") {
+          if (!el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))) return;
+          if (el instanceof HTMLInputElement && el.form) {
+            const submit = el.form.querySelector<HTMLButtonElement>("button[type=submit]");
+            if (submit && !submit.disabled) el.form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+          } else if (el instanceof HTMLButtonElement && !el.disabled) el.click();
+          return;
+        }
+        el.dispatchEvent(new KeyboardEvent("keydown", { key: ch, bubbles: true }));
+        if (el instanceof HTMLInputElement && !el.disabled) {
+          setter.call(el, el.value + ch);
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+    }
+  };
+  const focused = () => {
+    const el = document.activeElement as HTMLElement | null;
+    const label = el?.id ? host.querySelector(`label[for="${el.id}"]`)?.textContent : null;
+    return label ?? el?.getAttribute("aria-label") ?? el?.textContent ?? el?.tagName ?? null;
+  };
+
   it("uses a voucher with a WhatsApp code in 4 taps (5 or fewer, DoD), and the bill follows the server", async () => {
     const { api, calls } = fakeApi({
       "GET customers/lookup": () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: { name: "Gold", color: "#c90" }, mode: "points" }),
@@ -262,5 +304,151 @@ describe("Pelanggan on the pay sheet", () => {
     expect(voucherValue({ discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0, name: "x" })).toBe(`Potongan ${rupiah(10_000)}`);
     expect(voucherValue({ discountType: "percent", value: 15, maxDiscount: 20_000, minSpend: 50_000, name: "x" })).toBe(`Diskon 15% · maks. ${rupiah(20_000)} · min. belanja ${rupiah(50_000)}`);
     expect(voucherValue({ discountType: "free_dish", value: 0, maxDiscount: null, minSpend: 0, name: "Gratis Croissant" })).toBe("Gratis Croissant");
+  });
+
+  // ---- Focus at every step (B1, M1 on #607), driven only by real taps and keys.
+  const token = `svm_${"f".repeat(32)}`;
+  const memberRoutes = (extra: Record<string, (body: unknown, key?: string) => unknown> = {}) =>
+    fakeApi({
+      "GET customers/lookup": () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "points" }),
+      [`POST orders/${ORDER}/member/code`]: () => ({ state: "code_sent", phone: "+62 812-****-7890", expiresAt: EXPIRES }),
+      [`POST orders/${ORDER}/member/verify`]: () => verified(),
+      [`POST orders/${ORDER}/member-voucher`]: () => ({ outstanding: 30_000 }),
+      [`GET orders/${ORDER}/member`]: () => verified({ discountId: "d-1", name: "Potongan kopi", amount: 10_000 }),
+      [`DELETE orders/${ORDER}/discounts/d-1`]: () => ({ outstanding: 40_000 }),
+      ...extra,
+    });
+
+  const focusRows: { row: string; run: () => Promise<void> }[] = [
+    {
+      row: "B1 a scanner after Pindai QR member types into the QR field and its Enter checks it: 2 taps to a voucher",
+      run: async () => {
+        const { api, calls } = memberRoutes();
+        render(api, { initialPhone: null });
+        await press("Pindai QR member");
+        expect(focused()).toBe("QR member dari HP tamu");
+        await keys(`${token}\n`);
+        expect(calls.at(-1)).toMatchObject({ path: `orders/${ORDER}/member/verify`, body: { memberToken: token } });
+        expect(focused()).toContain("Ran***");
+        await press("Pakai voucher Potongan kopi");
+        expect(taps).toBe(2);
+        expect(focused()).toContain("Potongan kopi");
+      },
+    },
+    {
+      row: "B1 guard: a scan while the focus is still on the button reaches nothing, so the test above would catch the bug",
+      run: async () => {
+        const { api, calls } = memberRoutes();
+        render(api, { initialPhone: null });
+        await press("Pindai QR member");
+        await act(async () => button("Pindai QR member").focus());
+        await keys(`${token}\n`);
+        expect(calls).toEqual([]);
+      },
+    },
+    {
+      row: "M1 every step of the code path hands the focus on: Cari → Kirim kode WA → the code field → the member → the voucher on the order",
+      run: async () => {
+        const { api, calls } = memberRoutes();
+        render(api);
+        await press("Cari");
+        expect(focused()).toBe("Kirim kode WA");
+        await keys("\n");
+        expect(focused()).toBe("Kode dari WhatsApp tamu");
+        await keys("123456\n");
+        expect(calls.at(-1)).toMatchObject({ path: `orders/${ORDER}/member/verify`, body: { code: "123456" } });
+        expect(focused()).toContain("Ran***");
+        await press("Pakai voucher Potongan kopi");
+        expect(focused()).toContain("Dipakai di pesanan ini");
+        await press("Hapus voucher Potongan kopi");
+        expect(focused()).toContain("Ran***");
+      },
+    },
+    {
+      row: "a new number puts the focus on Pindai QR member; a refusal gives the focus back to the button tapped",
+      run: async () => {
+        const { api } = memberRoutes({
+          "GET customers/lookup": () => ({ state: "new", phone: "+62 812-****-7890" }),
+          [`POST orders/${ORDER}/member/verify`]: () => new CounterApiError("unprocessable", "QR member sudah dipakai.", 422, { reason: "qr_invalid" }),
+        });
+        render(api);
+        await press("Cari");
+        expect(focused()).toBe("Pindai QR member");
+        await keys("\n");
+        expect(focused()).toBe("QR member dari HP tamu");
+        await keys(`${token}\n`);
+        expect(host.querySelector("[role=alert]")?.textContent).toBe("QR member sudah dipakai.");
+        expect(focused()).toBe("QR member dari HP tamu");
+      },
+    },
+  ];
+  for (const { row, run } of focusRows) it(row, run);
+
+  // ---- Wording and what the order can take (M2, M3, M5, M6 on #607).
+  it("M2 words the panel in stempel for a stamp card, before and after the proof", async () => {
+    const answers: Record<string, unknown> = {
+      new: { state: "new", phone: "+62 812-****-7890" },
+      member: { state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "stamps" },
+    };
+    for (const state of ["new", "member"]) {
+      act(() => root!.unmount());
+      root = createRoot(host);
+      const { api } = fakeApi({
+        "GET customers/lookup": () => answers[state],
+        [`POST orders/${ORDER}/member/verify`]: () => ({ verified: true, phone: "+62 812-****-7890", member: null }),
+      });
+      render(api, { mode: "stamps", online: true });
+      await press("Cari");
+      expect(host.textContent).toContain(state === "new" ? "Belum ada stempel di nomor ini. Stempel pesanan ini masuk ke nomor ini." : "Ran***. Stempel pesanan ini masuk ke nomor ini.");
+      if (state === "member") expect(host.textContent).toContain("Untuk melihat stempel dan memakai voucher");
+      await press("Pindai QR member");
+      await keys(`${token}\n`);
+      expect(host.textContent).toContain("Belum ada stempel atau voucher; stempel pesanan ini masuk ke nomor ini.");
+      expect(host.textContent).not.toMatch(/\bpoin\b/i);
+    }
+    act(() => root!.unmount());
+    root = createRoot(host);
+    render(fakeApi({}).api, { mode: "stamps", online: false });
+    expect(host.textContent).toContain("Perlu internet untuk memakai stempel dan voucher.");
+  });
+
+  it("M3 paying an order from Pesanan opens on its number (masked) and the voucher already on it, with Hapus", async () => {
+    const { api, calls } = fakeApi({
+      [`GET orders/${ORDER}/member`]: () => ({ verified: false, phone: "+62 812-****-7890", applied: { discountId: "d-7", name: "Potongan kopi", amount: 10_000, removable: true } }),
+      [`DELETE orders/${ORDER}/discounts/d-7`]: () => ({ outstanding: 40_000 }),
+    });
+    const { ensureOrder } = render(api, { initialPhone: null, orderId: ORDER });
+    await act(async () => undefined);
+    expect(host.textContent).toContain("Nomor di pesanan: +62 812-****-7890.");
+    expect(host.textContent).toContain(`Dipakai di pesanan ini · −${rupiah(10_000)}`);
+    await press("Hapus voucher Potongan kopi");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET orders/${ORDER}/member`, `DELETE orders/${ORDER}/discounts/d-7`, `GET orders/${ORDER}/member`]);
+    expect(ensureOrder).not.toHaveBeenCalled();
+  });
+
+  it("M5 turns Pakai and Tukar off for what the order cannot take, with the server's reason read with the button", async () => {
+    const view = verified();
+    if (view.verified && view.member) {
+      view.member.vouchers = [{ ...view.member.vouchers[0], usable: false, why: "Minimal belanja Rp50.000 untuk voucher ini. Pesanan ini Rp40.000." }];
+      view.member.rewards = [
+        { programId: "r-1", name: "Gratis croissant", pointsCost: 100, affordable: true, usable: false, why: "Menu yang digratiskan hadiah ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu." },
+        { programId: "r-2", name: "Tukar 900", pointsCost: 900, affordable: false, usable: false, why: "Poin kurang: perlu 900 poin." },
+      ];
+    }
+    const { api } = fakeApi({ [`POST orders/${ORDER}/member/verify`]: () => view });
+    render(api, { initialPhone: null });
+    await press("Pindai QR member");
+    await keys(`${token}\n`);
+    const pakai = button("Pakai voucher Potongan kopi");
+    expect(pakai.disabled).toBe(true);
+    expect(host.querySelector(`#${CSS.escape(pakai.getAttribute("aria-describedby")!)}`)?.textContent).toBe("Minimal belanja Rp50.000 untuk voucher ini. Pesanan ini Rp40.000.");
+    const croissant = button("Tukar 100 poin untuk Gratis croissant");
+    expect(croissant.disabled).toBe(true);
+    expect(host.querySelector(`#${CSS.escape(croissant.getAttribute("aria-describedby")!)}`)?.textContent).toContain("Tambahkan menunya ke pesanan dulu.");
+    // M6: the button reads "Poin kurang", and so does its accessible name (WCAG 2.5.3).
+    const short = button(/^Poin kurang untuk Tukar 900/);
+    expect(short.textContent).toBe("Poin kurang");
+    expect(short.getAttribute("aria-label")).toBe("Poin kurang untuk Tukar 900: perlu 900 poin");
+    expect(short.disabled).toBe(true);
   });
 });

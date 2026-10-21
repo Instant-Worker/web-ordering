@@ -3,6 +3,7 @@ import {
   APPROVED_DISCOUNT_WEIGHT_PERCENT,
   EVENT_SIGNALS,
   MEMBER_REDEEM_REPEAT_AT,
+  memberRedeemCount,
   DEFAULT_THRESHOLDS,
   FLAG_AT,
   POINTS,
@@ -376,6 +377,17 @@ describe("member vouchers used at the till for one number (#403, ADR-077)", () =
       if (!c.text) return expect(reason).toBeUndefined();
       expect(reason).toMatchObject({ points: FLAG_AT });
       expect(reason!.text).toBe(c.text);
+    });
+  }
+
+  // M4 on #607: the shift page's title counts what the reason counts (uses), with removals said apart.
+  const titles: { rows: ("applied" | "removed")[]; title: string }[] = [
+    { rows: ["applied", "applied", "applied"], title: "3 kali dipakai" },
+    { rows: ["applied", "removed", "applied", "applied", "removed", "applied"], title: "4 kali dipakai, 2 dihapus lagi" },
+  ];
+  for (const t of titles) {
+    it(`titles ${t.rows.join(", ")} as "${t.title}"`, () => {
+      expect(memberRedeemCount(t.rows.map((action) => ({ action })))).toBe(t.title);
     });
   }
 

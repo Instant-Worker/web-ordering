@@ -424,7 +424,7 @@ export function LoyaltySummary({
             </div>
           )}
           {/* At the till the cashier scans this to see and use the same points and vouchers (#403). */}
-          {canSpend && memberQr ? <MemberQr copy={copy} load={memberQr} /> : null}
+          {canSpend && memberQr ? <MemberQr copy={copy} note={text.memberQrNote} load={memberQr} /> : null}
           {member.nextTier && !stamps ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? (
             <p className="loyalty-sheet__note">
@@ -544,7 +544,7 @@ type MemberQrResult = { ok: true; value: { token: string; refreshInSeconds: numb
  * (60) while it is open, inside the token's 90 seconds. Only asked for when the guest opens it, so a
  * sheet left open on the table does not keep making tokens unseen.
  */
-export function MemberQr({ copy, load }: { copy: OrderingCopy; load: () => Promise<MemberQrResult> }) {
+export function MemberQr({ copy, note = copy.loyalty.memberQrNote, load }: { copy: OrderingCopy; note?: string; load: () => Promise<MemberQrResult> }) {
   const [open, setOpen] = useState(false);
   const [image, setImage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -596,7 +596,8 @@ export function MemberQr({ copy, load }: { copy: OrderingCopy; load: () => Promi
               {copy.loyalty.memberQrFailed}
             </p>
           ) : (
-            <p className="loyalty-sheet__note">{copy.loyalty.memberQrNote}</p>
+            // In the programme's unit: stempel for a stamp card (QA M2 on #607).
+            <p className="loyalty-sheet__note">{note}</p>
           )}
         </div>
       ) : null}

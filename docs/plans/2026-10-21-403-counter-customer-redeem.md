@@ -10,7 +10,7 @@
 - **Codes.** `createOtp`/`verifyOtp`/`recordOtpSend` in `src/server/crm/guest.ts:39-120`: 5 minutes, 5 wrong tries, a new code replaces the old one. `identifyGuest` (`src/server/order/loyalty.ts`) sends the code with `sender.send({ otp: { code, senderName } })` and the `otp_send_phone` limit (`src/server/limits.ts:122`, 3 per number per 15 minutes).
 - **Wrong tries must be stored.** `verifyOtp` counts a wrong code in its transaction. A Counter *command* rolls its transaction back on any refusal (`applyCommand`, `src/server/counter/commands.ts:497`), which would forget the count. Manager approvals are routes and not commands for this exact reason (`src/server/counter/http.ts:183`). Verification follows them.
 - **What the guest sees after verification.** `guestLoyalty` (`src/server/crm/guest.ts:279`) returns points, tier, live vouchers usable at the store and not held, rewards, and the stamp card. `tests/loyalty-privacy-guard.test.ts` pins `loyaltyView` as the only path from it to Servana Order. Counter becomes a second, guarded path.
-- **Vouchers on an order.** `checkVoucher` and `holdVoucherForOrder` (`src/server/crm/vouchers.ts:414,523`) handle owner, used, expired, held, store, channel, tier, minimum spend, quota and free dish. `holdVoucherForOrder` releases every earlier hold of the order, so a second voucher would leave the first one's discount row behind. Counter must refuse a second voucher. `holdUntil: null` means no timer of its own. Counter's `settle` commits holds through `commitOrderLoyalty` (`src/server/counter/payments.ts:283`), and cancelling releases them (`src/server/counter/orders.ts:1081`). The web voucher path is `redeemVoucherOnOrder` (`src/server/order/place.ts:1211`).
+- **Vouchers on an order.** `checkVoucher` and `holdVoucherForOrder` (`src/server/crm/vouchers.ts:414,523`) handle owner, used, expired, held, store, channel, tier, minimum spend, quota and free dish. `holdVoucherForOrder` releases every earlier hold of the order, so a second voucher would leave the first one's discount row behind. Counter must refuse a second voucher. `holdUntil: null` means no timer of its own; Counter's holds now use the store's payment timeout plus a business day instead (Hermes on #607). Counter's `settle` commits holds through `commitOrderLoyalty` (`src/server/counter/payments.ts:283`), and cancelling releases them (`src/server/counter/orders.ts:1081`). The web voucher path is `redeemVoucherOnOrder` (`src/server/order/place.ts:1211`).
 - **Rewards.** `redeemReward` (`src/server/crm/vouchers.ts:295`) checks verification (`isVerified`), tier, store and stamp mode. It is idempotent with a key and joins an open transaction (`inTransaction`).
 - **Counter refuses removing a member voucher** (`src/server/counter/orders.ts:974`, "Batalkan pesanan jika voucher tidak jadi dipakai"). ADR-035 says the same. For an order nobody has paid yet, that sends the cashier to cancel the whole order to undo one tap.
 - **Changeable.** `assertChangeable(ctx, order, "discount")` (`orders.ts:760`) refuses a test order, a closed order, an order being paid online or by Counter QRIS, a completed order, and one with payments.
@@ -54,7 +54,7 @@
 | V7 | QR used, expired, another merchant's, garbage | refused `qr_invalid` | none |
 | V8 | Verified, but the number has no member (or an erased one) | `verified`, `member: null` | no proof |
 | V9 | Test order, another store's order, unknown order | `test_order` / 404 | none |
-| R1 | Use a voucher with a live proof | order repriced with the discount | hold (no timer), discount row with `applied_by` |
+| R1 | Use a voucher with a live proof | order repriced with the discount | hold until the payment timeout plus a business day, discount row with `applied_by` |
 | R2 | No proof, proof expired, proof for another order | refused `verification_required` | none |
 | R3 | Voucher of another guest, another merchant, store, channel, expired, used, held elsewhere, minimum spend, free dish missing | refused with `checkVoucher`'s reason | none |
 | R4 | The order has a member voucher already (or another guest's proof would take it over) | refused `one_voucher` | none |
@@ -72,6 +72,16 @@
 | A1 | 3 or more member vouchers to one number in one shift | shift flagged (`member_redeem_repeat`) | anomaly reason with the masked number |
 | A2 | Use, remove, use, twice on one number (4 uses, 2 vouchers left; PM condition (b), #607) | shift flagged | reason "4 kali ke … (2 dihapus lagi)"; the shift page lists each use and removal |
 | A3 | Use, remove, use once (2 uses) | not flagged | none |
+| V8b | Kirim kode to a number with no member, or an erased guest's (M7, PM on #607) | `no_member`, nothing sent | no code row; lookup says `new` |
+| V8c | The code's message (B2, PM text on #607) | "Kode {brand} kamu: … ke kasir {cabang} … Berlaku 10 menit. Jangan bagikan …" | brand and store from settings; stempel in stamp mode |
+| D3 | `removable` on a paid or cancelled order (Hermes 3) | false | none |
+| M3 | Paying from Pesanan with no live proof (QA M3, #606) | masked number and the voucher on the order | order view `customerPhoneMasked`; receipt with `orderPhone` |
+| M5 | A voucher or reward the order cannot take (QA M5) | `usable: false`, `why` in the cashier's words; Pakai off | the tap refused the same way |
+| H1 | Order abandoned past the payment timeout plus a business day (Hermes 1) | hold released by the CRM tick | voucher offered again; the discount can still come off |
+| H1b | Late payment after the release, voucher used meanwhile | paid at the discounted total | discount marked "Voucher terpakai ganda" |
+| H1c | Reward on an abandoned order | released | reward voucher back with the guest; points stay spent |
+| H2, H2b | Shift close, day close, with orders still open | `releasedVoucherHolds` counted in the answer | holds released, paid orders untouched |
+| H4 | Member proofs a day past expiry (Hermes 4) | deleted by the CRM tick | none |
 
 ## Units
 

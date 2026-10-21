@@ -263,6 +263,7 @@ export function OrderSheet({
         title={`Bayar ${orderRef(order.orderNo, earlierDay(order.businessDate, order.today))}`}
         due={order.outstanding}
         target={{ orderId: order.id }}
+        orderPhone={order.customerPhoneMasked ?? null}
         warning={stockShortWarning(order.stockShort)}
         onClose={() => {
           setMode("view");

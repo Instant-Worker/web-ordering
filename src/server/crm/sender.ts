@@ -23,8 +23,12 @@ export interface OutgoingMessage {
   variables?: Readonly<Record<string, string>> | null;
   /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables?: readonly string[] | null;
-  /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
-  otp?: { code: string; senderName?: string | null } | null;
+  /**
+   * A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. `counter` is a
+   * code the guest reads out to the cashier (#403), which needs its own words: the guest page's code
+   * says never to give it to staff (QA B2 on #607).
+   */
+  otp?: { code: string; senderName?: string | null; counter?: CounterCodeText | null } | null;
   /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
   purpose?: "transactional" | "marketing" | null;
   /**
@@ -32,6 +36,17 @@ export interface OutgoingMessage {
    * branded HTML part sent beside the text (#539). Without html the email goes out as text only.
    */
   email?: { fromName: string | null; headers: Readonly<Record<string, string>>; html?: string | null } | null;
+}
+
+/** What Counter's code message names, all from the merchant's settings (#607). */
+export interface CounterCodeText {
+  /** The merchant's brand for this store; never "Servana". */
+  brand: string;
+  /** The store's name, where the cashier stands. */
+  store: string;
+  /** "poin" or "stempel", the programme's unit. */
+  unit: "poin" | "stempel";
+  minutes: number;
 }
 
 /** A provider call as it is kept for audit: secrets and codes already replaced. */

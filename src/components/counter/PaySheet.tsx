@@ -84,6 +84,7 @@ export function PaySheet({
   prepare,
   warning = null,
   receiptPhone = null,
+  orderPhone = null,
   onClose,
 }: {
   title: string;
@@ -95,6 +96,11 @@ export function PaySheet({
   prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
   /** The cart's "No. HP pelanggan (poin)", offered for the WhatsApp receipt once paid (#402). */
   receiptPhone?: string | null;
+  /**
+   * The number already on the order, masked, when it is paid from Pesanan (#606): the receipt goes to
+   * it in one tap, and "Pelanggan" opens on it (M3 on #607). The till never has the full number.
+   */
+  orderPhone?: string | null;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
 }) {
   const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
@@ -387,7 +393,7 @@ export function PaySheet({
             recheck={finished.qris?.printPending ? () => client.get<QrisAnswer>(`payments/${finished.qris!.id}`) : undefined}
           />
           {/* One order: its receipt by WhatsApp. A table bill (several orders) is not offered yet (D4 of the #402 plan). */}
-          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} /> : null}
+          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} orderPhone={receiptPhone ? null : orderPhone} /> : null}
         </div>
       </Sheet>
     );
@@ -482,6 +488,8 @@ export function PaySheet({
               online={online}
               codeAvailable={memberLookup?.codeAvailable ?? false}
               initialPhone={receiptPhone}
+              mode={memberLookup?.mode}
+              orderId={initialTarget && "orderId" in initialTarget ? initialTarget.orderId : null}
               locked={paid.length > 0 || retrying || Boolean(qris)}
               ensureOrder={memberOrder}
               onOrder={(order) => setOutstanding(order.outstanding)}
