@@ -8,7 +8,7 @@ import type { CartLine, OrderQuote } from "@/types/ordering";
 
 /*
  * Checkout says where the struk goes (PM ordering on #592, #595 item 5): under the phone field, only
- * when the store sends receipts by WhatsApp and WhatsApp is connected (`tenant.whatsAppReceipt`), and
+ * when the store sends receipts by WhatsApp and WhatsApp is connected (`entry.whatsAppReceipt`), and
  * not for a test order or an order on a table's bill, which gets no struk yet (#598).
  */
 
@@ -70,13 +70,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-async function render(tenant: Record<string, unknown>, locale: "id" | "en" = "id") {
+/** `whatsAppReceipt` goes on the entry, where the server puts it (checkout-wa-receipt-page.test.ts). */
+async function render({ whatsAppReceipt, ...tenant }: Record<string, unknown>, locale: "id" | "en" = "id") {
   order.value = {
     tenant: { ...base, serviceModes: ["TAKEAWAY"], guestPayment: { TAKEAWAY: "counter" }, onlinePayment: undefined, ...tenant },
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy: getOrderingCopy(locale),
     locale,
-    entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null },
+    entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null, ...(whatsAppReceipt ? { whatsAppReceipt } : {}) },
     orderingBlock: null,
     loyalty: null,
     voucherCode: null,

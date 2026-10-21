@@ -219,7 +219,7 @@ function ServerCheckout({
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   // "Struk dikirim ke WhatsApp …" only where a struk will go: WhatsApp receipts on, not a test order, and
   // not an order on a table's bill, which gets none until a bill receipt page exists (#598).
-  const receiptHint = Boolean(tenant.whatsAppReceipt) && tenant.testMode !== "on" && !(serviceMode && tenant.guestPayment?.[serviceMode] === "bill");
+  const receiptHint = Boolean(entry.whatsAppReceipt) && tenant.testMode !== "on" && !(serviceMode && tenant.guestPayment?.[serviceMode] === "bill");
   const signedIn = memberReady(loyalty);
   const [voucherDraft, setVoucherDraft] = useState("");
   const [voucherDraftError, setVoucherDraftError] = useState(false);
