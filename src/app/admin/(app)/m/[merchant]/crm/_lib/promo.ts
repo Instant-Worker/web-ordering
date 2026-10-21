@@ -12,7 +12,7 @@ import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKin
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
 import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
-import { liveWhatsAppGuard, promoGateView } from "@/server/crm/wa-sender-state";
+import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
 
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
@@ -21,8 +21,12 @@ const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
 async function promoSendWindow(crm: CrmConn, now: Date): Promise<PromoScreen["sendWindow"]> {
   const guard = liveWhatsAppGuard();
   if (!guard) return null;
-  const view = await promoGateView(crm, guard.config, guard.senderKey, now);
-  return { from: hour(guard.config.hours[0]), to: hour(guard.config.hours[1]), limitToday: view.limitToday };
+  const [view, capacity, backlog] = await Promise.all([
+    promoGateView(crm, guard.config, guard.senderKey, now),
+    promoCapacity(crm, guard.config, guard.senderKey, now),
+    promoBacklog(crm),
+  ]);
+  return { from: hour(guard.config.hours[0]), to: hour(guard.config.hours[1]), limitToday: view.limitToday, capacity, backlog };
 }
 
 /** One chip of "Kepada siapa", counted the way the send counts. */
@@ -54,7 +58,7 @@ export interface PromoScreen {
   sample: { nama: string; cabang: string };
   whatsAppReady: boolean;
   /** When promos go out and how many a day, said before sending (QA, uji-574-576-581 576-1). Null without live WhatsApp. */
-  sendWindow: { from: string; to: string; limitToday: number } | null;
+  sendWindow: { from: string; to: string; limitToday: number; capacity: PromoCapacityDay[]; backlog: number } | null;
   /** Vouchers need crm.write as well (decision 5): without it only "Tanpa" is offered. */
   canReward: boolean;
   /** Recording a customer's promo consent needs `crm.write`; the no-consent note says who can. */

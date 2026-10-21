@@ -110,8 +110,53 @@ describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)"
   it("says the send hours, today's limit and the 24-hour rule before sending", async () => {
     const { promoSendWindowNote } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
     expect(promoSendWindowNote({ from: "09.00", to: "20.00", limitToday: 100 })).toBe(
-      "Promo keluar pukul 09.00–20.00, paling banyak 100 pesan promo per hari dari nomor WhatsApp ini. Pesan yang belum terkirim dalam 24 jam tidak dikirim.",
+      "Promo keluar pukul 09.00–20.00, paling banyak 100 pesan promo per hari dari nomor WhatsApp ini. Promo berhenti dikirim kalau WhatsApp terputus lebih dari 24 jam.",
     );
     expect(ui).toContain("{screen.sendWindow && <p className=\"admin-muted crm-sheet-note\">{promoSendWindowNote(screen.sendWindow)}</p>}");
+  });
+});
+
+describe("a promo spread over days by the daily limit (#593, PM CRM)", () => {
+  // Warm-up 30/100/200: a new number has 30 today, 30 for the rest of week one, then 100.
+  const days = (slots: number[]) => slots.map((n, k) => ({ slots: n, endsAt: new Date(Date.UTC(2026, 9, 21 + k, 13)).toISOString() }));
+  const week = days([30, 30, 30, 30, 30, 30, 30, 100, 100]);
+
+  it("counts the days from the warm-up limits, behind promos already waiting", async () => {
+    const { promoSendDays } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(promoSendDays(30, 0, week)).toEqual({ first: 0, last: 0, days: 1 });
+    expect(promoSendDays(31, 0, week)).toEqual({ first: 0, last: 1, days: 2 });
+    expect(promoSendDays(250, 0, week)).toEqual({ first: 0, last: 7, days: 8 });
+    // 20 already waiting take today's first 20 slots.
+    expect(promoSendDays(15, 20, week)).toEqual({ first: 0, last: 1, days: 2 });
+    // Today's hours are over: it starts tomorrow, and that is one day.
+    expect(promoSendDays(10, 0, days([0, 30]))).toEqual({ first: 1, last: 1, days: 1 });
+    expect(promoSendDays(1000, 0, week)).toBeNull();
+    expect(promoSendDays(0, 0, week)).toBeNull();
+  });
+
+  it("says nothing for a send that fits today, and says how many days for one that does not", async () => {
+    const { promoSpreadNotes } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(promoSpreadNotes({ recipients: 30, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual([]);
+    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual(["Dikirim bertahap selama 4 hari karena batas harian WhatsApp."]);
+  });
+
+  it("warns, in what the system does, when the voucher expires before the last day's sending ends", async () => {
+    const { promoSpreadNotes } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    const warning = "Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.";
+    // 120 people take 4 days (ends 24 Oct 20.00 WIB); a 2-day voucher ends 23 Oct.
+    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: new Date(Date.UTC(2026, 9, 23, 5)) })).toEqual([
+      "Dikirim bertahap selama 4 hari karena batas harian WhatsApp.",
+      warning,
+    ]);
+    // A 14-day voucher outlasts the spread (reverse case).
+    expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: new Date(Date.UTC(2026, 10, 4)) })).not.toContain(warning);
+  });
+
+  it("shows the notes for a send now, without blocking Kirim", () => {
+    const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+    expect(ui).toMatch(/screen\.sendWindow &&\s*!sendAt &&\s*promoSpreadNotes\(/);
+    expect(ui).toContain("voucherExpiresAt: program ? expires : null");
+    const block = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block.ts", "utf8");
+    expect(block.slice(block.indexOf("export function promoSendBlock"), block.indexOf("const count"))).not.toContain("bertahap");
   });
 });

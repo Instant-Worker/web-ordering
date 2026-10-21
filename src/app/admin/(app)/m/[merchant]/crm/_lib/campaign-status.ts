@@ -19,7 +19,7 @@ export const PROMO_PAUSED = "Pengiriman promo dijeda karena WhatsApp bermasalah.
 /** The PM CRM's sentence when the number was paused twice today (21 Oct). */
 export const PROMO_STOPPED_TODAY = "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.";
 export const WAITING_FOR_EMAIL = "Menunggu email tersambung";
-/** A promo that could not go out within a day (#587 item 6, PM decision). Not a failure. */
+/** A promo whose rest stopped trying (#593, PM CRM option A). Not a failure. */
 export const PROMO_EXPIRED = "Kedaluwarsa, tidak dikirim";
 
 export interface CampaignStatusView {
@@ -55,7 +55,7 @@ export function campaignStatus(
     // Expired is not failed: nothing went wrong in sending, it was not sent at all (#587 item 6).
     const expired = c.expired ?? 0;
     if (expired > 0 && c.queued === 0) {
-      if (reached === 0) return { label: PROMO_EXPIRED, tone: "warn", detail: "Promo ini tidak terkirim dalam 24 jam, jadi tidak dikirim lagi. Kirim promo baru kalau masih perlu." };
+      if (reached === 0) return { label: PROMO_EXPIRED, tone: "warn", detail: "Sisa promo ini tidak dikirim: WhatsApp terputus lebih dari 24 jam, vouchernya habis, atau sudah 7 hari. Kirim promo baru kalau masih perlu." };
       return { label: `Terkirim ${count(reached)}, ${count(expired)} kedaluwarsa`, tone: "warn" };
     }
     if (c.queued > 0) {

@@ -664,6 +664,12 @@ export interface CrmVouchers {
   used_at: Timestamp | null;
 }
 
+export interface CrmWhatsappOfflinePeriods {
+  ended_at: Timestamp | null;
+  id: Generated<Int8>;
+  started_at: Timestamp;
+}
+
 export interface CrmWhatsappSenders {
   first_promo_on: Timestamp | null;
   next_promo_at: Timestamp | null;
@@ -2307,6 +2313,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;

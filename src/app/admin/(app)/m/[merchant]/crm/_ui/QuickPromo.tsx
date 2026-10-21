@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -345,6 +345,19 @@ export function QuickPromo({
         {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
       </p>
       {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
+      {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
+      {screen.sendWindow &&
+        !sendAt &&
+        promoSpreadNotes({
+          recipients: audience,
+          backlog: screen.sendWindow.backlog,
+          capacity: screen.sendWindow.capacity,
+          voucherExpiresAt: program ? expires : null,
+        }).map((note) => (
+          <p key={note} className="admin-warning crm-sheet-note">
+            {note}
+          </p>
+        ))}
       {(error || (!sent && blocked)) && (
         <p className="admin-error" role="alert">
           {error ?? blocked}

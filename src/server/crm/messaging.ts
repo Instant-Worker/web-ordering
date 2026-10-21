@@ -1321,6 +1321,7 @@ export interface EmailDispatch {
 async function sendBlockedReason(
   db: CrmConn,
   message: {
+    id?: string;
     merchant_id: string;
     customer_id: string;
     channel: string;
@@ -1332,7 +1333,7 @@ async function sendBlockedReason(
   },
   now: Date,
 ): Promise<SuppressedReason | null> {
-  if (message.campaign_id && message.purpose === "marketing" && message.created_at && promoExpired(message.created_at, now)) return "promo_expired";
+  if (message.campaign_id && message.purpose === "marketing" && message.id && (await promoExpiredNow(db, message.id, now))) return "promo_expired";
   // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
   // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
   // till. Check it here, at the last moment before the provider, not at enqueue.
@@ -1379,33 +1380,83 @@ async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: 
 }
 
 /**
- * A promo that could not go out within a day is not sent later (#587 item 6, PM decision): one queued
- * while WhatsApp was off, or held by the number's guards, would otherwise reach guests days late, when
- * WhatsApp connects. It becomes "Kedaluwarsa, tidak dikirim", which is not a failure.
+ * When a queued campaign promo stops trying (#593, PM CRM option A). It becomes "Kedaluwarsa, tidak
+ * dikirim", which is not a failure:
+ * - a WhatsApp promo after 24 hours of WhatsApp being off or disconnected since it was queued
+ *   (`crm_whatsapp_offline_periods`): it would otherwise reach guests days late, when WhatsApp
+ *   connects. Time held back by the daily limit or the send hours does not count;
+ * - a promo with a voucher once the voucher has expired: the code would be dead at the till;
+ * - a promo without a voucher 7 days after it was queued.
  */
-export const PROMO_EXPIRY_HOURS = 24;
+export const PROMO_OFFLINE_HOURS = 24;
+export const PROMO_NO_VOUCHER_DAYS = 7;
 
-export function promoExpired(createdAt: Date, now: Date): boolean {
-  return now.getTime() - createdAt.getTime() >= PROMO_EXPIRY_HOURS * 3_600_000;
+/** Seconds WhatsApp was off or disconnected between `m.created_at` and `now`. */
+function offlineSecondsSince(now: Date) {
+  return sql<number>`(
+    SELECT coalesce(sum(extract(epoch FROM least(coalesce(p.ended_at, ${now}), ${now}) - greatest(p.started_at, m.created_at))), 0)
+    FROM crm_whatsapp_offline_periods p
+    WHERE coalesce(p.ended_at, ${now}) > m.created_at AND p.started_at < ${now}
+  )`;
+}
+
+/** The expiry rule above, on `crm_messages as m`. */
+function promoExpiredCondition(now: Date) {
+  return sql<boolean>`(
+    (m.voucher_id IS NULL AND m.created_at <= ${new Date(now.getTime() - PROMO_NO_VOUCHER_DAYS * 86_400_000)})
+    OR EXISTS (SELECT 1 FROM crm_vouchers v WHERE v.id = m.voucher_id AND v.merchant_id = m.merchant_id AND v.expires_at <= ${now})
+    OR (${sql.ref("m.channel")} = 'whatsapp' AND ${offlineSecondsSince(now)} >= ${PROMO_OFFLINE_HOURS * 3600})
+  )`;
+}
+
+/** Whether one queued campaign promo has expired now; asked again at send for a claimed message. */
+async function promoExpiredNow(db: CrmConn, messageId: string, now: Date): Promise<boolean> {
+  const row = await db
+    .selectFrom("crm_messages as m")
+    .select("m.id")
+    .where("m.id", "=", messageId)
+    .where(promoExpiredCondition(now))
+    .executeTakeFirst();
+  return Boolean(row);
 }
 
 /**
- * Marks every campaign promo still queued and untaken after PROMO_EXPIRY_HOURS as expired, and voids
- * the vouchers made for them, as cancelling does. Runs on each dispatch tick, with or without a
+ * Opens a period when WhatsApp cannot send (no sender, or the session is down) and closes it when it
+ * can again. Called on every dispatch tick, before expiry is decided.
+ */
+export async function recordWhatsAppAvailability(db: CrmConn, online: boolean, now: Date): Promise<void> {
+  if (online) {
+    await db.updateTable("crm_whatsapp_offline_periods").set({ ended_at: now }).where("ended_at", "is", null).where("started_at", "<=", now).execute();
+  } else {
+    await db.insertInto("crm_whatsapp_offline_periods").values({ started_at: now }).onConflict((oc) => oc.expression(sql`(true)`).where("ended_at", "is", null).doNothing()).execute();
+  }
+}
+
+/** Whether WhatsApp can send now: a sender for it, and its session not paused as disconnected. */
+async function whatsAppOnline(db: CrmConn, sender: MessageSender | null, guard: WhatsAppGuard | null, now: Date): Promise<boolean> {
+  if (!sender?.channels.includes("whatsapp")) return false;
+  if (!guard) return true;
+  const state = await db.selectFrom("crm_whatsapp_senders").select(["paused_until", "paused_reason"]).where("sender_key", "=", guard.senderKey).executeTakeFirst();
+  return !(state?.paused_reason === "session_down" && state.paused_until && state.paused_until > now);
+}
+
+/**
+ * Marks every campaign promo still queued and untaken that has expired (`promoExpiredCondition`), and
+ * voids the vouchers made for them, as cancelling does. Runs on each dispatch tick, with or without a
  * sender, so the status says so before WhatsApp connects. A message the sender already took is
  * checked again at send (`sendBlockedReason`).
  */
 export async function expireStalePromos(db: CrmConn, now: Date): Promise<number> {
   return inTransaction(db, async (trx) => {
     const expired = await trx
-      .updateTable("crm_messages")
+      .updateTable("crm_messages as m")
       .set({ status: "suppressed", suppressed_reason: "promo_expired" satisfies SuppressedReason, error: null })
-      .where("status", "=", "queued")
-      .where("purpose", "=", "marketing")
-      .where("campaign_id", "is not", null)
-      .where("claimed_at", "is", null)
-      .where("created_at", "<=", new Date(now.getTime() - PROMO_EXPIRY_HOURS * 3_600_000))
-      .returning(["merchant_id", "voucher_id"])
+      .where("m.status", "=", "queued")
+      .where("m.purpose", "=", "marketing")
+      .where("m.campaign_id", "is not", null)
+      .where("m.claimed_at", "is", null)
+      .where(promoExpiredCondition(now))
+      .returning(["m.merchant_id", "m.voucher_id"])
       .execute();
     const byMerchant = new Map<string, string[]>();
     for (const m of expired) if (m.voucher_id) byMerchant.set(m.merchant_id, [...(byMerchant.get(m.merchant_id) ?? []), m.voucher_id]);
@@ -1423,9 +1474,10 @@ export async function dispatchDueMessages(
   limit = 100,
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
+  const guard = email.whatsAppGuard ?? null;
+  await recordWhatsAppAvailability(db, await whatsAppOnline(db, sender, guard, now), now);
   await expireStalePromos(db, now);
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
-  const guard = email.whatsAppGuard ?? null;
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
   const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
   const due = await inTransaction(db, async (trx) => {
@@ -1451,7 +1503,7 @@ export async function dispatchDueMessages(
           "t.body_edited_at",
           // Needed at dispatch: the queue can span days, and a voucher that died meanwhile must not go out.
           "m.voucher_id",
-          // A promo older than PROMO_EXPIRY_HOURS does not go out at all (#587 item 6).
+          // An expired promo does not go out at all (#593, `promoExpiredCondition`).
           "m.campaign_id",
           "m.created_at",
         ]);
