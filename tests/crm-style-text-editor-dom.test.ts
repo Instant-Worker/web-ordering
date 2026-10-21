@@ -199,6 +199,40 @@ describe("Isi pesan editor (#539)", () => {
       expect(save).toHaveBeenLastCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: `${MINE} Sampai jumpa.` });
     });
 
+    it("keeps the words and says so when the save on the way out is refused (#555 review)", async () => {
+      const save = vi.fn(async (): Promise<EditorResult> => ({ error: "Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp." }));
+      await render([text(), text({ key: "promo.birthday.formal" })], save);
+      await type(MINE);
+      await act(async () => button("Formal")!.click());
+      await wait(0);
+      expect(save).toHaveBeenCalledTimes(1);
+      await act(async () => button("Santai")!.click());
+      expect(area()!.value).toBe(MINE);
+      expect(host.textContent).toContain("Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.");
+    });
+
+    it("keeps the words when the save on the way out cannot reach the server, and drops them once a save lands", async () => {
+      let fail = true;
+      const save = vi.fn(async (input: { body: string }): Promise<EditorResult> => {
+        if (fail) throw new Error("offline");
+        return { text: text({ body: input.body, edited: true }) };
+      });
+      await render([text(), text({ key: "promo.birthday.formal" })], save);
+      await type(MINE);
+      await act(async () => button("Formal")!.click());
+      await wait(0);
+      await act(async () => button("Santai")!.click());
+      expect(area()!.value).toBe(MINE);
+      expect(host.textContent).toContain("Belum tersimpan");
+      fail = false;
+      await type(`${MINE} Sampai jumpa.`);
+      await wait(30);
+      await act(async () => button("Formal")!.click());
+      await act(async () => button("Santai")!.click());
+      expect(area()!.value).toBe(`${MINE} Sampai jumpa.`);
+      expect(host.textContent).not.toContain("Belum tersimpan");
+    });
+
     it("does not save a refused text on the way out", async () => {
       const save = saving();
       await render([text()], save);

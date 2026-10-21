@@ -58,6 +58,8 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
       const hadiah = rewardSentence(
         { name: "", discountType: "amount", value: s.reward.amount, maxDiscount: null, minSpend: s.reward.minSpend },
         { code: CODE_MASK, expiresAt },
+        // The guest sees the code in bold on WhatsApp, so the preview does too (#555 review).
+        { bold: true },
       );
       const vars = { nama: name, cabang: senderNameFor(names, null), hadiah, berlaku_sampai: formatDateId(expiresAt) };
       const birthday = s.kind === "birthday_week";

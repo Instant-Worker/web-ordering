@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { STYLE_TEXT_MAX, STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel, type StyleTextLock } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
+import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 
 /** One style's text on one channel, as the server sends it (`StyleText` in src/server/crm/styles.ts). */
 export interface EditorText {
@@ -101,7 +102,7 @@ function fill(text: string, values: Record<string, string>): string {
 
 /** *x* shown bold, as WhatsApp does. */
 function whatsAppText(text: string): ReactNode[] {
-  return text.split(/\*([^*\n]+)\*/g).map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part));
+  return whatsAppRuns(text).map((run, i) => (run.bold ? <strong key={i}>{run.text}</strong> : run.text));
 }
 
 type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "invalid"; message: string } | { kind: "failed"; message: string };
@@ -139,6 +140,8 @@ export function StyleTextEditor({
   const [style, setStyle] = useState(items[0]?.styles[0] ?? "santai");
   const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
   const [state, setState] = useState<SaveState>({ kind: "idle" });
+  // Words whose save on the way out failed, per slot: shown again with the reason instead of lost.
+  const [unsaved, setUnsaved] = useState(() => new Map<string, { subject: string; body: string; message: string }>());
   const [undo, setUndo] = useState<{ key: string; channel: StyleTextChannel; subject: string | null; body: string } | null>(null);
   const [pane, setPane] = useState<"edit" | "preview">("edit");
   const area = useRef<HTMLTextAreaElement>(null);
@@ -149,13 +152,25 @@ export function StyleTextEditor({
   const activeStyle = item && item.styles.includes(style) ? style : (item?.styles[0] ?? "santai");
   const key = item ? item.keyOf(activeStyle) : "";
   const current = store.get(slot(channel, key));
-  const subject = draft?.subject ?? current?.subject ?? "";
-  const body = draft?.body ?? current?.body ?? "";
+  const kept = draft ? undefined : unsaved.get(slot(channel, key));
+  const subject = draft?.subject ?? kept?.subject ?? current?.subject ?? "";
+  const body = draft?.body ?? kept?.body ?? current?.body ?? "";
+  const shownState: SaveState = kept ? { kind: "failed", message: kept.message } : state;
   const variables = STYLE_VARIABLES[styleVariableSet(key)];
   const editable = canEdit && current !== undefined && current.lock === null;
   const system = systemTexts.find((s) => s.id === systemId) ?? null;
 
-  const keep = (text: EditorText) => setStore((map) => new Map(map).set(slot(text.channel, text.key), text));
+  const forget = (at: string) =>
+    setUnsaved((map) => {
+      if (!map.has(at)) return map;
+      const next = new Map(map);
+      next.delete(at);
+      return next;
+    });
+  const keep = (text: EditorText) => {
+    setStore((map) => new Map(map).set(slot(text.channel, text.key), text));
+    forget(slot(text.channel, text.key));
+  };
 
   // The text waiting for its pause before it saves. Leaving it (another style, channel or message, a
   // route change, a reload or a hidden tab) saves it at once instead of dropping it (QA smoke of #555).
@@ -169,9 +184,17 @@ export function StyleTextEditor({
       const input = pending.current;
       pending.current = null;
       if (!input) return;
+      const at = slot(input.channel, input.key);
+      const failed = (message: string) =>
+        setUnsaved((map) => new Map(map).set(at, { subject: input.subject ?? "", body: input.body, message: `${message} Teks Anda masih di sini.` }));
       void save(input).then(
-        (result) => result.text && setStore((map) => new Map(map).set(slot(result.text!.channel, result.text!.key), result.text!)),
-        () => undefined,
+        (result) => {
+          if (result.error || !result.text) return failed(result.error ?? "Belum tersimpan. Coba lagi.");
+          const saved = result.text;
+          setStore((map) => new Map(map).set(slot(saved.channel, saved.key), saved));
+          forget(at);
+        },
+        () => failed("Belum tersimpan. Periksa koneksi, lalu coba lagi."),
       );
     };
   });
@@ -208,6 +231,7 @@ export function StyleTextEditor({
 
   const change = (next: { subject: string; body: string }) => {
     setDraft(next);
+    forget(slot(channel, key));
     setUndo(null);
     if (timer.current) clearTimeout(timer.current);
     pending.current = null;
@@ -233,6 +257,7 @@ export function StyleTextEditor({
 
   const restore = async () => {
     if (timer.current) clearTimeout(timer.current);
+    forget(slot(channel, key));
     pending.current = null;
     setState({ kind: "saving" });
     const result = await reset({ key, channel });
@@ -275,13 +300,13 @@ export function StyleTextEditor({
       : "";
 
   const status =
-    state.kind === "invalid"
-      ? `${state.message} Teks belum disimpan; pesan tetap memakai versi terakhir yang benar.`
-      : state.kind === "failed"
-        ? state.message
-        : state.kind === "saving"
+    shownState.kind === "invalid"
+      ? `${shownState.message} Teks belum disimpan; pesan tetap memakai versi terakhir yang benar.`
+      : shownState.kind === "failed"
+        ? shownState.message
+        : shownState.kind === "saving"
           ? "Menyimpan…"
-          : state.kind === "saved"
+          : shownState.kind === "saved"
             ? "Tersimpan otomatis"
             : "";
 
@@ -446,7 +471,7 @@ export function StyleTextEditor({
                       ))}
                     </ul>
                   </div>
-                  <p id={ids.status} role="status" aria-live="polite" className={state.kind === "invalid" || state.kind === "failed" ? "admin-error" : "admin-muted"}>
+                  <p id={ids.status} role="status" aria-live="polite" className={shownState.kind === "invalid" || shownState.kind === "failed" ? "admin-error" : "admin-muted"}>
                     {status}
                   </p>
                   <div className="crm-texts-actions">
