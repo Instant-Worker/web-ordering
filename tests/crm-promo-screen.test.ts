@@ -184,6 +184,8 @@ describe("a promo spread over days by the daily limit (#593, PM CRM)", () => {
     expect(SPREAD_VOUCHER_WARNING).toBe("Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.");
     const { NONE_BEFORE_END_VOUCHER } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
     expect(NONE_BEFORE_END_VOUCHER).toBe("Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.");
+    const { NONE_BEFORE_END_NO_VOUCHER } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(NONE_BEFORE_END_NO_VOUCHER).toBe("Belum bisa dikirim: jatah WhatsApp 7 hari ke depan sudah terpakai promo lain. Coba lagi besok.");
     expect(SPREAD_NO_VOUCHER_WARNING).toBe("Sebagian tamu tidak akan menerima promo karena promo tanpa voucher berhenti dikirim setelah 7 hari. Kecilkan kelompok.");
     expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("promoCapacity(crm, guard.config, guard.senderKey, now, PROMO_MAX_VALID_DAYS + 1)");
   });

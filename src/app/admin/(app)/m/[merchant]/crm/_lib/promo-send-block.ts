@@ -83,7 +83,8 @@ export function sendAgainNote(waiting: number): string {
 
 /** Nobody can be reached before the promo ends: Kirim is off (QA on #604). */
 export const NONE_BEFORE_END_VOUCHER = "Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.";
-export const NONE_BEFORE_END_NO_VOUCHER = `Tidak ada tamu yang bisa dikirimi sebelum promo berakhir: antrean promo WhatsApp penuh selama ${PROMO_NO_VOUCHER_DAYS} hari ke depan. Coba lagi nanti.`;
+// PM CRM's wording for a promo without a voucher, whose life is fixed at 7 days (b11eb09b).
+export const NONE_BEFORE_END_NO_VOUCHER = `Belum bisa dikirim: jatah WhatsApp ${PROMO_NO_VOUCHER_DAYS} hari ke depan sudah terpakai promo lain. Coba lagi besok.`;
 
 type SpreadState = { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; promoEndsAt: Date; voucher: boolean };
 
