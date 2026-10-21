@@ -435,9 +435,11 @@ jobs:
       && needs.report.result == 'success'
     runs-on: self-hosted
     timeout-minutes: 40
-    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked.
+    # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, and lists the
+    # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571).
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     concurrency:
       group: deploy-servana
@@ -571,7 +573,11 @@ jobs:
           # was closed without merging), $2 the status of compare/<its merge commit>...<SHA>. Its code
           # is in the tree about to deploy when the merge commit is an ancestor of SHA (ahead/identical).
           dnm_holds() {
-            [ -n "$1" ] && [ "$1" != "null" ] && { [ "$2" = "ahead" ] || [ "$2" = "identical" ]; }
+            was_merged "$1" && { [ "$2" = "ahead" ] || [ "$2" = "identical" ]; }
+          }
+          # Whether a closed pull request was merged, from its merged_at (empty or null when it was not).
+          was_merged() {
+            [ -n "$1" ] && [ "$1" != "null" ]
           }
 
           # HARD MODE (asked for on 2026-09-27): a block is not cleared by a later merge. We judge the
@@ -639,7 +645,7 @@ jobs:
             held="$(fetch "${api}/issues?labels=do-not-merge&state=closed&per_page=100&page=${page}")"
             while read -r pr merged_at; do
               [ -n "${pr:-}" ] || continue
-              dnm_holds "${merged_at}" ahead || continue   # closed without merging: nothing to compare
+              was_merged "${merged_at}" || continue
               merge_sha="$(fetch "${api}/pulls/${pr}" | jq -r '.merge_commit_sha // ""')"
               [ -n "${merge_sha}" ] || continue
               status="$(fetch "${api}/compare/${merge_sha}...${SHA}" | jq -r '.status')"

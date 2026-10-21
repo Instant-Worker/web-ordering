@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Fixtures for the deploy gate in .github/workflows/ci.yml ("Refuse a deploy the reviewer blocked"):
 # `deploy_block` (what a review label on a pull request in the window holds production with) and
-# `dnm_holds` (whether a merged `do-not-merge` pull request holds it, judged by ancestry).
+# `dnm_holds` (whether a merged `do-not-merge` pull request holds it, judged by ancestry) and
+# `was_merged` (whether a closed pull request merged at all).
 # Runs the functions as written in the workflow, so the test and the gate cannot drift apart.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/../.." && pwd)"
-for fn in deploy_block dnm_holds; do
+for fn in deploy_block dnm_holds was_merged; do
   eval "$(sed -n "/^          ${fn}() {/,/^          }/p" "${here}/.github/workflows/ci.yml")"
   declare -F "${fn}" >/dev/null || { echo "${fn} not found in ci.yml"; exit 1; }
 done
