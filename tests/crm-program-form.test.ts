@@ -245,10 +245,13 @@ describe("no leftover poin words or levels on Studio screens in stamp mode (#573
     expect(page).toMatch(/\{!stampMode && customer\.tier && \(\s*<Ring/);
   });
 
-  it("counts live stamps on the customer page, as the guest card does (review 5594572092 minor 2)", () => {
-    const page = read(`${CRM}/customers/[customerId]/page.tsx`);
-    expect(page).toMatch(/openStamps\(/);
-    expect(page).toContain("stampProgress(liveStamps, perCard)");
+  // The live count itself is rendered from the database in tests/crm-stamp-studio.test.ts (#574 review, minor 4).
+  it("draws the customer page's stamp line and the list's count through the rendered components", () => {
+    expect(read(`${CRM}/customers/[customerId]/page.tsx`)).toMatch(/<StampProgress live=\{liveStamps\}/);
+    const list = read(`${CRM}/customers/page.tsx`);
+    expect(list).toMatch(/<ListLoyaltyHead stampMode=\{stampMode\}/);
+    expect(list).toMatch(/<ListLoyaltyCells stampMode=\{stampMode\}/);
+    expect(list).toMatch(/<PanelLoyaltyFacts stampMode=\{stampMode\}/);
   });
 
   it("names the guest button and the history in the programme's unit on Poin & hadiah", () => {

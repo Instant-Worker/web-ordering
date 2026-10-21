@@ -250,7 +250,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
         if (random() < 0.1) deliveries.push(states[states.length - 1]);
         if (random() < 0.05 && states.length === 2) deliveries.splice(0, 2, states[1], states[0], states[1]);
         for (const state of deliveries) {
-          await applyOrderSnapshot(crm, state, new Date(t.getTime() + 30 * 60_000));
+          await applyOrderSnapshot(crm, state, new Date(t.getTime() + 30 * 60_000), { rewardOnSale: ALWAYS_ON_SALE });
           applied++;
         }
         finals.set(snap.orderId, states[states.length - 1]);

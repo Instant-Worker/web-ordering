@@ -102,7 +102,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       tebet = [menu.storeIds[0]];
       blokM = [menu.storeIds[1]];
       const order = async (phone: string, storeIndex: number, dish: string, days: number) =>
-        (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, storeIndex, lines: [{ dish }], at: at(days) }), at(days))).customerId!;
+        (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, storeIndex, lines: [{ dish }], at: at(days) }), at(days), { rewardOnSale: ALWAYS_ON_SALE })).customerId!;
       ani = await order("081300000001", 0, "Kopi Susu", 0);
       budi = await order("081300000002", 1, "Rice Bowl Beef Teriyaki", 0);
       citra = await order("081300000003", 0, "Croissant", 1);
@@ -258,7 +258,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
     });
 
     it("needs a verified number to trade points for a reward", async () => {
-      const customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081300000077", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(5) }), at(5)))
+      const customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081300000077", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(5) }), at(5), { rewardOnSale: ALWAYS_ON_SALE }))
         .customerId!;
       const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Hadiah croissant", discountType: "free_dish", value: 0, freeDishId: menu.dishes.Croissant.id, pointsCost: 5 });
       const attempt = redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(5) });

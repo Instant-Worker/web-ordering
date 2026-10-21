@@ -386,7 +386,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah Blok M", pointsCost: 50, storeIds: [otherStore] });
       await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah Gold", pointsCost: 50, minTierRank: 2 });
 
-      const summary = await guestLoyalty(crm, { merchantId: MERCHANT, storeId: STORE, phone, now: NOON });
+      const summary = await guestLoyalty(crm, { merchantId: MERCHANT, storeId: STORE, phone, now: NOON, rewardOnSale: ALWAYS_ON_SALE });
       expect(summary).toMatchObject({ active: true, requiresVerification: true });
       expect(summary.member).toMatchObject({ firstName: "Rani", points: 250, pointsValue: 25_000, tier: { name: "Pelanggan", rank: 0 }, nextTier: { name: "Silver", remainingSpend: 1_000_000 } });
       expect(summary.member!.nextExpiry?.points).toBe(250);
@@ -397,7 +397,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
 
       // Other merchants' members are not found by the same number.
       const otherMerchant = (await db.insertInto("merchants").values({ name: "Kopi Lain", slug: "kopi-lain" }).returning("id").executeTakeFirstOrThrow()).id;
-      expect((await guestLoyalty(crm, { merchantId: otherMerchant, storeId: STORE, phone, now: NOON })).member).toBeNull();
+      expect((await guestLoyalty(crm, { merchantId: otherMerchant, storeId: STORE, phone, now: NOON, rewardOnSale: ALWAYS_ON_SALE })).member).toBeNull();
     });
 
     it("buys a reward once per tap, however often the tap is repeated", async () => {
