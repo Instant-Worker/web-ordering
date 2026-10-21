@@ -4,8 +4,8 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points";
-import { PROGRAM_DEFAULTS, PROGRAM_SWITCHED_NOTE, PROGRAM_MODE_LOCKED, ensureProgram, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
+import { creditPoints, debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points";
+import { PROGRAM_DEFAULTS, PROGRAM_MODE_LOCKED, ensureProgram, modeLockedMessage, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
 import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
 import { guestLoyalty, markPhoneVerified } from "@/server/crm/guest";
@@ -109,41 +109,55 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     expect((await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) })).mode).toBe("stamps");
   });
 
-  it("zeroes hidden points with a ledger entry when the programme was never saved and nobody redeemed (decision 2)", async () => {
+  it("refuses the switch for a never-saved programme once any customer holds points (PM CRM, 2026-10-20 22:49)", async () => {
     const menu = await merchant("stempel-belum-disimpan");
     const customerId = await memberWithPoints(menu);
     expect(await balance(customerId)).toBeGreaterThan(0);
-    const saved = await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) });
-    expect(saved.mode).toBe("stamps");
-    expect(await balance(customerId)).toBe(0);
-    const ledger = await listLedger(crm, menu.merchantId, customerId);
-    expect(ledger[0]).toMatchObject({ kind: "adjust", note: PROGRAM_SWITCHED_NOTE });
-    expect(ledger[0].points).toBeLessThan(0);
-    expect(PROGRAM_SWITCHED_NOTE).toBe("Program diganti sebelum dimulai");
-    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
-
-    // The first save closes the exception: switching back now meets the strict lock only if someone holds points.
-    await memberWithPoints(menu, at(2));
-    await expect(saveProgram(crm, menu.merchantId, PROGRAM_DEFAULTS)).rejects.toThrow(PROGRAM_MODE_LOCKED);
+    await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) })).rejects.toThrow(
+      "Mode tidak bisa diganti karena 1 pelanggan sudah memegang poin.",
+    );
+    const row = await crm.selectFrom("crm_programs").select(["mode", "saved_at"]).where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow();
+    expect(row).toEqual({ mode: "points", saved_at: null });
+    expect(await balance(customerId)).toBe(5);
+    expect((await listLedger(crm, menu.merchantId, customerId)).map((entry) => entry.kind)).toEqual(["earn"]);
   });
 
-  it("leaves a balance of exactly 0 when some of the hidden points were already past their date (review 5592637619, minor 1)", async () => {
+  it("refuses the switch for the Nostro seed shape: 279 customers holding 12.635 points, never saved, nothing redeemed (guard)", async () => {
+    const menu = await merchant("stempel-seed-nostro");
+    const rows = await crm
+      .insertInto("crm_customers")
+      .values(Array.from({ length: 279 }, () => ({ merchant_id: menu.merchantId })))
+      .returning("id")
+      .execute();
+    // 12.635 = 199 × 45 + 80 × 46.
+    await inTransaction(crm, async (trx) => {
+      for (const [index, { id }] of rows.entries()) {
+        const points = index < 80 ? 46 : 45;
+        await creditPoints(trx, { merchantId: menu.merchantId, customerId: id, kind: "earn", points, idempotencyKey: `seed:${id}`, now: at(0), expiresAt: at(365) });
+      }
+    });
+    const total = async () =>
+      Number(
+        (await crm.selectFrom("crm_customers").select((eb) => eb.fn.sum<string>("points_balance").as("sum")).where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow()).sum,
+      );
+    expect(await total()).toBe(12_635);
+    expect(await modeSwitchState(crm, menu.merchantId)).toEqual({ state: "locked", holders: 279 });
+
+    await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) })).rejects.toThrow(PROGRAM_MODE_LOCKED);
+    await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) })).rejects.toThrow(
+      "Mode tidak bisa diganti karena 279 pelanggan sudah memegang poin.",
+    );
+    expect(await total()).toBe(12_635);
+    expect((await readProgram(crm, menu.merchantId))?.mode ?? "points").toBe("points");
+    const adjusts = await crm.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", menu.merchantId).where("kind", "<>", "earn").execute();
+    expect(adjusts).toEqual([]);
+  });
+
+  it("refuses the switch while only points past their date are left unswept: they still count as held until the nightly job", async () => {
     const menu = await merchant("stempel-poin-lewat");
-    const phone = nextPhone();
-    // 5 points earned now expire after 12 months; 5 more, earned a year later, are still live at the switch.
-    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(0) }), at(0));
-    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(380) }), at(380));
-    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, at(380)))!.customerId;
-    expect(await balance(customerId)).toBe(10);
-    await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(390) });
-    expect(await balance(customerId)).toBe(0);
-    const kinds = (await listLedger(crm, menu.merchantId, customerId)).map((entry) => [entry.kind, entry.points]);
-    expect(kinds).toEqual(expect.arrayContaining([["expire", -5], ["adjust", -5]]));
-    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
-    // The guest's card starts empty: the old points are not drawn as stamps.
-    const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
-    const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(391) });
-    expect(view.member?.stampCard?.filled).toBe(0);
+    const customerId = await memberWithPoints(menu, at(0));
+    await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(400) })).rejects.toThrow(PROGRAM_MODE_LOCKED);
+    expect(await balance(customerId)).toBe(5);
   });
 
   it("keeps the strict lock for a never-saved programme once any customer redeemed (PM condition on decision 2)", async () => {
@@ -155,7 +169,6 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     );
     await expect(saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) })).rejects.toThrow(PROGRAM_MODE_LOCKED);
     expect(await balance(customerId)).toBeGreaterThan(0);
-    expect((await listLedger(crm, menu.merchantId, customerId)).map((entry) => entry.note)).not.toContain(PROGRAM_SWITCHED_NOTE);
   });
 
   describe("earning in stamp mode (#405 unit 3)", () => {
@@ -453,13 +466,14 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
   });
 
   describe("what Poin & hadiah says about switching (#405 unit 6)", () => {
-    it("is free with no balances, zeroes hidden points before the first save, and is locked after it", async () => {
+    it("is free with no balances and locked with the holder count from the first balance, saved or not", async () => {
       const menu = await merchant("status-ganti-mode");
-      expect(await modeSwitchState(crm, menu.merchantId)).toBe("free");
+      expect(await modeSwitchState(crm, menu.merchantId)).toEqual({ state: "free", holders: 0 });
       await memberWithPoints(menu);
-      expect(await modeSwitchState(crm, menu.merchantId)).toBe("zero");
+      await memberWithPoints(menu);
+      expect(await modeSwitchState(crm, menu.merchantId)).toEqual({ state: "locked", holders: 2 });
       await saveProgram(crm, menu.merchantId, PROGRAM_DEFAULTS);
-      expect(await modeSwitchState(crm, menu.merchantId)).toBe("locked");
+      expect(await modeSwitchState(crm, menu.merchantId)).toEqual({ state: "locked", holders: 2 });
     });
 
     it("is locked before the first save once anyone redeemed (PM condition)", async () => {
@@ -468,7 +482,18 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       await inTransaction(crm, (trx) =>
         debitPoints(trx, { merchantId: menu.merchantId, customerId, kind: "redeem", points: 1, idempotencyKey: `redeem-state:${customerId}`, now: at(0) }),
       );
-      expect(await modeSwitchState(crm, menu.merchantId)).toBe("locked");
+      expect((await modeSwitchState(crm, menu.merchantId)).state).toBe("locked");
+    });
+
+    it("words the reason in the current unit, with the count", () => {
+      expect(modeLockedMessage({ state: "locked", holders: 279 }, "points")).toBe(
+        "Mode tidak bisa diganti karena 279 pelanggan sudah memegang poin. Hubungi dukungan Servana.",
+      );
+      expect(modeLockedMessage({ state: "locked", holders: 1_204 }, "stamps")).toBe(
+        "Mode tidak bisa diganti karena 1.204 pelanggan sudah memegang stempel. Hubungi dukungan Servana.",
+      );
+      expect(modeLockedMessage({ state: "locked", holders: 0 }, "points")).toContain(PROGRAM_MODE_LOCKED);
+      expect(modeLockedMessage({ state: "free", holders: 0 }, "points")).toBeNull();
     });
   });
 });

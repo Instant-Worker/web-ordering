@@ -163,9 +163,15 @@ describe("Poin & hadiah offers the stamp card (#405 unit 6)", () => {
     }
   });
 
-  it("shows the locked reason and support contact instead of a switch that would fail", () => {
-    expect(source).toContain("PROGRAM_MODE_LOCKED");
+  it("shows the locked reason with the customer count instead of a switch that would fail", () => {
+    expect(source).toMatch(/modeLockedMessage\(/);
     expect(source).toMatch(/modeSwitchState\(/);
+  });
+
+  it("never announces that a switch would take customers' points away (PM CRM, 2026-10-20 22:49)", () => {
+    expect(source).not.toMatch(/Program diganti sebelum dimulai/);
+    expect(source).not.toMatch(/dihapus/);
+    expect(source).not.toMatch(/"zero"/);
   });
 });
 

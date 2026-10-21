@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { identifyCustomer } from "@/server/crm/customers";
-import { readProgram, readSavedProgram } from "@/server/crm/program";
+import { PROGRAM_MODE_LOCKED, readProgram, readSavedProgram } from "@/server/crm/program";
 import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popularDishIds, undoSetupRun } from "@/server/crm/starter";
 import { MESSAGE_STYLES, automationStyleKey, findStyle } from "@/server/crm/styles";
 import { issueVoucher } from "@/server/crm/vouchers";
@@ -208,6 +208,18 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
       expect(await readSavedProgram(crm, m.merchantId)).toBeNull();
       expect(await readProgram(crm, m.merchantId)).toMatchObject({ mode: "points", stampRewardProgramId: null });
       expect((await counts(m.merchantId)).rewards).toEqual([]);
+    });
+
+    it("refuses the stamp preset once a customer holds points, though the programme was never saved (PM CRM, 22:49)", async () => {
+      const m = await fresh("starter-stempel-terkunci");
+      const phone = "081299970001";
+      await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: NOW }), NOW);
+      const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, NOW))!.customerId;
+      await expect(applyStarterPack(crm, m.merchantId, stampInput(m, "starter-stamp-locked"), names(m), NOW)).rejects.toThrow(PROGRAM_MODE_LOCKED);
+      const after = await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", customerId).executeTakeFirstOrThrow();
+      expect(Number(after.points_balance)).toBe(5);
+      expect(await readProgram(crm, m.merchantId)).toMatchObject({ mode: "points" });
+      expect(await listSetupRuns(crm, m.merchantId)).toEqual([]);
     });
 
     it("leaves the points preset in points mode with a catalogue reward (reverse case)", async () => {
