@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { hasPermission } from "@/server/auth/policy";
+import { studioLandingHref } from "@/lib/studio/nav";
 import { requireMerchant } from "@/server/auth/session";
 import { NegativeStockNotice } from "@/components/admin/NegativeStockNotice";
 import { PaymentFallbackBanner } from "@/components/admin/PaymentFallbackBanner";
@@ -32,9 +33,8 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
   const performance = await homePerformance(getDb(), access, () => storeReach(access.merchantId, access.membershipId));
   if (!performance) {
     const base = `/admin/m/${slug}`;
-    if (hasPermission(access, "menu.read")) redirect(`${base}/menu`);
-    if (hasPermission(access, "store.read")) redirect(`${base}/stores`);
-    redirect(`${base}/setup`);
+    // The first page they may use; a CRM-only role used to fall through to the sign-up steps and loop (#548).
+    redirect(studioLandingHref(base, (code) => hasPermission(access, code)) ?? `${base}/setup`);
   }
   // "Siap terima pesanan" for staff who can act on it, until every step is done (#159).
   // Counted in the stores this person manages, the same scope "Hapus pesanan uji" deletes in.

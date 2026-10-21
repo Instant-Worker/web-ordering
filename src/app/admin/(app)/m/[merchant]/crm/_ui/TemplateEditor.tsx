@@ -117,8 +117,9 @@ export function TemplateEditor({
         <ul className="crm-vars">
           {variables.map((v) => (
             <li key={v.key}>
-              <button type="button" onClick={() => insert(v.key)} title={v.label}>
-                {`{{${v.key}}}`}
+              {/* The owner reads the name; the {{token}} is what goes into the text (QA on #551: "Nama tier"). */}
+              <button type="button" onClick={() => insert(v.key)} title={`{{${v.key}}}`}>
+                {v.label}
               </button>
             </li>
           ))}

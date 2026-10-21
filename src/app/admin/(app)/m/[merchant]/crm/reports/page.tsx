@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { reportContact } from "@/server/crm/contact";
@@ -48,6 +48,8 @@ export default async function MemberReportPage({
   const filters = parseMemberFilters(query);
   const page = parsePage(query);
   const mayShowContact = canSeeFullContact(access);
+  // The file is the owner\'s alone (#550); the route refuses everyone else too.
+  const mayExport = await customerExportAllowed(access);
   const fullContact = fullContactAllowed(access, wantsFullContact(query));
   const [tiers, storeNames, result] = await Promise.all([
     listTiers(crm, access.merchantId),
@@ -92,11 +94,11 @@ export default async function MemberReportPage({
         <div>
           <h1>Laporan pelanggan</h1>
           <p className="admin-muted">
-            {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
+            {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {!mayExport ? (fullContact ? "Kontak ditampilkan lengkap." : "Kontak disamarkan.") : fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua cabang."}
           </p>
         </div>
-        <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />
+        {mayExport && <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />}
       </header>
 
 

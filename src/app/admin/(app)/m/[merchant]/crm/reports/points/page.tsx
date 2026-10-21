@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { reportContact } from "@/server/crm/contact";
@@ -55,6 +55,8 @@ export default async function PointsReportPage({
   const filters = parsePointsFilters(query);
   const page = parsePage(query);
   const mayShowContact = canSeeFullContact(access);
+  // The file is the owner\'s alone (#550); the route refuses everyone else too.
+  const mayExport = await customerExportAllowed(access);
   const fullContact = fullContactAllowed(access, wantsFullContact(query));
   const [summary, ledger, storeNames] = await Promise.all([
     pointsSummary(crm, access.merchantId, filters, storeScope),
@@ -117,7 +119,7 @@ export default async function PointsReportPage({
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola."}
           </p>
         </div>
-        <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} total={ledger.total} />
+        {mayExport && <ExportLink href={`${crmBase}/reports/export?${exportParams.toString()}`} total={ledger.total} />}
       </header>
 
 

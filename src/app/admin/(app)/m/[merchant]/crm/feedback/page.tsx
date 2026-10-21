@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
+import { contactView } from "../_lib/contact";
 import { hasPermission } from "@/server/auth/policy";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { storesInScope } from "@/server/crm/scope";
@@ -38,7 +39,8 @@ export default async function FeedbackPage({
   const page = Math.max(1, Math.min(10_000, Math.trunc(Number(query.page)) || 1));
   const [summary, list, settings] = await Promise.all([
     feedbackSummary(db, access.merchantId, filter, storeScope),
-    listFeedback(db, access.merchantId, filter, storeScope, { page, pageSize: PAGE_SIZE }),
+    // The guest's own contact, in full for their branch's manager only (#550, `feedbackContact`).
+    listFeedback(db, access.merchantId, filter, storeScope, { page, pageSize: PAGE_SIZE }, contactView(access)),
     getFeedbackSettings(db, access.merchantId),
   ]);
   // The switch and the review link apply to every store, so staff limited to some stores only view them.
@@ -191,7 +193,7 @@ export default async function FeedbackPage({
                     {row.contactChannel && row.contactValue && (
                       <small className="feedback-contact">
                         Minta dihubungi lewat {CONTACT_LABELS[row.contactChannel] ?? row.contactChannel}: {row.contactValue}
-                        {contactLink(row.contactChannel, row.contactValue) && (
+                        {!row.contactMasked && contactLink(row.contactChannel, row.contactValue) && (
                           <a
                             href={contactLink(row.contactChannel, row.contactValue)!}
                             className="admin-button admin-button-link"
