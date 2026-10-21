@@ -128,7 +128,7 @@ async function run(action: CrmAction, slug: string, permission: string, change: 
 // ---------------------------------------------------------------- Programme and tiers
 
 export async function saveProgramAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("program_saved", slug, "crm.write", async ({ crm, merchantId, storeScope, access }) => {
+  return run("program_saved", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "program poin");
     await saveProgram(crm, merchantId, {
       isActive: checked(formData, "isActive"),
@@ -145,7 +145,7 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
       stampMinSpend: formData.has("stampMinSpend") ? whole(formData, "stampMinSpend", "Minimal belanja per stempel") : undefined,
       stampsPerCard: formData.has("stampsPerCard") ? whole(formData, "stampsPerCard", "Stempel per kartu") : undefined,
       stampRewardDishId: optionalUuid(formData, "stampRewardDishId"),
-    }, { dishes: new Map((await loadMenuIndex(getDb(), merchantId)).dishes.map((d) => [d.id, d.name])), membershipId: access.membershipId });
+    }, { dishes: new Map((await loadMenuIndex(getDb(), merchantId)).dishes.map((d) => [d.id, d.name])) });
   });
 }
 

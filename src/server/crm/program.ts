@@ -1,7 +1,6 @@
 import { sql } from "kysely";
 import { addMonths } from "./dates";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
-import { debitPoints, expireCustomerLots } from "./points";
 import { CrmError } from "./errors";
 
 /** How the programme rewards visits (ADR-075): points from the amount spent, or one stamp per order. */
@@ -22,11 +21,9 @@ export const STAMPS_PER_CARD_MIN = 3;
 export const STAMPS_PER_CARD_MAX = 20;
 export const STAMP_MIN_SPEND_MAX = 10_000_000;
 
-/** Shown when the mode cannot change any more (decision 2 of #405). */
-export const PROGRAM_MODE_LOCKED =
-  "Mode tidak bisa diganti karena sudah ada pelanggan yang memegang poin atau stempel. Hubungi dukungan Servana.";
-/** The ledger note on the points a switch before the first save takes back (PM CRM's condition on #405). */
-export const PROGRAM_SWITCHED_NOTE = "Program diganti sebelum dimulai";
+/** Every locked-mode reason starts with this (ADR-075); `modeLockedMessage` adds why and the count. */
+export const PROGRAM_MODE_LOCKED = "Mode tidak bisa diganti";
+const PROGRAM_MODE_SUPPORT = "Hubungi dukungan Servana.";
 
 export interface Program {
   merchantId: string;
@@ -215,8 +212,6 @@ export interface ProgramSaveContext {
   /** Dish id to name. */
   dishes?: ReadonlyMap<string, string>;
   now?: Date;
-  /** The staff member saving, recorded on any points a switch takes back; null for a platform admin. */
-  membershipId?: string | null;
 }
 
 export function validateProgram(input: ProgramInput): void {
@@ -242,9 +237,7 @@ export function validateProgram(input: ProgramInput): void {
 
 /**
  * Saves the programme from Studio. The mode can change only while no customer of the merchant holds
- * points or stamps, or has points held at checkout (ADR-075). One exception (decision 2 of #405): a
- * programme the owner never saved has been collecting hidden points by itself; when nobody ever
- * redeemed any, the switch takes them back with an `adjust` entry the customer's history shows.
+ * points or stamps, or has points held at checkout, saved before or not (ADR-075, PM CRM 2026-10-20).
  */
 export async function saveProgram(db: CrmConn, merchantId: string, input: ProgramInput, context: ProgramSaveContext = {}): Promise<Program> {
   validateProgram(input);
@@ -254,7 +247,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
     // Two saves of one merchant wait for each other, so the lock check and the switch see the same ledger.
     const current = await trx.selectFrom("crm_programs").selectAll().where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
     const mode = input.mode ?? (isMode(current.mode) ? current.mode : "points");
-    if (mode !== current.mode) await clearForModeSwitch(trx, merchantId, current.saved_at === null, now, context.membershipId ?? null);
+    if (mode !== current.mode) await assertModeSwitchAllowed(trx, merchantId, isMode(current.mode) ? current.mode : "points");
 
     let rewardProgramId = current.stamp_reward_program_id;
     if (mode === "stamps") {
@@ -286,68 +279,44 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
   });
 }
 
+/** Whether the mode can switch now, and how many customers hold a balance if not (ADR-075). */
+export interface ModeSwitchState {
+  state: "free" | "locked";
+  holders: number;
+}
+
 /**
- * Refuses a mode switch while any customer holds points or a hold, or zeroes the hidden points of a
- * never-saved programme when nobody redeemed (decision 2 of #405 and PM CRM's condition). Points and
- * stamps share one ledger, so a balance kept across the switch would change meaning.
+ * The switch rule (PM CRM, 2026-10-20 22:49): points and stamps share one ledger, so the mode is locked
+ * as soon as one customer holds more than 0, or has points held at checkout, whether or not the
+ * programme was ever saved. A balance is never taken back to allow a switch. Lots past their date count
+ * until the nightly job closes them.
  */
-export async function clearForModeSwitch(trx: CrmTx, merchantId: string, neverSaved: boolean, now: Date, createdBy: string | null = null): Promise<void> {
-  const holders = await trx
-    .selectFrom("crm_customers")
-    .select("id")
-    .where("merchant_id", "=", merchantId)
-    .where("points_balance", ">", "0")
-    .orderBy("id")
-    .forUpdate()
-    .execute();
-  const state = switchState(neverSaved, holders.length > 0, await switchBlockers(trx, merchantId));
-  if (state === "free") return;
-  if (state === "locked") throw new CrmError(PROGRAM_MODE_LOCKED, "mode_locked");
-  for (const { id } of holders) {
-    // Lots past their date still count in the balance until the nightly job closes them. Close them now,
-    // so the balance is exactly 0 after the switch and no old point is drawn as a stamp (review 5592637619).
-    await expireCustomerLots(trx, merchantId, id, now);
-    const { points_balance } = await trx.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow();
-    const points = toInt(points_balance);
-    if (points <= 0) continue;
-    await debitPoints(trx, {
-      merchantId,
-      customerId: id,
-      kind: "adjust",
-      points,
-      allowPartial: true,
-      // One per switch: undoing a starter run can switch back later, under the programme row lock.
-      idempotencyKey: `program-switch:${id}:${now.getTime()}`,
-      note: PROGRAM_SWITCHED_NOTE,
-      createdBy,
-      now,
-    });
-  }
-}
-
-/** What a mode switch would do now: nothing to clear, take back hidden points, or be refused (ADR-075). */
-export type ModeSwitchState = "free" | "zero" | "locked";
-
-async function switchBlockers(db: CrmConn, merchantId: string): Promise<{ held: boolean; redeemed: boolean }> {
-  const [held, redeemed] = await Promise.all([
-    db.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", merchantId).where("status", "=", "held").executeTakeFirst(),
-    db.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", merchantId).where("kind", "=", "redeem").executeTakeFirst(),
-  ]);
-  return { held: Boolean(held), redeemed: Boolean(redeemed) };
-}
-
-function switchState(neverSaved: boolean, anyBalance: boolean, blockers: { held: boolean; redeemed: boolean }): ModeSwitchState {
-  if (!anyBalance && !blockers.held) return "free";
-  return neverSaved && !blockers.held && !blockers.redeemed ? "zero" : "locked";
-}
-
-/** For Poin & hadiah: whether the mode radios can switch, and whether a switch clears hidden points. */
 export async function modeSwitchState(db: CrmConn, merchantId: string): Promise<ModeSwitchState> {
-  const [row, holder] = await Promise.all([
-    db.selectFrom("crm_programs").select("saved_at").where("merchant_id", "=", merchantId).executeTakeFirst(),
-    db.selectFrom("crm_customers").select("id").where("merchant_id", "=", merchantId).where("points_balance", ">", "0").executeTakeFirst(),
+  const [holders, held] = await Promise.all([
+    db
+      .selectFrom("crm_customers")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("merchant_id", "=", merchantId)
+      .where("points_balance", ">", "0")
+      .executeTakeFirstOrThrow(),
+    db.selectFrom("crm_point_transactions").select("id").where("merchant_id", "=", merchantId).where("status", "=", "held").executeTakeFirst(),
   ]);
-  return switchState(!row?.saved_at, Boolean(holder), await switchBlockers(db, merchantId));
+  const count = Number(holders.count);
+  return { state: count > 0 || held ? "locked" : "free", holders: count };
+}
+
+/** The reason Poin & hadiah and a refused save show, in the unit of the current mode; null when free. */
+export function modeLockedMessage(switchState: ModeSwitchState, currentMode: LoyaltyMode): string | null {
+  if (switchState.state === "free") return null;
+  if (switchState.holders === 0) return `${PROGRAM_MODE_LOCKED} karena ada poin yang sedang ditahan untuk pesanan yang belum dibayar. ${PROGRAM_MODE_SUPPORT}`;
+  const unit = currentMode === "stamps" ? "stempel" : "poin";
+  return `${PROGRAM_MODE_LOCKED} karena ${switchState.holders.toLocaleString("id-ID")} pelanggan sudah memegang ${unit}. ${PROGRAM_MODE_SUPPORT}`;
+}
+
+/** Throws the locked reason unless the mode can switch. Call under the programme row lock (`forUpdate`). */
+export async function assertModeSwitchAllowed(trx: CrmTx, merchantId: string, currentMode: LoyaltyMode): Promise<void> {
+  const message = modeLockedMessage(await modeSwitchState(trx, merchantId), currentMode);
+  if (message) throw new CrmError(message, "mode_locked");
 }
 
 const STAMP_REWARD_NAME_MAX = 80;

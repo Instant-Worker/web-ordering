@@ -9,7 +9,7 @@ import { promoCapDays } from "@/server/crm/messaging";
 import {
   DEFAULT_PROGRAM,
   DEFAULT_TIERS,
-  PROGRAM_MODE_LOCKED,
+  modeLockedMessage,
   PROMO_CAP_MAX_DAYS,
   PROMO_CAP_MIN_DAYS,
   listTiers,
@@ -68,7 +68,8 @@ export default async function ProgramPage({
   const words = loyaltyWords(program.mode);
   const reward = program.stampRewardProgramId ? await getVoucherProgram(crm, access.merchantId, program.stampRewardProgramId) : null;
   const rewardName = menu.dishes.find((d) => d.id === reward?.freeDishId)?.name ?? null;
-  const locked = switchState === "locked";
+  const lockedReason = modeLockedMessage(switchState, program.mode);
+  const locked = lockedReason !== null;
   // Points and levels apply at every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const example = 75_000;
@@ -127,7 +128,7 @@ export default async function ProgramPage({
         <ActionForm action={saveProgramAction.bind(null, slug)} className="admin-form">
           <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }}>
             {/* Mode, item, Simpan: three clicks (#405). A locked switch sends no mode, so the saved one stays. */}
-            <fieldset className="crm-mode" disabled={locked} aria-describedby={locked ? "mode-locked" : switchState === "zero" ? "mode-zero" : undefined}>
+            <fieldset className="crm-mode" disabled={locked} aria-describedby={locked ? "mode-locked" : undefined}>
               <legend>Jenis program</legend>
               <label className="crm-mode-card">
                 <input type="radio" name="mode" value="stamps" defaultChecked={program.mode === "stamps"} />
@@ -146,13 +147,7 @@ export default async function ProgramPage({
             </fieldset>
             {locked && (
               <p id="mode-locked" className="admin-warning">
-                {PROGRAM_MODE_LOCKED}
-              </p>
-            )}
-            {switchState === "zero" && (
-              <p id="mode-zero" className="admin-muted">
-                Pelanggan sudah mengumpulkan {words.unit} sebelum program disimpan. Kalau jenis program diganti, {words.unit} itu dihapus dan
-                tercatat di riwayat pelanggan sebagai &ldquo;Program diganti sebelum dimulai&rdquo;.
+                {lockedReason}
               </p>
             )}
             {/* Fields of the other mode are hidden by CSS, so none of them carries a browser check (#511 R2). */}

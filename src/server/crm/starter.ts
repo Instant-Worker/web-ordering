@@ -2,7 +2,7 @@ import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import type { AutomationTrigger } from "./messaging";
-import { DEFAULT_PROGRAM, LOYALTY_MODES, clearForModeSwitch, ensureProgram, saveStampReward } from "./program";
+import { DEFAULT_PROGRAM, LOYALTY_MODES, assertModeSwitchAllowed, ensureProgram, saveStampReward, type LoyaltyMode } from "./program";
 import { automationStyleKey, ensureStyleTemplate, type AutomationStyle } from "./styles";
 import { saveVoucherProgram } from "./vouchers";
 
@@ -198,9 +198,9 @@ export async function applyStarterPack(
       : null;
 
     await ensureProgram(trx, merchantId);
-    // Hidden points or stamps of a programme never saved go to 0 on a switch, when nobody redeemed (#405).
+    // A switch of mode is refused once any customer holds a balance, saved or not (#405, ADR-075).
     const locked = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
-    if (locked.mode !== preset.mode) await clearForModeSwitch(trx, merchantId, true, now, input.createdBy);
+    if (locked.mode !== preset.mode) await assertModeSwitchAllowed(trx, merchantId, locked.mode as LoyaltyMode);
 
     // A full stamp card's reward is hidden and linked from the programme; a points reward is in the catalogue.
     const voucherProgramId =
@@ -305,7 +305,7 @@ export async function undoSetupRun(db: CrmConn, merchantId: string, runId: strin
     const applied = row.applied as unknown as Applied;
     const before = row.before as unknown as ProgramBefore;
 
-    await restoreProgram(trx, merchantId, before, now, undoneBy);
+    await restoreProgram(trx, merchantId, before, now);
     for (const id of applied.automationIds) await removeOrSwitchOffAutomation(trx, merchantId, id);
     await removeOrSwitchOffVoucherProgram(trx, merchantId, applied.voucherProgramId, now);
 
@@ -320,7 +320,7 @@ export async function undoSetupRun(db: CrmConn, merchantId: string, runId: strin
   });
 }
 
-async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBefore, now: Date, undoneBy: string | null) {
+async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBefore, now: Date) {
   // The row stays: points earned meanwhile keep their programme. Without saved_at, guest pages stop
   // offering points, as before the run (ADR-035).
   const columns: NonNullable<ProgramBefore> = before ?? {
@@ -333,10 +333,10 @@ async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBef
     stamps_per_card: DEFAULT_PROGRAM.stampsPerCard,
     stamp_reward_program_id: DEFAULT_PROGRAM.stampRewardProgramId,
   };
-  // Going back to the other mode follows the switch rule: what was earned since goes to 0 when nobody
-  // redeemed, otherwise the undo is refused (#405, ADR-075).
+  // Going back to the other mode follows the switch rule: refused once any customer holds a balance
+  // earned since (#405, ADR-075).
   const current = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
-  if (current.mode !== columns.mode) await clearForModeSwitch(trx, merchantId, true, now, undoneBy);
+  if (current.mode !== columns.mode) await assertModeSwitchAllowed(trx, merchantId, current.mode as LoyaltyMode);
   await trx
     .updateTable("crm_programs")
     .set({

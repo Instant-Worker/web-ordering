@@ -22,27 +22,3 @@ ALTER TABLE crm_orders ADD COLUMN earned_in text CHECK (earned_in IN ('points', 
 -- A starter-pack run records the mode it set up (0081); the stamp preset is a run too.
 ALTER TABLE crm_setup_runs DROP CONSTRAINT crm_setup_runs_mode_check;
 ALTER TABLE crm_setup_runs ADD CONSTRAINT crm_setup_runs_mode_check CHECK (mode IN ('points', 'stamps'));
-
--- A mode switch before the first save takes back hidden points with an `adjust` entry, "Program
--- diganti sebelum dimulai" (PM CRM, #405). The system writes it, so it may have no staff member when a
--- platform admin saves; such an entry is told apart by its key. The `program-switch:` prefix is reserved
--- for `clearForModeSwitch` (src/server/crm/program.ts): never reuse it for an adjust a person makes. Every other `adjust` still needs the
--- staff member and a note. The constraint is found by its definition, as in 0074.
-DO $$
-DECLARE
-  con record;
-BEGIN
-  FOR con IN
-    SELECT c.conname
-    FROM pg_constraint c
-    WHERE c.conrelid = 'crm_point_transactions'::regclass
-      AND c.contype = 'c'
-      AND pg_get_constraintdef(c.oid) ~ 'adjust.*created_by IS NOT NULL'
-  LOOP
-    EXECUTE format('ALTER TABLE crm_point_transactions DROP CONSTRAINT %I', con.conname);
-  END LOOP;
-END $$;
-
-ALTER TABLE crm_point_transactions
-  ADD CONSTRAINT crm_point_transactions_adjust_by
-    CHECK (kind <> 'adjust' OR (note IS NOT NULL AND (created_by IS NOT NULL OR idempotency_key LIKE 'program-switch:%')));

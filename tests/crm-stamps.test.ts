@@ -268,9 +268,13 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     it("never turns a refund of an order earned in points mode into a lost stamp (orders keep the mode they earned in)", async () => {
       const menu = await merchant("stempel-pesanan-lama");
       const phone = nextPhone();
-      const old = await order(menu, phone, { qty: 2 }); // points mode, never saved: 5 hidden points
+      const old = await order(menu, phone, { qty: 2 }); // points mode: 5 points
       expect(await balance(old.customerId)).toBe(5);
-      await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) }); // zeroed
+      // The switch is free only with every balance at 0, so the customer spends the 5 first.
+      await inTransaction(crm, (trx) =>
+        debitPoints(trx, { merchantId: menu.merchantId, customerId: old.customerId, kind: "redeem", points: 5, idempotencyKey: `spend:${old.customerId}`, now: at(0) }),
+      );
+      await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu), now: at(1) });
       await order(menu, phone, { when: at(2) });
       expect(await balance(old.customerId)).toBe(1);
       await order(menu, phone, { orderId: old.orderId, qty: 2, refunded: 56_000, when: at(3) });
