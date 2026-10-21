@@ -69,8 +69,10 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
       });
     }
     if (modifierOptions.length < row.min_select) complete = false;
-    // Below level 1 an optional group with nothing left to pick is not shown at all.
-    if (level > 1 && modifierOptions.length === 0) continue;
+    // A group with nothing left to pick is not shown: below level 1 always, and at level 1 when it is
+    // optional (#543). A required one stays at level 1, so the dish reads Habis and Studio can name
+    // the group (#449, shortRequiredGroups).
+    if (modifierOptions.length === 0 && (level > 1 || row.min_select === 0)) continue;
     groups.push({
       id: row.id,
       name: row.name,
