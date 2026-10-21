@@ -263,11 +263,18 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
       const raw = JSON.stringify(body);
       return handleOpenWaInbound(db, { signature: sign(raw), body, raw }, ENV, at(200), undefined, transport);
     };
-    // OpenWA has not learned the mapping yet: stored as today, the LID kept, nothing changed.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // OpenWA has not learned the mapping yet: stored as today, the LID kept, nothing changed, one trace.
     expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-1"), contacts(null).transport)).toEqual({ status: 200, outcome: "unrecognised" });
     expect(await recipientStatus(id)).toBe("pending");
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0][1]).toEqual({ sessionId: SESSION, lid: LID });
+    expect(JSON.stringify(warn.mock.calls[0])).not.toContain("AKTIFKAN");
     const api = contacts("6287832132821");
     expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-2"), api.transport)).toEqual({ status: 200, outcome: "activated" });
+    // A resolved LID leaves no trace.
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
     expect(await recipientStatus(id)).toBe("active");
     const row = await db.selectFrom("whatsapp_inbound_events").selectAll().where("provider_message_id", "=", "idem-lid-2").executeTakeFirstOrThrow();
     expect(row).toMatchObject({ from_phone: "+6287832132821", outcome: "activated", recipient_id: id });
