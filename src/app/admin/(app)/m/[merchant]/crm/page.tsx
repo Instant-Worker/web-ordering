@@ -8,6 +8,8 @@ import { recommendationPerformance } from "@/server/crm/recommendations";
 import { listCampaigns, senderModes } from "@/server/crm/messaging";
 import { monthNumbers } from "@/server/crm/month-summary";
 import { readSavedProgram } from "@/server/crm/program";
+import { loyaltyWords } from "@/server/crm/labels";
+import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { crmOverview } from "@/server/crm/reports";
 import { DailyChart, Meters } from "./_ui/Charts";
 import { CountUp } from "./_ui/CountUp";
@@ -34,6 +36,11 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const crm = crmDb(getDb());
   const now = new Date();
   const from = new Date(now.getTime() - PERIOD_DAYS * 86_400_000);
+  // The programme's mode names the badge and the cards: a stamp card says Stempel and has no levels
+  // (#587 item 4, #588). Created in the business type's mode on a first visit, as Poin & hadiah does (#575).
+  const { mode } = await ensureMerchantProgram(getDb(), access.merchantId);
+  const words = loyaltyWords(mode);
+  const stampMode = mode === "stamps";
   const [overview, reco, ready, month, program, starter, campaigns] = await Promise.all([
     crmOverview(crm, access.merchantId, from, now, storeScope),
     recommendationPerformance(crm, access.merchantId, from, storeScope),
@@ -47,12 +54,12 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   // A promo reaches customers of every store, so staff limited to some stores cannot send one.
   const canSend = hasPermission(access, "crm.campaign") && !storeScope;
   const whatsAppOn = senderModes().whatsapp !== "off";
-  const pointsOn = Boolean(program?.isActive);
+  const programOn = Boolean(program?.isActive);
   // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
   const lastPromo = canSend ? (campaigns.find((c) => c.status === "sent") ?? null) : null;
   const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off", await promoGate(crm, new Date(), await merchantTimeZones(getDb(), access.merchantId))) : null;
-  const cards = monthCards(month);
-  const levels = levelsLine(overview.tiers);
+  const cards = monthCards(month, mode);
+  const levels = stampMode ? null : levelsLine(overview.tiers);
   const shownTotal = reco.reduce((s, r) => s + r.shown, 0);
 
   return (
@@ -72,9 +79,9 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       <section className="crm-card crm-status-line crm-rise" aria-label="Status" style={{ "--i": 1 } as CSSProperties}>
         <p>
           <span>
-            Poin{" "}
-            <span className="crm-status" data-tone={pointsOn ? "good" : "warn"}>
-              {pointsOn ? "aktif" : program ? "dimatikan" : "belum dimulai"}
+            {words.title}{" "}
+            <span className="crm-status" data-tone={programOn ? "good" : "warn"}>
+              {programOn ? "aktif" : program ? "dimatikan" : "belum dimulai"}
             </span>
           </span>
           <span>
@@ -85,7 +92,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
           </span>
         </p>
         {!whatsAppOn && (
-          <p className="admin-muted">Poin tetap terkumpul, tetapi pesan dan voucher belum terkirim. Hubungi tim Servana untuk menyambungkan WhatsApp.</p>
+          <p className="admin-muted">{words.title} tetap terkumpul, tetapi pesan dan voucher belum terkirim. Hubungi tim Servana untuk menyambungkan WhatsApp.</p>
         )}
       </section>
 
@@ -93,13 +100,13 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
       <StarterPack slug={slug} card={starter} settingsHref={`${base}/program#aturan-poin`} />
       {!program && !starter && (
         <section className="crm-card crm-empty crm-rise" style={{ "--i": 2 } as CSSProperties}>
-          <strong>Mulai program poin</strong>
+          <strong>Mulai program {words.unit}</strong>
           <p>
-            Tamu otomatis terdaftar saat mengisi nomor HP atau email ketika memesan, lewat QR, kiosk, atau kasir. Poin terhitung begitu program
+            Tamu otomatis terdaftar saat mengisi nomor HP atau email ketika memesan, lewat QR, kiosk, atau kasir. {words.title} terhitung begitu program
             dimulai dan pesanan selesai.
           </p>
           <Link href={`${base}/program`} className="admin-button admin-button-link">
-            Mulai program poin
+            Mulai program {words.unit}
           </Link>
         </section>
       )}
@@ -192,7 +199,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
 
               <section className="crm-card">
                 <header>
-                  <h2>Poin</h2>
+                  <h2>{words.title}</h2>
                   <span className="admin-muted">{PERIOD_DAYS} hari terakhir</span>
                 </header>
                 <dl className="crm-facts">

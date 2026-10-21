@@ -5,8 +5,9 @@ import { crmTabs } from "@/lib/studio/crm-tabs";
  * A tab's other pages, on the tab's own page (#544 point 11). They used to be a second row of tabs;
  * now they are one quiet line of links, so no page under a tab is left without a way in.
  */
-export function TabPages({ crmBase, tabHref }: { crmBase: string; tabHref: string }) {
-  const tab = crmTabs(crmBase).find((t) => t.href === tabHref);
+/** `mode` names the history link in stempel for a stamp programme (#579 item 2). */
+export function TabPages({ crmBase, tabHref, mode }: { crmBase: string; tabHref: string; mode?: string }) {
+  const tab = crmTabs(crmBase, mode).find((t) => t.href === tabHref);
   const others = tab?.sections.filter((s) => s.href !== tabHref) ?? [];
   if (!tab || !others.length) return null;
   return (

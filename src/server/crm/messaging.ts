@@ -11,7 +11,8 @@ import { emailBlockedReason } from "./email-suppression";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
-import { refreshSegment } from "./segments";
+import { getSegment, refreshSegment } from "./segments";
+import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
@@ -487,7 +488,7 @@ export interface CampaignSummary extends CampaignInput {
    * the promo cap (they had a promo within the cap), shown apart because it is a promise kept, not a
    * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
    */
-  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed", number>;
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed" | "expired", number>;
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -509,7 +510,7 @@ export function inHoldout(campaignId: string, customerId: string, percent: numbe
   return bucket < percent;
 }
 
-const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0 };
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0, expired: 0 };
 
 export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
   const rows = await db
@@ -546,6 +547,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           (eb) => eb.fn.countAll<string>().as("n"),
           sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
           sql<string>`count(*) filter (where claimed_at is null)`.as("unclaimed"),
+          sql<string>`count(*) filter (where suppressed_reason = 'promo_expired')`.as("expired"),
         ])
         .where("merchant_id", "=", merchantId)
         .where(
@@ -564,6 +566,8 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped;
       own.capped += capped;
       if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
+      // Still among "Tidak dikirim" (suppressed); counted apart so the status can say why (#587 item 6).
+      if (c.status === "suppressed") own.expired += toInt(c.expired);
     }
     return {
       id: row.id,
@@ -753,6 +757,10 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     // "Kirim lagi" leaves out whoever the first send already brought back or still holds its voucher.
     const skip = campaign.source_campaign_id ? await sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : new Set<string>();
     const seed = campaign.holdout_seed ?? id;
+    // The comparison group is drawn once, before the first batch (#587 item 5). A campaign that started
+    // queueing before the draw existed keeps the per-customer hash it started with.
+    const draw = await drawCampaignHoldout(db, merchantId, id, { seed, percent: campaign.holdout_percent, sourceCampaignId: campaign.source_campaign_id, segmentId: campaign.segment_id, template, capDays, skip, sender }, now);
+    if (draw === "busy") continue;
     let after = "00000000-0000-0000-0000-000000000000";
     let complete = true;
     for (;;) {
@@ -782,7 +790,8 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
             campaignId: id,
             voucherProgramId: campaign.voucher_program_id,
             voucherReason: "campaign",
-            holdout: inHoldout(seed, customerId, campaign.holdout_percent),
+            // Drawn: the held-out rows exist already, so this key finds them (duplicate).
+            holdout: draw === "legacy" ? inHoldout(seed, customerId, campaign.holdout_percent) : false,
             promoCapDays: capDays,
             sender,
           });
@@ -806,10 +815,57 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
 }
 
 /**
+ * Draws a campaign's comparison group once (#587 item 5): the eligible customers of its group, and of
+ * those exactly `holdoutSize` (none under 20 people), or a "Kirim lagi"'s source group. Their rows are
+ * written as `holdout` and `holdout_drawn_at` stamped in one transaction under the merchant's
+ * messaging lock, so a send resumed in a later tick never draws again. "legacy": the campaign queued
+ * messages before the draw existed; "busy": another tick holds the lock.
+ */
+async function drawCampaignHoldout(
+  db: CrmConn,
+  merchantId: string,
+  campaignId: string,
+  c: { seed: string; percent: number; sourceCampaignId: string | null; segmentId: string; template: Template; capDays: number; skip: ReadonlySet<string>; sender?: string | SenderNames },
+  now: Date,
+): Promise<"drawn" | "legacy" | "busy"> {
+  return inTransaction(db, async (trx) => {
+    if (!(await claimMerchantMessaging(trx, merchantId))) return "busy";
+    const row = await trx.selectFrom("crm_campaigns").select("holdout_drawn_at").where("id", "=", campaignId).where("merchant_id", "=", merchantId).forUpdate().executeTakeFirst();
+    if (!row) return "busy";
+    if (row.holdout_drawn_at) return "drawn";
+    const started = await trx.selectFrom("crm_messages").select("id").where("merchant_id", "=", merchantId).where("campaign_id", "=", campaignId).limit(1).executeTakeFirst();
+    if (started) return "legacy";
+    const segment = await getSegment(trx, merchantId, c.segmentId);
+    // Never stamp "drawn" on a draw that could not happen: the screen promised a comparison group (#593 review).
+    if (!segment && c.percent > 0) throw new Error(`Campaign ${campaignId}: its group is missing, so its comparison group cannot be drawn`);
+    if (segment && c.percent > 0) {
+      const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
+      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, capDays: c.capDays, exclude: c.skip });
+      const carried = c.sourceCampaignId ? await chainHoldoutIds(trx, merchantId, c.sourceCampaignId) : undefined;
+      for (const customerId of drawHoldout(c.seed, eligible, c.percent, carried)) {
+        await enqueueMessage(trx, {
+          merchantId,
+          customerId,
+          template: c.template,
+          dedupeKey: `campaign:${campaignId}:${customerId}`,
+          now,
+          campaignId,
+          holdout: true,
+          promoCapDays: c.capDays,
+          sender: c.sender,
+        });
+      }
+    }
+    await trx.updateTable("crm_campaigns").set({ holdout_drawn_at: now }).where("id", "=", campaignId).where("merchant_id", "=", merchantId).execute();
+    return "drawn";
+  });
+}
+
+/**
  * Customers a "Kirim lagi" of `sourceCampaignId` leaves out (ADR-069): those who ordered since the
  * first send of the chain started, and those still holding an active voucher from any send of it.
  */
-export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
+async function campaignChain(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<{ chain: string[]; firstStartedAt: Date | null }> {
   const chain: string[] = [];
   let firstStartedAt: Date | null = null;
   // A send again of a send again walks back to the first send; ten hops is far more than staff make.
@@ -825,6 +881,19 @@ export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCamp
     if (row.started_at) firstStartedAt = row.started_at;
     id = row.source_campaign_id;
   }
+  return { chain, firstStartedAt };
+}
+
+/** The comparison group of a "Kirim lagi" chain: whoever any send of it kept back (#587 item 5). */
+export async function chainHoldoutIds(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<Set<string>> {
+  const { chain } = await campaignChain(db, merchantId, sourceCampaignId);
+  if (!chain.length) return new Set();
+  const rows = await db.selectFrom("crm_messages").select("customer_id").distinct().where("merchant_id", "=", merchantId).where("campaign_id", "in", chain).where("status", "=", "holdout").execute();
+  return new Set(rows.map((r) => r.customer_id));
+}
+
+export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
+  const { chain, firstStartedAt } = await campaignChain(db, merchantId, sourceCampaignId);
   if (!chain.length || !firstStartedAt) return new Set();
   const [returned, holding] = await Promise.all([
     db
@@ -1293,9 +1362,20 @@ export interface EmailDispatch {
  */
 async function sendBlockedReason(
   db: CrmConn,
-  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null; voucher_id?: string | null },
+  message: {
+    id?: string;
+    merchant_id: string;
+    customer_id: string;
+    channel: string;
+    purpose: string;
+    to_address: string | null;
+    voucher_id?: string | null;
+    campaign_id?: string | null;
+    created_at?: Date;
+  },
   now: Date,
 ): Promise<SuppressedReason | null> {
+  if (message.campaign_id && message.purpose === "marketing" && message.id && (await promoExpiredNow(db, message.id, now))) return "promo_expired";
   // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
   // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
   // till. Check it here, at the last moment before the provider, not at enqueue.
@@ -1341,6 +1421,94 @@ async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: 
   return { senderName: senderNameFor(info.names, storeId), address: store?.address ?? null, contact: store?.phone ?? null };
 }
 
+/**
+ * When a queued campaign promo stops trying (#593, PM CRM option A). It becomes "Kedaluwarsa, tidak
+ * dikirim", which is not a failure:
+ * - a WhatsApp promo after 24 hours of WhatsApp being off or disconnected since it was queued
+ *   (`crm_whatsapp_offline_periods`): it would otherwise reach guests days late, when WhatsApp
+ *   connects. Time held back by the daily limit or the send hours does not count;
+ * - a promo with a voucher once the voucher has expired: the code would be dead at the till;
+ * - a promo without a voucher 7 days after it was queued.
+ */
+export const PROMO_OFFLINE_HOURS = 24;
+export const PROMO_NO_VOUCHER_DAYS = 7;
+
+/** Seconds WhatsApp was off or disconnected between `m.created_at` and `now`. */
+function offlineSecondsSince(now: Date) {
+  return sql<number>`(
+    SELECT coalesce(sum(extract(epoch FROM least(coalesce(p.ended_at, ${now}), ${now}) - greatest(p.started_at, m.created_at))), 0)
+    FROM crm_whatsapp_offline_periods p
+    WHERE coalesce(p.ended_at, ${now}) > m.created_at AND p.started_at < ${now}
+  )`;
+}
+
+/** The expiry rule above, on `crm_messages as m`. */
+function promoExpiredCondition(now: Date) {
+  return sql<boolean>`(
+    (m.voucher_id IS NULL AND m.created_at <= ${new Date(now.getTime() - PROMO_NO_VOUCHER_DAYS * 86_400_000)})
+    OR EXISTS (SELECT 1 FROM crm_vouchers v WHERE v.id = m.voucher_id AND v.merchant_id = m.merchant_id AND v.expires_at <= ${now})
+    OR (${sql.ref("m.channel")} = 'whatsapp' AND ${offlineSecondsSince(now)} >= ${PROMO_OFFLINE_HOURS * 3600})
+  )`;
+}
+
+/** Whether one queued campaign promo has expired now; asked again at send for a claimed message. */
+async function promoExpiredNow(db: CrmConn, messageId: string, now: Date): Promise<boolean> {
+  const row = await db
+    .selectFrom("crm_messages as m")
+    .select("m.id")
+    .where("m.id", "=", messageId)
+    .where(promoExpiredCondition(now))
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/**
+ * Opens a period when WhatsApp cannot send (no sender, or the session is down) and closes it when it
+ * can again. Called on every dispatch tick, before expiry is decided.
+ */
+export async function recordWhatsAppAvailability(db: CrmConn, online: boolean, now: Date): Promise<void> {
+  if (online) {
+    await db.updateTable("crm_whatsapp_offline_periods").set({ ended_at: now }).where("ended_at", "is", null).where("started_at", "<=", now).execute();
+  } else {
+    await db.insertInto("crm_whatsapp_offline_periods").values({ started_at: now }).onConflict((oc) => oc.expression(sql`(true)`).where("ended_at", "is", null).doNothing()).execute();
+  }
+}
+
+/** Whether WhatsApp can send now: a sender for it, and its session not paused as disconnected. */
+async function whatsAppOnline(db: CrmConn, sender: MessageSender | null, guard: WhatsAppGuard | null, now: Date): Promise<boolean> {
+  if (!sender?.channels.includes("whatsapp")) return false;
+  if (!guard) return true;
+  const state = await db.selectFrom("crm_whatsapp_senders").select(["paused_until", "paused_reason"]).where("sender_key", "=", guard.senderKey).executeTakeFirst();
+  return !(state?.paused_reason === "session_down" && state.paused_until && state.paused_until > now);
+}
+
+/**
+ * Marks every campaign promo still queued and untaken that has expired (`promoExpiredCondition`), and
+ * voids the vouchers made for them, as cancelling does. Runs on each dispatch tick, with or without a
+ * sender, so the status says so before WhatsApp connects. A message the sender already took is
+ * checked again at send (`sendBlockedReason`).
+ */
+export async function expireStalePromos(db: CrmConn, now: Date): Promise<number> {
+  return inTransaction(db, async (trx) => {
+    const expired = await trx
+      .updateTable("crm_messages as m")
+      .set({ status: "suppressed", suppressed_reason: "promo_expired" satisfies SuppressedReason, error: null })
+      .where("m.status", "=", "queued")
+      .where("m.purpose", "=", "marketing")
+      .where("m.campaign_id", "is not", null)
+      .where("m.claimed_at", "is", null)
+      .where(promoExpiredCondition(now))
+      .returning(["m.merchant_id", "m.voucher_id"])
+      .execute();
+    const byMerchant = new Map<string, string[]>();
+    for (const m of expired) if (m.voucher_id) byMerchant.set(m.merchant_id, [...(byMerchant.get(m.merchant_id) ?? []), m.voucher_id]);
+    for (const [merchantId, voucherIds] of byMerchant) {
+      await trx.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", merchantId).where("id", "in", voucherIds).where("status", "=", "active").execute();
+    }
+    return expired.length;
+  });
+}
+
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
@@ -1348,8 +1516,10 @@ export async function dispatchDueMessages(
   limit = 100,
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
-  if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   const guard = email.whatsAppGuard ?? null;
+  await recordWhatsAppAvailability(db, await whatsAppOnline(db, sender, guard, now), now);
+  await expireStalePromos(db, now);
+  if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
   const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
   const due = await inTransaction(db, async (trx) => {
@@ -1377,6 +1547,9 @@ export async function dispatchDueMessages(
           "t.body_edited_at",
           // Needed at dispatch: the queue can span days, and a voucher that died meanwhile must not go out.
           "m.voucher_id",
+          // An expired promo does not go out at all (#593, `promoExpiredCondition`).
+          "m.campaign_id",
+          "m.created_at",
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1414,6 +1587,10 @@ export async function dispatchDueMessages(
     const blocked = await sendBlockedReason(db, message, now);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
+      // An expired promo's voucher is withdrawn with it, as cancelling does.
+      if (blocked === "promo_expired" && message.voucher_id) {
+        await db.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", message.merchant_id).where("id", "=", message.voucher_id).where("status", "=", "active").execute();
+      }
       continue;
     }
     let body = message.body ?? "";

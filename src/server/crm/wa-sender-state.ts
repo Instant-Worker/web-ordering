@@ -263,6 +263,49 @@ export async function promoGateView(db: CrmConn, config: WaGuardConfig, senderKe
   return { paused, stoppedForDay: paused && state?.paused_reason === "repeated", capped: sentToday >= limitToday, sentToday, limitToday };
 }
 
+/** One day of the number's promo capacity, in Jakarta time (where the daily limit is counted). */
+export interface PromoCapacityDay {
+  /** Promos the number can still send that day. */
+  slots: number;
+  /** When that day's send hours end, as an ISO time. */
+  endsAt: string;
+}
+
+/**
+ * The number's promo capacity for the coming `days` days, today first (#593, PM CRM): today's
+ * remaining slots (none once today's send hours are over), then each day's warm-up limit
+ * (30/100/200 by default). Used to say "Dikirim bertahap selama N hari" before a promo is sent.
+ */
+export async function promoCapacity(db: CrmConn, config: WaGuardConfig, senderKey: string, now: Date, days = 60): Promise<PromoCapacityDay[]> {
+  const state = await db.selectFrom("crm_whatsapp_senders").selectAll().where("sender_key", "=", senderKey).executeTakeFirst();
+  const today = localDay(now, CRM_TIME_ZONE);
+  const firstPromoOn = dayText(state?.first_promo_on ?? null) ?? today;
+  const sentToday = state && dayText(state.promo_day) === today ? state.promo_count : 0;
+  const [year, month, day] = today.split("-").map(Number);
+  const out: PromoCapacityDay[] = [];
+  for (let k = 0; k < days; k++) {
+    // Jakarta is UTC+7 all year.
+    const endsAt = new Date(Date.UTC(year, month - 1, day + k, config.hours[1]) - 7 * HOUR_MS);
+    const date = localDay(new Date(Date.UTC(year, month - 1, day + k, 12) - 7 * HOUR_MS), CRM_TIME_ZONE);
+    const limit = promoDailyLimit(config, firstPromoOn, date);
+    const slots = k === 0 ? (now >= endsAt ? 0 : Math.max(0, limit - sentToday)) : limit;
+    out.push({ slots, endsAt: endsAt.toISOString() });
+  }
+  return out;
+}
+
+/** WhatsApp promos already waiting for the number, from every merchant on it: they go first. */
+export async function promoBacklog(db: CrmConn): Promise<number> {
+  const row = await db
+    .selectFrom("crm_messages")
+    .select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("status", "=", "queued")
+    .where("channel", "=", "whatsapp")
+    .where("purpose", "=", "marketing")
+    .executeTakeFirst();
+  return Number(row?.n ?? 0);
+}
+
 /**
  * The guards whenever WhatsApp is live, keyed by the OpenWA session (ADR-071). Null for the
  * development fake and while WhatsApp is off: nothing then reaches a real number.

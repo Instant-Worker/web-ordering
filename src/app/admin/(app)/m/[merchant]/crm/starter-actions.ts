@@ -15,7 +15,7 @@ import { readyStylesNow } from "./_lib/starter";
 const DENIED = "Akun Anda tidak punya izin untuk perubahan ini.";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type StarterResult = { ok: true; runId: string } | { ok: false; error: string };
+export type StarterResult = { ok: true; runId: string; triggers?: string[] } | { ok: false; error: string };
 
 /** "Pakai pengaturan yang disarankan" (#400 unit 8). The programme applies at every store, so it needs all of them. */
 export async function applyStarter(slug: string, input: { mode: string; dishId: string; creationKey: string }): Promise<StarterResult> {
@@ -34,6 +34,7 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
   const db = getDb();
   const crm = crmDb(db);
   let runId: string;
+  let triggers: string[];
   try {
     const [menu, readyStyles, unavailableDishes] = await Promise.all([loadMenuIndex(db, merchantId), readyStylesNow(crm, merchantId), loadRewardBlocks(db, merchantId)]);
     const run = await applyStarterPack(
@@ -43,6 +44,7 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
       { dishNames: new Map(menu.dishes.map((d) => [d.id, d.name])), unavailableDishes },
     );
     runId = run.id;
+    triggers = run.applied.triggers ?? [];
   } catch (error) {
     if (error instanceof CrmError) {
       trackStaffActionRejected("starter_pack_applied", context, "rule");
@@ -54,7 +56,7 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
   // Hari ini shows the pack too (#544).
   revalidatePath(`/admin/m/${slug}`);
-  return { ok: true, runId };
+  return { ok: true, runId, triggers };
 }
 
 /** "Batalkan" on the toast and in Riwayat. */

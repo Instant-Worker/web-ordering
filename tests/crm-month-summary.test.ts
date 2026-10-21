@@ -59,6 +59,16 @@ describe("Ringkasan month numbers, pure (#400 unit 9)", () => {
     expect(cards.every((c) => c.sentence.length > 0)).toBe(true);
   });
 
+  it("leaves out poin beredar for a stamp card, which has no rupiah value (#588)", () => {
+    const numbers: MonthNumbers = {
+      periods: comparablePeriods(now),
+      current: figures({ newMembers: 1, pointsValue: 320_000 }),
+      previous: figures({ pointsValue: 300_000 }),
+    };
+    expect(monthCards(numbers, "stamps").map((c) => c.key)).toEqual(["new", "returning", "revenue"]);
+    expect(monthCards(numbers, "points").map((c) => c.key)).toContain("points");
+  });
+
   it("asks for phone numbers when fewer register, and leaves points out before a programme", () => {
     const cards = monthCards({ periods: comparablePeriods(now), current: figures({ newMembers: 2 }), previous: figures({ newMembers: 5 }) });
     expect(cards.map((c) => c.key)).toEqual(["new", "returning", "revenue"]);

@@ -179,6 +179,7 @@ export interface CrmCampaigns {
   created_at: Generated<Timestamp>;
   created_by: string | null;
   creation_key: string | null;
+  holdout_drawn_at: Timestamp | null;
   holdout_percent: Generated<number>;
   holdout_seed: string | null;
   id: Generated<string>;
@@ -663,6 +664,12 @@ export interface CrmVouchers {
   source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWhatsappOfflinePeriods {
+  ended_at: Timestamp | null;
+  id: Generated<Int8>;
+  started_at: Timestamp;
 }
 
 export interface CrmWhatsappSenders {
@@ -2319,6 +2326,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
   crm_win_draws: CrmWinDraws;

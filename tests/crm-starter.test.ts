@@ -7,7 +7,7 @@ import { crmDb, type CrmDb } from "@/server/crm/db";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { identifyCustomer } from "@/server/crm/customers";
 import { PROGRAM_MODE_LOCKED, readProgram, readSavedProgram } from "@/server/crm/program";
-import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popularDishIds, undoSetupRun } from "@/server/crm/starter";
+import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popularDishIds, starterNewTriggers, undoSetupRun } from "@/server/crm/starter";
 import { MESSAGE_STYLES, automationStyleKey, findStyle } from "@/server/crm/styles";
 import { issueVoucher } from "@/server/crm/vouchers";
 import { inTransaction } from "@/server/crm/db";
@@ -172,8 +172,11 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
       .insertInto("crm_automations")
       .values({ merchant_id: waiting.merchantId, name: "Ultah sendiri", trigger: "birthday", template_id: template.id, is_active: false })
       .execute();
+    expect(await starterNewTriggers(crm, waiting.merchantId, STARTER_PRESETS.points)).toEqual(["first_order", "inactive"]);
     const second = await applyStarterPack(crm, waiting.merchantId, input(waiting, "starter-key-0006"), names(waiting), NOW);
     expect(second.applied.automationIds).toHaveLength(2);
+    // The toast names only the two the tap switched on (#587 point 2).
+    expect(second.applied.triggers).toEqual(["first_order", "inactive"]);
     await undoSetupRun(crm, waiting.merchantId, second.id, null, NOW);
     expect((await counts(waiting.merchantId)).automations).toEqual([{ trigger: "birthday", is_active: false }]);
   });
@@ -229,5 +232,34 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
       expect(await readSavedProgram(crm, m.merchantId)).toMatchObject({ mode: "points", stampRewardProgramId: null });
       expect((await counts(m.merchantId)).rewards).toEqual([{ name: "Gratis Kopi Susu", points_cost: 50, free_dish_id: m.dishes["Kopi Susu"].id, is_active: true }]);
     });
+  });
+});
+
+describe("the starter pack names its automatic messages (#587 point 2)", () => {
+  it("says on the card and in the toast which WhatsApp messages the tap switches on", async () => {
+    const { starterMessagesDone, starterMessagesPlan } = await import("@/lib/crm/starter-copy");
+    const triggers = STARTER_PRESETS.stamps.automations.map((a) => a.trigger);
+    expect(`Kartu stempel aktif dengan hadiah Americano. ${starterMessagesDone(triggers)}`).toBe(
+      "Kartu stempel aktif dengan hadiah Americano. 3 pesan otomatis dinyalakan: pesanan pertama, ulang tahun, lama tidak datang.",
+    );
+    expect(starterMessagesPlan(triggers)).toBe("Juga menyalakan 3 pesan WhatsApp otomatis: pesanan pertama, ulang tahun, lama tidak datang.");
+    // A merchant who already set up two of them gets only the one the tap adds.
+    expect(starterMessagesDone(["inactive"])).toBe("1 pesan otomatis dinyalakan: lama tidak datang.");
+    expect(starterMessagesDone([])).toBeNull();
+    expect(starterMessagesPlan([])).toBeNull();
+  });
+
+  it("puts a Matikan link to the switches in the toast, and the card line on the card", () => {
+    const card = read(`${CRM_UI}/_ui/StarterPack.tsx`);
+    expect(card).toContain("starterMessagesDone(result.triggers");
+    expect(card).toMatch(/<Link href=\{messagesHref\}>Matikan<\/Link>/);
+    expect(card).toContain("/crm/messages#pesan-otomatis");
+    expect(card).toContain("card.messagesLine");
+    expect(read(`${CRM_UI}/messages/page.tsx`)).toContain('id="pesan-otomatis"');
+    expect(read(`${CRM_UI}/starter-actions.ts`)).toContain("run.applied.triggers");
+  });
+
+  it("offers three dishes before Item lain…, so a three-item cafe sees Kopi Susu (#587 point 8)", () => {
+    expect(read(`${CRM_UI}/_lib/starter.ts`)).toContain("picks.length < STARTER_QUICK_PICKS");
   });
 });

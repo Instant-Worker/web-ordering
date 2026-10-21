@@ -1375,6 +1375,18 @@
   cursor: pointer;
 }
 
+.crm-starter-toast a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 4px;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.crm-starter-toast a:focus-visible,
 .crm-starter-toast button:focus-visible {
   outline: 3px solid #fff;
   outline-offset: 2px;
@@ -1685,6 +1697,17 @@
   padding: 12px 14px;
 }
 
+/* `.admin fieldset` zeroes padding and border; the promo steps are cards, so chips keep off the edge (#587 item 8). */
+.admin fieldset.crm-promo-step {
+  padding: 12px 14px;
+  border: 1px solid var(--crm-line);
+}
+
+.crm-sheet-bubble-empty {
+  color: var(--crm-muted);
+  font-style: italic;
+}
+
 .crm-promo-step legend {
   float: left;
   width: 100%;
@@ -1713,6 +1736,19 @@
   border: 1px solid var(--crm-line);
   border-radius: 999px;
   cursor: pointer;
+}
+
+/* "Kirim lagi": the source promo's own group, fixed, styled as the picked chip (#593 review 5600304483). */
+.crm-promo-fixed {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 14px;
+  color: var(--crm-accent);
+  background: var(--crm-accent-soft);
+  border: 1px solid var(--crm-accent);
+  border-radius: 999px;
 }
 
 .crm-chips label.is-on {
@@ -2039,7 +2075,10 @@
   opacity: 0.7;
 }
 form:has(input[name="mode"][value="stamps"]:checked) .crm-points-only,
-form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
+form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
+/* Outside the rules form on the same page too: "Hadiah lainnya" and the history link (#599). */
+.crm-program-page:has(input[name="mode"][value="stamps"]:checked) .crm-points-only,
+.crm-program-page:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   display: none;
 }
 @media (max-width: 520px) {
@@ -2123,6 +2162,23 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
 
 .crm-table a[aria-current="true"] strong {
   color: var(--crm-accent);
+}
+
+/* Beside the panel the list keeps to its column: no table running under the panel, and the
+   panel's own summary carries orders and spend, so those two columns step aside (#587 point 3). */
+.crm-list-panel > .crm-card {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (min-width: 1100px) {
+  .crm-list-panel .crm-hide-panel {
+    display: none;
+  }
+
+  .crm-list-panel .crm-person small {
+    white-space: nowrap;
+  }
 }
 
 /* A text link that is a tap target of its own, such as a card header's "Lihat" (QA of #559). */
@@ -2458,4 +2514,13 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   .crm-texts-main > .crm-texts-edit[data-system] {
     grid-column: 1 / -1;
   }
+}
+
+/* "Matikan" in the starter toast lands here: clear of the sticky header on a phone (#599). */
+#pesan-otomatis {
+  scroll-margin-top: 150px;
+}
+
+.crm-program-page {
+  display: contents;
 }

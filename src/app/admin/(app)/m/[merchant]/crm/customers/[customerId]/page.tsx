@@ -467,7 +467,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                 <summary>Hapus data pribadi</summary>
                 <div className="crm-details-body">
                   <p className="admin-muted">
-                    Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, poin hangus, voucher dibatalkan.
+                    Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, {words.unit} hangus, voucher dibatalkan.
                     Angka penjualan tetap tercatat tanpa identitas. Tidak bisa dibatalkan.
                   </p>
                   <ActionForm action={eraseCustomerAction.bind(null, slug, customerId)} className="admin-form">

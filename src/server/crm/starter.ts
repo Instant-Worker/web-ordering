@@ -110,6 +110,8 @@ interface Applied {
   automationIds: string[];
   /** Triggers whose style WhatsApp could not send yet when the run switched them on. */
   waitingTriggers: AutomationTrigger[];
+  /** The triggers of `automationIds`, for the toast (#587 point 2). Absent on runs from before it. */
+  triggers?: AutomationTrigger[];
 }
 
 export interface SetupRun {
@@ -251,6 +253,7 @@ export async function applyStarterPack(
       (await trx.selectFrom("crm_automations").select("trigger").where("merchant_id", "=", merchantId).execute()).map((r) => r.trigger),
     );
     const automationIds: string[] = [];
+    const triggers: AutomationTrigger[] = [];
     const waitingTriggers: AutomationTrigger[] = [];
     for (const auto of preset.automations) {
       if (existing.has(auto.trigger)) continue;
@@ -274,9 +277,10 @@ export async function applyStarterPack(
         .returning("id")
         .executeTakeFirstOrThrow();
       automationIds.push(created.id);
+      triggers.push(auto.trigger);
     }
 
-    const applied: Applied = { dishId: input.dishId, voucherProgramId, automationIds, waitingTriggers };
+    const applied: Applied = { dishId: input.dishId, voucherProgramId, automationIds, waitingTriggers, triggers };
     const run = await trx
       .insertInto("crm_setup_runs")
       .values({
@@ -395,11 +399,20 @@ export async function programMode(db: CrmConn, merchantId: string): Promise<Prog
   return (PROGRAM_MODES as readonly string[]).includes(row?.mode ?? "") ? (row!.mode as ProgramMode) : PROGRAM_MODES[0];
 }
 
+/** How many dishes the card offers as chips before "Item lain…": three, so a small cafe's menu fits (#587 point 8). */
+export const STARTER_QUICK_PICKS = 3;
+
+/** The automatic messages the pack would switch on: the preset's, less the triggers the merchant already has. */
+export async function starterNewTriggers(db: CrmConn, merchantId: string, preset: StarterPreset): Promise<AutomationTrigger[]> {
+  const existing = new Set((await db.selectFrom("crm_automations").select("trigger").where("merchant_id", "=", merchantId).execute()).map((r) => r.trigger));
+  return preset.automations.map((a) => a.trigger).filter((t) => !existing.has(t));
+}
+
 /**
  * The merchant's most ordered dishes of the last 90 days, most first, for the card's reward chips. The
  * owner still picks; the first one is only what the card shows selected.
  */
-export async function popularDishIds(db: CrmConn, merchantId: string, now: Date, limit = 2): Promise<string[]> {
+export async function popularDishIds(db: CrmConn, merchantId: string, now: Date, limit = STARTER_QUICK_PICKS): Promise<string[]> {
   const rows = await db
     .selectFrom("crm_order_items as i")
     .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")

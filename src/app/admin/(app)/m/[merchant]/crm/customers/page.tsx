@@ -41,8 +41,12 @@ export default async function CustomersPage({
   const sort = SORTS.find((s) => s.value === query.sort)?.value ?? "recent";
   const tierId = tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
   const page = Math.max(1, Number(query.page) || 1);
-  const filter: CustomerFilter = CUSTOMER_FILTERS.find((f) => f.key === query.filter)?.key ?? "all";
-  const activeNote = CUSTOMER_FILTERS.find((f) => f.key === filter)?.note;
+  const program = await ensureMerchantProgram(getDb(), access.merchantId);
+  const stampMode = program.mode === "stamps";
+  // Levels are not used by a stamp card, so neither is its chip (#579 item 2).
+  const filters = CUSTOMER_FILTERS.filter((f) => !(stampMode && f.key === "top_level"));
+  const filter: CustomerFilter = filters.find((f) => f.key === query.filter)?.key ?? "all";
+  const activeNote = filters.find((f) => f.key === filter)?.note;
   // Staff who may only read CRM get phone and email masked by the query itself (#550).
   const view = contactView(access);
   const fullContact = view === "full";
@@ -51,8 +55,6 @@ export default async function CustomersPage({
   const panelId = panelCustomerId(query.pelanggan);
   // The programme is read first because it decides what "Poin terbanyak" means: in stamp mode the
   // column shows live stamps, so the ordering must be the live count too (#574 review).
-  const program = await ensureMerchantProgram(getDb(), access.merchantId);
-  const stampMode = program.mode === "stamps";
   const listSort = stampMode && sort === "points" ? "stamps" : sort;
   const [result, mayExport, panelCustomer] = await Promise.all([
     listCustomers(crm, access.merchantId, { search: query.q, tierId, sort: listSort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
@@ -81,9 +83,9 @@ export default async function CustomersPage({
           <h1>Pelanggan</h1>
           <p className="admin-muted">
             {formatNumber(result.total)} pelanggan{query.q ? ` cocok dengan "${query.q}"` : ""}.
-            {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Pesanan, total belanja, dan poin mereka dihitung dari semua cabang."}
+            {storeScope && ` Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Pesanan, total belanja, dan ${stampMode ? "stempel" : "poin"} mereka dihitung dari semua cabang.`}
           </p>
-          <TabPages crmBase={`/admin/m/${slug}/crm`} tabHref={base} />
+          <TabPages crmBase={`/admin/m/${slug}/crm`} tabHref={base} mode={program.mode} />
         </div>
       </header>
 
@@ -121,7 +123,7 @@ export default async function CustomersPage({
       </form>
 
       <nav className="crm-filter-chips crm-rise" aria-label="Saring pelanggan" style={{ "--i": 1 } as CSSProperties}>
-        {CUSTOMER_FILTERS.map((f) => (
+        {filters.map((f) => (
           <Link key={f.key} href={filterLink(f.key)} aria-current={filter === f.key ? "page" : undefined}>
             {f.label}
           </Link>
@@ -129,7 +131,7 @@ export default async function CustomersPage({
       </nav>
       {activeNote && (
         <p className="admin-muted crm-filter-note">
-          {CUSTOMER_FILTERS.find((f) => f.key === filter)?.label}: {activeNote}.
+          {filters.find((f) => f.key === filter)?.label}: {activeNote}.
         </p>
       )}
       <p className="crm-list-meta crm-rise" style={{ "--i": 1 } as CSSProperties}>
@@ -171,10 +173,10 @@ export default async function CustomersPage({
                 <tr>
                   <th scope="col">Pelanggan</th>
                   <ListLoyaltyHead stampMode={stampMode} />
-                  <th scope="col" className="crm-num crm-hide-sm">
+                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
                     Pesanan
                   </th>
-                  <th scope="col" className="crm-num crm-hide-sm">
+                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
                     Total belanja
                   </th>
                   <th scope="col" className="crm-hide-sm">
@@ -197,8 +199,8 @@ export default async function CustomersPage({
                       </CustomerRowLink>
                     </td>
                     <ListLoyaltyCells stampMode={stampMode} tierName={c.tierName} tierColor={c.tierColor} count={loyaltyCount(c)} />
-                    <td className="crm-num crm-hide-sm">{formatNumber(c.orderCount)}</td>
-                    <td className="crm-num crm-hide-sm">{formatIdr(c.totalSpent)}</td>
+                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatNumber(c.orderCount)}</td>
+                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatIdr(c.totalSpent)}</td>
                     <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
                   </tr>
                 ))}
