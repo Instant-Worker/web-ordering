@@ -236,4 +236,4 @@ export async function ledgerViolations(db: CrmDb, merchantId: string): Promise<s
 }
 
 /** A reward check that says the item is on sale everywhere, for tests that are not about T-31. */
-export const ALWAYS_ON_SALE = async (_dishId: string) => true;
+export const ALWAYS_ON_SALE = async () => true;

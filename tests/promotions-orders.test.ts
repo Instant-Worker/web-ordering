@@ -14,7 +14,7 @@ import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/progr
 import { issueVoucher, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
 /** The stamp reward is on sale everywhere: these tests are not about T-31. */
-const ALWAYS_ON_SALE = async (_dishId: string) => true;
+const ALWAYS_ON_SALE = async () => true;
 
 vi.mock("server-only", () => ({}));
 
