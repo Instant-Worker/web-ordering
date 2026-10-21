@@ -10,8 +10,10 @@ import {
   FakeMessageSender,
   ProviderError,
   ProviderNotConfigured,
+  PROMO_EXPIRY_HOURS,
   cancelCampaign,
   dispatchDueMessages,
+  expireStalePromos,
   getCampaign,
   inHoldout,
   runDueCampaigns,
@@ -27,6 +29,7 @@ import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { PROMO_EXPIRED, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -358,6 +361,55 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(vouchers.filter((v) => v.id !== claimed[0].voucher_id).every((v) => v.status === "void")).toBe(true);
     // Cancelled once: a second cancel says so.
     await expect(cancelCampaign(c, menu.merchantId, campaignId)).rejects.toThrow(/sudah terkirim atau dibatalkan/);
+  });
+
+  it("never sends a promo queued more than 24 hours ago: Kedaluwarsa, tidak dikirim, not Gagal (#587 item 6)", async () => {
+    expect(PROMO_EXPIRY_HOURS).toBe(24);
+    const { menu, promoTemplate, known } = await merchantWith("promo-kedaluwarsa", 3, "08137600");
+    const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "expire-00000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    // Queued while WhatsApp was off: no sender, so nothing is claimed. Just under a day later it still waits.
+    const queuedAt = at(1, 1);
+    await dispatchDueMessages(c, null, new Date(queuedAt.getTime() + 24 * 3_600_000 - 60_000));
+    expect((await messagesOf(campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+
+    // One message was taken by the sender just before, and is still on its lease when the day passes.
+    const [taken] = await messagesOf(campaignId);
+    await c.updateTable("crm_messages").set({ claimed_at: queuedAt, send_after: new Date(T0.getTime() - day) }).where("campaign_id", "=", campaignId).where("customer_id", "=", taken.customer_id).execute();
+
+    // WhatsApp connects a day later: the untaken ones expire on the tick, before any sending.
+    const later = new Date(queuedAt.getTime() + 24 * 3_600_000);
+    // The sweep is global (a tick for every merchant), so it counts older promos of other tests too.
+    expect(await expireStalePromos(c, later)).toBeGreaterThanOrEqual(2);
+    expect((await messagesOf(campaignId)).filter((m) => m.status === "suppressed")).toHaveLength(2);
+    const sender = new FakeMessageSender();
+    await dispatchDueMessages(c, sender, later, 100);
+    // The taken one is checked again at send and does not go out either.
+    const ours = new Set((await c.selectFrom("crm_messages").select("id").where("campaign_id", "=", campaignId).execute()).map((m) => m.id));
+    expect(sender.sent.filter((m) => ours.has(m.id))).toEqual([]);
+    const after = await messagesOf(campaignId);
+    expect(after.map((m) => [m.status, m.suppressed_reason])).toEqual([
+      ["suppressed", "promo_expired"],
+      ["suppressed", "promo_expired"],
+      ["suppressed", "promo_expired"],
+    ]);
+    // Their vouchers are withdrawn, as cancelling does.
+    const vouchers = await c.selectFrom("crm_vouchers").select("status").where("merchant_id", "=", menu.merchantId).execute();
+    expect(vouchers.length).toBe(3);
+    expect(vouchers.every((v) => v.status === "void")).toBe(true);
+
+    const summary = (await getCampaign(c, menu.merchantId, campaignId))!;
+    expect(summary.counts).toMatchObject({ failed: 0, queued: 0, expired: 3, suppressed: 3 });
+    expect(campaignStatus(summary, true)).toMatchObject({ label: PROMO_EXPIRED, tone: "warn" });
+    expect(campaignStatus(summary, true).label).not.toMatch(/Gagal/);
+  });
+
+  it("leaves a fresh promo and account messages alone (reverse case)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-segar", 2, "08137700");
+    const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "fresh-000000001", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    await expireStalePromos(c, at(1, 2));
+    expect((await messagesOf(campaignId)).every((m) => m.status === "queued")).toBe(true);
   });
 
   it("sends again with the first control group, leaving out who came back or still holds the voucher", async () => {

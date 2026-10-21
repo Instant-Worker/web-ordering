@@ -83,10 +83,10 @@ describe("the one-off voucher's name and sentence", () => {
   });
 });
 
-describe("Kirim lagi toast (QA smoke of #511)", () => {
-  it("says how many people the send reaches, like the first send's toast", () => {
+describe("Kirim lagi (#587 item 6)", () => {
+  it("is a link to the promo screen: the count shows there before anything is sent", () => {
     const source = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/SendAgain.tsx", "utf8");
-    expect(source).toMatch(/toast\.sending\(result\.campaignId, result\.audience\)/);
-    expect(source).not.toMatch(/toast\.sending\([^)]*, null\)/);
+    expect(source).toMatch(/<Link href=\{promoAgainHref\(/);
+    expect(source).not.toContain("toast.sending(");
   });
 });

@@ -18,3 +18,21 @@ export function promoSentence(searchParams: Record<string, string | string[] | u
   const text = (Array.isArray(value) ? value[0] : value)?.trim().slice(0, PROMO_SENTENCE_MAX);
   return text || null;
 }
+
+/**
+ * "Kirim lagi" opens the promo screen with the old promo's group picked; it never sends by itself
+ * (#587 item 6, PM decision). The owner checks the count, reward and words, then taps Kirim.
+ */
+export const PROMO_AGAIN_PARAM = "lagi";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function promoAgainHref(crmBase: string, campaignId: string): string {
+  return `${crmBase}/messages/promo?${PROMO_AGAIN_PARAM}=${encodeURIComponent(campaignId)}`;
+}
+
+/** The promo a "Kirim lagi" link names, or null. */
+export function promoAgainId(searchParams: Record<string, string | string[] | undefined>): string | null {
+  const value = searchParams[PROMO_AGAIN_PARAM];
+  const id = (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
+  return UUID.test(id) ? id : null;
+}

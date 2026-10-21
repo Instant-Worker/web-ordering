@@ -12,7 +12,7 @@ import { DEFAULT_TIERS } from "@/server/crm/program";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus, senderOffMessage } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
-import { PROMO_SENTENCE_MAX, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
+import { PROMO_SENTENCE_MAX, promoAgainHref, promoAgainId, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
 import { customerExportHref, customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
 import { CampaignSendChoice } from "@/app/admin/(app)/m/[merchant]/crm/_ui/CampaignSendChoice";
 import { createElement } from "react";
@@ -84,11 +84,20 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     expect(senderOffMessage("whatsapp", { whatsapp: "live", email: "off" })).toBeNull();
     expect(senderOffMessage("email", { whatsapp: "live", email: "off" })).toBe("Email belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     expect(senderOffMessage("whatsapp", { whatsapp: "off", email: "live" })).toBe("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
-    const actions = read(`${CRM_UI}/promo-actions.ts`);
-    const body = actions.slice(actions.indexOf("export async function sendPromoAgain"), actions.indexOf("return { ok: true, campaignId: created, audience };"));
-    expect(body).toContain("senderOffMessage(source.channel, senderModes())");
-    expect(body.indexOf("senderOffMessage(")).toBeLessThan(body.indexOf("sendAgain("));
-    expect(body).not.toContain("senderModes().whatsapp");
+  });
+
+  it("opens the promo screen from Kirim lagi with the old group picked, and never sends by itself (#587 item 6)", () => {
+    const button = read(`${CRM_UI}/_ui/SendAgain.tsx`);
+    expect(button).toContain("promoAgainHref(");
+    expect(button).not.toMatch(/sendPromoAgain|use client|onClick/);
+    expect(read(`${CRM_UI}/promo-actions.ts`)).not.toContain("sendPromoAgain");
+    expect(promoAgainHref("/admin/m/kedai/crm", "0f1e2d3c-aaaa-4bbb-8ccc-000000000001")).toBe("/admin/m/kedai/crm/messages/promo?lagi=0f1e2d3c-aaaa-4bbb-8ccc-000000000001");
+    expect(promoAgainId({ lagi: "0f1e2d3c-aaaa-4bbb-8ccc-000000000001" })).toBe("0f1e2d3c-aaaa-4bbb-8ccc-000000000001");
+    expect(promoAgainId({ lagi: "x' or 1=1" })).toBeNull();
+    const page = read(`${CRM_UI}/messages/promo/page.tsx`);
+    expect(page).toContain("getCampaign(crmDb(getDb()), access.merchantId, againId)");
+    expect(page).toContain("initialGroup={initialGroup}");
+    expect(read(`${CRM_UI}/_ui/QuickPromo.tsx`)).toContain("screen.groups.find((g) => g.key === initialGroup)?.key ?? firstGroup.key");
   });
 
   it("names the channel each automatic message waits for, not always WhatsApp (review of #559)", () => {

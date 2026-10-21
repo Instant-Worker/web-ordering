@@ -462,7 +462,7 @@ export interface CampaignSummary extends CampaignInput {
    * the promo cap (they had a promo within the cap), shown apart because it is a promise kept, not a
    * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
    */
-  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed", number>;
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed" | "expired", number>;
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -484,7 +484,7 @@ export function inHoldout(campaignId: string, customerId: string, percent: numbe
   return bucket < percent;
 }
 
-const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0 };
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0, expired: 0 };
 
 export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
   const rows = await db
@@ -521,6 +521,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           (eb) => eb.fn.countAll<string>().as("n"),
           sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
           sql<string>`count(*) filter (where claimed_at is null)`.as("unclaimed"),
+          sql<string>`count(*) filter (where suppressed_reason = 'promo_expired')`.as("expired"),
         ])
         .where("merchant_id", "=", merchantId)
         .where(
@@ -539,6 +540,8 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped;
       own.capped += capped;
       if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
+      // Still among "Tidak dikirim" (suppressed); counted apart so the status can say why (#587 item 6).
+      if (c.status === "suppressed") own.expired += toInt(c.expired);
     }
     return {
       id: row.id,
@@ -1253,9 +1256,19 @@ export interface EmailDispatch {
  */
 async function sendBlockedReason(
   db: CrmConn,
-  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null; voucher_id?: string | null },
+  message: {
+    merchant_id: string;
+    customer_id: string;
+    channel: string;
+    purpose: string;
+    to_address: string | null;
+    voucher_id?: string | null;
+    campaign_id?: string | null;
+    created_at?: Date;
+  },
   now: Date,
 ): Promise<SuppressedReason | null> {
+  if (message.campaign_id && message.purpose === "marketing" && message.created_at && promoExpired(message.created_at, now)) return "promo_expired";
   // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
   // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
   // till. Check it here, at the last moment before the provider, not at enqueue.
@@ -1301,6 +1314,44 @@ async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: 
   return { senderName: senderNameFor(info.names, storeId), address: store?.address ?? null, contact: store?.phone ?? null };
 }
 
+/**
+ * A promo that could not go out within a day is not sent later (#587 item 6, PM decision): one queued
+ * while WhatsApp was off, or held by the number's guards, would otherwise reach guests days late, when
+ * WhatsApp connects. It becomes "Kedaluwarsa, tidak dikirim", which is not a failure.
+ */
+export const PROMO_EXPIRY_HOURS = 24;
+
+export function promoExpired(createdAt: Date, now: Date): boolean {
+  return now.getTime() - createdAt.getTime() >= PROMO_EXPIRY_HOURS * 3_600_000;
+}
+
+/**
+ * Marks every campaign promo still queued and untaken after PROMO_EXPIRY_HOURS as expired, and voids
+ * the vouchers made for them, as cancelling does. Runs on each dispatch tick, with or without a
+ * sender, so the status says so before WhatsApp connects. A message the sender already took is
+ * checked again at send (`sendBlockedReason`).
+ */
+export async function expireStalePromos(db: CrmConn, now: Date): Promise<number> {
+  return inTransaction(db, async (trx) => {
+    const expired = await trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "promo_expired" satisfies SuppressedReason, error: null })
+      .where("status", "=", "queued")
+      .where("purpose", "=", "marketing")
+      .where("campaign_id", "is not", null)
+      .where("claimed_at", "is", null)
+      .where("created_at", "<=", new Date(now.getTime() - PROMO_EXPIRY_HOURS * 3_600_000))
+      .returning(["merchant_id", "voucher_id"])
+      .execute();
+    const byMerchant = new Map<string, string[]>();
+    for (const m of expired) if (m.voucher_id) byMerchant.set(m.merchant_id, [...(byMerchant.get(m.merchant_id) ?? []), m.voucher_id]);
+    for (const [merchantId, voucherIds] of byMerchant) {
+      await trx.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", merchantId).where("id", "in", voucherIds).where("status", "=", "active").execute();
+    }
+    return expired.length;
+  });
+}
+
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
@@ -1308,6 +1359,7 @@ export async function dispatchDueMessages(
   limit = 100,
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
+  await expireStalePromos(db, now);
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   const guard = email.whatsAppGuard ?? null;
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
@@ -1335,6 +1387,9 @@ export async function dispatchDueMessages(
           "t.body_edited_at",
           // Needed at dispatch: the queue can span days, and a voucher that died meanwhile must not go out.
           "m.voucher_id",
+          // A promo older than PROMO_EXPIRY_HOURS does not go out at all (#587 item 6).
+          "m.campaign_id",
+          "m.created_at",
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1372,6 +1427,10 @@ export async function dispatchDueMessages(
     const blocked = await sendBlockedReason(db, message, now);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
+      // An expired promo's voucher is withdrawn with it, as cancelling does.
+      if (blocked === "promo_expired" && message.voucher_id) {
+        await db.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", message.merchant_id).where("id", "=", message.voucher_id).where("status", "=", "active").execute();
+      }
       continue;
     }
     let body = message.body ?? "";

@@ -90,6 +90,7 @@ export const SUPPRESSED_REASONS: Record<SuppressedReason, string> = {
   customer_erased: "data pelanggan dihapus",
   email_bounced: "alamat email menolak pesan",
   email_complained: "alamat email menandai kami spam",
+  promo_expired: "kedaluwarsa, tidak dikirim",
 };
 
 /** The label for a stored reason; a value from before a reason was named shows as it is. */

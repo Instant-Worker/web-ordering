@@ -19,6 +19,8 @@ export const PROMO_PAUSED = "Pengiriman promo dijeda karena WhatsApp bermasalah.
 /** The PM CRM's sentence when the number was paused twice today (21 Oct). */
 export const PROMO_STOPPED_TODAY = "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.";
 export const WAITING_FOR_EMAIL = "Menunggu email tersambung";
+/** A promo that could not go out within a day (#587 item 6, PM decision). Not a failure. */
+export const PROMO_EXPIRED = "Kedaluwarsa, tidak dikirim";
 
 export interface CampaignStatusView {
   label: string;
@@ -37,7 +39,7 @@ const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
  * failed is "Gagal terkirim", and one where some failed is "Sebagian gagal": never a green "Terkirim".
  */
 export function campaignStatus(
-  campaign: { status: string; channel?: string; counts: { queued: number; sent: number; delivered: number; read: number; failed?: number } },
+  campaign: { status: string; channel?: string; counts: { queued: number; sent: number; delivered: number; read: number; failed?: number; expired?: number } },
   senderReady: boolean,
   gate: PromoGate | null = null,
 ): CampaignStatusView {
@@ -50,6 +52,12 @@ export function campaignStatus(
   if (campaign.status === "sent" || campaign.status === "sending") {
     // Failures first: a promo that lost messages is not "waiting", even while others still are (review of #559).
     if (failed > 0) return reached === 0 && c.queued === 0 ? { label: "Gagal terkirim", tone: "bad" } : { label: "Sebagian gagal", tone: "warn" };
+    // Expired is not failed: nothing went wrong in sending, it was not sent at all (#587 item 6).
+    const expired = c.expired ?? 0;
+    if (expired > 0 && c.queued === 0) {
+      if (reached === 0) return { label: PROMO_EXPIRED, tone: "warn", detail: "Promo ini tidak terkirim dalam 24 jam, jadi tidak dikirim lagi. Kirim promo baru kalau masih perlu." };
+      return { label: `Terkirim ${count(reached)}, ${count(expired)} kedaluwarsa`, tone: "warn" };
+    }
     if (c.queued > 0) {
       if (!senderReady && reached === 0) return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
       // Only WhatsApp promos wait for the number's guards; email has none.

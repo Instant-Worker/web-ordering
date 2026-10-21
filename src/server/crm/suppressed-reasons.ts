@@ -14,6 +14,7 @@ export const SUPPRESSED_REASON_CODES = [
   "customer_erased",
   "email_bounced",
   "email_complained",
+  "promo_expired",
 ] as const;
 
 export type SuppressedReason = (typeof SUPPRESSED_REASON_CODES)[number];

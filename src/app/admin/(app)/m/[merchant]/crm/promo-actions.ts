@@ -6,11 +6,10 @@ import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { createQuickPromo, promoSendTime, sendAgain } from "@/server/crm/quick-promo";
+import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
-import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
-import { getCampaign, promoCapDays, senderModes } from "@/server/crm/messaging";
-import { senderOffMessage } from "./_lib/campaign-status";
+import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
+import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
 import { INTENT_MAX_LENGTH, checkPromoIntent, matchPromoIntent, type PromoIntent } from "@/server/crm/promo-intent";
@@ -119,40 +118,4 @@ export async function readPromoSentence(slug: string, sentence: string): Promise
     trackAiUse(context, "pick_promo", { ok: false, reason: "provider" });
     return keywords();
   }
-}
-
-/**
- * "Kirim lagi" on a sent promo (#400 unit 5, spec §10 F): the same group, message, reward and control
- * group, without the customers it brought back or who still hold its voucher. Two taps: this button,
- * then the toast's time to undo.
- */
-export async function sendPromoAgain(slug: string, campaignId: string, creationKey: string): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
-  const context = await requireMerchant(slug);
-  const { access } = context;
-  const merchantId = access.merchantId;
-  if (!hasPermission(access, "crm.campaign") || (await crmStoreScope(merchantId, access.membershipId))) {
-    trackStaffActionDenied("campaign_scheduled", context);
-    return { ok: false, error: DENIED };
-  }
-  if (!/^[0-9a-f-]{36}$/i.test(String(campaignId ?? ""))) return { ok: false, error: "Promo tidak ditemukan." };
-  let created: string;
-  let audience: number;
-  try {
-    const crm = crmDb(getDb());
-    // The source promo's own channel, as the old form's actions ask: an email promo is not WhatsApp's.
-    const source = await getCampaign(crm, merchantId, campaignId);
-    const off = source && senderOffMessage(source.channel, senderModes());
-    if (off) throw new CrmError(off);
-    created = (await sendAgain(crm, merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
-    audience = (await sendAgainAudience(crm, merchantId, created, new Date())) ?? 0;
-  } catch (error) {
-    if (error instanceof CrmError) {
-      trackStaffActionRejected("campaign_scheduled", context, "rule");
-      return { ok: false, error: error.message };
-    }
-    throw error;
-  }
-  trackStaffAction("crm", "campaign_scheduled", context);
-  revalidatePath(`/admin/m/${slug}/crm`, "layout");
-  return { ok: true, campaignId: created, audience };
 }
