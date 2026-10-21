@@ -1,0 +1,68 @@
+# Minor findings from #592, #593, #600, #604 and #607 (#601)
+
+## Problem
+
+Issue #601 collects the minor findings that QA, Hermes and PM CRM left on five merged PRs. None blocked a merge. Each is a wrong sentence, a check that sits only on the screen, or a rule that refuses the wrong thing. The owner asked for each to be fixed where it starts, with the paths next to it checked too. QA sees the result on Studio's Kirim pesan, promo and report screens, on Counter's Pelanggan panel and shift close, and in the struk link check.
+
+## Research
+
+Items already fixed on main before this PR (checked, nothing to do):
+- #592 minor 1, struk rule tied to an object identity: `styleTextError` takes the kind from the style key (`src/lib/crm/style-text.ts:171-178`, `src/server/crm/styles.ts:406`).
+- #592 nit, struk text replaced without telling the owner: the editor shows "Teks ini tidak dikirim karena berisi promo atau link." (`StyleTextEditor.tsx`, `savedRefused`).
+- #593 R1 and R2, #602 and the double space shipped in #604.
+
+Open items, each traced to where it starts:
+
+| # | Item | Where it starts |
+|---|---|---|
+| 1 | No sign of a waiting draft outside the open text (QA on #600) | `StyleTextEditor.tsx`: `conflicts` is only read for the open slot |
+| 2 | An old-format draft with the saved words still asks | the replay effect compares versions, never words |
+| 3 | "Berhenti terima promo" underlined in a test email | `email-html.ts:229`: the sample `<span>` carries `text-decoration:underline` |
+| 4 | Email conflict box has no subject | the conflict box renders only `conflict.body` |
+| 5 | A retry with the same nonce counts twice | `consumeRate` counts every call; the nonce never reaches it |
+| 6 | A provider refusal still costs a test (Hermes nit on #600) | `spend()` runs before `sender.send` and is never given back |
+| 7 | `emptyWithoutVoucher` refuses "🎉🎉🎉" on a non-promo text | `fill-message.ts:45` tests for letters, whatever the variables; the enqueue fallback (`messaging.ts:475`) swaps such a text for the default too |
+| 8 | Raw `*••••••*` in the suggestion sheet | `ReadySuggestions.tsx:196` renders each piece with `WhatsAppText`; QuickPromo had its own inline `whatsAppSegments` loop |
+| 9 | SPACED_DOMAIN refuses "cc bagian keuangan", "tk pertiwi", "com kami" | `style-text.ts:92`: any word after the ending |
+| 10 | "kopi.xn--p1ai", "bit." + line break + "ly", "kopi . id" pass | no punycode rule; `[ \t]+` after the dot; "id" not in the spaced list |
+| 11 | A cancelled or expired unpaid order answers `not_paid` | `receipts/state.ts:35`: the paid check comes before the closed checks |
+| 12 | Ledger "earn" says "Dapat dari pesanan" on a stamp card | `LEDGER_LABELS` is mode-blind; the customer page alone used `words.earn` |
+| 13 | `?sort=tier` accepted on a stamp card | `parseMemberFilters` knows no mode; the same goes for `?tier=` and `?filter=top_level`, and for `?tier=` on Daftar pelanggan |
+| 14 | The server makes a promo nobody gets before it ends | `promoNoneBeforeEnd` lives in the UI layer; `createQuickPromo` (one-screen promo, Kirim lagi, suggestion sheet) never asks it |
+| 15 | "Hapus dulu untuk ganti voucher" with no Hapus (QA N1 on #607) | `MemberPanel.tsx:520` and `secondVoucherRefusal` ignore `removable` |
+| 16 | A shift close with a print error shows as a red toast (QA N2) | `ShiftScreen.tsx:324` picks one tone for both |
+| 17 | ADR-035 still states the old hold rule | `docs/DECISIONS.md:241` |
+| 18 | A stamp-mode reward tap says "Poin kurang" (Hermes nit on #607) | `redeemMemberReward` reads points before the mode |
+
+Not done: the memberView poll-cost nit on #607 is optional ("when the poll budget is reviewed") and changes no behaviour.
+
+## Principles that apply
+
+`code.md` (one rule in one place), `testing.md` (table-driven guards that fail without the change, reverse cases), `frontend.md` (accessible names on the new marks), `CONTENT_STANDARDS.md` for the new sentences.
+
+## Units
+
+1. **Studio texts**: one `draftReplay` rule (`src/lib/crm/style-draft.ts`), marks for waiting drafts, the email subject in the conflict box, the sample footer, `consumeRateOnce` with a release, `emptyWithoutVoucher` gated on voucher variables, and one `WhatsAppFilled` preview.
+2. **Struk**: the spaced-domain rules, punycode, closed before paid, and DECISIONS kept in step.
+3. **Stamp card reports**: `ledgerLabels(mode)`, `parseMemberFilters(params, mode)`, `customerFiltersFor(mode)`.
+4. **Promo**: the spread rules move to `src/lib/crm/promo-spread.ts`, and `createQuickPromo` refuses a send now that reaches nobody before it ends.
+5. **Counter**: the one-voucher sentence, the shift close notices, the stamp-mode refusal, and the ADR-035 rewrite.
+
+## Definition of Done
+
+- [x] Every open item above has a test that fails without its change. Mutation-checked: items 5, 7, 9, 11, 13 and 14.
+- [x] Reverse cases: a scheduled promo and a number with room are not refused; points mode keeps levels, its sort and "Dapat dari pesanan"; a removable voucher keeps "Hapus dulu"; "kopi. com ya" stays a sentence (known edge in DECISIONS).
+- [x] No migration and no ADR number: `rate_events` holds the nonce key as its own row kind.
+
+## Verification
+
+`npx tsc --noEmit`, `npx eslint .`, and the full `npx vitest run` on a throwaway PostgreSQL 16 (`TEST_DATABASE_URL`).
+
+## Rollout
+
+No migration, no env var. QA smoke on a local build before merge (`do-not-merge`), then on production after the deploy. Roll back by reverting the PR.
+
+## Plan review
+
+- The nonce key could have been a new column; a row of its own kind in `rate_events` needs no migration and is cleaned with the rest.
+- The spaced-domain rule had two options from Hermes. I took "end, clause end, digit or slash after the ending" for the endings a sentence can start with, and kept the rest strict. That leaves "kopi. com ya" passing. A spaced dot on both sides ("kopi . com ya") is still refused, and the edge is written in DECISIONS.

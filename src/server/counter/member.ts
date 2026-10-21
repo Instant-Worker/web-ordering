@@ -333,6 +333,9 @@ const rp = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
  * A voucher or reward refusal in the cashier's words (M5 on #607). CRM's own sentences are written for
  * the guest ("ke keranjang", "Masuk dengan nomor HP"); the till names what to do at the till.
  */
+/** A reward tapped while the programme is a stamp card (Hermes on #607): stamps buy nothing from the catalogue (ADR-075). */
+export const STAMP_MODE_REFUSAL = "Program ini memakai kartu stempel: voucher keluar sendiri saat kartu penuh, tidak ditukar dengan poin.";
+
 export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number }): string {
   switch (code) {
     case "not_owner":
@@ -349,6 +352,8 @@ export function cashierRefusal(code: string, fallback: string, order: { subtotal
     case "tier":
     case "tier_too_low":
       return "Voucher ini untuk level pelanggan yang lebih tinggi.";
+    case "stamp_mode":
+      return STAMP_MODE_REFUSAL;
     case "min_spend":
       // CRM's sentence names the minimum ("Minimal belanja Rp50.000 untuk voucher ini."); the till adds the order's.
       return `${order.minSpend ? `Minimal belanja ${rp(order.minSpend)} untuk voucher ini.` : fallback} Pesanan ini ${rp(order.subtotal)}.`;
@@ -594,14 +599,19 @@ async function redeemable(ctx: CounterContext, orderId: string) {
   }
   const member = await activeMember(ctx.db, ctx.device.merchantId, proof.customer_id);
   if (!member) throw new CounterError("not_found", "Pelanggan tidak ditemukan.", { reason: "member_gone" });
-  await requireLiveProgram(ctx.db, ctx.device.merchantId);
-  return { order, proof, member };
+  const program = await requireLiveProgram(ctx.db, ctx.device.merchantId);
+  return { order, proof, member, program };
 }
+
+/** Why a second member voucher is refused, wherever the till asks. */
+export const ONE_VOUCHER_REFUSAL = "Pesanan ini sudah memakai voucher pelanggan. Satu voucher per pesanan.";
 
 /** One bill-level discount per order: a member's voucher or a bill promo, never both (ADR-035). */
 async function secondVoucherRefusal(db: Kysely<DB>, orderId: string): Promise<Refusal | null> {
   if (await memberDiscount(db, orderId)) {
-    return { reason: "one_voucher", why: "Pesanan ini sudah memakai voucher pelanggan. Hapus dulu untuk ganti voucher." };
+    // No "Hapus dulu" here: the voucher on the order may be one the till cannot remove (the guest's own,
+    // or the guest is paying online). The panel says so only beside a Hapus it shows (QA N1 on #607).
+    return { reason: "one_voucher", why: ONE_VOUCHER_REFUSAL };
   }
   // A guest's QR order paid at the counter can carry a bill promo from Servana Order; it stays, and the voucher waits.
   const billPromo = await db
@@ -698,7 +708,9 @@ export async function applyMemberVoucher(ctx: CounterContext, input: { orderId: 
  * so a voucher the order cannot use spends nothing. The key makes a repeat buy nothing twice.
  */
 export async function redeemMemberReward(ctx: CounterContext, input: { orderId: string; programId: string; idempotencyKey: string }) {
-  const { order, member } = await redeemable(ctx, input.orderId);
+  const { order, member, program } = await redeemable(ctx, input.orderId);
+  // Before the points are read: a stamp card has no points to fall short of (Hermes on #607).
+  if (program.mode === "stamps") throw new CounterError("unprocessable", STAMP_MODE_REFUSAL, { reason: "stamp_mode" });
   refuse(await whatWouldRefuse(await fitsOrder(ctx.db, ctx.device, order), member, { reward: await rewardForTap(ctx, member.id, input.programId) }));
   let bought;
   try {

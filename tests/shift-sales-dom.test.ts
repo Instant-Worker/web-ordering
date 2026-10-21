@@ -11,7 +11,7 @@ import type { ShiftSummary } from "@/lib/counter/types";
  */
 
 vi.mock("@/components/counter/CounterProvider", () => ({ useCounter: () => ({}) }));
-const { ShiftSales } = await import("@/components/counter/ShiftScreen");
+const { ShiftSales, shiftClosedNotices } = await import("@/components/counter/ShiftScreen");
 const { rupiah } = await import("@/components/counter/format");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -60,5 +60,24 @@ describe("the shift screen's sales lines (#451 follow-up)", () => {
       ["Pesanan", "3"],
       ["Penjualan bersih", rupiah(149_800)],
     ]);
+  });
+});
+
+describe("closing a shift (QA N2 on #607)", () => {
+  it("says the close as a success, and a report that did not print as its own error", async () => {
+    const rows: [string | null, { tone: string; text: string }[]][] = [
+      [null, [{ tone: "success", text: "Shift ditutup." }]],
+      [
+        "Printer tidak tersambung.",
+        [
+          { tone: "success", text: "Shift ditutup." },
+          { tone: "error", text: "Laporan tidak tercetak: Printer tidak tersambung." },
+        ],
+      ],
+    ];
+    for (const [printError, notices] of rows) expect(shiftClosedNotices("", printError), String(printError)).toEqual(notices);
+    expect(shiftClosedNotices(" 2 voucher dikembalikan.", null)).toEqual([{ tone: "success", text: "Shift ditutup. 2 voucher dikembalikan." }]);
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/components/counter/ShiftScreen.tsx", "utf8")).toContain("for (const notice of shiftClosedNotices(released, printError)) notify(notice.tone, notice.text);");
   });
 });

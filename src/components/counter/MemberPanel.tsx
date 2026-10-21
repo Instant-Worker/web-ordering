@@ -517,7 +517,8 @@ export function MemberPanel({
             </ul>
           ) : null}
 
-          {member.applied ? <p className="c-member-note">Satu voucher per pesanan. Hapus dulu untuk ganti.</p> : null}
+          {/* "Hapus dulu" only beside a Hapus the till shows: not for the guest's own voucher, nor while they pay online (QA N1 on #607). */}
+          {member.applied ? <p className="c-member-note">{member.applied.removable ? "Satu voucher per pesanan. Hapus dulu untuk ganti." : "Satu voucher per pesanan."}</p> : null}
           <p className="c-member-note">Bukti nomor berlaku sampai {time(member.expiresAt)}.</p>
         </div>
       ) : null}
