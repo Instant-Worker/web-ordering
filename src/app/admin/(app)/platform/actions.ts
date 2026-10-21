@@ -27,7 +27,6 @@ import {
   revokeUserSessions,
   setUserDisabled,
 } from "@/server/platform/people";
-import { setWhatsAppTemplate } from "@/server/platform/whatsapp";
 import { trackServer } from "@/server/telemetry/posthog";
 
 /*
@@ -173,15 +172,3 @@ export async function passwordResetAction(userId: string): Promise<InviteLinkSta
   );
 }
 
-// ---------------------------------------------------------------- WhatsApp set-up (#400)
-
-export async function whatsAppTemplateAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
-  return platformForm("whatsapp_template_set", (adminId) =>
-    setWhatsAppTemplate(getDb(), adminId, merchantId, {
-      styleKey: field(formData, "styleKey"),
-      templateId: field(formData, "templateId"),
-      providerTemplateName: field(formData, "providerTemplateName"),
-      providerVariables: field(formData, "providerVariables"),
-    }),
-  );
-}

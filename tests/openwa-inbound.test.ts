@@ -4,7 +4,7 @@ import { sql, type Kysely } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import { openWaEventId, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
-import { MASKED } from "@/server/crm/providers/qontak-inbound";
+import { MASKED } from "@/server/crm/providers/whatsapp-inbound";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));

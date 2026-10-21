@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
 import { useSendToast } from "./SendToast";
+import { WhatsAppText } from "./WhatsAppText";
 
 /** A piece of a message preview; `filled` pieces are highlighted. */
 export interface PreviewPiece {
@@ -192,7 +193,17 @@ function PreviewSheet({
         </fieldset>
         <div className="crm-sheet-preview">
           <p className="crm-sheet-bubble">
-            {chosen.parts.map((part, i) => (part.filled ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}
+            {chosen.parts.map((part, i) =>
+              part.filled ? (
+                <mark key={i}>
+                  <WhatsAppText text={part.text} />
+                </mark>
+              ) : (
+                <span key={i}>
+                  <WhatsAppText text={part.text} />
+                </span>
+              ),
+            )}
           </p>
         </div>
         <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>

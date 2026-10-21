@@ -294,17 +294,17 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(await queueSample(db, a.merchant, sari.id, content, "nonce-bbbbbbbbbbbb", AT_SEND)).toBeNull();
   });
 
-  it("keeps a message waiting with the reason while the live provider has no template", async () => {
+  it("sends a summary with no approved template, and stays queued with no sender at all", async () => {
+    // OpenWA sends the rendered text, so there is no template to wait for (ADR-073 as amended).
     const [jamal] = await listRecipients(db, a.merchant);
     const content = buildSummary(await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL));
     const id = await queueSample(db, a.merchant, jamal.id, content, "nonce-cccccccccccc", AT_SEND);
-    const live = { ...ENV, QONTAK_ACCESS_TOKEN: "token", QONTAK_CHANNEL_INTEGRATION_ID: "channel" };
+    const live = { ...ENV, OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
     const sender = new FakeMessageSender();
-    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, live, { ids: [id!] })).toEqual({ sent: 0, failed: 0, waiting: 1 });
+    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, live, { ids: [id!] })).toEqual({ sent: 1, failed: 0, waiting: 0 });
     const row = await db.selectFrom("owner_summary_messages").selectAll().where("id", "=", id!).executeTakeFirstOrThrow();
-    expect(row).toMatchObject({ status: "queued", attempts: 0 });
-    expect(row.error).toMatch(/OWNER_SUMMARY_WHATSAPP_TEMPLATE/);
-    expect(sender.sent).toHaveLength(0);
+    expect(row).toMatchObject({ status: "sent" });
+    expect(sender.sent).toHaveLength(1);
     // Without any WhatsApp sender (production without credentials) it simply stays queued.
     expect(await dispatchOwnerSummaryMessages(db, null, AT_SEND, ENV)).toEqual({ sent: 0, failed: 0, waiting: 0 });
   });
@@ -326,30 +326,20 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(preview.content.body).toBe(stored.body);
     expect(whatsAppConnection({ NODE_ENV: "test" })).toMatchObject({ mode: "fake", connected: false });
     expect(whatsAppConnection({ NODE_ENV: "production" })).toMatchObject({ mode: "off", connected: false });
-    const qontak = { NODE_ENV: "production", QONTAK_ACCESS_TOKEN: "t", QONTAK_CHANNEL_INTEGRATION_ID: "c" };
-    expect(whatsAppConnection(qontak)).toMatchObject({ mode: "live", summaryTemplateReady: false, consentTemplateReady: false, connected: false });
-    expect(whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x", OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" }).connected).toBe(true);
+    // OpenWA live is connected on its three settings alone: no approved template is involved.
+    const openwa = { NODE_ENV: "production", OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
+    expect(whatsAppConnection(openwa)).toMatchObject({ mode: "live", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
   });
 
-  it("names the template that is missing, and lets a sample go once the summary template is set", () => {
-    const qontak = { NODE_ENV: "production", QONTAK_ACCESS_TOKEN: "t", QONTAK_CHANNEL_INTEGRATION_ID: "c" };
-    // Only the summary template: the sample (a summary) can go; the banner names the confirmation template.
-    const summaryOnly = whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x" });
-    expect(summaryOnly).toMatchObject({ summaryTemplateReady: true, consentTemplateReady: false, connected: true });
-    expect(sampleBlockedReason(summaryOnly)).toBeNull();
-    expect(connectionNote(summaryOnly)).toMatch(/template konfirmasi belum diatur/);
-    expect(connectionNote(summaryOnly)).not.toMatch(/template ringkasan/);
-    // Only the confirmation template: the sample is blocked, and both texts name the summary template.
-    const consentOnly = whatsAppConnection({ ...qontak, OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" });
-    expect(consentOnly).toMatchObject({ summaryTemplateReady: false, consentTemplateReady: true, connected: false });
-    expect(sampleBlockedReason(consentOnly)).toMatch(/template ringkasan belum diatur/);
-    expect(connectionNote(consentOnly)).toMatch(/template ringkasan belum diatur/);
-    expect(connectionNote(consentOnly)).not.toMatch(/konfirmasi/);
-    expect(connectionNote(whatsAppConnection(qontak))).toMatch(/template ringkasan dan template konfirmasi belum diatur/);
-    expect(connectionNote(whatsAppConnection({ ...qontak, OWNER_SUMMARY_WHATSAPP_TEMPLATE: "x", OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE: "y" }))).toBeNull();
-    // Not connected at all: the reason is the connection, not a template.
+  it("reports the connection only, because OpenWA needs no approved template", () => {
+    const openwa = { NODE_ENV: "production", OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
+    const live = whatsAppConnection(openwa);
+    expect(sampleBlockedReason(live)).toBeNull();
+    expect(connectionNote(live)).toBeNull();
+    // Not connected at all: the reason is the connection.
     expect(sampleBlockedReason(whatsAppConnection({ NODE_ENV: "production" }))).toMatch(/WhatsApp belum tersambung/);
   });
+
 
   it("opens only for report.read across every store: a store-limited manager gets nothing", async () => {
     const all = new Set(["report.read"]);

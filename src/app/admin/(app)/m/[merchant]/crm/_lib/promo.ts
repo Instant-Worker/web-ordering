@@ -4,11 +4,11 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, findStyle, promoStyleKey, readyStyleKeys, type PromoKind, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKind, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
 import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
@@ -60,12 +60,13 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
   const merchantId = access.merchantId;
   const mode = senderModes().whatsapp;
   const holdoutSeed = randomUUID();
-  const [capDays, ready, names, menu, stats] = await Promise.all([
+  const [capDays, ready, names, menu, stats, bodies] = await Promise.all([
     promoCapDays(crm, merchantId),
-    readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
+    readyStyleKeys(crm, merchantId, false),
     loadSenderNames(db, merchantId),
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),
+    styleBodies(crm, merchantId),
   ]);
   const groups: PromoScreenGroup[] = [];
   for (const group of PROMO_GROUPS) {
@@ -85,7 +86,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       noConsent,
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(group.key, style);
-        return { style, label: STYLE_LABELS[style], body: findStyle(key)!.body, ready: ready.has(key) };
+        return { style, label: STYLE_LABELS[style], body: bodies.get(key)!, ready: ready.has(key) };
       }),
     });
   }

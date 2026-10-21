@@ -199,7 +199,7 @@ type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionPro
 export const CRM_ACTIONS = [
   "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
   "customer_profile_updated", "customer_consent_changed", "customer_erased",
-  "segment_saved", "segment_deleted", "template_saved",
+  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset",
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
@@ -292,11 +292,11 @@ type SystemEvents = {
     failed_steps: number;
   };
   "crm.tick_skipped": { reason: "flag_off" };
-  /** One call to the inbound WhatsApp webhook (Qontak ADR-065, OpenWA ADR-073) and what it decided; never the message itself. */
+  /** One call to the inbound WhatsApp webhook (ADR-065, ADR-073) and what it decided; never the message itself. */
   "crm.whatsapp_inbound": {
     outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored";
     status: number;
-    /** Left out for Qontak, which came first. */
+    /** Left out: OpenWA is the only sender. */
     provider?: "openwa";
   };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
