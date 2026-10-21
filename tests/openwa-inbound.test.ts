@@ -37,7 +37,7 @@ const delivery = (phone: string, words = "AKTIFKAN RINGKASAN", overrides: { key?
     to: "6287800000000@c.us",
     body: words,
     type: "text",
-    direction: "incoming",
+    fromMe: false,
     timestamp: 1792513569,
     ...overrides.data,
   },
@@ -67,6 +67,9 @@ describe("OpenWA webhook: signature and shape", () => {
     expect(parseOpenWaInbound(delivery("+6281200000202", "x"), "6287832132821")?.fromPhone).toBe("+6281200000202");
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { direction: "outgoing" } }))?.fromCustomer).toBe(false);
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { fromMe: true } }))?.fromCustomer).toBe(false);
+    // OpenWA sends no `direction` at all (#596): an incoming message without one still counts.
+    expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { fromMe: false } }))?.fromCustomer).toBe(true);
+    expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { direction: "incoming" } }))?.fromCustomer).toBe(true);
     expect(openWaEventId({ data: { waMessageId: "wa-1" } })).toBe("wa-1");
   });
 
@@ -256,6 +259,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     expect(await recipientStatus(id)).toBe("pending");
   });
 
+  // The payload is the shape production sends: no `direction` (#596).
   it("activates a number WhatsApp addressed by LID, once OpenWA resolves it (#563)", async () => {
     forgetResolvedLids();
     const id = await locked("+6287832132821");
@@ -268,6 +272,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-1"), contacts(null).transport)).toEqual({ status: 200, outcome: "unrecognised" });
     expect(await recipientStatus(id)).toBe("pending");
     expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]).toHaveLength(2);
     expect(warn.mock.calls[0][1]).toEqual({ sessionId: SESSION, lid: LID });
     expect(JSON.stringify(warn.mock.calls[0])).not.toContain("AKTIFKAN");
     const api = contacts("6287832132821");
