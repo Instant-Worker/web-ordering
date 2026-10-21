@@ -25,7 +25,10 @@ export const STYLE_TEST_PREFIX = "[Tes] ";
 const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;
 export const SAMPLE_CODE = "CONTOH-123";
 
-/** One send per click: the form's nonce makes the provider's idempotency key, so a double click sends once. */
+/**
+ * The provider's idempotency key for one test: the editor keeps one nonce per open text until the
+ * server answers, so a double click or a retry after a lost answer sends once.
+ */
 export function styleTestId(merchantId: string, nonce: string): string {
   const hex = createHash("sha256").update(`style-test:${merchantId}:${nonce}`).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;

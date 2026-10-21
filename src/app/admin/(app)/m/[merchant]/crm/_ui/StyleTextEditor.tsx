@@ -168,6 +168,11 @@ export function StyleTextEditor({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ids = { body: useId(), subject: useId(), count: useId(), status: useId(), pick: useId(), test: useId(), testResult: useId() };
   const [testing, setTesting] = useState<{ kind: "idle" } | { kind: "sending" } | ({ kind: "done" } & StyleTestResult)>({ kind: "idle" });
+  // One nonce per open text, kept until the server answers: a double click or a retry after a lost
+  // answer is the same test at the provider (Hermes on #594). The ref also stops a second click in the
+  // same tick, before the button re-renders as disabled.
+  const testNonce = useRef<string | null>(null);
+  const testSending = useRef(false);
 
   const item = items.find((i) => i.id === itemId) ?? items[0];
   const activeStyle = item && item.styles.includes(style) ? style : (item?.styles[0] ?? "santai");
@@ -291,6 +296,7 @@ export function StyleTextEditor({
     setState({ kind: "idle" });
     setUndo(null);
     setTesting({ kind: "idle" });
+    testNonce.current = null;
     next();
   };
 
@@ -388,13 +394,19 @@ export function StyleTextEditor({
         : null;
   const testNote = testHeld ?? `Teks tersimpan dikirim ke ${channel === "whatsapp" ? `WhatsApp ${target}` : target} dengan contoh data.`;
   const runTest = async () => {
-    if (!sendTest || testHeld || testing.kind === "sending") return;
+    if (!sendTest || testHeld || testSending.current) return;
+    testSending.current = true;
     setTesting({ kind: "sending" });
+    const nonce = (testNonce.current ??= crypto.randomUUID().replace(/-/g, ""));
     let result: StyleTestResult;
     try {
-      result = await sendTest({ key, channel, nonce: crypto.randomUUID().replace(/-/g, "") });
+      result = await sendTest({ key, channel, nonce });
+      // Answered: the next click is a new test.
+      testNonce.current = null;
     } catch {
       result = { error: "Tes belum terkirim. Periksa koneksi, lalu coba lagi." };
+    } finally {
+      testSending.current = false;
     }
     setTesting({ kind: "done", ...result });
   };

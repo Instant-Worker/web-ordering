@@ -332,6 +332,36 @@ describe("WhatsApp belum tersambung and Kirim tes (#539 PR 2, teks-pesan: OpenWA
     expect(host.textContent).toContain("Tes terkirim ke WhatsApp +6281234567890.");
   });
 
+  it("sends a double click once, with one nonce, and a later click as a new test (Hermes on #594)", async () => {
+    let answer: (value: { sent: string }) => void = () => {};
+    const sendTest = vi.fn(() => new Promise<{ sent: string }>((resolve) => (answer = resolve)));
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest, testTargets: targets });
+    const first = testButton()!;
+    // Two clicks in one tick: the button has not re-rendered as disabled yet.
+    await act(async () => {
+      first.click();
+      first.click();
+    });
+    expect(sendTest).toHaveBeenCalledTimes(1);
+    const nonce = (sendTest.mock.calls[0] as unknown as [{ nonce: string }])[0].nonce;
+    await act(async () => answer({ sent: "Tes terkirim." }));
+    await act(async () => testButton()!.click());
+    expect(sendTest).toHaveBeenCalledTimes(2);
+    expect((sendTest.mock.calls[1] as unknown as [{ nonce: string }])[0].nonce).not.toBe(nonce);
+  });
+
+  it("keeps the nonce of a send that did not answer, so trying again is the same test", async () => {
+    const sendTest = vi.fn().mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce({ sent: "Tes terkirim." });
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest, testTargets: targets });
+    await act(async () => testButton()!.click());
+    await wait(0);
+    expect(host.textContent).toContain("Periksa koneksi");
+    await act(async () => testButton()!.click());
+    await wait(0);
+    const nonces = sendTest.mock.calls.map((call) => (call as [{ nonce: string }])[0].nonce);
+    expect(nonces[1]).toBe(nonces[0]);
+  });
+
   it("shows the refusal as written", async () => {
     const sendTest = vi.fn(async () => ({ error: "Sudah 10 tes dalam satu jam. Coba lagi nanti." }));
     await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest, testTargets: targets });
