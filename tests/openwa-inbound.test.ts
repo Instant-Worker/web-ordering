@@ -3,8 +3,7 @@ import { NextRequest } from "next/server";
 import { sql, type Kysely } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
-import type { HttpRequest, HttpTransport } from "@/server/crm/providers/http";
-import { forgetResolvedLids, openWaEventId, openWaLidSender, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
+import { openWaEventId, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import { MASKED } from "@/server/crm/providers/whatsapp-inbound";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
@@ -14,12 +13,12 @@ const { activationByReply, activationLink } = await import("@/server/owner-summa
 
 /*
  * OpenWA's webhook (ADR-073, #530): the HMAC signature, the body shape Hermes checked on the owner's
- * instance (issue #527), and the activation keyword that lifts a lock (ADR-054, ADR-065).
+ * instance (issue #527), and the activation keyword through the same path as Qontak's.
  */
 
 const SECRET = "c0ffee".repeat(10) + "abcd";
 const SESSION = "fa061b0d-ae30-435e-81bb-c80f0a57c412";
-const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "owa_test", OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };
+const ENV = { NODE_ENV: "test", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "owa_test", OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };
 const sign = (raw: string, secret = SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
 
 const delivery = (phone: string, words = "AKTIFKAN RINGKASAN", overrides: { key?: string; event?: string; session?: string; data?: Record<string, unknown> } = {}) => ({
@@ -60,11 +59,8 @@ describe("OpenWA webhook: signature and shape", () => {
     const body = delivery("+6281200000202", "aktifkan ringkasan kopi-tiga", { key: "idem-1" });
     expect(parseOpenWaInbound(body)).toEqual({ providerMessageId: "idem-1", fromPhone: "+6281200000202", text: "aktifkan ringkasan kopi-tiga", channelId: SESSION, fromCustomer: true });
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { event: "message.ack" }))).toBeNull();
-    // A LID sender counts only once OpenWA resolved it to a phone (#563).
+    // A contact known only by its LID has no number to match.
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { from: "123456789@lid" } }))).toBeNull();
-    expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { from: "123456789@lid" } }), "6287832132821")?.fromPhone).toBe("+6287832132821");
-    // A resolved phone never replaces a @c.us sender.
-    expect(parseOpenWaInbound(delivery("+6281200000202", "x"), "6287832132821")?.fromPhone).toBe("+6281200000202");
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { direction: "outgoing" } }))?.fromCustomer).toBe(false);
     expect(parseOpenWaInbound(delivery("+6281200000202", "x", { data: { fromMe: true } }))?.fromCustomer).toBe(false);
     expect(openWaEventId({ data: { waMessageId: "wa-1" } })).toBe("wa-1");
@@ -84,7 +80,8 @@ describe("OpenWA webhook: signature and shape", () => {
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe(true);
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000", OPENWA_WEBHOOK_SECRET: undefined })).toBe(false);
     expect(activationLink("kopi-tiga", { WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe("https://wa.me/6287800000000?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
-    expect(activationLink("kopi-tiga", {})).toBeNull();
+    // Deployments set up for Qontak keep their number.
+    expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+6287800000001" })).toBe("https://wa.me/6287800000001?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
   });
 });
 
@@ -124,49 +121,6 @@ describe("POST /api/whatsapp/openwa/inbound", () => {
     const response = await POST(new NextRequest("https://servana.test/api/whatsapp/openwa/inbound", { method: "POST", body: raw }));
     expect(response.status).toBe(413);
     expect(route.handle).not.toHaveBeenCalled();
-  });
-});
-
-// The owner's first real reply (production, 2026-10-20 22:43 UTC, #563), text replaced.
-const LID = "152823694114987@lid";
-const lidDelivery = (words: string, key: string) =>
-  delivery("+6287832132821", words, { key, data: { from: LID, chatId: LID, isLidSender: true, to: "6287897747283@c.us", fromMe: false } });
-const CONFIG = { baseUrl: "http://openwa:2785", apiKey: "owa_test", sessionId: SESSION };
-
-/** OpenWA's contacts route, answering `{ contactId, phone }` as the owner's instance did (#563). */
-function contacts(phone: string | null, status = 200) {
-  const calls: HttpRequest[] = [];
-  const transport: HttpTransport = async (request) => {
-    calls.push(request);
-    return { status, body: JSON.stringify({ contactId: LID, phone }) };
-  };
-  return { calls, transport };
-}
-
-describe("OpenWA webhook: a sender addressed by LID (#563)", () => {
-  beforeEach(() => forgetResolvedLids());
-
-  it("finds the LID in the live body, and only there", () => {
-    expect(openWaLidSender(lidDelivery("Ini balasan saya", "k"))).toBe(LID);
-    expect(openWaLidSender(delivery("+6281200000202"))).toBeNull();
-  });
-
-  it("asks OpenWA's phone route with the API key, and keeps the answer", async () => {
-    const api = contacts("6287832132821");
-    expect(await resolveOpenWaLid(CONFIG, LID, api.transport)).toBe("6287832132821");
-    expect(api.calls[0]).toMatchObject({ method: "GET", url: `http://openwa:2785/api/sessions/${SESSION}/contacts/152823694114987%40lid/phone`, headers: { "x-api-key": "owa_test" } });
-    expect(await resolveOpenWaLid(CONFIG, LID, api.transport)).toBe("6287832132821");
-    expect(api.calls).toHaveLength(1);
-  });
-
-  it("answers null, never throws, when OpenWA cannot say", async () => {
-    expect(await resolveOpenWaLid(CONFIG, LID, contacts(null).transport)).toBeNull();
-    expect(await resolveOpenWaLid(CONFIG, LID, contacts("6287832132821", 409).transport)).toBeNull();
-    expect(await resolveOpenWaLid(CONFIG, LID, contacts("152823694114987@lid").transport)).toBeNull();
-    expect(await resolveOpenWaLid(CONFIG, LID, async () => ({ status: 200, body: "<html>" }))).toBeNull();
-    expect(await resolveOpenWaLid(CONFIG, LID, async () => Promise.reject(new Error("timeout")))).toBeNull();
-    // A miss is not kept: the next message asks again.
-    expect(await resolveOpenWaLid(CONFIG, LID, contacts("6287832132821").transport)).toBe("6287832132821");
   });
 });
 
@@ -245,27 +199,5 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     expect(await send(delivery("+6281200000303", "AKTIFKAN RINGKASAN", { session: "another-session" }))).toEqual({ status: 200, outcome: "other_channel" });
     expect(await send(delivery("+6281200000303", "AKTIFKAN RINGKASAN", { data: { fromMe: true } }))).toEqual({ status: 200, outcome: "not_customer" });
     expect(await recipientStatus(id)).toBe("pending");
-  });
-
-  it("activates a number WhatsApp addressed by LID, once OpenWA resolves it (#563)", async () => {
-    forgetResolvedLids();
-    const id = await locked("+6287832132821");
-    const lidSend = (body: unknown, transport: HttpTransport) => {
-      const raw = JSON.stringify(body);
-      return handleOpenWaInbound(db, { signature: sign(raw), body, raw }, ENV, at(200), transport);
-    };
-    // OpenWA has not learned the mapping yet: stored as today, the LID kept, nothing changed.
-    expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-1"), contacts(null).transport)).toEqual({ status: 200, outcome: "unrecognised" });
-    expect(await recipientStatus(id)).toBe("pending");
-    const api = contacts("6287832132821");
-    expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-2"), api.transport)).toEqual({ status: 200, outcome: "activated" });
-    expect(await recipientStatus(id)).toBe("active");
-    const row = await db.selectFrom("whatsapp_inbound_events").selectAll().where("provider_message_id", "=", "idem-lid-2").executeTakeFirstOrThrow();
-    expect(row).toMatchObject({ from_phone: "+6287832132821", outcome: "activated", recipient_id: id });
-    // An unsigned call never reaches OpenWA.
-    const raw = JSON.stringify(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-3"));
-    const probe = contacts("6287832132821");
-    expect(await handleOpenWaInbound(db, { signature: null, body: JSON.parse(raw), raw }, ENV, at(200), probe.transport)).toEqual({ status: 401, outcome: "unauthorized" });
-    expect(probe.calls).toHaveLength(0);
   });
 });

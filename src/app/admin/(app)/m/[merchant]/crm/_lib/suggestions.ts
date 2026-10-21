@@ -6,7 +6,7 @@ import { crmDb } from "@/server/crm/db";
 import { formatDateId, promoCapDays, rewardSentence, senderModes } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, findStyle, promoStyleKey, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, type Suggestion } from "@/server/crm/suggestions";
 import { CRM_TIME_ZONE } from "@/server/crm/time";
 import { getDb } from "@/server/db/client";
@@ -42,7 +42,14 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   ]);
   const cards: ReadyCard[] = [];
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
-  const [names, capDays] = needs ? await Promise.all([loadSenderNames(db, merchantId), promoCapDays(crm, merchantId)]) : [null, 0];
+  const [ready, names, capDays, bodies] = needs
+    ? await Promise.all([
+        readyStyleKeys(crm, merchantId, false),
+        loadSenderNames(db, merchantId),
+        promoCapDays(crm, merchantId),
+        styleBodies(crm, merchantId),
+      ])
+    : [new Set<string>(), null, 0, new Map<string, string>()];
   for (const s of suggestions) {
     const promoKind = SUGGESTION_PROMO_KIND[s.kind];
     if (promoKind && maySend && s.reward && names) {
@@ -51,6 +58,8 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
       const hadiah = rewardSentence(
         { name: "", discountType: "amount", value: s.reward.amount, maxDiscount: null, minSpend: s.reward.minSpend },
         { code: CODE_MASK, expiresAt },
+        // The guest sees the code in bold on WhatsApp, so the preview does too (#555 review).
+        { bold: true },
       );
       const vars = { nama: name, cabang: senderNameFor(names, null), hadiah, berlaku_sampai: formatDateId(expiresAt) };
       const birthday = s.kind === "birthday_week";
@@ -75,7 +84,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
             " Kode voucher berbeda untuk tiap orang.",
           styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
             const key = promoStyleKey(promoKind, style);
-            return { key, label: STYLE_LABELS[style], parts: previewParts(findStyle(key)!.body, vars) };
+            return { key, label: STYLE_LABELS[style], parts: previewParts(bodies.get(key)!, vars), ready: ready.has(key) };
           }),
         },
       });

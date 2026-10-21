@@ -75,11 +75,11 @@ describe("the one-off voucher's name and sentence", () => {
     expect(rewardName({ kind: "free_dish", dishId: "d", minSpend: 0 }, "Kopi Susu")).toBe("Gratis Kopi Susu");
   });
 
-  it("reads a free item as \"gratis Kopi Susu\" in {{hadiah}}", () => {
+  it("reads a free item as \"Kopi Susu gratis\" in {{hadiah}} (#539)", () => {
     const expiresAt = new Date("2026-11-02T10:00:00Z");
     const free = { name: "Gratis Kopi Susu", discountType: "free_dish", value: 0, maxDiscount: null, minSpend: 30_000 };
-    expect(rewardSentence(free, { code: "K7PQ", expiresAt })).toMatch(/^Gunakan kode K7PQ untuk gratis Kopi Susu dengan belanja minimal Rp30\.000, berlaku sampai 2 November 2026$/);
-    expect(rewardSentence({ ...free, name: "Kopi Susu" }, { code: "K7PQ", expiresAt })).toMatch(/untuk hadiah Kopi Susu/);
+    expect(rewardSentence(free, { code: "K7PQ", expiresAt })).toBe("Gunakan kode K7PQ untuk Kopi Susu gratis (min. belanja Rp30.000), berlaku sampai 2 November 2026");
+    expect(rewardSentence({ ...free, name: "Kopi Susu" }, { code: "K7PQ", expiresAt })).toMatch(/untuk Kopi Susu gratis/);
   });
 });
 

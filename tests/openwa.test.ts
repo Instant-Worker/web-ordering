@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
-import { configuredSender, otpSendingAvailable, senderModes } from "@/server/crm/providers";
+import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
 import { OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
@@ -13,7 +13,7 @@ const { whatsAppConnection, connectionNote } = await import("@/server/owner-summ
  */
 
 const KEY = "owa_k1_test_key_not_real";
-const env = { OPENWA_BASE_URL: "http://openwa:2785/", OPENWA_API_KEY: KEY, OPENWA_SESSION_ID: "0a941dac-a965-45e7-b318-74ae8be134f0" };
+const env = { CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785/", OPENWA_API_KEY: KEY, OPENWA_SESSION_ID: "0a941dac-a965-45e7-b318-74ae8be134f0" };
 const config = openWaConfig(env)!;
 
 function recorder(answer: HttpResponse | Error): { transport: HttpTransport; calls: HttpRequest[] } {
@@ -34,6 +34,7 @@ const message = (overrides: Partial<OutgoingMessage> = {}): OutgoingMessage => (
   to: "+6281234567890",
   subject: null,
   body: "Halo Rani, poinmu 1.200.",
+  providerTemplateName: null,
   ...overrides,
 });
 
@@ -61,7 +62,7 @@ describe("OpenWA adapter", () => {
   });
 
   it("sends the rendered body as text, with no template and no link preview", () => {
-    expect(openWaPayload(message())).toEqual({ chatId: "6281234567890@c.us", text: "Halo Rani, poinmu 1.200.", linkPreview: false });
+    expect(openWaPayload(message({ providerTemplateName: null }))).toEqual({ chatId: "6281234567890@c.us", text: "Halo Rani, poinmu 1.200.", linkPreview: false });
   });
 
   it("sends a verification code as its own text, never the body", () => {
@@ -113,22 +114,25 @@ describe("OpenWA adapter", () => {
   });
 });
 
-describe("OpenWA as the WhatsApp sender", () => {
-  it("is live once configured, and off in production without its settings", async () => {
+describe("choosing OpenWA", () => {
+  it("is the only provider, whatever the environment says, and is live once configured", async () => {
+    // Owner decision 2026-10-21 (ADR-073 as amended): Qontak and Meta are gone, so no env value can
+    // switch the provider any more.
+    expect(whatsAppProvider()).toBe("openwa");
+    expect(whatsAppProvider()).toBe("openwa");
     expect(senderModes({ ...env, NODE_ENV: "production" }).whatsapp).toBe("live");
-    expect(senderModes({ NODE_ENV: "production" }).whatsapp).toBe("off");
-    expect(senderModes({ ...env, OPENWA_SESSION_ID: "", NODE_ENV: "production" }).whatsapp).toBe("off");
+    expect(senderModes({ CRM_WHATSAPP_PROVIDER: "openwa", NODE_ENV: "production" }).whatsapp).toBe("off");
     const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "m1", timestamp: 1 }) });
     await configuredSender({ ...env, NODE_ENV: "production" }, transport)!.send(message());
     expect(calls[0].url).toContain("/messages/send-text");
   });
 
   it("sends verification codes and summaries without any approved template", () => {
+    // Nothing waits for an approved template now that OpenWA is the only sender.
+    expect(whatsAppNeedsTemplate()).toBe(false);
     expect(otpSendingAvailable({ ...env, NODE_ENV: "production" })).toBe(true);
-    expect(otpSendingAvailable({ NODE_ENV: "test" })).toBe(true);
-    expect(otpSendingAvailable({ NODE_ENV: "production" })).toBe(false);
     const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
-    expect(connection).toEqual({ mode: "live", connected: true });
+    expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
     expect(connectionNote(connection)).toBeNull();
   });
 });

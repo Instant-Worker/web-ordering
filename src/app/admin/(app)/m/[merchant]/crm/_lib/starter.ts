@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadStaffNames } from "@/server/crm-bridge";
-import { crmDb } from "@/server/crm/db";
+import { crmDb, type CrmConn } from "@/server/crm/db";
 import { formatDateId, senderModes } from "@/server/crm/messaging";
 import { readSavedProgram } from "@/server/crm/program";
 import type { StoreScope } from "@/server/crm/scope";
@@ -13,8 +13,10 @@ import { getDb } from "@/server/db/client";
 import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
 
 /** The style keys WhatsApp can send now; none while no sender is set up. */
-export function readyStylesNow(): Set<string> {
-  return readyStyleKeys(senderModes().whatsapp);
+export async function readyStylesNow(crm: CrmConn, merchantId: string): Promise<Set<string>> {
+  const mode = senderModes().whatsapp;
+  if (mode === "off") return new Set();
+  return readyStyleKeys(crm, merchantId, false);
 }
 
 /**
@@ -28,8 +30,7 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
   const merchantId = access.merchantId;
   if (await readSavedProgram(crm, merchantId)) return null;
   const preset = starterPreset(await programMode(crm, merchantId));
-  const [menu, popular] = await Promise.all([loadMenuIndex(db, merchantId), popularDishIds(crm, merchantId, now)]);
-  const ready = readyStylesNow();
+  const [menu, popular, ready] = await Promise.all([loadMenuIndex(db, merchantId), popularDishIds(crm, merchantId, now), readyStylesNow(crm, merchantId)]);
   if (!menu.dishes.length) return null;
   const byId = new Map(menu.dishes.map((d) => [d.id, d.name]));
   const picks = popular.filter((id) => byId.has(id));

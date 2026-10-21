@@ -3,6 +3,7 @@ import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { effectiveStyleText } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
 import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import { emailBlockedReason } from "./email-suppression";
@@ -61,8 +62,8 @@ export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/rewa
 // ---------------------------------------------------------------- Sender
 
 export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
-export type { MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
-export { configuredSender, otpSendingAvailable, senderModes, type SenderMode } from "./providers";
+export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
+export { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
 
 // ---------------------------------------------------------------- Templates
 
@@ -73,11 +74,25 @@ export interface Template {
   purpose: MessagePurpose;
   subject: string | null;
   body: string;
+  /** The provider's template for this one, for a row written while an approved-template provider existed. */
+  providerTemplateName: string | null;
+  /** The variables, in order, that fill a numbered provider template's body parameters. */
+  providerVariables: string[] | null;
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
 }
 
-/** What a template form saves. */
-export type TemplateInput = Omit<Template, "id" | "approvalStatus">;
+/**
+ * What a template form saves. The provider fields are the technical admin's (platform WhatsApp set-up,
+ * #400): left out, as Studio's own form does, they stay as they are, except that a WhatsApp body that
+ * changes drops them, since the approved template no longer matches the text.
+ */
+export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables" | "providerTemplateName"> & {
+  providerTemplateName?: string | null;
+  providerVariables?: string[] | null;
+};
+
+/** The most variables a provider template's body takes here. */
+const MAX_PROVIDER_VARIABLES = 10;
 
 export function validateTemplate(input: TemplateInput): void {
   if (!input.name.trim() || input.name.trim().length > 80) throw new CrmError("Nama isi pesan wajib diisi, maksimal 80 karakter.");
@@ -88,6 +103,21 @@ export function validateTemplate(input: TemplateInput): void {
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
+  if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama pesan di penyedia WhatsApp maksimal 80 karakter.");
+  const order = input.providerVariables ?? [];
+  if (order.length > MAX_PROVIDER_VARIABLES) throw new CrmError(`Urutan variabel maksimal ${MAX_PROVIDER_VARIABLES}.`);
+  const unknownOrder = order.filter((key) => !VARIABLE_KEYS.has(key));
+  if (unknownOrder.length) throw new CrmError(`Urutan variabel memuat variabel yang tidak dikenal: ${unknownOrder.join(", ")}.`);
+  if (new Set(order).size !== order.length) throw new CrmError("Urutan variabel tidak boleh memuat variabel yang sama dua kali.");
+}
+
+/** Staff type the order as "nama, poin" or "{{nama}} {{poin}}"; empty means the order of first use in the body. */
+export function parseProviderVariables(text: string): string[] | null {
+  const keys = text
+    .split(/[\s,;]+/)
+    .map((part) => part.replace(/[{}]/g, "").trim())
+    .filter(Boolean);
+  return keys.length ? keys : null;
 }
 
 const templateColumns = [
@@ -97,7 +127,11 @@ const templateColumns = [
   "purpose",
   "subject",
   "body",
+  "provider_template_name",
+  "provider_variables",
   "approval_status",
+  "style_key",
+  "body_edited_at",
 ] as const;
 
 type TemplateRow = {
@@ -107,17 +141,25 @@ type TemplateRow = {
   purpose: string;
   subject: string | null;
   body: string;
+  provider_template_name: string | null;
+  provider_variables: string[] | null;
   approval_status: string;
+  style_key: string | null;
+  body_edited_at: Date | null;
 };
 
+/** A style row reads its effective text: the merchant's words, the approved words, or the current default (#539). */
 function toTemplate(row: TemplateRow): Template {
+  const text = effectiveStyleText(row);
   return {
     id: row.id,
     name: row.name,
     channel: row.channel as MessageChannel,
     purpose: row.purpose as MessagePurpose,
-    subject: row.subject,
-    body: row.body,
+    subject: text.subject,
+    body: text.body,
+    providerTemplateName: row.provider_template_name,
+    providerVariables: row.provider_variables,
     approvalStatus: row.approval_status as Template["approvalStatus"],
   };
 }
@@ -147,6 +189,13 @@ export async function getTemplate(db: CrmConn, merchantId: string, id: string): 
 export async function saveTemplate(db: CrmConn, merchantId: string, id: string | null, input: TemplateInput, now = new Date()): Promise<string> {
   validateTemplate(input);
   const body = input.body.trim();
+  const provider =
+    input.providerTemplateName === undefined
+      ? null
+      : {
+          provider_template_name: input.channel === "whatsapp" ? input.providerTemplateName?.trim() || null : null,
+          provider_variables: input.channel === "whatsapp" && input.providerVariables?.length ? input.providerVariables : null,
+        };
   const values = {
     name: input.name.trim(),
     channel: input.channel,
@@ -155,10 +204,23 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
     body,
   };
   if (id) {
-    // A message style's text is fixed (styles.ts): only the merchant's own templates are updated here.
+    // A message style's text is fixed: it is what was registered with WhatsApp (styles.ts).
+    const before = await db
+      .selectFrom("crm_message_templates")
+      .select(["body", "channel"])
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", id)
+      .where("style_key", "is", null)
+      .executeTakeFirst();
+    if (!before) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
+    const unmatched = input.channel !== "whatsapp" || before.channel !== "whatsapp" || before.body !== body;
     const row = await db
       .updateTable("crm_message_templates")
-      .set({ ...values, updated_at: now })
+      .set({
+        ...values,
+        ...(provider ?? (unmatched ? { provider_template_name: null, provider_variables: null } : {})),
+        updated_at: now,
+      })
       .where("merchant_id", "=", merchantId)
       .where("id", "=", id)
       .where("style_key", "is", null)
@@ -169,7 +231,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
   }
   const row = await db
     .insertInto("crm_message_templates")
-    .values({ merchant_id: merchantId, ...values })
+    .values({ merchant_id: merchantId, ...values, ...(provider ?? {}) })
     .returning("id")
     .executeTakeFirstOrThrow();
   return row.id;
@@ -320,7 +382,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     tier: customer.tier_name ?? "",
     ...input.extraVars,
   };
-  if (templateVariables(`${template.subject ?? ""} ${template.body}`).includes("cabang")) {
+  if (templateVariables(`${template.subject ?? ""} ${template.body}`).includes("cabang") || template.providerVariables?.includes("cabang")) {
     vars.cabang = await senderNameForCustomer(trx, input.merchantId, input.customerId, input.sender);
   }
   vars.hadiah = NO_REWARD_SENTENCE;
@@ -352,12 +414,13 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
         : program.discountType === "amount"
           ? formatIdr(program.value)
           : program.name;
-    vars.hadiah = rewardSentence(program, voucher);
+    // WhatsApp shows *…* as bold; email gets the code card from the HTML layout instead (#539).
+    vars.hadiah = rewardSentence(program, voucher, { bold: template.channel === "whatsapp" });
   }
   const body = renderTemplate(template.body, vars);
-  // The values of the variables the template uses: the email subject is filled with them at send time.
+  // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
   const used: Record<string, string> = {};
-  for (const key of templateVariables(`${template.subject ?? ""} ${template.body}`)) {
+  for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {
     used[key] = vars[key as TemplateVariable] ?? "";
   }
   const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId, variables: JSON.stringify(used) });
@@ -1136,7 +1199,7 @@ const SEND_LEASE_MS = 10 * 60_000;
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
 /** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
-function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
+export function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
   if (subject === null) return null;
   return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
 }
@@ -1238,6 +1301,11 @@ export async function dispatchDueMessages(
         "m.variables",
         "m.attempts",
         "t.subject",
+        "t.body as template_body",
+        "t.provider_template_name",
+        "t.provider_variables",
+        "t.style_key",
+        "t.body_edited_at",
       ])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
@@ -1289,15 +1357,22 @@ export async function dispatchDueMessages(
       }
     }
     let result: SendResult;
+    // The template's effective text (#539): a style row nobody edited reads the current default.
+    const template = effectiveStyleText({ ...message, body: message.template_body });
+    const variables = storedVariables(message.variables);
     try {
       result = await sender.send({
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: sentSubject(message.subject, storedVariables(message.variables)),
+        subject: sentSubject(template.subject, variables),
         body,
         purpose: message.purpose === "marketing" ? "marketing" : "transactional",
         email: envelope,
+        providerTemplateName: message.provider_template_name,
+        variables,
+        // The template's order, else the order of first use in its body (the rendered body has no {{ }}).
+        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(template.body),
       });
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {
@@ -1377,6 +1452,88 @@ export async function recordDeliveryStatus(
   if (current === -1 || DELIVERY_ORDER.indexOf(input.status) <= current) return false;
   await db.updateTable("crm_messages").set({ status: input.status }).where("id", "=", row.id).execute();
   return true;
+}
+
+/** How long after sending a message's delivery status is still asked for. */
+const STATUS_SYNC_DAYS = 3;
+/** The longest wait between two status checks of one message, in minutes. */
+const STATUS_SYNC_MAX_WAIT_MINUTES = 360;
+
+/**
+ * Asks the provider where sent messages stand, for providers that are polled instead of calling back
+ * Each run takes a bounded batch of messages still "sent" or "delivered" within
+ * STATUS_SYNC_DAYS of sending, oldest check first; each message waits 1, 2, 4 ... minutes (at most
+ * 6 hours) between checks. Status only moves forward, and a failure keeps the provider's reason.
+ * Messages are claimed with SKIP LOCKED and a check timestamp, so two ticks never ask twice.
+ */
+export async function syncDeliveryStatuses(
+  db: CrmConn,
+  sender: MessageSender | null,
+  now: Date,
+  limit = 50,
+): Promise<{ checked: number; updated: number; errors: number }> {
+  const channels = sender?.statusChannels ?? [];
+  if (!sender?.checkStatus || channels.length === 0) return { checked: 0, updated: 0, errors: 0 };
+  const since = new Date(now.getTime() - STATUS_SYNC_DAYS * 86_400_000);
+  const due = await inTransaction(db, async (trx) => {
+    const rows = await trx
+      .selectFrom("crm_messages")
+      .select(["id", "merchant_id", "channel", "status", "provider_message_id", sql<string | null>`provider_log->>'provider'`.as("provider")])
+      .where("status", "in", ["sent", "delivered"])
+      .where("provider_message_id", "is not", null)
+      .where("channel", "in", [...channels])
+      .where("sent_at", ">", since)
+      .where(
+        sql<boolean>`coalesce(status_checked_at, sent_at) + least(power(2, status_checks), ${STATUS_SYNC_MAX_WAIT_MINUTES}) * interval '1 minute' <= ${now}`,
+      )
+      .orderBy(sql`coalesce(status_checked_at, sent_at)`)
+      .limit(limit)
+      .forUpdate()
+      .skipLocked()
+      .execute();
+    if (rows.length) {
+      await trx
+        .updateTable("crm_messages")
+        .set((eb) => ({ status_checked_at: now, status_checks: eb("status_checks", "+", 1) }))
+        .where("id", "in", rows.map((r) => r.id))
+        .execute();
+    }
+    return rows;
+  });
+
+  let updated = 0;
+  let errors = 0;
+  for (const row of due) {
+    try {
+      const check = await sender.checkStatus({ channel: row.channel as MessageChannel, providerMessageId: row.provider_message_id!, provider: row.provider });
+      if (!check || check.status === "pending") continue;
+      if (await applyDeliveryState(db, row, check.status, check.error ?? null)) updated++;
+    } catch (error) {
+      // Asked again after the backoff; a provider that keeps refusing stops being asked after STATUS_SYNC_DAYS.
+      errors++;
+      console.error(`delivery status check for CRM message ${row.id} failed`, error instanceof Error ? error.message : error);
+    }
+  }
+  return { checked: due.length, updated, errors };
+}
+
+/** Moves one message forward to a provider's state; a failure after delivery is ignored, as in recordDeliveryStatus. */
+async function applyDeliveryState(
+  db: CrmConn,
+  row: { id: string; merchant_id: string; status: string },
+  status: "sent" | "delivered" | "read" | "failed",
+  error: string | null,
+): Promise<boolean> {
+  const scoped = db.updateTable("crm_messages").where("merchant_id", "=", row.merchant_id).where("id", "=", row.id).where("status", "=", row.status);
+  if (status === "failed") {
+    if (row.status === "read" || row.status === "delivered") return false;
+    const result = await scoped.set({ status: "failed", error: (error || "Gagal terkirim menurut penyedia.").slice(0, 500) }).executeTakeFirst();
+    return Number(result.numUpdatedRows) > 0;
+  }
+  const current = DELIVERY_ORDER.indexOf(row.status as (typeof DELIVERY_ORDER)[number]);
+  if (current === -1 || DELIVERY_ORDER.indexOf(status) <= current) return false;
+  const result = await scoped.set({ status }).executeTakeFirst();
+  return Number(result.numUpdatedRows) > 0;
 }
 
 export async function listCustomerMessages(db: CrmConn, merchantId: string, customerId: string, limit = 30) {

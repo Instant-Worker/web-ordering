@@ -36,6 +36,8 @@ export async function POST(request: NextRequest) {
       sent: report.sent,
       failed: report.failed,
       waiting: report.waiting,
+      status_checked: report.statusChecked,
+      status_updated: report.statusUpdated,
       nightly_merchants: report.nightlyMerchants,
       owner_summaries_built: report.ownerSummary.built,
       owner_summaries_sent: report.ownerSummary.sent,

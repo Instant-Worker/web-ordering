@@ -2,8 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import { openWaConfig } from "@/server/crm/providers/openwa";
-import type { HttpTransport } from "@/server/crm/providers/http";
-import { openWaLidSender, openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
+import { openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import type { DB } from "@/server/db/types";
 import { isLocked, parseActivation } from "./activation";
@@ -18,35 +17,25 @@ export interface InboundResult {
   outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured" | "ignored";
 }
 
+
 /**
- * A delivery from OpenWA's webhook (ADR-065, ADR-073, #530), signed with HMAC-SHA256 over the raw
- * body. The signature is checked before anything is written, so whoever can reach the address cannot
- * fill the table. Every signed message event is stored once per event id, redacted, in the same
- * transaction as what it changes; a redelivery is "duplicate" and changes nothing. The only change it
- * can make is the one ADR-054 allows: AKTIFKAN RINGKASAN from a number locked at exactly one merchant
- * counts as that number's consent and lifts the lock. Events other than an incoming message (delivery
- * acks, session status) are acknowledged without a row. A sender addressed by LID is resolved to its
- * phone through OpenWA first (#563), and stays unrecognised when OpenWA cannot say.
+ * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Same
+ * rules: nothing is written before the signature holds, every signed event is stored once,
+ * and only the activation keyword changes anything. Events other than an incoming message (delivery
+ * acks, session status) are acknowledged without a row.
  */
-export async function handleOpenWaInbound(
-  db: Kysely<DB>,
-  request: { signature: string | null; body: unknown; raw: string },
-  env: Env = process.env,
-  now = new Date(),
-  transport?: HttpTransport,
-): Promise<InboundResult> {
+export async function handleOpenWaInbound(db: Kysely<DB>, request: { signature: string | null; body: unknown; raw: string }, env: Env = process.env, now = new Date()): Promise<InboundResult> {
   const config = openWaConfig(env);
   if (!config || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
   if (!verifyOpenWaSignature(env, request.raw, request.signature)) return { status: 401, outcome: "unauthorized" };
   const event = typeof request.body === "object" && request.body !== null ? (request.body as { event?: unknown }).event : undefined;
   if (event !== "message.received") return { status: 200, outcome: "ignored" };
 
-  const lid = openWaLidSender(request.body);
-  const message = parseOpenWaInbound(request.body, lid ? await resolveOpenWaLid(config, lid, transport) : null);
+  const message = parseOpenWaInbound(request.body);
   const keyword = message !== null && parseActivation(message.text) !== null;
   return recordInbound(db, {
+    provider: "openwa",
     message,
-    // An event without an id still gets one row: the hash of its body, so a redelivery is the same row.
     providerMessageId: message?.providerMessageId ?? bodyId(request.raw),
     payload: redactOpenWaInbound(request.body, message, { keep: keyword ? "text" : null }),
     channelId: config.sessionId,
@@ -56,10 +45,10 @@ export async function handleOpenWaInbound(
 
 const bodyId = (raw: string) => `body:${createHash("sha256").update(raw).digest("hex")}`;
 
-/** Stores one authenticated event and applies it, in one transaction; a redelivery is "duplicate". */
+/** Stores one authenticated event and applies it, in one transaction; a resend is "duplicate". */
 async function recordInbound(
   db: Kysely<DB>,
-  input: { message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
+  input: { provider: "openwa"; message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
 ): Promise<InboundResult> {
   const { message, now } = input;
   const activation = message === null ? null : parseActivation(message.text);
@@ -67,7 +56,7 @@ async function recordInbound(
     const event = await trx
       .insertInto("whatsapp_inbound_events")
       .values({
-        provider: "openwa",
+        provider: input.provider,
         provider_message_id: input.providerMessageId,
         from_phone: message?.fromPhone ?? null,
         payload: JSON.stringify(input.payload),
@@ -104,7 +93,7 @@ async function decide(
 ): Promise<Decision> {
   const none = (outcome: InboundOutcome): Decision => ({ outcome, merchantId: null, recipientId: null });
   if (!message) return none("unrecognised");
-  // A message to another session on the same OpenWA gateway is not ours to read.
+  // A message to another number on the same OpenWA gateway is not ours to read.
   if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
   if (!activation) return none("not_keyword");

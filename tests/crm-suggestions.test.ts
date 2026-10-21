@@ -156,6 +156,7 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
       purpose: "marketing",
       subject: null,
       body: "Halo {{nama}}, pakai {{kode_voucher}} untuk {{nilai_voucher}}.",
+      providerTemplateName: "santai_v1",
     });
     return { menu, customers, template };
   }
@@ -357,6 +358,7 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
       purpose: "transactional",
       subject: null,
       body: "Poin {{nama}}",
+      providerTemplateName: null,
     });
     const off = await c
       .insertInto("crm_automations")

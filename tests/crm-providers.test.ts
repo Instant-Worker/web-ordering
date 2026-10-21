@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
 import { providerLog } from "@/server/crm/providers/http";
 import { configuredSender, otpSendingAvailable, senderModes } from "@/server/crm/providers";
-import { OpenWaWhatsAppSender, openWaConfig } from "@/server/crm/providers/openwa";
 import { ResendEmailSender, resendConfig } from "@/server/crm/providers/resend-email";
 import { ProviderError, ProviderNotConfigured, type OutgoingMessage } from "@/server/crm/sender";
 import { briefBlock, parseMessageDraft } from "@/server/ai/crm-prompt";
@@ -11,19 +10,18 @@ vi.mock("server-only", () => ({}));
 const { AnthropicCrmAssistant, CrmAssistantError, FakeCrmAssistant, buildDraftRequest, getCrmAssistant } = await import("@/server/ai/crm-assistant");
 
 /*
- * The email adapter and the senders' shared rules (ADR-035) against fake transports. The OpenWA
- * WhatsApp adapter has its own file (tests/openwa.test.ts); here it is only picked and checked for
- * secrets in its refusals: what they send, what they keep
+ * The WhatsApp and email adapters (ADR-035) against fake transports: what they send, what they keep
  * in the log, and how a refusal is classed for the message queue. No request leaves the test.
  */
 
-const TOKEN = "owa_test_key_not_real";
+const TOKEN = "EAAG-test-token-not-real";
 const API_KEY = "re_test_key_not_real";
 
+// OpenWA is the only WhatsApp sender (ADR-073 as amended), so its three settings are what make WhatsApp live.
 const waEnv = {
-  OPENWA_BASE_URL: "http://openwa:2785",
-  OPENWA_API_KEY: TOKEN,
-  OPENWA_SESSION_ID: "0a941dac-a965-45e7-b318-74ae8be134f0",
+  OPENWA_BASE_URL: "https://wa.toko-uji.test",
+  OPENWA_API_KEY: "openwa-test-key-not-real",
+  OPENWA_SESSION_ID: "sesi-toko-uji",
 };
 const emailEnv = { RESEND_API_KEY: API_KEY, CRM_EMAIL_FROM: "Toko Uji <halo@toko-uji.test>" };
 
@@ -45,6 +43,7 @@ const message = (overrides: Partial<OutgoingMessage> = {}): OutgoingMessage => (
   to: "+6281234567890",
   subject: null,
   body: "Halo Rani, poinmu 1.200.",
+  providerTemplateName: null,
   ...overrides,
 });
 
@@ -140,19 +139,11 @@ describe("refusal messages carry no secret (#145)", () => {
   // scrubSecrets replaces exact occurrences only: an echo that is URL-encoded, base64'd or truncated is
   // out of scope here (providers echo a token or code verbatim), and these fixtures echo it verbatim.
   const CODE = "482913";
-  const openWa = openWaConfig(waEnv)!;
   const resend = resendConfig(emailEnv)!;
-  const otp = message({ otp: { code: CODE } });
   const clean = (error: ProviderError, ...secrets: string[]) => {
     for (const secret of secrets) expect(error.message).not.toContain(secret);
     expect(error.message).toContain("[redacted]");
   };
-
-  it("OpenWA: a network error and a refusal that echo the key or the code", async () => {
-    const send = (answer: HttpResponse | Error) => new OpenWaWhatsAppSender(openWa, recorder(answer).transport).send(otp);
-    clean(await refusal(send(new Error(`connect ECONNREFUSED x-api-key=${TOKEN} ${CODE}`))), TOKEN, CODE);
-    clean(await refusal(send({ status: 400, body: JSON.stringify({ statusCode: 400, message: `bad key ${TOKEN}, text ${CODE}` }) })), TOKEN, CODE);
-  });
 
   it("Resend: a network error and a refusal that echo the key", async () => {
     const send = (answer: HttpResponse | Error) =>
@@ -194,17 +185,17 @@ describe("choosing the sender", () => {
   it("offers verification codes only with a sender that can send them", () => {
     expect(otpSendingAvailable({ NODE_ENV: "test" })).toBe(true);
     expect(otpSendingAvailable({ NODE_ENV: "production" })).toBe(false);
-    // OpenWA sends the code as plain text, so it needs no template.
     expect(otpSendingAvailable({ ...waEnv, NODE_ENV: "production" })).toBe(true);
+    // OpenWA needs no template, so an empty template setting changes nothing.
+    expect(otpSendingAvailable({ ...waEnv, CRM_WHATSAPP_OTP_TEMPLATE: "", NODE_ENV: "production" })).toBe(true);
   });
 
   it("sends through the live adapter it picked, over the given transport", async () => {
-    const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "wa-1", timestamp: 1 }) });
+    const { transport, calls } = recorder({ status: 200, body: JSON.stringify({ messageId: "openwa-1" }) });
     const sender = configuredSender({ ...waEnv, NODE_ENV: "production" }, transport)!;
     expect(sender.channels).toEqual(["whatsapp"]);
-    await expect(sender.send(message())).resolves.toMatchObject({ providerMessageId: "wa-1" });
+    await expect(sender.send(message())).resolves.toMatchObject({ providerMessageId: "openwa-1" });
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe("http://openwa:2785/api/sessions/0a941dac-a965-45e7-b318-74ae8be134f0/messages/send-text");
   });
 });
 

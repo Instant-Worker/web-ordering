@@ -30,6 +30,7 @@ import {
 import { saveSegment } from "@/server/crm/segments";
 import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
+import { PlatformError } from "@/server/platform/merchants";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -48,19 +49,19 @@ describe("message styles (#400, ADR-069)", () => {
   it("gives every promo kind three styles and every automation two, all of them in the catalogue", () => {
     for (const { key } of PROMO_KINDS) for (const style of ["santai", "singkat", "formal"] as const) expect(findStyle(promoStyleKey(key, style))).not.toBeNull();
     for (const { key } of AUTOMATION_TRIGGERS) for (const style of ["santai", "formal"] as const) expect(findStyle(automationStyleKey(key, style))).not.toBeNull();
-    // Birthday and lapsed automations share the promo text.
+    // Birthday and lapsed automations share the promo text, so it is registered with WhatsApp once.
     expect(automationStyleKey("birthday", "santai")).toBe("promo.birthday.santai");
     expect(automationStyleKey("inactive", "formal")).toBe("promo.lapsed.formal");
   });
 
-  it("writes every text so the blanks always read", () => {
+  it("writes every text so WhatsApp can approve it and the blanks always read", () => {
     for (const style of MESSAGE_STYLES) {
       const label = style.key;
       // Only variables CRM fills, within WhatsApp's length, saved as a template would be.
       expect(templateVariables(style.body).every((k) => KNOWN.has(k)), label).toBe(true);
       expect(style.body.length, label).toBeLessThanOrEqual(1024);
       expect(() => validateTemplate({ name: style.label.slice(0, 80), channel: "whatsapp", purpose: style.purpose, subject: null, body: style.body })).not.toThrow();
-      // Every body starts and ends with words, never with a blank.
+      // Meta refuses a template that starts or ends with a variable.
       expect(style.body, label).not.toMatch(/^\s*\{\{/);
       expect(style.body, label).not.toMatch(/\}\}\s*$/);
       // Every style names its sender.
@@ -90,32 +91,38 @@ describe("message styles (#400, ADR-069)", () => {
     }
   });
 
-  it("offers every style while WhatsApp can send, and none while it is off", () => {
-    const all = MESSAGE_STYLES.map((s) => s.key);
-    expect([...readyStyleKeys("live")]).toEqual(all);
-    expect([...readyStyleKeys("fake")]).toEqual(all);
-    expect(readyStyleKeys("off").size).toBe(0);
-  });
 });
 
 describe("{{hadiah}}: the reward in one sentence", () => {
   const voucher = { code: "K7PQ-3XMA", expiresAt: new Date("2026-11-02T05:00:00Z") };
   const program = { name: "Promo", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0 };
 
-  it("says the code, the amount in rupiah, any minimum and the last day", () => {
+  it("says the code, the amount in rupiah, any minimum and the last day (teks-pesan.md, #539)", () => {
     expect(rewardSentence(program, voucher)).toBe("Gunakan kode K7PQ-3XMA untuk potongan Rp10.000, berlaku sampai 2 November 2026");
     expect(rewardSentence({ ...program, minSpend: 30_000 }, voucher)).toBe(
-      "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 dengan belanja minimal Rp30.000, berlaku sampai 2 November 2026",
+      "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 (min. belanja Rp30.000), berlaku sampai 2 November 2026",
     );
   });
 
-  it("says a percentage with its cap, and a free dish by its name", () => {
+  it("bolds the code for WhatsApp only", () => {
+    expect(rewardSentence(program, voucher, { bold: true })).toBe("Gunakan kode *K7PQ-3XMA* untuk potongan Rp10.000, berlaku sampai 2 November 2026");
+    expect(rewardSentence(program, voucher, { bold: false })).not.toContain("*");
+  });
+
+  it("says a percentage with its cap, and a free dish by its name without sending the guest to the till", () => {
     expect(rewardSentence({ ...program, discountType: "percent", value: 10, maxDiscount: 25_000 }, voucher)).toBe(
       "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000), berlaku sampai 2 November 2026",
     );
-    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
-      "Gunakan kode K7PQ-3XMA untuk gratis 1 Kopi Susu, berlaku sampai 2 November 2026",
+    expect(rewardSentence({ ...program, discountType: "percent", value: 10, maxDiscount: 25_000, minSpend: 50_000 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk diskon 10% (maksimal Rp25.000, min. belanja Rp50.000), berlaku sampai 2 November 2026",
     );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Gratis 1 Kopi Susu", value: 0 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk 1 Kopi Susu gratis, berlaku sampai 2 November 2026",
+    );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Kopi Susu Gula Aren", value: 0 }, voucher)).toBe(
+      "Gunakan kode K7PQ-3XMA untuk Kopi Susu Gula Aren gratis, berlaku sampai 2 November 2026",
+    );
+    expect(rewardSentence({ ...program, discountType: "free_dish", name: "Kopi", value: 0 }, voucher)).not.toMatch(/kasir/i);
   });
 
   it("invites the customer when there is no reward", () => {
@@ -207,6 +214,15 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     ).rejects.toThrow(/tidak ditemukan/);
   });
 
+  it("has every style ready, because OpenWA sends the text as written", async () => {
+    // ADR-073 as amended: no provider registration, so nothing waits for an id. The third argument is
+    // kept for the caller's shape; it no longer filters anything.
+    for (const key of MESSAGE_STYLES.map((s) => s.key)) {
+      expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key), key).toBe(true);
+      expect((await readyStyleKeys(crm, other.merchantId, false)).has(key), key).toBe(true);
+    }
+  });
+
   it("fills the sender and the reward when a promo in a style goes out", async () => {
     const rows = [
       { phone: "081370000001", store: 0 },
@@ -273,9 +289,9 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     const byCustomer = new Map(sent.map((m) => [m.customer_id, m]));
     const first = byCustomer.get(customers[0])!;
     const second = byCustomer.get(customers[1])!;
-    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \S+ untuk potongan Rp10\.000 dengan belanja minimal Rp30\.000, berlaku sampai \d+ \w+ 2026\. Kami tunggu kedatangan Anda\.$/);
+    expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \*\S+\* untuk potongan Rp10\.000 \(min\. belanja Rp30\.000\), berlaku sampai \d+ \w+ 2026\. Kami tunggu kunjungan Anda berikutnya\.$/);
     expect(second.body).toContain("berkunjung ke Bakmi Nostro.");
-    // The values of the variables are stored with the message (an email subject is filled from them).
+    // The values for Qontak's numbered parameters are stored with the message.
     const vars = (typeof first.variables === "string" ? JSON.parse(first.variables) : first.variables) as Record<string, string>;
     expect(vars).toMatchObject({ nama: "Rani", cabang: "Nostro Cafe" });
     expect(vars.hadiah).toMatch(/^Gunakan kode /);

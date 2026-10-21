@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
   }
   try {
     const result = await handleOpenWaInbound(db, { signature: request.headers.get("x-openwa-signature"), body, raw });
-    trackServer("crm.whatsapp_inbound", { outcome: result.outcome, status: result.status }, INBOUND);
+    trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status }, INBOUND);
     return Response.json({ outcome: result.outcome }, { status: result.status });
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { area: "owner_summary", route: "openwa_inbound" } });

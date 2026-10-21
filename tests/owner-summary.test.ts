@@ -236,6 +236,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const sender = new FakeMessageSender();
     expect(await dispatchOwnerSummaryMessages(db, sender, new Date(), ENV, { ids: [row.id] })).toMatchObject({ sent: 1 });
     expect(sender.sent[0].body).toBe(`Halo Jamal, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: ${link}`);
+    expect(sender.sent[0].variables).toMatchObject({ tautan: link });
     expect(await findConsent(db, token)).toEqual({ merchantName: "Nostro Cafe", recipientName: "Jamal", status: "pending" });
     expect(await answerConsent(db, `${token}x`, true)).toBe(false);
     expect(await answerConsent(db, token, true, new Date(Date.now() + 8 * 86_400_000))).toBe(false); // expired
@@ -271,9 +272,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(messages.map((m) => [m.to_phone, m.status, m.sent_mode])).toEqual([["+6281234567890", "sent", "fake"]]);
     expect(messages[0].body).toBe(summaries[0].body);
     expect(sender.sent.filter((m) => m.id === messages[0].id)).toHaveLength(1);
-    // Sent as the stored text: OpenWA needs no template, so there are no parameters to fill (ADR-073).
-    expect(sender.sent[0].body).toBe(messages[0].body);
-    expect(sender.sent[0].body.startsWith("Nostro Cafe · Kamis 15 Okt")).toBe(true);
+    expect(sender.sent[0].variables).toMatchObject({ judul: "Nostro Cafe · Kamis 15 Okt" });
   });
 
   it("retries a refused send on the same row, and never twice once sent", async () => {
@@ -295,23 +294,17 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(await queueSample(db, a.merchant, sari.id, content, "nonce-bbbbbbbbbbbb", AT_SEND)).toBeNull();
   });
 
-  it("keeps a message waiting with the reason while one of its parts is empty", async () => {
+  it("sends a summary with no approved template, and stays queued with no sender at all", async () => {
+    // OpenWA sends the rendered text, so there is no template to wait for (ADR-073 as amended).
     const [jamal] = await listRecipients(db, a.merchant);
     const content = buildSummary(await loadSummaryFacts(db, a.merchant, DAY, ENV.STUDIO_BASE_URL));
     const id = await queueSample(db, a.merchant, jamal.id, content, "nonce-cccccccccccc", AT_SEND);
-    const stored = await db.selectFrom("owner_summary_messages").select("variables").where("id", "=", id!).executeTakeFirstOrThrow();
-    await db
-      .updateTable("owner_summary_messages")
-      .set({ variables: JSON.stringify({ ...(stored.variables as Record<string, string>), baris_3: " " }) })
-      .where("id", "=", id!)
-      .execute();
-    const live = { ...ENV, OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
+    const live = { ...ENV, OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
     const sender = new FakeMessageSender();
-    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, live, { ids: [id!] })).toEqual({ sent: 0, failed: 0, waiting: 1 });
+    expect(await dispatchOwnerSummaryMessages(db, sender, AT_SEND, live, { ids: [id!] })).toEqual({ sent: 1, failed: 0, waiting: 0 });
     const row = await db.selectFrom("owner_summary_messages").selectAll().where("id", "=", id!).executeTakeFirstOrThrow();
-    expect(row).toMatchObject({ status: "queued", attempts: 0 });
-    expect(row.error).toMatch(/\{\{baris_3\}\} kosong/);
-    expect(sender.sent).toHaveLength(0);
+    expect(row).toMatchObject({ status: "sent" });
+    expect(sender.sent).toHaveLength(1);
     // Without any WhatsApp sender (production without credentials) it simply stays queued.
     expect(await dispatchOwnerSummaryMessages(db, null, AT_SEND, ENV)).toEqual({ sent: 0, failed: 0, waiting: 0 });
   });
@@ -333,18 +326,20 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(preview.content.body).toBe(stored.body);
     expect(whatsAppConnection({ NODE_ENV: "test" })).toMatchObject({ mode: "fake", connected: false });
     expect(whatsAppConnection({ NODE_ENV: "production" })).toMatchObject({ mode: "off", connected: false });
-    const openWa = { NODE_ENV: "production", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
-    expect(whatsAppConnection(openWa)).toEqual({ mode: "live", connected: true });
+    // OpenWA live is connected on its three settings alone: no approved template is involved.
+    const openwa = { NODE_ENV: "production", OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
+    expect(whatsAppConnection(openwa)).toMatchObject({ mode: "live", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
   });
 
-  it("needs no template: once OpenWA is set up the banner goes and a sample can go", () => {
-    const openWa = { NODE_ENV: "production", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
-    expect(connectionNote(whatsAppConnection(openWa))).toBeNull();
-    expect(sampleBlockedReason(whatsAppConnection(openWa))).toBeNull();
+  it("reports the connection only, because OpenWA needs no approved template", () => {
+    const openwa = { NODE_ENV: "production", OPENWA_BASE_URL: "https://wa.test", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s" };
+    const live = whatsAppConnection(openwa);
+    expect(sampleBlockedReason(live)).toBeNull();
+    expect(connectionNote(live)).toBeNull();
     // Not connected at all: the reason is the connection.
-    expect(connectionNote(whatsAppConnection({ NODE_ENV: "production" }))).toMatch(/WhatsApp belum tersambung/);
     expect(sampleBlockedReason(whatsAppConnection({ NODE_ENV: "production" }))).toMatch(/WhatsApp belum tersambung/);
   });
+
 
   it("opens only for report.read across every store: a store-limited manager gets nothing", async () => {
     const all = new Set(["report.read"]);
@@ -573,11 +568,11 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     it("PM decision on the lock: the activation link goes to the sender number with the keyword, and only a locked number gets one", async () => {
       expect(ACTIVATION_KEYWORD).toBe("AKTIFKAN RINGKASAN");
       // The text names the merchant by its slug (PM decision of 19 Oct 2026).
-      expect(activationLink("nostro", { WHATSAPP_SENDER_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20NOSTRO");
-      expect(activationLink("kopi-tiga", { WHATSAPP_SENDER_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "0812-3456-7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20NOSTRO");
+      expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+62 812 3456 7890" })).toBe("https://wa.me/6281234567890?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
       // No number, or not a phone number: no link is made up.
       expect(activationLink("nostro", {})).toBeNull();
-      expect(activationLink("nostro", { WHATSAPP_SENDER_NUMBER: "nomor kantor" })).toBeNull();
+      expect(activationLink("nostro", { QONTAK_WHATSAPP_NUMBER: "nomor kantor" })).toBeNull();
 
       const locked = { left: 0, availableAt: null };
       expect(isLocked({ status: "pending", resend: locked })).toBe(true);
@@ -591,7 +586,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     });
 
     it("third review of #251: confirmations still queued use up neither limit, and only the newest one waits", async () => {
-      // Nothing dispatches here: one add, then three resends 25 hours apart.
+      // No consent template, so nothing dispatches: one add, then three resends 25 hours apart.
       const phone = "0812-0000-0067";
       const rina = await addRecipient(db, c.merchant, manager(c.owner), { name: "Rina", phone }, T0);
       for (const hours of [25, 50, 75]) await resendConsent(db, c.merchant, manager(c.owner), rina, at(hours));
@@ -599,7 +594,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       expect((await row(rina)).resend).toEqual({ left: 3, availableAt: new Date(0) });
       expect(isLocked(await row(rina))).toBe(false);
       await resendConsent(db, c.merchant, manager(c.owner), rina, at(720));
-      // Only the newest confirmation waits; the earlier ones were dropped, so a late send sends one link.
+      // Only the newest confirmation waits; the earlier ones were dropped, so a late template sends one link.
       const rows = await db.selectFrom("owner_summary_messages").select(["status", "error"]).where("recipient_id", "=", rina).orderBy("created_at").execute();
       expect(rows.map((m) => m.status)).toEqual(["failed", "failed", "failed", "failed", "queued"]);
       expect(rows[0].error).toBe("Diganti konfirmasi yang lebih baru.");

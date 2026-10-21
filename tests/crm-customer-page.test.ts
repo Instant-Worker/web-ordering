@@ -230,7 +230,7 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
     const customer = await order(menu, "081393000001", new Date("2026-10-01T05:00:00Z"));
     const theirs = await order(other, "081393000001", new Date("2026-10-01T05:00:00Z"));
     const promo = async (merchantId: string) =>
-      saveTemplate(c, merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}" });
+      saveTemplate(c, merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: "promo_v1" });
     const [template, theirTemplate] = [await promo(menu.merchantId), await promo(other.merchantId)];
     const message = (merchantId: string, customerId: string, templateId: string, at: string, over: { status: string; suppressed_reason?: string }) =>
       c

@@ -211,19 +211,22 @@ export async function dispatchOwnerSummaryMessages(
 
   for (const message of due) {
     const variables = storedVariables(message.variables);
-    const required = message.kind === "consent" ? CONSENT_TEMPLATE_VARIABLES : SUMMARY_TEMPLATE_VARIABLES;
+    const order = message.kind === "consent" ? CONSENT_TEMPLATE_VARIABLES : SUMMARY_TEMPLATE_VARIABLES;
     let sent: SendResult;
     try {
-      const empty = required.find((key) => !variables[key]?.trim());
+      // OpenWA sends the rendered text and needs no approved template (ADR-073 as amended), so there is
+      // no template to wait for: the message goes as soon as its variables are filled.
+      const empty = order.find((key) => !variables[key]?.trim());
       if (empty) throw new ProviderNotConfigured(`Isi {{${empty}}} kosong; pesan menunggu sampai bisa diisi.`);
       sent = await sender.send({
         id: message.id,
         channel: "whatsapp",
         to: message.to_phone,
         subject: null,
-        // OpenWA sends the text as rendered (ADR-073). A consent body is stored with its link masked;
-        // the one sent carries the real link.
+        // A consent body is stored with its link masked; the one sent carries the real link.
         body: message.kind === "consent" ? consentBody(variables.nama ?? "", variables.usaha ?? "", variables.tautan ?? "") : message.body,
+        // No provider template and no numbered parameters: OpenWA sends the rendered text.
+        variables,
       });
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {

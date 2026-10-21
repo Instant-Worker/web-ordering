@@ -9,6 +9,7 @@ import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
+import { WhatsAppText } from "./WhatsAppText";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
@@ -91,11 +92,12 @@ export function QuickPromo({
         : reward === "free_dish" && dish
           ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
           : null;
-  const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null);
+  const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true });
   const preview = pieces(style.body, { nama: screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
 
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
+    styleReady: style.ready,
     audience,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
@@ -293,14 +295,25 @@ export function QuickPromo({
             <label key={s.style} className={s.style === style.style ? "is-on" : undefined}>
               <input type="radio" name="gaya" value={s.style} checked={s.style === style.style} onChange={() => setStyleKey(s.style)} disabled={sent} />
               {s.label}
+              {!s.ready && <small> · belum disetujui</small>}
             </label>
           ))}
         </div>
         <div className="crm-sheet-preview">
-          <p className="crm-sheet-bubble">{preview.map((p, i) => (p.filled ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
+          <p className="crm-sheet-bubble">{preview.map((p, i) =>
+              p.filled ? (
+                <mark key={i}>
+                  <WhatsAppText text={p.text} />
+                </mark>
+              ) : (
+                <span key={i}>
+                  <WhatsAppText text={p.text} />
+                </span>
+              ),
+            )}</p>
         </div>
         <p id={ids.style} className="admin-muted">
-          Nama, cabang, hadiah, dan tanggal terisi otomatis. Isi gaya pesan sudah tetap, jadi tidak bisa diketik bebas.
+          Nama, cabang, hadiah, dan tanggal terisi otomatis. Gaya pesan sudah disetujui WhatsApp, jadi tidak bisa diketik bebas.
         </p>
       </fieldset>
 

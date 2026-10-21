@@ -13,8 +13,16 @@ export interface OutgoingMessage {
   /** E.164 phone for WhatsApp, lowercased address for email. */
   to: string;
   subject: string | null;
-  /** The text as it is sent: OpenWA sends it as written, with no approved template (ADR-073). */
   body: string;
+  /**
+   * The provider's own template for this CRM template, when staff set one. OpenWA needs none, so this is
+   * null in practice; it stays optional so a row written under an approved-template provider still sends.
+   */
+  providerTemplateName?: string | null;
+  /** The values the template's {{variables}} were filled with, for a provider template's parameters. */
+  variables?: Readonly<Record<string, string>> | null;
+  /** The variables, in order, that fill a numbered provider template's body parameters. */
+  providerVariables?: readonly string[] | null;
   /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
   otp?: { code: string } | null;
   /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
@@ -39,11 +47,32 @@ export interface SendResult {
   log?: ProviderLog;
 }
 
+/** Where a sent message stands at the provider. "pending" means the provider has not reported yet. */
+export type DeliveryState = "pending" | "sent" | "delivered" | "read" | "failed";
+
+export interface DeliveryCheck {
+  status: DeliveryState;
+  /** The provider's reason, for a failed message. */
+  error?: string | null;
+  log?: ProviderLog;
+}
+
+export interface StatusQuery {
+  channel: MessageChannel;
+  providerMessageId: string;
+  /** The provider named in the message's log (`provider_log.provider`). */
+  provider: string | null;
+}
+
 /** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
 export interface MessageSender {
   /** The channels this sender delivers. Messages of other channels stay queued. */
   readonly channels: readonly MessageChannel[];
   send(message: OutgoingMessage): Promise<SendResult>;
+  /** Channels whose delivery status is asked for after sending (a provider polled instead of calling back). */
+  readonly statusChannels?: readonly MessageChannel[];
+  /** The delivery status of a message this sender sent; null for a message another provider sent. */
+  checkStatus?(input: StatusQuery): Promise<DeliveryCheck | null>;
 }
 
 /**
@@ -63,8 +92,8 @@ export class ProviderError extends Error {
 }
 
 /**
- * The message cannot be sent until the set-up is finished, such as an email promo without its
- * unsubscribe link. The message stays queued with this reason and is tried again later; it
+ * The message cannot be sent until staff finish setting it up, such as a WhatsApp template without the
+ * provider's template id. The message stays queued with this reason and is tried again later; it
  * neither fails nor uses up an attempt.
  */
 export class ProviderNotConfigured extends ProviderError {
@@ -102,13 +131,24 @@ export class FakeMessageSender implements MessageSender {
 export class ChannelSender implements MessageSender {
   readonly channels: readonly MessageChannel[];
 
+  readonly statusChannels: readonly MessageChannel[];
+
   constructor(private readonly byChannel: Partial<Record<MessageChannel, MessageSender>>) {
     this.channels = (Object.keys(byChannel) as MessageChannel[]).filter((channel) => byChannel[channel]);
+    this.statusChannels = this.channels.filter((channel) => {
+      const sender = byChannel[channel];
+      return Boolean(sender?.checkStatus && sender.statusChannels?.includes(channel));
+    });
   }
 
   send(message: OutgoingMessage): Promise<SendResult> {
     const sender = this.byChannel[message.channel];
     if (!sender) return Promise.reject(new ProviderError(`No sender for ${message.channel}`, false));
     return sender.send(message);
+  }
+
+  async checkStatus(input: StatusQuery): Promise<DeliveryCheck | null> {
+    const sender = this.byChannel[input.channel];
+    return sender?.checkStatus ? sender.checkStatus(input) : null;
   }
 }

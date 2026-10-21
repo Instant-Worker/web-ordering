@@ -1,0 +1,71 @@
+name: Merged while held
+
+# The organisation's plan enforces no branch protection on a private repository, so a pull request
+# can be merged by hand while it still carries a hold (#515, #559). This cannot undo the merge; it
+# says so on the pull request at once, where its author and reviewer look, and only for the holds the
+# deploy gate in ci.yml actually enforces: `do-not-merge`, and `review:changes-requested` unless the
+# reviewer approved the head it merged at.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  warn:
+    name: Warn on a merge past a hold
+    if: >-
+      github.event.pull_request.merged &&
+      (contains(github.event.pull_request.labels.*.name, 'do-not-merge') ||
+       contains(github.event.pull_request.labels.*.name, 'review:changes-requested'))
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - name: Comment on the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGER: ${{ github.event.pull_request.merged_by.login }}
+          LABEL_LIST: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          # The account Hermes reviews with; the repository variable REVIEWER_LOGIN overrides it.
+          REVIEWER_LOGIN: ${{ vars.REVIEWER_LOGIN || 'jamalbaharun' }}
+        run: |-
+          set -euo pipefail
+          api="https://api.github.com/repos/${REPO}"
+          get() { curl -fsS --max-time 20 --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "$@"; }
+
+          # The same rule the deploy gate and `Auto merge` use (scripts/ci/auto-merge-review.test.sh
+          # checks the copies are identical).
+          review_verdict() {
+            jq -r --arg who "${REVIEWER_LOGIN}" --arg head "$1" '
+              [.[] | select(.user.login == $who and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))]
+              | sort_by(.submitted_at) | last
+              | if . == null or .commit_id != $head then "none"
+                elif .state == "APPROVED" then "approved"
+                elif .state == "CHANGES_REQUESTED" then "changes"
+                else "none" end'
+          }
+
+          LABELS="$(tr ',' '\n' <<<"${LABEL_LIST}")"
+          holds=()
+          grep -qx 'do-not-merge' <<<"${LABELS}" && holds+=("do-not-merge")
+          # The deploy gate lifts this label with `review:skip`, or when the reviewer approved the head it
+          # merged at (#538); `review:skip` never lifts `do-not-merge`.
+          if grep -qx 'review:changes-requested' <<<"${LABELS}" && ! grep -qx 'review:skip' <<<"${LABELS}"; then
+            reviews="$(get "${api}/pulls/${PR}/reviews?per_page=100")"
+            [ "$(review_verdict "${HEAD}" <<<"${reviews}")" = "approved" ] || holds+=("review:changes-requested")
+          fi
+          if [ "${#holds[@]}" -eq 0 ]; then
+            echo "#${PR} carried review:changes-requested, lifted by review:skip or an approval of ${HEAD:0:8}: nothing holds production."
+            exit 0
+          fi
+          list="$(IFS=,; echo "${holds[*]}")"; list="${list//,/, }"
+          body="$(jq -n --arg b "**Merged while held.** @${MERGER} merged this pull request at ${HEAD:0:8} while it carried: ${list}. Production deploys are refused until the hold is settled: \`do-not-merge\` comes off when whoever set it lifts it, and \`review:changes-requested\` clears when the reviewer approves ${HEAD:0:8} or the label is swapped after the findings are fixed (docs/principles/git.md P4, P6)." '{body: $b}')"
+          get -X POST "${api}/issues/${PR}/comments" -d "${body}" >/dev/null
+          echo "::warning::#${PR} was merged while it carried: ${list}."

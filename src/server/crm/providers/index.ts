@@ -5,10 +5,29 @@ import { ResendEmailSender, resendConfig } from "./resend-email";
 
 export type SenderMode = "live" | "fake" | "off";
 
-/*
- * WhatsApp goes only through a self-hosted OpenWA gateway (ADR-073; owner decision of 2026-10-21).
- * Email goes through Resend.
+/**
+ * WhatsApp goes through a self-hosted OpenWA gateway, and only through it (owner decision 2026-10-21,
+ * ADR-073 as amended). There is no provider switch: the Qontak and Meta Cloud adapters are removed, so
+ * `CRM_WHATSAPP_PROVIDER`, `QONTAK_*` and `WHATSAPP_CLOUD_*` are no longer read anywhere.
  */
+export type WhatsAppProvider = "openwa";
+
+export function whatsAppProvider(): WhatsAppProvider {
+  return "openwa";
+}
+
+/**
+ * Whether the provider sends only templates WhatsApp approved. OpenWA sends the rendered text, so
+ * nothing waits for a provider template id. Kept as a function because the owner summary and the CRM
+ * screens branch on it; a future approved-template provider would restore the distinction here.
+ */
+export function whatsAppNeedsTemplate(): boolean {
+  return false;
+}
+
+function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
+  return openWaConfig(env) !== null;
+}
 
 function whatsAppSender(env: Record<string, string | undefined>, transport?: HttpTransport): MessageSender {
   return new OpenWaWhatsAppSender(openWaConfig(env)!, transport);
@@ -25,7 +44,7 @@ export function senderModes(env: Record<string, string | undefined> = process.en
   // The fake would mark real members' messages as sent, so production never uses it.
   const fallback: SenderMode = env.NODE_ENV === "production" || env.CRM_MESSAGE_SENDER === "off" ? "off" : "fake";
   return {
-    whatsapp: openWaConfig(env) ? "live" : fallback,
+    whatsapp: whatsAppConfigured(env) ? "live" : fallback,
     email: resendConfig(env) ? "live" : fallback,
   };
 }
@@ -51,8 +70,8 @@ export function configuredSender(env: Record<string, string | undefined> = proce
 }
 
 /**
- * Whether a verification code can be sent by WhatsApp: the development fake, or OpenWA, which sends the
- * code as plain text and needs no approved template.
+ * Whether a verification code can be sent by WhatsApp: the development fake, or a live OpenWA, which
+ * needs no template — the code goes as plain text.
  */
 export function otpSendingAvailable(env: Record<string, string | undefined> = process.env): boolean {
   const mode = senderModes(env).whatsapp;

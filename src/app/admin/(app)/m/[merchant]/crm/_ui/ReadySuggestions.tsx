@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
 import { useSendToast } from "./SendToast";
+import { WhatsAppText } from "./WhatsAppText";
 
 /** A piece of a message preview; `filled` pieces are highlighted. */
 export interface PreviewPiece {
@@ -19,7 +20,7 @@ export interface ReadySheet {
   rewardNote: string;
   audience: number;
   filterNote: string;
-  styles: { key: string; label: string; parts: PreviewPiece[] }[];
+  styles: { key: string; label: string; parts: PreviewPiece[]; ready: boolean }[];
 }
 
 export type ReadyCard =
@@ -125,13 +126,13 @@ function PreviewSheet({
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const sheet = card.sheet;
-  const [style, setStyle] = useState(() => sheet.styles[0].key);
+  const [style, setStyle] = useState(() => (sheet.styles.find((s) => s.ready) ?? sheet.styles[0]).key);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // One key per opening: a double tap on "Kirim" is one promo (createQuickPromo's creation key).
   const [creationKey] = useState(() => `saran-${crypto.randomUUID()}`);
   const chosen = sheet.styles.find((s) => s.key === style) ?? sheet.styles[0];
-  const blocked = !whatsAppReady ? NO_WHATSAPP : null;
+  const blocked = !whatsAppReady ? NO_WHATSAPP : !chosen.ready ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain." : null;
 
   useEffect(() => {
     const el = dialog.current;
@@ -186,12 +187,23 @@ function PreviewSheet({
             <label key={s.key} className={s.key === style ? "is-on" : undefined}>
               <input type="radio" name={`gaya-${card.id}`} value={s.key} checked={s.key === style} onChange={() => setStyle(s.key)} />
               {s.label}
+              {!s.ready && <small> · belum disetujui</small>}
             </label>
           ))}
         </fieldset>
         <div className="crm-sheet-preview">
           <p className="crm-sheet-bubble">
-            {chosen.parts.map((part, i) => (part.filled ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>))}
+            {chosen.parts.map((part, i) =>
+              part.filled ? (
+                <mark key={i}>
+                  <WhatsAppText text={part.text} />
+                </mark>
+              ) : (
+                <span key={i}>
+                  <WhatsAppText text={part.text} />
+                </span>
+              ),
+            )}
           </p>
         </div>
         <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>

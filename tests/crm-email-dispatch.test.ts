@@ -70,7 +70,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     crm = crmDb(db);
     menu = await seedMerchant(db, "nostro");
     const save = (name: string, channel: "email" | "whatsapp", purpose: "marketing" | "transactional") =>
-      saveTemplate(crm, menu.merchantId, null, { name, channel, purpose, subject: channel === "email" ? "Kabar Nostro untuk {{nama}}" : null, body: "Halo {{nama}}" });
+      saveTemplate(crm, menu.merchantId, null, { name, channel, purpose, subject: channel === "email" ? "Kabar Nostro untuk {{nama}}" : null, body: "Halo {{nama}}", providerTemplateName: channel === "whatsapp" ? "promo_v1" : null });
     promoTemplate = await save("Promo email", "email", "marketing");
     accountTemplate = await save("Poin email", "email", "transactional");
     waPromoTemplate = await save("Promo WA", "whatsapp", "marketing");

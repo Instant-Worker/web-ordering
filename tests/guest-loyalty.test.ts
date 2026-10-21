@@ -11,8 +11,6 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, readGuestSession, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
-import type { HttpRequest, HttpResponse } from "@/server/crm/providers/http";
-import { OpenWaWhatsAppSender, openWaConfig } from "@/server/crm/providers/openwa";
 import { adjustPoints } from "@/server/crm/points";
 import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
 import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
@@ -764,8 +762,8 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
     it("sends only the channels the sender has, and keeps the provider log; a final refusal fails at once", async () => {
       const phone = nextPhone();
       const customerId = await member(phone);
-      const waTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}" });
-      const mailTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo email", channel: "email", purpose: "transactional", subject: "Halo", body: "Halo {{nama}}" });
+      const waTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
+      const mailTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo email", channel: "email", purpose: "transactional", subject: "Halo", body: "Halo {{nama}}", providerTemplateName: null });
       const insert = (templateId: string, channel: string, to: string) =>
         db
           .insertInto("crm_messages")
@@ -782,75 +780,15 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(failed).toMatchObject({ status: "failed", attempts: 1, provider_log: log });
       expect((await db.selectFrom("crm_messages").select("status").where("id", "=", wa.id).executeTakeFirstOrThrow()).status).toBe("queued");
 
-      const sentLog = { ...log, provider: "openwa", response: { status: 201, body: { messageId: "wa.9" } } };
-      const waOnly: MessageSender = { channels: ["whatsapp"], send: async () => ({ providerMessageId: "wa.9", log: sentLog }) };
+      const sentLog = { ...log, provider: "whatsapp_cloud", response: { status: 200, body: { messages: [{ id: "wamid.9" }] } } };
+      const waOnly: MessageSender = { channels: ["whatsapp"], send: async () => ({ providerMessageId: "wamid.9", log: sentLog }) };
       expect(await dispatchDueMessages(crm, waOnly, minutes(2))).toEqual({ sent: 1, failed: 0, waiting: 0 });
       expect(await db.selectFrom("crm_messages").select(["status", "provider_message_id", "provider_log"]).where("id", "=", wa.id).executeTakeFirstOrThrow()).toMatchObject({
         status: "sent",
-        provider_message_id: "wa.9",
+        provider_message_id: "wamid.9",
         provider_log: sentLog,
       });
     });
 
-    describe("through OpenWA", () => {
-      const OPENWA_KEY = "owa_test_key_not_real";
-      const config = openWaConfig({ OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: OPENWA_KEY, OPENWA_SESSION_ID: "session-1" })!;
-      /** An OpenWA that accepts every send, and remembers what it was asked. */
-      function openWa(id: string) {
-        const calls: HttpRequest[] = [];
-        const sender = new OpenWaWhatsAppSender(config, async (request): Promise<HttpResponse> => {
-          calls.push(request);
-          return { status: 201, body: JSON.stringify({ messageId: id, timestamp: 1 }) };
-        });
-        return { calls, sender };
-      }
-
-      it("sends a queued message as the text it was rendered to, keyed by its id, with no key in the log", async () => {
-        const phone = nextPhone();
-        const customerId = await member(phone);
-        const template = await saveTemplate(crm, MERCHANT, null, { name: "Poin WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}, poinmu {{poin}}." });
-        const message = await db
-          .insertInto("crm_messages")
-          .values({
-            merchant_id: MERCHANT,
-            customer_id: customerId,
-            template_id: template,
-            channel: "whatsapp",
-            purpose: "transactional",
-            dedupe_key: randomUUID(),
-            to_address: phone,
-            body: "Halo Rani, poinmu 1.200.",
-            variables: JSON.stringify({ nama: "Rani", poin: "1.200" }),
-            send_after: minutes(100),
-          })
-          .returning("id")
-          .executeTakeFirstOrThrow();
-        const { calls, sender } = openWa("wa-queue-1");
-
-        // No approved template is waited for: the message goes out on the first tick.
-        expect(await dispatchDueMessages(crm, sender, minutes(101))).toEqual({ sent: 1, failed: 0, waiting: 0 });
-        expect(calls).toHaveLength(1);
-        expect(calls[0].headers["idempotency-key"]).toBe(message.id);
-        expect(JSON.parse(calls[0].body!)).toEqual({ chatId: `${phone.slice(1)}@c.us`, text: "Halo Rani, poinmu 1.200.", linkPreview: false });
-        const sent = await db.selectFrom("crm_messages").select(["status", "attempts", "error", "provider_message_id", "provider_log"]).where("id", "=", message.id).executeTakeFirstOrThrow();
-        expect(sent).toMatchObject({ status: "sent", attempts: 1, error: null, provider_message_id: "wa-queue-1", provider_log: { provider: "openwa" } });
-        expect(JSON.stringify(sent.provider_log)).not.toContain(OPENWA_KEY);
-      });
-
-      it("sends the verification code as its own text, and keeps no code in the log", async () => {
-        const phone = nextPhone();
-        const { calls, sender } = openWa("wa-otp-1");
-        const ip = nextIp();
-        expect((await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip }, sender, NOON)).state).toBe("code_sent");
-        const payload = JSON.parse(calls[0].body!) as { chatId: string; text: string };
-        expect(payload.chatId).toBe(`${phone.slice(1)}@c.us`);
-        const code = payload.text.match(/\n(\d{6})\n/)?.[1] ?? "";
-        expect(code).toMatch(/^\d{6}$/);
-        const otp = await db.selectFrom("crm_phone_otps").select(["provider_message_id", "provider_log"]).where("provider_message_id", "=", "wa-otp-1").executeTakeFirstOrThrow();
-        expect(JSON.stringify(otp.provider_log)).not.toContain(code);
-        expect(JSON.stringify(otp.provider_log)).not.toContain(OPENWA_KEY);
-        expect((await verifyGuest(db, SLUG, TAKEAWAY, { phone, code, ip }, NOON)).token).toBeTruthy();
-      });
-    });
   });
 });

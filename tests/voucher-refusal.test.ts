@@ -19,7 +19,7 @@ const copy = getOrderingCopy("id");
  *
  * A voucher refused at checkout (ADR-064, ADR-067). A voucher needs a number verified by WhatsApp code:
  * with a sender the guest gets "Verifikasi nomor", which opens the sheet that sends the code. Without
- * one (OpenWA not set up) the guest reads one voucher sentence, never the server's "verify with a code"
+ * one (Qontak not set up) the guest reads one voucher sentence, never the server's "verify with a code"
  * next to a sentence saying there is no code, and no button into a sheet that cannot send one (#395 review).
  */
 

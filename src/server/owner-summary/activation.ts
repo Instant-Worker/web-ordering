@@ -16,12 +16,13 @@ type Env = Record<string, string | undefined>;
 export const ACTIVATION_KEYWORD = "AKTIFKAN RINGKASAN";
 
 /**
- * Whether a reply with the keyword is read (#330, ADR-065, ADR-073): OpenWA can send, its inbound
- * webhook has a secret, and the sender number is set for the link. Otherwise the link would send a
- * message nobody reads, so Studio shows the lock without the button.
+ * Whether a reply with the keyword is read (#330, ADR-065): OpenWA can send, its inbound webhook has a
+ * secret, and the sender number is set for the link. Otherwise the link would send a message nobody
+ * reads, so Studio shows the lock without the button.
  */
 export function activationByReply(env: Env = process.env): boolean {
-  return senderNumber(env) !== null && openWaConfig(env) !== null && openWaWebhookSecret(env) !== null;
+  if (senderNumber(env) === null) return false;
+  return openWaConfig(env) !== null && openWaWebhookSecret(env) !== null;
 }
 
 /**
@@ -53,9 +54,12 @@ export function isLocked(r: Pick<SummaryRecipient, "status" | "resend">): boolea
   return r.status !== "active" && r.resend.left === 0 && r.resend.availableAt === null;
 }
 
-/** The deployment's WhatsApp sender number (`WHATSAPP_SENDER_NUMBER`): the number OpenWA's session runs on. */
+/**
+ * The deployment's WhatsApp sender number: `WHATSAPP_SENDER_NUMBER`, else `QONTAK_WHATSAPP_NUMBER`
+ * (the number behind `QONTAK_CHANNEL_INTEGRATION_ID`, kept for deployments set up before ADR-073).
+ */
 function senderNumber(env: Env): string | null {
-  return normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim());
+  return normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim() || env.QONTAK_WHATSAPP_NUMBER);
 }
 
 /**

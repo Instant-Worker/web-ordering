@@ -2,7 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { buildSummary, type SummaryContent } from "@/lib/owner-summary/content";
 import { addDays, latestBusinessDate, type SendOffset } from "@/lib/owner-summary/schedule";
-import { senderModes, type SenderMode } from "@/server/crm/messaging";
+import { senderModes, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "@/server/crm/messaging";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
 import { storedSummary } from "./job";
@@ -12,19 +12,30 @@ type Env = Record<string, string | undefined>;
 
 export interface WhatsAppConnection {
   mode: SenderMode;
-  /** Summaries really reach WhatsApp: OpenWA sends the rendered text, with no approved template (ADR-073). */
+  provider: WhatsAppProvider;
+  /**
+   * Whether the daily summary and "Kirim contoh" can go out. OpenWA needs no approved template
+   * (ADR-073 as amended), so this only says whether a live sender is configured.
+   */
+  summaryTemplateReady: boolean;
+  /** Whether a new recipient can be asked to agree. Same rule, and same reason. */
+  consentTemplateReady: boolean;
+  /** Summaries really reach WhatsApp. */
   connected: boolean;
 }
 
 export function whatsAppConnection(env: Env = process.env): WhatsAppConnection {
   const mode = senderModes(env).whatsapp;
-  return { mode, connected: mode === "live" };
+  // OpenWA sends the rendered text, so nothing waits for a provider template: a live sender is enough.
+  const live = mode === "live";
+  return { mode, provider: whatsAppProvider(), summaryTemplateReady: live, consentTemplateReady: live, connected: live };
 }
 
 const KEPT = "Ringkasan tetap dibuat setiap hari dan bisa dibaca di sini.";
 
-/** The banner over the page while summaries cannot reach WhatsApp; null once they can. */
+/** The banner over the page: what is not set up yet, naming the template that is actually missing. */
 export function connectionNote(connection: WhatsAppConnection): string | null {
+  // A live sender is all that is needed now: there is no approved template to wait for.
   if (connection.mode === "live") return null;
   const base = `WhatsApp belum tersambung. ${KEPT} Pengiriman mulai setelah akun WhatsApp bisnis disambungkan.`;
   return connection.mode === "fake" ? `${base} Mode uji: pesan ditandai terkirim tanpa benar-benar keluar.` : base;

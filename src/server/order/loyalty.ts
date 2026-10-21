@@ -205,6 +205,7 @@ export async function identifyGuest(
       to: phone,
       subject: null,
       body: "Kode verifikasi nomor HP",
+      providerTemplateName: null,
       otp: { code: otp.code },
     });
     await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
