@@ -54,6 +54,25 @@ export function rewardSentence(
 type RewardProgram = Parameters<typeof rewardSentence>[0];
 
 /**
+ * The line under the code on an email's code card (#539): the value, its conditions and the last
+ * day, joined by " · ". Null without a voucher, when the email shows no card.
+ */
+export function rewardSummary(program: RewardProgram, voucher: { code: string; expiresAt: Date } | null): string | null {
+  if (!program || !voucher) return null;
+  const what =
+    program.discountType === "percent"
+      ? `Diskon ${program.value}%`
+      : program.discountType === "amount"
+        ? `Potongan ${formatIdr(program.value)}`
+        : `${program.name.trim().replace(/^gratis\s+/i, "")} gratis`;
+  const parts = [what];
+  if (program.discountType === "percent" && program.maxDiscount) parts.push(`maksimal ${formatIdr(program.maxDiscount)}`);
+  if (program.minSpend > 0) parts.push(`min. belanja ${formatIdr(program.minSpend)}`);
+  parts.push(`sampai ${formatDateId(voucher.expiresAt)}`);
+  return parts.join(" · ");
+}
+
+/**
  * What a voucher fills in a message: {{hadiah}}, and {{kode_voucher}}, {{nilai_voucher}} and
  * {{berlaku_sampai}} when there is a voucher. Without one only the invitation is given, so the other
  * three are taken out of the text (`fillMessage`, #584) instead of sent empty.

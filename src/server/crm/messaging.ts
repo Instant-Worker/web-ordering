@@ -1,18 +1,19 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
-import { NO_REWARD_SENTENCE, formatDateId, voucherVariables } from "@/lib/crm/reward-sentence";
+import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { fillMessage } from "@/lib/crm/fill-message";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
-import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
+import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
+import type { EmailReward } from "@/lib/crm/email-html";
 import { emailBlockedReason } from "./email-suppression";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
-import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
+import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
 import { withStopLine } from "./wa-guard";
@@ -393,6 +394,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   }
   vars.hadiah = NO_REWARD_SENTENCE;
   let voucherId: string | null = null;
+  let reward: EmailReward | null = null;
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(trx, input.merchantId, input.voucherProgramId);
     if (!program?.isActive) return suppress("voucher_unavailable");
@@ -414,6 +416,8 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     voucherId = voucher.id;
     // WhatsApp shows *…* as bold; email gets the code card from the HTML layout instead (#539).
     Object.assign(vars, voucherVariables(program, voucher, { bold: template.channel === "whatsapp" }));
+    const summary = rewardSummary(program, voucher);
+    if (template.channel === "email" && summary) reward = { sentence: vars.hadiah!, code: voucher.code, summary };
   }
   const body = renderTemplate(template.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
@@ -421,7 +425,16 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {
     used[key] = vars[key as TemplateVariable] ?? "";
   }
-  const ok = await insert({ status: "queued", to_address: address.value, body, voucher_id: voucherId, variables: JSON.stringify(used) });
+  const ok = await insert({
+    status: "queued",
+    to_address: address.value,
+    body,
+    // An email keeps the subject and code card it was queued with: a later edit changes new messages only (#539).
+    subject: template.channel === "email" ? sentSubject(template.subject, vars as Record<string, string>) : null,
+    reward: reward ? JSON.stringify(reward) : null,
+    voucher_id: voucherId,
+    variables: JSON.stringify(used),
+  });
   if (!ok) throw new Error("Message dedupe key taken inside the same transaction");
   return "queued";
 }
@@ -1202,6 +1215,21 @@ export function sentSubject(subject: string | null, variables: Record<string, st
   return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
 }
 
+/** The code card stored with an email at enqueue, or null when there is none or it is malformed. */
+function storedReward(value: unknown): EmailReward | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const { sentence, code, summary } = parsed as Record<string, unknown>;
+  return typeof sentence === "string" && typeof code === "string" && typeof summary === "string" && code ? { sentence, code, summary } : null;
+}
+
 /** The template variables stored with a message, or null when there are none or they are malformed. */
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
@@ -1320,6 +1348,8 @@ export async function dispatchDueMessages(
           "m.body",
           "m.variables",
           "m.attempts",
+          "m.subject as queued_subject",
+          "m.reward",
           "t.subject",
           "t.body as template_body",
           "t.provider_template_name",
@@ -1371,10 +1401,16 @@ export async function dispatchDueMessages(
     const whatsAppPromo = message.channel === "whatsapp" && message.purpose === "marketing";
     // The system line the owner cannot remove; never on receipts, codes or account messages.
     if (whatsAppPromo) body = withStopLine(body);
-    let envelope: { fromName: string | null; headers: Record<string, string> } | null = null;
+    // The template's effective text (#539): a style row nobody edited reads the current default.
+    const template = effectiveStyleText({ ...message, body: message.template_body });
+    const variables = storedVariables(message.variables);
+    // Queued since #539 PR 2: the subject rendered at enqueue. Older rows read the template's, as before.
+    const subject = message.queued_subject ?? sentSubject(template.subject, variables);
+    let envelope: OutgoingMessage["email"] = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
-      const identity = await emailIdentity(db, await senders.get(message.merchant_id)!, message.merchant_id, message.customer_id);
+      const info = await senders.get(message.merchant_id)!;
+      const identity = await emailIdentity(db, info, message.merchant_id, message.customer_id);
       const token = signUnsubscribeToken({ merchantId: message.merchant_id, customerId: message.customer_id, channel: "email" }, env);
       const base = emailPublicBaseUrl(env);
       const links = token && base ? unsubscribeLinks(base, token) : null;
@@ -1383,21 +1419,27 @@ export async function dispatchDueMessages(
         // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
         envelope = { fromName: identity.senderName, headers: {} };
       } else {
-        const built = buildEmail({ purpose, body, identity, unsubscribe: links });
+        const built = composeEmail({
+          purpose,
+          subject: subject ?? "",
+          body,
+          identity,
+          unsubscribe: links,
+          brand: info?.brand,
+          orderUrl: info?.orderUrl,
+          reward: storedReward(message.reward),
+        });
         body = built.text;
-        envelope = { fromName: identity.senderName, headers: built.headers };
+        envelope = { fromName: identity.senderName, headers: built.headers, html: built.html };
       }
     }
     let result: SendResult;
-    // The template's effective text (#539): a style row nobody edited reads the current default.
-    const template = effectiveStyleText({ ...message, body: message.template_body });
-    const variables = storedVariables(message.variables);
     try {
       result = await sender.send({
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: sentSubject(template.subject, variables),
+        subject,
         body,
         purpose: message.purpose === "marketing" ? "marketing" : "transactional",
         email: envelope,

@@ -1,3 +1,5 @@
+import type { EmailBrand } from "@/lib/crm/email-html";
+
 /**
  * What the rest of the platform hands to CRM. These are the only shapes that cross the module
  * boundary (ADR-018); the ordering side builds them from its own tables.
@@ -78,6 +80,10 @@ export interface EmailSender {
   stores: Record<string, EmailStoreContact>;
   /** The oldest active store, for a customer who never ordered or whose store closed. */
   firstStoreId: string | null;
+  /** The main brand's name, logo, colours and links for the HTML email (#539); null shows the sender name in Servana's colours. */
+  brand?: EmailBrand | null;
+  /** The merchant's https ordering page, for a promo's "Pesan sekarang" button; null leaves the button out. */
+  orderUrl?: string | null;
 }
 
 /** The ordering side's answer to "who sends this merchant's email", asked once per merchant per run. */

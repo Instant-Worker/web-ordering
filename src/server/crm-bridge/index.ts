@@ -4,6 +4,8 @@ import type { DB } from "@/server/db/types";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { realOrder } from "@/server/order/test-orders";
 import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames, EmailSender } from "@/server/crm/contracts";
+import type { EmailBrand } from "@/lib/crm/email-html";
+import { getBrand, type Brand } from "@/server/brand/read";
 import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
@@ -481,13 +483,44 @@ export async function loadStoreNames(db: Kysely<DB>, merchantId: string): Promis
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
+/** What an HTML email shows of a brand (#539): the name, logo, colours and links; null without a brand row. */
+export function emailBrandFrom(brand: Brand | null): EmailBrand | null {
+  if (!brand) return null;
+  return {
+    name: brand.name,
+    logoUrl: brand.logoUrl,
+    primary: brand.palette.primary,
+    primaryText: brand.palette.primaryText,
+    instagram: brand.instagram,
+    tiktok: brand.tiktok,
+    whatsapp: brand.whatsapp,
+    websiteUrl: brand.websiteUrl,
+    mapsUrl: brand.mapsUrl,
+  };
+}
+
+/** The merchant's ordering page for an email's button: ORDER_BASE_URL/order/<slug>, https only, else null. */
+export function emailOrderUrl(slug: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
+  const base = env.ORDER_BASE_URL?.trim();
+  if (!slug || !base) return null;
+  try {
+    const url = new URL(base);
+    return url.protocol === "https:" ? `${url.origin}/order/${encodeURIComponent(slug)}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The sender names and each active store's address and phone, for the footer of a CRM email (#535).
- * There is no merchant-level address: the footer shows the store the customer last ordered at.
+ * The sender names and each active store's address and phone, for the footer of a CRM email (#535),
+ * and the main brand and ordering page for its HTML part (#539). There is no merchant-level address:
+ * the footer shows the store the customer last ordered at.
  */
-export async function loadEmailSender(db: Kysely<DB>, merchantId: string): Promise<EmailSender> {
-  const [names, stores] = await Promise.all([
+export async function loadEmailSender(db: Kysely<DB>, merchantId: string, env: Record<string, string | undefined> = process.env): Promise<EmailSender> {
+  const [names, brand, merchant, stores] = await Promise.all([
     loadSenderNames(db, merchantId),
+    getBrand(db, merchantId),
+    db.selectFrom("merchants").select("slug").where("id", "=", merchantId).executeTakeFirst(),
     db
       .selectFrom("stores")
       .select(["id", "address", "phone"])
@@ -501,6 +534,8 @@ export async function loadEmailSender(db: Kysely<DB>, merchantId: string): Promi
     names,
     stores: Object.fromEntries(stores.map((s) => [s.id, { address: s.address, phone: s.phone }])),
     firstStoreId: stores[0]?.id ?? null,
+    brand: emailBrandFrom(brand),
+    orderUrl: emailOrderUrl(merchant?.slug, env),
   };
 }
 
