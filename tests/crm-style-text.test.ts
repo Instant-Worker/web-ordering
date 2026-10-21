@@ -41,9 +41,10 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(placeholders("Hai {{ nama }}, {{nama}} dan {{x y}}")).toEqual(["nama", "x y"]);
   });
 
-  it("refuses a text that starts or ends with a variable, an empty one and a long one", () => {
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{nama}}, ada kabar." }, PROMO)).toMatch(/Awali dan akhiri/);
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}" }, PROMO)).toMatch(/Awali dan akhiri/);
+  it("accepts a text that starts or ends with a variable or a link, and refuses an empty one and a long one (v61)", () => {
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{nama}}, ada kabar." }, PROMO)).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}" }, PROMO)).toBeNull();
+    expect(styleTextError({ channel: "email", subject: "{{nama}}", body: "Pesan lagi di https://contoh.example/pesan" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}." }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "   " }, PROMO)).toMatch(/belum diisi/);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1020)}` }, PROMO)).toMatch(/1\.024 huruf/);
