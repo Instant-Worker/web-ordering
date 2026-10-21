@@ -6,7 +6,7 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { creditPoints, debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points";
 import { PROGRAM_DEFAULTS, PROGRAM_MODE_LOCKED, ensureProgram, modeLockedMessage, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
-import { ensureMerchantProgram } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadRewardBlocks, stampRewardOnSale } from "@/server/crm-bridge";
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
 import { guestLoyalty, markPhoneVerified } from "@/server/crm/guest";
 import { STAMP_CARD_FULL_NOTE } from "@/server/crm/stamps";
@@ -498,6 +498,104 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       );
       expect(modeLockedMessage({ state: "locked", holders: 0 }, "points")).toContain(PROGRAM_MODE_LOCKED);
       expect(modeLockedMessage({ state: "free", holders: 0 }, "points")).toBeNull();
+    });
+  });
+
+  describe("the reward item must be on sale (T-31, PM CRM 2026-10-20 22:49)", () => {
+    /** Tebet and Blok M sell dine-in and takeaway. */
+    async function shop(slug: string) {
+      const menu = await merchant(slug);
+      await db
+        .insertInto("store_channels")
+        .values(menu.storeIds.flatMap((store_id) => [{ store_id, channel: "dine_in" }, { store_id, channel: "takeaway" }]))
+        .execute();
+      return menu;
+    }
+    const soldOut = (menu: Menu, dish: string, storeIndex: number, channels: string[], isAvailable = false) =>
+      db
+        .insertInto("store_dish_prices")
+        .values(channels.map((channel) => ({ store_id: menu.storeIds[storeIndex], dish_id: menu.dishes[dish].id, channel, is_available: isAvailable })))
+        .onConflict((oc) => oc.columns(["store_id", "dish_id", "channel"]).doUpdateSet({ is_available: isAvailable }))
+        .execute();
+    const notSold = (menu: Menu, dish: string, storeIndex: number) =>
+      db.insertInto("store_dish_not_sold").values({ store_id: menu.storeIds[storeIndex], dish_id: menu.dishes[dish].id }).execute();
+    const context = async (menu: Menu) => ({ dishes: dishes(menu), unavailableDishes: await loadRewardBlocks(db, menu.merchantId) });
+
+    it("names each item that is Habis or not sold at a branch, and only those", async () => {
+      const menu = await shop("hadiah-alasan");
+      await notSold(menu, "Croissant", 0);
+      await soldOut(menu, "Kopi Susu", 1, ["dine_in", "takeaway"]);
+      // Sold out on one channel only: still sold there (the Stok screen calls it mixed).
+      await soldOut(menu, "Americano", 0, ["dine_in"]);
+      const blocks = await loadRewardBlocks(db, menu.merchantId);
+      expect(blocks.get(menu.dishes.Croissant.id)).toBe("Tidak dijual di Tebet");
+      expect(blocks.get(menu.dishes["Kopi Susu"].id)).toBe("Habis di Blok M");
+      expect(blocks.has(menu.dishes.Americano.id)).toBe(false);
+      expect(blocks.size).toBe(2);
+      // Another merchant's menu is not read.
+      const other = await shop("hadiah-alasan-lain");
+      expect((await loadRewardBlocks(db, other.merchantId)).size).toBe(0);
+    });
+
+    it("refuses to pick an item that is Habis or not sold at a branch, with the reason, on the server", async () => {
+      const menu = await shop("hadiah-tolak");
+      await notSold(menu, "Croissant", 1);
+      await soldOut(menu, "Kopi Susu", 0, ["dine_in", "takeaway"]);
+      await expect(saveProgram(crm, menu.merchantId, stamps(menu, "Croissant"), await context(menu))).rejects.toThrow(
+        "Croissant tidak bisa jadi hadiah: Tidak dijual di Blok M.",
+      );
+      await expect(saveProgram(crm, menu.merchantId, stamps(menu, "Kopi Susu"), await context(menu))).rejects.toThrow(
+        "Kopi Susu tidak bisa jadi hadiah: Habis di Tebet.",
+      );
+      expect((await readProgram(crm, menu.merchantId))?.mode ?? "points").toBe("points");
+      // Reverse case: an item on sale everywhere is accepted.
+      expect((await saveProgram(crm, menu.merchantId, stamps(menu, "Americano"), await context(menu))).mode).toBe("stamps");
+    });
+
+    it("keeps the saved reward when it runs out later, so the other rules still save", async () => {
+      const menu = await shop("hadiah-habis-nanti");
+      await saveProgram(crm, menu.merchantId, stamps(menu, "Kopi Susu"), await context(menu));
+      await soldOut(menu, "Kopi Susu", 0, ["dine_in", "takeaway"]);
+      const saved = await saveProgram(crm, menu.merchantId, { ...stamps(menu, "Kopi Susu"), stampsPerCard: 10 }, await context(menu));
+      expect(saved.stampsPerCard).toBe(10);
+    });
+
+    it("keeps the stamps of a full card while the reward is Habis at the branch, and issues it once it is back", async () => {
+      const menu = await shop("hadiah-kartu-penuh-habis");
+      const program = await saveProgram(crm, menu.merchantId, { ...stamps(menu, "Croissant"), stampsPerCard: 3, redeemRequiresVerified: false }, await context(menu));
+      const phone = nextPhone();
+      const visit = (when: Date) =>
+        applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: when }), when, {
+          rewardOnSale: stampRewardOnSale(db, menu.merchantId, menu.storeIds[0]),
+        });
+      await visit(at(0));
+      await visit(at(1));
+      await soldOut(menu, "Croissant", 0, ["dine_in", "takeaway"]);
+      const { customerId } = await visit(at(2));
+      expect(await balance(customerId!)).toBe(3);
+      const vouchers = () => crm.selectFrom("crm_vouchers").select("program_id").where("customer_id", "=", customerId!).execute();
+      expect(await vouchers()).toEqual([]);
+
+      await soldOut(menu, "Croissant", 0, ["dine_in", "takeaway"], true);
+      await visit(at(3));
+      expect(await vouchers()).toEqual([{ program_id: program.stampRewardProgramId }]);
+      expect(await balance(customerId!)).toBe(1);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("tells a branch where the reward is on sale from one where it is not, and anywhere from nowhere", async () => {
+      const menu = await shop("hadiah-di-cabang");
+      const croissant = menu.dishes.Croissant.id;
+      await notSold(menu, "Croissant", 0);
+      expect(await stampRewardOnSale(db, menu.merchantId, menu.storeIds[0])(croissant)).toBe(false);
+      expect(await stampRewardOnSale(db, menu.merchantId, menu.storeIds[1])(croissant)).toBe(true);
+      // A sign-in has no branch: the card fills when the item is on sale at one branch at least.
+      expect(await stampRewardOnSale(db, menu.merchantId, null)(croissant)).toBe(true);
+      await soldOut(menu, "Croissant", 1, ["dine_in", "takeaway"]);
+      expect(await stampRewardOnSale(db, menu.merchantId, null)(croissant)).toBe(false);
+      // An item switched off in the menu is never on sale.
+      await db.updateTable("dishes").set({ is_active: false }).where("id", "=", menu.dishes.Americano.id).execute();
+      expect(await stampRewardOnSale(db, menu.merchantId, menu.storeIds[1])(menu.dishes.Americano.id)).toBe(false);
     });
   });
 });

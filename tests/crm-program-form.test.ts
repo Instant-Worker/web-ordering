@@ -195,3 +195,25 @@ describe("loyalty words by mode (#405 unit 6)", () => {
     expect(report).toMatch(/loyaltyWords\(/);
   });
 });
+
+describe("the stamp reward must be on sale (T-31, PM CRM 2026-10-20 22:49)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+
+  it("disables an item that is Habis or not sold at a branch in the picker, with the reason, and warns when the saved reward runs out", () => {
+    const source = read(PAGE);
+    expect(source).toMatch(/loadRewardBlocks\(/);
+    expect(source).toMatch(/disabled=\{/);
+    expect(source).toContain("Hadiah sedang habis");
+  });
+
+  it("checks the pick on the server from the same read", () => {
+    const action = read("src/app/admin/(app)/m/[merchant]/crm/actions.ts");
+    expect(action).toMatch(/unavailableDishes: await loadRewardBlocks\(/);
+  });
+
+  it("asks whether the reward is on sale on every path that can fill a card", () => {
+    expect(read("src/server/crm-bridge/index.ts")).toMatch(/applyOrderSnapshot\(crmDb\(trx\), snapshot, now, \{ rewardOnSale: stampRewardOnSale\(trx, snapshot\.merchantId, snapshot\.storeId\) \}\)/);
+    expect(read("src/server/order/place.ts")).toMatch(/markPhoneVerified\([^)]*stampRewardOnSale\(/);
+    expect(read("src/server/order/loyalty.ts")).toMatch(/verified: true, now, rewardOnSale: stampRewardOnSale\(/);
+  });
+});
