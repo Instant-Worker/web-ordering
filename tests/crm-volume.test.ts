@@ -13,7 +13,7 @@ import { FakeMessageSender } from "@/server/crm/messaging";
 import { crmOverview } from "@/server/crm/reports";
 import { getRecommendations, topPairs } from "@/server/crm/recommendations";
 import { buildOrderSnapshot, relayOrderEvents } from "@/server/crm-bridge";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -228,7 +228,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
         if (phone && random() < 0.06) {
           const id = (await identifyCustomer(crm, menu.merchantId, { phone }, t))!.customerId;
           if (!verified.has(phone)) {
-            await markVerified(crm, menu.merchantId, id, "phone", t);
+            await markVerified(crm, menu.merchantId, id, "phone", t, ALWAYS_ON_SALE);
             verified.add(phone);
           }
           const balance = toInt((await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow()).points_balance);
@@ -250,7 +250,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
         if (random() < 0.1) deliveries.push(states[states.length - 1]);
         if (random() < 0.05 && states.length === 2) deliveries.splice(0, 2, states[1], states[0], states[1]);
         for (const state of deliveries) {
-          await applyOrderSnapshot(crm, state, new Date(t.getTime() + 30 * 60_000));
+          await applyOrderSnapshot(crm, state, new Date(t.getTime() + 30 * 60_000), { rewardOnSale: ALWAYS_ON_SALE });
           applied++;
         }
         finals.set(snap.orderId, states[states.length - 1]);

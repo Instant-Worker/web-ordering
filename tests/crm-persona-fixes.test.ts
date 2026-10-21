@@ -10,7 +10,7 @@ import { crmDb, type CrmDb } from "@/server/crm/db";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { DEFAULT_TIERS } from "@/server/crm/program";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus, senderOffMessage } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { PROMO_SENTENCE_MAX, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
 import { customerExportHref, customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
@@ -128,7 +128,9 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
   });
 
   it("keeps Terkirim once a message went out, and the other statuses as they were", () => {
-    expect(campaignStatus({ status: "sent", counts: counts({ sent: 1, queued: 1 }) }, false).label).toBe("Terkirim");
+    // Some still queued: never a bare Terkirim, but how many of how many (ADR-071, guard 10).
+    expect(campaignStatus({ status: "sent", counts: counts({ sent: 1, queued: 1 }) }, false).label).toBe("Terkirim 1 dari 2");
+    expect(campaignStatus({ status: "sent", counts: counts({ sent: 2 }) }, true).label).toBe("Terkirim");
     // Everyone suppressed or held back: nothing waits, nothing to wait for.
     expect(campaignStatus({ status: "sent", counts: counts() }, false).label).toBe("Terkirim");
     expect(campaignStatus({ status: "cancelled", counts: counts({ delivered: 1 }) }, true).label).toBe("Dihentikan, sebagian terkirim");
@@ -281,7 +283,7 @@ describe.skipIf(!testDatabaseUrl)("five customers against PostgreSQL (#544 point
     // Five new guests, one order each today, as on the persona test's merchant.
     for (let i = 1; i <= 5; i++) {
       const phone = `0812000123${String(i).padStart(2, "0")}`;
-      const r = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW);
+      const r = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW, { rewardOnSale: ALWAYS_ON_SALE });
       ids.push(r.customerId!);
     }
   });

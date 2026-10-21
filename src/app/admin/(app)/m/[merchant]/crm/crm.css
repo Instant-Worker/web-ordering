@@ -435,6 +435,17 @@
   color: var(--crm-accent);
 }
 
+/* Why a WhatsApp promo is still waiting: the number's limit, send hours or a pause (ADR-071). */
+.crm-status-detail {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--crm-warn-soft);
+  color: var(--crm-warn);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
 .crm-toolbar {
   display: flex;
   flex-wrap: wrap;

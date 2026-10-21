@@ -1,4 +1,4 @@
-import { ProviderError, type MessageChannel, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
+import { ProviderError, type MessageChannel, type ProviderLog, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
 import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
 /*
@@ -71,6 +71,17 @@ export function openWaRetryable(status: number, code: unknown): boolean {
   return retryableStatus(status);
 }
 
+/**
+ * OpenWA's session is not connected (409 without an idempotency code): the number is logged out or
+ * the phone is offline. Retried like any 409, and it pauses WhatsApp promos (ADR-071).
+ */
+export class OpenWaSessionDown extends ProviderError {
+  constructor(message: string, log?: ProviderLog) {
+    super(message, true, log, 409);
+    this.name = "OpenWaSessionDown";
+  }
+}
+
 export class OpenWaWhatsAppSender implements MessageSender {
   // No statusChannels: OpenWA reports delivery by webhook only, so nothing polls it.
   readonly channels: readonly MessageChannel[] = ["whatsapp"];
@@ -105,17 +116,36 @@ export class OpenWaWhatsAppSender implements MessageSender {
     const log = providerLog("openwa", request, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
-      throw new ProviderError(
-        scrubSecrets(`OpenWA refused the message: ${openWaReason(json, response.status)}`, secrets),
-        openWaRetryable(response.status, json?.code),
-        log,
-        response.status,
-      );
+      const reason = scrubSecrets(`OpenWA refused the message: ${openWaReason(json, response.status)}`, secrets);
+      if (response.status === 409 && openWaRetryable(response.status, json?.code)) throw new OpenWaSessionDown(reason, log);
+      throw new ProviderError(reason, openWaRetryable(response.status, json?.code), log, response.status);
     }
     const id = json?.messageId;
     if (typeof id !== "string" || !id) {
       throw new ProviderError(scrubSecrets(`OpenWA did not return a message id: ${openWaReason(json, response.status)}`, secrets), false, log, response.status);
     }
     return { providerMessageId: id, log };
+  }
+}
+
+/**
+ * Whether OpenWA's session is connected: `GET /api/sessions/{sessionId}` answers `status: "ready"`
+ * (openapi.json 0.25.0, `SessionResponseDto`). Every other status, refusal or network error is "not
+ * connected", so promos keep waiting after a pause (ADR-071). ASSUMPTION until checked on the owner's
+ * instance, like the send route.
+ */
+export async function openWaSessionReady(config: OpenWaConfig, transport: HttpTransport = fetchTransport()): Promise<boolean> {
+  try {
+    const response = await transport({
+      method: "GET",
+      url: `${config.baseUrl}/api/sessions/${encodeURIComponent(config.sessionId)}`,
+      headers: { "x-api-key": config.apiKey, accept: "application/json" },
+      body: null,
+    });
+    if (response.status !== 200) return false;
+    return parseJson(response.body)?.status === "ready";
+  } catch {
+    // Unreachable is not connected; the caller keeps promos paused and asks again later.
+    return false;
   }
 }

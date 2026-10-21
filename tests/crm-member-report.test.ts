@@ -28,7 +28,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { adjustPoints, creditPoints, debitPoints, expirePoints } from "@/server/crm/points";
 import { DEFAULT_PROGRAM, listTiers, readProgram } from "@/server/crm/program";
 import { crmOverview } from "@/server/crm/reports";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -181,7 +181,7 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
   const march = (input: Partial<PointsFilters> = {}): PointsFilters => ({ from: "2026-03-01", to: "2026-03-31", ...input });
 
   const order = async (m: Menu, contact: { phone?: string; email?: string; name: string }, storeIndex: number, lines: LineSpec[], days: number) =>
-    (await applyOrderSnapshot(crm, orderSnapshot(m, { ...contact, storeIndex, lines, at: at(days) }), at(days))).customerId!;
+    (await applyOrderSnapshot(crm, orderSnapshot(m, { ...contact, storeIndex, lines, at: at(days) }), at(days), { rewardOnSale: ALWAYS_ON_SALE })).customerId!;
 
   beforeAll(async () => {
     db = await freshDatabase();

@@ -686,7 +686,7 @@ export function CheckoutItems({ lines, totals, changed }: { lines: readonly Cart
 /**
  * Why the server refused the voucher at checkout. A voucher needs a number verified by WhatsApp code
  * (ADR-064, ADR-067): with a sender, "Verifikasi nomor" opens the sheet that sends the code. Without one
- * (Qontak not set up) the sheet cannot, so the guest reads one sentence about the voucher instead of the
+ * (WhatsApp not connected) the sheet cannot, so the guest reads one sentence about the voucher instead of the
  * server's "verify with a code" next to a sentence saying there is no code (#395 review). Exported for
  * the DOM test.
  */

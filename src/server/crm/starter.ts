@@ -154,6 +154,11 @@ function toRun(row: {
   };
 }
 
+/** Whether the preset's reward is the hidden one a full stamp card issues, which must be on sale (T-31). */
+export function rewardIsHidden(preset: { reward: { pointsCost: number | null } }): boolean {
+  return preset.reward.pointsCost === null;
+}
+
 /**
  * The starter pack (#400 unit 8): the programme saved and active with the preset's numbers, one reward
  * of a free dish for points, and the preset's automatic messages, all in one transaction. Only for a

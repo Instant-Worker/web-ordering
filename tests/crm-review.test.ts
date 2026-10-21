@@ -22,7 +22,7 @@ import {
   type DiscountType,
   type VoucherProgramInput,
 } from "@/server/crm/vouchers";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -102,7 +102,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
       tebet = [menu.storeIds[0]];
       blokM = [menu.storeIds[1]];
       const order = async (phone: string, storeIndex: number, dish: string, days: number) =>
-        (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, storeIndex, lines: [{ dish }], at: at(days) }), at(days))).customerId!;
+        (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, storeIndex, lines: [{ dish }], at: at(days) }), at(days), { rewardOnSale: ALWAYS_ON_SALE })).customerId!;
       ani = await order("081300000001", 0, "Kopi Susu", 0);
       budi = await order("081300000002", 1, "Rice Bowl Beef Teriyaki", 0);
       citra = await order("081300000003", 0, "Croissant", 1);
@@ -258,13 +258,13 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
     });
 
     it("needs a verified number to trade points for a reward", async () => {
-      const customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081300000077", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(5) }), at(5)))
+      const customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081300000077", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(5) }), at(5), { rewardOnSale: ALWAYS_ON_SALE }))
         .customerId!;
       const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Hadiah croissant", discountType: "free_dish", value: 0, freeDishId: menu.dishes.Croissant.id, pointsCost: 5 });
       const attempt = redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(5) });
       await expect(attempt).rejects.toMatchObject({ code: "verification_required" });
       expect(await crm.selectFrom("crm_vouchers").select("id").where("customer_id", "=", customerId).execute()).toHaveLength(0);
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(5));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(5), ALWAYS_ON_SALE);
       expect(await redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(5) })).toMatchObject({ pointsSpent: 5 });
     });
   });
@@ -303,7 +303,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
   describe("points", () => {
     it("does not bring back points of a lot that expired while they were held", async () => {
       const customerId = (await identifyCustomer(crm, menu.merchantId, { phone: "081300000088" }, at(10)))!.customerId;
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(10));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(10), ALWAYS_ON_SALE);
       const now = at(10);
       await inTx(async (trx) => {
         const credit = { merchantId: menu.merchantId, customerId, kind: "bonus" as const, now };
@@ -324,7 +324,7 @@ describe.skipIf(!testDatabaseUrl)("CRM review fixes against PostgreSQL", () => {
 
     it("gives all points back when no lot expired during the hold", async () => {
       const customerId = (await identifyCustomer(crm, menu.merchantId, { phone: "081300000089" }, at(10)))!.customerId;
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(10));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(10), ALWAYS_ON_SALE);
       await inTx((trx) => creditPoints(trx as never, { merchantId: menu.merchantId, customerId, kind: "bonus", points: 150, idempotencyKey: "lot-long", now: at(10), expiresAt: at(200) }));
       await holdPointsForOrder(crm, { merchantId: menu.merchantId, customerId, orderId: crypto.randomUUID(), points: 120, orderSubtotal: 100_000, now: at(10) });
       expect(await releaseExpiredHolds(crm, at(10, 16))).toBe(1);

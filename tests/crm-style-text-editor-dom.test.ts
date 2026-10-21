@@ -140,10 +140,10 @@ describe("Isi pesan editor (#539)", () => {
     expect(area()!.value).toBe(MINE);
   });
 
-  it("shows a WhatsApp text Qontak sends as locked, with no editor, and keeps email editable", async () => {
-    await render([text({ lock: "qontak" }), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
+  it("shows a text a provider already approved as locked, with no editor, and keeps email editable", async () => {
+    await render([text({ lock: "registered" }), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
     expect(area()).toBeNull();
-    expect(host.textContent).toContain("Dikunci karena WhatsApp lewat Qontak.");
+    expect(host.textContent).toContain("didaftarkan ke penyedia WhatsApp");
     expect(button("Kembalikan ke teks awal")).toBeUndefined();
     await act(async () => button("Email")!.click());
     expect(area()).not.toBeNull();

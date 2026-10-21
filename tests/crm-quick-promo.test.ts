@@ -27,7 +27,7 @@ import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -115,7 +115,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const phones: string[] = [];
     for (let i = 0; i < n; i++) {
       const phone = `${prefix}${String(i).padStart(4, "0")}`;
-      const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await recordConsent(c, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       customers.push(r.customerId!);
       phones.push(phone);
@@ -374,7 +374,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
     // One treated customer comes back; the vouchers of all but three others are used up or void.
     const returning = treated[0];
-    await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: at(3) }), at(3));
+    await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: at(3) }), at(3), { rewardOnSale: ALWAYS_ON_SALE });
     const stillHolding = treated.slice(1, 4);
     await c
       .updateTable("crm_vouchers")

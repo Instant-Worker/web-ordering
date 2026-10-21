@@ -390,7 +390,7 @@ export function LoyaltySummary({
               </button>
             </>
           ) : (
-            // No WhatsApp sender at this store (Qontak not set up): say why the points cannot be seen yet.
+            // No WhatsApp sender at this store: say why the points cannot be seen yet.
             <p className="loyalty-sheet__note">{text.spendUnavailable}</p>
           )}
         </div>
@@ -516,10 +516,13 @@ function StampCard({ copy, card }: { copy: OrderingCopy; card: NonNullable<Loyal
       </div>
       {card.waitingVerification ? (
         <p className="loyalty-stamps__full">{copy.loyalty.stamps.fullWaiting}</p>
+      ) : card.waitingReward ? (
+        // T-31: the reward is Habis or not sold here, so no voucher yet; say so instead of promising one (#573 U-A).
+        <p className="loyalty-stamps__full">{copy.loyalty.stamps.waitingReward}</p>
       ) : left > 0 ? (
         <p className="loyalty-stamps__note">{copy.loyalty.stamps.left(left)}</p>
       ) : null}
-      {card.waitingVerification ? null : <small>{copy.loyalty.stamps.rewardNote}</small>}
+      {card.waitingVerification || card.waitingReward ? null : <small>{copy.loyalty.stamps.rewardNote}</small>}
     </div>
   );
 }

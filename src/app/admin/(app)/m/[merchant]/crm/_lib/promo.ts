@@ -4,7 +4,7 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
@@ -62,7 +62,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
   const holdoutSeed = randomUUID();
   const [capDays, ready, names, menu, stats, bodies] = await Promise.all([
     promoCapDays(crm, merchantId),
-    readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
+    readyStyleKeys(crm, merchantId, false),
     loadSenderNames(db, merchantId),
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),

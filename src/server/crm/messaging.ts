@@ -14,6 +14,9 @@ import { refreshSegment } from "./segments";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
+import { OpenWaSessionDown } from "./providers/openwa";
+import { withStopLine } from "./wa-guard";
+import { promoTurnAllowed, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
@@ -61,6 +64,8 @@ export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/rewa
 
 // ---------------------------------------------------------------- Sender
 
+export { PROMO_STOP_LINE, withStopLine } from "./wa-guard";
+
 export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
 export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
 export { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "./providers";
@@ -74,9 +79,9 @@ export interface Template {
   purpose: MessagePurpose;
   subject: string | null;
   body: string;
-  /** The provider's template for this one: the approved name for Meta, the template id for Qontak. */
+  /** The provider's template for this one, for a row written while an approved-template provider existed. */
   providerTemplateName: string | null;
-  /** The variables, in order, that fill the provider template's numbered body parameters (Qontak). */
+  /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables: string[] | null;
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
 }
@@ -84,7 +89,7 @@ export interface Template {
 /**
  * What a template form saves. The provider fields are the technical admin's (platform WhatsApp set-up,
  * #400): left out, as Studio's own form does, they stay as they are, except that a WhatsApp body that
- * changes drops them, since the approved Qontak template no longer matches the text.
+ * changes drops them, since the approved template no longer matches the text.
  */
 export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables" | "providerTemplateName"> & {
   providerTemplateName?: string | null;
@@ -1235,6 +1240,11 @@ const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : n
 export interface EmailDispatch {
   sender?: EmailSenderLookup;
   env?: Record<string, string | undefined>;
+  /**
+   * The OpenWA guards for WhatsApp promos (ADR-071). The tick passes them whenever WhatsApp is live;
+   * without them (the development fake) promos are not paced.
+   */
+  whatsAppGuard?: WhatsAppGuard | null;
 }
 
 /**
@@ -1243,8 +1253,21 @@ export interface EmailDispatch {
  */
 async function sendBlockedReason(
   db: CrmConn,
-  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null },
+  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null; voucher_id?: string | null },
+  now: Date,
 ): Promise<SuppressedReason | null> {
+  // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
+  // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
+  // till. Check it here, at the last moment before the provider, not at enqueue.
+  if (message.voucher_id) {
+    const voucher = await db
+      .selectFrom("crm_vouchers")
+      .select(["status", "expires_at"])
+      .where("id", "=", message.voucher_id)
+      .where("merchant_id", "=", message.merchant_id)
+      .executeTakeFirst();
+    if (!voucher || voucher.status !== "active" || voucher.expires_at <= now) return "voucher_unavailable";
+  }
   if (message.purpose === "marketing") {
     const consent = await db
       .selectFrom("crm_current_consents")
@@ -1286,35 +1309,48 @@ export async function dispatchDueMessages(
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
+  const guard = email.whatsAppGuard ?? null;
+  // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
+  const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
   const due = await inTransaction(db, async (trx) => {
-    const rows = await trx
-      .selectFrom("crm_messages as m")
-      .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select([
-        "m.id",
-        "m.merchant_id",
-        "m.customer_id",
-        "m.channel",
-        "m.purpose",
-        "m.to_address",
-        "m.body",
-        "m.variables",
-        "m.attempts",
-        "t.subject",
-        "t.body as template_body",
-        "t.provider_template_name",
-        "t.provider_variables",
-        "t.style_key",
-        "t.body_edited_at",
-      ])
-      .where("m.status", "=", "queued")
-      .where("m.send_after", "<=", now)
-      .where("m.channel", "in", [...sender.channels])
+    const claimable = () =>
+      trx
+        .selectFrom("crm_messages as m")
+        .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+        .select([
+          "m.id",
+          "m.merchant_id",
+          "m.customer_id",
+          "m.channel",
+          "m.purpose",
+          "m.to_address",
+          "m.body",
+          "m.variables",
+          "m.attempts",
+          "t.subject",
+          "t.body as template_body",
+          "t.provider_template_name",
+          "t.provider_variables",
+          "t.style_key",
+          "t.body_edited_at",
+          // Needed at dispatch: the queue can span days, and a voucher that died meanwhile must not go out.
+          "m.voucher_id",
+        ]);
+    let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
+    // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
+    if (guard) batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "whatsapp"), eb("m.purpose", "=", "marketing")])));
+    const rows = await batch
+      // Receipts, codes and account messages first: a promo never delays them (ADR-071).
+      .orderBy(sql`m.purpose = 'marketing'`)
       .orderBy("m.send_after")
       .limit(limit)
       .forUpdate("m")
       .skipLocked()
       .execute();
+    if (promosAllowed) {
+      const promoId = await takePromoTurn(trx, guard!, now);
+      if (promoId) rows.push(...(await claimable().where("m.id", "=", promoId).execute()));
+    }
     if (rows.length) {
       // claimed_at marks the point of no return for staff: from here the message may reach the
       // provider, so "Batalkan" no longer withdraws it (ADR-069). The first claim's time is kept.
@@ -1333,12 +1369,15 @@ export async function dispatchDueMessages(
   const env = email.env ?? process.env;
   const senders = new Map<string, Promise<EmailSender | null>>();
   for (const message of due) {
-    const blocked = await sendBlockedReason(db, message);
+    const blocked = await sendBlockedReason(db, message, now);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
       continue;
     }
     let body = message.body ?? "";
+    const whatsAppPromo = message.channel === "whatsapp" && message.purpose === "marketing";
+    // The system line the owner cannot remove; never on receipts, codes or account messages.
+    if (whatsAppPromo) body = withStopLine(body);
     let envelope: { fromName: string | null; headers: Record<string, string> } | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
@@ -1405,10 +1444,21 @@ export async function dispatchDueMessages(
         .where("id", "=", message.id)
         .where("status", "=", "queued")
         .execute();
+      // Counted after the message's own row, so a failed count never leaves a message unrecorded.
+      if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
       if (giveUp) failed++;
       continue;
     }
-    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null, provider_log: logJson(result.log) } as const;
+    const delivered = {
+      status: "sent",
+      sent_at: now,
+      cost: result.cost ?? 0,
+      attempts: message.attempts + 1,
+      error: null,
+      provider_log: logJson(result.log),
+      // The history shows the promo as it went, stop line included.
+      ...(whatsAppPromo ? { body } : {}),
+    } as const;
     try {
       await db
         .updateTable("crm_messages")
@@ -1424,6 +1474,8 @@ export async function dispatchDueMessages(
         .where("id", "=", message.id)
         .execute();
     }
+    // After the sent row is written: a failed count must never send the message again.
+    if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, "sent", now);
     sent++;
   }
   return { sent, failed, waiting };
@@ -1461,7 +1513,7 @@ const STATUS_SYNC_MAX_WAIT_MINUTES = 360;
 
 /**
  * Asks the provider where sent messages stand, for providers that are polled instead of calling back
- * (Qontak). Each run takes a bounded batch of messages still "sent" or "delivered" within
+ * Each run takes a bounded batch of messages still "sent" or "delivered" within
  * STATUS_SYNC_DAYS of sending, oldest check first; each message waits 1, 2, 4 ... minutes (at most
  * 6 hours) between checks. Status only moves forward, and a failure keeps the provider's reason.
  * Messages are claimed with SKIP LOCKED and a check timestamp, so two ticks never ask twice.

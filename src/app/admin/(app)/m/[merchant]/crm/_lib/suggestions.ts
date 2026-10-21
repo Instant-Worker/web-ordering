@@ -3,7 +3,7 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { formatDateId, promoCapDays, rewardSentence, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { formatDateId, promoCapDays, rewardSentence, senderModes } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
@@ -44,7 +44,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
   const [ready, names, capDays, bodies] = needs
     ? await Promise.all([
-        readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
+        readyStyleKeys(crm, merchantId, false),
         loadSenderNames(db, merchantId),
         promoCapDays(crm, merchantId),
         styleBodies(crm, merchantId),
