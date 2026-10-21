@@ -493,6 +493,11 @@ describe.skipIf(!testDatabaseUrl)("brands against PostgreSQL", () => {
     });
 
     it("refuses a duplicate in the database too, whichever table is written", async () => {
+      // The race test above leaves a merchant_brand row only when a main-brand rename won one of its five
+      // rounds; when the new brand won every one (about 1 run in 32), an UPDATE below would touch no row and
+      // prove nothing. Make sure the row is there, so the trigger on merchant_brand is what refuses.
+      await db.insertInto("merchant_brand").values({ merchant_id: racer }).onConflict((oc) => oc.column("merchant_id").doNothing()).execute();
+      await db.selectFrom("merchant_brand").select("merchant_id").where("merchant_id", "=", racer).executeTakeFirstOrThrow();
       const main = (await brandModule.getBrand(db, racer))!.name;
       // Straight inserts and updates, past the service's own check.
       await expect(db.insertInto("brands").values({ merchant_id: racer, brand_name: ` ${main.toLowerCase()}` }).execute()).rejects.toMatchObject({
