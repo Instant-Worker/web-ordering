@@ -76,4 +76,13 @@ describe("the voucher's variables, for the preview and the send (#584)", async (
     const suggestions = readFileSync(`${crm}/_lib/suggestions.ts`, "utf8");
     expect(suggestions).toContain("voucherVariables(");
   });
+
+  it("knows a text that has no words left without a voucher (Hermes on #594)", async () => {
+    const { emptyWithoutVoucher } = await import("@/lib/crm/fill-message");
+    expect(emptyWithoutVoucher("{{kode_voucher}}")).toBe(true);
+    expect(emptyWithoutVoucher("{{kode_voucher}}.\n\n*{{nilai_voucher}}* {{berlaku_sampai}}!")).toBe(true);
+    expect(emptyWithoutVoucher("Kode {{kode_voucher}}")).toBe(false);
+    expect(emptyWithoutVoucher("{{nama}} {{kode_voucher}}")).toBe(false);
+    expect(emptyWithoutVoucher("{{hadiah}}")).toBe(false);
+  });
 });

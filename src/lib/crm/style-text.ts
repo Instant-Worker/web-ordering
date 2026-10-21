@@ -1,3 +1,5 @@
+import { emptyWithoutVoucher } from "./fill-message";
+
 /**
  * Rules for a message text the owner edits in Studio › Kirim pesan › Isi pesan (#539, ADR-069 as
  * amended). Pure, so the editor refuses a text with the same words the server does.
@@ -65,6 +67,7 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
   }
   if (/\{\{|\}\}/.test(texts.replace(ANY_PLACEHOLDER, ""))) return "Ada kurung kurawal yang tidak lengkap. Pakai tombol di bawah untuk menyisipkan data.";
   if (!body) return "Isi pesan belum diisi.";
+  if (emptyWithoutVoucher(body)) return "Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.";
   if (body.length > STYLE_TEXT_MAX) return `Isi pesan maksimal ${STYLE_TEXT_MAX.toLocaleString("id-ID")} huruf.`;
   if (input.channel === "email") {
     const subject = input.subject?.trim() ?? "";

@@ -47,6 +47,11 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(styleTextError({ channel: "email", subject: "{{nama}}", body: "Pesan lagi di https://contoh.example/pesan" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}." }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "   " }, PROMO)).toMatch(/belum diisi/);
+    // A promo sent without a voucher drops these, so a text of only them would go out empty (Hermes on #594).
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{kode_voucher}}\n{{berlaku_sampai}}." }, PROMO)).toBe(
+      "Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.",
+    );
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kode {{kode_voucher}}" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1020)}` }, PROMO)).toMatch(/1\.024 huruf/);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1019)}` }, PROMO)).toBeNull();
   });
