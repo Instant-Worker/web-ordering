@@ -254,3 +254,4 @@ S4s, also fixed in #555:
 Moved or handled elsewhere:
 - **`{{tier}}` chip label.** #544 renames it to "Nama level". `{{tier}}` is already filled at send time from the customer's new level (`messaging.ts` enqueue; `tests/crm-core.test.ts` "Selamat, kamu Silver!").
 - **For PR 2 and QA.** Not tested yet: real sending, rendering in Gmail, Outlook and Apple Mail, an image logo, screen readers, and migration 0093 over existing data.
+- **For PR 2 (Hermes nit on #555).** A queued message keeps the body rendered at enqueue, but dispatch reads the template's subject when it sends, as it did before #555. Unit 5 builds the email's subject, body and HTML in one place and stores the subject with the message at enqueue, so editing a subject never changes a message that is already queued.
