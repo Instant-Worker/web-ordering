@@ -9,6 +9,8 @@ import { newReceiptToken, whatsAppReceiptsAvailable } from "./links";
 export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable";
 
 const PAID = new Set(["paid", "paid_by_partner"]);
+/** A receipt message in these states went out or is about to: the same number again is not sent twice. */
+const ON_ITS_WAY = new Set(["queued", "sending", "sent", "delivered", "read"]);
 
 /**
  * "Kirim struk ke WA" on the Lunas screen (#402): one field for the receipt and the points. The number
@@ -46,6 +48,17 @@ export async function sendReceiptAtCounter(
   const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: input.phone, receipt });
   if (!whatsAppReceiptsAvailable(env)) return answer("unavailable");
 
+  // The struk this order already has for this number, such as a web order's sent after payment: the
+  // cashier is told it was asked for already, not that it cannot be sent (QA on #592).
+  const dedupeKey = `receipt:${order.id}:${input.phone}`;
+  const earlier = await ctx.db
+    .selectFrom("crm_messages")
+    .select("status")
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("dedupe_key", "=", dedupeKey)
+    .executeTakeFirst();
+  if (earlier && ON_ITS_WAY.has(earlier.status)) return answer("already_sent");
+
   // Everything from here is undone when the message did not reach the queue; the number above stays.
   await sql`SAVEPOINT counter_receipt`.execute(ctx.db);
   const added = await ctx.db
@@ -73,7 +86,7 @@ export async function sendReceiptAtCounter(
       .selectFrom("crm_messages")
       .select("status")
       .where("merchant_id", "=", ctx.device.merchantId)
-      .where("dedupe_key", "=", `receipt:${order.id}:${input.phone}`)
+      .where("dedupe_key", "=", dedupeKey)
       .executeTakeFirst();
     queued = message?.status === "queued";
   } catch (error) {

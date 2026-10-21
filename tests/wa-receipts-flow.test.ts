@@ -22,7 +22,7 @@ const { getCounterReceipt } = await import("@/server/receipts/read");
 
 /*
  * WhatsApp receipts (#402): the cashier's "Kirim struk ke WA" on the Lunas screen, the token page it
- * links to, and the web or QR order's receipt once it is paid or placed to pay at the counter. The
+ * links to, and the web or QR order's receipt once it is paid (decision B of #595). The
  * development fake sender stands in for OpenWA; nothing is sent, only queued.
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
  */
@@ -258,6 +258,18 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       const order = await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow();
       expect((await receipts(id)).map((m) => m.to_address)).toEqual([order.customer_phone]);
       expect((await receipts(id))[0]!.body).not.toMatch(/poin|point|saldo/i);
+    });
+
+    it("tells the cashier a web order's struk was asked for already, when Counter sends it again to the same number (QA on #592)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await webOrder("081234567860");
+      await pay(id);
+      await relayOrderEvents(db, NOON);
+      // Sent by the dispatcher in the meantime.
+      await db.updateTable("crm_messages").set({ status: "sent" }).where("dedupe_key", "=", `receipt:${id}:+6281234567860`).execute();
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567860" })).toMatchObject({ receipt: "already_sent" });
+      expect(await rows(id)).toEqual([]);
+      expect(await receipts(id)).toHaveLength(1);
     });
 
     it("follows the setting now that Studio shows it, and sends nothing when it is hidden again", async () => {
