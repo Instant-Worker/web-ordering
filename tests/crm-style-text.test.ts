@@ -123,6 +123,8 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
   it("saves the merchant's words, sends them, and keeps them when the default changes", async () => {
     const saved = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: ` ${mine} ` }, openwa);
     expect(saved).toMatchObject({ body: mine, edited: true, defaultBody: findStyle(key)!.body });
+    // The version a browser draft is typed on (#599 S3).
+    expect(saved.updatedAt).toBe(T0.toISOString());
     const wa = await ensureStyleTemplate(crm, menu.merchantId, key);
     expect((await getTemplate(crm, menu.merchantId, wa.id))!.body).toBe(mine);
     // A row nobody edited, holding an older default, reads the current one.

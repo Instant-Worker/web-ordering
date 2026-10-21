@@ -14,6 +14,8 @@ import { StyleTextEditor, type EditorResult, type EditorText } from "@/app/admin
 const DEFAULT = "Selamat ulang tahun, Kak {{nama}}! Salam hangat dari {{cabang}}. {{hadiah}}. Semoga harinya seru 🎉";
 const MINE = "Selamat ulang tahun, Kak {{nama}}! Tim kami ikut senang. {{hadiah}}. Ditunggu di {{cabang}} ya 🎉";
 
+const SAVED_AT = "2026-10-21T10:00:00.000Z";
+
 function text(overrides: Partial<EditorText> = {}): EditorText {
   return {
     key: "promo.birthday.santai",
@@ -23,6 +25,7 @@ function text(overrides: Partial<EditorText> = {}): EditorText {
     defaultSubject: null,
     defaultBody: DEFAULT,
     edited: false,
+    updatedAt: SAVED_AT,
     ...overrides,
   };
 }
@@ -232,7 +235,8 @@ describe("Isi pesan editor (#539)", () => {
       const save = vi.fn((input: { body: string }) => new Promise<EditorResult>((resolve) => (answer = () => resolve({ text: text({ body: input.body, edited: true }) }))));
       await render([text()], save, vi.fn(), true, "crm-texts:kedai");
       await type(MINE);
-      expect(JSON.parse(localStorage.getItem("crm-texts:kedai")!)).toEqual({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } });
+      // With the saved version it was typed on, so a newer save from another device is not overwritten (#599).
+      expect(JSON.parse(localStorage.getItem("crm-texts:kedai")!)).toEqual({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE, base: SAVED_AT } });
       // The reload: the page goes before the save is answered.
       await act(async () => void window.dispatchEvent(new Event("pagehide")));
       expect(localStorage.getItem("crm-texts:kedai")).not.toBeNull();
@@ -241,13 +245,67 @@ describe("Isi pesan editor (#539)", () => {
     });
 
     it("saves and shows words a reload left in the browser", async () => {
-      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE, base: SAVED_AT } }));
       const save = saving();
       await render([text()], save, vi.fn(), true, "crm-texts:kedai");
       await wait(0);
       expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
       expect(area()!.value).toBe(MINE);
       expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+    });
+
+    describe("a draft older than a save from another device (#599 S3)", () => {
+      const NEWER = "Teks baru dari HP B untuk {{nama}}.";
+      const stale = () =>
+        localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE, base: SAVED_AT } }));
+      const newer = () => text({ body: NEWER, edited: true, updatedAt: "2026-10-21T11:00:00.000Z" });
+
+      it("does not send it, keeps the newer text, and asks which one to keep", async () => {
+        stale();
+        const save = saving();
+        await render([newer()], save, vi.fn(), true, "crm-texts:kedai");
+        await wait(0);
+        expect(save).not.toHaveBeenCalled();
+        expect(area()!.value).toBe(NEWER);
+        expect(host.querySelector(".crm-texts-conflict")!.textContent).toContain("Teks ini diubah di perangkat lain setelah Anda mengetik di browser ini.");
+        expect(host.querySelector(".crm-texts-conflict")!.textContent).toContain("Tim kami ikut senang");
+        expect(localStorage.getItem("crm-texts:kedai")).not.toBeNull();
+      });
+
+      it("saves the browser's words only when the owner picks them", async () => {
+        stale();
+        const save = saving();
+        await render([newer()], save, vi.fn(), true, "crm-texts:kedai");
+        await wait(0);
+        await act(async () => button("Pakai teks dari browser ini")!.click());
+        await wait(0);
+        expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+        expect(area()!.value).toBe(MINE);
+        expect(host.querySelector(".crm-texts-conflict")).toBeNull();
+        expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+      });
+
+      it("drops the browser's words when the owner keeps the saved text", async () => {
+        stale();
+        const save = saving();
+        await render([newer()], save, vi.fn(), true, "crm-texts:kedai");
+        await wait(0);
+        await act(async () => button("Pakai teks tersimpan")!.click());
+        expect(save).not.toHaveBeenCalled();
+        expect(area()!.value).toBe(NEWER);
+        expect(host.querySelector(".crm-texts-conflict")).toBeNull();
+        expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+      });
+
+      it("treats a draft from before this check, with no saved version, as a question too", async () => {
+        localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+        const save = saving();
+        await render([newer()], save, vi.fn(), true, "crm-texts:kedai");
+        await wait(0);
+        expect(save).not.toHaveBeenCalled();
+        expect(host.querySelector(".crm-texts-conflict")).not.toBeNull();
+        localStorage.clear();
+      });
     });
 
     it("leaves a stored draft alone for staff who may only look", async () => {
