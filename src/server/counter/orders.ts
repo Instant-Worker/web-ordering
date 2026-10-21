@@ -5,6 +5,7 @@ import type { DB, Json } from "@/server/db/types";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
 import { readFormAnswers } from "@/lib/ordering/forms";
 import { takeOrderIngredients } from "@/server/costing/deduction";
+import { maskPhone } from "@/server/crm/contact";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { deleteTestOrder, recomputeTableSession } from "@/server/order/test-orders";
@@ -23,6 +24,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
+import { recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
 import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
 import { recordSaleStock } from "./stock";
@@ -954,7 +956,7 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   const discount = await ctx.db
     .selectFrom("order_discounts as d")
     .leftJoin("manager_approvals as a", (join) => join.onRef("a.id", "=", "d.approval_id").on("a.merchant_id", "=", ctx.device.merchantId))
-    .select(["d.id", "d.crm_voucher_redemption_id", "d.applied_by", "a.requested_by as approvalRequestedBy"])
+    .select(["d.id", "d.name", "d.amount", "d.crm_voucher_redemption_id", "d.applied_by", "a.requested_by as approvalRequestedBy"])
     .where("d.id", "=", input.discountId)
     .where("d.order_id", "=", order.id)
     .executeTakeFirst();
@@ -986,11 +988,25 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
           .where("merchant_id", "=", ctx.device.merchantId)
           .where("source_order_id", "=", order.id)
           .where("status", "=", "held")
+          .returning("customer_id")
           .executeTakeFirst()
-      : null;
-    if (!released || Number(released.numUpdatedRows) === 0) {
+      : undefined;
+    if (!released) {
       throw new CounterError("invalid_state", "Voucher pelanggan ini tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.", { reason: "member_voucher_locked" });
     }
+    // Every removal is audited, in this transaction (PM condition (a) on #607). A hold put on at the
+    // till always has the member (holdOnOrder).
+    await recordMemberVoucherEvent(ctx, {
+      action: "removed",
+      orderId: order.id,
+      orderShiftId: order.shift_id,
+      customerId: released.customer_id!,
+      phoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : "****",
+      discountId: discount.id,
+      redemptionId: discount.crm_voucher_redemption_id,
+      voucherName: discount.name,
+      amount: Number(discount.amount),
+    });
   }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);

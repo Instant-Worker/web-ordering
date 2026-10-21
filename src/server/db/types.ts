@@ -148,6 +148,25 @@ export interface CounterMemberProofs {
   store_id: string;
 }
 
+export interface CounterMemberVoucherEvents {
+  action: string;
+  amount: Int8;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  device_id: string;
+  discount_id: string;
+  id: Generated<string>;
+  membership_id: string;
+  merchant_id: string;
+  order_id: string;
+  phone_masked: string;
+  redemption_id: string;
+  seq: Generated<Int8>;
+  shift_id: string | null;
+  store_id: string;
+  voucher_name: string;
+}
+
 export interface CounterSessions {
   created_at: Generated<Timestamp>;
   device_id: string;
@@ -2303,6 +2322,7 @@ export interface DB {
   charge_rules: ChargeRules;
   counter_commands: CounterCommands;
   counter_member_proofs: CounterMemberProofs;
+  counter_member_voucher_events: CounterMemberVoucherEvents;
   counter_sessions: CounterSessions;
   crm_automations: CrmAutomations;
   crm_behavior_events: CrmBehaviorEvents;

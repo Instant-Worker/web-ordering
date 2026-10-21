@@ -252,20 +252,21 @@ export default async function ShiftAnomalyPage({
       {shift.memberRedeems.length > 0 && (
         <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="member-redeems">
           <h2 id="member-redeems">Voucher pelanggan berulang ({shift.memberRedeems.length})</h2>
-          <p className="admin-muted">Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, 3 kali atau lebih dalam shift ini. Nomornya disamarkan.</p>
+          <p className="admin-muted">Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, 3 kali atau lebih dalam shift ini. Voucher yang dihapus lalu dipakai lagi tetap dihitung setiap kali dipakai. Nomornya disamarkan.</p>
           <table className="crm-table">
             <thead>
               <tr>
                 <th scope="col">Order</th>
                 <th scope="col">Nomor</th>
+                <th scope="col">Tindakan</th>
                 <th scope="col" className="crm-num">
                   Potongan
                 </th>
               </tr>
             </thead>
             <tbody>
-              {shift.memberRedeems.map((d) => (
-                <tr key={`${d.orderId}-${d.name}`}>
+              {shift.memberRedeems.map((d, i) => (
+                <tr key={`${d.orderId}-${d.action}-${i}`}>
                   <td>
                     <span className="reports-order">
                       <strong>
@@ -277,7 +278,8 @@ export default async function ShiftAnomalyPage({
                   <td>
                     Tamu {d.guest} · {d.phone}
                   </td>
-                  <td className="crm-num">{formatIdr(d.amount)}</td>
+                  <td>{d.action === "removed" ? "Dihapus" : "Dipakai"}</td>
+                  <td className="crm-num">{d.action === "removed" ? `−${formatIdr(d.amount)}` : formatIdr(d.amount)}</td>
                 </tr>
               ))}
             </tbody>

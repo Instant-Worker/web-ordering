@@ -22,6 +22,7 @@ const { ensureProgram, saveProgram, PROGRAM_DEFAULTS } = await import("@/server/
 const { FakeMessageSender } = await import("@/server/crm/sender");
 const { issueVoucher, saveVoucherProgram } = await import("@/server/crm/vouchers");
 const { createTestPass } = await import("@/server/order/test-orders");
+const { shiftAnomalyDetail } = await import("@/server/anomaly/shifts");
 const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
 type VoucherProgramInput = import("@/server/crm/vouchers").VoucherProgramInput;
 
@@ -661,6 +662,47 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       },
     },
     {
+      row: "D1b every removal at the till is audited, with the number masked; a refused removal writes nothing",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        const voucher = await personalVoucher(customerId, { name: "Voucher D1b" });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        as = "sari";
+        const applied = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+        const discountId = applied.discounts[0].id;
+        const audits = () => db.selectFrom("settings_audit_log").selectAll().where("table_name", "=", "order_discounts").where("record_id", "=", discountId).execute();
+        const events = () => db.selectFrom("counter_member_voucher_events").selectAll().where("order_id", "=", id).orderBy("created_at").orderBy("action").execute();
+
+        // Refused (Sari's voucher is still hers, but the order has a payment): no audit, no event.
+        const other = await newOrder();
+        await proveByCode(other, phone, at(1));
+        const otherApplied = await call("POST", `orders/${other}/member-voucher`, { code: (await personalVoucher(customerId)).code }, { now: at(1) });
+        await payCash(other, 10_000);
+        expect(await refusal("DELETE", `orders/${other}/discounts/${otherApplied.discounts[0].id}`)).toMatch(/^409:invalid_state/);
+        expect(await db.selectFrom("counter_member_voucher_events").select("action").where("order_id", "=", other).execute()).toEqual([{ action: "applied" }]);
+        expect(await db.selectFrom("settings_audit_log").select("id").where("record_id", "=", otherApplied.discounts[0].id).execute()).toEqual([]);
+
+        expect(await audits()).toEqual([]);
+        await call("DELETE", `orders/${id}/discounts/${discountId}`);
+        const sari = await db.selectFrom("memberships as m").innerJoin("users as u", "u.id", "m.user_id").select("m.id").where("u.email", "=", "sari@pelanggan.test").executeTakeFirstOrThrow();
+        const [audit] = await audits();
+        expect(audit).toMatchObject({ merchant_id: MERCHANT, store_id: STORE, changed_by: sari.id, changed_via: "system" });
+        expect(audit.device_id).not.toBeNull();
+        expect(audit.old_value).toMatchObject({ orderId: id, name: "Voucher D1b", amount: 10_000, phone: maskPhone(phone) });
+        expect(audit.new_value).toEqual({ reason: "member_voucher_removed", orderId: id });
+        noLeak(audit, phone, customerId);
+        const log = await events();
+        expect(log.map((e) => [e.action, e.discount_id, Number(e.amount), e.phone_masked, e.membership_id])).toEqual([
+          ["applied", discountId, 10_000, maskPhone(phone), sari.id],
+          ["removed", discountId, 10_000, maskPhone(phone), sari.id],
+        ]);
+        expect(log.every((e) => e.customer_id === customerId && e.shift_id !== null)).toBe(true);
+        noLeak(log.map((e) => ({ ...e, customer_id: null })), phone);
+      },
+    },
+    {
       row: "D2 after a payment, or a guest's own voucher: removing is refused",
       run: async () => {
         const phone = nextPhone();
@@ -727,40 +769,91 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
     expect(() => noLeak({ id: "c-1" }, phone, "c-1")).toThrow(LeakError);
   });
 
-  // Last: it closes the shift the other cases share.
-  it("A1 three member vouchers to one number in a shift flag it, with the number masked", async () => {
-    const shift = await call("GET", "shifts/current");
-    const phone = nextPhone();
-    const customerId = await member(phone);
-    const two = nextPhone();
-    const twoId = await member(two);
-    for (let i = 0; i < 3; i++) {
-      const voucher = await personalVoucher(customerId, { name: `Voucher A1-${i}` });
-      const id = await newOrder();
-      await proveByCode(id, phone, at(i));
-      await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now: at(i) });
-      await payCash(id, 30_000);
-    }
-    // Two to another number is under the line.
-    for (let i = 0; i < 2; i++) {
-      const voucher = await personalVoucher(twoId, { name: `Voucher A1b-${i}` });
-      const id = await newOrder();
-      await proveByCode(id, two, at(5 + i));
-      await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now: at(5 + i) });
-      await payCash(id, 30_000);
-    }
-    const shiftId = shift.shift?.id ?? shift.id;
+  // ------------------------------------------------------------------ The shift anomaly (A)
+  // Last: each row runs in a shift of its own, and the first closes the shift the cases above share.
+  // The count is uses at the till per member per shift, not the vouchers left on orders (PM, #607):
+  // use, remove, use is two uses.
+  /** Closes the shift open on this device, if any. */
+  const closeShift = async () => {
+    const open = await call("GET", "shifts/current");
+    if (!open) return null;
+    const shiftId: string = open.shift?.id ?? open.id;
     const summary = await call("GET", `shifts/${shiftId}`);
     await call("POST", `shifts/${shiftId}/close`, { countedCash: summary.expectedCash ?? summary.cash?.expected ?? 0 });
-    const anomaly = await db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "rules_version"]).where("shift_id", "=", shiftId).executeTakeFirstOrThrow();
-    const reasons = anomaly.reasons as Loose[];
-    const repeat = reasons.find((r) => r.signal === "member_redeem_repeat");
-    expect(anomaly.flagged).toBe(true);
-    expect(anomaly.rules_version).toBe(6);
-    expect(repeat).toMatchObject({ count: 3, amount: 30_000 });
-    expect(repeat.text).toContain(maskPhone(phone));
-    expect(repeat.text).not.toContain(maskPhone(two));
-    noLeak(anomaly.reasons, phone);
-    noLeak(anomaly.metrics, phone);
-  });
+    return shiftId;
+  };
+  /** One paid order with a member voucher used, then removed and used again `removals` times. */
+  const voucherOnOrder = async (phone: string, customerId: string, minute: number, removals: number) => {
+    const voucher = await personalVoucher(customerId, { name: `Voucher A ${minute}` });
+    const id = await newOrder();
+    const now = at(minute);
+    await proveByCode(id, phone, now);
+    let applied = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now });
+    for (let i = 0; i < removals; i++) {
+      await call("DELETE", `orders/${id}/discounts/${applied.discounts[0].id}`, undefined, { now });
+      applied = await call("POST", `orders/${id}/member-voucher`, { code: voucher.code }, { now });
+    }
+    expect(applied.discounts).toHaveLength(1);
+    await payCash(id, 30_000);
+  };
+  const shiftRows: {
+    row: string;
+    /** Per guest, one entry per order: how many times its voucher was removed and used again. */
+    guests: number[][];
+    /** The reason's count and rupiah, and each guest's part of the text; null: not flagged for this. */
+    expected: { count: number; amount: number; parts: (string | null)[] } | null;
+    /** The owner's shift page: per guest, the uses and removals in order. */
+    page?: string[][];
+  }[] = [
+    {
+      row: "A1 three vouchers to one number flag the shift with the number masked; two to another do not",
+      guests: [[0, 0, 0], [0, 0]],
+      expected: { count: 3, amount: 30_000, parts: ["3 kali ke {phone}", null] },
+    },
+    {
+      row: "A2 use → remove → use, twice on one number: four uses, two vouchers left, the shift is flagged",
+      guests: [[1, 1]],
+      expected: { count: 4, amount: 20_000, parts: ["4 kali ke {phone} (2 dihapus lagi)"] },
+      page: [["applied", "removed", "applied", "applied", "removed", "applied"]],
+    },
+    {
+      row: "A3 use → remove → use once: two uses stay under the line",
+      guests: [[1]],
+      expected: null,
+    },
+  ];
+  for (const { row, guests, expected, page } of shiftRows) {
+    it(row, async () => {
+      await closeShift();
+      await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
+      const phones: string[] = [];
+      let minute = 0;
+      for (const orders of guests) {
+        const phone = nextPhone();
+        const customerId = await member(phone);
+        phones.push(phone);
+        for (const removals of orders) await voucherOnOrder(phone, customerId, minute++, removals);
+      }
+      const shiftId = (await closeShift())!;
+      const anomaly = await db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "rules_version"]).where("shift_id", "=", shiftId).executeTakeFirstOrThrow();
+      const repeat = (anomaly.reasons as Loose[]).find((r) => r.signal === "member_redeem_repeat");
+      expect(anomaly.rules_version).toBe(6);
+      for (const phone of phones) {
+        noLeak(anomaly.reasons, phone);
+        noLeak(anomaly.metrics, phone);
+      }
+      if (!expected) return expect(repeat).toBeUndefined();
+      expect(anomaly.flagged).toBe(true);
+      expect(repeat).toMatchObject({ count: expected.count, amount: expected.amount });
+      expected.parts.forEach((part, g) => {
+        const masked = maskPhone(phones[g]);
+        if (part) expect(repeat.text).toContain(part.replace("{phone}", masked));
+        else expect(repeat.text).not.toContain(masked);
+      });
+      if (!page) return;
+      const detail = await shiftAnomalyDetail(db, { merchantId: MERCHANT, storeIds: null }, shiftId);
+      expect(page).toEqual(phones.map((_, g) => detail!.memberRedeems.filter((r) => r.guest === g + 1).map((r) => r.action)));
+      noLeak(detail!.memberRedeems, phones[0]);
+    });
+  }
 });

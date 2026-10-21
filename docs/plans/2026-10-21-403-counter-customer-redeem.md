@@ -65,10 +65,13 @@
 | R9 | Reward refused after the points (min spend, etc.) | refused | nothing spent (one transaction) |
 | R10 | Offline | refused (online only) | none |
 | D1 | Remove a member voucher before any payment (the cashier who used it, or `order.discount`) | order repriced | hold released; a reward voucher stays with the guest |
+| D1b | Every removal at the till (PM condition (a), #607) | removal answered as D1 | `settings_audit_log` row with the cashier, device and masked number; `removed` event; a refused removal writes neither |
 | D2 | Remove after a payment | refused (as today) | none |
 | P1 | Order paid at the counter | (existing) | hold committed, voucher used |
 | P2 | Order cancelled | (existing) | hold released |
 | A1 | 3 or more member vouchers to one number in one shift | shift flagged (`member_redeem_repeat`) | anomaly reason with the masked number |
+| A2 | Use, remove, use, twice on one number (4 uses, 2 vouchers left; PM condition (b), #607) | shift flagged | reason "4 kali ke … (2 dihapus lagi)"; the shift page lists each use and removal |
+| A3 | Use, remove, use once (2 uses) | not flagged | none |
 
 ## Units
 
@@ -94,7 +97,7 @@
 - [x] The cashier never receives a full number, history or ledger (privacy guard test on Counter's answers).
 - [x] Test orders, offline and other stores are refused.
 - [x] The guest QR only for a verified session; one use, 90 s.
-- [x] Anomaly event flags 3+ redemptions to one number in a shift.
+- [x] Anomaly event flags 3+ uses at the till for one number in a shift, counting uses removed again (migration 0097).
 - [x] `npm run check` and the full DB suite pass.
 
 ## Verification
@@ -105,10 +108,10 @@
 
 ## Rollout
 
-- Migration 0096 runs on start and is safe while the old version is serving: it adds a new table only.
+- Migrations 0096 and 0097 run on start and are safe while the old version is serving: each adds a new table only.
 - No new env var. The code needs the WhatsApp sender (OpenWA) as the web code does. The QR works without it.
 - The Android Counter app (#603 tracks the receipt answers) needs the new endpoints. That is noted in #603, and the web Counter in this repo ships them now.
-- Roll back by reverting the PR. 0096 stays, unused.
+- Roll back by reverting the PR. 0096 and 0097 stay, unused.
 
 ## Plan review
 
@@ -121,5 +124,5 @@
   - It touches `src/server/order`-adjacent pricing (order discounts) and a migration, so it gets failure-path tests (T3).
   - Removing a member voucher reverses ADR-035's "Counter cannot remove". That is only for an order with no payment, and the hold is released in the same transaction. ADR-077 records it.
 - **Owner decisions taken from the PRD, not invented.**
-  - The anomaly threshold of 3 redemptions to one number in one shift is an assumption: the PRD gives "banyak penukaran ke nomor yang sama dalam satu shift" without a number. ADR-077 marks it so.
+  - The anomaly threshold of 3 uses for one number in one shift: the PRD gave no number. The PM approved 3 on #607; it only flags the shift report, never blocks the cashier, and is to be revisited with pilot data. The PM also approved the ADR-035 change on two conditions: every removal is audited, and uses are counted per number per shift, so use, remove, use counts twice (migration 0097, ADR-077).
   - No manager PIN: the PRD names none.

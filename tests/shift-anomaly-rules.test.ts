@@ -351,6 +351,13 @@ describe("member vouchers used at the till for one number (#403, ADR-077)", () =
       text: "Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: 3 kali ke +62 812-****-7890, total potongan Rp30.000.",
     },
     {
+      name: "use, remove, use, use: three uses with one removed still flags",
+      repeats: [{ phone: "+62 812-****-7890", count: 3, removed: 1, amount: 20_000 }],
+      flagged: true,
+      text: "Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: 3 kali ke +62 812-****-7890 (1 dihapus lagi), total potongan Rp20.000.",
+    },
+    { name: "use, remove, use: two uses stay under the line", repeats: [{ phone: "+62 812-****-7890", count: 2, removed: 1, amount: 10_000 }], flagged: false },
+    {
       name: "two numbers over the line, one under",
       repeats: [
         { phone: "+62 812-****-7890", count: 4, amount: 40_000 },

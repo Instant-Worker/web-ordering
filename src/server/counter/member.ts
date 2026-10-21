@@ -17,6 +17,7 @@ import { consumeRate } from "@/server/limits";
 import { requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
+import { recordMemberVoucherEvent } from "./member-events";
 import { releaseIfNothingDue } from "./nothing-due";
 import { assertChangeable, getOrder, lockOrder, recomputeTableSession, repriceOrder } from "./orders";
 
@@ -434,7 +435,7 @@ async function holdOnOrder(
     throw error;
   }
   if (!hold.ok) throw new CounterError("unprocessable", hold.reason, { reason: hold.code });
-  await ctx.db
+  const discount = await ctx.db
     .insertInto("order_discounts")
     .values({
       order_id: order.id,
@@ -446,7 +447,22 @@ async function holdOnOrder(
       // The cashier who used it: Counter's member vouchers are told apart from a guest's own (anomaly A1).
       applied_by: ctx.actor.membershipId,
     })
-    .execute();
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  // Every use is kept, also after a removal: the shift anomaly counts uses, not the vouchers left on
+  // orders, so use, remove, use is two (PM condition (b) on #607).
+  const phone = await memberPhone(ctx.db, ctx.device.merchantId, customer.id);
+  await recordMemberVoucherEvent(ctx, {
+    action: "applied",
+    orderId: order.id,
+    orderShiftId: order.shift_id,
+    customerId: customer.id,
+    phoneMasked: phone ? maskPhone(phone) : "****",
+    discountId: discount.id,
+    redemptionId: hold.redemptionId!,
+    voucherName: hold.name,
+    amount: hold.discount,
+  });
   await repriceOrder(ctx.db, order.id);
   if (order.table_session_id) await recomputeTableSession(ctx.db, order.table_session_id);
   // A voucher that covers the whole bill leaves nothing to pay: a held guest order goes to the kitchen (#442).

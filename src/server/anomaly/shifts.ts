@@ -24,7 +24,6 @@ import type { DB, Json } from "@/server/db/types";
 import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
 import { realOrder } from "@/server/order/test-orders";
 import { captureServerError } from "@/server/telemetry/posthog";
-import { maskPhone } from "@/server/crm/contact";
 
 /*
  * Cashier shift anomalies (ADR-053). A closed shift is scored from Counter's own rows: voided dishes
@@ -263,7 +262,10 @@ export interface MemberRedeem {
   orderNo: string;
   name: string;
   amount: number;
-  /** The guest's number, masked: the owner sees which redemptions share a number, not the number. */
+  /** A use at the till, or a removal of one (#607, PM): a use, removal and use again shows all three. */
+  action: "applied" | "removed";
+  at: Date;
+  /** The guest's number, masked: the owner sees which uses share a number, not the number. */
   phone: string;
   /** Which number of the shift it is (1, 2, …): two numbers can share a mask. */
   guest: number;
@@ -271,60 +273,65 @@ export interface MemberRedeem {
 }
 
 /**
- * Member vouchers a cashier used at the till (#403, ADR-077) on the shift's orders that were not
- * cancelled, for numbers that got `MEMBER_REDEEM_REPEAT_AT` or more of them in the shift. A guest's own
- * voucher from Servana Order has no `applied_by` and is left out.
+ * Member vouchers used at the till (#403, ADR-077) and removed again, from the event log, for members
+ * with `MEMBER_REDEEM_REPEAT_AT` or more uses in the shift. Every use counts, also one removed later
+ * or on an order cancelled later, so use, remove, use is two (PM condition on #607). A guest's own
+ * voucher from Servana Order is not in the log: it cannot be removed at the till.
  */
 async function memberRedeems(db: Kysely<DB>, shiftIds: readonly string[]): Promise<MemberRedeem[]> {
   if (shiftIds.length === 0) return [];
   const rows = await db
-    .selectFrom("order_discounts as d")
-    .innerJoin("orders as o", "o.id", "d.order_id")
-    .leftJoin("memberships as m", "m.id", "d.applied_by")
+    .selectFrom("counter_member_voucher_events as e")
+    .innerJoin("orders as o", "o.id", "e.order_id")
+    .leftJoin("memberships as m", "m.id", "e.membership_id")
     .leftJoin("users as u", "u.id", "m.user_id")
-    .select(["o.shift_id", "o.id as order_id", "o.order_no", "o.customer_phone", "d.name", "d.amount", "u.full_name"])
-    .where("o.shift_id", "in", [...shiftIds])
+    .select(["e.shift_id", "e.customer_id", "e.phone_masked", "e.action", "e.voucher_name", "e.amount", "e.created_at", "o.id as order_id", "o.order_no", "u.full_name"])
+    .where("e.shift_id", "in", [...shiftIds])
+    .whereRef("o.merchant_id", "=", "e.merchant_id")
     .where(realOrder("o"))
-    .where("o.status", "<>", "cancelled")
-    .where("o.customer_phone", "is not", null)
-    .where("d.applied_by", "is not", null)
-    .where("d.crm_voucher_redemption_id", "is not", null)
-    .orderBy("o.order_no")
-    .orderBy("d.id")
+    .orderBy("e.created_at")
+    .orderBy("e.seq")
     .execute();
-  const key = (r: (typeof rows)[number]) => `${r.shift_id}:${r.customer_phone}`;
-  const per = new Map<string, number>();
-  for (const r of rows) per.set(key(r), (per.get(key(r)) ?? 0) + 1);
-  // Numbered in order of first redemption per shift.
+  const key = (r: (typeof rows)[number]) => `${r.shift_id}:${r.customer_id}`;
+  const uses = new Map<string, number>();
+  for (const r of rows) if (r.action === "applied") uses.set(key(r), (uses.get(key(r)) ?? 0) + 1);
+  // Numbered in order of first use per shift.
   const guests = new Map<string, number>();
   const guestOf = (r: (typeof rows)[number]) => {
     if (!guests.has(key(r))) guests.set(key(r), [...guests.keys()].filter((k) => k.startsWith(`${r.shift_id}:`)).length + 1);
     return guests.get(key(r))!;
   };
   return rows
-    .filter((r) => (per.get(key(r)) ?? 0) >= MEMBER_REDEEM_REPEAT_AT)
+    .filter((r) => (uses.get(key(r)) ?? 0) >= MEMBER_REDEEM_REPEAT_AT)
     .map((r) => ({
       shiftId: r.shift_id!,
       orderId: r.order_id,
       orderNo: r.order_no,
-      name: r.name,
+      name: r.voucher_name,
       amount: Number(r.amount),
-      phone: maskPhone(r.customer_phone!),
+      action: r.action === "removed" ? "removed" : "applied",
+      at: r.created_at,
+      phone: r.phone_masked,
       guest: guestOf(r),
       appliedBy: r.full_name,
     }));
 }
 
-/** The repeats per masked number, as the score reads them. */
-function repeatsOf(rows: readonly MemberRedeem[]): { phone: string; count: number; amount: number }[] {
-  const byPhone = new Map<number, { phone: string; count: number; amount: number }>();
+/** Uses per member, as the score reads them: removals are shown, never subtracted from the count. */
+function repeatsOf(rows: readonly MemberRedeem[]): NonNullable<ShiftMetrics["memberRedeemRepeats"]> {
+  const byGuest = new Map<number, { phone: string; count: number; removed: number; amount: number }>();
   for (const r of rows) {
-    const entry = byPhone.get(r.guest) ?? { phone: r.phone, count: 0, amount: 0 };
-    entry.count += 1;
-    entry.amount += r.amount;
-    byPhone.set(r.guest, entry);
+    const entry = byGuest.get(r.guest) ?? { phone: r.phone, count: 0, removed: 0, amount: 0 };
+    if (r.action === "applied") {
+      entry.count += 1;
+      entry.amount += r.amount;
+    } else {
+      entry.removed += 1;
+      entry.amount -= r.amount;
+    }
+    byGuest.set(r.guest, entry);
   }
-  return [...byPhone.values()];
+  return [...byGuest.values()];
 }
 
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
