@@ -499,13 +499,14 @@ export function emailBrandFrom(brand: Brand | null): EmailBrand | null {
   };
 }
 
-/** The merchant's ordering page for an email's button: ORDER_BASE_URL/order/<slug>, https only, else null. */
+/** The merchant's ordering page for an email's button: ORDER_BASE_URL (path kept)/order/<slug>, https only, else null. */
 export function emailOrderUrl(slug: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
   const base = env.ORDER_BASE_URL?.trim();
   if (!slug || !base) return null;
   try {
     const url = new URL(base);
-    return url.protocol === "https:" ? `${url.origin}/order/${encodeURIComponent(slug)}` : null;
+    // The path is kept, as on the QR codes (src/server/stores/qr.ts), so a subpath deployment links right.
+    return url.protocol === "https:" ? `${url.origin}${url.pathname.replace(/\/+$/, "")}/order/${encodeURIComponent(slug)}` : null;
   } catch {
     return null;
   }

@@ -320,9 +320,11 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
   });
 });
 
-describe("the ordering page an email links to", () => {
+describe("the ordering page an email links to, as the QR codes build it", () => {
   it("is the merchant's slug on an https ORDER_BASE_URL, and nothing otherwise", () => {
-    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/order/nostro");
+    // A path in the base is kept, as the QR codes keep it (Hermes nit on #594).
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id/x/" })).toBe("https://pesan.example.id/x/order/nostro");
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id" })).toBe("https://pesan.example.id/order/nostro");
     expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "http://pesan.example.id" })).toBeNull();
     expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "bukan url" })).toBeNull();
     expect(emailOrderUrl("nostro", {})).toBeNull();
