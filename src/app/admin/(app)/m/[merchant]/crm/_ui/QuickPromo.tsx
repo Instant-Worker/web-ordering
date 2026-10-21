@@ -49,18 +49,15 @@ export function QuickPromo({
   screen,
   programHref,
   initialSentence = null,
-  initialGroup = null,
 }: {
   slug: string;
   screen: PromoScreen;
   programHref: string;
   /** A sentence typed on Hari ini or Ringkasan (#544): read once on load, as if "Siapkan" was tapped. */
   initialSentence?: string | null;
-  /** "Kirim lagi" opens the screen with the old promo's group picked (#587 item 6). */
-  initialGroup?: string | null;
 }) {
   const firstGroup = screen.groups.find((g) => g.audience > 0) ?? screen.groups[0];
-  const [groupKey, setGroupKey] = useState(screen.groups.find((g) => g.key === initialGroup)?.key ?? firstGroup.key);
+  const [groupKey, setGroupKey] = useState(screen.again?.groupKey ?? firstGroup.key);
   const [reward, setReward] = useState<RewardChoice>(screen.canReward ? "amount" : "none");
   const [dishId, setDishId] = useState(screen.dishes[0]?.id ?? "");
   const [styleKey, setStyleKey] = useState<string>("santai");
@@ -129,6 +126,8 @@ export function QuickPromo({
         sendAt: sendAt ? new Date(`${sendAt}:00+07:00`).toISOString() : null,
         creationKey: screen.creationKey,
         holdoutSeed: screen.holdoutSeed,
+        // A send again only while its own group is picked: another group is a new promo (#593 review).
+        sourceCampaignId: screen.again && groupKey === screen.again.groupKey ? screen.again.campaignId : null,
       });
       if (!result.ok) return setError(result.error);
       setSent(true);

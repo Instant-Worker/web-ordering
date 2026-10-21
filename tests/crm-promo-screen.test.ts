@@ -138,6 +138,11 @@ describe("a promo spread over days by the daily limit (#593, PM CRM)", () => {
     const { promoSpreadNotes } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
     expect(promoSpreadNotes({ recipients: 30, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual([]);
     expect(promoSpreadNotes({ recipients: 120, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual(["Dikirim bertahap selama 4 hari karena batas harian WhatsApp."]);
+    // Today is full and everything goes tomorrow: one day, not spread (#593 review, minor 2).
+    expect(promoSpreadNotes({ recipients: 10, backlog: 0, capacity: days([0, 30, 30]), voucherExpiresAt: null })).toEqual([]);
+    // Behind a backlog that fills today, 10 people still go in one day.
+    expect(promoSpreadNotes({ recipients: 10, backlog: 30, capacity: week, voucherExpiresAt: null })).toEqual([]);
+    expect(promoSpreadNotes({ recipients: 0, backlog: 0, capacity: week, voucherExpiresAt: null })).toEqual([]);
   });
 
   it("warns, in what the system does, when the voucher expires before the last day's sending ends", async () => {

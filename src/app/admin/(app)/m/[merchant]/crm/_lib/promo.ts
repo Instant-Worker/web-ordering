@@ -5,7 +5,10 @@ import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
-import { PROMO_GROUPS } from "@/server/crm/promo-groups";
+import { PROMO_GROUPS, promoGroupForRules } from "@/server/crm/promo-groups";
+import { sendAgainOptions } from "@/server/crm/audience";
+import { getCampaign } from "@/server/crm/messaging";
+import { getSegment } from "@/server/crm/segments";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKind, type PromoStyle } from "@/server/crm/styles";
@@ -14,6 +17,15 @@ import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
 import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
+
+/** The chip of a sent promo, read from its group's rules (never its name), or null. */
+async function againGroup(crm: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<PromoScreen["again"]> {
+  const campaign = await getCampaign(crm, merchantId, campaignId);
+  if (!campaign || campaign.status !== "sent") return null;
+  const segment = await getSegment(crm, merchantId, campaign.segmentId);
+  const group = segment ? promoGroupForRules(segment.rules, now) : null;
+  return group ? { campaignId, groupKey: group.key } : null;
+}
 
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
 
@@ -66,13 +78,19 @@ export interface PromoScreen {
   /** Made per opening: one tap is one promo, and the count shown is the control group sent. */
   creationKey: string;
   holdoutSeed: string;
+  /**
+   * "Kirim lagi" (#593 review): the sent promo and its group's chip. That chip's count leaves out who
+   * the promo brought back or who still holds its voucher, and keeps its comparison group; the send
+   * carries the promo as its source while that chip is picked.
+   */
+  again: { campaignId: string; groupKey: PromoKind } | null;
 }
 
 /**
  * Everything the one-screen promo shows (#400 unit 5). The counts use the seed the send will use, so
  * "Kirim ke N orang" is the number of messages that go out.
  */
-export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreScope, now = new Date()): Promise<PromoScreen | null> {
+export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreScope, now = new Date(), againId: string | null = null): Promise<PromoScreen | null> {
   // A promo goes to customers of every store, so staff limited to some stores cannot send one.
   if (storeScope || !hasPermission(access, "crm.campaign")) return null;
   const db = getDb();
@@ -88,6 +106,8 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     orderValueStats(crm, merchantId, now),
     styleBodies(crm, merchantId),
   ]);
+  const again = againId ? await againGroup(crm, merchantId, againId, now) : null;
+  const againOptions = again ? await sendAgainOptions(crm, merchantId, again.campaignId, now) : {};
   const groups: PromoScreenGroup[] = [];
   for (const group of PROMO_GROUPS) {
     const counted = await promoAudience(crm, merchantId, group.rules(now), now, {
@@ -95,6 +115,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       capDays,
       holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
       seed: holdoutSeed,
+      ...(group.key === again?.groupKey ? againOptions : {}),
     });
     const noConsent = await withoutPromoConsent(crm, merchantId, group.rules(now), now);
     const sampleName = await previewName(crm, merchantId, group.rules(now), now);
@@ -131,5 +152,6 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     canRecordConsent: hasPermission(access, "crm.write"),
     creationKey: `promo-${randomUUID()}`,
     holdoutSeed,
+    again,
   };
 }

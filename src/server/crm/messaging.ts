@@ -817,6 +817,8 @@ async function drawCampaignHoldout(
     const started = await trx.selectFrom("crm_messages").select("id").where("merchant_id", "=", merchantId).where("campaign_id", "=", campaignId).limit(1).executeTakeFirst();
     if (started) return "legacy";
     const segment = await getSegment(trx, merchantId, c.segmentId);
+    // Never stamp "drawn" on a draw that could not happen: the screen promised a comparison group (#593 review).
+    if (!segment && c.percent > 0) throw new Error(`Campaign ${campaignId}: its group is missing, so its comparison group cannot be drawn`);
     if (segment && c.percent > 0) {
       const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
       const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, capDays: c.capDays, exclude: c.skip });

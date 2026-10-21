@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
-import { promoAudience, sendAgainAudience } from "./audience";
+import { promoAudience, sendAgainAudience, sendAgainOptions } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
@@ -45,6 +45,11 @@ export interface QuickPromoInput {
   attributionDays: number;
   /** When to send; null is now (after SEND_GRACE_MS). */
   sendAt: Date | null;
+  /**
+   * "Kirim lagi" from the promo screen: the sent promo this one sends again. The send then leaves
+   * out who that chain brought back or who still holds its voucher, and keeps its comparison group.
+   */
+  sourceCampaignId?: string | null;
 }
 
 export interface QuickPromoKnown {
@@ -149,6 +154,12 @@ export async function createQuickPromo(
       now,
       known.segment,
     );
+    const sourceId = input.sourceCampaignId ?? null;
+    if (sourceId) {
+      const source = await trx.selectFrom("crm_campaigns").select("status").where("merchant_id", "=", merchantId).where("id", "=", sourceId).executeTakeFirst();
+      if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
+      if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
+    }
     const voucherProgramId = await oneOffVoucherProgram(trx, merchantId, input.reward, input.rewardValidDays, known);
     const sendAt = promoSendTime(input.sendAt, now);
     const row = await trx
@@ -162,6 +173,7 @@ export async function createQuickPromo(
         holdout_percent: input.holdoutPercent,
         holdout_seed: input.holdoutSeed ?? null,
         attribution_days: input.attributionDays,
+        source_campaign_id: sourceId,
         status: "scheduled",
         scheduled_at: sendAt,
         creation_key: input.creationKey,
@@ -178,8 +190,9 @@ export async function createQuickPromo(
       capDays: await promoCapDays(trx, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed ?? row.id,
+      ...(sourceId ? await sendAgainOptions(trx, merchantId, sourceId, sendAt) : {}),
     });
-    if (counted.audience === 0) throw new CrmError(NO_AUDIENCE);
+    if (counted.audience === 0) throw new CrmError(sourceId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE);
     return { campaignId: row.id, created: true };
   });
 }

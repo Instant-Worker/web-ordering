@@ -76,10 +76,13 @@ export function promoSendDays(recipients: number, backlog: number, capacity: rea
 export function promoSpreadNotes(
   state: { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; voucherExpiresAt: Date | null },
 ): string[] {
+  if (state.recipients <= 0) return [];
   const spread = promoSendDays(state.recipients, state.backlog, state.capacity);
   const horizon = state.capacity.length;
-  if (spread && spread.first === 0 && spread.days === 1) return [];
-  const notes = [spread ? `Dikirim bertahap selama ${spread.days} hari karena batas harian WhatsApp.` : `Dikirim bertahap selama lebih dari ${horizon} hari karena batas harian WhatsApp.`];
+  const notes: string[] = [];
+  // A send that fits one day is not spread, today or later (#593 review): no "selama 1 hari".
+  if (!spread) notes.push(`Dikirim bertahap selama lebih dari ${horizon} hari karena batas harian WhatsApp.`);
+  else if (spread.days > 1) notes.push(`Dikirim bertahap selama ${spread.days} hari karena batas harian WhatsApp.`);
   const lastEnds = spread ? new Date(state.capacity[spread.last].endsAt) : null;
   if (state.voucherExpiresAt && (!lastEnds || state.voucherExpiresAt < lastEnds)) {
     notes.push("Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.");

@@ -23,6 +23,15 @@ export interface AudienceOptions {
 }
 
 /**
+ * What a send again of `sourceCampaignId` leaves out and keeps back (#593 review): who the chain
+ * brought back or still holds its voucher, and the chain's comparison group.
+ */
+export async function sendAgainOptions(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<{ exclude: Set<string>; heldOutIds: Set<string> }> {
+  const [exclude, heldOutIds] = await Promise.all([sendAgainSkips(db, merchantId, sourceCampaignId, now), chainHoldoutIds(db, merchantId, sourceCampaignId)]);
+  return { exclude, heldOutIds };
+}
+
+/**
  * How many customers a WhatsApp send to `rules` reaches, and how many the comparison group keeps back:
  * the same filters `enqueueMessage` applies, and the same group size the send draws (`holdoutSize`,
  * none under 20 people). The draw itself happens once, at send (`runDueCampaigns`), so the number on

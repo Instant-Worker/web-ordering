@@ -19,6 +19,8 @@ export interface QuickPromoForm {
   sendAt: string | null;
   creationKey: string;
   holdoutSeed: string;
+  /** "Kirim lagi": the promo this one sends again, when its group is still the one picked. */
+  sourceCampaignId?: string | null;
 }
 
 
@@ -37,6 +39,8 @@ export function parseQuickPromoForm(form: QuickPromoForm, canReward: boolean, no
   else if (r.kind === "percent") reward = { kind: "percent", percent: Number(r.percent), maxDiscount: null, minSpend };
   else if (r.kind === "free_dish") reward = { kind: "free_dish", dishId: String(r.dishId), minSpend };
   else throw new CrmError("Pilih hadiah.");
+  const source = form.sourceCampaignId == null || form.sourceCampaignId === "" ? null : String(form.sourceCampaignId);
+  if (source !== null && !UUID.test(source)) throw new CrmError("Muat ulang halaman, lalu kirim lagi.");
   let sendAt: Date | null = null;
   if (form.sendAt) {
     sendAt = new Date(form.sendAt);
@@ -53,6 +57,7 @@ export function parseQuickPromoForm(form: QuickPromoForm, canReward: boolean, no
     holdoutSeed: String(form.holdoutSeed),
     creationKey: String(form.creationKey),
     sendAt,
+    sourceCampaignId: source,
   };
 }
 

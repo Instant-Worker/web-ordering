@@ -6,7 +6,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { listSegments } from "@/server/crm/segments";
+import { getSegment, listSegments, saveSegment } from "@/server/crm/segments";
 import { listVoucherPrograms } from "@/server/crm/vouchers";
 import {
   FakeMessageSender,
@@ -29,10 +29,10 @@ import {
 import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
-import { PROMO_GROUPS } from "@/server/crm/promo-groups";
+import { PROMO_GROUPS, promoGroupForRules } from "@/server/crm/promo-groups";
 import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { HOLDOUT_MIN_GROUP, drawHoldout, holdoutSize } from "@/server/crm/holdout";
-import { promoAudience } from "@/server/crm/audience";
+import { promoAudience, sendAgainOptions } from "@/server/crm/audience";
 import { PROMO_EXPIRED, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
@@ -566,6 +566,59 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       await expireStalePromos(c, at(1, 2));
       expect((await messagesOf(campaignId)).every((m) => m.status === "queued")).toBe(true);
     });
+  });
+
+  it("sends again from the promo screen (?lagi=) with the source's skips and comparison group (#593 review, major)", async () => {
+    const { menu, customers, phones, promoTemplate, known } = await merchantWith("promo-lagi-layar", 40, "08137560");
+    const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: "screen-first-001", templateId: promoTemplate, holdoutPercent: 20 }), known, null, at(1));
+    // Not finished yet: the screen cannot send it again.
+    await expect(
+      createQuickPromo(c, menu.merchantId, base({ creationKey: "screen-early-001", templateId: promoTemplate, holdoutPercent: 20, sourceCampaignId: first.campaignId }), known, null, at(1)),
+    ).rejects.toThrow(/belum selesai/);
+    await runDueCampaigns(c, at(1, 1));
+    await firstInQueue(first.campaignId);
+    await dispatchDueMessages(c, new FakeMessageSender(), at(1, 2), 40);
+    const firstMessages = await messagesOf(first.campaignId);
+    const held = new Set(firstMessages.filter((m) => m.status === "holdout").map((m) => m.customer_id));
+    expect(held.size).toBe(8);
+    const treated = firstMessages.filter((m) => m.status === "sent").map((m) => m.customer_id);
+    const returning = treated[0];
+    await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: at(3) }), at(3), { rewardOnSale: ALWAYS_ON_SALE });
+    const stillHolding = treated.slice(1, 4);
+    await c.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", menu.merchantId).where("customer_id", "not in", stillHolding).execute();
+
+    // Another merchant's promo is not a source.
+    const other = await merchantWith("promo-lagi-lain", 1, "08137570");
+    await expect(
+      createQuickPromo(c, other.menu.merchantId, base({ creationKey: "screen-other-001", templateId: other.promoTemplate, holdoutPercent: 0, sourceCampaignId: first.campaignId }), other.known, null, at(10)),
+    ).rejects.toThrow(/tidak ditemukan/);
+
+    // Ten days on, the screen's count (with the source's options) is what the send queues.
+    const options = await sendAgainOptions(c, menu.merchantId, first.campaignId, at(10));
+    const shown = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(10), { purpose: "marketing", capDays: 7, holdoutPercent: 20, seed: "screen-seed", ...options });
+    const again = await createQuickPromo(c, menu.merchantId, base({ creationKey: "screen-again-001", templateId: promoTemplate, holdoutPercent: 20, sourceCampaignId: first.campaignId }), known, null, at(10));
+    const row = await c.selectFrom("crm_campaigns").select("source_campaign_id").where("id", "=", again.campaignId).executeTakeFirstOrThrow();
+    expect(row.source_campaign_id).toBe(first.campaignId);
+    await runDueCampaigns(c, at(10, 1));
+    const second = await messagesOf(again.campaignId);
+    const reached = new Set(second.map((m) => m.customer_id));
+    // Who came back, and who still holds the first voucher, are left out.
+    expect(reached.has(returning)).toBe(false);
+    for (const id of stillHolding) expect(reached.has(id)).toBe(false);
+    // The same comparison group, not a fresh draw.
+    expect(new Set(second.filter((m) => m.status === "holdout").map((m) => m.customer_id))).toEqual(new Set([...held].filter((id) => reached.has(id))));
+    expect(second.filter((m) => m.status === "queued")).toHaveLength(shown.audience);
+    expect(second.filter((m) => m.status === "holdout")).toHaveLength(shown.heldOut);
+  });
+
+  it("finds the chip a promo went to from its group's stored rules, not its name (#593 review, minor 3)", async () => {
+    const shop = await seedMerchant(db, "promo-chip");
+    for (const group of PROMO_GROUPS) {
+      const id = await saveSegment(c, shop.merchantId, null, { name: `x-${group.key}`, description: null, rules: group.rules(at(1)), oneOff: true }, at(1));
+      const stored = (await getSegment(c, shop.merchantId, id))!;
+      expect(promoGroupForRules(stored.rules, at(1))?.key, group.key).toBe(group.key);
+    }
+    expect(promoGroupForRules({ minOrders: 1 }, at(1))).toBeNull();
   });
 
   it("sends again with the first control group, leaving out who came back or still holds the voucher", async () => {

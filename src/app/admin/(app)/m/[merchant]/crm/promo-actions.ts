@@ -9,6 +9,7 @@ import { CrmError } from "@/server/crm/errors";
 import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
+import { sendAgainOptions } from "@/server/crm/audience";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -58,6 +59,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
         holdoutSeed: input.holdoutSeed,
         attributionDays: SUGGESTION_ATTRIBUTION_DAYS,
         sendAt: input.sendAt,
+        sourceCampaignId: input.sourceCampaignId,
       },
       {
         segment: { tierIds: new Set(), dishIds, storeIds: new Set(stores.keys()) },
@@ -68,11 +70,13 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
       now,
     );
     // The toast's count, at the time the promo goes out, as createQuickPromo counted it.
-    const counted = await promoAudience(crm, merchantId, rules, promoSendTime(input.sendAt, now), {
+    const sendTime = promoSendTime(input.sendAt, now);
+    const counted = await promoAudience(crm, merchantId, rules, sendTime, {
       purpose: "marketing",
       capDays: await promoCapDays(crm, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed,
+      ...(input.sourceCampaignId ? await sendAgainOptions(crm, merchantId, input.sourceCampaignId, sendTime) : {}),
     });
     result = { campaignId: created.campaignId, audience: counted.audience };
   } catch (error) {

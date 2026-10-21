@@ -95,9 +95,14 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     expect(promoAgainId({ lagi: "0f1e2d3c-aaaa-4bbb-8ccc-000000000001" })).toBe("0f1e2d3c-aaaa-4bbb-8ccc-000000000001");
     expect(promoAgainId({ lagi: "x' or 1=1" })).toBeNull();
     const page = read(`${CRM_UI}/messages/promo/page.tsx`);
-    expect(page).toContain("getCampaign(crmDb(getDb()), access.merchantId, againId)");
-    expect(page).toContain("initialGroup={initialGroup}");
-    expect(read(`${CRM_UI}/_ui/QuickPromo.tsx`)).toContain("screen.groups.find((g) => g.key === initialGroup)?.key ?? firstGroup.key");
+    expect(page).toContain("loadPromoScreen(access, storeScope, new Date(), againId)");
+    const ui = read(`${CRM_UI}/_ui/QuickPromo.tsx`);
+    expect(ui).toContain("screen.again?.groupKey ?? firstGroup.key");
+    // The send carries the source while its group is picked (#593 review, major).
+    expect(ui).toContain("sourceCampaignId: screen.again && groupKey === screen.again.groupKey ? screen.again.campaignId : null");
+    const loader = read(`${CRM_UI}/_lib/promo.ts`);
+    expect(loader).toContain("promoGroupForRules(segment.rules, now)");
+    expect(loader).not.toMatch(/g\.label === /);
   });
 
   it("names the channel each automatic message waits for, not always WhatsApp (review of #559)", () => {

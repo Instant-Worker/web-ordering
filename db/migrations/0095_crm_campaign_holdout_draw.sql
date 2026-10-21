@@ -7,7 +7,9 @@ ALTER TABLE crm_campaigns ADD COLUMN holdout_drawn_at timestamptz;
 -- When WhatsApp could not send at all: no sender configured, or the session disconnected (#593, PM
 -- CRM option A). A queued promo expires after 24 hours of such time, not 24 hours on the clock, so a
 -- promo the daily limit holds back keeps going. One open row (ended_at null) while it lasts; the CRM
--- tick opens and closes it. Deployment-wide like crm_whatsapp_senders: no merchant data.
+-- tick opens and closes it. Deployment-wide like crm_whatsapp_senders: no merchant data. Time is
+-- recorded only while the tick runs: a worker outage during a WhatsApp outage is not counted, so a
+-- promo can outlive its 24 hours by that long. This is not a wall clock.
 CREATE TABLE crm_whatsapp_offline_periods (
   id bigserial PRIMARY KEY,
   started_at timestamptz NOT NULL,
