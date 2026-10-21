@@ -108,6 +108,8 @@ interface DebitInput {
   crmOrderId?: string | null;
   reference?: string | null;
   note?: string | null;
+  /** The programme's unit, for a shortfall note: stempel in stamp mode (#557 QA S4). */
+  unit?: "poin" | "stempel";
   createdBy?: string | null;
   now: Date;
 }
@@ -147,7 +149,7 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
   const taking = Math.min(available, input.points);
   // Only a reversal may be a 0-point row (migration 0074); anything else that finds nothing writes nothing.
   if (taking === 0 && input.kind !== "reverse") return { transactionId: null, taken: 0, duplicate: false };
-  const shortfall = taking < input.points ? `Poin kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null;
+  const shortfall = taking < input.points ? `${input.unit === "stempel" ? "Stempel" : "Poin"} kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null;
   const note = [input.note, shortfall].filter(Boolean).join(" ") || null;
 
   const tx = await trx
@@ -278,6 +280,8 @@ export async function holdPointsForOrder(
   return inTransaction(db, async (trx) => {
     const program = await ensureProgram(trx, input.merchantId);
     if (!program.isActive) throw new CrmError("Program poin sedang tidak aktif.", "program_inactive");
+    // A stamp buys only the card's own reward (ADR-075).
+    if (program.mode === "stamps") throw new CrmError("Program ini memakai kartu stempel.", "stamp_mode");
     await lockCustomer(trx, input.merchantId, input.customerId);
     if (program.redeemRequiresVerified && !(await isVerified(trx, input.merchantId, input.customerId))) {
       throw new CrmError("Verifikasi nomor HP dulu (kode WhatsApp atau QR Poin saya) untuk menukar poin.", "verification_required");
@@ -418,41 +422,48 @@ export async function expirePoints(db: CrmConn, now: Date, limit = 500): Promise
     .execute();
   let expired = 0;
   for (const group of due) {
-    expired += await inTransaction(db, async (trx) => {
-      const lots = await trx
-        .selectFrom("crm_point_lots")
-        .select(["id", "points_remaining"])
-        .where("customer_id", "=", group.customer_id)
-        .where("points_remaining", ">", 0)
-        .where("expires_at", "<=", now)
-        .forUpdate()
-        .execute();
-      const total = lots.reduce((sum, lot) => sum + lot.points_remaining, 0);
-      if (total === 0) return 0;
-      const tx = await trx
-        .insertInto("crm_point_transactions")
-        .values({
-          merchant_id: group.merchant_id,
-          customer_id: group.customer_id,
-          kind: "expire",
-          points: -total,
-          status: "posted",
-          idempotency_key: `expire:${group.customer_id}:${now.toISOString()}`,
-          note: "Poin kedaluwarsa.",
-          created_at: now,
-          posted_at: now,
-        })
-        .returning("id")
-        .executeTakeFirstOrThrow();
-      for (const lot of lots) {
-        await trx.updateTable("crm_point_lots").set({ points_remaining: 0 }).where("id", "=", lot.id).execute();
-        await trx.insertInto("crm_point_lot_usages").values({ lot_id: lot.id, transaction_id: tx.id, points: lot.points_remaining }).execute();
-      }
-      await refreshBalance(trx, group.customer_id);
-      return total;
-    });
+    expired += await inTransaction(db, (trx) => expireCustomerLots(trx, group.merchant_id, group.customer_id, now));
   }
   return expired;
+}
+
+/**
+ * Closes one customer's lots that are past their date with one `expire` entry, and refreshes the
+ * balance. Used by the nightly job and by a programme mode switch (#405), which must leave 0.
+ */
+export async function expireCustomerLots(trx: CrmTx, merchantId: string, customerId: string, now: Date): Promise<number> {
+  const lots = await trx
+    .selectFrom("crm_point_lots")
+    .select(["id", "points_remaining"])
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("points_remaining", ">", 0)
+    .where("expires_at", "<=", now)
+    .forUpdate()
+    .execute();
+  const total = lots.reduce((sum, lot) => sum + lot.points_remaining, 0);
+  if (total === 0) return 0;
+  const tx = await trx
+    .insertInto("crm_point_transactions")
+    .values({
+      merchant_id: merchantId,
+      customer_id: customerId,
+      kind: "expire",
+      points: -total,
+      status: "posted",
+      idempotency_key: `expire:${customerId}:${now.toISOString()}`,
+      note: "Poin kedaluwarsa.",
+      created_at: now,
+      posted_at: now,
+    })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  for (const lot of lots) {
+    await trx.updateTable("crm_point_lots").set({ points_remaining: 0 }).where("id", "=", lot.id).execute();
+    await trx.insertInto("crm_point_lot_usages").values({ lot_id: lot.id, transaction_id: tx.id, points: lot.points_remaining }).execute();
+  }
+  await refreshBalance(trx, customerId);
+  return total;
 }
 
 /** A staff correction. Needs a reason; taking more than the balance is refused. */

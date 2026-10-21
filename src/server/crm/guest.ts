@@ -1,9 +1,10 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { sql } from "kysely";
-import { resolveCustomerId, getCustomer } from "./customers";
+import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
-import { DEFAULT_PROGRAM, readProgram } from "./program";
+import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
+import { fillStampCardsAfterVerification, nextStampExpiry, openStamps, type RewardOnSale } from "./stamps";
 import type { DiscountType } from "./vouchers";
 
 /*
@@ -134,7 +135,7 @@ const SESSION_TOKEN = /^svg_[A-Za-z0-9_-]{43}$/;
 /** Starts a guest session for a number. Returns the token for the cookie; only its hash is stored. */
 export async function startGuestSession(
   db: CrmConn,
-  input: { merchantId: string; phone: string; verified: boolean; now: Date },
+  input: { merchantId: string; phone: string; verified: boolean; now: Date; rewardOnSale?: RewardOnSale },
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = `svg_${randomBytes(32).toString("base64url")}`;
   const expiresAt = new Date(input.now.getTime() + GUEST_SESSION_DAYS * 86_400_000);
@@ -150,7 +151,7 @@ export async function startGuestSession(
       last_seen_at: input.now,
     })
     .execute();
-  if (input.verified) await markPhoneVerified(db, input.merchantId, input.phone, input.now);
+  if (input.verified) await markPhoneVerified(db, input.merchantId, input.phone, input.now, input.rewardOnSale);
   return { token, expiresAt };
 }
 
@@ -190,7 +191,7 @@ export async function purgeGuestSessions(db: CrmConn, now: Date): Promise<number
 }
 
 /** Marks this one phone number of the merchant's member verified, when a member has it. */
-export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date): Promise<void> {
+export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date, rewardOnSale?: RewardOnSale): Promise<void> {
   await db
     .updateTable("crm_identities")
     .set({ verified_at: now })
@@ -199,6 +200,9 @@ export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: 
     .where("value", "=", phone)
     .where("verified_at", "is", null)
     .execute();
+  // A full stamp card that waited for this number is issued now (ADR-075).
+  const customerId = await memberIdForPhone(db, merchantId, phone);
+  if (customerId) await fillStampCardsAfterVerification(db, merchantId, customerId, now, rewardOnSale);
 }
 
 /** The active member of this merchant with the phone number, following merges; null when there is none. */
@@ -250,12 +254,19 @@ export interface GuestMember {
   nextExpiry: { points: number; expiresAt: Date } | null;
   vouchers: GuestVoucher[];
   rewards: GuestReward[];
+  /**
+   * Stamp mode (#405): the stamps on the current card. A full card turns into a voucher by itself;
+   * `waitingVerification` is a full card held until the number is verified.
+   */
+  stampCard: { filled: number; perCard: number; waitingVerification: boolean } | null;
 }
 
 export interface GuestLoyalty {
   /** Whether points are being earned and used at all. */
   active: boolean;
   requiresVerification: boolean;
+  mode: LoyaltyMode;
+  stampsPerCard: number;
   /** Null when no member has this number yet: they become one with their first order. */
   member: GuestMember | null;
 }
@@ -273,7 +284,8 @@ const atStore = (storeIds: string[] | null, storeId: string) => !storeIds || sto
 export async function guestLoyalty(db: CrmConn, input: { merchantId: string; storeId: string; phone: string; now: Date }): Promise<GuestLoyalty> {
   const { merchantId, storeId, now } = input;
   const program = (await readProgram(db, merchantId)) ?? { merchantId, ...DEFAULT_PROGRAM };
-  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified };
+  const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified, mode: program.mode, stampsPerCard: program.stampsPerCard };
+  const stamps = program.mode === "stamps";
   const customerId = await memberIdForPhone(db, merchantId, input.phone);
   if (!customerId) return { ...base, member: null };
   const customer = await getCustomer(db, merchantId, customerId, now);
@@ -313,16 +325,26 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
       .execute(),
   ]);
 
-  const nextTier = customer.nextTier ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
+  const live = stamps ? await openStamps(db, merchantId, customerId, now) : 0;
+  const nextExpiry = stamps ? await nextStampExpiry(db, merchantId, customerId, now) : customer.nextExpiry;
+  const stampCard = stamps
+    ? {
+        filled: Math.min(live, program.stampsPerCard),
+        perCard: program.stampsPerCard,
+        waitingVerification: live >= program.stampsPerCard && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId)),
+      }
+    : null;
+  // No levels in stamp mode (#557 QA S4): a stamp has no multiplier, so there is nothing to climb to.
+  const nextTier = customer.nextTier && !stamps ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
   return {
     ...base,
     member: {
       firstName: customer.name?.trim().split(/\s+/)[0] || null,
       points: customer.pointsBalance,
       pointsValue: customer.pointsValue,
-      tier: customer.tier ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
+      tier: customer.tier && !stamps ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
       nextTier,
-      nextExpiry: customer.nextExpiry,
+      nextExpiry,
       vouchers: vouchers
         .filter((row) => programLive(row, now) && atStore(row.store_ids, storeId))
         .map((row) => ({
@@ -335,7 +357,9 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
           expiresAt: row.expires_at,
           channels: row.channels,
         })),
-      rewards: program.isActive
+      stampCard,
+      // Stamps buy no catalogue reward; the full card issues its own voucher (ADR-075).
+      rewards: program.isActive && !stamps
         ? rewards
             .filter((row) => programLive(row, now) && atStore(row.store_ids, storeId))
             .map((row) => ({

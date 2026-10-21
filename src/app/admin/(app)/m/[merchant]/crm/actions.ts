@@ -6,7 +6,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { loadMenuIndex, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
 import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
@@ -147,6 +147,14 @@ export async function saveProgramAction(slug: string, _prev: ActionState, formDa
       redeemRequiresVerified: checked(formData, "redeemRequiresVerified"),
       tierWindowMonths: whole(formData, "tierWindowMonths", "Periode hitung level"),
       promoCapDays: formData.has("promoCapDays") ? whole(formData, "promoCapDays", "Batas promo") : undefined,
+      // A locked switch sends no mode (its radios are disabled), so the saved mode stays (#405).
+      mode: formData.get("mode") === "stamps" ? "stamps" : formData.get("mode") === "points" ? "points" : undefined,
+      stampMinSpend: formData.has("stampMinSpend") ? whole(formData, "stampMinSpend", "Minimal belanja per stempel") : undefined,
+      stampsPerCard: formData.has("stampsPerCard") ? whole(formData, "stampsPerCard", "Stempel per kartu") : undefined,
+      stampRewardDishId: optionalUuid(formData, "stampRewardDishId"),
+    }, {
+      dishes: new Map((await loadMenuIndex(getDb(), merchantId)).dishes.map((d) => [d.id, d.name])),
+      unavailableDishes: await loadRewardBlocks(getDb(), merchantId),
     });
   });
 }

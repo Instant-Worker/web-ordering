@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { CrmConn } from "./db";
+import type { SuppressedReason } from "./suppressed-reasons";
 
 /*
  * Addresses CRM email must not reach (#535). Only a SHA-256 of the lowercased address is stored, so the
@@ -24,7 +25,7 @@ export async function emailSuppressions(db: CrmConn, merchantId: string, address
 }
 
 /** Whether an email of this purpose may go to the address; the reason it may not otherwise. */
-export async function emailBlockedReason(db: CrmConn, merchantId: string, address: string, purpose: "transactional" | "marketing"): Promise<string | null> {
+export async function emailBlockedReason(db: CrmConn, merchantId: string, address: string, purpose: "transactional" | "marketing"): Promise<Extract<SuppressedReason, "email_bounced" | "email_complained"> | null> {
   const found = await emailSuppressions(db, merchantId, address);
   if (found.hardBounce) return "email_bounced";
   if (found.complaint && purpose === "marketing") return "email_complained";

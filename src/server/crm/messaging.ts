@@ -7,6 +7,7 @@ import { effectiveStyleText } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
 import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import { emailBlockedReason } from "./email-suppression";
+import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
@@ -329,7 +330,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .executeTakeFirst();
     return Boolean(row);
   };
-  const suppress = async (reason: string): Promise<EnqueueOutcome> =>
+  const suppress = async (reason: SuppressedReason): Promise<EnqueueOutcome> =>
     (await insert({ status: "suppressed", suppressed_reason: reason })) ? "suppressed" : "duplicate";
 
   const customer = await trx
@@ -660,7 +661,7 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
     if (!row) throw new CrmError("Promo ini sudah terkirim atau dibatalkan.");
     const withdrawn = await trx
       .updateTable("crm_messages")
-      .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" })
+      .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" satisfies SuppressedReason })
       .where("merchant_id", "=", merchantId)
       .where("campaign_id", "=", campaignId)
       .where("status", "=", "queued")
@@ -1197,13 +1198,13 @@ const SEND_LEASE_MS = 10 * 60_000;
 /** How long a message waiting for staff set-up (ProviderNotConfigured) waits before it is tried again. */
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
-/** The template variables stored with a message, or null when there are none or they are malformed. */
 /** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
 export function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
   if (subject === null) return null;
   return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
 }
 
+/** The template variables stored with a message, or null when there are none or they are malformed. */
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
   if (typeof value === "string") {
@@ -1243,7 +1244,7 @@ export interface EmailDispatch {
 async function sendBlockedReason(
   db: CrmConn,
   message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null },
-): Promise<string | null> {
+): Promise<SuppressedReason | null> {
   if (message.purpose === "marketing") {
     const consent = await db
       .selectFrom("crm_current_consents")
