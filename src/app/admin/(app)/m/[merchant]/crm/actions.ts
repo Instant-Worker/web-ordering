@@ -485,7 +485,7 @@ export interface StyleTestState {
 
 /**
  * "Kirim tes" (#539): the saved text of one style, with sample data, to the staff member's own email
- * address or their own WhatsApp number that agreed to the daily summary. Ten an hour per person.
+ * address or their own WhatsApp number that agreed to the daily summary. Ten sends an hour per person.
  */
 export async function sendStyleTestAction(slug: string, input: unknown): Promise<StyleTestState> {
   const context = await requireMerchant(slug);
@@ -501,7 +501,6 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
     const db = getDb();
     const to = request.channel === "email" ? context.user.email : await loadOwnWhatsAppNumber(db, merchantId, context.access.membershipId);
     if (!to) throw new InputError("Kirim tes WhatsApp memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
-    if (!(await consumeRate(db, "style_test_user", `${merchantId}:${context.user.userId}`))) throw new InputError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
     await sendStyleTest(crmDb(db), configuredSender(), {
       merchantId,
       key: request.key,
@@ -511,6 +510,8 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
       nonce,
       now: new Date(),
       emailSender: await loadEmailSender(db, merchantId),
+      // Spent only when the send is attempted: "belum tersambung" or an unknown text costs nothing.
+      spend: () => consumeRate(db, "style_test_user", `${merchantId}:${context.user.userId}`),
     });
     trackStaffAction("crm", "style_text_tested", context);
     // The development sender only records: say so instead of claiming a delivery.

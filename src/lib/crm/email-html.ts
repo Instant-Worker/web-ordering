@@ -60,6 +60,8 @@ export interface EmailHtmlInput {
   variant?: "merchant" | "studio";
   /** Studio's preview: links stay visible but leave the Tab order, since they lead nowhere there. */
   inert?: boolean;
+  /** A test sent to staff ("Kirim tes"): a promo shows its unsubscribe words without a link. */
+  sample?: boolean;
 }
 
 /** The brand Servana's own emails to owners use (the daily summary). */
@@ -221,7 +223,11 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
     socials ? `<div style="padding-bottom:8px">${socials}</div>` : "",
     input.footer.identity.length ? `<div style="padding-bottom:8px">${input.footer.identity.map(escapeHtml).join(" · ")}</div>` : "",
     `<div style="padding-bottom:8px">${escapeHtml(input.footer.reason)}${
-      unsubscribe ? ` <a href="${escapeHtml(unsubscribe)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</a>` : ""
+      unsubscribe
+        ? ` <a href="${escapeHtml(unsubscribe)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</a>`
+        : input.sample && input.purpose === "marketing"
+          ? ` <span class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</span>`
+          : ""
     }</div>`,
     `<div style="font-size:11px">Dikirim lewat Servana</div>`,
   ].join("");

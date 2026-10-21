@@ -35,9 +35,42 @@ describe("WhatsApp bold in a preview", () => {
   it("is what the promo screen, the suggestion sheet and the editor render, with the WhatsApp reward", () => {
     const quick = read(`${CRM}/_ui/QuickPromo.tsx`);
     expect(quick).toMatch(/voucherVariables\([^;]*\{ bold: true \}\)/);
-    expect(quick).toContain("<WhatsAppText");
+    expect(quick).toContain("whatsAppSegments(");
     expect(read(`${CRM}/_lib/suggestions.ts`)).toMatch(/voucherVariables\([^;]*\{ bold: true \},?\s*\)/);
     expect(read(`${CRM}/_ui/ReadySuggestions.tsx`)).toContain("<WhatsAppText");
     expect(read(`${CRM}/_ui/StyleTextEditor.tsx`)).toContain("whatsAppRuns");
+  });
+});
+
+describe("Kirim promo's preview: bold across a filled code, lines kept (#599 S4)", async () => {
+  const { whatsAppSegments } = await import("@/lib/crm/whatsapp-text");
+
+  it("bolds *{{kode_voucher}}* as one run and keeps which part was filled", () => {
+    const parts = [
+      { text: "Pakai kode *", filled: false },
+      { text: "••••••", filled: true },
+      { text: "* di kasir ya.\nBerlaku sampai ", filled: false },
+      { text: "4 November 2026", filled: true },
+      { text: ".", filled: false },
+    ];
+    expect(whatsAppSegments(parts)).toEqual([
+      { text: "Pakai kode ", bold: false, filled: false },
+      { text: "••••••", bold: true, filled: true },
+      { text: " di kasir ya.\nBerlaku sampai ", bold: false, filled: false },
+      { text: "4 November 2026", bold: false, filled: true },
+      { text: ".", bold: false, filled: false },
+    ]);
+  });
+
+  it("leaves a lone star and a star pair across lines as written, as whatsAppRuns does", () => {
+    expect(whatsAppSegments([{ text: "5 * 2", filled: false }])).toEqual([{ text: "5 * 2", bold: false, filled: false }]);
+    expect(whatsAppSegments([{ text: "*a\nb*", filled: false }])).toEqual([{ text: "*a\nb*", bold: false, filled: false }]);
+  });
+
+  it("is what the preview renders, with its lines kept", () => {
+    const quick = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+    expect(quick).toContain("whatsAppSegments(");
+    const css = readFileSync("src/app/admin/(app)/m/[merchant]/crm/crm.css", "utf8");
+    expect(css).toMatch(/\.crm-sheet-bubble \{[^}]*white-space: pre-line/);
   });
 });

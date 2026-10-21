@@ -47,6 +47,11 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(styleTextError({ channel: "email", subject: "{{nama}}", body: "Pesan lagi di https://contoh.example/pesan" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}." }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "   " }, PROMO)).toMatch(/belum diisi/);
+    // A promo sent without a voucher drops these, so a text of only them would go out empty (Hermes on #594).
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{kode_voucher}}\n{{berlaku_sampai}}." }, PROMO)).toBe(
+      "Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.",
+    );
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kode {{kode_voucher}}" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1020)}` }, PROMO)).toMatch(/1\.024 huruf/);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1019)}` }, PROMO)).toBeNull();
   });
@@ -61,7 +66,9 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(styleVariableSet(promoStyleKey("birthday", "santai"))).toBe("promo");
     expect(styleVariableSet(automationStyleKey("points_expiring", "formal"))).toBe("points_expiring");
     expect(styleVariableSet(automationStyleKey("birthday", "formal"))).toBe("promo");
-    expect(PROMO.map((v) => v.label)).toEqual(["Nama tamu", "Nama pengirim", "Hadiah", "Kode voucher", "Berlaku sampai"]);
+    // "Nilai voucher" as in "+ Isi pesan baru", which fillMessage fills (#599 S4).
+    expect(PROMO.map((v) => v.label)).toEqual(["Nama tamu", "Nama pengirim", "Hadiah", "Kode voucher", "Nilai voucher", "Berlaku sampai"]);
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Hemat {{nilai_voucher}} untuk Kak {{nama}}." }, PROMO)).toBeNull();
   });
 });
 
@@ -118,6 +125,8 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
   it("saves the merchant's words, sends them, and keeps them when the default changes", async () => {
     const saved = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: ` ${mine} ` }, openwa);
     expect(saved).toMatchObject({ body: mine, edited: true, defaultBody: findStyle(key)!.body });
+    // The version a browser draft is typed on (#599 S3).
+    expect(saved.updatedAt).toBe(T0.toISOString());
     const wa = await ensureStyleTemplate(crm, menu.merchantId, key);
     expect((await getTemplate(crm, menu.merchantId, wa.id))!.body).toBe(mine);
     // A row nobody edited, holding an older default, reads the current one.
