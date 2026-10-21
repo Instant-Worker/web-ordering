@@ -13,7 +13,8 @@ import { crmDb } from "@/server/crm/db";
 import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
-import { loyaltyWords, stampProgress } from "@/server/crm/labels";
+import { loyaltyWords } from "@/server/crm/labels";
+import { StampProgress } from "../../_ui/LoyaltyFacts";
 import { DEFAULT_PROGRAM } from "@/server/crm/program";
 import { openStamps } from "@/server/crm/stamps";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
@@ -220,7 +221,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             </header>
             {mode === "stamps" ? (
               <p className="crm-points-line">
-                <strong>{stampProgress(liveStamps, perCard)}</strong>
+                <StampProgress live={liveStamps} perCard={perCard} />
               </p>
             ) : (
               <p className="crm-points-line">

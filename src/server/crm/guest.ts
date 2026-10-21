@@ -285,7 +285,7 @@ const atStore = (storeIds: string[] | null, storeId: string) => !storeIds || sto
  */
 export async function guestLoyalty(
   db: CrmConn,
-  input: { merchantId: string; storeId: string; phone: string; now: Date; /** Whether the stamp reward is on sale at this branch (T-31). */ rewardOnSale?: RewardOnSale },
+  input: { merchantId: string; storeId: string; phone: string; now: Date; /** Whether the stamp reward is on sale at this branch (T-31). Required. */ rewardOnSale: RewardOnSale },
 ): Promise<GuestLoyalty> {
   const { merchantId, storeId, now } = input;
   const program = (await readProgram(db, merchantId)) ?? { merchantId, ...DEFAULT_PROGRAM };
@@ -335,7 +335,7 @@ export async function guestLoyalty(
   const full = stamps && live >= program.stampsPerCard;
   const waitingVerification = full && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId));
   // A full card that is not waiting for a number waits for the reward to be on sale here (#573 U-A).
-  const waitingReward = full && !waitingVerification && Boolean(input.rewardOnSale) && !(await stampRewardIsOnSale(db, merchantId, program, input.rewardOnSale!));
+  const waitingReward = full && !waitingVerification && !(await stampRewardIsOnSale(db, merchantId, program, input.rewardOnSale));
   const stampCard = stamps ? { filled: Math.min(live, program.stampsPerCard), perCard: program.stampsPerCard, waitingVerification, waitingReward } : null;
   // No levels in stamp mode (#557 QA S4): a stamp has no multiplier, so there is nothing to climb to.
   const nextTier = customer.nextTier && !stamps ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;

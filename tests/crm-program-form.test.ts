@@ -191,7 +191,8 @@ describe("loyalty words by mode (#405 unit 6)", () => {
     const customer = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/[customerId]/page.tsx", "utf8");
     const report = readFileSync("src/app/admin/(app)/m/[merchant]/crm/reports/points/page.tsx", "utf8");
     expect(customer).toMatch(/loyaltyWords\(/);
-    expect(customer).toMatch(/stampProgress\(/);
+    // "Stempel N dari M" is rendered through StampProgress (tests/crm-stamp-studio.test.ts).
+    expect(customer).toMatch(/<StampProgress /);
     expect(report).toMatch(/loyaltyWords\(/);
   });
 });

@@ -12,7 +12,7 @@ export const STAMP_CARD_FULL_NOTE = "Kartu stempel penuh";
 
 /**
  * Whether the reward item can be had now where the card fills (T-31). CRM cannot read the menu
- * (ADR-019), so crm-bridge `stampRewardOnSale` answers it; a caller without a menu passes nothing.
+ * (ADR-019), so crm-bridge `stampRewardOnSale` answers it. Every issuing path requires it.
  */
 export type RewardOnSale = (dishId: string) => Promise<boolean>;
 
@@ -27,7 +27,7 @@ export type RewardOnSale = (dishId: string) => Promise<boolean>;
  * stay, and the guest card says the card is full and waits for verification. Nothing happens either while
  * `rewardOnSale` says the item is Habis or not sold there: the stamps stay for a later order (T-31).
  */
-export async function fillStampCards(trx: CrmTx, merchantId: string, customerId: string, program: Program, now: Date, rewardOnSale?: RewardOnSale): Promise<number> {
+export async function fillStampCards(trx: CrmTx, merchantId: string, customerId: string, program: Program, now: Date, rewardOnSale: RewardOnSale): Promise<number> {
   if (program.mode !== "stamps" || !program.isActive || !program.stampRewardProgramId) return 0;
   const customer = await trx
     .selectFrom("crm_customers")
@@ -43,7 +43,7 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
   let issued = 0;
   for (;;) {
     if ((await openStamps(trx, merchantId, customerId, now)) < program.stampsPerCard) return issued;
-    if (rewardOnSale && onSale === null) onSale = await stampRewardIsOnSale(trx, merchantId, program, rewardOnSale);
+    if (onSale === null) onSale = await stampRewardIsOnSale(trx, merchantId, program, rewardOnSale);
     if (onSale === false) return issued;
     const cards = await trx
       .selectFrom("crm_point_transactions")
@@ -91,6 +91,20 @@ export async function openStamps(db: CrmConn, merchantId: string, customerId: st
     .where("expires_at", ">", now)
     .executeTakeFirstOrThrow();
   return toInt(open.stamps);
+}
+
+/** Live stamps per customer of this merchant, for Studio's customer list and panel (#574). Missing ids count 0. */
+export async function liveStampCounts(db: CrmConn, merchantId: string, customerIds: readonly string[], now: Date): Promise<Map<string, number>> {
+  if (!customerIds.length) return new Map();
+  const rows = await db
+    .selectFrom("crm_point_lots")
+    .select(["customer_id", (eb) => eb.fn.sum<string>("points_remaining").as("stamps")])
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "in", [...customerIds])
+    .where("expires_at", ">", now)
+    .groupBy("customer_id")
+    .execute();
+  return new Map(rows.map((row) => [row.customer_id, toInt(row.stamps)]));
 }
 
 /** The guest's expiry line shows only this close to the date (PM CRM on #557 QA S4 item 5). */

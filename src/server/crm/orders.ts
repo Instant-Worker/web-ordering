@@ -57,7 +57,8 @@ export async function applyOrderSnapshot(
   db: CrmConn,
   snapshot: OrderSnapshot,
   now: Date = new Date(),
-  options: { rewardOnSale?: RewardOnSale } = {},
+  /** Required: a full stamp card is issued only while the reward is on sale (T-31, ADR-075). */
+  options: { rewardOnSale: RewardOnSale },
 ): Promise<OrderSyncResult> {
   validateSnapshot(snapshot);
   const { merchantId, orderId } = snapshot;

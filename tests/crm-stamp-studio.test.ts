@@ -1,4 +1,4 @@
-import { createElement as h, Fragment } from "react";
+import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
@@ -21,7 +21,6 @@ vi.mock("server-only", () => ({}));
 const day = 86_400_000;
 const T0 = new Date("2026-10-05T04:00:00Z");
 const at = (days: number) => new Date(T0.getTime() + days * day);
-const html = (...nodes: Parameters<typeof h>[]) => renderToStaticMarkup(h(Fragment, null, ...nodes.map((n) => h(...n))));
 const table = (head: string, row: string) => `<table><thead><tr>${head}</tr></thead><tbody><tr>${row}</tr></tbody></table>`;
 
 describe("stamp counts and levels on Studio's customer screens, rendered", () => {
@@ -71,7 +70,7 @@ describe("stamp counts and levels on Studio's customer screens, rendered", () =>
       expect(panel).not.toContain("Silver");
       expect(panel).not.toContain("Level");
 
-      expect(html([StampProgress, { live: count, perCard: 3 }])).toBe("<strong>Stempel 1 dari 3</strong>");
+      expect(renderToStaticMarkup(h(StampProgress, { live: count, perCard: 3 }))).toBe("<strong>Stempel 1 dari 3</strong>");
     });
 
     it("keeps the level and the points balance in points mode (reverse case)", () => {
