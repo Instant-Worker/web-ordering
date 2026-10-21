@@ -38,6 +38,7 @@ import {
 } from "@/server/menu/service";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
 import { SELL_AT_STORE_PERMISSION, sellDishAtStore } from "@/server/menu/not-sold";
+import { SELL_PUSH_FAILED_PARAM } from "@/lib/menu/not-sold";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
 import { FREE_CONFIRM_FIELD, FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
 import {
@@ -525,7 +526,10 @@ export async function saveStorePricesAction(slug: string, dishId: string, _prev:
 export async function sellAtStoreAction(slug: string, dishId: string, storeId: string) {
   return run("store_prices_saved", slug, SELL_AT_STORE_PERMISSION, async ({ actor }) => {
     if (!isUuid(dishId) || !isUuid(storeId)) throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
-    await sellDishAtStore(getDb(), actor, dishId, storeId);
+    const { menuPush } = await sellDishAtStore(getDb(), actor, dishId, storeId);
+    // The sale has committed either way. The row this button sat in is gone after the save, so a push
+    // that could not be queued is said on the editor itself, through the URL (#552).
+    if (menuPush === "failed") return `/admin/m/${slug}/menu/${dishId}?${SELL_PUSH_FAILED_PARAM}`;
   });
 }
 

@@ -186,6 +186,8 @@ interface Row {
   label: string;
   value: string;
   fallback: string;
+  /** What the after side says when the copy removes this row, when "fallback (dihapus …)" would mislead. */
+  removed?: string;
 }
 
 /**
@@ -277,7 +279,7 @@ export function diffRows(before: readonly Row[], after: readonly Row[]): { befor
     }
     const label = (next ?? old)!.label;
     result.before.push(`${label}: ${old ? old.value : next!.fallback}`);
-    result.after.push(`${label}: ${next ? next.value : `${old!.fallback} (dihapus dari toko ini)`}`);
+    result.after.push(`${label}: ${next ? next.value : (old!.removed ?? `${old!.fallback} (dihapus dari toko ini)`)}`);
   }
   if (same) {
     result.before.push(`${same} lainnya tetap sama`);
@@ -870,12 +872,19 @@ const prices: GroupOps<PricesState> = {
     return sold({ dishes, options, notSold: source.notSold ?? [] });
   },
   kept: (source, target, ctx) => {
-    if (!ctx.keepTargetPrices) return [];
+    // The target's own Habis on an item it sells before and after the copy stays (PM on #533), and the
+    // preview names it (#552), whichever price choice is made.
+    const notSold = new Set([...(target.notSold ?? []), ...(source.notSold ?? [])].map((n) => n.dish_id));
+    const habis = target.dishes
+      .filter((d) => !d.is_available && !notSold.has(d.dish_id))
+      .map((d) => `${d.name} (${channelName(d.channel)}) Habis dipertahankan`);
+    if (!ctx.keepTargetPrices) return habis;
     const theirs = new Map(source.dishes.map((d) => [`${d.dish_id}:${d.channel}`, d]));
-    return target.dishes
+    const prices = target.dishes
       .filter((d) => d.price !== null)
       .filter((d) => (theirs.get(`${d.dish_id}:${d.channel}`)?.price ?? d.base_price) !== d.price)
       .map((d) => `${d.name} (${channelName(d.channel)}) ${rupiah(d.price!)} dipertahankan`);
+    return [...prices, ...habis];
   },
   rows: (state) => [
     ...state.dishes.map((d) => ({
@@ -890,7 +899,14 @@ const prices: GroupOps<PricesState> = {
       value: signedRupiah(o.price_delta),
       fallback: `${signedRupiah(o.base_delta)} (harga semua toko)`,
     })),
-    ...(state.notSold ?? []).map((n) => ({ key: `not-sold:${n.dish_id}`, label: n.name, value: "tidak dijual di toko ini", fallback: "dijual" })),
+    // #561: the branch's words, and removing the row means the branch starts selling the item.
+    ...(state.notSold ?? []).map((n) => ({
+      key: `not-sold:${n.dish_id}`,
+      label: n.name,
+      value: "tidak dijual di cabang ini",
+      fallback: "dijual",
+      removed: "mulai dijual, Tersedia",
+    })),
   ],
   empty: "Harga dasar, semua item tersedia",
   records: (state) => [
