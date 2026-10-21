@@ -27,9 +27,18 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     expect(receiptField({ typed: "081234567890", available: false, online: true, outcome: "unavailable" }).note).toBe("Nomor dicatat untuk poin. Struk WA belum aktif.");
     // WhatsApp is connected, but CRM will not message this guest (erased, inactive, opted out).
     expect(receiptField({ typed: "081234567890", available: true, online: true, outcome: "unavailable" }).note).toBe("Struk tidak bisa dikirim ke nomor ini. Nomor tetap dicatat untuk poin.");
-    for (const outcome of ["queued", "already_sent", "unavailable"] as const) {
+    for (const outcome of ["queued", "already_sent", "unavailable", "table_bill", "failed"] as const) {
       expect(receiptField({ typed: "081234567890", available: true, online: true, outcome }).note).not.toMatch(/^Struk dikirim/);
     }
+    // A server fault is not blamed on the number, and Kirim stays on for another try (review 5599799705).
+    const failed = receiptField({ typed: "081234567890", available: true, online: true, outcome: "failed" });
+    expect(failed.note).toBe("Struk belum bisa dikirim, coba lagi. Nomor tetap dicatat untuk poin.");
+    expect(failed.note).not.toContain("nomor ini");
+    expect(failed.disabled).toBe(false);
+    // An order on a table's bill: the bill is named, not the number (#598, review 5599866030).
+    const bill = receiptField({ typed: "081234567890", available: true, online: true, outcome: "table_bill" });
+    expect(bill.note).toBe("Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.");
+    expect(bill.disabled).toBe(true);
   });
 
   it("starts with the cart's number as the cashier reads it, not +62 (#595)", () => {

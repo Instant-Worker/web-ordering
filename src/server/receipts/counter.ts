@@ -6,7 +6,12 @@ import { CounterError, notFound } from "@/server/counter/errors";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { newReceiptToken, whatsAppReceiptsAvailable } from "./links";
 
-export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable";
+/**
+ * `unavailable`: no struk goes, for a reason a retry does not change (WhatsApp off, or a guest CRM will
+ * not message). `table_bill`: the order is on a table's bill, which gets no struk until a bill receipt
+ * page exists (#598). `failed`: the server could not make it now; the number is kept and a retry may work.
+ */
+export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable" | "table_bill" | "failed";
 
 const PAID = new Set(["paid", "paid_by_partner"]);
 /** A receipt message in these states went out or is about to: the same number again is not sent twice. */
@@ -18,9 +23,10 @@ const ON_ITS_WAY = new Set(["queued", "sending", "sent", "delivered", "read"]);
  *
  * The answer is what really happened (review of #592): `queued` only when the WhatsApp message is in
  * CRM's queue now. The order is applied to CRM in this transaction, as the relay would, and the
- * message's row is read back. Anything else, WhatsApp not connected, a guest CRM will not message
- * (erased, inactive, opted out), or a CRM error, is `unavailable`: the number is kept, the receipt row
- * is rolled back, and nothing goes out later. A struk is proof of payment, so an unpaid order is
+ * message's row is read back. WhatsApp not connected, or a guest CRM will not message (erased,
+ * inactive, opted out), is `unavailable`; a CRM error is `failed` (review 5599799705: never blamed on
+ * the guest's number). Either way the number is kept, the receipt row is rolled back, and nothing goes
+ * out later. A struk is proof of payment, so an unpaid order is
  * refused (decision B of #595), and a test order sends nothing (ADR-058).
  */
 export async function sendReceiptAtCounter(
@@ -31,7 +37,7 @@ export async function sendReceiptAtCounter(
   requirePermission(ctx.actor, "order.create");
   const order = await ctx.db
     .selectFrom("orders")
-    .select(["id", "is_test", "customer_phone", "payment_status"])
+    .select(["id", "is_test", "customer_phone", "payment_status", "table_session_id"])
     .where("id", "=", input.orderId)
     .where("merchant_id", "=", ctx.device.merchantId)
     .where("store_id", "=", ctx.device.storeId)
@@ -47,6 +53,8 @@ export async function sendReceiptAtCounter(
   }
   const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: input.phone, receipt });
   if (!whatsAppReceiptsAvailable(env)) return answer("unavailable");
+  // Said as what it is, not as a problem with the guest's number (review 5599866030).
+  if (order.table_session_id) return answer("table_bill");
 
   // The struk this order already has for this number, such as a web order's sent after payment: the
   // cashier is told it was asked for already, not that it cannot be sent (QA on #592).
@@ -80,6 +88,7 @@ export async function sendReceiptAtCounter(
     return answer("already_sent");
   }
   let queued = false;
+  let failed = false;
   try {
     await applyOrderToCrm(ctx.db, order.id, ctx.now);
     const message = await ctx.db
@@ -90,11 +99,12 @@ export async function sendReceiptAtCounter(
       .executeTakeFirst();
     queued = message?.status === "queued";
   } catch (error) {
+    failed = true;
     captureServerError(error, { service: "counter", tags: { command: "order.send_receipt", merchant_id: ctx.device.merchantId, store_id: ctx.device.storeId } });
   }
   if (!queued) {
     await sql`ROLLBACK TO SAVEPOINT counter_receipt`.execute(ctx.db);
-    return answer("unavailable");
+    return answer(failed ? "failed" : "unavailable");
   }
   await sql`RELEASE SAVEPOINT counter_receipt`.execute(ctx.db);
   return answer("queued");

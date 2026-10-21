@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -189,6 +189,24 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       await db.updateTable("crm_customers").set({ status: "active" }).where("id", "=", crm.customer_id!).execute();
     });
 
+    it("answers failed, not unavailable, when CRM cannot make the struk, and keeps the number (review 5599799705)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await counterOrder();
+      // CRM breaks while queuing the message.
+      await sql`CREATE FUNCTION zz_break() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'crm down'; END $$`.execute(db);
+      await sql`CREATE TRIGGER zz_break BEFORE INSERT ON crm_messages FOR EACH ROW EXECUTE FUNCTION zz_break()`.execute(db);
+      try {
+        expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567873" })).toMatchObject({ receipt: "failed" });
+      } finally {
+        await sql`DROP TRIGGER zz_break ON crm_messages`.execute(db);
+        await sql`DROP FUNCTION zz_break()`.execute(db);
+      }
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567873");
+      expect(await rows(id)).toEqual([]);
+      // CRM back: a new tap queues it.
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567873" })).toMatchObject({ receipt: "queued" });
+    });
+
     it("refuses an unpaid order: a struk is proof of payment (#595, B)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = randomUUID();
@@ -315,18 +333,30 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       };
       const first = await onBill("081234567801", 30);
       const second = await onBill("081234567802", 20);
-      const due = async () => Promise.all([first, second].map(async (id) => (await snapshot(id, true))!.receipts));
+      const third = await onBill("081234567804", 10);
+      const due = async () => Promise.all([first, second, third].map(async (id) => (await snapshot(id, true))!.receipts));
 
-      // Open, then paid in full and closed: never a struk that shows one order of the bill.
-      expect(await due()).toEqual([[], []]);
-      for (const id of [first, second]) await pay(id);
+      // Open, then paid in full and closed: never a struk that shows one order of the bill. Hermes's
+      // probe (review 5599799705): three orders, all paid, the bill paid. No message for any of them.
+      expect(await due()).toEqual([[], [], []]);
+      for (const id of [first, second, third]) await pay(id);
       await db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", session.id).execute();
-      expect(await due()).toEqual([[], []]);
-      await db.updateTable("table_sessions").set({ status: "closed", closed_at: NOON }).where("id", "=", session.id).execute();
-      expect(await due()).toEqual([[], []]);
+      expect(await due()).toEqual([[], [], []]);
       await relayOrderEvents(db, NOON);
-      expect(await receipts(first)).toEqual([]);
-      expect(await receipts(second)).toEqual([]);
+      await db.updateTable("table_sessions").set({ status: "closed", closed_at: NOON }).where("id", "=", session.id).execute();
+      expect(await due()).toEqual([[], [], []]);
+      await relayOrderEvents(db, NOON);
+      // The cashier's tap on an order of the bill queues nothing either, and says so.
+      expect(await call("POST", `orders/${first}/receipt`, { phone: "081234567801" })).toMatchObject({ receipt: "table_bill" });
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", first).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567801");
+      expect(await rows(first)).toEqual([]);
+      const queued = await db
+        .selectFrom("crm_messages")
+        .select("dedupe_key")
+        .where("merchant_id", "=", MERCHANT)
+        .where((eb) => eb.or([first, second, third].map((id) => eb("dedupe_key", "like", `receipt:${id}:%`))))
+        .execute();
+      expect(queued).toEqual([]);
 
       // An order on its own, paid, still gets its struk: per-order receipts stay.
       const alone = await webOrder("081234567803");

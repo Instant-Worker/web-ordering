@@ -33,6 +33,8 @@ export function WhatsAppReceipt({ orderId, initialPhone }: { orderId: string; in
     try {
       const answer = await client.send<{ phone: string; receipt: ReceiptOutcome }>("POST", `orders/${orderId}/receipt`, { phone: field.phone }, key.current.id);
       setOutcomes((current) => new Map(current).set(answer.phone, answer.receipt));
+      // A failed try is a stored answer under its key: the next tap needs a new one to reach the server.
+      if (answer.receipt === "failed") key.current = null;
     } catch (e) {
       setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
     } finally {

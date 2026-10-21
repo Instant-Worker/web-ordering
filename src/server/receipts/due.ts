@@ -36,7 +36,7 @@ export async function dueReceipts(
   const env = options.env ?? process.env;
   if (!DUE_PAYMENT.has(order.paymentStatus) || NOT_DUE_STATUS.has(order.status)) return [];
   if (!whatsAppReceiptsAvailable(env)) return [];
-  // Counter's rows too: a cashier's tap on an order of a bill answers "tidak bisa dikirim" (#598).
+  // Counter's rows too, as a guard: Counter refuses a bill's order first, answering `table_bill` (#598).
   if (!(await carriesTheStruk(db, order))) return [];
   const base = receiptBaseUrl(env)!;
   const since = new Date(options.now.getTime() - FRESH_MS);
