@@ -33,7 +33,7 @@ import {
   LEDGER_LABELS,
   MESSAGE_STATUS,
   SOURCE_LABELS,
-  SUPPRESSED_REASONS,
+  suppressedReasonLabel,
   avatarColor,
   customerSummary,
   favouritesLine,
@@ -413,7 +413,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         <br />
                         <small className="admin-muted">
                           {m.channel === "whatsapp" ? "WhatsApp" : "Email"} · {formatDateTime(m.createdAt)}
-                          {m.suppressedReason && !skipped && ` · ${SUPPRESSED_REASONS[m.suppressedReason] ?? m.suppressedReason}`}
+                          {m.suppressedReason && !skipped && ` · ${suppressedReasonLabel(m.suppressedReason)}`}
                         </small>
                         {skipped && (
                           <>
