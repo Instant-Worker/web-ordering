@@ -221,7 +221,7 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
   });
 
   it("refuses a listed domain with a space around its dot, and a non-Latin ending (Hermes on ea307c5e)", () => {
-    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com ya.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
+    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
       expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
     }
     // A hyphenated word, and sentences whose next word only looks like an ending.
@@ -237,6 +237,33 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
     ]) {
       expect(refused(extra), extra).toBeNull();
     }
+  });
+
+  it("reads QA's and Hermes's last cases on #592: punycode, a line break, a dot spaced both sides, sentences that start with a short form", () => {
+    const rows: [string, boolean][] = [
+      // Links (QA S4 on dc3c95e3).
+      ["Mampir ke kopi.xn--p1ai ya.", true],
+      ["Mampir ke KOPI.XN--P1AI ya.", true],
+      ["Cek bit.\nly", true],
+      ["Cek bit.\nly ya.", true],
+      ["Mampir ke kopi . id", true],
+      ["Mampir ke kopi . id ya.", true],
+      ["Mampir ke kopi . com ya.", true],
+      ["Cek kopi. com", true],
+      ["Cek kopi. com.", true],
+      ["Cek kopi. id, ya.", true],
+      ["Cek kopi. net/menu ya.", true],
+      ["Cek bit. ly ya.", true],
+      // Sentences (Hermes on dc3c95e3).
+      ["Terima kasih. cc bagian keuangan.", false],
+      ["Terima kasih. tk pertiwi ya.", false],
+      ["Sampai jumpa. com kami tutup jam 9.", false],
+      ["Makasih. id pesanan ada di atas.", false],
+      ["Makasih. co pemilik titip salam.", false],
+      // Known edge, written in DECISIONS: a short form with a word after it is read as a sentence.
+      ["Cek kopi. com ya.", false],
+    ];
+    for (const [extra, link] of rows) expect(refused(extra), extra).toBe(link ? "Struk tidak boleh berisi promo atau link." : null);
   });
 
   it("leaves addresses, amounts and abbreviations with a slash alone", () => {
@@ -271,6 +298,12 @@ describe("the struk's resolver (one for the relay and the cashier)", async () =>
     expect(orderReceiptGate({ ...order, status: "cancelled" }, true)).toBe("cancelled");
     expect(orderReceiptGate({ ...order, status: "expired" }, true)).toBe("expired");
     expect(orderReceiptGate({ ...order, status: "pending_payment" }, true)).toBe("not_paid");
+    // Closed, paid or not: a cancelled or expired order that was never paid is not "setelah pesanan lunas" (Hermes on #592).
+    for (const paymentStatus of ["unpaid", "pending", "pay_at_counter", "on_bill", "expired", "paid"]) {
+      expect(orderReceiptGate({ ...order, status: "cancelled", paymentStatus }, true), paymentStatus).toBe("cancelled");
+      expect(orderReceiptGate({ ...order, status: "expired", paymentStatus }, true), paymentStatus).toBe("expired");
+    }
+    expect(orderReceiptGate({ ...order, status: "cancelled", paymentStatus: "refunded" }, true)).toBe("refunded");
     expect(orderReceiptGate(order, false)).toBe("whatsapp_off");
     expect(orderReceiptGate({ ...order, tableSessionId: "t" }, true)).toBe("table_bill");
     // A refusal comes before WhatsApp's state, which comes before the bill.

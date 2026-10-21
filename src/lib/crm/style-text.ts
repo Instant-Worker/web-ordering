@@ -85,11 +85,22 @@ const ENDS = "(?![\\p{L}\\p{N}-])";
 /** A domain from the list, written as word.tld, with more labels or a path or not; not after a letter or digit. */
 const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})${ENDS}`, "giu");
 /**
- * A domain written with a space after its dot and no path ("bit. ly"). A space after a full stop is
- * also how a sentence ends, so only endings that are no word a struk would start a sentence with,
- * in lowercase: not "info", "me" or "online", nor "ga" (Indonesian for "no") or "ml".
+ * A domain written with a space or a line break after its dot and no path ("bit. ly"). A space after a
+ * full stop is also how a sentence ends, so only lowercase endings that are no word a struk would start
+ * a sentence with: not "info", "me" or "online", nor "ga" (Indonesian for "no") or "ml".
+ * - Endings that are never a word (ly, io, gl, gd, xyz, cf, gq) are a link wherever they stand.
+ * - Endings a sentence can start with as a word or a short form ("cc bagian keuangan", "tk pertiwi",
+ *   "com kami", "id pesanan") are a link only where the text, the line or the clause ends after them,
+ *   or a digit or "/" follows (Hermes on dc3c95e3): "kopi. com", "kopi. id.", "kopi. net, ya".
  */
-const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.[ \\t]+(?:com|net|org|ly|io|gl|gd|co|cc|xyz|tk|cf|gq)${ENDS}`, "u");
+const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.\\s+(?:(?:ly|io|gl|gd|xyz|cf|gq)${ENDS}|(?:com|net|org|co|cc|tk|id)(?=[ \\t]*(?:$|[\\r\\n,.;:!?)/\\d])))`, "u");
+/**
+ * A dot with a space on both sides, between a word and an ending from the list ("kopi . id"): no
+ * sentence puts a space before its full stop. Read before the space before the dot is closed.
+ */
+const BOTH_SIDES_SPACED = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+[ \\t]+\\.[ \\t]+(?:${LINK_TLDS.join("|")})${ENDS}`, "u");
+/** A punycode ending ("kopi.xn--p1ai"): the ASCII form of a non-Latin one, never a word. */
+const PUNYCODE_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.xn--[a-z0-9-]+`, "iu");
 /** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */
 const NON_LATIN_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:(?!\\p{Script=Latin})\\p{L}){2,}${ENDS}`, "u");
 /** The same, only with a path after it, for text whose spaces around dots were closed. */
@@ -128,9 +139,11 @@ function hasListedDomain(text: string): boolean {
  * letters spaced out ("h t t p s"). Three readings:
  * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".";
  * - `near` also closes spaces before "." and around "/" and ":". It catches a domain from the list
- *   ("bit.ly", "bit .ly", "kopi.com"), one with a space after its dot and an ending no sentence starts
- *   with ("bit. ly"), one with a non-Latin ending ("kopi.рф"), and any domain with a path
- *   ("linktr .ee/x"). Otherwise a space after a full stop is kept, so "dll. dan/atau" stays a sentence;
+ *   ("bit.ly", "bit .ly", "kopi.com"), one with a space or line break after its dot and an ending no
+ *   sentence starts with ("bit. ly", "kopi. com" at the end), one with a non-Latin or punycode ending
+ *   ("kopi.рф", "kopi.xn--p1ai"), and any domain with a path ("linktr .ee/x"). Otherwise a space after
+ *   a full stop is kept, so "dll. dan/atau" stays a sentence. `tight` itself catches a dot spaced on
+ *   both sides ("kopi . id");
  * - `compact` closes every space around ".", ":" and "/" and joins spaced-out letters. It catches
  *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
  *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
@@ -145,6 +158,8 @@ export function hasWrittenLink(text: string): boolean {
     LINK_START.test(compact) ||
     hasListedDomain(near) ||
     SPACED_DOMAIN.test(near) ||
+    BOTH_SIDES_SPACED.test(tight) ||
+    PUNYCODE_DOMAIN.test(near) ||
     NON_LATIN_DOMAIN.test(near) ||
     ANY_DOMAIN_PATH.test(near) ||
     LISTED_DOMAIN_PATH.test(compact)
