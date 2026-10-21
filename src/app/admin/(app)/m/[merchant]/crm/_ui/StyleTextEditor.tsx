@@ -171,6 +171,26 @@ export function StyleTextEditor({
     setStore((map) => new Map(map).set(slot(text.channel, text.key), text));
     forget(slot(text.channel, text.key));
   };
+  type SaveInput = { key: string; channel: StyleTextChannel; subject: string | null; body: string };
+  /**
+   * Saves one text. A refusal or a lost connection keeps the words for their slot with the reason,
+   * so leaving the text before the answer comes never drops it (#555 review); a saved text clears it.
+   */
+  const persist = async (input: SaveInput): Promise<string | null> => {
+    let result: EditorResult;
+    try {
+      result = await save(input);
+    } catch {
+      result = { error: "Belum tersimpan. Periksa koneksi, lalu coba lagi." };
+    }
+    if (result.error || !result.text) {
+      const message = `${result.error ?? "Belum tersimpan. Coba lagi."} Teks Anda masih di sini.`;
+      setUnsaved((map) => new Map(map).set(slot(input.channel, input.key), { subject: input.subject ?? "", body: input.body, message }));
+      return message;
+    }
+    keep(result.text);
+    return null;
+  };
 
   // The text waiting for its pause before it saves. Leaving it (another style, channel or message, a
   // route change, a reload or a hidden tab) saves it at once instead of dropping it (QA smoke of #555).
@@ -184,18 +204,7 @@ export function StyleTextEditor({
       const input = pending.current;
       pending.current = null;
       if (!input) return;
-      const at = slot(input.channel, input.key);
-      const failed = (message: string) =>
-        setUnsaved((map) => new Map(map).set(at, { subject: input.subject ?? "", body: input.body, message: `${message} Teks Anda masih di sini.` }));
-      void save(input).then(
-        (result) => {
-          if (result.error || !result.text) return failed(result.error ?? "Belum tersimpan. Coba lagi.");
-          const saved = result.text;
-          setStore((map) => new Map(map).set(slot(saved.channel, saved.key), saved));
-          forget(at);
-        },
-        () => failed("Belum tersimpan. Periksa koneksi, lalu coba lagi."),
-      );
+      void persist(input);
     };
   });
 
@@ -223,10 +232,8 @@ export function StyleTextEditor({
   const send = async (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => {
     pending.current = null;
     setState({ kind: "saving" });
-    const result = await save(input);
-    if (result.error || !result.text) return setState({ kind: "failed", message: result.error ?? "Belum tersimpan. Coba lagi." });
-    keep(result.text);
-    setState({ kind: "saved" });
+    const failed = await persist(input);
+    setState(failed ? { kind: "failed", message: failed } : { kind: "saved" });
   };
 
   const change = (next: { subject: string; body: string }) => {
