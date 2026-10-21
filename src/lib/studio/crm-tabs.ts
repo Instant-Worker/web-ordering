@@ -18,7 +18,9 @@ export interface CrmTab {
   sections: CrmSection[];
 }
 
-export function crmTabs(base: string): CrmTab[] {
+/** The tabs; a stamp programme (#405) names its rules and history in stempel (#557 QA S4). */
+export function crmTabs(base: string, mode: string = "points"): CrmTab[] {
+  const unit = mode === "stamps" ? "stempel" : "poin";
   return [
     { href: base, label: "Ringkasan", sections: [] },
     {
@@ -28,14 +30,14 @@ export function crmTabs(base: string): CrmTab[] {
         { href: `${base}/customers`, label: "Pelanggan" },
         // Both reports sit under one tab, linked from Daftar pelanggan (review of #407, #544).
         { href: `${base}/reports`, label: "Laporan pelanggan" },
-        { href: `${base}/reports/points`, label: "Riwayat poin" },
+        { href: `${base}/reports/points`, label: `Riwayat ${unit}` },
       ],
     },
     {
       href: `${base}/program`,
       label: "Poin & hadiah",
       sections: [
-        { href: `${base}/program`, label: "Aturan poin" },
+        { href: `${base}/program`, label: `Aturan ${unit}` },
         { href: `${base}/vouchers`, label: "Voucher" },
         { href: `${base}/win-campaigns`, label: "Kartu gosok & hadiah" },
       ],

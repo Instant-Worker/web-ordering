@@ -161,8 +161,9 @@ describe("honest copy (#544 points 7 to 10)", () => {
 
   it("reads the points badge from the saved programme, and folds Hadiah lainnya", () => {
     const page = read(`${CRM_UI}/program/page.tsx`);
-    expect(page).toContain('saved ? (saved.isActive ? "Poin aktif" : "Poin berhenti") : "Poin belum dimulai"');
-    expect(page).not.toMatch(/program\.isActive \? "Poin aktif"/);
+    // In the programme's unit since #405: "Stempel aktif" for a stamp card, "Poin aktif" otherwise.
+    expect(page).toContain("saved ? (saved.isActive ? `${words.title} aktif` : `${words.title} berhenti`) : `${words.title} belum dimulai`");
+    expect(page).not.toMatch(/program\.isActive \? ["`]/);
     expect(page).not.toMatch(/<details[^>]*open=\{othersInUse\}/);
   });
 

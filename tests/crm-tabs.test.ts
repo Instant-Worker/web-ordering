@@ -39,4 +39,14 @@ describe("CRM tabs (#400)", () => {
     expect(currentCrmTab(tabs, "/admin/m/lain/crm/customers")).toBeNull();
     expect(at("/customersx")).toBeNull();
   });
+
+  it("names the programme's sections in stempel for a stamp programme (#557 QA S4)", () => {
+    const stampTabs = crmTabs(BASE, "stamps");
+    const labels = stampTabs.flatMap((t) => [t.label, ...t.sections.map((s) => s.label)]);
+    expect(labels).toContain("Aturan stempel");
+    expect(labels).toContain("Riwayat stempel");
+    expect(labels.filter((l) => /poin/i.test(l))).toEqual(["Poin & hadiah"]);
+    // Points mode, and a caller that does not know the mode, keep the old names (reverse case).
+    expect(crmTabs(BASE, "points")).toEqual(tabs);
+  });
 });

@@ -8,10 +8,13 @@ import { crmDb } from "@/server/crm/db";
 import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintenance";
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import type { RewardOnSale } from "@/server/crm/stamps";
+import { defaultModeFor, ensureProgram, readProgram, type Program } from "@/server/crm/program";
 import { senderNameFor, senderNamesFrom } from "@/server/crm/sender-names";
 import { liveWhatsAppGuard, type StoreTimeZones } from "@/server/crm/wa-sender-state";
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
+import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
@@ -214,7 +217,8 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
         }
         const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames) : null;
         if (snapshot) {
-          const result = await applyOrderSnapshot(crmDb(trx), snapshot, now);
+          await ensureMerchantProgram(trx, snapshot.merchantId);
+          const result = await applyOrderSnapshot(crmDb(trx), snapshot, now, { rewardOnSale: stampRewardOnSale(trx, snapshot.merchantId, snapshot.storeId) });
           if (result.customerId) {
             await trx
               .updateTable("customers")
@@ -322,6 +326,24 @@ export interface MenuIndex {
   options: { id: string; dishId: string; groupName: string; name: string; priceDelta: number }[];
 }
 
+/** The merchant's onboarding business type ("Ceritakan usaha"), or null when it was never answered. */
+export async function loadBusinessType(db: Kysely<DB>, merchantId: string): Promise<string | null> {
+  return (await getBusinessProfile(db, merchantId))?.businessType ?? null;
+}
+
+/**
+ * The merchant's CRM programme, created in the mode its business type starts with when there is no row
+ * yet (PM CRM, #405: cafe, drinks and bakery get the stamp card). An existing row is returned as it is,
+ * whatever the type says now (DEFAULTS RULE). Called before an order is applied and by the Studio CRM
+ * layout, the two places a programme row is first needed.
+ */
+export async function ensureMerchantProgram(db: Kysely<DB>, merchantId: string): Promise<Program> {
+  const crm = crmDb(db);
+  const existing = await readProgram(crm, merchantId);
+  if (existing) return existing;
+  return ensureProgram(crm, merchantId, { mode: defaultModeFor(await loadBusinessType(db, merchantId)) });
+}
+
 /** The merchant's whole menu by id and name, for Studio pickers and for checking ids a form sends. */
 export async function loadMenuIndex(db: Kysely<DB>, merchantId: string): Promise<MenuIndex> {
   const [dishes, categories, options] = await Promise.all([
@@ -348,6 +370,94 @@ export async function loadMenuIndex(db: Kysely<DB>, merchantId: string): Promise
     dishes: dishes.map((d) => ({ id: d.id, name: d.name, basePrice: Number(d.base_price) })),
     categories,
     options: options.map((o) => ({ id: o.id, dishId: o.parent_dish_id, groupName: o.group_name, name: o.name, priceDelta: Number(o.price_delta) })),
+  };
+}
+
+/** Where an item cannot be had as a stamp reward: not sold at a branch (#421), or Habis on every channel it sells on there. */
+interface RewardBlock {
+  dishId: string;
+  storeId: string;
+  storeName: string;
+  reason: "not_sold" | "sold_out";
+}
+
+async function rewardBlocks(db: Kysely<DB>, merchantId: string, dishId?: string): Promise<{ blocks: RewardBlock[]; storeIds: string[] }> {
+  const [stores, notSold, soldOut] = await Promise.all([
+    db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("deleted_at", "is", null).orderBy("name").execute(),
+    db
+      .selectFrom("store_dish_not_sold as ns")
+      .innerJoin("stores as s", "s.id", "ns.store_id")
+      .innerJoin("dishes as d", "d.id", "ns.dish_id")
+      .select(["ns.dish_id", "ns.store_id"])
+      .where("s.merchant_id", "=", merchantId)
+      .where("d.merchant_id", "=", merchantId)
+      .where("s.deleted_at", "is", null)
+      .$if(Boolean(dishId), (q) => q.where("ns.dish_id", "=", dishId!))
+      .execute(),
+    // Habis as the Stok screen shows it: sold out on every channel the branch has switched on.
+    db
+      .selectFrom("store_channels as sc")
+      .innerJoin("stores as s", "s.id", "sc.store_id")
+      .innerJoin("store_dish_prices as p", (join) => join.onRef("p.store_id", "=", "sc.store_id").onRef("p.channel", "=", "sc.channel"))
+      .innerJoin("dishes as d", "d.id", "p.dish_id")
+      .select(["p.dish_id", "p.store_id"])
+      .where("s.merchant_id", "=", merchantId)
+      .where("d.merchant_id", "=", merchantId)
+      .where("s.deleted_at", "is", null)
+      .where("sc.is_enabled", "=", true)
+      .$if(Boolean(dishId), (q) => q.where("p.dish_id", "=", dishId!))
+      .groupBy(["p.dish_id", "p.store_id"])
+      .having((eb) => eb.fn.count("p.channel").filterWhere("p.is_available", "=", false), "=", (eb) =>
+        eb.selectFrom("store_channels as e").select((e) => e.fn.countAll().as("n")).whereRef("e.store_id", "=", "p.store_id").where("e.is_enabled", "=", true),
+      )
+      .execute(),
+  ]);
+  const names = new Map(stores.map((s) => [s.id, s.name]));
+  const blocks: RewardBlock[] = [];
+  for (const row of notSold) if (names.has(row.store_id)) blocks.push({ dishId: row.dish_id, storeId: row.store_id, storeName: names.get(row.store_id)!, reason: "not_sold" });
+  for (const row of soldOut) {
+    if (!names.has(row.store_id) || blocks.some((b) => b.dishId === row.dish_id && b.storeId === row.store_id)) continue;
+    blocks.push({ dishId: row.dish_id, storeId: row.store_id, storeName: names.get(row.store_id)!, reason: "sold_out" });
+  }
+  return { blocks, storeIds: stores.map((s) => s.id) };
+}
+
+function blockReason(blocks: readonly RewardBlock[]): string {
+  const [first] = [...blocks].sort((a, b) => a.storeName.localeCompare(b.storeName, "id"));
+  const what = first.reason === "not_sold" ? "Tidak dijual di" : "Habis di";
+  return blocks.length === 1 ? `${what} ${first.storeName}` : `${what} ${first.storeName} dan ${blocks.length - 1} cabang lain`;
+}
+
+/**
+ * The merchant's items that cannot be a stamp card reward now, with the reason Studio shows (T-31, PM CRM
+ * 2026-10-20): not sold at a branch, or Habis there. A card fills at any branch, so one is enough.
+ */
+export async function loadRewardBlocks(db: Kysely<DB>, merchantId: string): Promise<Map<string, string>> {
+  const { blocks } = await rewardBlocks(db, merchantId);
+  const byDish = new Map<string, RewardBlock[]>();
+  for (const block of blocks) byDish.set(block.dishId, [...(byDish.get(block.dishId) ?? []), block]);
+  return new Map([...byDish].map(([dishId, list]) => [dishId, blockReason(list)]));
+}
+
+/**
+ * Whether a full card can be turned into the reward now, for `fillStampCards`: the item is active on the
+ * menu and on sale at the branch of the order, or, for a sign-in, which has no branch, at one branch at
+ * least. Otherwise the stamps stay until it is (T-31).
+ */
+export function stampRewardOnSale(db: Kysely<DB>, merchantId: string, storeId: string | null): RewardOnSale {
+  return async (dishId) => {
+    const dish = await db
+      .selectFrom("dishes")
+      .select("id")
+      .where("merchant_id", "=", merchantId)
+      .where("id", "=", dishId)
+      .where("is_active", "=", true)
+      .where("deleted_at", "is", null)
+      .executeTakeFirst();
+    if (!dish) return false;
+    const { blocks, storeIds } = await rewardBlocks(db, merchantId, dishId);
+    if (storeId) return storeIds.includes(storeId) && !blocks.some((b) => b.storeId === storeId);
+    return storeIds.some((id) => !blocks.some((b) => b.storeId === id));
   };
 }
 

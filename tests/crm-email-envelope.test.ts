@@ -58,6 +58,11 @@ describe("email envelope", () => {
     expect(emailPublicBaseUrl({ ORDER_BASE_URL: "https://b.example.id" })).toBe("https://b.example.id");
     expect(emailPublicBaseUrl({ SITE_URL: "http://a.example.id" })).toBeNull();
     expect(emailPublicBaseUrl({ SITE_URL: "not a url" })).toBeNull();
+    // Review of #546 (minor 3, #562): Studio's own host first, and a bad value falls through to the next.
+    expect(emailPublicBaseUrl({ STUDIO_BASE_URL: "https://studio.example.id/x", SITE_URL: "https://a.example.id" })).toBe("https://studio.example.id");
+    expect(emailPublicBaseUrl({ STUDIO_BASE_URL: "studio salah ketik", SITE_URL: "https://a.example.id" })).toBe("https://a.example.id");
+    expect(emailPublicBaseUrl({ SITE_URL: "not a url", ORDER_BASE_URL: "https://b.example.id" })).toBe("https://b.example.id");
+    expect(emailPublicBaseUrl({ SITE_URL: "http://a.example.id", ORDER_BASE_URL: "https://b.example.id" })).toBe("https://b.example.id");
     expect(emailPublicBaseUrl({})).toBeNull();
   });
 });

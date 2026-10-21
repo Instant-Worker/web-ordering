@@ -6,7 +6,22 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays } from "@/server/crm/messaging";
-import { DEFAULT_PROGRAM, DEFAULT_TIERS, PROMO_CAP_MAX_DAYS, PROMO_CAP_MIN_DAYS, listTiers, promoCapForForm, pointsForSpend, readProgram, readSavedProgram } from "@/server/crm/program";
+import {
+  DEFAULT_PROGRAM,
+  DEFAULT_TIERS,
+  modeLockedMessage,
+  PROMO_CAP_MAX_DAYS,
+  PROMO_CAP_MIN_DAYS,
+  listTiers,
+  modeSwitchState,
+  promoCapForForm,
+  pointsForSpend,
+  readProgram,
+  readSavedProgram,
+} from "@/server/crm/program";
+import { loyaltyWords } from "@/server/crm/labels";
+import { getVoucherProgram } from "@/server/crm/vouchers";
+import { loadMenuIndex, loadRewardBlocks } from "@/server/crm-bridge";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
@@ -34,7 +49,7 @@ export default async function ProgramPage({
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, saved, tiers, winCampaigns, starter, runs, capDays] = await Promise.all([
+  const [stored, saved, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readProgram(crm, access.merchantId),
     readSavedProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
@@ -42,6 +57,9 @@ export default async function ProgramPage({
     loadStarterCard(access, storeScope),
     loadStarterHistory(access, storeScope),
     promoCapDays(crm, access.merchantId),
+    modeSwitchState(crm, access.merchantId),
+    loadMenuIndex(getDb(), access.merchantId),
+    loadRewardBlocks(getDb(), access.merchantId),
   ]);
   const cap = promoCapForForm(capDays);
   // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
@@ -50,6 +68,13 @@ export default async function ProgramPage({
     merchantId: access.merchantId,
     ...DEFAULT_PROGRAM,
   };
+  const words = loyaltyWords(program.mode);
+  const reward = program.stampRewardProgramId ? await getVoucherProgram(crm, access.merchantId, program.stampRewardProgramId) : null;
+  const rewardName = menu.dishes.find((d) => d.id === reward?.freeDishId)?.name ?? null;
+  // The saved reward stays pickable when it runs out, so the other rules still save (T-31).
+  const rewardBlocked = program.mode === "stamps" && reward?.freeDishId ? (rewardBlocks.get(reward.freeDishId) ?? null) : null;
+  const lockedReason = modeLockedMessage(switchState, program.mode);
+  const locked = lockedReason !== null;
   // Points and levels apply at every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const example = 75_000;
@@ -74,7 +99,9 @@ export default async function ProgramPage({
         <div>
           <h1>Poin & hadiah</h1>
           <p className="admin-muted">
-            Tamu belanja {formatIdr(example)} → dapat {formatNumber(pointsForSpend(example, program.spendPerPoint))} poin.
+            {program.mode === "stamps"
+              ? `Tamu pesan ${formatIdr(program.stampMinSpend)} → dapat 1 stempel; ${program.stampsPerCard} stempel → gratis ${rewardName ?? "1 item"}.`
+              : `Tamu belanja ${formatIdr(example)} → dapat ${formatNumber(pointsForSpend(example, program.spendPerPoint))} poin.`}
           </p>
           {hasPermission(access, "promotion.manage") && (
             <p className="admin-muted">
@@ -83,7 +110,7 @@ export default async function ProgramPage({
           )}
           {!saved && (
             <p className="admin-muted">
-              Program poin belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak pesanan pertama pelanggan terdaftar atau saat Anda menyimpan.
+              Program belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak pesanan pertama pelanggan terdaftar atau saat Anda menyimpan.
             </p>
           )}
           {storeScope && (
@@ -92,9 +119,9 @@ export default async function ProgramPage({
         </div>
         {/* Guests earn points only from a saved, active programme (ADR-035). The row CRM makes by itself is
             active by default and an undone starter pack leaves it so, which is why the badge read "Poin
-            aktif" before anything started (#544 point 8). */}
+            aktif" before anything started (#544 point 8). In stamp mode it says Stempel (#405). */}
         <span className="crm-status" data-tone={saved?.isActive ? "good" : "warn"}>
-          {saved ? (saved.isActive ? "Poin aktif" : "Poin berhenti") : "Poin belum dimulai"}
+          {saved ? (saved.isActive ? `${words.title} aktif` : `${words.title} berhenti`) : `${words.title} belum dimulai`}
         </span>
       </header>
 
@@ -102,17 +129,71 @@ export default async function ProgramPage({
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
-          <h2>Aturan poin</h2>
+          <h2>Aturan program</h2>
         </header>
         <ActionForm action={saveProgramAction.bind(null, slug)} className="admin-form">
           <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }}>
-            <div className="crm-fields">
+            {/* Mode, item, Simpan: three clicks (#405). A locked switch sends no mode, so the saved one stays. */}
+            <fieldset className="crm-mode" disabled={locked} aria-describedby={locked ? "mode-locked" : undefined}>
+              <legend>Jenis program</legend>
+              <label className="crm-mode-card">
+                <input type="radio" name="mode" value="stamps" defaultChecked={program.mode === "stamps"} />
+                <span>
+                  <strong>Stempel (beli X gratis 1)</strong>
+                  <small>1 stempel per pesanan. Kartu penuh, tamu dapat 1 item gratis.</small>
+                </span>
+              </label>
+              <label className="crm-mode-card">
+                <input type="radio" name="mode" value="points" defaultChecked={program.mode === "points"} />
+                <span>
+                  <strong>Poin (dari nilai belanja)</strong>
+                  <small>Makin besar belanja, makin banyak poin.</small>
+                </span>
+              </label>
+            </fieldset>
+            {locked && (
+              <p id="mode-locked" className="admin-warning">
+                {lockedReason}
+              </p>
+            )}
+            {/* Fields of the other mode are hidden by CSS, so none of them carries a browser check (#511 R2). */}
+            <div className="crm-fields crm-stamps-only">
               <label>
-                <span>Setiap belanja (Rp) dapat 1 poin</span>
-                <input name="spendPerPoint" inputMode="numeric" defaultValue={program.spendPerPoint} required />
+                <span>Minimal belanja untuk 1 stempel (Rp)</span>
+                <input name="stampMinSpend" inputMode="numeric" defaultValue={program.stampMinSpend} />
               </label>
               <label>
-                <span>Poin berlaku (bulan)</span>
+                <span>Stempel per kartu (3–20)</span>
+                <input name="stampsPerCard" inputMode="numeric" defaultValue={program.stampsPerCard} />
+              </label>
+              <label>
+                <span>Hadiah kartu penuh</span>
+                <select name="stampRewardDishId" defaultValue={reward?.freeDishId ?? ""} aria-describedby={rewardBlocked ? "reward-blocked" : undefined}>
+                  <option value="">Pilih item</option>
+                  {menu.dishes.map((dish) => {
+                    const blocked = rewardBlocks.get(dish.id);
+                    return (
+                      <option key={dish.id} value={dish.id} disabled={Boolean(blocked) && dish.id !== reward?.freeDishId}>
+                        {blocked ? `${dish.name} (${blocked})` : dish.name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              {rewardBlocked && (
+                <p id="reward-blocked" className="admin-warning">
+                  Hadiah sedang habis: {rewardName ?? "item hadiah"} {rewardBlocked.charAt(0).toLowerCase() + rewardBlocked.slice(1)}. Kartu yang penuh di
+                  cabang itu menunggu sampai item tersedia lagi, dan stempel tamu tetap. Pilih item lain atau isi stoknya.
+                </p>
+              )}
+            </div>
+            <div className="crm-fields">
+              <label className="crm-points-only">
+                <span>Setiap belanja (Rp) dapat 1 poin</span>
+                <input name="spendPerPoint" inputMode="numeric" defaultValue={program.spendPerPoint} />
+              </label>
+              <label>
+                <span>Poin atau stempel berlaku (bulan)</span>
                 <input name="pointsExpiryMonths" inputMode="numeric" defaultValue={program.pointsExpiryMonths} required />
               </label>
             </div>
@@ -130,7 +211,7 @@ export default async function ProgramPage({
             </p>
             {/* Not started yet: the switch stays out of sight and on, since saving these rules is what starts it. */}
             <label className="admin-check" hidden={!saved}>
-              <input type="checkbox" name="isActive" defaultChecked={saved?.isActive ?? true} /> Program poin aktif
+              <input type="checkbox" name="isActive" defaultChecked={saved?.isActive ?? true} /> Program {words.unit} aktif
             </label>
             {/* Open when "Ubah di Poin & hadiah" on the promo screen asks for it (`promoCapHref`). */}
             <details className="crm-details" open={showAdvanced}>
@@ -242,7 +323,7 @@ export default async function ProgramPage({
                           <input name="minSpend" inputMode="numeric" defaultValue={tier.isNew ? "" : tier.minSpend} />
                         </label>
                         <label>
-                          <span>Poin berlipat (×)</span>
+                          <span>{program.mode === "stamps" ? "Poin berlipat (×, hanya di mode poin)" : "Poin berlipat (×)"}</span>
                           <input name="earnMultiplier" inputMode="decimal" defaultValue={tier.earnMultiplier} />
                         </label>
                         <label>

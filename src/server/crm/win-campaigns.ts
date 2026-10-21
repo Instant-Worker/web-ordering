@@ -238,10 +238,15 @@ export function meetsCondition(campaign: Pick<WinCampaign, "conditionType" | "mi
 export function prizeBlocker(
   campaign: Pick<WinCampaign, "prizeType">,
   voucher: Pick<VoucherProgram, "isActive" | "endsAt"> | null,
-  loyaltyActive: boolean,
+  /** The programme, or only whether it is active. */
+  loyalty: boolean | { isActive: boolean; mode: string },
   now: Date,
 ): string | null {
-  if (campaign.prizeType === "points") return loyaltyActive ? null : "Program poin sedang tidak aktif.";
+  if (campaign.prizeType === "points") {
+    // In stamp mode the ledger counts stamps, so a points prize would arrive as stamps (#405).
+    if (typeof loyalty === "object" && loyalty.mode === "stamps") return "Hadiah poin tidak bisa dipakai dengan kartu stempel. Pilih voucher sebagai hadiah.";
+    return (typeof loyalty === "object" ? loyalty.isActive : loyalty) ? null : "Program poin sedang tidak aktif.";
+  }
   if (!voucher) return "Voucher hadiah tidak ditemukan.";
   if (!voucher.isActive) return "Voucher hadiah sedang tidak aktif.";
   if (voucher.endsAt && voucher.endsAt <= now) return "Voucher hadiah sudah berakhir.";
@@ -269,8 +274,8 @@ export function winCampaignState(
 
 async function prizeDeliverable(db: CrmConn, merchantId: string, campaign: WinCampaign, now: Date): Promise<boolean> {
   const voucher = campaign.prizeType === "voucher" ? await getVoucherProgram(db, merchantId, campaign.voucherProgramId!) : null;
-  const loyaltyActive = campaign.prizeType === "points" ? (await ensureProgram(db, merchantId)).isActive : false;
-  return prizeBlocker(campaign, voucher, loyaltyActive, now) === null;
+  const loyalty = campaign.prizeType === "points" ? await ensureProgram(db, merchantId) : false;
+  return prizeBlocker(campaign, voucher, loyalty, now) === null;
 }
 
 /**
@@ -379,6 +384,7 @@ async function awardPrize(trx: CrmTx, input: { merchantId: string; drawId: strin
   } else {
     const program = await ensureProgram(trx, input.merchantId);
     if (!program.isActive) throw new CrmError("Program poin sedang tidak aktif, jadi poin hadiah belum bisa diberikan.", "program_inactive");
+    if (program.mode === "stamps") throw new CrmError("Hadiah poin tidak bisa dipakai dengan kartu stempel.", "stamp_mode");
     pointTransactionId = (
       await creditPoints(trx, {
         merchantId: input.merchantId,
