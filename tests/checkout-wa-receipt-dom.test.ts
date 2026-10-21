@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getOrderingCopy } from "@/lib/ordering/copy";
+import { getTenantBySlug } from "@/lib/tenancy/config";
+import type { CartLine, OrderQuote } from "@/types/ordering";
+
+/*
+ * Checkout says where the struk goes (PM ordering on #592, #595 item 5): under the phone field, only
+ * when the store sends receipts by WhatsApp and WhatsApp is connected (`tenant.whatsAppReceipt`), and
+ * not for a test order or an order on a table's bill, which gets no struk yet (#598).
+ */
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
+vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
+vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
+vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
+
+const { CheckoutExperience } = await import("@/components/ordering/CheckoutExperience");
+const base = getTenantBySlug("nostro-cafe")!;
+const ID = "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.";
+const EN = "We'll send the receipt to this WhatsApp number once the order is paid.";
+
+const line: CartLine = {
+  id: "line-1",
+  tenantId: base.id,
+  menuItemId: "nasi-goreng",
+  menuSnapshotId: "menu",
+  menuItemName: "Nasi Goreng Kampung",
+  basePriceRupiah: 22_000,
+  quantity: 1,
+  selectedModifierOptions: [],
+  note: "",
+};
+const quote: OrderQuote = {
+  subtotal: 22_000,
+  discounts: [],
+  discountTotal: 0,
+  memberPromotions: [],
+  discount: null,
+  voucherError: null,
+  charges: [],
+  roundingAmount: 0,
+  grandTotal: 22_000,
+  payment: "counter",
+  minOrderAmount: 0,
+  preorder: null,
+  lineTotals: [22_000],
+};
+
+let root: Root | null = null;
+let host: HTMLElement;
+const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ quote }), { status: 200 })));
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  host.remove();
+  vi.unstubAllGlobals();
+});
+
+async function render(tenant: Record<string, unknown>, locale: "id" | "en" = "id") {
+  order.value = {
+    tenant: { ...base, serviceModes: ["TAKEAWAY"], guestPayment: { TAKEAWAY: "counter" }, onlinePayment: undefined, ...tenant },
+    cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
+    copy: getOrderingCopy(locale),
+    locale,
+    entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null },
+    orderingBlock: null,
+    loyalty: null,
+    voucherCode: null,
+    setVoucherCode: () => undefined,
+    setLoyaltyOpen: () => undefined,
+    showToast: () => undefined,
+    placeOrder: vi.fn(),
+  };
+  await act(async () => root!.render(createElement(CheckoutExperience)));
+  await settle();
+}
+
+describe("checkout's line about the WhatsApp struk", () => {
+  it("shows under the phone field when the store sends receipts by WhatsApp and WhatsApp is connected", async () => {
+    await render({ whatsAppReceipt: true });
+    const hint = host.querySelector("#customer-phone-receipt");
+    expect(hint?.textContent).toBe(ID);
+    expect(host.querySelector("#customer-phone")?.getAttribute("aria-describedby")).toContain("customer-phone-receipt");
+  });
+
+  it("reads in English with the English toggle", async () => {
+    await render({ whatsAppReceipt: true }, "en");
+    expect(host.querySelector("#customer-phone-receipt")?.textContent).toBe(EN);
+  });
+
+  it("is absent when the setting is not WhatsApp or WhatsApp is not connected", async () => {
+    await render({});
+    expect(host.textContent).not.toContain(ID);
+    expect(host.querySelector("#customer-phone-receipt")).toBeNull();
+  });
+
+  it("is absent for a test order and for an order on a table's bill (#598)", async () => {
+    await render({ whatsAppReceipt: true, testMode: "on" });
+    expect(host.textContent).not.toContain(ID);
+    await render({ whatsAppReceipt: true, guestPayment: { TAKEAWAY: "bill" } });
+    expect(host.textContent).not.toContain(ID);
+  });
+});

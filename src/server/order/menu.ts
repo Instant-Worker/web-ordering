@@ -1,4 +1,6 @@
 import "server-only";
+import { webReceiptsFollowSetting } from "@/server/receipts/due";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
@@ -607,15 +609,17 @@ export async function entryLanding(db: Kysely<DB>, merchantSlug: string, request
  * - what checkout away from a table must ask for, "Wajib isi nama" and "Wajib isi nomor HP" (name off by
  *   default since 0053);
  * - "Jumlah maksimal per item", so the page caps its buttons with the same number the server checks (#216);
- * - "Tamu boleh menulis catatan untuk dapur", so the page hides the note field the server would refuse (#367).
+ * - "Tamu boleh menulis catatan untuk dapur", so the page hides the note field the server would refuse (#367);
+ * - whether a paid order's struk goes to the guest's WhatsApp: "Kirim struk digital lewat" is WhatsApp
+ *   and WhatsApp can send, as `dueReceipts` decides (#592), so checkout can say so under the number.
  */
 export async function guestCheckoutRules(
   db: Kysely<DB>,
   storeId: string,
-): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean }> {
+): Promise<{ name: boolean; phone: boolean; maxQtyPerItem: number | null; itemNotes: boolean; whatsAppReceipt: boolean }> {
   const row = await db
     .selectFrom("effective_store_settings")
-    .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes"])
+    .select(["require_name", "require_phone", "max_qty_per_item", "allow_item_notes", "receipt_channel"])
     .where("store_id", "=", storeId)
     .executeTakeFirst();
   return {
@@ -623,6 +627,7 @@ export async function guestCheckoutRules(
     phone: row?.require_phone ?? false,
     maxQtyPerItem: row?.max_qty_per_item ?? null,
     itemNotes: row?.allow_item_notes ?? true,
+    whatsAppReceipt: row?.receipt_channel === "whatsapp" && webReceiptsFollowSetting() && whatsAppReceiptsAvailable(),
   };
 }
 
@@ -796,6 +801,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       ...(entry.mode ? { modeName: entry.mode.name } : {}),
       ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
       ...(contact.itemNotes ? {} : { itemNotes: false }),
+      ...(contact.whatsAppReceipt ? { whatsAppReceipt: true as const } : {}),
     },
     ordering,
     needsStoreChoice,

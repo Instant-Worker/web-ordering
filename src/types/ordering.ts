@@ -61,6 +61,8 @@ export interface TenantConfig {
   testMode?: "on" | "ended";
   /** Whether checkout must have the guest's name and phone number, from the store's settings (#164); absent means both optional. */
   contact?: { nameRequired: boolean; phoneRequired: boolean };
+  /** A paid order's struk goes to the WhatsApp number given at checkout (#592); absent when it does not. */
+  whatsAppReceipt?: true;
   /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
