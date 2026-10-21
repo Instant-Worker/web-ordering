@@ -10,7 +10,8 @@ import { emailBlockedReason } from "./email-suppression";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
-import { refreshSegment } from "./segments";
+import { getSegment, refreshSegment } from "./segments";
+import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
@@ -731,6 +732,10 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     // "Kirim lagi" leaves out whoever the first send already brought back or still holds its voucher.
     const skip = campaign.source_campaign_id ? await sendAgainSkips(db, merchantId, campaign.source_campaign_id, now) : new Set<string>();
     const seed = campaign.holdout_seed ?? id;
+    // The comparison group is drawn once, before the first batch (#587 item 5). A campaign that started
+    // queueing before the draw existed keeps the per-customer hash it started with.
+    const draw = await drawCampaignHoldout(db, merchantId, id, { seed, percent: campaign.holdout_percent, sourceCampaignId: campaign.source_campaign_id, segmentId: campaign.segment_id, template, capDays, skip, sender }, now);
+    if (draw === "busy") continue;
     let after = "00000000-0000-0000-0000-000000000000";
     let complete = true;
     for (;;) {
@@ -760,7 +765,8 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
             campaignId: id,
             voucherProgramId: campaign.voucher_program_id,
             voucherReason: "campaign",
-            holdout: inHoldout(seed, customerId, campaign.holdout_percent),
+            // Drawn: the held-out rows exist already, so this key finds them (duplicate).
+            holdout: draw === "legacy" ? inHoldout(seed, customerId, campaign.holdout_percent) : false,
             promoCapDays: capDays,
             sender,
           });
@@ -784,10 +790,55 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
 }
 
 /**
+ * Draws a campaign's comparison group once (#587 item 5): the eligible customers of its group, and of
+ * those exactly `holdoutSize` (none under 20 people), or a "Kirim lagi"'s source group. Their rows are
+ * written as `holdout` and `holdout_drawn_at` stamped in one transaction under the merchant's
+ * messaging lock, so a send resumed in a later tick never draws again. "legacy": the campaign queued
+ * messages before the draw existed; "busy": another tick holds the lock.
+ */
+async function drawCampaignHoldout(
+  db: CrmConn,
+  merchantId: string,
+  campaignId: string,
+  c: { seed: string; percent: number; sourceCampaignId: string | null; segmentId: string; template: Template; capDays: number; skip: ReadonlySet<string>; sender?: string | SenderNames },
+  now: Date,
+): Promise<"drawn" | "legacy" | "busy"> {
+  return inTransaction(db, async (trx) => {
+    if (!(await claimMerchantMessaging(trx, merchantId))) return "busy";
+    const row = await trx.selectFrom("crm_campaigns").select("holdout_drawn_at").where("id", "=", campaignId).where("merchant_id", "=", merchantId).forUpdate().executeTakeFirst();
+    if (!row) return "busy";
+    if (row.holdout_drawn_at) return "drawn";
+    const started = await trx.selectFrom("crm_messages").select("id").where("merchant_id", "=", merchantId).where("campaign_id", "=", campaignId).limit(1).executeTakeFirst();
+    if (started) return "legacy";
+    const segment = await getSegment(trx, merchantId, c.segmentId);
+    if (segment && c.percent > 0) {
+      const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
+      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, capDays: c.capDays, exclude: c.skip });
+      const carried = c.sourceCampaignId ? await chainHoldoutIds(trx, merchantId, c.sourceCampaignId) : undefined;
+      for (const customerId of drawHoldout(c.seed, eligible, c.percent, carried)) {
+        await enqueueMessage(trx, {
+          merchantId,
+          customerId,
+          template: c.template,
+          dedupeKey: `campaign:${campaignId}:${customerId}`,
+          now,
+          campaignId,
+          holdout: true,
+          promoCapDays: c.capDays,
+          sender: c.sender,
+        });
+      }
+    }
+    await trx.updateTable("crm_campaigns").set({ holdout_drawn_at: now }).where("id", "=", campaignId).where("merchant_id", "=", merchantId).execute();
+    return "drawn";
+  });
+}
+
+/**
  * Customers a "Kirim lagi" of `sourceCampaignId` leaves out (ADR-069): those who ordered since the
  * first send of the chain started, and those still holding an active voucher from any send of it.
  */
-export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
+async function campaignChain(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<{ chain: string[]; firstStartedAt: Date | null }> {
   const chain: string[] = [];
   let firstStartedAt: Date | null = null;
   // A send again of a send again walks back to the first send; ten hops is far more than staff make.
@@ -803,6 +854,19 @@ export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCamp
     if (row.started_at) firstStartedAt = row.started_at;
     id = row.source_campaign_id;
   }
+  return { chain, firstStartedAt };
+}
+
+/** The comparison group of a "Kirim lagi" chain: whoever any send of it kept back (#587 item 5). */
+export async function chainHoldoutIds(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<Set<string>> {
+  const { chain } = await campaignChain(db, merchantId, sourceCampaignId);
+  if (!chain.length) return new Set();
+  const rows = await db.selectFrom("crm_messages").select("customer_id").distinct().where("merchant_id", "=", merchantId).where("campaign_id", "in", chain).where("status", "=", "holdout").execute();
+  return new Set(rows.map((r) => r.customer_id));
+}
+
+export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
+  const { chain, firstStartedAt } = await campaignChain(db, merchantId, sourceCampaignId);
   if (!chain.length || !firstStartedAt) return new Set();
   const [returned, holding] = await Promise.all([
     db

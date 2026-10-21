@@ -29,6 +29,8 @@ import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { HOLDOUT_MIN_GROUP, drawHoldout, holdoutSize } from "@/server/crm/holdout";
+import { promoAudience } from "@/server/crm/audience";
 import { PROMO_EXPIRED, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
@@ -49,6 +51,29 @@ const base = (over: Partial<QuickPromoInput> = {}): QuickPromoInput => ({
   attributionDays: 14,
   sendAt: null,
   ...over,
+});
+
+describe("the comparison group's size (#587 item 5, PM decision)", () => {
+  it("keeps nobody back under 20 people, and a fixed share from 20 on", () => {
+    expect(HOLDOUT_MIN_GROUP).toBe(20);
+    expect(holdoutSize(3, 10)).toBe(0);
+    expect(holdoutSize(19, 50)).toBe(0);
+    expect(holdoutSize(20, 10)).toBe(2);
+    expect(holdoutSize(25, 10)).toBe(2);
+    expect(holdoutSize(100, 10)).toBe(10);
+    expect(holdoutSize(100, 0)).toBe(0);
+  });
+
+  it("draws exactly that many whatever the seed, so the count never moves", () => {
+    const ids = Array.from({ length: 25 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const sizes = new Set(["a", "b", "c", "d", "e", "f"].map((seed) => drawHoldout(seed, ids, 10).size));
+    expect([...sizes]).toEqual([2]);
+    expect(drawHoldout("a", ids.slice(0, 3), 50).size).toBe(0);
+    // A send again keeps its source's people, where still eligible.
+    expect(drawHoldout("a", ids, 10, new Set([ids[4], "someone-else"]))).toEqual(new Set([ids[4]]));
+    // The source group stays back however few of the group remain.
+    expect(drawHoldout("a", ids.slice(0, 5), 10, new Set([ids[4]]))).toEqual(new Set([ids[4]]));
+  });
 });
 
 describe("one-screen promo input (#400)", () => {
@@ -363,6 +388,43 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     await expect(cancelCampaign(c, menu.merchantId, campaignId)).rejects.toThrow(/sudah terkirim atau dibatalkan/);
   });
 
+  it("shows the count that goes out on every opening, and draws the comparison group once, at send (#587 item 5)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-pembanding", 25, "08137800");
+    // Six openings of the screen, each with its own seed, as loadPromoScreen makes: one number.
+    const counts = new Set<string>();
+    for (const seed of ["s1", "s2", "s3", "s4", "s5", "s6"]) {
+      const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed });
+      counts.add(`${n.audience}/${n.heldOut}`);
+    }
+    expect([...counts]).toEqual(["23/2"]);
+
+    const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "draw-000000001", templateId: promoTemplate, holdoutPercent: 10, holdoutSeed: "f2f2f2f2-0000-4000-8000-000000000001" }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    const sent = await messagesOf(campaignId);
+    expect(sent.filter((m) => m.status === "holdout")).toHaveLength(2);
+    expect(sent.filter((m) => m.status === "queued")).toHaveLength(23);
+    const drawn = await c.selectFrom("crm_campaigns").select("holdout_drawn_at").where("id", "=", campaignId).executeTakeFirstOrThrow();
+    expect(drawn.holdout_drawn_at).toEqual(at(1, 1));
+
+    // A resumed tick finds the draw done and draws nobody new.
+    await c.updateTable("crm_campaigns").set({ status: "sending" }).where("id", "=", campaignId).execute();
+    await runDueCampaigns(c, at(1, 5));
+    const again = await messagesOf(campaignId);
+    expect(again.filter((m) => m.status === "holdout").map((m) => m.customer_id).sort()).toEqual(
+      sent.filter((m) => m.status === "holdout").map((m) => m.customer_id).sort(),
+    );
+    expect(again).toHaveLength(25);
+  });
+
+  it("sends to everyone in a group under 20 people, with Ukur hasilnya on (#587 item 5, reverse case)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-kecil", 3, "08137900");
+    const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed: "any" });
+    expect(n).toEqual({ audience: 3, heldOut: 0 });
+    const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "small-00000001", templateId: promoTemplate, holdoutPercent: 50 }), known, null, at(1));
+    await runDueCampaigns(c, at(1, 1));
+    expect((await messagesOf(campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
+  });
+
   it("never sends a promo queued more than 24 hours ago: Kedaluwarsa, tidak dikirim, not Gagal (#587 item 6)", async () => {
     expect(PROMO_EXPIRY_HOURS).toBe(24);
     const { menu, promoTemplate, known } = await merchantWith("promo-kedaluwarsa", 3, "08137600");
@@ -452,7 +514,6 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(new Set(second.filter((m) => m.status === "holdout").map((m) => m.customer_id))).toEqual(
       new Set([...held].filter((id) => reached.has(id))),
     );
-    for (const id of reached) expect(inHoldout(first.campaignId, id, 20)).toBe(held.has(id));
     const row = await c.selectFrom("crm_campaigns").select(["source_campaign_id", "holdout_seed"]).where("id", "=", again.campaignId).executeTakeFirstOrThrow();
     expect(row).toEqual({ source_campaign_id: first.campaignId, holdout_seed: first.campaignId });
 
@@ -490,6 +551,14 @@ describe("the sentence under Kirim (review 5588763881, minor)", () => {
     expect(promoAudienceNote({ ...state, scheduled: false })).toBe(
       "12 orang sudah disaring: setuju terima promo, punya nomor, belum dapat promo 7 hari terakhir. 2 orang lagi sengaja tidak dikirimi untuk mengukur hasil.",
     );
+  });
+
+  it("says a group under 20 people is sent to in full, without a measure (#587 item 5)", () => {
+    expect(promoAudienceNote({ audience: 3, heldOut: 0, capDays: 7, measure: true, scheduled: false })).toBe(
+      "3 orang sudah disaring: setuju terima promo, punya nomor, belum dapat promo 7 hari terakhir. Di bawah 20 orang, semua dikirimi dan hasilnya tidak diukur.",
+    );
+    expect(promoAudienceNote({ audience: 0, heldOut: 0, capDays: 7, measure: true, scheduled: false })).not.toMatch(/Di bawah/);
+    expect(promoAudienceNote({ audience: 3, heldOut: 0, capDays: 7, measure: false, scheduled: false })).not.toMatch(/Di bawah/);
   });
 
   it("promises no number and no 'hari terakhir' once a date is picked (the reverse case)", () => {

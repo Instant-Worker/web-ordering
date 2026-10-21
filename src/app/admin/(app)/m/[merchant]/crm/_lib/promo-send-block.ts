@@ -1,4 +1,4 @@
-import { NO_AUDIENCE } from "@/lib/crm/promo-copy";
+import { HOLDOUT_MIN_GROUP, NO_AUDIENCE } from "@/lib/crm/promo-copy";
 
 /**
  * Why "Kirim" on the promo screen is off, or null when it is on. The count on the screen is taken
@@ -34,7 +34,13 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
     return `Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor${cap}.${held}`;
   }
   const cap = state.capDays > 0 ? `, belum dapat promo ${state.capDays} hari terakhir` : "";
-  const held = state.measure && state.heldOut > 0 ? ` ${count(state.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : "";
+  const held =
+    state.measure && state.heldOut > 0
+      ? ` ${count(state.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.`
+      : // Under 20 people there is no comparison group (#587 item 5): say so rather than promise a measure.
+        state.measure && state.audience > 0 && state.audience < HOLDOUT_MIN_GROUP
+        ? ` Di bawah ${HOLDOUT_MIN_GROUP} orang, semua dikirimi dan hasilnya tidak diukur.`
+        : "";
   return `${count(state.audience)} orang sudah disaring: setuju terima promo, punya nomor${cap}.${held}`;
 }
 

@@ -5,3 +5,6 @@
 export const NO_AUDIENCE = "Belum ada pelanggan di kelompok ini yang bisa dikirimi.";
 export const NO_AUDIENCE_AGAIN =
   "Tidak ada pelanggan yang bisa dikirimi promo ini lagi: semuanya sudah datang lagi, masih memegang vouchernya, atau baru menerima promo.";
+
+/** A group under this many people gets no comparison group: everyone gets the promo (#587 item 5, PM decision). */
+export const HOLDOUT_MIN_GROUP = 20;
