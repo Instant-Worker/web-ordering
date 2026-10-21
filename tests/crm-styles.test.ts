@@ -31,7 +31,7 @@ import { saveSegment } from "@/server/crm/segments";
 import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
 import { PlatformError } from "@/server/platform/merchants";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -230,7 +230,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     ];
     const customers: string[] = [];
     for (const row of rows) {
-      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: row.phone, name: "Rani Putri", lines: [{ dish: "Kopi Susu" }], storeIndex: row.store, at: T0 }), T0);
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: row.phone, name: "Rani Putri", lines: [{ dish: "Kopi Susu" }], storeIndex: row.store, at: T0 }), T0, { rewardOnSale: ALWAYS_ON_SALE });
       const id = (await identifyCustomer(crm, menu.merchantId, { phone: row.phone }, T0))!.customerId;
       await recordConsent(crm, menu.merchantId, id, "whatsapp", true, "checkout", null, T0);
       customers.push(id);

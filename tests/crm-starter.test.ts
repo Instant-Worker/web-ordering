@@ -11,7 +11,7 @@ import { PROGRAM_MODES, STARTER_PRESETS, applyStarterPack, listSetupRuns, popula
 import { MESSAGE_STYLES, automationStyleKey, findStyle } from "@/server/crm/styles";
 import { issueVoucher } from "@/server/crm/vouchers";
 import { inTransaction } from "@/server/crm/db";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -131,7 +131,7 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
   it("switches off instead of deleting what was used before the undo", async () => {
     const [run] = await listSetupRuns(crm, menu.merchantId);
     expect(run.undoneAt).toBeNull();
-    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081380000001", name: "Rina", lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW);
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081380000001", name: "Rina", lines: [{ dish: "Kopi Susu" }], at: NOW }), NOW, { rewardOnSale: ALWAYS_ON_SALE });
     const customerId = (await identifyCustomer(crm, menu.merchantId, { phone: "081380000001" }, NOW))!.customerId;
     await inTransaction(crm, (trx) => issueVoucher(trx, { merchantId: menu.merchantId, programId: run.applied.voucherProgramId, customerId, reason: "reward", now: NOW }));
     const automation = await crm.selectFrom("crm_automations").select(["id", "template_id"]).where("id", "=", run.applied.automationIds[0]).executeTakeFirstOrThrow();
@@ -182,7 +182,7 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
     const shop = await fresh("starter-d");
     for (const [i, dish] of (["Croissant", "Croissant", "Americano"] as const).entries()) {
       const at = new Date(NOW.getTime() - (i + 1) * 86_400_000);
-      await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: `08139000000${i}`, name: "Tamu", lines: [{ dish }], at }), at);
+      await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: `08139000000${i}`, name: "Tamu", lines: [{ dish }], at }), at, { rewardOnSale: ALWAYS_ON_SALE });
     }
     expect(await popularDishIds(crm, shop.merchantId, NOW)).toEqual([shop.dishes["Croissant"].id, shop.dishes["Americano"].id]);
     expect(await popularDishIds(crm, other.merchantId, NOW)).toEqual([]);
@@ -214,7 +214,7 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
     it("refuses the stamp preset once a customer holds points, though the programme was never saved (PM CRM, 22:49)", async () => {
       const m = await fresh("starter-stempel-terkunci");
       const phone = "081299970001";
-      await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: NOW }), NOW);
+      await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu", qty: 2 }], at: NOW }), NOW, { rewardOnSale: ALWAYS_ON_SALE });
       const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, NOW))!.customerId;
       await expect(applyStarterPack(crm, m.merchantId, stampInput(m, "starter-stamp-locked"), names(m), NOW)).rejects.toThrow(PROGRAM_MODE_LOCKED);
       const after = await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", customerId).executeTakeFirstOrThrow();

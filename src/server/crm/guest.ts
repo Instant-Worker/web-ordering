@@ -4,7 +4,7 @@ import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
-import { fillStampCardsAfterVerification, nextStampExpiry, openStamps, type RewardOnSale } from "./stamps";
+import { fillStampCardsAfterVerification, nextStampExpiry, openStamps, stampRewardIsOnSale, type RewardOnSale } from "./stamps";
 import type { DiscountType } from "./vouchers";
 
 /*
@@ -135,7 +135,8 @@ const SESSION_TOKEN = /^svg_[A-Za-z0-9_-]{43}$/;
 /** Starts a guest session for a number. Returns the token for the cookie; only its hash is stored. */
 export async function startGuestSession(
   db: CrmConn,
-  input: { merchantId: string; phone: string; verified: boolean; now: Date; rewardOnSale?: RewardOnSale },
+  /** `rewardOnSale` is required for a verified number, which can issue a waiting stamp card (T-31). */
+  input: { merchantId: string; phone: string; now: Date } & ({ verified: true; rewardOnSale: RewardOnSale } | { verified: false; rewardOnSale: null }),
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = `svg_${randomBytes(32).toString("base64url")}`;
   const expiresAt = new Date(input.now.getTime() + GUEST_SESSION_DAYS * 86_400_000);
@@ -191,7 +192,7 @@ export async function purgeGuestSessions(db: CrmConn, now: Date): Promise<number
 }
 
 /** Marks this one phone number of the merchant's member verified, when a member has it. */
-export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date, rewardOnSale?: RewardOnSale): Promise<void> {
+export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date, rewardOnSale: RewardOnSale): Promise<void> {
   await db
     .updateTable("crm_identities")
     .set({ verified_at: now })
@@ -258,7 +259,8 @@ export interface GuestMember {
    * Stamp mode (#405): the stamps on the current card. A full card turns into a voucher by itself;
    * `waitingVerification` is a full card held until the number is verified.
    */
-  stampCard: { filled: number; perCard: number; waitingVerification: boolean } | null;
+  /** waitingReward: full, but the reward item is Habis or not sold at this branch, so the stamps wait (#573 U-A). */
+  stampCard: { filled: number; perCard: number; waitingVerification: boolean; waitingReward: boolean } | null;
 }
 
 export interface GuestLoyalty {
@@ -281,7 +283,10 @@ const atStore = (storeIds: string[] | null, storeId: string) => !storeIds || sto
  * the next one, the points expiring first, their vouchers that work at this store and are not on
  * another open order, and the rewards their tier may buy here.
  */
-export async function guestLoyalty(db: CrmConn, input: { merchantId: string; storeId: string; phone: string; now: Date }): Promise<GuestLoyalty> {
+export async function guestLoyalty(
+  db: CrmConn,
+  input: { merchantId: string; storeId: string; phone: string; now: Date; /** Whether the stamp reward is on sale at this branch (T-31). Required. */ rewardOnSale: RewardOnSale },
+): Promise<GuestLoyalty> {
   const { merchantId, storeId, now } = input;
   const program = (await readProgram(db, merchantId)) ?? { merchantId, ...DEFAULT_PROGRAM };
   const base = { active: program.isActive, requiresVerification: program.redeemRequiresVerified, mode: program.mode, stampsPerCard: program.stampsPerCard };
@@ -327,20 +332,19 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
 
   const live = stamps ? await openStamps(db, merchantId, customerId, now) : 0;
   const nextExpiry = stamps ? await nextStampExpiry(db, merchantId, customerId, now) : customer.nextExpiry;
-  const stampCard = stamps
-    ? {
-        filled: Math.min(live, program.stampsPerCard),
-        perCard: program.stampsPerCard,
-        waitingVerification: live >= program.stampsPerCard && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId)),
-      }
-    : null;
+  const full = stamps && live >= program.stampsPerCard;
+  const waitingVerification = full && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId));
+  // A full card that is not waiting for a number waits for the reward to be on sale here (#573 U-A).
+  const waitingReward = full && !waitingVerification && !(await stampRewardIsOnSale(db, merchantId, program, input.rewardOnSale));
+  const stampCard = stamps ? { filled: Math.min(live, program.stampsPerCard), perCard: program.stampsPerCard, waitingVerification, waitingReward } : null;
   // No levels in stamp mode (#557 QA S4): a stamp has no multiplier, so there is nothing to climb to.
   const nextTier = customer.nextTier && !stamps ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
   return {
     ...base,
     member: {
       firstName: customer.name?.trim().split(/\s+/)[0] || null,
-      points: customer.pointsBalance,
+      // In stamp mode the live stamps, the number the card draws (review 5594572092, minor 2).
+      points: stamps ? live : customer.pointsBalance,
       pointsValue: customer.pointsValue,
       tier: customer.tier && !stamps ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
       nextTier,

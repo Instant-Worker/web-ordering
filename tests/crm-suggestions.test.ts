@@ -20,7 +20,7 @@ import {
   sendSuggestion,
   switchOnPointsReminder,
 } from "@/server/crm/suggestions";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -144,7 +144,7 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
       const days = i < loyal ? [0, 1, 2] : [39];
       let customerId = "";
       for (const d of days) {
-        const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(d) }), at(d));
+        const r = await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(d) }), at(d), { rewardOnSale: ALWAYS_ON_SALE });
         customerId = r.customerId!;
       }
       await recordConsent(c, menu.merchantId, customerId, "whatsapp", true, "checkout", null, at(0));

@@ -10,7 +10,7 @@ import { OpenWaSessionDown } from "@/server/crm/providers/openwa";
 import { ProviderError, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import { PROMO_STOP_LINE, waGuardConfig } from "@/server/crm/wa-guard";
 import { liveWhatsAppGuard, promoGate, promoGateView, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -51,7 +51,7 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     const phone = `+62812990${String(++seq).padStart(5, "0")}`;
     const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, T0))!.customerId;
     await recordConsent(crm, m.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
-    if (storeIndex !== undefined) await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu" }], storeIndex, at: T0 }), T0);
+    if (storeIndex !== undefined) await applyOrderSnapshot(crm, orderSnapshot(m, { phone, lines: [{ dish: "Kopi Susu" }], storeIndex, at: T0 }), T0, { rewardOnSale: ALWAYS_ON_SALE });
     return { customerId, phone };
   };
   let tick = 0;

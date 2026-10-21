@@ -28,7 +28,7 @@ import { computeAffinities, getRecommendations, identifySession, recordBehavior,
 import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
 import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -81,9 +81,9 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("merges two profiles when an order shows the phone of one and the email of the other", async () => {
       const byPhone = await customerOf("081234567803");
-      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081234567803", lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(0) }), at(0));
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone: "081234567803", lines: [{ dish: "Kopi Susu", qty: 2 }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       const byEmail = (await identifyCustomer(crm, menu.merchantId, { email: "Dimas@Example.com" }, at(1)))!.customerId;
-      await applyOrderSnapshot(crm, orderSnapshot(menu, { email: "dimas@example.com", lines: [{ dish: "Croissant" }], at: at(1) }), at(1));
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { email: "dimas@example.com", lines: [{ dish: "Croissant" }], at: at(1) }), at(1), { rewardOnSale: ALWAYS_ON_SALE });
       const merged = await identifyCustomer(crm, menu.merchantId, { phone: "081234567803", email: "dimas@example.com" }, at(2));
       expect(merged?.customerId).toBe(byPhone);
       expect(merged?.mergedIds).toEqual([byEmail]);
@@ -110,12 +110,12 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
   describe("orders, points and tiers", () => {
     it("earns only when the order is completed, once, however often it is replayed", async () => {
       const snap = orderSnapshot(menu, { phone: "081234567810", lines: [{ dish: "Nasi Ayam Sambal Matah" }, { dish: "Es Teh Lemon" }], status: "placed", at: at(0) });
-      const first = await applyOrderSnapshot(crm, snap, at(0));
+      const first = await applyOrderSnapshot(crm, snap, at(0), { rewardOnSale: ALWAYS_ON_SALE });
       expect(first).toMatchObject({ pointsDelta: 0, firstOrder: false });
       const done = { ...snap, status: "completed", completedAt: at(0, 1) };
-      const second = await applyOrderSnapshot(crm, done, at(0, 1));
+      const second = await applyOrderSnapshot(crm, done, at(0, 1), { rewardOnSale: ALWAYS_ON_SALE });
       expect(second).toMatchObject({ pointsDelta: 6, firstOrder: true });
-      for (let i = 0; i < 3; i++) expect((await applyOrderSnapshot(crm, done, at(0, 2))).pointsDelta).toBe(0);
+      for (let i = 0; i < 3; i++) expect((await applyOrderSnapshot(crm, done, at(0, 2), { rewardOnSale: ALWAYS_ON_SALE })).pointsDelta).toBe(0);
       // An older state delivered late does not take points back while the order stays completed.
       const detail = await profile(second.customerId!);
       expect(detail).toMatchObject({ pointsBalance: 6, orderCount: 1, totalSpent: 68000 });
@@ -123,16 +123,16 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("does not create a profile for an unpaid order that expired", async () => {
       const snap = orderSnapshot(menu, { phone: "081234567811", lines: [{ dish: "Americano" }], status: "expired", paymentStatus: "unpaid", at: at(0) });
-      expect((await applyOrderSnapshot(crm, snap, at(0))).skipped).toBe("not_placed");
+      expect((await applyOrderSnapshot(crm, snap, at(0), { rewardOnSale: ALWAYS_ON_SALE })).skipped).toBe("not_placed");
       expect((await listCustomers(crm, menu.merchantId, { search: "081234567811" })).total).toBe(0);
     });
 
     it("takes points back in proportion on a partial refund and all of them on a full refund", async () => {
       const snap = orderSnapshot(menu, { phone: "081234567812", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }); // 110.000 → 11
-      const { customerId } = await applyOrderSnapshot(crm, snap, at(0));
-      await applyOrderSnapshot(crm, { ...snap, paymentStatus: "partially_refunded", refundedAmount: 55000 }, at(1));
+      const { customerId } = await applyOrderSnapshot(crm, snap, at(0), { rewardOnSale: ALWAYS_ON_SALE });
+      await applyOrderSnapshot(crm, { ...snap, paymentStatus: "partially_refunded", refundedAmount: 55000 }, at(1), { rewardOnSale: ALWAYS_ON_SALE });
       expect((await profile(customerId!))?.pointsBalance).toBe(5);
-      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(2));
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(2), { rewardOnSale: ALWAYS_ON_SALE });
       expect(await profile(customerId!)).toMatchObject({ pointsBalance: 0, totalSpent: 0, orderCount: 0 });
       const ledger = await listLedger(crm, menu.merchantId, customerId!);
       expect(ledger.map((e) => [e.kind, e.points])).toEqual([
@@ -152,8 +152,8 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
           await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified });
           for (const verified of [false, true]) {
             const phone = `08123456788${index++}`;
-            if (verified) await markVerified(crm, menu.merchantId, await customerOf(phone), "phone", at(0));
-            const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0)); // 110.000 → 11
+            if (verified) await markVerified(crm, menu.merchantId, await customerOf(phone), "phone", at(0), ALWAYS_ON_SALE);
+            const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE }); // 110.000 → 11
             expect(result.pointsDelta, `switch ${redeemRequiresVerified}, verified ${verified}`).toBe(11);
             expect((await profile(result.customerId!))?.pointsBalance).toBe(11);
           }
@@ -166,10 +166,10 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("records the points a refund could not take back because they were spent, keeping the refund's note (#370, R-STU-16-17)", async () => {
       const snap = orderSnapshot(menu, { phone: "081234567870", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }); // 110.000 → 11
-      const { customerId } = await applyOrderSnapshot(crm, snap, at(0));
+      const { customerId } = await applyOrderSnapshot(crm, snap, at(0), { rewardOnSale: ALWAYS_ON_SALE });
       // 8 of the 11 points are spent before the refund.
       await adjustPoints(crm, { merchantId: menu.merchantId, customerId: customerId!, points: -8, note: "Dipakai di kasir", membershipId: crypto.randomUUID(), now: at(0, 1) });
-      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(1));
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(1), { rewardOnSale: ALWAYS_ON_SALE });
       expect((await profile(customerId!))?.pointsBalance).toBe(0);
       const ledger = await listLedger(crm, menu.merchantId, customerId!);
       expect(ledger[0]).toMatchObject({ kind: "reverse", points: -3, note: "Pesanan dibatalkan atau di-refund. Poin kurang 8; sudah dipakai sebelumnya." });
@@ -178,13 +178,13 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("writes the refund to the points history even when the balance is already 0 (#370, R-STU-16-17)", async () => {
       const snap = orderSnapshot(menu, { phone: "081234567871", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }); // 110.000 → 11
-      const { customerId } = await applyOrderSnapshot(crm, snap, at(0));
+      const { customerId } = await applyOrderSnapshot(crm, snap, at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await adjustPoints(crm, { merchantId: menu.merchantId, customerId: customerId!, points: -11, note: "Dipakai di kasir", membershipId: crypto.randomUUID(), now: at(0, 1) });
       // A partial refund first, then the rest: each is a row in the history, though nothing is left to take.
-      await applyOrderSnapshot(crm, { ...snap, paymentStatus: "partially_refunded", refundedAmount: 55000 }, at(1));
-      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(2));
+      await applyOrderSnapshot(crm, { ...snap, paymentStatus: "partially_refunded", refundedAmount: 55000 }, at(1), { rewardOnSale: ALWAYS_ON_SALE });
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(2), { rewardOnSale: ALWAYS_ON_SALE });
       // The same snapshot again changes nothing: the rows are idempotent.
-      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(3));
+      await applyOrderSnapshot(crm, { ...snap, status: "refunded", paymentStatus: "refunded", refundedAmount: 110000 }, at(3), { rewardOnSale: ALWAYS_ON_SALE });
       expect((await profile(customerId!))?.pointsBalance).toBe(0);
       const ledger = await listLedger(crm, menu.merchantId, customerId!);
       expect(ledger.map((e) => [e.kind, e.points, e.note])).toEqual([
@@ -200,20 +200,20 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const phone = "081234567813";
       let last = null;
       for (let i = 0; i < 18; i++) {
-        last = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(i) }), at(i));
+        last = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(i) }), at(i), { rewardOnSale: ALWAYS_ON_SALE });
       }
       const customerId = last!.customerId!;
       const tiers = await listTiers(crm, menu.merchantId);
       let detail = await profile(customerId, at(18));
       expect(detail?.totalSpent).toBe(990000);
       expect(detail?.tier?.name).toBe("Pelanggan");
-      const upgrade = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(18) }), at(18));
+      const upgrade = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(18) }), at(18), { rewardOnSale: ALWAYS_ON_SALE });
       expect(upgrade.tierChanges).toEqual([expect.objectContaining({ customerId, toTierId: tiers[1].id, upgraded: true })]);
       detail = await profile(customerId, at(18));
       expect(detail?.tier?.name).toBe("Silver");
       expect(detail?.nextTier?.name).toBe("Gold");
       // The next order earns 1.25x: 55.000 → 5.5 → 6 points (rounded down to whole points, 6.875 → 6).
-      const faster = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(19) }), at(19));
+      const faster = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(19) }), at(19), { rewardOnSale: ALWAYS_ON_SALE });
       expect(faster.pointsDelta).toBe(6);
       // A year later the old orders leave the window and the customer drops back.
       const { reevaluateAllTiers } = await import("@/server/crm/program");
@@ -252,7 +252,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     beforeAll(async () => {
       for (let i = 0; i < 5; i++) {
-        await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(i) }), at(i)); // 22 each
+        await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 4 }], at: at(i) }), at(i), { rewardOnSale: ALWAYS_ON_SALE }); // 22 each
       }
       customerId = await customerOf(phone);
     });
@@ -261,7 +261,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await expect(holdPointsForOrder(crm, { merchantId: menu.merchantId, customerId, orderId: crypto.randomUUID(), points: 100, orderSubtotal: 100000, now: at(6) })).rejects.toThrow(
         /Verifikasi/,
       );
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(6));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(6), ALWAYS_ON_SALE);
     });
 
     it("holds, then commits when the order is paid, and gives points back when it is cancelled", async () => {
@@ -273,10 +273,10 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       // Silver by now (1.1 million spent), so 46.000 earns 4.6 x 1.25 = 5 points.
       expect((await profile(customerId, at(6)))?.tier?.name).toBe("Silver");
       const snap = orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Kopi Susu", qty: 2 }], discount: 10000, at: at(6) });
-      await applyOrderSnapshot(crm, snap, at(6));
+      await applyOrderSnapshot(crm, snap, at(6), { rewardOnSale: ALWAYS_ON_SALE });
       expect((await profile(customerId, at(6)))?.pointsBalance).toBe(10 + 5);
       // Cancelled afterwards: the 100 points come back, the order's own 5 go.
-      await applyOrderSnapshot(crm, { ...snap, status: "cancelled", completedAt: null }, at(7));
+      await applyOrderSnapshot(crm, { ...snap, status: "cancelled", completedAt: null }, at(7), { rewardOnSale: ALWAYS_ON_SALE });
       expect((await profile(customerId, at(7)))?.pointsBalance).toBe(110);
       // The returned points keep the expiry of the newest points spent, not a fresh year.
       const restored = await crm.selectFrom("crm_point_transactions as t").innerJoin("crm_point_lots as l", "l.earn_transaction_id", "t.id").select("l.expires_at").where("t.reference", "=", orderId).where("t.kind", "=", "restore").executeTakeFirstOrThrow();
@@ -350,7 +350,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
     const phone = "081234567830";
 
     beforeAll(async () => {
-      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       customerId = await customerOf(phone);
     });
 
@@ -370,7 +370,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await applyOrderSnapshot(
         crm,
         orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }, { dish: "Nasi Ayam Sambal Matah" }, { dish: "Es Teh Lemon" }], discount: 25000, at: at(2) }),
-        at(2),
+        at(2), { rewardOnSale: ALWAYS_ON_SALE }
       );
       expect(await checkVoucher(crm, { ...ctx, subtotal: 120000, now: at(3) })).toMatchObject({ ok: false });
     });
@@ -384,9 +384,9 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const orderId = crypto.randomUUID();
       await holdVoucherForOrder(crm, { ...ctx, holdUntil: null, orderId });
       const snap = orderSnapshot(menu, { orderId, phone, lines: [{ dish: "Kopi Susu" }], discount: 10000, at: at(3) });
-      await applyOrderSnapshot(crm, snap, at(3));
+      await applyOrderSnapshot(crm, snap, at(3), { rewardOnSale: ALWAYS_ON_SALE });
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: false });
-      await applyOrderSnapshot(crm, { ...snap, status: "cancelled", completedAt: null }, at(4));
+      await applyOrderSnapshot(crm, { ...snap, status: "cancelled", completedAt: null }, at(4), { rewardOnSale: ALWAYS_ON_SALE });
       expect(await checkVoucher(crm, { ...ctx, now: at(4) })).toMatchObject({ ok: true, discount: 10000 });
     });
 
@@ -460,7 +460,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("trades points for a reward voucher", async () => {
       const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Gratis Croissant", discountType: "free_dish", value: 0, freeDishId: menu.dishes.Croissant.id, minSpend: 0, pointsCost: 5, perCustomerLimit: 3 });
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(5));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(5), ALWAYS_ON_SALE);
       const before = (await profile(customerId, at(5)))!.pointsBalance;
       const reward = await redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(5) });
       expect(reward.pointsSpent).toBe(5);
@@ -500,7 +500,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const customers: string[] = [];
       for (let i = 0; i < 60; i++) {
         const phone = `08133300${String(i).padStart(4, "0")}`;
-        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: `Pelanggan ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: `Pelanggan ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         customers.push(r.customerId!);
         if (i % 4 !== 0) await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       }
@@ -569,13 +569,13 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const phoneOf = async (id: string) =>
         (await c.selectFrom("crm_identities").select("value").where("customer_id", "=", id).executeTakeFirstOrThrow()).value;
       for (const id of queuedIds.slice(0, Math.floor(queuedIds.length / 2))) {
-        await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(id), lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(4) }), at(4));
+        await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(id), lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(4) }), at(4), { rewardOnSale: ALWAYS_ON_SALE });
       }
       for (const id of holdoutIds.slice(0, Math.floor(holdoutIds.length / 4))) {
-        await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(id), lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(4) }), at(4));
+        await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(id), lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(4) }), at(4), { rewardOnSale: ALWAYS_ON_SALE });
       }
       // An order after the window does not count.
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(queuedIds.at(-1)!), lines: [{ dish: "Kopi Susu" }], at: at(20) }), at(20));
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: await phoneOf(queuedIds.at(-1)!), lines: [{ dish: "Kopi Susu" }], at: at(20) }), at(20), { rewardOnSale: ALWAYS_ON_SALE });
       const report = (await campaignReport(c, merchant.merchantId, campaignId))!;
       expect(report.treated).toMatchObject({ customers: queuedIds.length, converted: Math.floor(queuedIds.length / 2), revenue: Math.floor(queuedIds.length / 2) * 55000 });
       expect(report.holdout).toMatchObject({ customers: holdoutIds.length, converted: Math.floor(holdoutIds.length / 4) });
@@ -596,11 +596,11 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const tierUp = await saveAutomation(c, merchant.merchantId, null, { name: "Naik tier", trigger: "tier_upgraded", days: 0, templateId: await template("Selamat, kamu {{tier}}!", "transactional"), voucherProgramId: null, cooldownDays: 0, isActive: true });
 
       const phone = "081344400001";
-      const first = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: "Sari", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 20 }], at: at(0) }), at(0));
+      const first = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: "Sari", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 20 }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       const id = first.customerId!;
       await recordConsent(c, merchant.merchantId, id, "whatsapp", true, "checkout", null, at(0));
       await c.updateTable("crm_customers").set({ birth_date: "1995-03-20" }).where("id", "=", id).execute();
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(1) }), at(1));
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(1) }), at(1), { rewardOnSale: ALWAYS_ON_SALE });
       const byAutomation = async (automationId: string) =>
         c.selectFrom("crm_messages").select(["status", "body", "suppressed_reason"]).where("automation_id", "=", automationId).execute();
       expect(await byAutomation(welcome)).toEqual([expect.objectContaining({ status: "queued", body: "Terima kasih Sari" })]);
@@ -621,7 +621,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await runScheduledAutomations(c, at(40));
       expect(await byAutomation(winback)).toHaveLength(1);
       // A new order and a new lapse inside the 45-day cooldown: still only one.
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(41) }), at(41));
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(41) }), at(41), { rewardOnSale: ALWAYS_ON_SALE });
       await runScheduledAutomations(c, at(73));
       expect(await byAutomation(winback)).toHaveLength(1);
       await runScheduledAutomations(c, at(90));
@@ -649,7 +649,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
         for (let k = 0; k < 3; k++) {
           const lines = i % 2 === 0 ? [{ dish: "Kopi Susu", large: i % 4 === 0 }, { dish: "Croissant" }] : [{ dish: "Rice Bowl Beef Teriyaki" }, { dish: "Es Teh Lemon" }];
           if (i % 5 === 0) lines.push({ dish: "Kentang Goreng" });
-          await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines, at: at(k * 7 + (i % 7)) }), at(k * 7 + (i % 7)));
+          await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines, at: at(k * 7 + (i % 7)) }), at(k * 7 + (i % 7)), { rewardOnSale: ALWAYS_ON_SALE });
         }
       }
       const scores = await computeAffinities(c, merchant.merchantId, at(30));
@@ -709,7 +709,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const croissant = shown.find((r) => r.dishId === d.Croissant.id)!;
       expect(await recordOfferOutcome(c, merchant.merchantId, croissant.impressionId, "accepted", at(31))).toBe(true);
       expect(await recordOfferOutcome(c, merchant.merchantId, croissant.impressionId, "dismissed", at(31))).toBe(false);
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081355500002", lines: [{ dish: "Kopi Susu" }, { dish: "Croissant", qty: 2 }], at: new Date(at(31).getTime() + 10 * 60_000) }), at(31));
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081355500002", lines: [{ dish: "Kopi Susu" }, { dish: "Croissant", qty: 2 }], at: new Date(at(31).getTime() + 10 * 60_000) }), at(31), { rewardOnSale: ALWAYS_ON_SALE });
       const impression = await c.selectFrom("crm_offer_impressions").select(["outcome", "added_revenue"]).where("id", "=", croissant.impressionId).executeTakeFirstOrThrow();
       expect(impression).toEqual({ outcome: "purchased", added_revenue: "54000" });
     });
@@ -794,7 +794,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       ];
       for (const [i, p] of plan.entries()) {
         for (const d of p.orders) {
-          await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08136660${i}000`, lines: [{ dish: "Kopi Susu" }], source: p.source, at: at(d) }), at(d));
+          await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08136660${i}000`, lines: [{ dish: "Kopi Susu" }], source: p.source, at: at(d) }), at(d), { rewardOnSale: ALWAYS_ON_SALE });
         }
       }
       const counts = Object.fromEntries(await Promise.all(SEGMENT_PRESETS.map(async (p) => [p.key, await countSegment(c, merchant.merchantId, p.rules, now)])));
@@ -806,7 +806,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
   describe("privacy and reporting", () => {
     it("erases a customer's personal data but keeps the sales numbers", async () => {
       const phone = "081234567899";
-      const r = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, email: "hapus@example.com", name: "Hapus Saya", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      const r = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, email: "hapus@example.com", name: "Hapus Saya", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await eraseCustomer(crm, menu.merchantId, r.customerId!, crypto.randomUUID(), at(1));
       expect(await getCustomer(crm, menu.merchantId, r.customerId!)).toMatchObject({ name: null, identities: [], pointsBalance: 0 });
       expect(await crm.selectFrom("crm_orders").select("id").where("customer_id", "=", r.customerId!).execute()).toHaveLength(1);
@@ -834,7 +834,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const merchant = await seedMerchant(db, "jadwal");
       const c = crmDb(db);
       for (let i = 0; i < 40; i++) {
-        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133400${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133400${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       }
       const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(1));
@@ -888,7 +888,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const merchant = await seedMerchant(db, "voucher-habis");
       const c = crmDb(db);
       for (let i = 0; i < 3; i++) {
-        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133500${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133500${String(i).padStart(4, "0")}`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       }
       const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo kilat", at(1)));
@@ -906,7 +906,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       expect(messages).toHaveLength(3);
       expect(messages.every((m) => m.status === "suppressed" && m.suppressed_reason === "voucher_unavailable")).toBe(true);
 
-      const late = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081335009999", lines: [{ dish: "Kopi Susu" }], at: at(3) }), at(3));
+      const late = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081335009999", lines: [{ dish: "Kopi Susu" }], at: at(3) }), at(3), { rewardOnSale: ALWAYS_ON_SALE });
       expect(late.firstOrder).toBe(true);
       expect(await ledgerViolations(c, merchant.merchantId)).toEqual([]);
     });
@@ -915,7 +915,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const merchant = await seedMerchant(db, "batal-kampanye");
       const c = crmDb(db);
       for (let i = 0; i < 4; i++) {
-        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133600${String(i).padStart(4, "0")}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+        const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `08133600${String(i).padStart(4, "0")}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       }
       const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo", null));
@@ -938,13 +938,13 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const c = crmDb(db);
       const phone = "081336000001";
       const orderId = crypto.randomUUID();
-      const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { orderId, phone, email: "hapus2@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      const r = await applyOrderSnapshot(c, orderSnapshot(merchant, { orderId, phone, email: "hapus2@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await eraseCustomer(c, merchant.merchantId, r.customerId!, null, at(1));
 
       const refund = await applyOrderSnapshot(
         c,
         orderSnapshot(merchant, { orderId, phone, email: "hapus2@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0), refunded: 5000 }),
-        at(2),
+        at(2), { rewardOnSale: ALWAYS_ON_SALE }
       );
       expect(refund.skipped).toBe("customer_erased");
       const people = await c.selectFrom("crm_customers").select(["id", "status", "full_name"]).where("merchant_id", "=", merchant.merchantId).execute();
@@ -958,7 +958,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const a = await seedMerchant(db, "izin-a");
       const b = await seedMerchant(db, "izin-b");
       const c = crmDb(db);
-      const r = await applyOrderSnapshot(c, orderSnapshot(a, { phone: "081337000001", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+      const r = await applyOrderSnapshot(c, orderSnapshot(a, { phone: "081337000001", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       await expect(recordConsent(c, b.merchantId, r.customerId!, "whatsapp", true, "studio", null, at(1))).rejects.toMatchObject({ code: "not_found" });
     });
   });

@@ -16,6 +16,9 @@ import { adjustPoints, holdPointsForOrder } from "@/server/crm/points";
 import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
 import { issueVoucher, releaseExpiredVoucherHolds, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
+/** The stamp reward is on sale everywhere: these tests are not about T-31. */
+const ALWAYS_ON_SALE = async () => true;
+
 vi.mock("server-only", () => ({}));
 
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
@@ -125,7 +128,7 @@ describe.skipIf(!testDatabaseUrl)("guest points and vouchers on orders paid onli
   async function guest(options: { voucher?: boolean } = {}) {
     const phone = `+62813000${String(phoneSeq++).padStart(4, "0")}`;
     const customerId = (await identifyCustomer(crm, MERCHANT, { phone, name: "Rani Putri" }, minutes(-60)))!.customerId;
-    const { token } = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: minutes(-5) });
+    const { token } = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: minutes(-5), rewardOnSale: ALWAYS_ON_SALE });
     let code: string | null = null;
     if (options.voucher !== false) {
       const programId = await saveVoucherProgram(crm, MERCHANT, null, voucherProgram);

@@ -13,7 +13,7 @@ import { listMemberReport, memberReportCsv, parseMemberFilters } from "@/server/
 import { ensureProgram } from "@/server/crm/program";
 import { monthStart } from "@/server/crm/time";
 import { listCustomerVouchers, listVoucherPrograms, voidVoucher } from "@/server/crm/vouchers";
-import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -96,7 +96,7 @@ describe.skipIf(!testDatabaseUrl)("customer list filters and Beri voucher agains
   });
 
   const order = async (menu: Menu, phone: string, at: Date, storeIndex = 0) =>
-    (await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${phone.slice(-3)}`, lines: [{ dish: "Kopi Susu" }], at, storeIndex }), at)).customerId!;
+    (await applyOrderSnapshot(c, orderSnapshot(menu, { phone, name: `Tamu ${phone.slice(-3)}`, lines: [{ dish: "Kopi Susu" }], at, storeIndex }), at, { rewardOnSale: ALWAYS_ON_SALE })).customerId!;
 
   const known = (menu: Menu) => ({
     dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)),

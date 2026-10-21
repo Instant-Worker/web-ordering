@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
-import { loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadStoreNames } from "@/server/crm-bridge";
 import { reportContact } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
 import {
@@ -19,7 +19,6 @@ import {
 } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { loyaltyWords } from "@/server/crm/labels";
-import { readProgram } from "@/server/crm/program";
 import { CountUp } from "../../_ui/CountUp";
 import { ExportLink, ReportPager } from "../../_ui/ReportParts";
 import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
@@ -64,7 +63,8 @@ export default async function PointsReportPage({
     pointsSummary(crm, access.merchantId, filters, storeScope),
     listPointLedger(crm, access.merchantId, filters, { scope: storeScope, page, pageSize: PAGE_SIZE }),
     loadStoreNames(getDb(), access.merchantId),
-    readProgram(crm, access.merchantId),
+    // Not readProgram: the layout's row may not exist yet on a first visit (#575).
+    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
   // Stamp mode (#405) names the same ledger in stempel.
   const words = loyaltyWords(program?.mode ?? "points");

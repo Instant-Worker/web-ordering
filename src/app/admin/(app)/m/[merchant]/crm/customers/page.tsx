@@ -12,6 +12,9 @@ import { TabPages } from "../_ui/TabPages";
 import { crmDb } from "@/server/crm/db";
 import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
 import { listTiers } from "@/server/crm/program";
+import { liveStampCounts } from "@/server/crm/stamps";
+import { ensureMerchantProgram } from "@/server/crm-bridge";
+import { ListLoyaltyCells, ListLoyaltyHead, PanelLoyaltyFacts } from "../_ui/LoyaltyFacts";
 import { avatarColor, customerSummary, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
 export const metadata = { title: "Daftar pelanggan · Servana Studio" };
@@ -46,12 +49,21 @@ export default async function CustomersPage({
   // The customer open beside the list on a wide screen (#544, design crm-d2): the same query, scope
   // and masking as their own page.
   const panelId = panelCustomerId(query.pelanggan);
+  // The programme is read first because it decides what "Poin terbanyak" means: in stamp mode the
+  // column shows live stamps, so the ordering must be the live count too (#574 review).
+  const program = await ensureMerchantProgram(getDb(), access.merchantId);
+  const stampMode = program.mode === "stamps";
+  const listSort = stampMode && sort === "points" ? "stamps" : sort;
   const [result, mayExport, panelCustomer] = await Promise.all([
-    listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
+    listCustomers(crm, access.merchantId, { search: query.q, tierId, sort: listSort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
     customerExportAllowed(access),
     panelId ? getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view) : Promise.resolve(null),
   ]);
   const panel = panelCustomer && panelCustomer.status !== "merged" ? panelCustomer : null;
+  const live = stampMode
+    ? await liveStampCounts(crm, access.merchantId, [...result.items.map((c) => c.id), ...(panel ? [panel.id] : [])], new Date())
+    : new Map<string, number>();
+  const loyaltyCount = (c: { id: string; pointsBalance: number }) => (stampMode ? (live.get(c.id) ?? 0) : c.pointsBalance);
   const contactOf = (c: { phone: string | null; email: string | null }) =>
     c.phone ? (fullContact ? contactFor("phone", c.phone, "full") : c.phone) : c.email ?? "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
@@ -80,6 +92,7 @@ export default async function CustomersPage({
           Cari
           <input type="search" name="q" defaultValue={query.q ?? ""} placeholder="Nama, nomor HP, atau email" />
         </label>
+        {stampMode ? null : (
         <label>
           Level
           <select name="tier" defaultValue={tierId ?? ""}>
@@ -91,12 +104,13 @@ export default async function CustomersPage({
             ))}
           </select>
         </label>
+        )}
         <label>
           Urutkan
           <select name="sort" defaultValue={sort}>
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>
-                {s.label}
+                {stampMode && s.value === "points" ? "Stempel terbanyak" : s.label}
               </option>
             ))}
           </select>
@@ -156,10 +170,7 @@ export default async function CustomersPage({
               <thead>
                 <tr>
                   <th scope="col">Pelanggan</th>
-                  <th scope="col">Level</th>
-                  <th scope="col" className="crm-num">
-                    Poin
-                  </th>
+                  <ListLoyaltyHead stampMode={stampMode} />
                   <th scope="col" className="crm-num crm-hide-sm">
                     Pesanan
                   </th>
@@ -185,8 +196,7 @@ export default async function CustomersPage({
                         </span>
                       </CustomerRowLink>
                     </td>
-                    <td>{c.tierName && <span className="crm-chip" style={{ "--chip": c.tierColor ?? undefined } as CSSProperties}>{c.tierName}</span>}</td>
-                    <td className="crm-num">{formatNumber(c.pointsBalance)}</td>
+                    <ListLoyaltyCells stampMode={stampMode} tierName={c.tierName} tierColor={c.tierColor} count={loyaltyCount(c)} />
                     <td className="crm-num crm-hide-sm">{formatNumber(c.orderCount)}</td>
                     <td className="crm-num crm-hide-sm">{formatIdr(c.totalSpent)}</td>
                     <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
@@ -214,14 +224,7 @@ export default async function CustomersPage({
               </ul>
             )}
             <dl className="crm-side-facts">
-              <div>
-                <dt>Level</dt>
-                <dd>{panel.tier ? <span className="crm-chip" style={{ "--chip": panel.tier.color } as CSSProperties}>{panel.tier.name}</span> : "Belum ada"}</dd>
-              </div>
-              <div>
-                <dt>Poin</dt>
-                <dd>{formatNumber(panel.pointsBalance)}</dd>
-              </div>
+              <PanelLoyaltyFacts stampMode={stampMode} tier={panel.tier} count={loyaltyCount(panel)} />
               <div>
                 <dt>Terdaftar</dt>
                 <dd>{formatDate(panel.createdAt)}</dd>
