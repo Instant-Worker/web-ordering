@@ -4,6 +4,7 @@ import { isVerified } from "./customers";
 import { CrmError } from "./errors";
 import { debitPoints } from "./points";
 import { programForEarning, readProgram, type Program } from "./program";
+import { localDate } from "./time";
 import { issueVoucher } from "./vouchers";
 
 /** The ledger note on the stamps a full card spends (ADR-075). */
@@ -98,6 +99,31 @@ export async function openStamps(db: CrmConn, merchantId: string, customerId: st
     .where("expires_at", ">", now)
     .executeTakeFirstOrThrow();
   return toInt(open.stamps);
+}
+
+/** The guest's expiry line shows only this close to the date (PM CRM on #557 QA S4 item 5). */
+export const STAMP_EXPIRY_NOTICE_DAYS = 30;
+
+/**
+ * The stamps that expire on the earliest Jakarta day among the live ones, when that day is within
+ * `STAMP_EXPIRY_NOTICE_DAYS`: "2 stempel hangus 15 Des". Null otherwise, and the line is hidden.
+ */
+export async function nextStampExpiry(db: CrmConn, merchantId: string, customerId: string, now: Date): Promise<{ points: number; expiresAt: Date } | null> {
+  const lots = await db
+    .selectFrom("crm_point_lots")
+    .select(["expires_at", "points_remaining"])
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("points_remaining", ">", 0)
+    .where("expires_at", ">", now)
+    .where("expires_at", "<=", new Date(now.getTime() + STAMP_EXPIRY_NOTICE_DAYS * 86_400_000))
+    .orderBy("expires_at")
+    .execute();
+  if (!lots.length) return null;
+  const day = (date: Date) => JSON.stringify(localDate(date));
+  const first = day(lots[0].expires_at);
+  const points = lots.filter((lot) => day(lot.expires_at) === first).reduce((sum, lot) => sum + toInt(lot.points_remaining), 0);
+  return { points, expiresAt: lots[0].expires_at };
 }
 
 /** `fillStampCards` in its own transaction, for a number that was just verified. */

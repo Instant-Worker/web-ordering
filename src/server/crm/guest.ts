@@ -4,7 +4,7 @@ import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
-import { fillStampCardsAfterVerification, openStamps, type RewardOnSale } from "./stamps";
+import { fillStampCardsAfterVerification, nextStampExpiry, openStamps, type RewardOnSale } from "./stamps";
 import type { DiscountType } from "./vouchers";
 
 /*
@@ -326,6 +326,7 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
   ]);
 
   const live = stamps ? await openStamps(db, merchantId, customerId, now) : 0;
+  const nextExpiry = stamps ? await nextStampExpiry(db, merchantId, customerId, now) : customer.nextExpiry;
   const stampCard = stamps
     ? {
         filled: Math.min(live, program.stampsPerCard),
@@ -343,7 +344,7 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
       pointsValue: customer.pointsValue,
       tier: customer.tier && !stamps ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
       nextTier,
-      nextExpiry: customer.nextExpiry,
+      nextExpiry,
       vouchers: vouchers
         .filter((row) => programLive(row, now) && atStore(row.store_ids, storeId))
         .map((row) => ({

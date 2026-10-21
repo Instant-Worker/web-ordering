@@ -600,7 +600,7 @@ const id = {
       rewardNote: "Kartu yang penuh langsung jadi voucher hadiah di daftar voucher.",
       earnOnly: "Stempel akan masuk ke nomor ini.",
       verifyToView: "Verifikasi nomor Anda untuk melihat stempel dan hadiah.",
-      expiring: (stamps: string, date: string) => `${stamps} stempel berakhir ${date}.`,
+      expiring: (stamps: string, date: string) => `${stamps} stempel hangus ${date}`,
       phoneFromSession: (phone: string) => `Stempel dari pesanan ini masuk ke ${phone}.`,
       /** The sheet's points sentences in stamp mode (#557 QA S4), read through `loyaltyText`. */
       words: {
