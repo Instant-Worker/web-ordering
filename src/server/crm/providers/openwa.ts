@@ -127,3 +127,25 @@ export class OpenWaWhatsAppSender implements MessageSender {
     return { providerMessageId: id, log };
   }
 }
+
+/**
+ * Whether OpenWA's session is connected: `GET /api/sessions/{sessionId}` answers `status: "ready"`
+ * (openapi.json 0.25.0, `SessionResponseDto`). Every other status, refusal or network error is "not
+ * connected", so promos keep waiting after a pause (ADR-071). ASSUMPTION until checked on the owner's
+ * instance, like the send route.
+ */
+export async function openWaSessionReady(config: OpenWaConfig, transport: HttpTransport = fetchTransport()): Promise<boolean> {
+  try {
+    const response = await transport({
+      method: "GET",
+      url: `${config.baseUrl}/api/sessions/${encodeURIComponent(config.sessionId)}`,
+      headers: { "x-api-key": config.apiKey, accept: "application/json" },
+      body: null,
+    });
+    if (response.status !== 200) return false;
+    return parseJson(response.body)?.status === "ready";
+  } catch {
+    // Unreachable is not connected; the caller keeps promos paused and asks again later.
+    return false;
+  }
+}

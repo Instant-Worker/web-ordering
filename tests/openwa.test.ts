@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
 import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
-import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, otpText } from "@/server/crm/providers/openwa";
+import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
 vi.mock("server-only", () => ({}));
@@ -138,5 +138,23 @@ describe("choosing OpenWA", () => {
     const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
     expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
     expect(connectionNote(connection)).toBeNull();
+  });
+});
+
+describe("asking OpenWA whether the session is connected (ADR-071)", () => {
+  it("is ready only when OpenWA says the session's status is ready", async () => {
+    const ok = recorder({ status: 200, body: JSON.stringify({ id: config.sessionId, name: "servana", status: "ready" }) });
+    expect(await openWaSessionReady(config, ok.transport)).toBe(true);
+    expect(ok.calls[0]).toMatchObject({ method: "GET", url: `http://openwa:2785/api/sessions/${config.sessionId}` });
+    expect(ok.calls[0].headers["x-api-key"]).toBe(KEY);
+    for (const status of ["disconnected", "qr_ready", "authenticating", "failed", "action_required", undefined]) {
+      expect(await openWaSessionReady(config, recorder({ status: 200, body: JSON.stringify({ status }) }).transport), String(status)).toBe(false);
+    }
+  });
+
+  it("counts every other answer as not connected, so promos keep waiting", async () => {
+    expect(await openWaSessionReady(config, recorder({ status: 404, body: JSON.stringify({ statusCode: 404, message: "Session not found" }) }).transport)).toBe(false);
+    expect(await openWaSessionReady(config, recorder({ status: 200, body: "not json" }).transport)).toBe(false);
+    expect(await openWaSessionReady(config, recorder(new Error(`connect ECONNREFUSED ${KEY}`)).transport)).toBe(false);
   });
 });

@@ -15,10 +15,14 @@ CREATE TABLE crm_whatsapp_senders (
   window_started_at timestamptz,
   window_attempts   integer NOT NULL DEFAULT 0 CHECK (window_attempts >= 0),
   window_failures   integer NOT NULL DEFAULT 0 CHECK (window_failures >= 0 AND window_failures <= window_attempts),
-  -- Promos wait until paused_until; receipts and codes keep going.
+  -- Promos wait until paused_until; receipts and codes keep going. After a pause they start again
+  -- only once OpenWA says the session is connected. A second pause on the same Jakarta day
+  -- ('repeated') holds promos until the next day.
   paused_at         timestamptz,
   paused_until      timestamptz,
-  paused_reason     text CHECK (paused_reason IN ('failure_rate', 'session_down')),
+  paused_reason     text CHECK (paused_reason IN ('failure_rate', 'session_down', 'repeated')),
+  pause_day         date,
+  pauses_today      integer NOT NULL DEFAULT 0 CHECK (pauses_today >= 0),
   updated_at        timestamptz NOT NULL DEFAULT now(),
   CHECK ((paused_until IS NULL) = (paused_reason IS NULL))
 );

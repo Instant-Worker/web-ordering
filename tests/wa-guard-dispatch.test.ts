@@ -147,7 +147,7 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     await db.updateTable("crm_whatsapp_senders").set({ promo_count: 30 }).where("sender_key", "=", key).execute();
     expect(await dispatchDueMessages(crm, sender, at(10), 100, { whatsAppGuard: guard() })).toMatchObject({ sent: 0 });
     expect(await statusOf(promos[1])).toBe("queued");
-    expect(await promoGateView(crm, waGuardConfig({}), key, at(10))).toEqual({ paused: false, capped: true, sentToday: 30, limitToday: 30 });
+    expect(await promoGateView(crm, waGuardConfig({}), key, at(10))).toEqual({ paused: false, stoppedForDay: false, capped: true, sentToday: 30, limitToday: 30 });
     // The next morning, 09.30 WIB, it goes without anyone doing anything.
     const tomorrow = new Date("2026-10-22T02:30:00Z");
     expect(await dispatchDueMessages(crm, sender, tomorrow, 100, { whatsAppGuard: guard() })).toMatchObject({ sent: 1 });
@@ -233,12 +233,76 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     expect((await senderRow()).paused_until).toEqual(at(110));
   });
 
+  it("after a pause, tries promos again only once OpenWA says the session is connected (PM CRM)", async () => {
+    const promo = await queue("marketing");
+    const sender = new Scripted();
+    sender.mode = "down";
+    await dispatchDueMessages(crm, sender, at(1), 100, { whatsAppGuard: guard() });
+    expect(await senderRow()).toMatchObject({ paused_reason: "session_down", paused_until: at(61) });
+    sender.mode = "ok";
+    // The hour is over but the session is still not ready: the pause runs another 60 minutes.
+    let probes = 0;
+    const notReady = guard({ sessionReady: async () => (probes++, false) });
+    expect(await dispatchDueMessages(crm, sender, at(62), 100, { whatsAppGuard: notReady })).toMatchObject({ sent: 0 });
+    expect(probes).toBe(1);
+    expect(await senderRow()).toMatchObject({ paused_reason: "session_down", paused_until: at(122) });
+    expect(await statusOf(promo)).toBe("queued");
+    // While the pause runs, OpenWA is not asked at all.
+    await dispatchDueMessages(crm, sender, at(90), 100, { whatsAppGuard: notReady });
+    expect(probes).toBe(1);
+    // Connected again: the promo goes.
+    expect(await dispatchDueMessages(crm, sender, at(123), 100, { whatsAppGuard: guard({ sessionReady: async () => true }) })).toMatchObject({ sent: 1 });
+    expect(await statusOf(promo)).toBe("sent");
+  });
+
+  it("stops promos until the next day after a second pause on the same Jakarta day; receipts keep going (PM CRM)", async () => {
+    const ready = guard({ sessionReady: async () => true });
+    const sender = new Scripted();
+    sender.mode = "down";
+    await queue("marketing");
+    await dispatchDueMessages(crm, sender, at(1), 100, { whatsAppGuard: ready });
+    expect(await senderRow()).toMatchObject({ paused_reason: "session_down", pauses_today: 1 });
+    sender.mode = "ok";
+    expect(await dispatchDueMessages(crm, sender, at(62), 100, { whatsAppGuard: ready })).toMatchObject({ sent: 1 });
+    // The second trouble of the day: stopped until midnight in Jakarta, 17.00 UTC.
+    sender.mode = "down";
+    const later = await queue("marketing");
+    await dispatchDueMessages(crm, sender, at(70), 100, { whatsAppGuard: ready });
+    const stopped = await senderRow();
+    expect(stopped).toMatchObject({ paused_reason: "repeated", pauses_today: 2 });
+    expect(stopped.paused_until).toEqual(new Date("2026-10-21T17:00:00Z"));
+    const env = { NODE_ENV: "production", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: key };
+    expect(await promoGate(crm, at(200), "Asia/Jakarta", env)).toMatchObject({ paused: true, stoppedForDay: true });
+
+    // A receipt still goes, and a failure later that day does not move the stop.
+    sender.mode = "ok";
+    const receipt = await queue("transactional");
+    expect(await dispatchDueMessages(crm, sender, at(200), 100, { whatsAppGuard: ready })).toMatchObject({ sent: 1 });
+    expect(await statusOf(receipt)).toBe("sent");
+    expect(await statusOf(later)).toBe("queued");
+    sender.mode = "down";
+    await queue("transactional");
+    await dispatchDueMessages(crm, sender, at(210), 100, { whatsAppGuard: ready });
+    expect(await senderRow()).toMatchObject({ paused_reason: "repeated", paused_until: new Date("2026-10-21T17:00:00Z") });
+
+    // Next morning, connected: promos start again, and a new day's first trouble is an ordinary pause.
+    sender.mode = "ok";
+    const morning = new Date("2026-10-22T02:30:00Z");
+    // The promo, and the receipt that failed last night, retried.
+    expect(await dispatchDueMessages(crm, sender, morning, 100, { whatsAppGuard: ready })).toMatchObject({ sent: 2 });
+    expect(await statusOf(later)).toBe("sent");
+    sender.mode = "down";
+    await queue("transactional");
+    await dispatchDueMessages(crm, sender, new Date(morning.getTime() + 5 * 60_000), 100, { whatsAppGuard: ready });
+    expect(await senderRow()).toMatchObject({ paused_reason: "session_down", pauses_today: 1, paused_until: new Date(morning.getTime() + 65 * 60_000) });
+  });
+
   it("tells Studio the day is used up and sending starts again tomorrow at 09.00", async () => {
     await queue("marketing");
     await dispatchDueMessages(crm, new Scripted(), at(1), 100, { whatsAppGuard: guard() });
     await db.updateTable("crm_whatsapp_senders").set({ promo_count: 30 }).where("sender_key", "=", key).execute();
     const env = { NODE_ENV: "production", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: key };
-    expect(await promoGate(crm, at(5), "Asia/Jakarta", env)).toEqual({ paused: false, capped: true, inHours: true, resumeTomorrow: true, resumeAt: "09.00" });
+    expect(await promoGate(crm, at(5), "Asia/Jakarta", env)).toEqual({ paused: false, stoppedForDay: false, capped: true, inHours: true, resumeTomorrow: true, resumeAt: "09.00" });
     expect(await promoGate(crm, at(5), "Asia/Jakarta", { NODE_ENV: "development" })).toBeNull();
   });
 

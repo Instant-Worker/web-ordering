@@ -13,7 +13,7 @@ import {
   withStopLine,
 } from "@/server/crm/wa-guard";
 import { validateTemplate } from "@/server/crm/messaging";
-import { PROMO_PAUSED, campaignStatus, type PromoGate } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { PROMO_PAUSED, PROMO_STOPPED_TODAY, campaignStatus, type PromoGate } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 
 /** The owner's numbers (04-openwa-saja.md): 30–90 s, 200 a day, 30 then 100 then 200, 09.00–20.00, 5%. */
 const cfg = waGuardConfig({});
@@ -166,7 +166,7 @@ describe("content checks after OpenWA (owner, 21 Oct)", () => {
 
 describe("honest promo status in Studio (guard 10)", () => {
   const counts = (c: Partial<{ queued: number; sent: number; delivered: number; read: number; failed: number }> = {}) => ({ queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, ...c });
-  const gate = (g: Partial<PromoGate> = {}): PromoGate => ({ paused: false, capped: false, inHours: true, resumeTomorrow: false, resumeAt: "09.00", ...g });
+  const gate = (g: Partial<PromoGate> = {}): PromoGate => ({ paused: false, stoppedForDay: false, capped: false, inHours: true, resumeTomorrow: false, resumeAt: "09.00", ...g });
   const wa = (c: Parameters<typeof counts>[0], g: PromoGate | null) => campaignStatus({ status: "sent", channel: "whatsapp", counts: counts(c) }, true, g);
 
   it("says how many went and when the rest go once the day's limit is used", () => {
@@ -187,6 +187,13 @@ describe("honest promo status in Studio (guard 10)", () => {
   it("says a pause plainly and that nothing is lost", () => {
     expect(wa({ sent: 12, queued: 30 }, gate({ paused: true }))).toEqual({ label: "Dijeda", tone: "warn", detail: PROMO_PAUSED });
     expect(PROMO_PAUSED).toBe("Pengiriman promo dijeda karena WhatsApp bermasalah. Pesan yang belum terkirim tidak hilang.");
+  });
+
+  it("says promos stopped until tomorrow after the second trouble of the day (PM CRM)", () => {
+    expect(wa({ sent: 12, queued: 30 }, gate({ paused: true, stoppedForDay: true }))).toEqual({ label: "Dihentikan sampai besok", tone: "warn", detail: PROMO_STOPPED_TODAY });
+    expect(PROMO_STOPPED_TODAY).toBe(
+      "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.",
+    );
   });
 
   it("never says a bare Terkirim while messages are queued, guarded or not", () => {

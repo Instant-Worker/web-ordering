@@ -665,9 +665,11 @@ export interface CrmVouchers {
 export interface CrmWhatsappSenders {
   first_promo_on: Timestamp | null;
   next_promo_at: Timestamp | null;
+  pause_day: Timestamp | null;
   paused_at: Timestamp | null;
   paused_reason: string | null;
   paused_until: Timestamp | null;
+  pauses_today: Generated<number>;
   promo_count: Generated<number>;
   promo_day: Timestamp | null;
   sender_key: string;

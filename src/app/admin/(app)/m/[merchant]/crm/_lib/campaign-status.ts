@@ -16,6 +16,8 @@ const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
 export const WAITING_FOR_WHATSAPP = "Menunggu WhatsApp tersambung";
 /** The owner's sentence for a promo pause (04-openwa-saja.md, guard 6). */
 export const PROMO_PAUSED = "Pengiriman promo dijeda karena WhatsApp bermasalah. Pesan yang belum terkirim tidak hilang.";
+/** The PM CRM's sentence when the number was paused twice today (21 Oct). */
+export const PROMO_STOPPED_TODAY = "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.";
 export const WAITING_FOR_EMAIL = "Menunggu email tersambung";
 
 export interface CampaignStatusView {
@@ -52,6 +54,7 @@ export function campaignStatus(
       if (!senderReady && reached === 0) return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
       // Only WhatsApp promos wait for the number's guards; email has none.
       const guarded = campaign.channel !== "email" && senderReady ? gate : null;
+      if (guarded?.stoppedForDay) return { label: "Dihentikan sampai besok", tone: "warn", detail: PROMO_STOPPED_TODAY };
       if (guarded?.paused) return { label: "Dijeda", tone: "warn", detail: PROMO_PAUSED };
       const later = guarded && (guarded.capped || !guarded.inHours) ? `${guarded.resumeTomorrow ? "besok " : ""}mulai ${guarded.resumeAt}` : null;
       if (reached === 0) {

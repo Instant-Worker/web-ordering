@@ -1,5 +1,5 @@
 import { senderModes } from "./providers";
-import { openWaConfig } from "./providers/openwa";
+import { openWaConfig, openWaSessionReady } from "./providers/openwa";
 import { inTransaction, type CrmConn, type CrmTx } from "./db";
 import { CRM_TIME_ZONE } from "./time";
 import { inSendHours, localDay, nextSendStart, promoDailyLimit, promoGapMs, shouldPausePromos, waGuardConfig, type WaGuardConfig } from "./wa-guard";
@@ -26,6 +26,8 @@ export interface WhatsAppGuard {
   senderKey: string;
   timeZones?: StoreTimeZonesLookup;
   random?: () => number;
+  /** Whether the number's session is connected; asked when a pause runs out. Absent, it is assumed connected. */
+  sessionReady?: () => Promise<boolean>;
 }
 
 /**
@@ -34,6 +36,8 @@ export interface WhatsAppGuard {
  */
 export interface PromoGate {
   paused: boolean;
+  /** Paused twice today: promos wait until tomorrow. */
+  stoppedForDay: boolean;
   /** Today's limit is used up. */
   capped: boolean;
   /** Inside the send hours (09.00–20.00). */
@@ -46,6 +50,7 @@ export interface PromoGate {
 
 export interface PromoGateView {
   paused: boolean;
+  stoppedForDay: boolean;
   /** The day's limit is used up. */
   capped: boolean;
   sentToday: number;
@@ -153,7 +158,12 @@ export async function recordWhatsAppOutcome(db: CrmConn, guard: WhatsAppGuard, o
     const failures = (fresh ? 0 : state.window_failures) + (outcome === "sent" ? 0 : 1);
     // Only a failure starts or extends a pause: a send that worked never keeps promos waiting longer.
     const reason = outcome === "session_down" ? "session_down" : outcome === "failed" && shouldPausePromos(guard.config, attempts, failures) ? "failure_rate" : null;
-    const until = new Date(now.getTime() + guard.config.pauseMinutes * 60_000);
+    const running = Boolean(state.paused_until && state.paused_until > now);
+    const today = localDay(now, CRM_TIME_ZONE);
+    // A new pause counts toward the day's two; extending one that runs does not (PM CRM, 21 Oct).
+    const pausesToday = (dayText(state.pause_day) === today ? state.pauses_today : 0) + (reason && !running ? 1 : 0);
+    const repeated = (running && state.paused_reason === "repeated") || (reason !== null && pausesToday >= 2);
+    const until = repeated ? nextLocalMidnight(now) : new Date(now.getTime() + guard.config.pauseMinutes * 60_000);
     await trx
       .updateTable("crm_whatsapp_senders")
       .set({
@@ -162,9 +172,11 @@ export async function recordWhatsAppOutcome(db: CrmConn, guard: WhatsAppGuard, o
         window_failures: failures,
         ...(reason
           ? {
-              paused_at: state.paused_until && state.paused_until > now ? state.paused_at : now,
-              paused_until: state.paused_until && state.paused_until > until ? state.paused_until : until,
-              paused_reason: reason,
+              paused_at: running ? state.paused_at : now,
+              paused_until: running && state.paused_until! > until ? state.paused_until : until,
+              paused_reason: repeated ? "repeated" : reason,
+              pause_day: today,
+              pauses_today: pausesToday,
             }
           : {}),
         updated_at: now,
@@ -174,13 +186,40 @@ export async function recordWhatsAppOutcome(db: CrmConn, guard: WhatsAppGuard, o
   });
 }
 
+/** The next midnight on Jakarta's calendar, when a day's stop ends. */
+function nextLocalMidnight(now: Date): Date {
+  const [year, month, day] = localDay(now, CRM_TIME_ZONE).split("-").map(Number);
+  // Jakarta is UTC+7 all year.
+  return new Date(Date.UTC(year, month - 1, day + 1) - 7 * HOUR_MS);
+}
+
+/**
+ * Whether promos may be taken this turn, asked before the claim. A pause that has run out ends only
+ * when the session is connected (PM CRM, 21 Oct); otherwise it runs another pause length, and OpenWA
+ * is asked again then. A pause that has not run out is left to `takePromoTurn`, without asking OpenWA.
+ */
+export async function promoTurnAllowed(db: CrmConn, guard: WhatsAppGuard, now: Date): Promise<boolean> {
+  const state = await db.selectFrom("crm_whatsapp_senders").select(["paused_until"]).where("sender_key", "=", guard.senderKey).executeTakeFirst();
+  if (!state?.paused_until || state.paused_until > now) return true;
+  if (!guard.sessionReady || (await guard.sessionReady())) return true;
+  await db
+    .updateTable("crm_whatsapp_senders")
+    .set({ paused_until: new Date(now.getTime() + guard.config.pauseMinutes * 60_000), updated_at: now })
+    .where("sender_key", "=", guard.senderKey)
+    // Only the pause that was read: a worker that already extended it is not extended again.
+    .where("paused_until", "=", state.paused_until)
+    .execute();
+  return false;
+}
+
 /** Where the number stands today, for Studio's honest status. */
 export async function promoGateView(db: CrmConn, config: WaGuardConfig, senderKey: string, now: Date): Promise<PromoGateView> {
   const state = await db.selectFrom("crm_whatsapp_senders").selectAll().where("sender_key", "=", senderKey).executeTakeFirst();
   const today = localDay(now, CRM_TIME_ZONE);
   const limitToday = promoDailyLimit(config, dayText(state?.first_promo_on ?? null), today);
   const sentToday = state && dayText(state.promo_day) === today ? state.promo_count : 0;
-  return { paused: Boolean(state?.paused_until && state.paused_until > now), capped: sentToday >= limitToday, sentToday, limitToday };
+  const paused = Boolean(state?.paused_until && state.paused_until > now);
+  return { paused, stoppedForDay: paused && state?.paused_reason === "repeated", capped: sentToday >= limitToday, sentToday, limitToday };
 }
 
 /**
@@ -189,7 +228,13 @@ export async function promoGateView(db: CrmConn, config: WaGuardConfig, senderKe
  */
 export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
   if (senderModes(env).whatsapp !== "live") return null;
-  return { config: waGuardConfig(env), senderKey: openWaConfig(env)?.sessionId ?? "whatsapp", timeZones };
+  const openWa = openWaConfig(env);
+  return {
+    config: waGuardConfig(env),
+    senderKey: openWa?.sessionId ?? "whatsapp",
+    timeZones,
+    sessionReady: openWa ? () => openWaSessionReady(openWa) : undefined,
+  };
 }
 
 /** The number's promo state for Studio, in the merchant's branch time (its first store's zone). */
@@ -200,6 +245,7 @@ export async function promoGate(db: CrmConn, now: Date, timeZone: string = CRM_T
   const resume = nextSendStart(guard.config, now, timeZone, { capped: view.capped });
   return {
     paused: view.paused,
+    stoppedForDay: view.stoppedForDay,
     capped: view.capped,
     inHours: inSendHours(guard.config, now, timeZone),
     resumeTomorrow: resume.tomorrow,

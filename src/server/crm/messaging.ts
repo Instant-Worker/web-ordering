@@ -15,7 +15,7 @@ import { ProviderError, ProviderNotConfigured, type MessageChannel, type Message
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
 import { withStopLine } from "./wa-guard";
-import { recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { promoTurnAllowed, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
@@ -1289,6 +1289,8 @@ export async function dispatchDueMessages(
 ): Promise<{ sent: number; failed: number; waiting: number }> {
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   const guard = email.whatsAppGuard ?? null;
+  // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
+  const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
   const due = await inTransaction(db, async (trx) => {
     const claimable = () =>
       trx
@@ -1320,8 +1322,8 @@ export async function dispatchDueMessages(
       .forUpdate("m")
       .skipLocked()
       .execute();
-    if (guard && sender.channels.includes("whatsapp")) {
-      const promoId = await takePromoTurn(trx, guard, now);
+    if (promosAllowed) {
+      const promoId = await takePromoTurn(trx, guard!, now);
       if (promoId) rows.push(...(await claimable().where("m.id", "=", promoId).execute()));
     }
     if (rows.length) {
