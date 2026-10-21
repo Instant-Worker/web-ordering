@@ -31,7 +31,8 @@ export type RateKind =
   | "table_service_table"
   | "table_service_read_ip"
   | "table_service_read_table"
-  | "manager_pin_device";
+  | "manager_pin_device"
+  | "style_test_user";
 
 export interface RateRule {
   limit: number;
@@ -111,6 +112,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // locked tries count (approvals, no PIN set, not a manager do not), and the ceiling is soft
   // (src/server/counter/approvals.ts).
   if (kind === "manager_pin_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // "Kirim tes" in Isi pesan (#539) reaches the staff member's own inbox or phone and costs a send:
+  // enough to try every style, not a way to send in bulk (subject: merchant and user).
+  if (kind === "style_test_user") return { limit: 10, windowMs: HOUR };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

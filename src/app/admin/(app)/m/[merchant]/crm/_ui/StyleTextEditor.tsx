@@ -30,6 +30,12 @@ export interface SystemText {
   note: string;
 }
 
+export interface StyleTestResult {
+  error?: string;
+  /** Where the test went, in a sentence. */
+  sent?: string;
+}
+
 export interface EditorSample {
   /** Values for the preview, by variable key ({{nama}} → "Rani"). */
   values: Record<string, string>;
@@ -121,6 +127,10 @@ export function StyleTextEditor({
   save,
   reset,
   delay = 700,
+  draftKey,
+  offChannels = [],
+  sendTest,
+  testTargets = { email: null, whatsapp: null },
 }: {
   texts: readonly EditorText[];
   systemTexts: readonly SystemText[];
@@ -130,6 +140,17 @@ export function StyleTextEditor({
   save: (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => Promise<EditorResult>;
   reset: (input: { key: string; channel: StyleTextChannel }) => Promise<EditorResult>;
   delay?: number;
+  /**
+   * Where this browser keeps typed words until the server has them (#583): a save sent on the way out
+   * of a reload can be cut off, so the next visit sends it again. One key per merchant.
+   */
+  draftKey?: string;
+  /** Channels with no sender on this server: the text stays editable, Kirim tes waits (teks-pesan, OpenWA saja). */
+  offChannels?: readonly StyleTextChannel[];
+  /** "Kirim tes": the saved text with sample data to the person's own address (#539). */
+  sendTest?: (input: { key: string; channel: StyleTextChannel; nonce: string }) => Promise<StyleTestResult>;
+  /** Where a test goes: the account's email, and the person's own WhatsApp number that agreed to the daily summary. */
+  testTargets?: { email: string | null; whatsapp: string | null };
 }) {
   const items = useMemo(() => itemsOf(texts), [texts]);
   const [store, setStore] = useState(() => new Map(texts.map((t) => [slot(t.channel, t.key), t])));
@@ -145,7 +166,8 @@ export function StyleTextEditor({
   const [pane, setPane] = useState<"edit" | "preview">("edit");
   const area = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const ids = { body: useId(), subject: useId(), count: useId(), status: useId(), pick: useId() };
+  const ids = { body: useId(), subject: useId(), count: useId(), status: useId(), pick: useId(), test: useId(), testResult: useId() };
+  const [testing, setTesting] = useState<{ kind: "idle" } | { kind: "sending" } | ({ kind: "done" } & StyleTestResult)>({ kind: "idle" });
 
   const item = items.find((i) => i.id === itemId) ?? items[0];
   const activeStyle = item && item.styles.includes(style) ? style : (item?.styles[0] ?? "santai");
@@ -171,6 +193,34 @@ export function StyleTextEditor({
     forget(slot(text.channel, text.key));
   };
   type SaveInput = { key: string; channel: StyleTextChannel; subject: string | null; body: string };
+  // Browser storage can be missing or refuse (private window, blocked site data): then this is a no-op.
+  const readDrafts = (): Record<string, SaveInput> => {
+    if (!draftKey) return {};
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(draftKey) ?? "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, SaveInput>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const writeDrafts = (drafts: Record<string, SaveInput>) => {
+    if (!draftKey) return;
+    try {
+      if (Object.keys(drafts).length) localStorage.setItem(draftKey, JSON.stringify(drafts));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      // Not kept in this browser; the save itself still goes out.
+    }
+  };
+  const holdDraft = (input: SaveInput) => writeDrafts({ ...readDrafts(), [slot(input.channel, input.key)]: input });
+  /** Drops the browser's copy once the server has these words, but not newer words typed meanwhile. */
+  const releaseDraft = (input: SaveInput) => {
+    const drafts = readDrafts();
+    const at = slot(input.channel, input.key);
+    if (drafts[at]?.body !== input.body || (drafts[at]?.subject ?? null) !== input.subject) return;
+    delete drafts[at];
+    writeDrafts(drafts);
+  };
   /**
    * Saves one text. A refusal or a lost connection keeps the words for their slot with the reason,
    * so leaving the text before the answer comes never drops it (#555 review); a saved text clears it.
@@ -188,6 +238,7 @@ export function StyleTextEditor({
       return message;
     }
     keep(result.text);
+    releaseDraft(input);
     return null;
   };
 
@@ -220,11 +271,26 @@ export function StyleTextEditor({
     };
   }, []);
 
+  // Words a reload cut off on their way to the server are sent again (#583).
+  useEffect(() => {
+    if (!canEdit) return;
+    for (const input of Object.values(readDrafts())) {
+      if (input && typeof input.key === "string" && typeof input.body === "string" && (input.channel === "whatsapp" || input.channel === "email")) {
+        const again = { key: input.key, channel: input.channel, subject: typeof input.subject === "string" ? input.subject : null, body: input.body };
+        // After this render: the save answers asynchronously and only then updates the editor.
+        void Promise.resolve().then(() => persist(again));
+      }
+    }
+    // Once, when the editor opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const pick = (next: () => void) => {
     flushRef.current();
     setDraft(null);
     setState({ kind: "idle" });
     setUndo(null);
+    setTesting({ kind: "idle" });
     next();
   };
 
@@ -246,6 +312,7 @@ export function StyleTextEditor({
     setState({ kind: "idle" });
     const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
     pending.current = target;
+    holdDraft(target);
     timer.current = setTimeout(() => void send(target), delay);
   };
 
@@ -304,6 +371,33 @@ export function StyleTextEditor({
           purpose,
         })
       : "";
+
+  const channelName = channel === "whatsapp" ? "WhatsApp" : "Email";
+  const offline = offChannels.includes(channel);
+  const target = testTargets[channel];
+  // The test sends what is saved, so words still on their way wait for the save first.
+  const waitingForSave = shownState.kind === "invalid" || shownState.kind === "failed" || state.kind === "saving" || (draft !== null && state.kind !== "saved");
+  const testHeld = offline
+    ? `Kirim tes menunggu sampai ${channelName} tersambung.`
+    : !target
+      ? channel === "whatsapp"
+        ? "Tambahkan nomor WhatsApp Anda di Ringkasan harian dan setujui dulu, lalu tes dikirim ke sana."
+        : "Akun Anda belum punya alamat email."
+      : waitingForSave
+        ? "Tunggu sampai teks tersimpan."
+        : null;
+  const testNote = testHeld ?? `Teks tersimpan dikirim ke ${channel === "whatsapp" ? `WhatsApp ${target}` : target} dengan contoh data.`;
+  const runTest = async () => {
+    if (!sendTest || testHeld || testing.kind === "sending") return;
+    setTesting({ kind: "sending" });
+    let result: StyleTestResult;
+    try {
+      result = await sendTest({ key, channel, nonce: crypto.randomUUID().replace(/-/g, "") });
+    } catch {
+      result = { error: "Tes belum terkirim. Periksa koneksi, lalu coba lagi." };
+    }
+    setTesting({ kind: "done", ...result });
+  };
 
   const status =
     shownState.kind === "invalid"
@@ -425,6 +519,13 @@ export function StyleTextEditor({
 
               {!canEdit && <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>}
 
+              {offline && (
+                <div className="crm-texts-lock" role="note">
+                  <strong>{channelName} belum tersambung.</strong>{" "}
+                  <span>Teks tetap bisa diubah dan disimpan. Kirim tes bisa dipakai setelah tersambung.</span>
+                </div>
+              )}
+
               {editable ? (
                 <>
                   {channel === "email" && (
@@ -474,7 +575,28 @@ export function StyleTextEditor({
                     >
                       Kembalikan ke teks awal
                     </button>
+                    {sendTest && (
+                      <button
+                        type="button"
+                        className="admin-button admin-button-quiet"
+                        disabled={testHeld !== null || testing.kind === "sending"}
+                        aria-describedby={`${ids.test} ${ids.testResult}`}
+                        onClick={() => void runTest()}
+                      >
+                        {testing.kind === "sending" ? "Mengirim tes…" : "Kirim tes"}
+                      </button>
+                    )}
                   </div>
+                  {sendTest && (
+                    <div className="crm-texts-test">
+                      <p id={ids.test} className="admin-muted">
+                        {testNote}
+                      </p>
+                      <p id={ids.testResult} role="status" aria-live="polite" className={testing.kind === "done" && testing.error ? "admin-error" : "admin-muted"}>
+                        {testing.kind === "done" ? (testing.error ?? testing.sent) : ""}
+                      </p>
+                    </div>
+                  )}
                   {undo && undo.key === key && undo.channel === channel && (
                     <div className="crm-texts-toast" role="status">
                       <span>Teks awal dipakai lagi.</span>

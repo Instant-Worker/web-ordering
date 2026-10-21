@@ -49,9 +49,10 @@ export interface StyleTextInput {
 }
 
 /**
- * Why this text cannot be saved, in the words the editor shows, or null when it can. The variables
- * are the style's own; a text must start and end with words, so the message reads as prose
- * (teks-pesan.md, "Aturan menulis").
+ * Why this text cannot be saved, in the words the editor shows, or null when it can. Only what would
+ * break the message is refused (canvas v61, OpenWA only): a variable the style does not know, a broken
+ * {{ }}, an empty text, more than 1,024 characters, and an email without a subject. A text may end with
+ * a variable or a link; the defaults start and end with words as a writing style, not a rule.
  */
 export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[]): string | null {
   const body = input.body.trim();
@@ -65,7 +66,6 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
   if (/\{\{|\}\}/.test(texts.replace(ANY_PLACEHOLDER, ""))) return "Ada kurung kurawal yang tidak lengkap. Pakai tombol di bawah untuk menyisipkan data.";
   if (!body) return "Isi pesan belum diisi.";
   if (body.length > STYLE_TEXT_MAX) return `Isi pesan maksimal ${STYLE_TEXT_MAX.toLocaleString("id-ID")} huruf.`;
-  if (/^\{\{/.test(body) || /\}\}$/.test(body)) return "Awali dan akhiri isi pesan dengan kata, bukan data yang disisipkan.";
   if (input.channel === "email") {
     const subject = input.subject?.trim() ?? "";
     if (!subject) return "Email perlu subjek.";

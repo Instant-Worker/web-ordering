@@ -12,6 +12,9 @@ import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { readUnsubscribeToken } from "@/server/crm/unsubscribe-token";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { saveVoucherProgram } from "@/server/crm/vouchers";
+import type { EmailBrand } from "@/lib/crm/email-html";
+import { emailOrderUrl, loadEmailSender } from "@/server/crm-bridge";
 
 vi.mock("server-only", () => ({}));
 
@@ -177,5 +180,135 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     expect(outcome).toBe("suppressed");
     const message = await db.selectFrom("crm_messages").select("suppressed_reason").where("dedupe_key", "=", `bounce:${customerId}`).executeTakeFirstOrThrow();
     expect(message.suppressed_reason).toBe("email_bounced");
+  });
+
+  describe("the branded HTML email (#539 PR 2)", () => {
+    const brand: EmailBrand = {
+      name: "Nostro Cafe",
+      logoUrl: null,
+      primary: "#b44e2b",
+      primaryText: "#9a3f20",
+      instagram: "nostrocafe",
+      tiktok: null,
+      whatsapp: null,
+      websiteUrl: null,
+      mapsUrl: null,
+    };
+    const branded = (): ((merchantId: string) => Promise<EmailSender>) => async (merchantId) => ({
+      ...(await lookup()(merchantId)),
+      brand,
+      orderUrl: "https://pesan.servana.example.id/order/nostro",
+    });
+    const rewardTemplate = async (subject: string) => {
+      const id = await saveTemplate(crm, menu.merchantId, null, { name: `Hadiah ${randomUUID().slice(0, 6)}`, channel: "email", purpose: "marketing", subject, body: "Halo {{nama}}, {{hadiah}}.", providerTemplateName: null });
+      await db.updateTable("crm_message_templates").set({ approval_status: "approved" }).where("id", "=", id).execute();
+      return (await getTemplate(crm, menu.merchantId, id))!;
+    };
+    const program = () =>
+      saveVoucherProgram(crm, menu.merchantId, null, {
+        name: "Balik",
+        discountType: "amount",
+        value: 10_000,
+        maxDiscount: null,
+        minSpend: 50_000,
+        freeDishId: null,
+        storeIds: null,
+        channels: null,
+        sharedCode: null,
+        validDays: 14,
+        startsAt: null,
+        endsAt: null,
+        usageLimit: null,
+        perCustomerLimit: 1,
+        pointsCost: null,
+        minTierRank: 0,
+        isActive: true,
+      });
+
+    it("sends the subject the message was queued with, not one edited after", async () => {
+      const { customerId } = await customer();
+      const template = await rewardTemplate("Hadiah untuk {{nama}}");
+      await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `subject:${customerId}`, now: at(8), skipPromoCap: true }));
+      const queued = await db.selectFrom("crm_messages").select(["id", "subject"]).where("dedupe_key", "=", `subject:${customerId}`).executeTakeFirstOrThrow();
+      expect(queued.subject).toBe("Hadiah untuk Kak");
+      await db.updateTable("crm_message_templates").set({ subject: "Subjek baru {{nama}}", body_edited_at: at(9) }).where("id", "=", template.id).execute();
+      const sender = new Capture();
+      await dispatchDueMessages(crm, sender, at(10), 100, { sender: branded(), env });
+      expect(sender.sent.find((m) => m.id === queued.id)?.subject).toBe("Hadiah untuk Kak");
+    });
+
+    it("puts the voucher on a code card, a Pesan sekarang button and the same unsubscribe page as the text", async () => {
+      const { customerId } = await customer();
+      const template = await rewardTemplate("Hadiah untuk {{nama}}");
+      const programId = await program();
+      await inTransaction(crm, (trx) =>
+        enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `card:${customerId}`, now: at(11), skipPromoCap: true, voucherProgramId: programId }),
+      );
+      const queued = await db.selectFrom("crm_messages").select(["id", "reward"]).where("dedupe_key", "=", `card:${customerId}`).executeTakeFirstOrThrow();
+      const reward = queued.reward as { sentence: string; code: string; summary: string };
+      expect(reward.code).toMatch(/^[A-Z0-9-]{4,}$/);
+      expect(reward.sentence).toBe(`Gunakan kode ${reward.code} untuk potongan Rp10.000 (min. belanja Rp50.000), berlaku sampai ${reward.summary.split("sampai ")[1]}`);
+      expect(reward.summary).toMatch(/^Potongan Rp10\.000 · min\. belanja Rp50\.000 · sampai \d+ \S+ 2026$/);
+      const sender = new Capture();
+      await dispatchDueMessages(crm, sender, at(12), 100, { sender: branded(), env });
+      const sent = sender.sent.find((m) => m.id === queued.id)!;
+      const html = sent.email!.html!;
+      // The text part keeps the sentence; the HTML shows it as the card instead.
+      expect(sent.body).toContain(reward.sentence);
+      expect(html).toContain(`>${reward.code}</div>`);
+      expect(html).not.toContain(reward.sentence);
+      expect(html).toContain('href="https://pesan.servana.example.id/order/nostro"');
+      expect(html).toContain("Pesan sekarang");
+      const page = /Berhenti terima email promo: (\S+)/.exec(sent.body)![1];
+      expect(html).toContain(`href="${page}"`);
+      expect(html).toContain("<title>Hadiah untuk Kak</title>");
+    });
+
+    it("gives an account email the HTML too, with no unsubscribe link and no order button", async () => {
+      const { customerId, email } = await customer();
+      const account = await queue(customerId, email, "transactional");
+      const sender = new Capture();
+      await dispatchDueMessages(crm, sender, at(13), 100, { sender: branded(), env });
+      const html = sender.sent.find((m) => m.id === account.id)!.email!.html!;
+      expect(html).toContain("Email ini dikirim karena kamu pelanggan Nostro Cafe.");
+      expect(html).not.toContain("/admin/email/berhenti/");
+      expect(html).not.toContain("Pesan sekarang");
+    });
+
+    it("escapes what the customer's own data brings into the HTML", async () => {
+      const { customerId, email } = await customer();
+      const id = (
+        await db
+          .insertInto("crm_messages")
+          .values({ merchant_id: menu.merchantId, customer_id: customerId, template_id: accountTemplate, channel: "email", purpose: "transactional", dedupe_key: randomUUID(), to_address: email, body: "Halo <script>alert(1)</script>", subject: "Hai <b>", send_after: T0 })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+      const sender = new Capture();
+      await dispatchDueMessages(crm, sender, at(14), 100, { sender: branded(), env });
+      const sent = sender.sent.find((m) => m.id === id)!;
+      expect(sent.subject).toBe("Hai <b>");
+      expect(sent.email!.html).not.toContain("<script>");
+      expect(sent.email!.html).toContain("&lt;script&gt;");
+    });
+
+    it("reads the main brand and the https ordering page from the merchant", async () => {
+      await db.insertInto("merchant_brand").values({ merchant_id: menu.merchantId, brand_name: "Nostro Coffee" }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ brand_name: "Nostro Coffee" })).execute();
+      const info = await loadEmailSender(db, menu.merchantId, { ORDER_BASE_URL: "https://pesan.servana.example.id/" });
+      expect(info.brand?.name).toBe("Nostro Coffee");
+      expect(info.brand?.primary).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(info.orderUrl).toBe("https://pesan.servana.example.id/order/nostro");
+      expect((await loadEmailSender(db, menu.merchantId, { ORDER_BASE_URL: "http://localhost:3000" })).orderUrl).toBeNull();
+    });
+  });
+});
+
+describe("the ordering page an email links to", () => {
+  it("is the merchant's slug on an https ORDER_BASE_URL, and nothing otherwise", () => {
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/order/nostro");
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "http://pesan.example.id" })).toBeNull();
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "bukan url" })).toBeNull();
+    expect(emailOrderUrl("nostro", {})).toBeNull();
+    expect(emailOrderUrl(null, { ORDER_BASE_URL: "https://pesan.example.id" })).toBeNull();
   });
 });

@@ -24,11 +24,14 @@ export interface OutgoingMessage {
   /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables?: readonly string[] | null;
   /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
-  otp?: { code: string } | null;
+  otp?: { code: string; senderName?: string | null } | null;
   /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
   purpose?: "transactional" | "marketing" | null;
-  /** Email only: the merchant's name for From, and the headers the envelope adds (List-Unsubscribe). */
-  email?: { fromName: string | null; headers: Readonly<Record<string, string>> } | null;
+  /**
+   * Email only: the merchant's name for From, the headers the envelope adds (List-Unsubscribe), and the
+   * branded HTML part sent beside the text (#539). Without html the email goes out as text only.
+   */
+  email?: { fromName: string | null; headers: Readonly<Record<string, string>>; html?: string | null } | null;
 }
 
 /** A provider call as it is kept for audit: secrets and codes already replaced. */

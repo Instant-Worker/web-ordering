@@ -153,12 +153,12 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(facts.lowIngredients).toEqual([{ ingredient: "Susu UHT", store: "RSPI Bintaro" }]);
 
     const body = buildSummary(facts).body;
-    expect(body).toContain("Penjualan bersih Rp1,7 jt dari 14 pesanan, turun 12% dari Kamis lalu.");
+    expect(body).toContain("Penjualan bersih *Rp1,7 jt* dari 14 pesanan, turun 12% dari Kamis lalu.");
     expect(body).toContain("RSPI Bintaro turun 33%; Nostro Kemang tutup hari ini.");
     expect(body).toContain("1 shift perlu dilihat: Nostro Tebet 15.00.");
     expect(body).not.toMatch(/Rina|Kopi Lain/);
     // Every link opens a Studio page of this merchant, which asks for a login.
-    for (const link of body.match(/https?:\/\/\S+/g) ?? []) expect(link.startsWith("https://studio.servana.test/admin/m/nostro-test/")).toBe(true);
+    for (const link of body.match(/https?:\/\/\S+/g) ?? []) expect(link).toMatch(/^https:\/\/studio\.servana\.test\/admin\/m\/nostro-test(\/|$)/);
   });
 
   // Review 5572836877 of #398: a store whose only orders are on an open table bill was working; the
