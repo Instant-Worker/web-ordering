@@ -6,7 +6,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
+import { loadEmailSender, loadMenuIndex, loadOwnWhatsAppNumber, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
 import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
@@ -29,7 +29,8 @@ import {
 } from "@/server/crm/messaging";
 import { adjustPoints } from "@/server/crm/points";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
-import { whatsAppProvider } from "@/server/crm/providers";
+import { sendStyleTest } from "@/server/crm/style-test";
+import { configuredSender, whatsAppProvider } from "@/server/crm/providers";
 import { listTiers, saveProgram, saveTiers } from "@/server/crm/program";
 import { assertCustomerInScope, programInScope, requireAllStores, storesInScope, type StoreScope } from "@/server/crm/scope";
 import { deleteOfferRule, saveOfferRule, setOfferRuleActive, type OfferType, type Placement } from "@/server/crm/recommendations";
@@ -474,6 +475,54 @@ export async function resetStyleTextAction(slug: string, input: unknown): Promis
     const { previous, text } = await resetStyleText(crm, merchantId, request, { provider: whatsAppProvider() });
     return { text, previous };
   });
+}
+
+export interface StyleTestState {
+  error?: string;
+  /** Where the test went, in a sentence. */
+  sent?: string;
+}
+
+/**
+ * "Kirim tes" (#539): the saved text of one style, with sample data, to the staff member's own email
+ * address or their own WhatsApp number that agreed to the daily summary. Ten an hour per person.
+ */
+export async function sendStyleTestAction(slug: string, input: unknown): Promise<StyleTestState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "crm.campaign")) {
+    trackStaffActionDenied("style_text_tested", context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  const merchantId = context.access.merchantId;
+  try {
+    requireAllStores(await crmStoreScope(merchantId, context.access.membershipId), "isi pesan");
+    const request = styleTextRequest(input, false);
+    const nonce = typeof (input as Record<string, unknown> | null)?.nonce === "string" ? String((input as Record<string, unknown>).nonce) : "";
+    const db = getDb();
+    const to = request.channel === "email" ? context.user.email : await loadOwnWhatsAppNumber(db, merchantId, context.access.membershipId);
+    if (!to) throw new InputError("Kirim tes WhatsApp memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
+    if (!(await consumeRate(db, "style_test_user", `${merchantId}:${context.user.userId}`))) throw new InputError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+    await sendStyleTest(crmDb(db), configuredSender(), {
+      merchantId,
+      key: request.key,
+      channel: request.channel,
+      to,
+      firstName: context.user.fullName,
+      nonce,
+      now: new Date(),
+      emailSender: await loadEmailSender(db, merchantId),
+    });
+    trackStaffAction("crm", "style_text_tested", context);
+    // The development sender only records: say so instead of claiming a delivery.
+    if (senderModes()[request.channel] === "fake") return { sent: "Tes dicatat oleh pengirim uji server ini, tidak sampai ke HP atau email." };
+    return { sent: request.channel === "email" ? `Tes terkirim ke ${to}.` : `Tes terkirim ke WhatsApp ${to}.` };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof CrmError) {
+      trackStaffActionRejected("style_text_tested", context, error instanceof CrmError ? "rule" : "input");
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 export interface DraftTemplateState {

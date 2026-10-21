@@ -21,7 +21,7 @@ import {
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
-import { emailBrandFrom, loadSenderNames } from "@/server/crm-bridge";
+import { emailBrandFrom, loadOwnWhatsAppNumber, loadSenderNames } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
@@ -36,6 +36,7 @@ import {
   draftTemplateAction,
   resetStyleTextAction,
   saveStyleTextAction,
+  sendStyleTestAction,
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
@@ -288,6 +289,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
   const [styleTexts, brandRow, senderNames] = await Promise.all([listStyleTexts(crm, merchantId, provider), getBrand(getDb(), merchantId), loadSenderNames(getDb(), merchantId)]);
   const sender = senderNameFor(senderNames, null);
+  // Where "Kirim tes" sends a WhatsApp: the person's own number that agreed to the daily summary (#259).
+  const ownWhatsApp = canSend ? await loadOwnWhatsAppNumber(getDb(), merchantId, access.membershipId) : null;
   // The brand the sent HTML email wears (#539): the same helpers as dispatch, so the preview matches it.
   const emailBrand = emailBrandOrDefault(emailBrandFrom(brandRow), sender);
 
@@ -463,6 +466,9 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           save={saveStyleTextAction.bind(null, slug)}
           reset={resetStyleTextAction.bind(null, slug)}
           draftKey={`crm-texts:${slug}`}
+          offChannels={offChannels}
+          sendTest={canSend ? sendStyleTestAction.bind(null, slug) : undefined}
+          testTargets={{ email: session.user.email, whatsapp: ownWhatsApp }}
         />
         <h3 className="crm-texts-own">Isi pesan buatan sendiri</h3>
         {canSend && (

@@ -1,0 +1,121 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import type { EmailSender } from "@/server/crm/contracts";
+import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
+import { SAMPLE_CODE, sendStyleTest, styleTestId } from "@/server/crm/style-test";
+import { findStyle, promoStyleKey, saveStyleText } from "@/server/crm/styles";
+import { PROMO_STOP_LINE } from "@/server/crm/wa-guard";
+import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+/* "Kirim tes" in Isi pesan (#539 PR 2): the saved text, sample data, the staff member's own address. */
+
+const T0 = new Date("2026-10-21T03:00:00Z");
+const NONCE = "n0nce-abcdefghijklmnop";
+
+describe("the test send's id", () => {
+  it("is one UUID per click, so a double click is one send at the provider", () => {
+    const id = styleTestId("m1", NONCE);
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(styleTestId("m1", NONCE)).toBe(id);
+    expect(styleTestId("m1", `${NONCE}x`)).not.toBe(id);
+    expect(styleTestId("m2", NONCE)).not.toBe(id);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let crm: CrmDb;
+  let menu: Menu;
+  const key = promoStyleKey("lapsed", "santai");
+  const info = (): EmailSender => ({
+    names: { fallback: "Nostro Cafe", byStore: {} },
+    stores: { [menu.storeIds[0]]: { address: "Jl. Tebet Raya 1", phone: "021-111" } },
+    firstStoreId: menu.storeIds[0],
+    brand: null,
+    orderUrl: "https://pesan.servana.example.id/order/nostro",
+  });
+  const input = (over: Partial<Parameters<typeof sendStyleTest>[2]> = {}) => ({
+    merchantId: menu.merchantId,
+    key,
+    channel: "email" as const,
+    to: "rani@contoh.test",
+    firstName: "Rani Putri",
+    nonce: NONCE,
+    now: T0,
+    emailSender: info(),
+    ...over,
+  });
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    crm = crmDb(db);
+    menu = await seedMerchant(db, "nostro");
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  it("emails the default text with sample data, marked as a test, with the code card and no unsubscribe", async () => {
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input());
+    expect(sender.sent).toHaveLength(1);
+    const sent = sender.sent[0];
+    expect(sent).toMatchObject({ id: styleTestId(menu.merchantId, NONCE), channel: "email", to: "rani@contoh.test", purpose: "transactional" });
+    expect(sent.subject?.startsWith("[Tes] ")).toBe(true);
+    expect(sent.subject).not.toContain("{{");
+    expect(sent.body).toContain("Rani");
+    expect(sent.body).not.toContain("{{");
+    expect(sent.email?.headers).toEqual({});
+    expect(sent.email?.html).toContain(`>${SAMPLE_CODE}</div>`);
+    expect(sent.email?.html).not.toContain("/admin/email/berhenti/");
+  });
+
+  it("sends what the merchant saved, and a WhatsApp promo with its stop line and the code in bold", async () => {
+    await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: "Halo {{nama}}, {{hadiah}}. Salam dari {{cabang}}." }, { provider: "openwa", now: T0 });
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input({ channel: "whatsapp", to: "+6281234567890", emailSender: info() }));
+    const sent = sender.sent[0];
+    expect(sent).toMatchObject({ channel: "whatsapp", to: "+6281234567890", subject: null });
+    expect(sent.body).toMatch(new RegExp(`^Halo Rani, Gunakan kode \\*${SAMPLE_CODE}\\* untuk potongan Rp10\\.000`));
+    expect(sent.body).toContain("Salam dari Nostro Cafe.");
+    expect(sent.body.endsWith(PROMO_STOP_LINE)).toBe(true);
+  });
+
+  it("gives an automatic message no stop line", async () => {
+    const auto = "auto.first_order.santai";
+    expect(findStyle(auto)?.purpose).toBe("transactional");
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input({ key: auto, channel: "whatsapp", to: "+6281234567890" }));
+    expect(sender.sent[0].body).not.toContain(PROMO_STOP_LINE);
+  });
+
+  it("says the channel is not connected, and sends nothing, when it has no sender", async () => {
+    const emailOnly = new FakeMessageSender({ channels: ["email"] });
+    await expect(sendStyleTest(crm, emailOnly, input({ channel: "whatsapp", to: "+6281234567890" }))).rejects.toThrow("WhatsApp belum tersambung. Kirim tes bisa dipakai setelah tersambung.");
+    await expect(sendStyleTest(crm, null, input())).rejects.toThrow("Email belum tersambung.");
+    expect(emailOnly.sent).toHaveLength(0);
+  });
+
+  it("refuses an unknown text or a malformed nonce before sending", async () => {
+    const sender = new FakeMessageSender();
+    await expect(sendStyleTest(crm, sender, input({ key: "promo.nope.santai" }))).rejects.toThrow("tidak dikenal");
+    await expect(sendStyleTest(crm, sender, input({ nonce: "x" }))).rejects.toThrow("Muat ulang");
+    expect(sender.sent).toHaveLength(0);
+  });
+
+  it("turns a provider refusal into a sentence, without the provider's words", async () => {
+    const refusing: MessageSender = {
+      channels: ["email"],
+      send: async () => {
+        throw new ProviderError("Email provider refused the message: invalid key re_xxx", false);
+      },
+    };
+    const error = await sendStyleTest(crm, refusing, input()).catch((e: unknown) => e as Error);
+    expect((error as Error).message).toBe("Tes belum terkirim: Email menolak pesannya. Coba lagi nanti.");
+  });
+});

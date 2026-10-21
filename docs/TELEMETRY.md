@@ -178,7 +178,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 
 - `program_saved`, `tiers_saved`, `voucher_program_saved`, `voucher_issued`, `voucher_voided`, `points_adjusted`
 - `customer_profile_updated`, `customer_consent_changed`, `customer_erased`
-- `segment_saved`, `segment_deleted`, `template_saved`, `style_text_saved`, `style_text_reset` (#539: a promo or automatic message text saved or reset in Isi pesan)
+- `segment_saved`, `segment_deleted`, `template_saved`, `style_text_saved`, `style_text_reset` (#539: a promo or automatic message text saved or reset in Isi pesan), `style_text_tested` (#539: "Kirim tes" sent a text to the staff member's own email or WhatsApp; no address in the event)
 - `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`

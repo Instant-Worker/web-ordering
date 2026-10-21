@@ -540,6 +540,24 @@ export async function loadEmailSender(db: Kysely<DB>, merchantId: string, env: R
 }
 
 /**
+ * The staff member's own WhatsApp number for "Kirim tes" (#539): their number on the daily summary that
+ * agreed to receive messages, the same rule as its "Kirim contoh" (#259). Null when they have none.
+ */
+export async function loadOwnWhatsAppNumber(db: Kysely<DB>, merchantId: string, membershipId: string | null): Promise<string | null> {
+  if (!membershipId) return null;
+  const row = await db
+    .selectFrom("owner_summary_recipients")
+    .select("phone")
+    .where("merchant_id", "=", merchantId)
+    .where("membership_id", "=", membershipId)
+    .where("status", "=", "active")
+    .where("removed_at", "is", null)
+    .orderBy("created_at", "desc")
+    .executeTakeFirst();
+  return row?.phone ?? null;
+}
+
+/**
  * Who CRM messages say they are from ({{cabang}}, ADR-069): read from the merchant's active stores and
  * brands. The main brand's own name wins over the merchant's, as on the guest pages (ADR-049).
  */
