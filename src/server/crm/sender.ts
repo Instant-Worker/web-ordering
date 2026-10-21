@@ -24,11 +24,14 @@ export interface OutgoingMessage {
   /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables?: readonly string[] | null;
   /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
-  otp?: { code: string } | null;
+  otp?: { code: string; senderName?: string | null } | null;
   /** Whether the message is a promo; an email promo never leaves without its unsubscribe headers (#535). */
   purpose?: "transactional" | "marketing" | null;
-  /** Email only: the merchant's name for From, and the headers the envelope adds (List-Unsubscribe). */
-  email?: { fromName: string | null; headers: Readonly<Record<string, string>> } | null;
+  /**
+   * Email only: the merchant's name for From, the headers the envelope adds (List-Unsubscribe), and the
+   * branded HTML part sent beside the text (#539). Without html the email goes out as text only.
+   */
+  email?: { fromName: string | null; headers: Readonly<Record<string, string>>; html?: string | null } | null;
 }
 
 /** A provider call as it is kept for audit: secrets and codes already replaced. */
@@ -47,32 +50,11 @@ export interface SendResult {
   log?: ProviderLog;
 }
 
-/** Where a sent message stands at the provider. "pending" means the provider has not reported yet. */
-export type DeliveryState = "pending" | "sent" | "delivered" | "read" | "failed";
-
-export interface DeliveryCheck {
-  status: DeliveryState;
-  /** The provider's reason, for a failed message. */
-  error?: string | null;
-  log?: ProviderLog;
-}
-
-export interface StatusQuery {
-  channel: MessageChannel;
-  providerMessageId: string;
-  /** The provider named in the message's log (`provider_log.provider`). */
-  provider: string | null;
-}
-
 /** The only door to WhatsApp and email providers. A real adapter implements this; CRM never calls a provider itself. */
 export interface MessageSender {
   /** The channels this sender delivers. Messages of other channels stay queued. */
   readonly channels: readonly MessageChannel[];
   send(message: OutgoingMessage): Promise<SendResult>;
-  /** Channels whose delivery status is asked for after sending (a provider polled instead of calling back). */
-  readonly statusChannels?: readonly MessageChannel[];
-  /** The delivery status of a message this sender sent; null for a message another provider sent. */
-  checkStatus?(input: StatusQuery): Promise<DeliveryCheck | null>;
 }
 
 /**
@@ -131,24 +113,13 @@ export class FakeMessageSender implements MessageSender {
 export class ChannelSender implements MessageSender {
   readonly channels: readonly MessageChannel[];
 
-  readonly statusChannels: readonly MessageChannel[];
-
   constructor(private readonly byChannel: Partial<Record<MessageChannel, MessageSender>>) {
     this.channels = (Object.keys(byChannel) as MessageChannel[]).filter((channel) => byChannel[channel]);
-    this.statusChannels = this.channels.filter((channel) => {
-      const sender = byChannel[channel];
-      return Boolean(sender?.checkStatus && sender.statusChannels?.includes(channel));
-    });
   }
 
   send(message: OutgoingMessage): Promise<SendResult> {
     const sender = this.byChannel[message.channel];
     if (!sender) return Promise.reject(new ProviderError(`No sender for ${message.channel}`, false));
     return sender.send(message);
-  }
-
-  async checkStatus(input: StatusQuery): Promise<DeliveryCheck | null> {
-    const sender = this.byChannel[input.channel];
-    return sender?.checkStatus ? sender.checkStatus(input) : null;
   }
 }

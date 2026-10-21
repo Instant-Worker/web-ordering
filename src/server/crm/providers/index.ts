@@ -16,15 +16,6 @@ export function whatsAppProvider(): WhatsAppProvider {
   return "openwa";
 }
 
-/**
- * Whether the provider sends only templates WhatsApp approved. OpenWA sends the rendered text, so
- * nothing waits for a provider template id. Kept as a function because the owner summary and the CRM
- * screens branch on it; a future approved-template provider would restore the distinction here.
- */
-export function whatsAppNeedsTemplate(): boolean {
-  return false;
-}
-
 function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
   return openWaConfig(env) !== null;
 }

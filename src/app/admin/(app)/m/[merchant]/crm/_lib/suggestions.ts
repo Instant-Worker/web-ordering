@@ -3,7 +3,7 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { formatDateId, promoCapDays, rewardSentence, senderModes } from "@/server/crm/messaging";
+import { promoCapDays, senderModes, voucherVariables } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
@@ -44,7 +44,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
   const [ready, names, capDays, bodies] = needs
     ? await Promise.all([
-        readyStyleKeys(crm, merchantId, false),
+        readyStyleKeys(crm, merchantId),
         loadSenderNames(db, merchantId),
         promoCapDays(crm, merchantId),
         styleBodies(crm, merchantId),
@@ -55,13 +55,13 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
     if (promoKind && maySend && s.reward && names) {
       const name = (await previewName(crm, merchantId, s.rules, now)) ?? "Kak";
       const expiresAt = new Date(now.getTime() + s.reward.validDays * 86_400_000);
-      const hadiah = rewardSentence(
+      const reward = voucherVariables(
         { name: "", discountType: "amount", value: s.reward.amount, maxDiscount: null, minSpend: s.reward.minSpend },
         { code: CODE_MASK, expiresAt },
         // The guest sees the code in bold on WhatsApp, so the preview does too (#555 review).
         { bold: true },
       );
-      const vars = { nama: name, cabang: senderNameFor(names, null), hadiah, berlaku_sampai: formatDateId(expiresAt) };
+      const vars = { nama: name, cabang: senderNameFor(names, null), ...reward };
       const birthday = s.kind === "birthday_week";
       cards.push({
         id: s.id,

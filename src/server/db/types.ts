@@ -333,11 +333,13 @@ export interface CrmMessages {
   provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
+  reward: Json | null;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
   status: Generated<string>;
   status_checked_at: Timestamp | null;
   status_checks: Generated<number>;
+  subject: string | null;
   suppressed_reason: string | null;
   template_id: string;
   to_address: string | null;

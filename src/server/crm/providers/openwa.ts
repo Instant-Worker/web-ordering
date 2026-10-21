@@ -1,3 +1,4 @@
+import { OTP_TTL_SECONDS } from "../guest";
 import { ProviderError, type MessageChannel, type ProviderLog, type MessageSender, type OutgoingMessage, type SendResult } from "../sender";
 import { fetchTransport, parseJson, providerLog, retryableStatus, scrubSecrets, type HttpRequest, type HttpResponse, type HttpTransport } from "./http";
 
@@ -44,14 +45,20 @@ export function openWaChatId(phone: string): string {
   return `${digits.startsWith("0") ? `62${digits.slice(1)}` : digits}@c.us`;
 }
 
-/** The text of a verification code message. The code also stands alone on its line so a phone can offer to copy it. */
-export function otpText(code: string): string {
-  return `Kode verifikasi Anda:\n${code}\n\nBerlaku 5 menit. Jangan berikan kode ini kepada siapa pun.`;
+/**
+ * The verification code message (teks-pesan §5, canvas v61): the code first, so it reads in the
+ * notification without opening the chat, then who sends it and the warning the code's safety rests on.
+ * The same for every merchant; only the sender name ({{cabang}}) changes, kept to one plain line.
+ */
+export function otpText(code: string, senderName?: string | null): string {
+  const name = (senderName ?? "").replace(/[\s*_~`]+/g, " ").trim();
+  const minutes = Math.round(OTP_TTL_SECONDS / 60);
+  return `*${code}* adalah kode verifikasi ${name || "Anda"}. Berlaku ${minutes} menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.`;
 }
 
 /** The JSON body of one message. Exported for tests. */
 export function openWaPayload(message: OutgoingMessage): { chatId: string; text: string; linkPreview: boolean } {
-  const text = message.otp ? otpText(message.otp.code) : message.body.trim();
+  const text = message.otp ? otpText(message.otp.code, message.otp.senderName) : message.body.trim();
   if (!text) throw new ProviderError("Pesan WhatsApp ini kosong.", false);
   // A preview fetch would leak the link (a consent link carries its token) to a page fetch; links stay plain.
   return { chatId: openWaChatId(message.to), text, linkPreview: false };
@@ -83,7 +90,7 @@ export class OpenWaSessionDown extends ProviderError {
 }
 
 export class OpenWaWhatsAppSender implements MessageSender {
-  // No statusChannels: OpenWA reports delivery by webhook only, so nothing polls it.
+  // OpenWA reports delivery by webhook only; the CRM tick polls no provider (ADR-035 as amended).
   readonly channels: readonly MessageChannel[] = ["whatsapp"];
 
   constructor(

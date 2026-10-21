@@ -5,7 +5,8 @@ import { promoCapHref } from "../_lib/program-links";
 import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
-import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
+import { voucherVariables } from "@/lib/crm/reward-sentence";
+import { withoutMissingVoucher } from "@/lib/crm/fill-message";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
@@ -95,8 +96,10 @@ export function QuickPromo({
         : reward === "free_dish" && dish
           ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
           : null;
-  const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true });
-  const preview = pieces(style.body, { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
+  // The same variables the send fills: with "Tanpa" there is no code, value or date, so their words go (#584).
+  // The name comes from the picked group (#587 item 8).
+  const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
+  const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
 
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
@@ -321,7 +324,7 @@ export function QuickPromo({
           )}
         </div>
         <p id={ids.style} className="admin-muted">
-          Nama, cabang, hadiah, dan tanggal terisi otomatis. Gaya pesan sudah disetujui WhatsApp, jadi tidak bisa diketik bebas.
+          Nama, cabang, hadiah, dan tanggal terisi otomatis. Kata-katanya bisa diubah di Isi pesan.
         </p>
       </fieldset>
 

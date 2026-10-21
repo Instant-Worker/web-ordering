@@ -152,7 +152,7 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
         ? unpaid > 0
           ? `Belum ada penjualan dibayar, ${unpaid} pesanan belum dibayar; ${lastWeek}.`
           : `Belum ada penjualan tercatat, ${lastWeek}.`
-        : `Penjualan bersih ${shortIdr(totals.net)} dari ${totals.orders} pesanan, ${changeText(totals.net, totals.lastWeekNet, weekday)}${unpaid > 0 ? `; ${unpaid} pesanan belum dibayar` : ""}.`,
+        : `Penjualan bersih *${shortIdr(totals.net)}* dari ${totals.orders} pesanan, ${changeText(totals.net, totals.lastWeekNet, weekday)}${unpaid > 0 ? `; ${unpaid} pesanan belum dibayar` : ""}.`,
     link: page(`sales?${range}`),
     linkPriority: 6,
   };
@@ -240,7 +240,8 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
 
   const suggestion: Line = { text: suggest(facts, { moved, silent }, labels), link: null, linkPriority: 0 };
 
-  return fit(`${oneLine(facts.merchantName)} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion]);
+  // A * in the merchant's name would end the header's bold early, so it is left out.
+  return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion], studio);
 }
 
 function cleanFacts(facts: SummaryFacts): SummaryFacts {
@@ -284,26 +285,21 @@ function suggest(
 }
 
 /** Joins the parts, dropping links from the least important lines until the body fits WhatsApp's limit. */
-function fit(header: string, parts: Line[]): SummaryContent {
+function fit(header: string, parts: Line[], studio: string | null): SummaryContent {
   const lines = (withLinks: Set<Line>) => parts.map((p) => (p.link && withLinks.has(p) ? `${p.text} Lihat ${p.link}` : p.text));
   const keep = new Set(parts.filter((p) => p.link));
   const order = [...keep].sort((a, b) => a.linkPriority - b.linkPriority);
   let current = lines(keep);
-  while (renderBody(header, current).length > MAX_BODY && order.length) {
+  while (renderBody(header, current, studio).length > MAX_BODY && order.length) {
     keep.delete(order.shift()!);
     current = lines(keep);
   }
-  const body = renderBody(header, current);
+  const body = renderBody(header, current, studio);
   if (body.length > MAX_BODY) throw new Error("Daily summary longer than WhatsApp allows");
   return { header, lines: current, body };
 }
 
-/**
- * The approved WhatsApp template body, with {{1}} the header and {{2}} to {{7}} the lines. The template
- * registered with a provider must have exactly this text, so the message equals `body`.
- * ASSUMPTION: WhatsApp refuses a line break inside a template parameter, so each line is its own.
- */
-export const SUMMARY_TEMPLATE_TEXT = "{{1}}\n\n1. {{2}}\n2. {{3}}\n3. {{4}}\n4. {{5}}\n5. {{6}}\n6. {{7}}";
+/** The names the header and the six lines are stored under with each message (`variables`). */
 export const SUMMARY_TEMPLATE_VARIABLES = ["judul", "baris_1", "baris_2", "baris_3", "baris_4", "baris_5", "baris_6"] as const;
 
 /** A template with its numbered parameters filled, as the recipient reads it. */
@@ -311,11 +307,17 @@ export function fillTemplate(text: string, values: readonly string[]): string {
   return text.replace(/\{\{(\d+)\}\}/g, (_, n: string) => values[Number(n) - 1] ?? "");
 }
 
-export function renderBody(header: string, lines: readonly string[]): string {
-  return fillTemplate(SUMMARY_TEMPLATE_TEXT, [header, ...lines]);
+/**
+ * The message as it is sent (teks-pesan §6, canvas v61): the header in bold, the six lines without
+ * numbers (the numbers were only needed by a provider template), and Studio's address at the end
+ * when it is known.
+ */
+export function renderBody(header: string, lines: readonly string[], studio: string | null = null): string {
+  const end = studio ? `\n\nBuka Studio lewat ${studio} untuk detailnya.` : "";
+  return `*${header}*\n\n${lines.join("\n")}${end}`;
 }
 
-/** The parameters that fill SUMMARY_TEMPLATE_TEXT. */
+/** The header and lines by name, stored with each message. */
 export function summaryVariables(content: Pick<SummaryContent, "header" | "lines">): Record<string, string> {
   const values = [content.header, ...content.lines];
   return Object.fromEntries(SUMMARY_TEMPLATE_VARIABLES.map((key, i) => [key, values[i] ?? ""]));

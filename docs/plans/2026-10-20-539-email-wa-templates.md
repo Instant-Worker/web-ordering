@@ -181,6 +181,17 @@ The specs above were read as specs, not instructions. What the code does today (
      - The invite texts in `InviteLink.tsx` are unchanged (§7).
      - "Kirim tes" in the editor, now that OpenWA is on main.
 
+### PR 2 as built (21 Oct)
+
+- **Unit 5, HTML email.** `composeEmail` (`src/server/crm/email-envelope.ts`) builds the text part with `buildEmail` and the HTML with `renderEmailHtml`, from the same footer parts and unsubscribe page. Resend gets `text` and `html` under the same idempotency key; the provider log keeps the HTML's size only.
+  - Migration `0094` adds `crm_messages.subject` and `crm_messages.reward`, written at enqueue. This closes the Hermes nit below: editing a subject no longer changes a queued email. Rows queued before `0094` read the template's subject and go without a card.
+  - Instead of storing the code, value and expiry in the variables, the message stores the card as it is drawn (`{sentence, code, summary}`); `rewardSummary` writes the summary line.
+  - `loadEmailSender` adds the main brand (`emailBrandFrom`) and the ordering page (`ORDER_BASE_URL/order/<slug>`, https only) for a promo's "Pesan sekarang" button. Studio's preview uses the same brand helper, `rewardSummary` and `footerParts`, so it says what the customer reads.
+  - ADR-076 amended; no new ADR.
+- **Unit 6, system texts.** Done here: the unnumbered daily summary with bold numbers, the Servana verification text with the sender name, and simpler validation (unknown variables and length only). Not done: the consent text, the invite texts (§7), and BERHENTI replies and the honest send status (pm-6), which belong to other issues.
+- **Editor.** A channel with no sender shows "WhatsApp belum tersambung" (or Email); the text stays editable. "Kirim tes" sends the saved text with sample data: email to the account's own address, WhatsApp to the person's own number that agreed to the daily summary (#259 rule). Ten an hour per person; telemetry `crm.style_text_tested`. `styleTextLock` and the registered-lock note are left to the PR for #585.
+- **QA of #555.** #583 (a reload in the pause lost the draft: the words stay in localStorage until the server has them) and #584 (voucher variables are dropped with their line when there is no voucher, and the Kirim promo preview fills them).
+
 ## Definition of Done
 
 - [ ] All promo styles and automated messages default to the approved texts. A merchant-edited text and a Qontak-registered text are unchanged.

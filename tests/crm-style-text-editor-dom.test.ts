@@ -6,7 +6,7 @@ import { StyleTextEditor, type EditorResult, type EditorText } from "@/app/admin
 
 /*
  * #539: Studio › Kirim pesan › Isi pesan (pm-4, pm-5). Rendered in a DOM: the chips, the autosave,
- * the refused variable, the reset with its undo, the Qontak lock and a system text.
+ * the refused variable, the reset with its undo, the email preview and a system text.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,7 +23,6 @@ function text(overrides: Partial<EditorText> = {}): EditorText {
     defaultSubject: null,
     defaultBody: DEFAULT,
     edited: false,
-    lock: null,
     ...overrides,
   };
 }
@@ -45,7 +44,7 @@ let root: Root | null = null;
 let host: HTMLElement;
 const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
 
-async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canEdit = true) {
+async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canEdit = true, draftKey?: string, more: Record<string, unknown> = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -60,6 +59,8 @@ async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canE
         save,
         reset,
         delay: 10,
+        draftKey,
+        ...more,
       }),
     );
   });
@@ -140,22 +141,14 @@ describe("Isi pesan editor (#539)", () => {
     expect(area()!.value).toBe(MINE);
   });
 
-  it("shows a text a provider already approved as locked, with no editor, and keeps email editable", async () => {
-    await render([text({ lock: "registered" }), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
-    expect(area()).toBeNull();
-    expect(host.textContent).toContain("didaftarkan ke penyedia WhatsApp");
-    expect(button("Kembalikan ke teks awal")).toBeUndefined();
+  it("edits a WhatsApp text and its email twin, with the email preview", async () => {
+    await render([text(), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
+    expect(area()).not.toBeNull();
+    expect(host.textContent).not.toContain("Dikunci");
     await act(async () => button("Email")!.click());
     expect(area()).not.toBeNull();
     expect(host.querySelector("iframe")!.getAttribute("title")).toBe("Pratinjau email");
     expect(host.querySelector("iframe")!.getAttribute("srcdoc")).toContain("Selamat ulang tahun, Rani");
-  });
-
-  it("locks a registered WhatsApp text without naming a provider (#555 review)", async () => {
-    await render([text({ lock: "registered" })]);
-    expect(area()).toBeNull();
-    expect(host.textContent).toContain("Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.");
-    expect(host.textContent).not.toMatch(/Qontak|Meta/);
   });
 
   it("shows a system text read-only", async () => {
@@ -233,6 +226,39 @@ describe("Isi pesan editor (#539)", () => {
       expect(host.textContent).not.toContain("Belum tersimpan");
     });
 
+    it("keeps the typed words in the browser until the server has them, so a reload in the pause loses nothing (#583)", async () => {
+      localStorage.clear();
+      let answer: (value: EditorResult) => void = () => {};
+      const save = vi.fn((input: { body: string }) => new Promise<EditorResult>((resolve) => (answer = () => resolve({ text: text({ body: input.body, edited: true }) }))));
+      await render([text()], save, vi.fn(), true, "crm-texts:kedai");
+      await type(MINE);
+      expect(JSON.parse(localStorage.getItem("crm-texts:kedai")!)).toEqual({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } });
+      // The reload: the page goes before the save is answered.
+      await act(async () => void window.dispatchEvent(new Event("pagehide")));
+      expect(localStorage.getItem("crm-texts:kedai")).not.toBeNull();
+      await act(async () => answer({}));
+      expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+    });
+
+    it("saves and shows words a reload left in the browser", async () => {
+      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+      const save = saving();
+      await render([text()], save, vi.fn(), true, "crm-texts:kedai");
+      await wait(0);
+      expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+      expect(area()!.value).toBe(MINE);
+      expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+    });
+
+    it("leaves a stored draft alone for staff who may only look", async () => {
+      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+      const save = saving();
+      await render([text()], save, vi.fn(), false, "crm-texts:kedai");
+      await wait(0);
+      expect(save).not.toHaveBeenCalled();
+      localStorage.clear();
+    });
+
     it("does not save a refused text on the way out", async () => {
       const save = saving();
       await render([text()], save);
@@ -266,3 +292,82 @@ describe("Isi pesan editor (#539)", () => {
     expect(html).not.toMatch(/promo/i);
   });
 });
+
+describe("Kirim pesan wires the browser copy per merchant (#583)", () => {
+  it("passes a draft key with the merchant's slug", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain("draftKey={`crm-texts:${slug}`}");
+  });
+});
+
+describe("WhatsApp belum tersambung and Kirim tes (#539 PR 2, teks-pesan: OpenWA saja)", () => {
+  const targets = { email: "rani@contoh.test", whatsapp: "+6281234567890" };
+  const testButton = () => button("Kirim tes") as HTMLButtonElement | undefined;
+  const reason = () => host.querySelector("#" + CSS.escape(testButton()!.getAttribute("aria-describedby")!.split(" ")[0]))?.textContent ?? "";
+
+  it("keeps the text editable while WhatsApp is not connected, and holds Kirim tes with the reason", async () => {
+    const sendTest = vi.fn();
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: ["whatsapp"], sendTest, testTargets: targets });
+    expect(host.querySelector('[role="note"]')!.textContent).toBe("WhatsApp belum tersambung. Teks tetap bisa diubah dan disimpan. Kirim tes bisa dipakai setelah tersambung.");
+    expect(area()).not.toBeNull();
+    expect(testButton()!.disabled).toBe(true);
+    expect(reason()).toBe("Kirim tes menunggu sampai WhatsApp tersambung.");
+    await act(async () => testButton()!.click());
+    expect(sendTest).not.toHaveBeenCalled();
+  });
+
+  it("shows no such note on a connected channel", async () => {
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: ["email"], sendTest: vi.fn(), testTargets: targets });
+    expect(host.textContent).not.toContain("belum tersambung");
+    expect(testButton()!.disabled).toBe(false);
+  });
+
+  it("sends the saved text to the person's own number and says where it went", async () => {
+    const sendTest = vi.fn(async () => ({ sent: "Tes terkirim ke WhatsApp +6281234567890." }));
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest, testTargets: targets });
+    expect(reason()).toBe("Teks tersimpan dikirim ke WhatsApp +6281234567890 dengan contoh data.");
+    await act(async () => testButton()!.click());
+    await wait(0);
+    expect(sendTest).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", nonce: expect.stringMatching(/^[A-Za-z0-9_-]{16,64}$/) });
+    expect(host.textContent).toContain("Tes terkirim ke WhatsApp +6281234567890.");
+  });
+
+  it("shows the refusal as written", async () => {
+    const sendTest = vi.fn(async () => ({ error: "Sudah 10 tes dalam satu jam. Coba lagi nanti." }));
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest, testTargets: targets });
+    await act(async () => testButton()!.click());
+    await wait(0);
+    expect(host.querySelector(".crm-texts-test .admin-error")!.textContent).toBe("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+  });
+
+  it("waits for typed words to be saved, so the test is the text the customer gets", async () => {
+    const save = vi.fn(async (input: { body: string }): Promise<EditorResult> => ({ text: text({ body: input.body, edited: true }) }));
+    // Fake timers, as in the autosave test: the pause must not race a busy CI worker.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await render([text()], save, vi.fn(), true, undefined, { offChannels: [], sendTest: vi.fn(), testTargets: targets });
+      await type(MINE);
+      expect(testButton()!.disabled).toBe(true);
+      expect(reason()).toBe("Tunggu sampai teks tersimpan.");
+      await act(async () => void vi.advanceTimersByTime(10));
+    } finally {
+      vi.useRealTimers();
+    }
+    await wait(0);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(testButton()!.disabled).toBe(false);
+  });
+
+  it("asks for the person's own number before a WhatsApp test", async () => {
+    await render([text()], vi.fn(), vi.fn(), true, undefined, { offChannels: [], sendTest: vi.fn(), testTargets: { email: "rani@contoh.test", whatsapp: null } });
+    expect(testButton()!.disabled).toBe(true);
+    expect(reason()).toBe("Tambahkan nomor WhatsApp Anda di Ringkasan harian dan setujui dulu, lalu tes dikirim ke sana.");
+  });
+
+  it("has no Kirim tes for an account that can only read", async () => {
+    await render([text()], vi.fn(), vi.fn(), false, undefined, { offChannels: ["whatsapp"], sendTest: vi.fn(), testTargets: targets });
+    expect(testButton()).toBeUndefined();
+    expect(host.textContent).toContain("WhatsApp belum tersambung.");
+  });
+});
+

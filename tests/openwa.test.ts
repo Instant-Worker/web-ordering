@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
-import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
+import { configuredSender, otpSendingAvailable, senderModes, whatsAppProvider } from "@/server/crm/providers";
 import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
@@ -66,9 +66,18 @@ describe("OpenWA adapter", () => {
   });
 
   it("sends a verification code as its own text, never the body", () => {
-    const payload = openWaPayload(message({ body: "Kode verifikasi nomor HP", otp: { code: "482913" } }));
-    expect(payload.text).toBe(otpText("482913"));
-    expect(payload.text).toContain("\n482913\n");
+    const payload = openWaPayload(message({ body: "Kode verifikasi nomor HP", otp: { code: "482913", senderName: "Nostro Cafe" } }));
+    expect(payload.text).toBe(otpText("482913", "Nostro Cafe"));
+    expect(payload.text).not.toContain("Kode verifikasi nomor HP");
+  });
+
+  it("puts the code first, names the sender and warns against staff too (teks-pesan §5)", () => {
+    expect(otpText("482913", "Nostro Cafe")).toBe(
+      "*482913* adalah kode verifikasi Nostro Cafe. Berlaku 5 menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.",
+    );
+    // A name with a line break or a *bold* mark stays one plain line; no name reads as the guest's own code.
+    expect(otpText("482913", "Nostro\n*Cafe*")).toContain("kode verifikasi Nostro Cafe.");
+    expect(otpText("482913", "  ")).toBe("*482913* adalah kode verifikasi Anda. Berlaku 5 menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.");
   });
 
   it("refuses an empty message for good", () => {
@@ -124,7 +133,6 @@ describe("choosing OpenWA", () => {
     // Owner decision 2026-10-21 (ADR-073 as amended): Qontak and Meta are gone, so no env value can
     // switch the provider any more.
     expect(whatsAppProvider()).toBe("openwa");
-    expect(whatsAppProvider()).toBe("openwa");
     expect(senderModes({ ...env, NODE_ENV: "production" }).whatsapp).toBe("live");
     expect(senderModes({ CRM_WHATSAPP_PROVIDER: "openwa", NODE_ENV: "production" }).whatsapp).toBe("off");
     const { transport, calls } = recorder({ status: 201, body: JSON.stringify({ messageId: "m1", timestamp: 1 }) });
@@ -132,9 +140,20 @@ describe("choosing OpenWA", () => {
     expect(calls[0].url).toContain("/messages/send-text");
   });
 
+  it("polls no provider for delivery status: the CRM tick has no such step (review of #581)", async () => {
+    // OpenWA reports delivery by webhook only, so the sender offers no status check and the tick
+    // no longer runs one (ADR-035 as amended).
+    const sender = configuredSender({ ...env, NODE_ENV: "production" }, recorder({ status: 201, body: "{}" }).transport)!;
+    expect(sender).not.toHaveProperty("checkStatus");
+    expect(sender).not.toHaveProperty("statusChannels");
+    vi.stubEnv("DATABASE_URL", "postgres://unused");
+    const messaging: Record<string, unknown> = await import("@/server/crm/messaging");
+    expect(messaging.syncDeliveryStatuses).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it("sends verification codes and summaries without any approved template", () => {
     // Nothing waits for an approved template now that OpenWA is the only sender.
-    expect(whatsAppNeedsTemplate()).toBe(false);
     expect(otpSendingAvailable({ ...env, NODE_ENV: "production" })).toBe(true);
     const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
     expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
