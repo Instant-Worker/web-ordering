@@ -290,7 +290,8 @@ export interface CustomerListQuery {
   now?: Date;
   search?: string;
   tierId?: string;
-  sort?: "recent" | "spend" | "points" | "new";
+  /** `stamps` orders by the live stamp count, the number the stamp screens show (#574 review). */
+  sort?: "recent" | "spend" | "points" | "stamps" | "new";
   page?: number;
   pageSize?: number;
   /** Only customers who ordered at one of these stores; null or absent means all. */
@@ -347,14 +348,26 @@ export async function listCustomers(
   const search = customerSearch(query.search);
   if (search) base = base.where(search);
   const totalRow = await base.select((eb) => eb.fn.countAll<string>().as("count")).executeTakeFirstOrThrow();
+  // The stamp screens show `liveStampCounts`, so their "Stempel terbanyak" must order by that same sum
+  // and not by `points_balance`: the cached balance counts stamps past their date until the nightly
+  // sweep closes them, which put a row with 0 live stamps above one with 2 (#574 review).
+  const liveStamps = sql<number>`coalesce((
+    SELECT sum(l.points_remaining)
+    FROM crm_point_lots l
+    WHERE l.merchant_id = c.merchant_id
+      AND l.customer_id = c.id
+      AND l.expires_at > ${query.now ?? new Date()}
+  ), 0)`;
   const order =
-    query.sort === "spend"
-      ? sql`c.total_spent DESC, c.id`
-      : query.sort === "points"
-        ? sql`c.points_balance DESC, c.id`
-        : query.sort === "new"
-          ? sql`c.created_at DESC, c.id`
-          : sql`c.last_order_at DESC NULLS LAST, c.created_at DESC, c.id`;
+    query.sort === "stamps"
+      ? sql`${liveStamps} DESC, c.id`
+      : query.sort === "spend"
+        ? sql`c.total_spent DESC, c.id`
+        : query.sort === "points"
+          ? sql`c.points_balance DESC, c.id`
+          : query.sort === "new"
+            ? sql`c.created_at DESC, c.id`
+            : sql`c.last_order_at DESC NULLS LAST, c.created_at DESC, c.id`;
   const rows = await base
     .select([
       "c.id",

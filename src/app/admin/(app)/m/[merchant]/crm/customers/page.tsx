@@ -49,15 +49,17 @@ export default async function CustomersPage({
   // The customer open beside the list on a wide screen (#544, design crm-d2): the same query, scope
   // and masking as their own page.
   const panelId = panelCustomerId(query.pelanggan);
-  const [result, mayExport, panelCustomer, program] = await Promise.all([
-    listCustomers(crm, access.merchantId, { search: query.q, tierId, sort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
+  // The programme is read first because it decides what "Poin terbanyak" means: in stamp mode the
+  // column shows live stamps, so the ordering must be the live count too (#574 review).
+  const program = await ensureMerchantProgram(getDb(), access.merchantId);
+  const stampMode = program.mode === "stamps";
+  const listSort = stampMode && sort === "points" ? "stamps" : sort;
+  const [result, mayExport, panelCustomer] = await Promise.all([
+    listCustomers(crm, access.merchantId, { search: query.q, tierId, sort: listSort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
     customerExportAllowed(access),
     panelId ? getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view) : Promise.resolve(null),
-    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
   const panel = panelCustomer && panelCustomer.status !== "merged" ? panelCustomer : null;
-  // A stamp programme shows live stamps, the number the guest card draws, and no levels (#574).
-  const stampMode = program.mode === "stamps";
   const live = stampMode
     ? await liveStampCounts(crm, access.merchantId, [...result.items.map((c) => c.id), ...(panel ? [panel.id] : [])], new Date())
     : new Map<string, number>();
