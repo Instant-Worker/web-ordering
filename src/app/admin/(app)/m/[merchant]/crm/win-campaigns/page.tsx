@@ -229,7 +229,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
       ) : (
         campaigns.map((c, i) => {
           const voucher = c.voucherProgramId ? (voucherById.get(c.voucherProgramId) ?? null) : null;
-          const blocker = prizeBlocker(c, voucher, loyalty.isActive, now);
+          const blocker = prizeBlocker(c, voucher, loyalty, now);
           const state = STATE[winCampaignState(c, blocker, now)];
           const condition =
             c.conditionType === "min_spend" ? `Belanja min. ${formatIdr(c.minSpend)}` : `Pesan ${dishName.get(c.conditionDishId!) ?? "menu yang tidak aktif lagi"}`;

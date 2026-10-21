@@ -300,6 +300,8 @@ export async function redeemReward(
   return inTransaction(db, async (trx) => {
     const loyalty = await ensureProgram(trx, input.merchantId);
     if (!loyalty.isActive) throw new CrmError("Program poin sedang tidak aktif.", "program_inactive");
+    // Stamps buy nothing from the catalogue; a full card issues its own voucher (ADR-075).
+    if (loyalty.mode === "stamps") throw new CrmError("Program ini memakai kartu stempel.", "stamp_mode");
     const program = await getVoucherProgram(trx, input.merchantId, input.programId);
     if (!program || !program.pointsCost) throw new CrmError("Hadiah tidak ditemukan.", "not_found");
     const customer = await trx

@@ -2,12 +2,12 @@ import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import type { AutomationTrigger } from "./messaging";
-import { DEFAULT_PROGRAM, ensureProgram } from "./program";
+import { DEFAULT_PROGRAM, LOYALTY_MODES, assertModeSwitchAllowed, ensureProgram, saveStampReward, type LoyaltyMode } from "./program";
 import { automationStyleKey, ensureStyleTemplate, type AutomationStyle } from "./styles";
 import { saveVoucherProgram } from "./vouchers";
 
-/** How a programme rewards visits. Only points for now; the stamp card (#405) adds "stamps". */
-export const PROGRAM_MODES = ["points"] as const;
+/** How a programme rewards visits: points, or the stamp card (#405, ADR-075). */
+export const PROGRAM_MODES = LOYALTY_MODES;
 export type ProgramMode = (typeof PROGRAM_MODES)[number];
 
 export interface StarterAutomation {
@@ -39,9 +39,12 @@ export interface StarterPreset {
   /** The card's way to set the programme up by hand. */
   ownLine: string;
   /** Written to crm_programs; the columns it leaves out keep their value. */
-  program: { spendPerPoint: number; pointsExpiryMonths: number };
-  /** A free dish the owner picks on the card, for `pointsCost` points. */
-  reward: { pointsCost: number; validDays: number };
+  program: { spendPerPoint: number; pointsExpiryMonths: number; stampMinSpend?: number; stampsPerCard?: number };
+  /**
+   * A free dish the owner picks on the card: a catalogue reward for `pointsCost` points, or, with
+   * `pointsCost` null, the hidden reward a full stamp card issues (`stamp_reward_program_id`).
+   */
+  reward: { pointsCost: number | null; validDays: number };
   automations: readonly StarterAutomation[];
 }
 
@@ -56,6 +59,22 @@ export const STARTER_PRESETS: Record<ProgramMode, StarterPreset> = {
     ownLine: "Atau atur sendiri: belanja berapa untuk 1 poin, berapa lama berlaku, dan hadiah apa.",
     program: { spendPerPoint: 10_000, pointsExpiryMonths: 12 },
     reward: { pointsCost: 50, validDays: 30 },
+    automations: [
+      { trigger: "first_order", name: "Terima kasih setelah pesanan pertama", days: 0, cooldownDays: 0, style: "santai" },
+      { trigger: "birthday", name: "Ucapan ulang tahun", days: 0, cooldownDays: 300, style: "santai" },
+      { trigger: "inactive", name: "Lama tidak datang 30 hari", days: 30, cooldownDays: 60, style: "santai" },
+    ],
+  },
+  stamps: {
+    mode: "stamps",
+    key: "stamps.v1",
+    programLine: "Stempel: 1 stempel per pesanan mulai Rp15.000, 9 stempel gratis 1 item",
+    rewardLine: "Hadiah kartu penuh, pilih itemnya:",
+    doneLine: "Kartu stempel aktif dengan hadiah {item}.",
+    waitLine: "Pesan otomatis menunggu WhatsApp tersambung. Stempel tetap bisa dimulai sekarang.",
+    ownLine: "Atau atur sendiri: belanja minimal untuk 1 stempel, berapa stempel per kartu, dan hadiah apa.",
+    program: { spendPerPoint: 10_000, pointsExpiryMonths: 12, stampMinSpend: 15_000, stampsPerCard: 9 },
+    reward: { pointsCost: null, validDays: 30 },
     automations: [
       { trigger: "first_order", name: "Terima kasih setelah pesanan pertama", days: 0, cooldownDays: 0, style: "santai" },
       { trigger: "birthday", name: "Ucapan ulang tahun", days: 0, cooldownDays: 300, style: "santai" },
@@ -77,6 +96,10 @@ type ProgramBefore = {
   points_expiry_months: number;
   mode: string;
   saved_at: string | null;
+  /** Recorded since #405; runs from before it leave these columns as they are on undo. */
+  stamp_min_spend?: number;
+  stamps_per_card?: number;
+  stamp_reward_program_id?: string | null;
 } | null;
 
 /** What a run made or switched on; undo reverses each entry. */
@@ -141,7 +164,7 @@ export async function applyStarterPack(
   db: CrmConn,
   merchantId: string,
   input: StarterInput,
-  known: { dishNames: ReadonlyMap<string, string> },
+  known: { dishNames: ReadonlyMap<string, string>; unavailableDishes?: ReadonlyMap<string, string> },
   now = new Date(),
 ): Promise<SetupRun> {
   const preset = starterPreset(input.mode);
@@ -168,10 +191,41 @@ export async function applyStarterPack(
           points_expiry_months: row.points_expiry_months,
           mode: row.mode,
           saved_at: null,
+          stamp_min_spend: toInt(row.stamp_min_spend),
+          stamps_per_card: row.stamps_per_card,
+          stamp_reward_program_id: row.stamp_reward_program_id,
         }
       : null;
 
     await ensureProgram(trx, merchantId);
+    // A switch of mode is refused once any customer holds a balance, saved or not (#405, ADR-075).
+    const locked = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
+    if (locked.mode !== preset.mode) await assertModeSwitchAllowed(trx, merchantId, locked.mode as LoyaltyMode);
+
+    // A full stamp card's reward is hidden and linked from the programme; a points reward is in the catalogue.
+    const voucherProgramId =
+      preset.reward.pointsCost === null
+        ? await saveStampReward(trx, merchantId, null, input.dishId, known.dishNames, now, known.unavailableDishes)
+        : await saveVoucherProgram(trx, merchantId, null, {
+            name: `Gratis ${dishName}`.slice(0, 80),
+            discountType: "free_dish",
+            value: 0,
+            maxDiscount: null,
+            minSpend: 0,
+            freeDishId: input.dishId,
+            storeIds: null,
+            channels: null,
+            sharedCode: null,
+            validDays: preset.reward.validDays,
+            startsAt: null,
+            endsAt: null,
+            usageLimit: null,
+            perCustomerLimit: 1,
+            pointsCost: preset.reward.pointsCost,
+            minTierRank: 0,
+            isActive: true,
+          });
+
     await trx
       .updateTable("crm_programs")
       .set({
@@ -179,31 +233,14 @@ export async function applyStarterPack(
         mode: preset.mode,
         spend_per_point: preset.program.spendPerPoint,
         points_expiry_months: preset.program.pointsExpiryMonths,
+        ...(preset.program.stampMinSpend !== undefined ? { stamp_min_spend: preset.program.stampMinSpend } : {}),
+        ...(preset.program.stampsPerCard !== undefined ? { stamps_per_card: preset.program.stampsPerCard } : {}),
+        ...(preset.reward.pointsCost === null ? { stamp_reward_program_id: voucherProgramId } : {}),
         saved_at: now,
         updated_at: now,
       })
       .where("merchant_id", "=", merchantId)
       .execute();
-
-    const voucherProgramId = await saveVoucherProgram(trx, merchantId, null, {
-      name: `Gratis ${dishName}`.slice(0, 80),
-      discountType: "free_dish",
-      value: 0,
-      maxDiscount: null,
-      minSpend: 0,
-      freeDishId: input.dishId,
-      storeIds: null,
-      channels: null,
-      sharedCode: null,
-      validDays: preset.reward.validDays,
-      startsAt: null,
-      endsAt: null,
-      usageLimit: null,
-      perCustomerLimit: 1,
-      pointsCost: preset.reward.pointsCost,
-      minTierRank: 0,
-      isActive: true,
-    });
 
     const existing = new Set(
       (await trx.selectFrom("crm_automations").select("trigger").where("merchant_id", "=", merchantId).execute()).map((r) => r.trigger),
@@ -285,12 +322,20 @@ export async function undoSetupRun(db: CrmConn, merchantId: string, runId: strin
 async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBefore, now: Date) {
   // The row stays: points earned meanwhile keep their programme. Without saved_at, guest pages stop
   // offering points, as before the run (ADR-035).
-  const columns = before ?? {
+  const columns: NonNullable<ProgramBefore> = before ?? {
     is_active: DEFAULT_PROGRAM.isActive,
     spend_per_point: DEFAULT_PROGRAM.spendPerPoint,
     points_expiry_months: DEFAULT_PROGRAM.pointsExpiryMonths,
     mode: PROGRAM_MODES[0],
+    saved_at: null,
+    stamp_min_spend: DEFAULT_PROGRAM.stampMinSpend,
+    stamps_per_card: DEFAULT_PROGRAM.stampsPerCard,
+    stamp_reward_program_id: DEFAULT_PROGRAM.stampRewardProgramId,
   };
+  // Going back to the other mode follows the switch rule: refused once any customer holds a balance
+  // earned since (#405, ADR-075).
+  const current = await trx.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).forUpdate().executeTakeFirstOrThrow();
+  if (current.mode !== columns.mode) await assertModeSwitchAllowed(trx, merchantId, current.mode as LoyaltyMode);
   await trx
     .updateTable("crm_programs")
     .set({
@@ -298,6 +343,9 @@ async function restoreProgram(trx: CrmTx, merchantId: string, before: ProgramBef
       spend_per_point: columns.spend_per_point,
       points_expiry_months: columns.points_expiry_months,
       mode: columns.mode,
+      ...(columns.stamp_min_spend !== undefined ? { stamp_min_spend: columns.stamp_min_spend } : {}),
+      ...(columns.stamps_per_card !== undefined ? { stamps_per_card: columns.stamps_per_card } : {}),
+      ...(columns.stamp_reward_program_id !== undefined ? { stamp_reward_program_id: columns.stamp_reward_program_id } : {}),
       saved_at: null,
       updated_at: now,
     })

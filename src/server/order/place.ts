@@ -21,6 +21,7 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
+import { stampRewardOnSale } from "@/server/crm-bridge";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
@@ -1228,7 +1229,7 @@ async function redeemVoucherOnOrder(
   const customerId =
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
-  if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now);
+  if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now, stampRewardOnSale(trx, input.merchantId, input.storeId));
   // Paid online first: held as long as the payment runs. Otherwise it is committed below, in this transaction.
   const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : null;
   const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
