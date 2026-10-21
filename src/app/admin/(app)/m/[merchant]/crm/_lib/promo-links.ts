@@ -30,6 +30,11 @@ export function promoAgainHref(crmBase: string, campaignId: string): string {
   return `${crmBase}/messages/promo?${PROMO_AGAIN_PARAM}=${encodeURIComponent(campaignId)}`;
 }
 
+/** Whether the address carries "Kirim lagi" at all, even with an id that is not one (QA R4 of #601). */
+export function promoAgainGiven(searchParams: Record<string, string | string[] | undefined>): boolean {
+  return searchParams[PROMO_AGAIN_PARAM] !== undefined;
+}
+
 /** The promo a "Kirim lagi" link names, or null. */
 export function promoAgainId(searchParams: Record<string, string | string[] | undefined>): string | null {
   const value = searchParams[PROMO_AGAIN_PARAM];

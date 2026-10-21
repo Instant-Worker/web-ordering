@@ -10,7 +10,7 @@ import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
 import { sendAgainOptions } from "@/server/crm/audience";
-import { sendAgainSource } from "@/server/crm/send-again-source";
+import { sendAgainName, sendAgainSource } from "@/server/crm/send-again-source";
 import { SEND_AGAIN_REFUSED } from "@/lib/crm/promo-copy";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
@@ -57,7 +57,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
       merchantId,
       {
         creationKey: input.creationKey,
-        name: source ? `${source.name.replace(/( · lagi)+$/, "").slice(0, 70)} · lagi` : input.group.label,
+        name: source ? sendAgainName(source.name) : input.group.label,
         rules,
         templateId: template.id,
         reward: input.reward,

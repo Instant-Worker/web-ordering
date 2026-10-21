@@ -8,6 +8,7 @@ import { createQuickPromo } from "./quick-promo";
 import { segmentCondition, type SegmentRules } from "./segments";
 import { automationStyleKey, ensureStyleTemplate } from "./styles";
 import { localDate } from "./time";
+import { programMode } from "./starter";
 
 /**
  * Ready suggestions (#400 unit 6, spec §10 A, ADR-069). Each night CRM prepares whole promos for the
@@ -100,8 +101,8 @@ export async function orderValueStats(db: CrmConn, merchantId: string, now: Date
 
 // ---------------------------------------------------------------- Who would receive it
 
-// Counted in ./audience, shared with createQuickPromo and sendAgain (QA re-smoke of #511, R4).
-export { promoAudience, sendAgainAudience, type AudienceOptions } from "./audience";
+// Counted in ./audience, shared with createQuickPromo and the promo screen (QA re-smoke of #511, R4).
+export { promoAudience, type AudienceOptions } from "./audience";
 
 // ---------------------------------------------------------------- Preparing and listing
 
@@ -126,12 +127,13 @@ const dayKey = (now: Date) => {
 /**
  * Prepares today's suggestions for one merchant. Safe to run more than once a day: the same day's
  * suggestion keeps its seed and is recounted; one with nobody to send to is withdrawn; older ones
- * expire. Points reminders are not suggested while the "Poin mau hangus" automation is on.
+ * expire. Points reminders are not suggested while the "Poin mau hangus" automation is on, nor for a
+ * stamp card.
  */
 export async function refreshSuggestions(db: CrmConn, merchantId: string, now: Date): Promise<number> {
   const day = dayKey(now);
   const expiresAt = new Date(now.getTime() + SUGGESTION_TTL_MS);
-  const [capDays, stats, reminding, todays] = await Promise.all([
+  const [capDays, stats, reminding, todays, mode] = await Promise.all([
     promoCapDays(db, merchantId),
     orderValueStats(db, merchantId, now),
     db
@@ -147,6 +149,7 @@ export async function refreshSuggestions(db: CrmConn, merchantId: string, now: D
       .where("merchant_id", "=", merchantId)
       .where("day", "=", sql<Date>`${day}::date`)
       .execute(),
+    programMode(db, merchantId),
   ]);
   // Yesterday's suggestions that nobody sent are over.
   await db
@@ -163,9 +166,11 @@ export async function refreshSuggestions(db: CrmConn, merchantId: string, now: D
     // Sent or dismissed today: done for today.
     if (today && today.status !== "open") continue;
     const promo = SUGGESTION_PROMO_KIND[kind] !== null;
+    // A stamp card has no points to remind of, and "Poin akan hangus" is a points-only message (#601 sweep).
+    const pointsOnly = kind === "points_expiring" && mode === "stamps";
     const seed = today?.holdout_seed ?? randomUUID();
     const counted =
-      kind === "points_expiring" && reminding
+      (kind === "points_expiring" && reminding) || pointsOnly
         ? { audience: 0, heldOut: 0 }
         : await promoAudience(db, merchantId, SUGGESTION_RULES[kind], now, {
             purpose: promo ? "marketing" : "transactional",

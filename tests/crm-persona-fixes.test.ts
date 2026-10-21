@@ -95,15 +95,15 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     expect(promoAgainId({ lagi: "0f1e2d3c-aaaa-4bbb-8ccc-000000000001" })).toBe("0f1e2d3c-aaaa-4bbb-8ccc-000000000001");
     expect(promoAgainId({ lagi: "x' or 1=1" })).toBeNull();
     const page = read(`${CRM_UI}/messages/promo/page.tsx`);
-    expect(page).toContain("loadPromoScreen(access, storeScope, new Date(), againId)");
+    expect(page).toContain("loadPromoScreen(access, storeScope, new Date(), againId, promoAgainGiven(query))");
     const ui = read(`${CRM_UI}/_ui/QuickPromo.tsx`);
     // The source's own group, fixed; the send always carries the source (#593 review 5600304483).
     expect(ui).toContain("const group = again ? again.group :");
     expect(ui).toContain("sourceCampaignId: again?.campaignId ?? null");
-    expect(ui).toContain("{SEND_AGAIN_MISSING}");
+    expect(ui).toContain("{screen.againRefusal}");
     const loader = read(`${CRM_UI}/_lib/promo.ts`);
-    expect(loader).toContain("sendAgainSource(crm, merchantId, againId, now)");
-    expect(loader).toContain("againMissing: Boolean(againId) && !source");
+    expect(loader).toContain("lookUpSendAgain(crm, merchantId, againId, now)");
+    expect(loader).toContain("    againRefusal,");
     expect(loader).not.toMatch(/promoGroupForRules|g\.label === /);
     // The server reads the group from the source promo too, not from the form's chip.
     const action = read(`${CRM_UI}/promo-actions.ts`);

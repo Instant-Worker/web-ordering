@@ -579,8 +579,9 @@ a.onb-back:hover {
   color: var(--studio-primary);
 }
 
+/* The outline is what shows it is a button: 3:1 against the card (WCAG 1.4.11, QA R1 of #601). */
 .setup-go-quiet {
-  border: 1.5px solid var(--studio-border-strong);
+  border: 1.5px solid var(--studio-control-border);
   background: var(--studio-surface);
   color: var(--studio-primary);
 }

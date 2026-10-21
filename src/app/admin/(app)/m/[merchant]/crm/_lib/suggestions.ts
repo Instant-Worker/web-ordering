@@ -1,7 +1,7 @@
 import "server-only";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
-import { loadSenderNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes, voucherVariables } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
@@ -36,10 +36,13 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   // A voucher in the message needs crm.write as well (a campaign-only role sends reward "Tanpa").
   const maySend = !storeScope && hasPermission(access, "crm.campaign") && hasPermission(access, "crm.write");
   const mayRemind = !storeScope && hasPermission(access, "crm.campaign");
-  const [suggestions, ratings] = await Promise.all([
+  const [suggestions, ratings, program] = await Promise.all([
     maySend || mayRemind ? listSuggestions(crm, merchantId, now) : Promise.resolve([] as Suggestion[]),
     feedbackSummary(db, merchantId, { from: new Date(`${fromDay}T00:00:00+07:00`) }, storeScope),
+    ensureMerchantProgram(db, merchantId),
   ]);
+  // A points card made before the programme became a stamp card is not shown (#601 sweep).
+  const stamps = program.mode === "stamps";
   const cards: ReadyCard[] = [];
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
   const [ready, names, capDays, bodies] = needs
@@ -88,7 +91,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
           }),
         },
       });
-    } else if (!promoKind && mayRemind) {
+    } else if (!promoKind && mayRemind && !stamps) {
       cards.push({
         id: s.id,
         kind: "remind",

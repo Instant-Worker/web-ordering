@@ -3,7 +3,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { listTiers, type Tier } from "@/server/crm/program";
 import { listVoucherPrograms, type VoucherProgram } from "@/server/crm/vouchers";
@@ -34,6 +34,7 @@ function VoucherForm({
   dishes,
   tiers,
   disabled,
+  stamps,
 }: {
   slug: string;
   program: VoucherProgram | null;
@@ -41,6 +42,8 @@ function VoucherForm({
   dishes: { id: string; name: string }[];
   tiers: Tier[];
   disabled: boolean;
+  /** A stamp card has no points to trade and no levels: those fields keep their value, hidden (#601 sweep). */
+  stamps: boolean;
 }) {
   const p = program;
   return (
@@ -117,22 +120,31 @@ function VoucherForm({
             <span>Maks. per pelanggan</span>
             <input name="perCustomerLimit" inputMode="numeric" defaultValue={p?.perCustomerLimit ?? 1} />
           </label>
-          <label>
-            <span>
-              Tukar dengan poin <small>kosong = tidak bisa ditukar</small>
-            </span>
-            <input name="pointsCost" inputMode="numeric" defaultValue={p?.pointsCost ?? ""} />
-          </label>
-          <label>
-            <span>Level minimal</span>
-            <select name="minTierRank" defaultValue={p?.minTierRank ?? 0}>
-              {tiers.map((t) => (
-                <option key={t.id} value={t.rank}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {stamps ? (
+            <>
+              <input type="hidden" name="pointsCost" value={p?.pointsCost ?? ""} />
+              <input type="hidden" name="minTierRank" value={p?.minTierRank ?? 0} />
+            </>
+          ) : (
+            <>
+              <label>
+                <span>
+                  Tukar dengan poin <small>kosong = tidak bisa ditukar</small>
+                </span>
+                <input name="pointsCost" inputMode="numeric" defaultValue={p?.pointsCost ?? ""} />
+              </label>
+              <label>
+                <span>Level minimal</span>
+                <select name="minTierRank" defaultValue={p?.minTierRank ?? 0}>
+                  {tiers.map((t) => (
+                    <option key={t.id} value={t.rank}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
         </div>
         {stores.length > 1 && (
           <fieldset className="crm-choices">
@@ -165,12 +177,14 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
   const { merchant: slug } = await params;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  const [programs, tiers, menu, storeNames] = await Promise.all([
+  const [programs, tiers, menu, storeNames, loyalty] = await Promise.all([
     listVoucherPrograms(crm, access.merchantId, storeScope),
     listTiers(crm, access.merchantId),
     loadMenuIndex(getDb(), access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
+    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
+  const stamps = loyalty.mode === "stamps";
   // Voucher programmes are the merchant's; staff limited to some stores see the ones valid there.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const stores = [...storeNames.entries()];
@@ -182,7 +196,8 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
         <div>
           <h1>Voucher</h1>
           <p className="admin-muted">
-            Voucher pribadi dibagikan lewat kirim promo, pesan otomatis, atau ditukar poin. Kode bersama bisa dipakai siapa saja sampai kuota habis.
+            {stamps ? "Voucher pribadi dibagikan lewat kirim promo atau pesan otomatis." : "Voucher pribadi dibagikan lewat kirim promo, pesan otomatis, atau ditukar poin."} Kode bersama
+            bisa dipakai siapa saja sampai kuota habis.
           </p>
           {storeScope && (
             <p className="admin-muted">
@@ -197,7 +212,7 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
         <details className="crm-details crm-new crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
           <summary>+ Voucher baru</summary>
           <div className="crm-details-body">
-            <VoucherForm slug={slug} program={null} stores={stores} dishes={menu.dishes} tiers={tiers} disabled={false} />
+            <VoucherForm slug={slug} program={null} stores={stores} dishes={menu.dishes} tiers={tiers} disabled={false} stamps={stamps} />
           </div>
         </details>
       )}
@@ -205,7 +220,7 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
       {programs.length === 0 ? (
         <section className="crm-card crm-empty crm-rise">
           <strong>Belum ada voucher</strong>
-          <span>Buat voucher sambutan untuk pelanggan baru, atau hadiah yang bisa ditukar poin.</span>
+          <span>{stamps ? "Buat voucher sambutan untuk pelanggan baru." : "Buat voucher sambutan untuk pelanggan baru, atau hadiah yang bisa ditukar poin."}</span>
         </section>
       ) : (
         programs.map((p, i) => (
@@ -216,7 +231,7 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
                 <span className="crm-summary-meta">
                   <span>{describe(p, p.freeDishId ? dishName.get(p.freeDishId) : undefined)}</span>
                   {p.sharedCode ? <code>{p.sharedCode}</code> : <span>pribadi</span>}
-                  {p.pointsCost !== null && <span className="crm-status" data-tone="accent">{formatNumber(p.pointsCost)} poin</span>}
+                  {!stamps && p.pointsCost !== null && <span className="crm-status" data-tone="accent">{formatNumber(p.pointsCost)} poin</span>}
                   {p.endsAt && <span>s.d. {formatDate(p.endsAt)}</span>}
                 </span>
               </span>
@@ -232,7 +247,7 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
               </span>
             </summary>
             <div className="crm-details-body">
-              <VoucherForm slug={slug} program={p} stores={stores} dishes={menu.dishes} tiers={tiers} disabled={!canWrite} />
+              <VoucherForm slug={slug} program={p} stores={stores} dishes={menu.dishes} tiers={tiers} disabled={!canWrite} stamps={stamps} />
             </div>
           </details>
         ))

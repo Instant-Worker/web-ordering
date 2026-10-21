@@ -47,29 +47,55 @@ export function promoKindForRules(rules: SegmentRules, now: Date): PromoKind {
   return "everyone";
 }
 
+/** The new promo's name: the source's, marked once, so a re-send of a re-send is not "· lagi · lagi". */
+export function sendAgainName(sourceName: string): string {
+  return `${sourceName.replace(/( · lagi)+$/, "").slice(0, 70)} · lagi`;
+}
+
+/** Why a promo cannot be sent again; the screen says which (#593 audit). */
+export type SendAgainRefusal = "missing" | "not_sent" | "not_whatsapp";
+
 /**
- * The sent promo of this merchant, with its group's rules, or null when it is missing, not sent
- * yet, or its group is gone. The screen says so instead of opening on another group.
+ * The sent promo of this merchant, with its group's rules, or why it cannot be sent again: gone or
+ * another merchant's, not finished sending (scheduled, sending, cancelled), or sent by email while
+ * Kirim promo sends by WhatsApp. The screen says so instead of opening on another group. A promo's
+ * group cannot be deleted while a promo uses it (`deleteSegment`, and the foreign key).
  */
-export async function sendAgainSource(db: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<SendAgainSource | null> {
+export async function lookUpSendAgain(
+  db: CrmConn,
+  merchantId: string,
+  campaignId: string,
+  now: Date,
+): Promise<{ ok: true; source: SendAgainSource } | { ok: false; reason: SendAgainRefusal }> {
   const row = await db
     .selectFrom("crm_campaigns as k")
     .innerJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
-    .leftJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "k.template_id").onRef("t.merchant_id", "=", "k.merchant_id"))
-    .select(["k.id", "k.name", "k.status", "s.rules", "t.style_key"])
+    .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "k.template_id").onRef("t.merchant_id", "=", "k.merchant_id"))
+    .select(["k.id", "k.name", "k.status", "s.rules", "t.style_key", "t.channel"])
     .where("k.merchant_id", "=", merchantId)
     .where("k.id", "=", campaignId)
     .executeTakeFirst();
-  if (!row || row.status !== "sent") return null;
+  if (!row) return { ok: false, reason: "missing" };
+  if (row.status !== "sent") return { ok: false, reason: "not_sent" };
+  if (row.channel !== "whatsapp") return { ok: false, reason: "not_whatsapp" };
   const rules = parseSegmentRules(row.rules);
   const styled = row.style_key ? PROMO_STYLE_KEY.exec(row.style_key) : null;
   const style = styled && styled[2] in STYLE_LABELS ? (styled[2] as PromoStyle) : null;
   return {
-    campaignId: row.id,
-    name: row.name,
-    rules,
-    // The message style the promo went out in names its kind; the rules decide only without one.
-    kind: styled ? (styled[1] as PromoKind) : promoKindForRules(rules, now),
-    style,
+    ok: true,
+    source: {
+      campaignId: row.id,
+      name: row.name,
+      rules,
+      // The message style the promo went out in names its kind; the rules decide only without one.
+      kind: styled ? (styled[1] as PromoKind) : promoKindForRules(rules, now),
+      style,
+    },
   };
+}
+
+/** The source promo, or null when it cannot be sent again (`lookUpSendAgain` says why). */
+export async function sendAgainSource(db: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<SendAgainSource | null> {
+  const found = await lookUpSendAgain(db, merchantId, campaignId, now);
+  return found.ok ? found.source : null;
 }

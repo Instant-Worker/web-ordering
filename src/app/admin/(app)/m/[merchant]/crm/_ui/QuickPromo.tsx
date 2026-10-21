@@ -11,7 +11,6 @@ import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { whatsAppSegments } from "@/lib/crm/whatsapp-text";
-import { SEND_AGAIN_MISSING } from "@/lib/crm/promo-copy";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
@@ -107,6 +106,7 @@ export function QuickPromo({
     audience,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
+    again: Boolean(again),
   });
 
   const send = () =>
@@ -233,9 +233,9 @@ export function QuickPromo({
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
         <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
-        {screen.againMissing && (
+        {screen.againRefusal && (
           <p className="crm-hint" role="note">
-            {SEND_AGAIN_MISSING}
+            {screen.againRefusal}
           </p>
         )}
         {again ? (
@@ -371,7 +371,9 @@ export function QuickPromo({
           recipients: audience,
           backlog: screen.sendWindow.backlog,
           capacity: screen.sendWindow.capacity,
-          voucherExpiresAt: program ? expires : null,
+          // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
+          promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
+          voucher: Boolean(program),
         }).map((note) => (
           <p key={note} className="admin-warning crm-sheet-note">
             {note}

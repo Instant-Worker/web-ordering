@@ -225,6 +225,15 @@ describe("the quiet button's outline (#599)", () => {
     for (const bg of ["var(--studio-surface)", "var(--studio-bg)", "var(--studio-sunken)"]) expect(contrast(border, resolveVar(bg)), bg).toBeGreaterThanOrEqual(3);
     expect(readFileSync(path.join(ROOT, "src/app/admin/studio.css"), "utf8")).toMatch(/\.admin-button-quiet \{[^}]*border: 1px solid var\(--studio-control-border\);/);
   });
+
+  it("outlines Coba and Atur on the setup card the same way (QA R1 of #601)", () => {
+    const css = readFileSync(path.join(ROOT, "src/app/admin/onboarding.css"), "utf8");
+    const borders = [...css.matchAll(/(?:^|\n|,)\s*\.setup-go-quiet \{([^}]*)\}/g)].map((m) => m[1].match(/border: ([^;]+);/)?.[1]).filter(Boolean);
+    expect(borders).toEqual(["1.5px solid var(--studio-control-border)"]);
+    expect(contrast(resolveVar("var(--studio-control-border)"), resolveVar("var(--studio-surface)"))).toBeGreaterThanOrEqual(3);
+    // The old outline was 1.74:1: the guard can fail.
+    expect(contrast(resolveVar("var(--studio-border-strong)"), resolveVar("var(--studio-surface)"))).toBeLessThan(3);
+  });
 });
 
 describe("Matikan's target clears the sticky header (#599)", () => {

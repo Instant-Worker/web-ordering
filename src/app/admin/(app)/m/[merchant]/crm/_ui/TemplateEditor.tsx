@@ -83,7 +83,7 @@ export function TemplateEditor({
             <label htmlFor={briefId} style={{ fontWeight: 600, fontSize: "0.88rem" }}>
               Minta draf ke AI <small className="admin-muted">(opsional)</small>
             </label>
-            <textarea id={briefId} name="brief" rows={2} maxLength={500} placeholder="Contoh: ingatkan poin yang akan hangus bulan ini" />
+            <textarea id={briefId} name="brief" rows={2} maxLength={500} placeholder="Contoh: ajak pelanggan yang lama tidak datang untuk mampir minggu ini" />
             {/* Sends this form's channel, purpose and brief to the draft action only; the template is not saved. */}
             <button
               type="button"

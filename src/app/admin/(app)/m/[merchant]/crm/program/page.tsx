@@ -112,7 +112,7 @@ export default async function ProgramPage({
             </p>
           )}
           {storeScope && (
-            <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Poin dan level berlaku untuk semua cabang, jadi hanya bisa dilihat.</p>
+            <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. <ByMode stamps="Stempel" points="Poin dan level" /> berlaku untuk semua cabang, jadi hanya bisa dilihat.</p>
           )}
         </div>
         {/* Guests earn points only from a saved, active programme (ADR-035). The row CRM makes by itself is
@@ -263,9 +263,8 @@ export default async function ProgramPage({
                 {saved ? (
                   "Simpan aturan"
                 ) : (
-                  <>
-                    Simpan dan mulai program <ByMode stamps="stempel" points="poin" />
-                  </>
+                  // One whole label per mode: a loose word beside the button's flex gap read "program  stempel" (PM CRM on #601).
+                  <ByMode stamps="Simpan dan mulai program stempel" points="Simpan dan mulai program poin" />
                 )}
               </SubmitButton>
             )}

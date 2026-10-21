@@ -97,7 +97,7 @@ export function SetupCard({
         if (done) return { title: "Pesanan pertama sudah masuk", extra: clear };
         return {
           title: "Coba pesan sebagai tamu",
-          hint: guestUrl ? "Pesanan uji tidak masuk laporan, stok, atau poin, dan terhapus sendiri setelah 24 jam" : "Alamat menu tamu belum diatur di server ini",
+          hint: guestUrl ? "Pesanan uji tidak masuk laporan, stok, atau poin dan stempel pelanggan, dan terhapus sendiri setelah 24 jam" : "Alamat menu tamu belum diatur di server ini",
           extra: guestUrl ? <TryAsGuestButton action={startTestOrderAction.bind(null, slug)} /> : undefined,
         };
       }

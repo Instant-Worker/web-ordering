@@ -127,7 +127,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
           </p>
           {lastPromoStatus!.detail && <p className="crm-status-detail">{lastPromoStatus!.detail}</p>}
           <div className="crm-last-promo-actions">
-            <SendAgain slug={slug} campaignId={lastPromo.id} />
+            {lastPromo.channel === "whatsapp" && <SendAgain slug={slug} campaignId={lastPromo.id} />}
             <Link href={`${base}/messages`}>Lihat hasilnya</Link>
           </div>
         </section>

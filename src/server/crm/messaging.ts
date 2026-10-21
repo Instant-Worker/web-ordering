@@ -10,6 +10,7 @@ import type { EmailReward } from "@/lib/crm/email-html";
 import { emailBlockedReason } from "./email-suppression";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
+import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
 import { getSegment, refreshSegment } from "./segments";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
@@ -850,27 +851,21 @@ async function drawCampaignHoldout(
   });
 }
 
-/**
- * Customers a "Kirim lagi" of `sourceCampaignId` leaves out (ADR-069): those who ordered since the
- * first send of the chain started, and those still holding an active voucher from any send of it.
- */
 async function campaignChain(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<{ chain: string[]; firstStartedAt: Date | null }> {
-  const chain: string[] = [];
-  let firstStartedAt: Date | null = null;
-  // A send again of a send again walks back to the first send; ten hops is far more than staff make.
-  for (let id: string | null = sourceCampaignId; id && chain.length < 10; ) {
-    const row = await db
-      .selectFrom("crm_campaigns")
-      .select(["id", "started_at", "source_campaign_id"])
-      .where("merchant_id", "=", merchantId)
-      .where("id", "=", id)
-      .executeTakeFirst();
-    if (!row) break;
-    chain.push(row.id);
-    if (row.started_at) firstStartedAt = row.started_at;
-    id = row.source_campaign_id;
-  }
-  return { chain, firstStartedAt };
+  // A send again of a send again walks back to the first send, however long the chain (#593 audit:
+  // a cap of ten hops dropped the first sends' comparison group and skips). The depth bound only
+  // guards against a loop, which `createQuickPromo` cannot make (a source must be sent already).
+  const { rows } = await sql<{ id: string; started_at: Date | null }>`
+    WITH RECURSIVE chain (id, source_campaign_id, started_at, depth) AS (
+      SELECT id, source_campaign_id, started_at, 0 FROM crm_campaigns WHERE merchant_id = ${merchantId} AND id = ${sourceCampaignId}
+      UNION ALL
+      SELECT k.id, k.source_campaign_id, k.started_at, chain.depth + 1
+      FROM crm_campaigns k JOIN chain ON k.id = chain.source_campaign_id
+      WHERE k.merchant_id = ${merchantId} AND chain.depth < 1000
+    )
+    SELECT id, started_at FROM chain ORDER BY depth`.execute(db);
+  const started = rows.filter((r) => r.started_at);
+  return { chain: rows.map((r) => r.id), firstStartedAt: started.length ? new Date(started[started.length - 1].started_at!) : null };
 }
 
 /** The comparison group of a "Kirim lagi" chain: whoever any send of it kept back (#587 item 5). */
@@ -881,10 +876,15 @@ export async function chainHoldoutIds(db: CrmConn, merchantId: string, sourceCam
   return new Set(rows.map((r) => r.customer_id));
 }
 
+/**
+ * Customers a "Kirim lagi" of `sourceCampaignId` leaves out (ADR-069): those who ordered since the
+ * first send of the chain started, those still holding an active voucher from any send of it, and
+ * those whose message from it is still waiting to go out.
+ */
 export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCampaignId: string, now: Date): Promise<Set<string>> {
   const { chain, firstStartedAt } = await campaignChain(db, merchantId, sourceCampaignId);
   if (!chain.length || !firstStartedAt) return new Set();
-  const [returned, holding] = await Promise.all([
+  const [returned, holding, waiting] = await Promise.all([
     db
       .selectFrom("crm_orders")
       .select("customer_id")
@@ -903,8 +903,18 @@ export async function sendAgainSkips(db: CrmConn, merchantId: string, sourceCamp
       .where("v.status", "=", "active")
       .where("v.expires_at", ">", now)
       .execute(),
+    // A promo is "sent" once everything is queued; the daily limit can hold messages for days. Who is
+    // still waiting for this chain's message is not queued a second one, with the cap off and no
+    // voucher too (#593 audit).
+    db
+      .selectFrom("crm_messages")
+      .select("customer_id")
+      .where("merchant_id", "=", merchantId)
+      .where("campaign_id", "in", chain)
+      .where("status", "=", "queued")
+      .execute(),
   ]);
-  return new Set([...returned.map((r) => r.customer_id!), ...holding.map((r) => r.customer_id)]);
+  return new Set([...returned.map((r) => r.customer_id!), ...holding.map((r) => r.customer_id), ...waiting.map((r) => r.customer_id)]);
 }
 
 export interface CampaignGroupResult {
@@ -1420,7 +1430,7 @@ async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: 
  * - a promo without a voucher 7 days after it was queued.
  */
 export const PROMO_OFFLINE_HOURS = 24;
-export const PROMO_NO_VOUCHER_DAYS = 7;
+export { PROMO_NO_VOUCHER_DAYS };
 
 /** Seconds WhatsApp was off or disconnected between `m.created_at` and `now`. */
 function offlineSecondsSince(now: Date) {

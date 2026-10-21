@@ -11,5 +11,16 @@ export const HOLDOUT_MIN_GROUP = 20;
 
 /** "Kirim lagi" opened on a promo that is gone, not sent yet, or lost its group: said, never a silent other group (#593 review 5600304483). */
 export const SEND_AGAIN_MISSING = "Promo ini tidak bisa dikirim lagi ke kelompok yang sama; ini promo baru.";
+/** Why "Kirim lagi" opened a new promo instead, by `lookUpSendAgain`'s reason (#593 audit). */
+export const SEND_AGAIN_REFUSALS = {
+  missing: SEND_AGAIN_MISSING,
+  not_sent: "Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi ke kelompok yang sama; ini promo baru.",
+  not_whatsapp: "Promo ini dikirim lewat email, sedangkan Kirim promo mengirim lewat WhatsApp; ini promo baru.",
+} as const;
 /** The server's refusal when the promo sent again went away between opening and sending. */
 export const SEND_AGAIN_REFUSED = "Promo ini tidak bisa dikirim lagi ke kelompok yang sama. Muat ulang halaman.";
+
+/** A queued promo without a voucher stops this many days after it was queued (#593, PM CRM). */
+export const PROMO_NO_VOUCHER_DAYS = 7;
+/** The longest a promo voucher can last; the spread note looks this far ahead. */
+export const PROMO_MAX_VALID_DAYS = 90;

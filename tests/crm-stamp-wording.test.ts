@@ -38,8 +38,9 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
   });
 
   it("says stempel or poin on the save button, the guest button and the help text, never poin alone", () => {
-    expect(page).toMatch(/Simpan dan mulai program <ByMode stamps="stempel" points="poin" \/>/);
-    expect(page).not.toContain('"Simpan dan mulai program poin"');
+    // One whole label per mode: a loose word beside the button's flex gap read "program  stempel" (PM CRM on #601).
+    expect(page).toContain('<ByMode stamps="Simpan dan mulai program stempel" points="Simpan dan mulai program poin" />');
+    expect(page).not.toMatch(/Simpan dan mulai program <ByMode/);
     expect(page).toContain('const guestButton = <ByMode stamps="Stempel saya" points="Poin saya" />;');
     expect(page).not.toMatch(/program\.mode === "stamps" \? "Stempel saya"/);
     expect(page).toContain('seperti <ByMode stamps="stempel" points="poin" /> akan hangus');
@@ -98,5 +99,64 @@ describe("Kirim pesan after #593's smoke (#599)", () => {
     expect(page).toContain('{ label: "Kedaluwarsa, tidak dikirim", value: c.expired');
     expect(page).toContain("value: c.suppressed - c.expired");
     expect(page).toContain("`Tidak diukur: di bawah ${HOLDOUT_MIN_GROUP} penerima, semua dikirimi`");
+  });
+});
+
+describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 sweep)", () => {
+  it("names the empty Daftar pelanggan with stempel (#602)", () => {
+    const page = read(`${CRM_UI}/customers/page.tsx`);
+    expect(page).toContain('`Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan ${stampMode ? "stempel" : "poin"}, di menu QR atau di kasir.`');
+    expect(page).toContain('{stampMode ? "Mulai program stempel" : "Mulai program poin"}');
+    expect(page).not.toMatch(/>Mulai program poin</);
+  });
+
+  it("names the Hari ini start card with the merchant's mode", () => {
+    const card = read("src/app/admin/(app)/m/[merchant]/_home/CustomersCard.tsx");
+    expect(card).toContain('const unit = loyalty.mode === "stamps" ? "stempel" : "poin";');
+    expect(card).not.toMatch(/Mulai program poin|mengumpulkan poin/);
+  });
+
+  it("offers no points trade, levels, points rule or points prize to a stamp card, keeping saved values", () => {
+    const vouchers = read(`${CRM_UI}/vouchers/page.tsx`);
+    expect(vouchers).toContain('<input type="hidden" name="pointsCost" value={p?.pointsCost ?? ""} />');
+    expect(vouchers).toContain("{!stamps && p.pointsCost !== null");
+    const segments = read(`${CRM_UI}/segments/page.tsx`);
+    expect(segments).toContain('<input type="hidden" name="minPoints" value={num(r.minPoints)} />');
+    expect(segments).toContain('r.tierIds?.map((id) => <input key={id} type="hidden" name="tierIds" value={id} />)');
+    const win = read(`${CRM_UI}/win-campaigns/page.tsx`);
+    expect(win).toContain('{(!stamps || c?.prizeType === "points") && <option value="points">Poin</option>}');
+  });
+
+  it("names the member report and its CSV in stempel, without levels", () => {
+    const report = read(`${CRM_UI}/reports/page.tsx`);
+    expect(report).toContain('const sortLabel = (key: MemberSort) => (key === "points" ? words.title : SORT_LABELS[key]);');
+    expect(report).toContain("<legend>Saldo {words.unit}</legend>");
+    expect(report).toContain('{!stamps && sortHeader("tier", "crm-hide-sm")}');
+    const route = read(`${CRM_UI}/reports/export/route.ts`);
+    expect(route).toContain("unitTitle: words.title");
+    expect(read("src/server/crm/member-report.ts")).not.toMatch(/"Kontak", "Level", "Poin"|"Jenis", "Poin"/);
+  });
+
+  it("offers no points-only triggers or variables in Kirim pesan for a stamp card", () => {
+    const messages = read(`${CRM_UI}/messages/page.tsx`);
+    expect(messages).toContain('AUTOMATION_TRIGGERS.filter((t) => crmProgram.mode !== "stamps" || !POINTS_ONLY_TRIGGERS.has(t.key))');
+    expect(messages).toContain("variables={stamps ? STAMP_TEMPLATE_VARIABLES : TEMPLATE_VARIABLES}");
+    expect(messages).toContain("<option value=\"transactional\">{accountPurposeLabel(stamps)}</option>");
+    expect(read(`${CRM_UI}/_ui/TemplateEditor.tsx`)).not.toContain("ingatkan poin");
+  });
+
+  it("names account messages in the programme's words (QA R2 of #601)", async () => {
+    const { accountPurposeLabel } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/format");
+    expect(accountPurposeLabel(true)).toBe("Info akun (stempel, terima kasih)");
+    expect(accountPurposeLabel(false)).toBe("Info akun (poin, level, terima kasih)");
+  });
+
+  it("shows no points reminder card for a stamp card on Hari ini", () => {
+    expect(read(`${CRM_UI}/_lib/suggestions.ts`)).toContain("} else if (!promoKind && mayRemind && !stamps) {");
+  });
+
+  it("says stempel in a stamp card's test-order hint on the guest checkout", () => {
+    const checkout = read("src/components/ordering/CheckoutExperience.tsx");
+    expect(checkout).toMatch(/\? stampMode\s*\? copy\.testPhoneHintStamps\s*: copy\.testPhoneHint/);
   });
 });

@@ -354,7 +354,7 @@ export function PosScreen() {
               <input className="c-input" value={customerName} maxLength={80} onChange={(e) => setCustomerName(e.target.value)} placeholder="Opsional" />
             </label>
             <label className="c-field c-field-compact">
-              <span>No. HP pelanggan (poin)</span>
+              <span>No. HP pelanggan (poin atau stempel)</span>
               <input
                 className="c-input"
                 type="tel"

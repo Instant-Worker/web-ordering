@@ -47,6 +47,7 @@ function CampaignForm({
   dishes,
   vouchers,
   disabled,
+  stamps,
 }: {
   slug: string;
   campaign: WinCampaignSummary | null;
@@ -54,6 +55,8 @@ function CampaignForm({
   dishes: Option[];
   vouchers: (Option & { isActive: boolean })[];
   disabled: boolean;
+  /** A points prize cannot be given with a stamp card (`prizeBlocker`): not offered there (#601 sweep). */
+  stamps: boolean;
 }) {
   const c = campaign;
   return (
@@ -110,7 +113,8 @@ function CampaignForm({
             <span>Hadiah</span>
             <select name="prizeType" defaultValue={c?.prizeType ?? "voucher"}>
               <option value="voucher">Voucher CRM</option>
-              <option value="points">Poin</option>
+              {/* A saved points prize stays visible, so the blocker above it makes sense. */}
+              {(!stamps || c?.prizeType === "points") && <option value="points">Poin</option>}
             </select>
           </label>
           <label>
@@ -127,12 +131,16 @@ function CampaignForm({
               ))}
             </select>
           </label>
-          <label>
-            <span>
-              Poin hadiah <small>untuk hadiah poin</small>
-            </span>
-            <input name="prizePoints" inputMode="numeric" defaultValue={c?.prizePoints ?? ""} placeholder="50" />
-          </label>
+          {stamps && c?.prizeType !== "points" ? (
+            <input type="hidden" name="prizePoints" value={c?.prizePoints ?? ""} />
+          ) : (
+            <label>
+              <span>
+                Poin hadiah <small>untuk hadiah poin</small>
+              </span>
+              <input name="prizePoints" inputMode="numeric" defaultValue={c?.prizePoints ?? ""} placeholder="50" />
+            </label>
+          )}
           <label>
             <span>
               Kuota hadiah <small>total pemenang</small>
@@ -216,7 +224,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
         <details className="crm-details crm-new crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
           <summary>+ Kartu baru</summary>
           <div className="crm-details-body">
-            <CampaignForm slug={slug} campaign={null} stores={stores} dishes={menu.dishes} vouchers={vouchers} disabled={false} />
+            <CampaignForm slug={slug} campaign={null} stores={stores} dishes={menu.dishes} vouchers={vouchers} disabled={false} stamps={loyalty.mode === "stamps"} />
           </div>
         </details>
       )}
@@ -274,6 +282,7 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
                   dishes={menu.dishes}
                   vouchers={voucher && !vouchers.some((v) => v.id === voucher.id) ? [...vouchers, voucher] : vouchers}
                   disabled={!canWrite}
+                  stamps={loyalty.mode === "stamps"}
                 />
               </div>
             </details>

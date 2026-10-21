@@ -2,7 +2,8 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { canSeeFullContact, fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
-import { loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadStoreNames } from "@/server/crm-bridge";
+import { loyaltyWords } from "@/server/crm/labels";
 import { reportContact } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
 import {
@@ -51,11 +52,17 @@ export default async function MemberReportPage({
   // The file is the owner\'s alone (#550); the route refuses everyone else too.
   const mayExport = await customerExportAllowed(access);
   const fullContact = fullContactAllowed(access, wantsFullContact(query));
-  const [tiers, storeNames, result] = await Promise.all([
+  const [tiers, storeNames, result, program] = await Promise.all([
     listTiers(crm, access.merchantId),
     loadStoreNames(getDb(), access.merchantId),
     listMemberReport(crm, access.merchantId, filters, { scope: storeScope, page, pageSize: PAGE_SIZE }),
+    ensureMerchantProgram(getDb(), access.merchantId),
   ]);
+  // A stamp card's ledger counts stamps and has no levels (#601 sweep).
+  const stamps = program.mode === "stamps";
+  const words = loyaltyWords(program.mode);
+  const sortLabel = (key: MemberSort) => (key === "points" ? words.title : SORT_LABELS[key]);
+  const sortKeys = (Object.keys(SORT_LABELS) as MemberSort[]).filter((key) => !(stamps && key === "tier"));
   const stores = [...storesInScope(storeNames.keys(), storeScope)].map((id) => ({ id, name: storeNames.get(id) ?? "" }));
 
   const crmBase = `/admin/m/${slug}/crm`;
@@ -81,7 +88,7 @@ export default async function MemberReportPage({
     return (
       <th scope="col" className={className} aria-sort={active ? (filters.dir === "asc" ? "ascending" : "descending") : undefined}>
         <Link href={href({ ...filters, sort: key, dir })} className="crm-sort" data-active={active || undefined}>
-          {SORT_LABELS[key]}
+          {sortLabel(key)}
           <span aria-hidden="true">{active ? (filters.dir === "asc" ? "↑" : "↓") : "↕"}</span>
         </Link>
       </th>
@@ -95,7 +102,7 @@ export default async function MemberReportPage({
           <h1>Laporan pelanggan</h1>
           <p className="admin-muted">
             {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {!mayExport ? (fullContact ? "Kontak ditampilkan lengkap." : "Kontak disamarkan.") : fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
-            {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua cabang."}
+            {storeScope && ` Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. ${words.title}, belanja, dan kunjungan mereka dihitung dari semua cabang.`}
           </p>
         </div>
         {mayExport && <ExportLink href={`${base}/export?${exportParams.toString()}`} total={result.total} />}
@@ -110,17 +117,19 @@ export default async function MemberReportPage({
             Cari
             <input type="search" name="q" defaultValue={filters.search ?? ""} placeholder="Nama, nomor HP, atau email" maxLength={80} />
           </label>
-          <label>
-            Level
-            <select name="tier" defaultValue={filters.tierId ?? ""}>
-              <option value="">Semua level</option>
-              {tiers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!stamps && (
+            <label>
+              Level
+              <select name="tier" defaultValue={filters.tierId ?? ""}>
+                <option value="">Semua level</option>
+                {tiers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {stores.length > 1 && (
             <label>
               Cabang pertama memesan
@@ -137,9 +146,9 @@ export default async function MemberReportPage({
           <label>
             Urutkan
             <select name="sort" defaultValue={filters.sort}>
-              {(Object.keys(SORT_LABELS) as MemberSort[]).map((key) => (
+              {sortKeys.map((key) => (
                 <option key={key} value={key}>
-                  {SORT_LABELS[key]}
+                  {sortLabel(key)}
                 </option>
               ))}
             </select>
@@ -154,7 +163,7 @@ export default async function MemberReportPage({
         </div>
 
         <details className="crm-details" open={moreOpen}>
-          <summary>Filter lainnya: tanggal bergabung, poin, belanja</summary>
+          <summary>Filter lainnya: tanggal bergabung, {words.unit}, belanja</summary>
           <div className="crm-details-body crm-range-fields">
             <fieldset>
               <legend>Tanggal bergabung</legend>
@@ -165,11 +174,11 @@ export default async function MemberReportPage({
               </div>
             </fieldset>
             <fieldset>
-              <legend>Saldo poin</legend>
+              <legend>Saldo {words.unit}</legend>
               <div className="crm-range">
-                <input type="number" name="points_min" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMin ?? ""} placeholder="Min" aria-label="Poin paling sedikit" />
+                <input type="number" name="points_min" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMin ?? ""} placeholder="Min" aria-label={`${words.title} paling sedikit`} />
                 <span aria-hidden="true">–</span>
-                <input type="number" name="points_max" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMax ?? ""} placeholder="Maks" aria-label="Poin paling banyak" />
+                <input type="number" name="points_max" min={0} step={1} inputMode="numeric" defaultValue={filters.pointsMax ?? ""} placeholder="Maks" aria-label={`${words.title} paling banyak`} />
               </div>
             </fieldset>
             <fieldset>
@@ -210,7 +219,7 @@ export default async function MemberReportPage({
               <thead>
                 <tr>
                   {sortHeader("name")}
-                  {sortHeader("tier", "crm-hide-sm")}
+                  {!stamps && sortHeader("tier", "crm-hide-sm")}
                   {sortHeader("points", "crm-num")}
                   {sortHeader("spend", "crm-num")}
                   {sortHeader("visits", "crm-num crm-hide-sm")}
@@ -231,15 +240,17 @@ export default async function MemberReportPage({
                         </span>
                       </Link>
                     </td>
-                    <td className="crm-hide-sm">
-                      {m.tierName && (
-                        <span className="crm-chip" style={{ "--chip": m.tierColor ?? undefined } as CSSProperties}>
-                          {m.tierName}
-                        </span>
-                      )}
-                    </td>
+                    {!stamps && (
+                      <td className="crm-hide-sm">
+                        {m.tierName && (
+                          <span className="crm-chip" style={{ "--chip": m.tierColor ?? undefined } as CSSProperties}>
+                            {m.tierName}
+                          </span>
+                        )}
+                      </td>
+                    )}
                     <td className="crm-num">
-                      <Link href={`${crmBase}/reports/points?member=${m.id}${fullContact ? "&contact=full" : ""}`} aria-label={`${formatNumber(m.pointsBalance)} poin, lihat transaksi poin ${m.name ?? "pelanggan ini"}`}>
+                      <Link href={`${crmBase}/reports/points?member=${m.id}${fullContact ? "&contact=full" : ""}`} aria-label={`${formatNumber(m.pointsBalance)} ${words.unit}, lihat ${words.history.toLowerCase()} ${m.name ?? "pelanggan ini"}`}>
                         {formatNumber(m.pointsBalance)}
                       </Link>
                     </td>

@@ -204,3 +204,18 @@ export function levelsLine(tiers: readonly { name: string; members: number }[]):
   if (!above.length) return null;
   return `Level pelanggan: ${above.map((t) => `${t.name} ${formatNumber(t.members)}`).join(" · ")}`;
 }
+
+/** What an account message is for, in the program's own words: a stamp card has no points or levels (QA R2 of #601). */
+export function accountPurposeLabel(stamps: boolean): string {
+  return stamps ? "Info akun (stempel, terima kasih)" : "Info akun (poin, level, terima kasih)";
+}
+
+/**
+ * What the comparison group shows, in rates the owner reads, not "50.0 poin persentase" (QA R5 of
+ * #601): "Yang dikirimi promo lebih banyak datang lagi: 62,5% dibanding 12,5% yang tidak dikirimi."
+ */
+export function liftSentence(report: { liftPoints: number | null; treated: { conversionRate: number }; holdout: { conversionRate: number } }): string {
+  if (report.liftPoints === null) return "Selisih dengan yang tidak dikirimi muncul setelah kedua kelompok punya anggota.";
+  if (report.liftPoints <= 0) return "Belum terlihat tambahan dibanding yang tidak dikirimi.";
+  return `Yang dikirimi promo lebih banyak datang lagi: ${formatPercent(report.treated.conversionRate, 1)} dibanding ${formatPercent(report.holdout.conversionRate, 1)} yang tidak dikirimi.`;
+}

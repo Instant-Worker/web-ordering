@@ -298,12 +298,14 @@ export interface ExportOptions {
   /** Full names, phone numbers and emails; otherwise names are shortened and contact masked. */
   fullContact: boolean;
   storeName: (storeId: string | null) => string;
+  /** The balance column's name: "Stempel" for a stamp card, "Poin" otherwise (#601 sweep). */
+  unitTitle?: string;
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await memberRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
-  const header = ["Nama", "Kontak", "Level", "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
+  const header = ["Nama", "Kontak", "Level", options.unitTitle ?? "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [
@@ -537,7 +539,7 @@ export async function listPointLedger(
 /** The point ledger as CSV, newest first, up to REPORT_EXPORT_LIMIT rows. */
 export async function pointLedgerCsv(db: CrmConn, merchantId: string, filters: PointsFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await ledgerRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
-  const header = ["Waktu", "Nama", "Kontak", "Jenis", "Poin", "No. pesanan", "Cabang", "Catatan"];
+  const header = ["Waktu", "Nama", "Kontak", "Jenis", options.unitTitle ?? "Poin", "No. pesanan", "Cabang", "Catatan"];
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [
