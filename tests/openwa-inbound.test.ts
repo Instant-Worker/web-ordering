@@ -340,8 +340,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     expect(await send(chat)).toEqual({ status: 200, outcome: "not_keyword" });
     // Other people's chats with the business are not kept.
     expect(JSON.stringify((await event("idem-312")).payload)).not.toContain("besok buka");
-    // Review of #347: only an explicit incoming message counts, so the keyword without a direction lifts nothing.
-    expect(await send(delivery("+6281200000312", "AKTIFKAN RINGKASAN", { data: { direction: undefined } }))).toEqual({ status: 200, outcome: "not_customer" });
+    // Review of #347: our own send, echoed back, lifts nothing. OpenWA sends no `direction` (#596), so only an
+    // outgoing one vetoes.
+    expect(await send(delivery("+6281200000312", "AKTIFKAN RINGKASAN", { data: { direction: "outgoing" } }))).toEqual({ status: 200, outcome: "not_customer" });
     expect(await recipientStatus(id)).toBe("pending");
   });
 
