@@ -171,10 +171,10 @@ export default async function CustomersPage({
                 <tr>
                   <th scope="col">Pelanggan</th>
                   <ListLoyaltyHead stampMode={stampMode} />
-                  <th scope="col" className="crm-num crm-hide-sm">
+                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
                     Pesanan
                   </th>
-                  <th scope="col" className="crm-num crm-hide-sm">
+                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
                     Total belanja
                   </th>
                   <th scope="col" className="crm-hide-sm">
@@ -197,8 +197,8 @@ export default async function CustomersPage({
                       </CustomerRowLink>
                     </td>
                     <ListLoyaltyCells stampMode={stampMode} tierName={c.tierName} tierColor={c.tierColor} count={loyaltyCount(c)} />
-                    <td className="crm-num crm-hide-sm">{formatNumber(c.orderCount)}</td>
-                    <td className="crm-num crm-hide-sm">{formatIdr(c.totalSpent)}</td>
+                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatNumber(c.orderCount)}</td>
+                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatIdr(c.totalSpent)}</td>
                     <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
                   </tr>
                 ))}

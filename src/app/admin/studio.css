@@ -521,6 +521,12 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   text-decoration: none;
 }
 
+/* A quiet link button keeps the quiet button's ink: white here was white on white (#587 points 1 and 3). */
+.admin .admin-button-quiet.admin-button-link,
+.admin .admin-button-quiet.admin-button-link:hover {
+  color: var(--studio-ink);
+}
+
 /* ---------------------------------------------------------------- forms */
 
 .admin-form input,

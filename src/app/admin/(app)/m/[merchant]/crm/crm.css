@@ -2123,6 +2123,23 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   color: var(--crm-accent);
 }
 
+/* Beside the panel the list keeps to its column: no table running under the panel, and the
+   panel's own summary carries orders and spend, so those two columns step aside (#587 point 3). */
+.crm-list-panel > .crm-card {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+@media (min-width: 1100px) {
+  .crm-list-panel .crm-hide-panel {
+    display: none;
+  }
+
+  .crm-list-panel .crm-person small {
+    white-space: nowrap;
+  }
+}
+
 /* A text link that is a tap target of its own, such as a card header's "Lihat" (QA of #559). */
 .crm-tap {
   display: inline-flex;
