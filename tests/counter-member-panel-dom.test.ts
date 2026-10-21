@@ -451,4 +451,121 @@ describe("Pelanggan on the pay sheet", () => {
     expect(short.getAttribute("aria-label")).toBe("Poin kurang untuk Tukar 900: perlu 900 poin");
     expect(short.disabled).toBe(true);
   });
+  // #608: "Poin pesanan ini masuk ke nomor ini" is true when it shows. "Cari" keeps the number on an
+  // order that exists (a command, before the answer is drawn), or hands it to the sheet for the order
+  // a cart becomes; never as a proof.
+  const lookupMember = () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "points" });
+  const numberRows: {
+    row: string;
+    orderId: string | null;
+    lookup: () => unknown;
+    attach?: () => unknown;
+    posted: string[];
+    number: unknown[];
+    promise: boolean;
+    alert?: string;
+  }[] = [
+    {
+      row: "N1 a known order: the number goes on it before the promise, and the receipt reads the order",
+      orderId: ORDER,
+      lookup: lookupMember,
+      attach: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }),
+      posted: [`POST orders/${ORDER}/customer-phone`],
+      number: [{ phone: null }],
+      promise: true,
+    },
+    {
+      row: "N2 a cart not yet an order: no order is made, the sheet gets the number for the order it makes",
+      orderId: null,
+      lookup: lookupMember,
+      posted: [],
+      number: [{ phone: "+6281234567890" }],
+      promise: true,
+    },
+    {
+      row: "N3 a new number on a known order: kept too, and promised",
+      orderId: ORDER,
+      lookup: () => ({ state: "new", phone: "+62 812-****-7890" }),
+      attach: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }),
+      posted: [`POST orders/${ORDER}/customer-phone`],
+      number: [{ phone: null }],
+      promise: true,
+    },
+    {
+      row: "N4 refused (another guest's voucher is on the order): the reason shows and nothing is promised",
+      orderId: ORDER,
+      lookup: lookupMember,
+      attach: () => new CounterApiError("invalid_state", "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.", 409, { reason: "one_voucher" }),
+      posted: [`POST orders/${ORDER}/customer-phone`],
+      number: [],
+      promise: false,
+      alert: "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.",
+    },
+    {
+      row: "N4b the answer to keeping it was lost: said as the number's, nothing promised",
+      orderId: ORDER,
+      lookup: lookupMember,
+      attach: () => new CounterApiError("network", "", 0, undefined),
+      posted: [`POST orders/${ORDER}/customer-phone`],
+      number: [],
+      promise: false,
+      alert: "Koneksi terputus sebelum nomor tersimpan di pesanan. Tekan Cari lagi.",
+    },
+    {
+      row: "N5 the programme is off: nothing kept, nothing promised",
+      orderId: ORDER,
+      lookup: () => ({ state: "off" }),
+      posted: [],
+      number: [],
+      promise: false,
+    },
+  ];
+  for (const r of numberRows) {
+    it(r.row, async () => {
+      const routes: Record<string, (body: unknown) => unknown> = { "GET customers/lookup": r.lookup, [`GET orders/${ORDER}/member`]: () => ({ verified: false, phone: null, applied: null }) };
+      if (r.attach) routes[`POST orders/${ORDER}/customer-phone`] = r.attach;
+      const { api, calls } = fakeApi(routes);
+      const onNumber = vi.fn();
+      const { ensureOrder } = render(api, { orderId: r.orderId, onNumber });
+      await tap("Cari");
+      const posts = calls.filter((c) => c.method === "POST");
+      expect(posts.map((c) => `${c.method} ${c.path}`)).toEqual(r.posted);
+      if (posts.length) expect(posts[0].body).toEqual({ phone: "+6281234567890" });
+      expect(onNumber.mock.calls.map((c) => c[0])).toEqual(r.number);
+      expect(ensureOrder).not.toHaveBeenCalled();
+      expect(/masuk ke nomor ini/.test(host.textContent ?? "")).toBe(r.promise);
+      if (r.alert) expect(host.querySelector("[role=alert]")?.textContent).toBe(r.alert);
+    });
+  }
+
+  it("N5b a cart the sheet already made into an order (the total changed at the first try): the number goes on that order", async () => {
+    const { api, calls } = fakeApi({ "GET customers/lookup": lookupMember, [`POST orders/${ORDER}/customer-phone`]: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }) });
+    const onNumber = vi.fn();
+    render(api, { onNumber, orderNow: ORDER });
+    await tap("Cari");
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`orders/${ORDER}/customer-phone`]);
+    expect(onNumber.mock.calls.map((c) => c[0])).toEqual([{ phone: null }]);
+    // The M3 view is for an order paid from Pesanan only: nothing was read for this one.
+    expect(calls.some((c) => c.path === `orders/${ORDER}/member`)).toBe(false);
+  });
+
+  it("N6 a number typed after Cari on a cart takes the promise back, and the cart's own number counts again", async () => {
+    const { api } = fakeApi({ "GET customers/lookup": lookupMember });
+    const onNumber = vi.fn();
+    render(api, { onNumber });
+    await tap("Cari");
+    type("No. HP pelanggan", "0813 0000 0000");
+    expect(onNumber.mock.calls.map((c) => c[0])).toEqual([{ phone: "+6281234567890" }, null]);
+    expect(host.textContent).not.toContain("masuk ke nomor ini");
+  });
+
+  it("N7 a proof makes the order's number the one the receipt reads", async () => {
+    const { api } = fakeApi({ [`POST orders/${ORDER}/member/verify`]: () => verified() });
+    const onNumber = vi.fn();
+    render(api, { initialPhone: null, onNumber });
+    await tap("Pindai QR member");
+    type("QR member dari HP tamu", `svm_${"d".repeat(32)}`);
+    await enter("QR member dari HP tamu");
+    expect(onNumber.mock.calls.map((c) => c[0])).toEqual([{ phone: null }]);
+  });
 });

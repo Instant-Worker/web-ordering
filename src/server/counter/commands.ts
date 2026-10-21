@@ -51,7 +51,7 @@ import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
 import { sendReceiptAtCounter } from "@/server/receipts/counter";
-import { applyMemberVoucher, redeemMemberReward } from "./member";
+import { applyMemberVoucher, attachOrderNumber, redeemMemberReward } from "./member";
 
 /*
  * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
@@ -259,6 +259,14 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "orders",
     recordId: (i) => i.orderId,
     run: (ctx, input) => sendReceiptAtCounter(ctx, input),
+  }),
+  // "Cari" in Pelanggan (#608): the looked-up number goes on the order for points and the receipt, with
+  // no proof. Online only, like the lookup it follows.
+  "order.customer_phone": define(object({ orderId: uuid, phone }), {
+    onlineOnly: true,
+    table: "orders",
+    recordId: (i) => i.orderId,
+    run: attachOrderNumber,
   }),
   // "Pakai" on a verified member's voucher (#403, ADR-077). Online only: the voucher is the CRM's.
   "order.member_voucher": define(object({ orderId: uuid, code: string({ min: 1, max: 40 }) }), {

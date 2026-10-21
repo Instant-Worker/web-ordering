@@ -92,8 +92,11 @@ export function PaySheet({
   target: PayTarget | null;
   /** Said before the money is taken, without blocking it (a stock shortfall, #442). */
   warning?: string | null;
-  /** Makes the order the payment is for (first payment of a new cart). Null when it could not. */
-  prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
+  /**
+   * Makes the order the payment is for (first payment of a new cart). Null when it could not.
+   * `customerPhone`: the number "Pelanggan" looked up, which the order collects on instead of the cart's (#608).
+   */
+  prepare?: (customerPhone?: string) => Promise<{ target: PayTarget; due: number } | null>;
   /** The cart's "No. HP pelanggan (poin)", offered for the WhatsApp receipt once paid (#402). */
   receiptPhone?: string | null;
   /**
@@ -124,6 +127,9 @@ export function PaySheet({
   /** The server warned that this approval code was already used today on the same machine. */
   const [reusedCode, setReusedCode] = useState<Pending | null>(null);
   const [qris, setQris] = useState<QrisState | null>(null);
+  // What "Pelanggan" put on the order (#608): `phone` for a cart not yet an order, null once the order
+  // holds it. Set at all, the receipt reads the order's number rather than the cart's.
+  const [panelNumber, setPanelNumber] = useState<{ phone: string | null } | null>(null);
   const [qrDrawn, setQrDrawn] = useState<{ text: string; url: string } | null>(null);
   const [clock, setClock] = useState(() => Date.now());
   const qrisAvailable = snapshot?.counterQris?.available ?? false;
@@ -202,7 +208,7 @@ export function PaySheet({
     if (target) return target;
     if (!prepare) return null;
     setBusy(true);
-    const made = await prepare();
+    const made = await prepare(panelNumber?.phone ?? undefined);
     setBusy(false);
     if (!made) return null;
     setTarget(made.target);
@@ -393,7 +399,7 @@ export function PaySheet({
             recheck={finished.qris?.printPending ? () => client.get<QrisAnswer>(`payments/${finished.qris!.id}`) : undefined}
           />
           {/* One order: its receipt by WhatsApp. A table bill (several orders) is not offered yet (D4 of the #402 plan). */}
-          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} orderPhone={receiptPhone ? null : orderPhone} /> : null}
+          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={panelNumber ? null : receiptPhone} orderPhone={receiptPhone && !panelNumber ? null : orderPhone} /> : null}
         </div>
       </Sheet>
     );
@@ -493,6 +499,8 @@ export function PaySheet({
               locked={paid.length > 0 || retrying || Boolean(qris)}
               ensureOrder={memberOrder}
               onOrder={(order) => setOutstanding(order.outstanding)}
+              onNumber={setPanelNumber}
+              orderNow={target && "orderId" in target ? target.orderId : null}
             />
           ) : null}
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}

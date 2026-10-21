@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { normalizePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
 import { memberPanelText, type LoyaltyMode } from "@/lib/counter/member-copy";
 import { rupiah } from "./format";
 
 /*
  * "Pelanggan" on the pay sheet (#403, ADR-077). The cashier types the guest's number and sees a masked
- * name and level; the order collects points with nothing more. To show points and vouchers and use one,
+ * name and level; the order collects points with nothing more: "Cari" keeps the number on the order
+ * (`order.customer_phone`), or, for a cart not yet an order, hands it to the sheet for the order it
+ * makes (#608). To show points and vouchers and use one,
  * the guest proves the number: a WhatsApp code they read out, or the member QR from "Poin saya" scanned
  * (a barcode scanner types it into the field, or the camera reads it where the browser can). The server
  * keeps the proof for this order for 10 minutes and decides everything; this panel only asks.
@@ -102,6 +105,8 @@ export function MemberPanel({
   onOrder,
   mode = "points",
   orderId: knownOrder = null,
+  orderNow = null,
+  onNumber,
 }: {
   api: MemberApi;
   online: boolean;
@@ -122,6 +127,18 @@ export function MemberPanel({
    * member voucher already on it, or the member still proved (M3 on #607).
    */
   orderId?: string | null;
+  /**
+   * The number the order collects on now (#608): `{ phone }` with the looked-up number while the cart
+   * is not yet an order, so the sheet makes the order with it; `{ phone: null }` once the order itself
+   * holds it (kept by "Cari" on an order, or proved), so the receipt reads it from the order; null when
+   * the cashier changed the field after "Cari" on a cart, so the cart's own number counts again.
+   */
+  onNumber?: (number: { phone: string | null } | null) => void;
+  /**
+   * The order the sheet pays now, when it has one: a cart becomes one at the first payment try, also
+   * one the total change stopped (#608). "Cari" puts the number on it rather than handing it on.
+   */
+  orderNow?: string | null;
 }) {
   const id = useId();
   const ids = {
@@ -217,6 +234,25 @@ export function MemberPanel({
       setProof(null);
       setCodeNote(null);
       const found = await api.get<CustomerLookup>(`customers/lookup?phone=${encodeURIComponent(phone.trim())}`);
+      // "Poin pesanan ini masuk ke nomor ini" must be true when it shows (#608): the number goes on the
+      // order before the answer is drawn. A refusal (another guest's voucher is on the order) shows
+      // instead, and no promise does.
+      const typed = found.state === "off" ? null : normalizePhone(phone.trim());
+      const existing = orderId ?? orderNow;
+      if (typed) {
+        if (existing) {
+          try {
+            await api.send("POST", `orders/${existing}/customer-phone`, { phone: typed }, api.newId());
+          } catch (e) {
+            // Said as what happened to the number, not to a voucher.
+            if (e instanceof CounterApiError && e.isNetwork) throw new Error("Koneksi terputus sebelum nomor tersimpan di pesanan. Tekan Cari lagi.");
+            throw e;
+          }
+          onNumber?.({ phone: null });
+        } else {
+          onNumber?.({ phone: typed });
+        }
+      }
       setLookup(found);
       focusNext.current = found.state === "off" ? ids.phone : found.state === "member" && codeAvailable ? ids.send : ids.scan;
     });
@@ -236,6 +272,8 @@ export function MemberPanel({
     run(async () => {
       const target = await order();
       const answer = await api.send<MemberView>("POST", `orders/${target}/member/verify`, body, api.newId());
+      // The proved number is the order's now (a member QR's is one the till never sees).
+      onNumber?.({ phone: null });
       setView(answer);
       setProof(null);
       setCamera(false);
@@ -331,6 +369,8 @@ export function MemberPanel({
             onChange={(e) => {
               setPhone(e.target.value);
               setLookup(null);
+              // A number not looked up promises nothing: a cart goes back to its own number (#608).
+              if (!(orderId ?? orderNow)) onNumber?.(null);
               if (!onOrderOnly) setView(null);
               setProof(null);
             }}

@@ -219,6 +219,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.cancel` | `counter.order_cancelled` |
 | `order.delete_test` | `counter.test_order_deleted` |
 | `order.send_receipt` | `counter.receipt_sent` (no number; "Kirim struk ke WA", #402) |
+| `order.customer_phone` | `counter.customer_number_attached` (no number; "Cari" in Pelanggan keeps the looked-up number on the order, #608) |
 | `order.member_voucher` | `counter.member_voucher_used` (no number, no voucher code; #403) |
 | `order.member_reward` | `counter.member_reward_redeemed` (no number; #403) |
 | `payment.create` | `counter.payment_taken` |

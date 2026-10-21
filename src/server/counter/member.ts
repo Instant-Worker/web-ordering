@@ -210,6 +210,43 @@ export async function sendMemberCode(
   return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt };
 }
 
+/**
+ * The number the cashier looked up, kept on the order with no proof (#608, ADR-077). The panel says
+ * "Poin pesanan ini masuk ke nomor ini" after "Cari", so the order must carry the number for earning
+ * points or stamps and for the receipt, as the cart's "No. HP pelanggan" field does. It proves
+ * nothing: seeing points and using a voucher still need a code or the member QR.
+ *
+ * Another number replaces it, except while a member voucher is on the order (that voucher's owner
+ * collects its points: remove it first), and a proof given for the earlier number ends, so the panel
+ * never shows one guest's points on another guest's order. Scoped to the device's merchant and store;
+ * the command's id makes a repeat change nothing.
+ */
+export async function attachOrderNumber(ctx: CounterContext, input: { orderId: string; phone: string }): Promise<{ orderId: string; phone: string }> {
+  requirePermission(ctx.actor, "order.create");
+  const order = await lockOrder(ctx, input.orderId);
+  // A test order is priced and kept without a member (ADR-058).
+  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+  // A completed order has earned already: moving its number would move points or stamps after the fact.
+  if (order.status === "completed" || order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
+    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+  }
+  const phone = phoneOf(input.phone);
+  if (order.customer_phone !== phone) {
+    if (await memberDiscount(ctx.db, order.id)) {
+      throw new CounterError("invalid_state", "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.", { reason: "one_voucher" });
+    }
+    // The order's CRM trigger announces the change, so the relay credits the new number.
+    await ctx.db.updateTable("orders").set({ customer_phone: phone }).where("id", "=", order.id).execute();
+    await ctx.db
+      .deleteFrom("counter_member_proofs")
+      .where("merchant_id", "=", ctx.device.merchantId)
+      .where("store_id", "=", ctx.device.storeId)
+      .where("order_id", "=", order.id)
+      .execute();
+  }
+  return { orderId: order.id, phone: maskPhone(phone) };
+}
+
 const CODE_REFUSED: Record<"no_code" | "expired" | "too_many", string> = {
   no_code: "Belum ada kode untuk nomor ini. Tekan Kirim kode dulu.",
   expired: "Kodenya sudah tidak berlaku. Kirim kode baru.",

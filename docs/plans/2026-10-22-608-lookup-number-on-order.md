@@ -1,0 +1,37 @@
+# Keep the looked-up number on the order (#608)
+
+## Problem
+
+QA's production test of #607 (`servana-qa/laporan/uji-607-prod.md`, P1) found that after "Cari" in Pelanggan the panel says "Poin pesanan ini masuk ke nomor ini" ("Stempel …" in stamp mode), but the number is not saved on the order unless the guest proves it. A guest who only says their number loses the order's points or stamps, and the Lunas receipt does not offer the number.
+
+## Research
+
+- Only `verifyMember` (`src/server/counter/member.ts`) writes `orders.customer_phone` from the panel. The lookup reads and writes nothing.
+- `PaySheet.pay()` makes a new cart's order with `prepare()`, which sends the cart's "No. HP pelanggan (poin)" as `customerPhone` of `order.create`. It does not know the panel's number.
+- The CRM relay builds the order snapshot from `orders.customer_phone` alone (`buildOrderSnapshot`, PM ordering on #592). Points and stamps come from `countedSpend`, which needs the order `completed`, and Counter completes an order only once it is paid (`settle`). That holds for every payment path: cash, card, counter QRIS, a table bill, from Pesanan.
+- The receipt (`WhatsAppReceipt`) reads the order's masked number when it is given no number (#606).
+- ADR-067 and #402: a typed number collects points. Spending needs a code. ADR-077 says the order collects on the number "with nothing more".
+
+## Decision
+
+Option (a) from the issue, as ADR-077 already promised: the looked-up number goes on the order, for earning and the receipt, never for spending.
+
+## Rows
+
+| # | Case | Expected |
+|---|---|---|
+| N1 | Looked up on an order that exists, no proof | number on the order; view `verified: false` with it masked; voucher refused `verification_required`; points only after payment (real CRM tick before and after) |
+| N2 | Stamp card | one stamp after payment |
+| N3 | Number with no member | a member with the order's points after payment |
+| N4 | A new cart (the sheet makes the order with the number) | points after payment |
+| N5 | Another number | replaces it, ends a proof for the earlier one; the same number changes nothing |
+| N6 | A member voucher on the order | another number `409 one_voucher`; the owner's number accepted |
+| N7 | Completed (N1, after earning), cancelled, test, other store, unknown, invalid number, offline | refused, nothing written |
+| N8 | Same command id again | same answer, no second change |
+| DOM N1–N7 | Panel | POST before the sentence on an order; no order made for a cart, the number handed to the sheet; refusal shows and no sentence; off: nothing; a number typed after Cari takes it back; a proof hands over to the order's number |
+
+## Units
+
+1. `attachOrderNumber` and the `order.customer_phone` command, `POST orders/:id/customer-phone`, telemetry `counter.customer_number_attached` (no number).
+2. MemberPanel: attach on an order before drawing the answer, or `onNumber` for a cart; PaySheet passes it to `prepare`, and the receipt reads the order's number; PosScreen makes the order with it.
+3. Docs: COUNTER_API, ADR-077, TELEMETRY.
