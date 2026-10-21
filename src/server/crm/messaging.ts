@@ -469,10 +469,12 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     if (template.channel === "email" && summary) reward = { sentence: vars.hadiah!, code: voucher.code, summary };
   }
   let body = renderTemplate(template.body, vars);
-  // A text saved before the editor refused it may have no words left without a voucher; sending it
-  // empty fails for good at OpenWA, so the style's default goes instead (Hermes on #594).
+  // A text saved before the editor refused it may have no words left without a voucher, and any text
+  // may render empty; sending either fails for good at OpenWA, so the style's default goes instead
+  // (Hermes on #594). A text the owner wrote without letters on purpose ("🎉🎉🎉") goes as written (#600).
   const fallback = template.styleKey ? findStyle(template.styleKey) : null;
-  if (!/[\p{L}\p{N}]/u.test(body) && fallback) body = renderTemplate(fallback.body, vars);
+  const lostItsWords = emptyWithoutVoucher(template.body) && !/[\p{L}\p{N}]/u.test(body);
+  if (fallback && (!body.trim() || lostItsWords)) body = renderTemplate(fallback.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
   const used: Record<string, string> = {};
   for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {

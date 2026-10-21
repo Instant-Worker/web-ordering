@@ -52,6 +52,9 @@ describe("an owner's message text: what may be saved (#539)", () => {
       "Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.",
     );
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kode {{kode_voucher}}" }, PROMO)).toBeNull();
+    // The voucher sentence is for a voucher text only: a first-order text of emoji is saved (Hermes on #600).
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "🎉🎉🎉" }, STYLE_VARIABLES.first_order, "first_order")).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "🎉🎉🎉" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1020)}` }, PROMO)).toMatch(/1\.024 huruf/);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1019)}` }, PROMO)).toBeNull();
   });
@@ -202,5 +205,23 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     expect(bodies.get(promoStyleKey("everyone", "singkat"))).toBe(findStyle(promoStyleKey("everyone", "singkat"))!.body);
     expect(bodies.size).toBe(MESSAGE_STYLES.length);
     expect((await styleBodies(crm, menu.merchantId)).get(promoKey)).toBe(findStyle(promoKey)!.body);
+  });
+});
+
+describe("a draft left in the browser (QA on #600)", () => {
+  it("is dropped when its words are saved, sent onto its own version, and asked about otherwise", async () => {
+    const { draftReplay } = await import("@/lib/crm/style-draft");
+    const saved = { subject: "Subjek", body: "Teks tersimpan", updatedAt: "v2" };
+    const rows: { case: string; draft: Parameters<typeof draftReplay>[0]; saved?: typeof saved; want: string }[] = [
+      { case: "same words, old format", draft: { channel: "whatsapp", subject: null, body: "Teks tersimpan" }, saved, want: "drop" },
+      { case: "same words, older version", draft: { channel: "whatsapp", subject: null, body: "Teks tersimpan", base: "v1" }, saved, want: "drop" },
+      { case: "same email words and subject", draft: { channel: "email", subject: "Subjek", body: "Teks tersimpan", base: "v1" }, saved, want: "drop" },
+      { case: "same email words, other subject", draft: { channel: "email", subject: "Lain", body: "Teks tersimpan", base: "v1" }, saved, want: "ask" },
+      { case: "typed on the saved version", draft: { channel: "whatsapp", subject: null, body: "Baru", base: "v2" }, saved, want: "send" },
+      { case: "typed on an older version", draft: { channel: "whatsapp", subject: null, body: "Baru", base: "v1" }, saved, want: "ask" },
+      { case: "old format, other words", draft: { channel: "whatsapp", subject: null, body: "Baru" }, saved, want: "ask" },
+      { case: "never saved, typed on nothing", draft: { channel: "whatsapp", subject: null, body: "Baru", base: null }, saved: undefined, want: "send" },
+    ];
+    for (const row of rows) expect(draftReplay(row.draft, row.saved), row.case).toBe(row.want);
   });
 });

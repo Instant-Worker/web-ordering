@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { STYLE_TEXT_MAX, STYLE_VARIABLES, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
+import { draftReplay } from "@/lib/crm/style-draft";
 
 /** One style's text on one channel, as the server sends it (`StyleText` in src/server/crm/styles.ts). */
 export interface EditorText {
@@ -312,11 +313,12 @@ export function StyleTextEditor({
     for (const input of Object.values(readDrafts())) {
       if (input && typeof input.key === "string" && typeof input.body === "string" && (input.channel === "whatsapp" || input.channel === "email")) {
         const again = { key: input.key, channel: input.channel, subject: typeof input.subject === "string" ? input.subject : null, body: input.body };
-        const saved = store.get(slot(again.channel, again.key));
-        const unchanged = typeof input.base !== "undefined" && (input.base ?? null) === (saved?.updatedAt ?? null);
+        const at = slot(again.channel, again.key);
+        const replay = draftReplay({ ...again, base: input.base }, store.get(at));
         // After this render: the save answers asynchronously and only then updates the editor.
-        if (unchanged) void Promise.resolve().then(() => persist(again));
-        else void Promise.resolve().then(() => setConflicts((map) => new Map(map).set(slot(again.channel, again.key), again)));
+        if (replay === "drop") dropDraft(at);
+        else if (replay === "send") void Promise.resolve().then(() => persist(again));
+        else void Promise.resolve().then(() => setConflicts((map) => new Map(map).set(at, again)));
       }
     }
     // Once, when the editor opens.
@@ -415,6 +417,12 @@ export function StyleTextEditor({
   };
 
   const editedItem = (it: Item) => it.styles.some((s) => (["whatsapp", "email"] as const).some((c) => store.get(slot(c, it.keyOf(s)))?.edited));
+  /**
+   * Where a draft from this browser waits for the owner's choice (QA on #600): the list, the picker,
+   * the channel and the style say so, since the question only shows on the text it belongs to.
+   */
+  const waitsIn = (channels: readonly StyleTextChannel[], keys: readonly string[]) => canEdit && channels.some((c) => keys.some((k) => conflicts.has(slot(c, k))));
+  const waitingItem = (it: Item) => waitsIn(["whatsapp", "email"], it.styles.map(it.keyOf));
 
   const values = { ...sample.values, hadiah: channel === "whatsapp" ? sample.rewardWhatsApp : sample.rewardEmail };
   const filledBody = fill(body, values);
@@ -495,6 +503,7 @@ export function StyleTextEditor({
               >
                 <span>{it.label}</span>
                 {editedItem(it) && <span className="crm-texts-badge">diubah</span>}
+                {waitingItem(it) && <span className="crm-texts-badge">draf menunggu</span>}
               </button>
             ))}
         </div>
@@ -531,6 +540,7 @@ export function StyleTextEditor({
                 <option key={it.id} value={it.id}>
                   {it.label}
                   {editedItem(it) ? " (diubah)" : ""}
+                  {waitingItem(it) ? " (draf menunggu)" : ""}
                 </option>
               ))}
           </optgroup>
@@ -574,6 +584,7 @@ export function StyleTextEditor({
                   {(["whatsapp", "email"] as const).map((c) => (
                     <button key={c} type="button" aria-pressed={channel === c} onClick={() => pick(() => setChannel(c))}>
                       {c === "whatsapp" ? "WhatsApp" : "Email"}
+                      {waitsIn([c], item.styles.map(item.keyOf)) && <span className="crm-texts-badge">draf</span>}
                     </button>
                   ))}
                 </div>
@@ -581,6 +592,7 @@ export function StyleTextEditor({
                   {item.styles.map((s) => (
                     <button key={s} type="button" className="crm-texts-chip" aria-pressed={activeStyle === s} onClick={() => pick(() => setStyle(s))}>
                       {STYLE_NAMES[s]}
+                      {waitsIn([channel], [item.keyOf(s)]) && <span className="crm-texts-badge">draf</span>}
                     </button>
                   ))}
                 </div>
@@ -599,6 +611,12 @@ export function StyleTextEditor({
                 <div className="crm-texts-lock crm-texts-conflict" role="note">
                   <strong>Teks ini diubah di perangkat lain setelah Anda mengetik di browser ini.</strong>{" "}
                   <span>Yang tampil di bawah adalah teks tersimpan. Teks dari browser ini belum dikirim:</span>
+                  {/* An email draft is its subject too: both are what "Pakai teks dari browser ini" saves (QA on #600). */}
+                  {conflict.channel === "email" && (
+                    <p className="crm-texts-readonly">
+                      <strong>Subjek:</strong> {conflict.subject ?? ""}
+                    </p>
+                  )}
                   <p className="crm-texts-readonly">{whatsAppText(conflict.body)}</p>
                   <div className="crm-texts-actions">
                     <button type="button" className="admin-button" onClick={() => resolveConflict(true)}>

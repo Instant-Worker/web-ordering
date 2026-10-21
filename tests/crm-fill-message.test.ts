@@ -85,4 +85,20 @@ describe("the voucher's variables, for the preview and the send (#584)", async (
     expect(emptyWithoutVoucher("{{nama}} {{kode_voucher}}")).toBe(false);
     expect(emptyWithoutVoucher("{{hadiah}}")).toBe(false);
   });
+
+  it("refuses only a text that loses its words with the voucher, never one that has no voucher variable (Hermes on #600)", async () => {
+    const { emptyWithoutVoucher, usesVoucherVariable } = await import("@/lib/crm/fill-message");
+    const rows: [string, boolean][] = [
+      ["🎉🎉🎉", false],
+      ["🎉 {{nama}}", false],
+      ["!!!", false],
+      ["🎉 {{kode_voucher}}", true],
+      ["*{{kode_voucher}}* 🎉", true],
+      ["{{ berlaku_sampai }}", true],
+      ["Kode {{kode_voucher}}", false],
+    ];
+    for (const [body, empty] of rows) expect(emptyWithoutVoucher(body), body).toBe(empty);
+    expect(usesVoucherVariable("Halo {{nama}}")).toBe(false);
+    expect(usesVoucherVariable("Pakai {{ nilai_voucher }}")).toBe(true);
+  });
 });
