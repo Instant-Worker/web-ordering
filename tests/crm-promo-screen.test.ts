@@ -98,7 +98,7 @@ describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)"
     expect(ui).toMatch(/audience === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
     // The name in the preview comes from the picked group, not from any customer of the merchant.
     expect(ui).toContain("nama: group.sampleName ?? screen.sample.nama");
-    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("previewName(crm, merchantId, group.rules(now), now)");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("sampleName: await previewName(crm, merchantId, rules, now)");
   });
 
   it("keeps the chips off the card's edge: the card padding beats `.admin fieldset`", () => {

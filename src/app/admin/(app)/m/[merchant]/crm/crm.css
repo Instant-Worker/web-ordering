@@ -1738,6 +1738,19 @@
   cursor: pointer;
 }
 
+/* "Kirim lagi": the source promo's own group, fixed, styled as the picked chip (#593 review 5600304483). */
+.crm-promo-fixed {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 14px;
+  color: var(--crm-accent);
+  background: var(--crm-accent-soft);
+  border: 1px solid var(--crm-accent);
+  border-radius: 999px;
+}
+
 .crm-chips label.is-on {
   color: var(--crm-accent);
   font-weight: 700;

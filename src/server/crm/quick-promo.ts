@@ -6,7 +6,7 @@ import { promoAudience, sendAgainAudience, sendAgainOptions } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
-import { checkSegmentIds, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
+import { checkSegmentIds, parseSegmentRules, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
 import { saveVoucherProgram } from "./vouchers";
 
 /**
@@ -30,7 +30,10 @@ export interface QuickPromoInput {
   creationKey: string;
   /** Shown in results, such as "Lama tidak datang · Rp10.000". */
   name: string;
-  /** The group's rules, from one of the screen's group chips. */
+  /**
+   * The group's rules, from one of the screen's group chips. Ignored with `sourceCampaignId`: a send
+   * again goes to the source promo's own group (#593 review 5600304483).
+   */
   rules: SegmentRules;
   /** An approved promo message (a message style's template). */
   templateId: string;
@@ -123,6 +126,24 @@ async function marketingTemplate(trx: CrmTx, merchantId: string, templateId: str
 }
 
 /**
+ * The group of the promo sent again, from the source campaign itself, never from the chip the screen
+ * had picked (#593 review 5600304483): a suggestion card's group matches no chip.
+ */
+async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string): Promise<SegmentRules> {
+  const source = await trx
+    .selectFrom("crm_campaigns as k")
+    .leftJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
+    .select(["k.status", "s.rules"])
+    .where("k.merchant_id", "=", merchantId)
+    .where("k.id", "=", sourceId)
+    .executeTakeFirst();
+  if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
+  if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
+  if (source.rules == null) throw new CrmError("Kelompok promo ini sudah tidak ada, jadi belum bisa dikirim lagi.", "not_found");
+  return parseSegmentRules(source.rules);
+}
+
+/**
  * Creates and schedules one promo. Returns the campaign and whether this call made it (false for a
  * repeated tap with the same key).
  */
@@ -135,7 +156,9 @@ export async function createQuickPromo(
   now = new Date(),
 ): Promise<{ campaignId: string; created: boolean }> {
   validateQuickPromo(input);
-  checkSegmentIds(input.rules, known.segment);
+  const sourceId = input.sourceCampaignId ?? null;
+  // A send again's group is the source's, already checked when it was saved.
+  if (!sourceId) checkSegmentIds(input.rules, known.segment);
   if (input.reward.kind === "free_dish" && !known.dishIds.has(input.reward.dishId)) {
     throw new CrmError("Item menu tidak ditemukan. Muat ulang halaman.");
   }
@@ -146,20 +169,15 @@ export async function createQuickPromo(
     await marketingTemplate(trx, merchantId, input.templateId);
 
     const name = input.name.trim();
+    const rules = sourceId ? await sourceRules(trx, merchantId, sourceId) : input.rules;
     const segmentId = await saveSegment(
       trx,
       merchantId,
       null,
-      { name: oneOffName(name, input.creationKey), description: null, rules: input.rules, oneOff: true },
+      { name: oneOffName(name, input.creationKey), description: null, rules, oneOff: true },
       now,
-      known.segment,
+      sourceId ? undefined : known.segment,
     );
-    const sourceId = input.sourceCampaignId ?? null;
-    if (sourceId) {
-      const source = await trx.selectFrom("crm_campaigns").select("status").where("merchant_id", "=", merchantId).where("id", "=", sourceId).executeTakeFirst();
-      if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
-      if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
-    }
     const voucherProgramId = await oneOffVoucherProgram(trx, merchantId, input.reward, input.rewardValidDays, known);
     const sendAt = promoSendTime(input.sendAt, now);
     const row = await trx
@@ -185,7 +203,7 @@ export async function createQuickPromo(
     // Counted as the send counts (`promoAudience`), at the time it will go out: a promo booked past
     // the weekly cap reaches people who are capped today (review 5588323952). The throw rolls back
     // the group, the voucher programme and the promo.
-    const counted = await promoAudience(trx, merchantId, input.rules, sendAt, {
+    const counted = await promoAudience(trx, merchantId, rules, sendAt, {
       purpose: "marketing",
       capDays: await promoCapDays(trx, merchantId),
       holdoutPercent: input.holdoutPercent,

@@ -30,6 +30,9 @@ import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain,
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS, promoGroupForRules } from "@/server/crm/promo-groups";
+import { promoKindForRules, sendAgainSource } from "@/server/crm/send-again-source";
+import { SUGGESTION_PROMO_KIND, SUGGESTION_RULES } from "@/server/crm/suggestions";
+import { ensureStyleTemplate, promoStyleKey } from "@/server/crm/styles";
 import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { HOLDOUT_MIN_GROUP, drawHoldout, holdoutSize } from "@/server/crm/holdout";
 import { promoAudience, sendAgainOptions } from "@/server/crm/audience";
@@ -619,6 +622,77 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       expect(promoGroupForRules(stored.rules, at(1))?.key, group.key).toBe(group.key);
     }
     expect(promoGroupForRules({ minOrders: 1 }, at(1))).toBeNull();
+  });
+
+  // Hari ini's suggestion cards send groups that match no chip (#593 review 5600304483, major): "Kirim
+  // lagi" on them must still carry the source, apply its skips and keep its group and comparison group.
+  for (const kind of ["lapsed_loyal", "birthday_week"] as const) {
+    it(`sends a ${kind} suggestion promo again to its own group, with the source's skips and comparison group (#593 review 5600304483)`, async () => {
+      const slug = `promo-lagi-${kind.replace("_", "-")}`;
+      const { menu, customers, phones, known } = await merchantWith(slug, 40, kind === "lapsed_loyal" ? "08137610" : "08137620");
+      await c.insertInto("crm_programs").values({ merchant_id: menu.merchantId, promo_cap_days: 0 }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ promo_cap_days: 0 })).execute();
+      // lapsed_loyal: 3 orders, last one 40 days back. birthday_week: a birthday on 8 March, within six days of both sends.
+      if (kind === "lapsed_loyal") await c.updateTable("crm_customers").set({ order_count: 3 }).where("merchant_id", "=", menu.merchantId).execute();
+      else await c.updateTable("crm_customers").set({ birth_date: "1990-03-08" }).where("merchant_id", "=", menu.merchantId).execute();
+      const [t1, t2] = kind === "lapsed_loyal" ? [at(40), at(42)] : [at(1), at(3)];
+      const rules = SUGGESTION_RULES[kind];
+      const promoKind = SUGGESTION_PROMO_KIND[kind]!;
+      // No chip has these rules: the old screen fell back to another group and sent no source.
+      expect(promoGroupForRules(rules, t1)).toBeNull();
+      expect(promoKindForRules(rules, t1)).toBe(promoKind);
+      const template = await ensureStyleTemplate(c, menu.merchantId, promoStyleKey(promoKind, "singkat"));
+      // What sendSuggestion makes: the suggestion's own rules, through createQuickPromo.
+      const first = await createQuickPromo(c, menu.merchantId, base({ creationKey: `${kind}-first-01`, name: "Saran hari ini", rules, templateId: template.id, holdoutPercent: 20 }), known, null, t1);
+      await runDueCampaigns(c, new Date(t1.getTime() + 60_000));
+      await firstInQueue(first.campaignId);
+      await dispatchDueMessages(c, new FakeMessageSender(), new Date(t1.getTime() + 120_000), 40);
+      const firstMessages = await messagesOf(first.campaignId);
+      const held = new Set(firstMessages.filter((m) => m.status === "holdout").map((m) => m.customer_id));
+      expect(held.size).toBe(8);
+      const treated = firstMessages.filter((m) => m.status === "sent").map((m) => m.customer_id);
+      const returning = treated[0];
+      await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: new Date(t1.getTime() + day) }), new Date(t1.getTime() + day), { rewardOnSale: ALWAYS_ON_SALE });
+      const stillHolding = treated.slice(1, 4);
+      await c.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", menu.merchantId).where("customer_id", "not in", stillHolding).execute();
+
+      // The screen opens on the promo's own group, read from the campaign: its rules, name, kind and style.
+      const source = await sendAgainSource(c, menu.merchantId, first.campaignId, t2);
+      expect(source).toEqual({ campaignId: first.campaignId, name: "Saran hari ini", rules, kind: promoKind, style: "singkat" });
+      expect(await sendAgainSource(c, "00000000-0000-4000-8000-000000000000", first.campaignId, t2)).toBeNull();
+      const options = await sendAgainOptions(c, menu.merchantId, first.campaignId, t2);
+      const shown = await promoAudience(c, menu.merchantId, source!.rules, t2, { purpose: "marketing", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...options });
+      expect(shown.audience).toBeGreaterThan(0);
+
+      // The send carries the source whatever chip rules come with it: "Semua" here, the wrong group.
+      const again = await createQuickPromo(c, menu.merchantId, base({ creationKey: `${kind}-again-01`, rules: {}, templateId: template.id, holdoutPercent: 20, sourceCampaignId: first.campaignId }), known, null, t2);
+      const row = await c.selectFrom("crm_campaigns").select(["source_campaign_id", "segment_id"]).where("id", "=", again.campaignId).executeTakeFirstOrThrow();
+      expect(row.source_campaign_id).toBe(first.campaignId);
+      // The same group: the source's rules, not the chip's.
+      expect((await getSegment(c, menu.merchantId, row.segment_id))!.rules).toEqual(rules);
+      await runDueCampaigns(c, new Date(t2.getTime() + 60_000));
+      const second = await messagesOf(again.campaignId);
+      const reached = new Set(second.map((m) => m.customer_id));
+      // The source's skips: who came back and who still holds its voucher.
+      expect(reached.has(returning)).toBe(false);
+      for (const id of stillHolding) expect(reached.has(id)).toBe(false);
+      // The same comparison group, and the screen's count is what the send queues.
+      expect(new Set(second.filter((m) => m.status === "holdout").map((m) => m.customer_id))).toEqual(new Set([...held].filter((id) => reached.has(id))));
+      expect(second.filter((m) => m.status === "queued")).toHaveLength(shown.audience);
+      expect(second.filter((m) => m.status === "holdout")).toHaveLength(shown.heldOut);
+    });
+  }
+
+  it("says a promo that cannot be sent again is missing instead of picking another group (#593 review 5600304483, minor 2)", async () => {
+    const { menu, promoTemplate, known } = await merchantWith("promo-lagi-hilang", 2, "08137630");
+    const pending = await createQuickPromo(c, menu.merchantId, base({ creationKey: "missing-first-01", templateId: promoTemplate, holdoutPercent: 0 }), known, null, at(1));
+    // Not sent yet, or not this merchant's: no source, so the screen sets againMissing and the send is refused.
+    expect(await sendAgainSource(c, menu.merchantId, pending.campaignId, at(1))).toBeNull();
+    expect(await sendAgainSource(c, menu.merchantId, "00000000-0000-4000-8000-000000000001", at(1))).toBeNull();
+    // A message typed in Studio has no style key: its kind comes from the rules.
+    await runDueCampaigns(c, at(1, 1));
+    await c.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", pending.campaignId).execute();
+    expect((await sendAgainSource(c, menu.merchantId, pending.campaignId, at(2)))?.kind).toBe("everyone");
+    expect((await sendAgainSource(c, menu.merchantId, pending.campaignId, at(2)))?.style).toBeNull();
   });
 
   it("sends again with the first control group, leaving out who came back or still holds the voucher", async () => {

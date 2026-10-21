@@ -10,6 +10,8 @@ import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
 import { sendAgainOptions } from "@/server/crm/audience";
+import { sendAgainSource } from "@/server/crm/send-again-source";
+import { SEND_AGAIN_REFUSED } from "@/lib/crm/promo-copy";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -39,18 +41,23 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const mode = senderModes().whatsapp;
     if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     const input = parseQuickPromoForm(form, hasPermission(access, "crm.write"), now);
-    const key = promoStyleKey(input.group.key, input.style);
+    // "Kirim lagi" (#593 review 5600304483): the source promo's own group, name and message kind,
+    // read from the campaign, whatever the form's chip says.
+    const source = input.sourceCampaignId ? await sendAgainSource(crm, merchantId, input.sourceCampaignId, now) : null;
+    if (input.sourceCampaignId && !source) throw new CrmError(SEND_AGAIN_REFUSED);
+    const kind = source ? source.kind : input.group.key;
+    const key = promoStyleKey(kind, input.style);
     const ready = await readyStyleKeys(crm, merchantId);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
-    const rules = input.group.rules(now);
+    const rules = source ? source.rules : input.group.rules(now);
     const dishIds = new Set(menu.dishes.map((d) => d.id));
     const created = await createQuickPromo(
       crm,
       merchantId,
       {
         creationKey: input.creationKey,
-        name: input.group.label,
+        name: source ? `${source.name.replace(/( · lagi)+$/, "").slice(0, 70)} · lagi` : input.group.label,
         rules,
         templateId: template.id,
         reward: input.reward,

@@ -5,10 +5,10 @@ import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
-import { PROMO_GROUPS, promoGroupForRules } from "@/server/crm/promo-groups";
-import { sendAgainOptions } from "@/server/crm/audience";
-import { getCampaign } from "@/server/crm/messaging";
-import { getSegment } from "@/server/crm/segments";
+import { PROMO_GROUPS } from "@/server/crm/promo-groups";
+import { sendAgainOptions, type AudienceOptions } from "@/server/crm/audience";
+import { sendAgainSource } from "@/server/crm/send-again-source";
+import type { SegmentRules } from "@/server/crm/segments";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKind, type PromoStyle } from "@/server/crm/styles";
@@ -17,15 +17,6 @@ import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
 import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
-
-/** The chip of a sent promo, read from its group's rules (never its name), or null. */
-async function againGroup(crm: CrmConn, merchantId: string, campaignId: string, now: Date): Promise<PromoScreen["again"]> {
-  const campaign = await getCampaign(crm, merchantId, campaignId);
-  if (!campaign || campaign.status !== "sent") return null;
-  const segment = await getSegment(crm, merchantId, campaign.segmentId);
-  const group = segment ? promoGroupForRules(segment.rules, now) : null;
-  return group ? { campaignId, groupKey: group.key } : null;
-}
 
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
 
@@ -79,12 +70,17 @@ export interface PromoScreen {
   creationKey: string;
   holdoutSeed: string;
   /**
-   * "Kirim lagi" (#593 review): the sent promo and its group's chip. That chip's count leaves out who
-   * the promo brought back or who still holds its voucher, and keeps its comparison group; the send
-   * carries the promo as its source while that chip is picked.
+   * "Kirim lagi" (#593 review 5600304483): the sent promo and its own group, shown fixed under the
+   * promo's name in place of the chips. Its count leaves out who the promo brought back or who still
+   * holds its voucher, and keeps its comparison group; the send always carries the promo as source.
    */
-  again: { campaignId: string; groupKey: PromoKind } | null;
+  again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null } | null;
+  /** "Kirim lagi" was tapped but the promo cannot be sent again; the screen says so (SEND_AGAIN_MISSING). */
+  againMissing: boolean;
 }
+
+/** Notes under the fixed group of a send again. */
+export const SEND_AGAIN_NOTE = "penerima promo ini, tanpa yang sudah datang lagi atau masih memegang vouchernya";
 
 /**
  * Everything the one-screen promo shows (#400 unit 5). The counts use the seed the send will use, so
@@ -106,33 +102,42 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     orderValueStats(crm, merchantId, now),
     styleBodies(crm, merchantId),
   ]);
-  const again = againId ? await againGroup(crm, merchantId, againId, now) : null;
-  const againOptions = again ? await sendAgainOptions(crm, merchantId, again.campaignId, now) : {};
-  const groups: PromoScreenGroup[] = [];
-  for (const group of PROMO_GROUPS) {
-    const counted = await promoAudience(crm, merchantId, group.rules(now), now, {
-      purpose: "marketing",
-      capDays,
-      holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
-      seed: holdoutSeed,
-      ...(group.key === again?.groupKey ? againOptions : {}),
-    });
-    const noConsent = await withoutPromoConsent(crm, merchantId, group.rules(now), now);
-    const sampleName = await previewName(crm, merchantId, group.rules(now), now);
-    groups.push({
+  const counting = { purpose: "marketing" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };
+  const screenGroup = async (
+    group: { key: PromoKind; label: string; note: string },
+    rules: SegmentRules,
+    extra: Partial<AudienceOptions> = {},
+  ): Promise<PromoScreenGroup> => {
+    const counted = await promoAudience(crm, merchantId, rules, now, { ...counting, ...extra });
+    return {
       key: group.key,
       label: group.label,
       note: group.note,
       audience: counted.audience,
       heldOut: counted.heldOut,
-      noConsent,
-      sampleName,
+      noConsent: await withoutPromoConsent(crm, merchantId, rules, now),
+      sampleName: await previewName(crm, merchantId, rules, now),
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(group.key, style);
         return { style, label: STYLE_LABELS[style], body: bodies.get(key)!, ready: ready.has(key) };
       }),
-    });
-  }
+    };
+  };
+  // "Kirim lagi": the source promo's own group, never a chip it may or may not match.
+  const source = againId ? await sendAgainSource(crm, merchantId, againId, now) : null;
+  const again = source
+    ? {
+        campaignId: source.campaignId,
+        style: source.style,
+        group: await screenGroup(
+          { key: source.kind, label: source.name, note: SEND_AGAIN_NOTE },
+          source.rules,
+          await sendAgainOptions(crm, merchantId, source.campaignId, now),
+        ),
+      }
+    : null;
+  const groups: PromoScreenGroup[] = [];
+  for (const group of PROMO_GROUPS) groups.push(await screenGroup(group, group.rules(now)));
   const suggested = defaultPromoReward(stats);
   return {
     groups,
@@ -153,5 +158,6 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     creationKey: `promo-${randomUUID()}`,
     holdoutSeed,
     again,
+    againMissing: Boolean(againId) && !source,
   };
 }

@@ -97,12 +97,17 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     const page = read(`${CRM_UI}/messages/promo/page.tsx`);
     expect(page).toContain("loadPromoScreen(access, storeScope, new Date(), againId)");
     const ui = read(`${CRM_UI}/_ui/QuickPromo.tsx`);
-    expect(ui).toContain("screen.again?.groupKey ?? firstGroup.key");
-    // The send carries the source while its group is picked (#593 review, major).
-    expect(ui).toContain("sourceCampaignId: screen.again && groupKey === screen.again.groupKey ? screen.again.campaignId : null");
+    // The source's own group, fixed; the send always carries the source (#593 review 5600304483).
+    expect(ui).toContain("const group = again ? again.group :");
+    expect(ui).toContain("sourceCampaignId: again?.campaignId ?? null");
+    expect(ui).toContain("{SEND_AGAIN_MISSING}");
     const loader = read(`${CRM_UI}/_lib/promo.ts`);
-    expect(loader).toContain("promoGroupForRules(segment.rules, now)");
-    expect(loader).not.toMatch(/g\.label === /);
+    expect(loader).toContain("sendAgainSource(crm, merchantId, againId, now)");
+    expect(loader).toContain("againMissing: Boolean(againId) && !source");
+    expect(loader).not.toMatch(/promoGroupForRules|g\.label === /);
+    // The server reads the group from the source promo too, not from the form's chip.
+    const action = read(`${CRM_UI}/promo-actions.ts`);
+    expect(action).toContain("const rules = source ? source.rules : input.group.rules(now);");
   });
 
   it("names the channel each automatic message waits for, not always WhatsApp (review of #559)", () => {
