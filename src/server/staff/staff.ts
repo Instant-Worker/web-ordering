@@ -203,12 +203,23 @@ export async function listRoles(db: Db, merchantId: string): Promise<StaffRole[]
   }));
 }
 
+/**
+ * Studio's words for permissions whose stored description predates the CRM vocabulary (spec §5;
+ * QA on #551): level, not tier; kelompok pelanggan, not segmen; promo, not kampanye. Shown in place
+ * of the description in the permissions table, which a migration would otherwise have to rewrite.
+ */
+export const PERMISSION_LABELS: Readonly<Record<string, string>> = {
+  "crm.read": "Lihat pelanggan, poin, voucher, dan penilaian tamu",
+  "crm.write": "Atur program poin, level, voucher, kelompok pelanggan, dan saran tambahan",
+  "crm.campaign": "Kirim promo dan pesan WhatsApp atau email ke pelanggan",
+};
+
 export async function listPermissionGroups(db: Db): Promise<PermissionGroup[]> {
   const rows = await db.selectFrom("permissions").select(["code", "module", "description"]).orderBy("module").orderBy("code").execute();
   const groups = new Map<string, PermissionGroup>();
   for (const row of rows) {
     const group = groups.get(row.module) ?? { module: row.module, permissions: [] };
-    group.permissions.push({ code: row.code, description: row.description });
+    group.permissions.push({ code: row.code, description: PERMISSION_LABELS[row.code] ?? row.description });
     groups.set(row.module, group);
   }
   return [...groups.values()];

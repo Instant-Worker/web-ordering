@@ -13,6 +13,7 @@ const {
   FeedbackError,
   NEEDS_ACTION,
   contactLink,
+  feedbackContact,
   feedbackCsvLines,
   feedbackSummary,
   getFeedbackSettings,
@@ -117,6 +118,23 @@ describe("the Studio feedback filter", () => {
     expect(contactLink("email", " rani@example.com ")).toBe("mailto:rani@example.com");
     expect(contactLink("email", "bukan email")).toBeNull();
     expect(contactLink("sms", "0812345678")).toBeNull();
+  });
+
+  it("shows a guest's feedback contact in full to crm.read staff only for their own branch (#550, PM on #544)", () => {
+    const row = { storeId: "tebet", contactChannel: "whatsapp", contactValue: "+6281234565678" };
+    // Staff who see contacts in full, whatever the branch.
+    expect(feedbackContact(row, "full", null)).toEqual({ value: "+6281234565678", masked: false });
+    // A manager of Tebet reading Tebet's feedback: the guest asked that branch to call.
+    expect(feedbackContact(row, "masked", ["tebet"])).toEqual({ value: "+6281234565678", masked: false });
+    // crm.read with no branch limit manages every branch, this one too (review and QA of #559).
+    expect(feedbackContact(row, "masked", null)).toEqual({ value: "+6281234565678", masked: false });
+    // Another branch's feedback: masked.
+    expect(feedbackContact(row, "masked", ["kemang"])).toEqual({ value: "0812****5678", masked: true });
+    expect(feedbackContact({ storeId: "kemang", contactChannel: "email", contactValue: "rina@example.com" }, "masked", ["tebet"])).toEqual({
+      value: "r***@example.com",
+      masked: true,
+    });
+    expect(feedbackContact({ ...row, contactChannel: null, contactValue: null }, "masked", null)).toEqual({ value: null, masked: false });
   });
 });
 
@@ -329,6 +347,34 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     expect(lines[1]).toContain(`,Bawa pulang,2,"'=HYPERLINK(""http://x"")",,`);
     expect(csv).not.toContain("Punya merchant lain");
     expect((await feedbackCsvLines(db, ids.nostro, {}, [ids.tebet])).join("")).not.toContain("Kemang");
+  });
+
+  it("unmasks a feedback contact for crm.read staff only on the branches they manage, in the list and the file (#550)", async () => {
+    const at = new Date("2026-10-03T10:00:00+07:00");
+    await submitGuestFeedback(db, "nostro-cafe", await addOrder(ids.nostro, ids.tebet), { rating: 2, comment: null, contact: { channel: "whatsapp", value: "+6281234561111" } }, at);
+    await submitGuestFeedback(db, "nostro-cafe", await addOrder(ids.nostro, ids.kemang), { rating: 1, comment: null, contact: { channel: "whatsapp", value: "+6281234562222" } }, at);
+    const page = { page: 1, pageSize: 25 };
+
+    // Tebet's manager: their own guest in full; Kemang's rows never reach them.
+    const tebet = await listFeedback(db, ids.nostro, {}, [ids.tebet], page, "masked");
+    expect(tebet.items.map((row) => [row.contactValue, row.contactMasked])).toEqual([["+6281234561111", false]]);
+    expect((await feedbackCsvLines(db, ids.nostro, {}, [ids.tebet], "masked")).join("")).toContain("+6281234561111");
+
+    // A Kemang-only manager asking for Tebet's rows gets none; a row outside their branches is masked
+    // even if it reached them (the rule, not only the query, keeps it out).
+    expect((await listFeedback(db, ids.nostro, { storeId: ids.tebet }, [ids.kemang], page, "masked")).total).toBe(0);
+    const kemang = await listFeedback(db, ids.nostro, {}, [ids.kemang], page, "masked");
+    expect(kemang.items.map((row) => [row.contactValue, row.contactMasked])).toEqual([["+6281234562222", false]]);
+    expect(JSON.stringify(kemang)).not.toContain("81234561111");
+
+    // crm.read with no branch limit manages every branch: both in full, list and file.
+    const everyBranch = await listFeedback(db, ids.nostro, {}, null, page, "masked");
+    expect(everyBranch.items.every((row) => !row.contactMasked)).toBe(true);
+    expect((await feedbackCsvLines(db, ids.nostro, {}, null, "masked")).join("")).toMatch(/81234561111[\s\S]*81234562222|81234562222[\s\S]*81234561111/);
+
+    // The owner sees both.
+    const owner = await listFeedback(db, ids.nostro, {}, null, page, "full");
+    expect(owner.items.map((row) => row.contactValue).sort()).toEqual(["+6281234561111", "+6281234562222"]);
   });
 
   describe("the guest route", () => {

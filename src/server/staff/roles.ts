@@ -29,6 +29,9 @@ export const STARTER_ROLES: readonly { name: string; description: string; permis
       "report.close_day",
       "expense.manage",
       "stock.manage",
+      // Pelanggan, read only (PM CRM on #550): new merchants only, existing roles are never rewritten.
+      // A manager limited to some stores sees only their customers (crmStoreScope), contact masked.
+      "crm.read",
     ],
   },
   {

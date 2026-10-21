@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoSendBlock } from "../_lib/promo-send-block";
-import { useId, useState, useTransition } from "react";
+import { promoAudienceNote, promoConsentNote, promoSendBlock } from "../_lib/promo-send-block";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import type { PromoScreen } from "../_lib/promo";
@@ -42,7 +42,18 @@ function pieces(body: string, vars: Record<string, string>) {
  * four taps from Kirim pesan. The message is one of the approved styles with its gaps filled in; it
  * cannot be typed, because WhatsApp only sends approved templates.
  */
-export function QuickPromo({ slug, screen, programHref }: { slug: string; screen: PromoScreen; programHref: string }) {
+export function QuickPromo({
+  slug,
+  screen,
+  programHref,
+  initialSentence = null,
+}: {
+  slug: string;
+  screen: PromoScreen;
+  programHref: string;
+  /** A sentence typed on Hari ini or Ringkasan (#544): read once on load, as if "Siapkan" was tapped. */
+  initialSentence?: string | null;
+}) {
   const firstGroup = screen.groups.find((g) => g.audience > 0) ?? screen.groups[0];
   const [groupKey, setGroupKey] = useState(firstGroup.key);
   const [reward, setReward] = useState<RewardChoice>(screen.canReward ? "amount" : "none");
@@ -53,7 +64,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
   const [amountValue, setAmountValue] = useState(screen.suggested.amount);
   const [percentValue, setPercentValue] = useState(PERCENT);
   const [validDaysValue, setValidDaysValue] = useState(screen.suggested.validDays);
-  const [sentence, setSentence] = useState("");
+  const [sentence, setSentence] = useState(initialSentence ?? "");
   const [picked, setPicked] = useState<Picked>({});
   const [pickedBy, setPickedBy] = useState<"ai" | "keywords">("keywords");
   const [reading, startReading] = useTransition();
@@ -118,10 +129,10 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       else toast.sending(result.campaignId, result.audience);
     });
 
-  const read = () =>
+  const read = (text = sentence) =>
     startReading(async () => {
       setError(null);
-      const result = await readPromoSentence(slug, sentence);
+      const result = await readPromoSentence(slug, text);
       if (!result.ok) return setError(result.error);
       const { intent } = result;
       const next: Picked = {};
@@ -137,6 +148,15 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         setReward(r.kind);
         next.reward = true;
       }
+      let missing: string | null = null;
+      if (!next.reward && intent.missingDish !== null && screen.canReward && screen.dishes.length) {
+        // "gratis croissant" without croissant on the menu: ask for an item instead of keeping Rp10.000.
+        setReward("free_dish");
+        setDishId("");
+        next.reward = true;
+        const name = intent.missingDish.trim();
+        missing = `${name ? `${name[0].toUpperCase()}${name.slice(1)}` : "Item itu"} tidak ada di menu. Pilih item yang digratiskan.`;
+      }
       if (intent.validDays) {
         setValidDaysValue(intent.validDays);
         next.validDays = true;
@@ -147,8 +167,18 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
       }
       setPicked(next);
       setPickedBy(result.by);
-      if (!next.group && !next.reward && !next.validDays && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
+      if (missing) setError(missing);
+      else if (!next.group && !next.reward && !next.validDays && !next.style) setError("Belum ada yang bisa dipilih dari kalimat itu. Pilih sendiri di bawah.");
     });
+
+  // Once per load, even under React's double effect in development.
+  const readOnLoad = useRef(Boolean(initialSentence?.trim()));
+  useEffect(() => {
+    if (!readOnLoad.current) return;
+    readOnLoad.current = false;
+    read(initialSentence!);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once for the sentence the page was opened with
+  }, []);
 
   const rewards: { key: RewardChoice; label: string }[] = screen.canReward
     ? [
@@ -204,6 +234,11 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         <p id={ids.group} className="admin-muted">
           {group.note}
         </p>
+        {promoConsentNote(group.noConsent, screen.canRecordConsent) && (
+          <p className="crm-hint">
+            {promoConsentNote(group.noConsent, screen.canRecordConsent)} <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
+          </p>
+        )}
       </fieldset>
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.reward}>
@@ -219,7 +254,17 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
         {reward === "free_dish" && (
           <label className="crm-promo-dish">
             <span>Item yang digratiskan</span>
-            <select value={dishId} onChange={(e) => setDishId(e.target.value)} disabled={sent}>
+            <select
+              value={dishId}
+              onChange={(e) => {
+                setDishId(e.target.value);
+                setError(null);
+              }}
+              disabled={sent}
+            >
+              <option value="" disabled>
+                Pilih item dari menu
+              </option>
               {screen.dishes.map((d) => (
                 <option key={d.id} value={d.id}>
                   {d.name}

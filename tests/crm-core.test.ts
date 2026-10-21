@@ -206,7 +206,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const tiers = await listTiers(crm, menu.merchantId);
       let detail = await profile(customerId, at(18));
       expect(detail?.totalSpent).toBe(990000);
-      expect(detail?.tier?.name).toBe("Member");
+      expect(detail?.tier?.name).toBe("Pelanggan");
       const upgrade = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki" }], at: at(18) }), at(18));
       expect(upgrade.tierChanges).toEqual([expect.objectContaining({ customerId, toTierId: tiers[1].id, upgraded: true })]);
       detail = await profile(customerId, at(18));
