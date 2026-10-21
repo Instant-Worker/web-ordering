@@ -10,11 +10,10 @@
 
 /** A struk is proof of payment (decision B of #595). A partial refund leaves money paid, so it still counts. */
 const PAID = new Set(["paid", "paid_by_partner", "partially_refunded"]);
-/** An order that did not go ahead. A paid one waits for its refund; it gets no struk. */
-const CLOSED_STATUS = new Set(["pending_payment", "expired", "cancelled"]);
+
 
 /** Why an order gets no struk, for a reason the cashier is told as an error (no number is saved). */
-export type ReceiptRefusal = "test_order" | "not_paid" | "refunded" | "cancelled";
+export type ReceiptRefusal = "test_order" | "not_paid" | "refunded" | "cancelled" | "expired";
 export type OrderReceiptGate = "due" | ReceiptRefusal | "whatsapp_off" | "table_bill";
 
 export const REFUSAL_TEXT: Record<ReceiptRefusal, string> = {
@@ -22,6 +21,7 @@ export const REFUSAL_TEXT: Record<ReceiptRefusal, string> = {
   not_paid: "Struk dikirim setelah pesanan lunas.",
   refunded: "Pesanan ini sudah direfund penuh, struk tidak dikirim.",
   cancelled: "Pesanan ini dibatalkan, struk tidak dikirim.",
+  expired: "Pesanan ini kedaluwarsa, struk tidak dikirim.",
 };
 
 export function orderReceiptGate(
@@ -31,8 +31,11 @@ export function orderReceiptGate(
   // A test order sends nothing (ADR-058).
   if (order.isTest) return "test_order";
   if (order.paymentStatus === "refunded" || order.status === "refunded") return "refunded";
-  if (!PAID.has(order.paymentStatus)) return "not_paid";
-  if (CLOSED_STATUS.has(order.status)) return "cancelled";
+  // Still waiting for its payment, whatever a payment row says.
+  if (!PAID.has(order.paymentStatus) || order.status === "pending_payment") return "not_paid";
+  // An order that did not go ahead gets no struk, even paid: it waits for its refund (QA W-5: each said as what it is).
+  if (order.status === "cancelled") return "cancelled";
+  if (order.status === "expired") return "expired";
   if (!whatsApp) return "whatsapp_off";
   // A struk that shows one order of a table's bill would mislead about what was paid (#598).
   if (order.tableSessionId) return "table_bill";
@@ -45,7 +48,9 @@ export function orderReceiptGate(
  *   and never revives one by itself. For the cashier, a message queued, being sent, sent, delivered or
  *   read: the answer is `already_sent`.
  * - `requeue` (cashier): the sender gave up. The same row goes back to the queue, due now, with fresh
- *   attempts; the link in it (and so the receipt's token) stays the same (review 5600712399).
+ *   attempts, so the link in it (and the receipt's token) stays the same (review 5600712399), but only
+ *   when CRM would still send it (`requeueFailedMessage`, review 5601641416). When CRM would not (the
+ *   guest erased since, the text or address gone), it is handled as `replace`, so CRM's own rules answer.
  * - `replace` (cashier): CRM held it back (suppressed, or any state this table does not name). The
  *   reason may be gone, so it is asked again: the old row moves aside under its own key, kept for the
  *   record, and a new one is tried. When CRM holds it back again, everything is rolled back.

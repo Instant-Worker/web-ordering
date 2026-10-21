@@ -1,5 +1,7 @@
 import { sql } from "kysely";
 import { applyOrderToCrm } from "@/server/crm-bridge";
+import { crmDb } from "@/server/crm/db";
+import { requeueFailedMessage } from "@/server/crm/messaging";
 import { requirePermission } from "@/server/counter/auth";
 import type { CounterContext } from "@/server/counter/context";
 import { CounterError, notFound } from "@/server/counter/errors";
@@ -62,19 +64,15 @@ export async function sendReceiptAtCounter(
   const message = () => ctx.db.selectFrom("crm_messages").select(["id", "status"]).where("merchant_id", "=", merchantId).where("dedupe_key", "=", dedupeKey);
   // Locked: the sender or a delivery receipt cannot move it between this read and the step below.
   const earlier = await message().forUpdate().executeTakeFirst();
-  const step = receiptStep(earlier, "cashier");
+  let step = receiptStep(earlier, "cashier");
   // Queued, being sent, sent, delivered or read, such as a web order's struk after payment (QA on #592).
   if (step === "keep") return answer("already_sent");
   if (step === "requeue") {
-    // The same row, so the same link and token; due now, with fresh attempts (review 5600712399).
-    await ctx.db
-      .updateTable("crm_messages")
-      .set({ status: "queued", attempts: 0, error: null, send_after: ctx.now, sent_at: null, provider_message_id: null })
-      .where("merchant_id", "=", merchantId)
-      .where("id", "=", earlier!.id)
-      .where("status", "=", "failed")
-      .execute();
-    return answer("queued");
+    // The same row, so the same link and token (review 5600712399), only if CRM would still send it
+    // (review 5601641416). A row CRM would not send, such as one whose guest was erased since, is asked
+    // again from the start like a held-back one, so CRM's rules answer, honestly.
+    if ((await requeueFailedMessage(crmDb(ctx.db), merchantId, earlier!.id, ctx.now)) === "queued") return answer("queued");
+    step = "replace";
   }
 
   await sql`SAVEPOINT counter_receipt`.execute(ctx.db);

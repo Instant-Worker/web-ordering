@@ -220,6 +220,25 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
     }
   });
 
+  it("refuses a listed domain with a space around its dot, and a non-Latin ending (Hermes on ea307c5e)", () => {
+    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com ya.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // A hyphenated word, and sentences whose next word only looks like an ending.
+    for (const extra of [
+      "Harga sudah termasuk PB1.Co-working space di lantai 2.",
+      "Kopi.Co-op kami buka pagi.",
+      "Makasih. ga usah bawa struk kertas.",
+      "Sampai jumpa. me time dulu.",
+      "Terima kasih. info promo di kasir.",
+      "Ukuran 250. ml per gelas.",
+      "Mampir ke Kemang.Info promo di kasir.",
+      "Lewat Kemang.Online juga bisa.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+
   it("leaves addresses, amounts and abbreviations with a slash alone", () => {
     for (const extra of [
       "Alamat Jl.Sudirman/Gg.Mawar No.5/7.",
@@ -249,7 +268,9 @@ describe("the struk's resolver (one for the relay and the cashier)", async () =>
     expect(orderReceiptGate({ ...order, paymentStatus: "refunded" }, true)).toBe("refunded");
     expect(orderReceiptGate({ ...order, status: "refunded", paymentStatus: "partially_refunded" }, true)).toBe("refunded");
     for (const paymentStatus of ["unpaid", "pending", "pay_at_counter", "on_bill"]) expect(orderReceiptGate({ ...order, paymentStatus }, true)).toBe("not_paid");
-    for (const status of ["cancelled", "expired", "pending_payment"]) expect(orderReceiptGate({ ...order, status }, true)).toBe("cancelled");
+    expect(orderReceiptGate({ ...order, status: "cancelled" }, true)).toBe("cancelled");
+    expect(orderReceiptGate({ ...order, status: "expired" }, true)).toBe("expired");
+    expect(orderReceiptGate({ ...order, status: "pending_payment" }, true)).toBe("not_paid");
     expect(orderReceiptGate(order, false)).toBe("whatsapp_off");
     expect(orderReceiptGate({ ...order, tableSessionId: "t" }, true)).toBe("table_bill");
     // A refusal comes before WhatsApp's state, which comes before the bill.

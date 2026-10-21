@@ -314,6 +314,38 @@ export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId
 export type EnqueueOutcome = "queued" | "holdout" | "suppressed" | "duplicate";
 
 /**
+ * Puts a failed transactional message back in the queue, as it is: same row, same text and address,
+ * due now, attempts reset (the cashier's struk retry, review 5600712399). Only when the checks
+ * `enqueueMessage` makes would still let it go (Hermes, review 5601641416): the row keeps its address
+ * and text (an erasure blanks both), its guest is active, its template approved, and for email the
+ * address is not blocked. Otherwise nothing changes and the answer is "blocked"; the caller asks CRM
+ * again from the start, so CRM's own rules give the answer. Marketing is never requeued this way.
+ */
+export async function requeueFailedMessage(trx: CrmConn, merchantId: string, messageId: string, now: Date): Promise<"queued" | "blocked"> {
+  const row = await trx
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_customers as c", (join) => join.onRef("c.merchant_id", "=", "m.merchant_id").onRef("c.id", "=", "m.customer_id"))
+    .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+    .select(["m.id", "m.status", "m.purpose", "m.channel", "m.to_address", "m.body", "c.status as customer_status", "t.approval_status"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.id", "=", messageId)
+    .forUpdate("m")
+    .executeTakeFirst();
+  if (!row || row.status !== "failed" || row.purpose !== "transactional") return "blocked";
+  if (!row.to_address || !row.body || row.customer_status !== "active" || row.approval_status !== "approved") return "blocked";
+  if (row.channel === "email" && (await emailBlockedReason(trx, merchantId, row.to_address, "transactional"))) return "blocked";
+  const done = await trx
+    .updateTable("crm_messages")
+    .set({ status: "queued", attempts: 0, error: null, send_after: now, sent_at: null, provider_message_id: null })
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", row.id)
+    .where("status", "=", "failed")
+    .returning("id")
+    .executeTakeFirst();
+  return done ? "queued" : "blocked";
+}
+
+/**
  * Decides one message: skipped when it was already decided (dedupe key), suppressed when there is no
  * address, no marketing consent, or (for a promo) another promo reached the customer within the
  * merchant's cap; held back for the control group; otherwise rendered and queued. The cap comes before

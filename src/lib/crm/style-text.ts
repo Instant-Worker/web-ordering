@@ -63,12 +63,35 @@ const LINK_TLDS = [
   "gl", "cc", "to", "co", "ai", "page", "online", "example", "tv", "us", "uk", "sg", "my", "asia", "club",
   "top", "dev", "live", "tk", "ml", "ga", "cf", "gq", "website", "web", "space", "fun", "click",
   "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza", "delivery",
+  // Short-link and country endings seen on promos (QA W-3): linktr.ee, youtu.be, rb.gy, bit.do, msha.ke, linkr.bio.
+  "ee", "be", "gy", "gd", "do", "ke", "bio", "gg", "la", "li", "ws", "im", "sh", "so", "ms", "pw", "ph", "vn",
+  "th", "au", "nz", "ca", "de", "fr", "nl", "jp", "kr", "cn", "hk", "tw", "ru",
 ];
+/**
+ * Endings that are also ordinary words. Capitalised right after a dot ("kasih.Info", "Kemang.Info
+ * promo"), they are read as a sentence missing its space (QA V-4, W-4). Other endings written that way
+ * ("Kopi.Com", "NostroCafe.Id") are still links.
+ */
+const WORD_ENDINGS = new Set([
+  "me", "link", "app", "site", "shop", "store", "info", "page", "online", "example", "club", "top", "dev", "live", "web",
+  "website", "space", "fun", "click", "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza",
+  "delivery", "bio", "do", "so", "be", "la", "to", "my", "us",
+]);
 const TLD = LINK_TLDS.join("|");
 const NOT_AFTER = "(?<![\\p{L}\\p{N}])";
 const LABELS = "[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*";
+/** Where an ending stops: not before a letter, digit or hyphen, so "PB1.Co-working" is a word (Hermes on ea307c5e). */
+const ENDS = "(?![\\p{L}\\p{N}-])";
 /** A domain from the list, written as word.tld, with more labels or a path or not; not after a letter or digit. */
-const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})(?![\\p{L}\\p{N}])`, "giu");
+const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})${ENDS}`, "giu");
+/**
+ * A domain written with a space after its dot and no path ("bit. ly"). A space after a full stop is
+ * also how a sentence ends, so only endings that are no word a struk would start a sentence with,
+ * in lowercase: not "info", "me" or "online", nor "ga" (Indonesian for "no") or "ml".
+ */
+const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.[ \\t]+(?:com|net|org|ly|io|gl|gd|co|cc|xyz|tk|cf|gq)${ENDS}`, "u");
+/** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */
+const NON_LATIN_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:(?!\\p{Script=Latin})\\p{L}){2,}${ENDS}`, "u");
 /** The same, only with a path after it, for text whose spaces around dots were closed. */
 const LISTED_DOMAIN_PATH = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:${TLD})/`, "iu");
 /**
@@ -85,13 +108,15 @@ const WRITTEN_DOT = /\s*[[({<]\s*(?:\.|dot|titik)\s*[\])}>]\s*|(?<=\p{L})\s+(?:d
 
 /**
  * A domain from the list with no path, read as a link unless it is a sentence missing the space after
- * its full stop (QA V-4): "kasih.Info" (a lowercase word, then a capitalised one) is a sentence;
- * "kopi.com", "KOPI.COM", "Kopi.COM" and "Kopi.Com" are links.
+ * its full stop (QA V-4, W-4): a capitalised ending that is a word ("kasih.Info", "Kemang.Info"), or any
+ * capitalised ending after a lowercase word, is a sentence. "kopi.com", "KOPI.COM", "Kopi.COM" and
+ * "Kopi.Com" are links.
  */
 function hasListedDomain(text: string): boolean {
   for (const m of text.matchAll(LISTED_DOMAIN)) {
     const [, front, ending] = m;
-    const sentence = /^\p{Lu}\p{Ll}+$/u.test(ending) && /^\p{Ll}+$/u.test(front.split(".").pop()!);
+    const capitalised = /^\p{Lu}\p{Ll}+$/u.test(ending);
+    const sentence = capitalised && (WORD_ENDINGS.has(ending.toLowerCase()) || /^\p{Ll}+$/u.test(front.split(".").pop()!));
     if (!sentence) return true;
   }
   return false;
@@ -101,10 +126,11 @@ function hasListedDomain(text: string): boolean {
  * Whether the text carries a link, however it is written (QA Q-1, V-1, V-3 on #592): full-width or
  * zero-width characters, a dot written as [.] or "dot" or "titik", spaces around ".", ":" and "/", or
  * letters spaced out ("h t t p s"). Three readings:
- * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".", catches a
- *   domain from the list ("bit.ly", "kopi.com");
- * - `near` also closes spaces before "." and around "/" and ":", and catches any domain with a path
- *   ("linktr .ee/x"). A space after a full stop is kept, so "dll. dan/atau" stays a sentence;
+ * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".";
+ * - `near` also closes spaces before "." and around "/" and ":". It catches a domain from the list
+ *   ("bit.ly", "bit .ly", "kopi.com"), one with a space after its dot and an ending no sentence starts
+ *   with ("bit. ly"), one with a non-Latin ending ("kopi.рф"), and any domain with a path
+ *   ("linktr .ee/x"). Otherwise a space after a full stop is kept, so "dll. dan/atau" stays a sentence;
  * - `compact` closes every space around ".", ":" and "/" and joins spaced-out letters. It catches
  *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
  *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
@@ -115,7 +141,14 @@ export function hasWrittenLink(text: string): boolean {
   const compact = tight
     .replace(/(?<![\p{L}\p{N}])(?:\p{L}[ \t]+){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[ \t]+/g, ""))
     .replace(/\s*([.:/])\s*/g, "$1");
-  return LINK_START.test(compact) || hasListedDomain(tight) || ANY_DOMAIN_PATH.test(near) || LISTED_DOMAIN_PATH.test(compact);
+  return (
+    LINK_START.test(compact) ||
+    hasListedDomain(near) ||
+    SPACED_DOMAIN.test(near) ||
+    NON_LATIN_DOMAIN.test(near) ||
+    ANY_DOMAIN_PATH.test(near) ||
+    LISTED_DOMAIN_PATH.test(compact)
+  );
 }
 
 /**

@@ -398,6 +398,14 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
           expect(await tap(id, p)).toBe("error:cancelled");
           expect(await message(id, p)).toBeUndefined();
         } },
+        { row: "G5b expired, paid: its own answer (QA W-5)", run: async () => {
+          const id = await webOrder(KEY_PHONE(++n)); const p = KEY_PHONE(n);
+          await db.updateTable("orders").set({ payment_status: "paid", paid_at: NOON, status: "expired" }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([]);
+          const refused = await request("POST", `orders/${id}/receipt`, { phone: p });
+          expect(refused.json.error).toMatchObject({ code: "invalid_state", message: "Pesanan ini kedaluwarsa, struk tidak dikirim.", details: { reason: "expired" } });
+          expect(await message(id, p)).toBeUndefined();
+        } },
         { row: "G6 WhatsApp off, then back on", run: async () => {
           const id = await counterOrder(); const p = KEY_PHONE(++n);
           vi.stubEnv("CRM_MESSAGE_SENDER", "off");
@@ -409,6 +417,21 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
           await relayOrderEvents(db, NOON);
           expect(await message(id, p)).toBeUndefined();
           expect(await tap(id, p)).toBe("queued");
+        } },
+        { row: "G6w web order paid while WhatsApp is off: sent on an order event within 24 hours of payment, never after (PM ordering, W-1)", run: async () => {
+          const HOUR = 3_600_000;
+          const early = KEY_PHONE(++n); const late = KEY_PHONE(++n);
+          const within = await webOrder(early); const past = await webOrder(late);
+          await pay(within); await pay(past);
+          vi.stubEnv("CRM_MESSAGE_SENDER", "off");
+          expect(await relayAgain(within)).toEqual([]);
+          expect(await relayAgain(past)).toEqual([]);
+          vi.stubEnv("CRM_MESSAGE_SENDER", "");
+          // WhatsApp back; the next order event comes just inside, and just past, a day after payment.
+          expect(await relayAgain(within, new Date(NOON.getTime() + 24 * HOUR - 60_000))).toEqual([{ phone: e164(early), link: `${BASE}/order/nostro-cafe/status/${within}` }]);
+          expect(await message(within, early)).toMatchObject({ status: "queued" });
+          expect(await relayAgain(past, new Date(NOON.getTime() + 24 * HOUR + 60_000))).toEqual([]);
+          expect(await message(past, late)).toBeUndefined();
         } },
         { row: "G7 on a table's bill", run: async () => {
           const id = await counterOrder(); const p = KEY_PHONE(++n);
@@ -460,6 +483,40 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
           expect(await rows(id)).toEqual([expect.objectContaining({ id: row!.id, token: row!.token })]);
           // Asked again right away: it is on its way now.
           expect(await tap(id, p)).toBe("already_sent");
+        } },
+        { row: "C4b failed, then the guest erased: unavailable, not queued (Hermes's probe, review 5601641416)", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          await setMessage(id, p, { status: "failed", attempts: 5, error: "session down" });
+          const crm = await db.selectFrom("crm_orders").select("customer_id").where("source_order_id", "=", id).executeTakeFirstOrThrow();
+          const { eraseCustomer } = await import("@/server/crm/customers");
+          await eraseCustomer(crmDb(db), MERCHANT, crm.customer_id!, null, NOON);
+          const before = await message(id, p);
+          expect(before).toMatchObject({ status: "failed", body: null });
+          const [row] = await rows(id);
+          expect(await tap(id, p)).toBe("unavailable");
+          // Nothing moved: the failed row keeps its key, no new message, the receipt row as it was.
+          expect(await message(id, p)).toEqual(before);
+          expect(await receipts(id)).toHaveLength(1);
+          expect(await rows(id)).toEqual([row]);
+        } },
+        { row: "C4c failed, then its template no longer approved: unavailable, not queued (review 5601641416)", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          await setMessage(id, p, { status: "failed", attempts: 5 });
+          const before = await message(id, p);
+          const { template_id } = await db.selectFrom("crm_messages").select("template_id").where("id", "=", before!.id).executeTakeFirstOrThrow();
+          await db.updateTable("crm_message_templates").set({ approval_status: "pending" }).where("id", "=", template_id).execute();
+          try {
+            expect(await tap(id, p)).toBe("unavailable");
+          } finally {
+            await db.updateTable("crm_message_templates").set({ approval_status: "approved" }).where("id", "=", template_id).execute();
+          }
+          expect(await message(id, p)).toEqual(before);
+          expect(await receipts(id)).toHaveLength(1);
+          // Approved again: the same message goes back in the queue.
+          expect(await tap(id, p)).toBe("queued");
+          expect(await message(id, p)).toMatchObject({ id: before!.id, status: "queued" });
         } },
         { row: "C5 failed web struk: queued again with its status link", run: async () => {
           const p = KEY_PHONE(++n); const id = await webOrder(p);
@@ -568,7 +625,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         }
         rowsChecked.push(c.row.split(" ")[0]!);
       }
-      expect(rowsChecked).toEqual(["G1", "G2", "G3", "G4", "G5", "G6", "G7", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "R1", "R2", "R3", "R4"]);
+      expect(rowsChecked).toEqual(["G1", "G2", "G3", "G4", "G5", "G5b", "G6", "G6w", "G7", "C1", "C2", "C3", "C4", "C4b", "C4c", "C5", "C6", "C7", "C8", "C9", "C10", "R1", "R2", "R3", "R4"]);
     });
   });
 
