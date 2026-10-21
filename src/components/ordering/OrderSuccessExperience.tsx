@@ -85,15 +85,18 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   // Cancelled by the store while the guest watched: the same screen as after a reload (#164).
   if (guestStatusView(order) === "cancelled") return <CancelledOrder order={order} />;
   const onBill = order.paymentStatus === "on_bill";
-  // A Rp0 order paid at the counter has nothing due: no pay prompt and a plain "Total" (#524).
-  const nothingDue = order.paymentStatus === "pay_at_counter" && order.grandTotal === 0;
+  // An order with nothing to pay gets no pay prompt and a plain "Total" (#524); the server decides (#534).
+  const nothingDue = order.nothingDue === true;
   return (
     <main className="success-screen">
       <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
-        {order.paymentStatus === "paid"
+        {/* First: an Rp0 order on a bill, or settled by closing it, was never paid, so never "Lunas" (#556 N-2). */}
+        {nothingDue
+          ? copy.orderNothingDue
+          : order.paymentStatus === "paid"
           ? // Paid online first, it goes to the kitchen now; paid at the counter, it goes when Counter takes the money (#442); on the bill, when placed (#387).
             order.payment
             ? copy.orderReceivedPaid
@@ -107,8 +110,6 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
                 ? copy.orderPartlyRefunded
                 : onBill && order.tableCode
                 ? copy.orderReceivedBill(order.tableCode)
-                : nothingDue
-                ? copy.orderNothingDue
                 : copy.orderReceivedCounter}
       </p>
       {refundOnly && refundPaused ? (

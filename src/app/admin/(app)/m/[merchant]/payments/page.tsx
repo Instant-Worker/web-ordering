@@ -128,7 +128,7 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
           <p className="admin-muted">Tidak ada refund yang menunggu.</p>
         ) : (
           <div className="studio-stock-history-wrap" tabIndex={0} role="region" aria-labelledby="judul-refund">
-            <table className="studio-stock-history">
+            <table className="studio-stock-history studio-refund-table">
               <thead>
                 <tr>
                   <th scope="col">Pesanan</th>
@@ -143,15 +143,15 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
               <tbody>
                 {refunds.map((refund) => (
                   <tr key={refund.id}>
-                    <td>
+                    <td data-label="Pesanan">
                       {refund.orderNo}
                       <br />
                       <small className="admin-muted">{refund.storeName}</small>
                     </td>
-                    <td className="studio-stock-num">Rp{refund.amount.toLocaleString("id-ID")}</td>
-                    <td>{refund.reason}</td>
-                    <td>{refund.method}</td>
-                    <td>
+                    <td className="studio-stock-num" data-label="Jumlah">Rp{refund.amount.toLocaleString("id-ID")}</td>
+                    <td data-label="Alasan">{refund.reason}</td>
+                    <td data-label="Dibayar dengan">{refund.method}</td>
+                    <td data-label="Cari dengan">
                       {refund.viaGateway ? (
                         <>
                           <small className="admin-muted">Order ID Midtrans</small>
@@ -166,8 +166,8 @@ export default async function PaymentsPage({ params }: { params: Promise<{ merch
                         </>
                       )}
                     </td>
-                    <td>{refund.createdAt.toLocaleString("id-ID", { timeZone: refund.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
-                    <td>
+                    <td data-label="Dicatat">{refund.createdAt.toLocaleString("id-ID", { timeZone: refund.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</td>
+                    <td data-label="Tindakan">
                       <ActionForm
                         action={markRefundedAction.bind(null, slug)}
                         className="admin-form"
