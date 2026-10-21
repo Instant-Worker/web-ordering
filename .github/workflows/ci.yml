@@ -606,7 +606,17 @@ jobs:
               elif [ "${state}" = "open" ] && printf '%s\n' "${labels}" | grep -qx 'review:re-requested'; then
                 block="review:re-requested"
               fi
-              if [ -n "${block}" ] && ! printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
+              if [ -n "${block}" ] && printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
+                block=""
+              fi
+              # `do-not-merge` is a hold on the code itself (the reviewer's or the owner's), so `review:skip`
+              # does not lift it. A pull request merged by hand while it carried one (#515, #559) must not
+              # reach production until whoever set the hold removes it. Only a merged one counts: an open
+              # pull request that merely carries an already-merged commit holds nothing on `main`.
+              if [ "${state}" = "closed" ] && printf '%s\n' "${labels}" | grep -qx 'do-not-merge'; then
+                block="${block:+${block}, }do-not-merge"
+              fi
+              if [ -n "${block}" ]; then
                 blocked="${blocked} #${pr}(${block})"
               fi
             done <<< "${prs}"
@@ -617,10 +627,11 @@ jobs:
             exit 0
           fi
           if [ -n "${blocked}" ]; then
-            echo "::error::The reviewer asked for changes on${blocked}. Deploy refused."
+            echo "::error::Deploy refused, held by${blocked}."
             echo "Hard mode: the block stays until the finding is fixed and the label is removed — a later"
             echo "merge cannot clear it. Fix the findings (file:line + quote in the review comment), or add"
-            echo "the 'review:skip' label with the reason in a comment on the pull request."
+            echo "the 'review:skip' label with the reason in a comment on the pull request. A do-not-merge hold"
+            echo "ends when whoever set do-not-merge removes it."
             exit 1
           fi
           echo "No blocked review among the ${checked} pull request(s) in this push and the ${WINDOW}-commit window: deploy may continue."

@@ -1,0 +1,42 @@
+name: Merged while held
+
+# The organisation's plan enforces no branch protection on a private repository, so a pull request
+# can be merged by hand while it still carries a hold (#515, #559). This cannot undo the merge; it
+# says so on the pull request at once, where its author and reviewer look. The deploy gate in ci.yml
+# refuses production while a merged pull request keeps `do-not-merge` or an unsettled
+# `review:changes-requested`.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  warn:
+    name: Warn on a merge past a hold
+    if: >-
+      github.event.pull_request.merged &&
+      (contains(github.event.pull_request.labels.*.name, 'do-not-merge') ||
+       contains(github.event.pull_request.labels.*.name, 'review:changes-requested'))
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      - name: Comment on the pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          MERGER: ${{ github.event.pull_request.merged_by.login }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ', ') }}
+        run: |-
+          set -euo pipefail
+          body="$(jq -n --arg b "**Merged while held.** @${MERGER} merged this pull request at ${HEAD:0:8} while it carried: ${LABELS}. Production deploys are refused until the hold is settled: \`do-not-merge\` comes off when whoever set it lifts it, and \`review:changes-requested\` clears when the reviewer approves ${HEAD:0:8} or the label is swapped after the findings are fixed (docs/principles/git.md P6)." '{body: $b}')"
+          curl -fsS --max-time 20 --retry 3 -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/issues/${PR}/comments" -d "${body}" >/dev/null
+          echo "::warning::#${PR} was merged while it carried: ${LABELS}."
