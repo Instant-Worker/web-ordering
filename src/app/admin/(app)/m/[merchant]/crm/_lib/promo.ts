@@ -12,6 +12,18 @@ import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKin
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
 import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
+import { liveWhatsAppGuard, promoGateView } from "@/server/crm/wa-sender-state";
+import type { CrmConn } from "@/server/crm/db";
+
+const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
+
+/** The number's send hours and today's promo limit, from the live guard (ADR-071). */
+async function promoSendWindow(crm: CrmConn, now: Date): Promise<PromoScreen["sendWindow"]> {
+  const guard = liveWhatsAppGuard();
+  if (!guard) return null;
+  const view = await promoGateView(crm, guard.config, guard.senderKey, now);
+  return { from: hour(guard.config.hours[0]), to: hour(guard.config.hours[1]), limitToday: view.limitToday };
+}
 
 /** One chip of "Kepada siapa", counted the way the send counts. */
 export interface PromoScreenGroup {
@@ -24,6 +36,8 @@ export interface PromoScreenGroup {
   heldOut: number;
   /** In the group with a number, but never agreed to receive promos: not counted (#544 point 10). */
   noConsent: number;
+  /** A first name from this group for the preview, or null when it has nobody named (#587 item 8). */
+  sampleName: string | null;
   /** Each style's body for this group, with its variables still in. */
   styles: { style: PromoStyle; label: string; body: string; ready: boolean }[];
 }
@@ -39,6 +53,8 @@ export interface PromoScreen {
   /** A first name from the merchant's customers for the preview, and the sender name. */
   sample: { nama: string; cabang: string };
   whatsAppReady: boolean;
+  /** When promos go out and how many a day, said before sending (QA, uji-574-576-581 576-1). Null without live WhatsApp. */
+  sendWindow: { from: string; to: string; limitToday: number } | null;
   /** Vouchers need crm.write as well (decision 5): without it only "Tanpa" is offered. */
   canReward: boolean;
   /** Recording a customer's promo consent needs `crm.write`; the no-consent note says who can. */
@@ -77,6 +93,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       seed: holdoutSeed,
     });
     const noConsent = await withoutPromoConsent(crm, merchantId, group.rules(now), now);
+    const sampleName = await previewName(crm, merchantId, group.rules(now), now);
     groups.push({
       key: group.key,
       label: group.label,
@@ -84,6 +101,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       audience: counted.audience,
       heldOut: counted.heldOut,
       noConsent,
+      sampleName,
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(group.key, style);
         return { style, label: STYLE_LABELS[style], body: bodies.get(key)!, ready: ready.has(key) };
@@ -104,6 +122,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
+    sendWindow: await promoSendWindow(crm, now),
     canReward: hasPermission(access, "crm.write"),
     canRecordConsent: hasPermission(access, "crm.write"),
     creationKey: `promo-${randomUUID()}`,

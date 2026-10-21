@@ -1695,6 +1695,17 @@
   padding: 12px 14px;
 }
 
+/* `.admin fieldset` zeroes padding and border; the promo steps are cards, so chips keep off the edge (#587 item 8). */
+.admin fieldset.crm-promo-step {
+  padding: 12px 14px;
+  border: 1px solid var(--crm-line);
+}
+
+.crm-sheet-bubble-empty {
+  color: var(--crm-muted);
+  font-style: italic;
+}
+
 .crm-promo-step legend {
   float: left;
   width: 100%;

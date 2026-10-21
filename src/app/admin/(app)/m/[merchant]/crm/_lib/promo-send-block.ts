@@ -45,6 +45,14 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
 }
 
 /**
+ * When promos go out, said before the owner sends (QA uji-574-576-581, 576-1): the number's send hours
+ * and today's limit, and that a promo not sent within 24 hours is not sent (#587 item 6).
+ */
+export function promoSendWindowNote(window: { from: string; to: string; limitToday: number }): string {
+  return `Promo keluar pukul ${window.from}–${window.to}, paling banyak ${count(window.limitToday)} pesan promo per hari dari nomor WhatsApp ini. Pesan yang belum terkirim dalam 24 jam tidak dikirim.`;
+}
+
+/**
  * A group chip's text. For a send now it carries the screen's count (with the held-out guests when
  * results are not measured, since they are sent to as well). With a date picked that count is
  * today's, so the chip shows the label only (review 5588933791).

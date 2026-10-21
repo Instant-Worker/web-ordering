@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
@@ -96,7 +96,7 @@ export function QuickPromo({
           ? { name: `Gratis ${dish.name}`, discountType: "free_dish", value: 0, maxDiscount: null, minSpend }
           : null;
   const hadiah = rewardSentence(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true });
-  const preview = pieces(style.body, { nama: screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
+  const preview = pieces(style.body, { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, hadiah, berlaku_sampai: formatDateId(expires) });
 
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
@@ -303,6 +303,10 @@ export function QuickPromo({
           ))}
         </div>
         <div className="crm-sheet-preview">
+          {/* Nobody to greet: no "Halo Kak Agus" for an empty group (#587 item 8). */}
+          {audience === 0 && !sendAt ? (
+            <p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima.</p>
+          ) : (
           <p className="crm-sheet-bubble">{preview.map((p, i) =>
               p.filled ? (
                 <mark key={i}>
@@ -314,6 +318,7 @@ export function QuickPromo({
                 </span>
               ),
             )}</p>
+          )}
         </div>
         <p id={ids.style} className="admin-muted">
           Nama, cabang, hadiah, dan tanggal terisi otomatis. Gaya pesan sudah disetujui WhatsApp, jadi tidak bisa diketik bebas.
@@ -339,6 +344,7 @@ export function QuickPromo({
       <p className="admin-muted crm-sheet-note">
         {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
       </p>
+      {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
       {(error || (!sent && blocked)) && (
         <p className="admin-error" role="alert">
           {error ?? blocked}

@@ -90,3 +90,28 @@ describe("Kirim lagi (#587 item 6)", () => {
     expect(source).not.toContain("toast.sending(");
   });
 });
+
+describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)", () => {
+  const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+
+  it("greets nobody when the group has nobody to send to", () => {
+    expect(ui).toMatch(/audience === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
+    // The name in the preview comes from the picked group, not from any customer of the merchant.
+    expect(ui).toContain("nama: group.sampleName ?? screen.sample.nama");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("previewName(crm, merchantId, group.rules(now), now)");
+  });
+
+  it("keeps the chips off the card's edge: the card padding beats `.admin fieldset`", () => {
+    const css = readFileSync("src/app/admin/(app)/m/[merchant]/crm/crm.css", "utf8");
+    expect(css).toMatch(/\.admin fieldset\.crm-promo-step \{\s*padding: 12px 14px;/);
+    expect(readFileSync("src/app/admin/studio.css", "utf8")).toMatch(/\.admin fieldset \{\s*margin: 0;\s*padding: 0;/);
+  });
+
+  it("says the send hours, today's limit and the 24-hour rule before sending", async () => {
+    const { promoSendWindowNote } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+    expect(promoSendWindowNote({ from: "09.00", to: "20.00", limitToday: 100 })).toBe(
+      "Promo keluar pukul 09.00–20.00, paling banyak 100 pesan promo per hari dari nomor WhatsApp ini. Pesan yang belum terkirim dalam 24 jam tidak dikirim.",
+    );
+    expect(ui).toContain("{screen.sendWindow && <p className=\"admin-muted crm-sheet-note\">{promoSendWindowNote(screen.sendWindow)}</p>}");
+  });
+});
