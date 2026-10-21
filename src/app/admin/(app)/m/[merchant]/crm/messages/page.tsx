@@ -239,8 +239,8 @@ function systemTexts(sender: string): SystemText[] {
     {
       id: "otp",
       label: "Kode verifikasi",
-      body: otpText("482913"),
-      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Kode dikirim apa adanya lewat OpenWA, jadi kalimat ini yang melindungi tamu.',
+      body: otpText("482913", sender),
+      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Hanya nama pengirimnya yang berbeda.',
     },
     {
       id: "summary",

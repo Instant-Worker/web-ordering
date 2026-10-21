@@ -55,6 +55,8 @@ function pauseNextSessionRead() {
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { GuestLoyaltyError, identifyGuest, loyaltyView, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
+const { loadSenderNames } = await import("@/server/crm-bridge");
+const { senderNameFor } = await import("@/server/crm/sender-names");
 
 /*
  * Guest loyalty in Servana Order (ADR-035) against PostgreSQL: verification codes, the guest's points
@@ -317,6 +319,9 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(whatsapp.sent).toHaveLength(1);
       expect(whatsapp.sent[0]).toMatchObject({ channel: "whatsapp", to: phone });
       expect(whatsapp.sent[0].otp?.code).toMatch(/^\d{6}$/);
+      // The code message names who sends it, as {{cabang}} does (teks-pesan §5).
+      expect(whatsapp.sent[0].otp?.senderName).toBe(senderNameFor(await loadSenderNames(db, MERCHANT), STORE));
+      expect(whatsapp.sent[0].otp?.senderName).toBeTruthy();
       const row = await db.selectFrom("crm_phone_otps").select(["sent_at", "provider_message_id"]).where("phone", "=", phone).executeTakeFirstOrThrow();
       expect(row.sent_at).toEqual(NOON);
       expect(row.provider_message_id).toBe(`fake-${(await db.selectFrom("crm_phone_otps").select("id").where("phone", "=", phone).executeTakeFirstOrThrow()).id}`);

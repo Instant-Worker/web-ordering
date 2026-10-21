@@ -66,9 +66,18 @@ describe("OpenWA adapter", () => {
   });
 
   it("sends a verification code as its own text, never the body", () => {
-    const payload = openWaPayload(message({ body: "Kode verifikasi nomor HP", otp: { code: "482913" } }));
-    expect(payload.text).toBe(otpText("482913"));
-    expect(payload.text).toContain("\n482913\n");
+    const payload = openWaPayload(message({ body: "Kode verifikasi nomor HP", otp: { code: "482913", senderName: "Nostro Cafe" } }));
+    expect(payload.text).toBe(otpText("482913", "Nostro Cafe"));
+    expect(payload.text).not.toContain("Kode verifikasi nomor HP");
+  });
+
+  it("puts the code first, names the sender and warns against staff too (teks-pesan §5)", () => {
+    expect(otpText("482913", "Nostro Cafe")).toBe(
+      "*482913* adalah kode verifikasi Nostro Cafe. Berlaku 5 menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.",
+    );
+    // A name with a line break or a *bold* mark stays one plain line; no name reads as the guest's own code.
+    expect(otpText("482913", "Nostro\n*Cafe*")).toContain("kode verifikasi Nostro Cafe.");
+    expect(otpText("482913", "  ")).toBe("*482913* adalah kode verifikasi Anda. Berlaku 5 menit. Jangan berikan kode ini ke siapa pun, termasuk staf kami.");
   });
 
   it("refuses an empty message for good", () => {
