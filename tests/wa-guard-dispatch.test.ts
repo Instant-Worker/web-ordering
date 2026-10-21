@@ -318,6 +318,26 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     expect(await promoGate(crm, at(5), "Asia/Jakarta", { NODE_ENV: "development" })).toBeNull();
   });
 
+  it("tells Studio the branch's hours, not Jakarta's (Hermes on #576)", async () => {
+    const env = { NODE_ENV: "production", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: key };
+    const morning = new Date("2026-10-21T01:15:00Z"); // 08.15 WIB, 09.15 WITA
+    const evening = new Date("2026-10-21T12:15:00Z"); // 19.15 WIB, 20.15 WITA
+    expect(await promoGate(crm, morning, ["Asia/Makassar"], env)).toMatchObject({ inHours: true });
+    expect(await promoGate(crm, morning, ["Asia/Jakarta"], env)).toMatchObject({ inHours: false, resumeTomorrow: false, resumeAt: "09.00" });
+    // A merchant with branches in both: promos are going out for one of them.
+    expect(await promoGate(crm, morning, ["Asia/Jakarta", "Asia/Makassar"], env)).toMatchObject({ inHours: true });
+    expect(await promoGate(crm, evening, ["Asia/Makassar"], env)).toMatchObject({ inHours: false, resumeTomorrow: true });
+    expect(await promoGate(crm, evening, ["Asia/Jakarta", "Asia/Makassar"], env)).toMatchObject({ inHours: true });
+    // No branch known: Jakarta, as before.
+    expect(await promoGate(crm, morning, [], env)).toMatchObject({ inHours: false });
+  });
+
+  it("reads the merchant's branch zones for that status", async () => {
+    const { merchantTimeZones } = await import("@/server/crm-bridge");
+    await db.updateTable("stores").set({ timezone: "Asia/Makassar" }).where("id", "=", menu.storeIds[1]).execute();
+    expect([...(await merchantTimeZones(db, menu.merchantId))].sort()).toEqual(["Asia/Jakarta", "Asia/Makassar"]);
+  });
+
   it("is on whenever WhatsApp is live and off for the development fake", () => {
     expect(liveWhatsAppGuard({ NODE_ENV: "development" })).toBeNull();
     const live = liveWhatsAppGuard({ NODE_ENV: "production", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: "servana" });

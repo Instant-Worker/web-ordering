@@ -278,17 +278,31 @@ export function liveWhatsAppGuard(env: Record<string, string | undefined> = proc
   };
 }
 
-/** The number's promo state for Studio, in the merchant's branch time (its first store's zone). */
-export async function promoGate(db: CrmConn, now: Date, timeZone: string = CRM_TIME_ZONE, env: Record<string, string | undefined> = process.env): Promise<PromoGate | null> {
+/**
+ * The number's promo state for Studio, in the merchant's branch time: the dispatcher sends each promo
+ * by its guest's branch, so Studio reads the same clocks (Hermes on #576). With branches in several
+ * zones, promos are "in hours" while any branch is, and resume when the first one opens. No zone given
+ * reads Jakarta.
+ */
+export async function promoGate(
+  db: CrmConn,
+  now: Date,
+  timeZones: string | readonly string[] = CRM_TIME_ZONE,
+  env: Record<string, string | undefined> = process.env,
+): Promise<PromoGate | null> {
   const guard = liveWhatsAppGuard(env);
   if (!guard) return null;
   const view = await promoGateView(db, guard.config, guard.senderKey, now);
-  const resume = nextSendStart(guard.config, now, timeZone, { capped: view.capped });
+  const zones = [...new Set(typeof timeZones === "string" ? [timeZones] : timeZones)];
+  if (!zones.length) zones.push(CRM_TIME_ZONE);
+  const resume = zones
+    .map((zone) => nextSendStart(guard.config, now, zone, { capped: view.capped }))
+    .reduce((first, next) => (next.at < first.at ? next : first));
   return {
     paused: view.paused,
     stoppedForDay: view.stoppedForDay,
     capped: view.capped,
-    inHours: inSendHours(guard.config, now, timeZone),
+    inHours: zones.some((zone) => inSendHours(guard.config, now, zone)),
     resumeTomorrow: resume.tomorrow,
     resumeAt: `${String(guard.config.hours[0]).padStart(2, "0")}.00`,
   };

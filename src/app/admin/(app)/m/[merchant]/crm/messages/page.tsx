@@ -21,7 +21,7 @@ import {
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
-import { loadSenderNames } from "@/server/crm-bridge";
+import { loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { listStyleTexts } from "@/server/crm/styles";
@@ -270,7 +270,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
-    promoGate(crm, new Date()),
+    // In the branches' own time, as the dispatcher sends (Hermes on #576).
+    merchantTimeZones(getDb(), merchantId).then((zones) => promoGate(crm, new Date(), zones)),
   ]);
   const reports = new Map(
     storeScope

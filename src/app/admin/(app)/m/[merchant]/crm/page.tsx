@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
+import { merchantTimeZones } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { recommendationPerformance } from "@/server/crm/recommendations";
 import { listCampaigns, senderModes } from "@/server/crm/messaging";
@@ -49,7 +50,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const pointsOn = Boolean(program?.isActive);
   // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
   const lastPromo = canSend ? (campaigns.find((c) => c.status === "sent") ?? null) : null;
-  const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off", await promoGate(crm, new Date())) : null;
+  const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off", await promoGate(crm, new Date(), await merchantTimeZones(getDb(), access.merchantId))) : null;
   const cards = monthCards(month);
   const levels = levelsLine(overview.tiers);
   const shownTotal = reco.reduce((s, r) => s + r.shown, 0);

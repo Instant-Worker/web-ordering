@@ -50,6 +50,11 @@ export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) 
 /** Each merchant's branch time zones, for WhatsApp promo send hours (ADR-071), read once per run. */
 export const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
 
+/** The time zones of a merchant's branches, for Studio's promo status (ADR-071). */
+export async function merchantTimeZones(db: Kysely<DB>, merchantId: string): Promise<string[]> {
+  return [...new Set(Object.values((await loadStoreTimeZones(db, merchantId)).byStore))];
+}
+
 export async function loadStoreTimeZones(db: Kysely<DB>, merchantId: string): Promise<StoreTimeZones> {
   const stores = await db
     .selectFrom("stores")
