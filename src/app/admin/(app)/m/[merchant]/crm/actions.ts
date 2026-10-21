@@ -28,6 +28,8 @@ import {
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
 import { adjustPoints } from "@/server/crm/points";
+import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
+import { whatsAppProvider } from "@/server/crm/providers";
 import { listTiers, saveProgram, saveTiers } from "@/server/crm/program";
 import { assertCustomerInScope, programInScope, requireAllStores, storesInScope, type StoreScope } from "@/server/crm/scope";
 import { deleteOfferRule, saveOfferRule, setOfferRuleActive, type OfferType, type Placement } from "@/server/crm/recommendations";
@@ -401,6 +403,76 @@ export async function saveTemplateAction(slug: string, _prev: ActionState, formD
       subject: text(formData, "subject") || null,
       body: String(formData.get("body") ?? ""),
     });
+  });
+}
+
+// ---------------------------------------------------------------- Editable message texts (#539)
+
+export interface StyleTextState {
+  error?: string;
+  text?: StyleText;
+  /** After a reset: the text it replaced, which "Urungkan" saves back. */
+  previous?: { subject: string | null; body: string };
+}
+
+interface StyleTextRequest {
+  key: string;
+  channel: "whatsapp" | "email";
+  subject?: string | null;
+  body?: string;
+}
+
+function styleTextRequest(input: unknown, withText: boolean): StyleTextRequest {
+  const value = (input ?? {}) as Record<string, unknown>;
+  const key = typeof value.key === "string" ? value.key : "";
+  const channel = value.channel;
+  if (!/^[a-z_]{1,20}\.[a-z_]{1,30}\.[a-z_]{1,20}$/.test(key) || (channel !== "whatsapp" && channel !== "email")) {
+    throw new InputError("Data tidak ditemukan. Muat ulang halaman.");
+  }
+  if (!withText) return { key, channel };
+  const body = typeof value.body === "string" ? value.body.slice(0, 4096) : "";
+  const subject = typeof value.subject === "string" ? value.subject.slice(0, 1024) : null;
+  return { key, channel, subject, body };
+}
+
+/**
+ * Autosave and reset of a style's text. Called from the editor, not a form, so it answers with the
+ * saved text; the page is not revalidated on each save, the editor already shows what was saved.
+ */
+async function act(action: "style_text_saved" | "style_text_reset", slug: string, change: (crm: CrmDb, merchantId: string) => Promise<StyleTextState>): Promise<StyleTextState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "crm.campaign")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  const merchantId = context.access.merchantId;
+  try {
+    requireAllStores(await crmStoreScope(merchantId, context.access.membershipId), "isi pesan");
+    const result = await change(crmDb(getDb()), merchantId);
+    trackStaffAction("crm", action, context);
+    return result;
+  } catch (error) {
+    if (error instanceof InputError || error instanceof CrmError) {
+      trackStaffActionRejected(action, context, error instanceof CrmError ? "rule" : "input");
+      return { error: error.message };
+    }
+    throw error;
+  }
+}
+
+export async function saveStyleTextAction(slug: string, input: unknown): Promise<StyleTextState> {
+  return act("style_text_saved", slug, async (crm, merchantId) => {
+    const request = styleTextRequest(input, true);
+    const text = await saveStyleText(crm, merchantId, { key: request.key, channel: request.channel, subject: request.subject ?? null, body: request.body ?? "" }, { provider: whatsAppProvider() });
+    return { text };
+  });
+}
+
+export async function resetStyleTextAction(slug: string, input: unknown): Promise<StyleTextState> {
+  return act("style_text_reset", slug, async (crm, merchantId) => {
+    const request = styleTextRequest(input, false);
+    const { previous, text } = await resetStyleText(crm, merchantId, request, { provider: whatsAppProvider() });
+    return { text, previous };
   });
 }
 

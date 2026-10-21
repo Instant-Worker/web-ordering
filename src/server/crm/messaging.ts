@@ -3,6 +3,7 @@ import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
+import { effectiveStyleText } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
 import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import { emailBlockedReason } from "./email-suppression";
@@ -129,6 +130,8 @@ const templateColumns = [
   "provider_template_name",
   "provider_variables",
   "approval_status",
+  "style_key",
+  "body_edited_at",
 ] as const;
 
 type TemplateRow = {
@@ -141,16 +144,20 @@ type TemplateRow = {
   provider_template_name: string | null;
   provider_variables: string[] | null;
   approval_status: string;
+  style_key: string | null;
+  body_edited_at: Date | null;
 };
 
+/** A style row reads its effective text: the merchant's words, the approved words, or the current default (#539). */
 function toTemplate(row: TemplateRow): Template {
+  const text = effectiveStyleText(row);
   return {
     id: row.id,
     name: row.name,
     channel: row.channel as MessageChannel,
     purpose: row.purpose as MessagePurpose,
-    subject: row.subject,
-    body: row.body,
+    subject: text.subject,
+    body: text.body,
     providerTemplateName: row.provider_template_name,
     providerVariables: row.provider_variables,
     approvalStatus: row.approval_status as Template["approvalStatus"],
@@ -407,7 +414,8 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
         : program.discountType === "amount"
           ? formatIdr(program.value)
           : program.name;
-    vars.hadiah = rewardSentence(program, voucher);
+    // WhatsApp shows *…* as bold; email gets the code card from the HTML layout instead (#539).
+    vars.hadiah = rewardSentence(program, voucher, { bold: template.channel === "whatsapp" });
   }
   const body = renderTemplate(template.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
@@ -1191,7 +1199,7 @@ const SEND_LEASE_MS = 10 * 60_000;
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
 /** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
-function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
+export function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
   if (subject === null) return null;
   return renderTemplate(subject, variables ?? {}).replace(/\p{Cc}+/gu, " ").replace(/ {2,}/g, " ").trim();
 }
@@ -1296,6 +1304,8 @@ export async function dispatchDueMessages(
         "t.body as template_body",
         "t.provider_template_name",
         "t.provider_variables",
+        "t.style_key",
+        "t.body_edited_at",
       ])
       .where("m.status", "=", "queued")
       .where("m.send_after", "<=", now)
@@ -1347,19 +1357,22 @@ export async function dispatchDueMessages(
       }
     }
     let result: SendResult;
+    // The template's effective text (#539): a style row nobody edited reads the current default.
+    const template = effectiveStyleText({ ...message, body: message.template_body });
+    const variables = storedVariables(message.variables);
     try {
       result = await sender.send({
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
-        subject: sentSubject(message.subject, storedVariables(message.variables)),
+        subject: sentSubject(template.subject, variables),
         body,
         purpose: message.purpose === "marketing" ? "marketing" : "transactional",
         email: envelope,
         providerTemplateName: message.provider_template_name,
-        variables: storedVariables(message.variables),
+        variables,
         // The template's order, else the order of first use in its body (the rendered body has no {{ }}).
-        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(message.template_body),
+        providerVariables: message.provider_variables?.length ? message.provider_variables : templateVariables(template.body),
       });
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {

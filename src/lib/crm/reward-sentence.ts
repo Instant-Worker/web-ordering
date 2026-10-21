@@ -10,28 +10,43 @@ export const CRM_TIME_ZONE = "Asia/Jakarta";
 export const NO_REWARD_SENTENCE = "Kunjungi kami kapan saja";
 
 export function formatDateId(date: Date): string {
-  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: CRM_TIME_ZONE }).format(date);
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: CRM_TIME_ZONE,
+  }).format(date);
 }
 
 /**
  * The reward in one sentence, without a closing full stop (the styles add it). Amounts are integer
- * rupiah; the code and the date are the voucher's own. A free item reads "gratis Kopi Susu" when the
- * programme is named "Gratis Kopi Susu" (one-off promos are), otherwise "hadiah <name>".
+ * rupiah; the code and the date are the voucher's own. A free item reads "<item> gratis", with a
+ * leading "Gratis" dropped from the programme name; it never sends the customer to the cashier,
+ * because a voucher is also redeemed by QR or link. `bold` wraps the code in WhatsApp's *…* marks.
  */
 export function rewardSentence(
-  program: { name: string; discountType: string; value: number; maxDiscount: number | null; minSpend: number } | null,
+  program: {
+    name: string;
+    discountType: string;
+    value: number;
+    maxDiscount: number | null;
+    minSpend: number;
+  } | null,
   voucher: { code: string; expiresAt: Date } | null,
+  options: { bold?: boolean } = {},
 ): string {
   if (!program || !voucher) return NO_REWARD_SENTENCE;
   const name = program.name.trim();
+  const conditions: string[] = [];
+  if (program.discountType === "percent" && program.maxDiscount) conditions.push(`maksimal ${formatIdr(program.maxDiscount)}`);
+  if (program.minSpend > 0) conditions.push(`min. belanja ${formatIdr(program.minSpend)}`);
   const what =
     program.discountType === "percent"
-      ? `diskon ${program.value}%${program.maxDiscount ? ` (maksimal ${formatIdr(program.maxDiscount)})` : ""}`
+      ? `diskon ${program.value}%`
       : program.discountType === "amount"
         ? `potongan ${formatIdr(program.value)}`
-        : /^gratis\s+/i.test(name)
-          ? `gratis ${name.replace(/^gratis\s+/i, "")}`
-          : `hadiah ${name}`;
-  const minimum = program.minSpend > 0 ? ` dengan belanja minimal ${formatIdr(program.minSpend)}` : "";
-  return `Gunakan kode ${voucher.code} untuk ${what}${minimum}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
+        : `${name.replace(/^gratis\s+/i, "")} gratis`;
+  const terms = conditions.length > 0 ? ` (${conditions.join(", ")})` : "";
+  const code = options.bold ? `*${voucher.code}*` : voucher.code;
+  return `Gunakan kode ${code} untuk ${what}${terms}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
 }

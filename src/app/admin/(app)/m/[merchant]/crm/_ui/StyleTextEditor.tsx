@@ -1,0 +1,538 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { STYLE_TEXT_MAX, STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel, type StyleTextLock } from "@/lib/crm/style-text";
+import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
+import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
+
+/** One style's text on one channel, as the server sends it (`StyleText` in src/server/crm/styles.ts). */
+export interface EditorText {
+  key: string;
+  channel: StyleTextChannel;
+  subject: string | null;
+  body: string;
+  defaultSubject: string | null;
+  defaultBody: string;
+  edited: boolean;
+  lock: StyleTextLock;
+}
+
+export interface EditorResult {
+  error?: string;
+  text?: EditorText;
+  previous?: { subject: string | null; body: string };
+}
+
+export interface SystemText {
+  id: string;
+  label: string;
+  body: string;
+  /** Why it cannot be changed, in one or two sentences. */
+  note: string;
+}
+
+export interface EditorSample {
+  /** Values for the preview, by variable key ({{nama}} → "Rani"). */
+  values: Record<string, string>;
+  /** {{hadiah}} as WhatsApp shows it (code in *bold*) and as email shows it. */
+  rewardWhatsApp: string;
+  rewardEmail: string;
+  code: string;
+  summary: string;
+  orderUrl: string | null;
+  place: string | null;
+  /** The footer of a promo, with its reason and unsubscribe link. */
+  footer: EmailFooterParts;
+  /** The footer of an automatic message: why a customer gets it, no unsubscribe link. */
+  accountFooter: EmailFooterParts;
+}
+
+const PROMO_ITEMS: Record<string, string> = {
+  lapsed: "Lama tidak datang",
+  loyal: "Pelanggan setia",
+  birthday: "Ulang tahun",
+  everyone: "Semua pelanggan",
+};
+const AUTO_ITEMS: Record<string, string> = {
+  first_order: "Setelah pesanan pertama",
+  points_expiring: "Poin mau hangus",
+  tier_upgraded: "Naik level",
+};
+const STYLE_NAMES: Record<string, string> = { santai: "Santai", singkat: "Singkat", formal: "Formal" };
+const STYLE_ORDER = ["santai", "singkat", "formal"];
+
+interface Item {
+  id: string;
+  group: "Promo" | "Pesan otomatis";
+  label: string;
+  title: string;
+  styles: string[];
+  keyOf: (style: string) => string;
+}
+
+function itemsOf(texts: readonly EditorText[]): Item[] {
+  const keys = [...new Set(texts.map((t) => t.key))];
+  const items: Item[] = [];
+  for (const [group, prefix, labels] of [
+    ["Promo", "promo", PROMO_ITEMS],
+    ["Pesan otomatis", "auto", AUTO_ITEMS],
+  ] as const) {
+    for (const [kind, label] of Object.entries(labels)) {
+      const styles = STYLE_ORDER.filter((s) => keys.includes(`${prefix}.${kind}.${s}`));
+      if (!styles.length) continue;
+      items.push({
+        id: `${prefix}.${kind}`,
+        group,
+        label,
+        title: group === "Promo" ? `Promo ${label.toLowerCase()}` : label,
+        styles,
+        keyOf: (style) => `${prefix}.${kind}.${style}`,
+      });
+    }
+  }
+  return items;
+}
+
+const slot = (channel: StyleTextChannel, key: string) => `${channel}:${key}`;
+
+/** {{key}} filled with the sample; anything unknown stays as written, so the owner sees it. */
+function fill(text: string, values: Record<string, string>): string {
+  return text.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, key: string) => values[key] ?? match);
+}
+
+/** *x* shown bold, as WhatsApp does. */
+function whatsAppText(text: string): ReactNode[] {
+  return whatsAppRuns(text).map((run, i) => (run.bold ? <strong key={i}>{run.text}</strong> : run.text));
+}
+
+type SaveState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "invalid"; message: string } | { kind: "failed"; message: string };
+
+/**
+ * Studio › Kirim pesan › Isi pesan (#539, canvas pm-4 and pm-5): each promo and automatic message,
+ * per channel and style, with its preview. Saves itself after a pause; a text with an unknown
+ * variable is not saved and the message keeps the last valid text. "Kembalikan ke teks awal" can be
+ * undone. A WhatsApp text that Qontak or Meta sends is shown locked; system texts are read-only.
+ */
+export function StyleTextEditor({
+  texts,
+  systemTexts,
+  canEdit,
+  brand,
+  sample,
+  save,
+  reset,
+  delay = 700,
+}: {
+  texts: readonly EditorText[];
+  systemTexts: readonly SystemText[];
+  canEdit: boolean;
+  brand: EmailBrand;
+  sample: EditorSample;
+  save: (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => Promise<EditorResult>;
+  reset: (input: { key: string; channel: StyleTextChannel }) => Promise<EditorResult>;
+  delay?: number;
+}) {
+  const items = useMemo(() => itemsOf(texts), [texts]);
+  const [store, setStore] = useState(() => new Map(texts.map((t) => [slot(t.channel, t.key), t])));
+  const [itemId, setItemId] = useState(items[0]?.id ?? "");
+  const [systemId, setSystemId] = useState<string | null>(null);
+  const [channel, setChannel] = useState<StyleTextChannel>("whatsapp");
+  const [style, setStyle] = useState(items[0]?.styles[0] ?? "santai");
+  const [draft, setDraft] = useState<{ subject: string; body: string } | null>(null);
+  const [state, setState] = useState<SaveState>({ kind: "idle" });
+  // Words whose save on the way out failed, per slot: shown again with the reason instead of lost.
+  const [unsaved, setUnsaved] = useState(() => new Map<string, { subject: string; body: string; message: string }>());
+  const [undo, setUndo] = useState<{ key: string; channel: StyleTextChannel; subject: string | null; body: string } | null>(null);
+  const [pane, setPane] = useState<"edit" | "preview">("edit");
+  const area = useRef<HTMLTextAreaElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ids = { body: useId(), subject: useId(), count: useId(), status: useId(), pick: useId() };
+
+  const item = items.find((i) => i.id === itemId) ?? items[0];
+  const activeStyle = item && item.styles.includes(style) ? style : (item?.styles[0] ?? "santai");
+  const key = item ? item.keyOf(activeStyle) : "";
+  const current = store.get(slot(channel, key));
+  const kept = draft ? undefined : unsaved.get(slot(channel, key));
+  const subject = draft?.subject ?? kept?.subject ?? current?.subject ?? "";
+  const body = draft?.body ?? kept?.body ?? current?.body ?? "";
+  const shownState: SaveState = kept ? { kind: "failed", message: kept.message } : state;
+  const variables = STYLE_VARIABLES[styleVariableSet(key)];
+  const editable = canEdit && current !== undefined && current.lock === null;
+  const system = systemTexts.find((s) => s.id === systemId) ?? null;
+
+  const forget = (at: string) =>
+    setUnsaved((map) => {
+      if (!map.has(at)) return map;
+      const next = new Map(map);
+      next.delete(at);
+      return next;
+    });
+  const keep = (text: EditorText) => {
+    setStore((map) => new Map(map).set(slot(text.channel, text.key), text));
+    forget(slot(text.channel, text.key));
+  };
+  type SaveInput = { key: string; channel: StyleTextChannel; subject: string | null; body: string };
+  /**
+   * Saves one text. A refusal or a lost connection keeps the words for their slot with the reason,
+   * so leaving the text before the answer comes never drops it (#555 review); a saved text clears it.
+   */
+  const persist = async (input: SaveInput): Promise<string | null> => {
+    let result: EditorResult;
+    try {
+      result = await save(input);
+    } catch {
+      result = { error: "Belum tersimpan. Periksa koneksi, lalu coba lagi." };
+    }
+    if (result.error || !result.text) {
+      const message = `${result.error ?? "Belum tersimpan. Coba lagi."} Teks Anda masih di sini.`;
+      setUnsaved((map) => new Map(map).set(slot(input.channel, input.key), { subject: input.subject ?? "", body: input.body, message }));
+      return message;
+    }
+    keep(result.text);
+    return null;
+  };
+
+  // The text waiting for its pause before it saves. Leaving it (another style, channel or message, a
+  // route change, a reload or a hidden tab) saves it at once instead of dropping it (QA smoke of #555).
+  const pending = useRef<{ key: string; channel: StyleTextChannel; subject: string | null; body: string } | null>(null);
+  const flushRef = useRef<() => void>(() => {});
+  // Kept current after each render, so the listeners below always save with the latest `save`.
+  useEffect(() => {
+    flushRef.current = () => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      const input = pending.current;
+      pending.current = null;
+      if (!input) return;
+      void persist(input);
+    };
+  });
+
+  useEffect(() => {
+    const flush = () => flushRef.current();
+    const hidden = () => document.visibilityState === "hidden" && flush();
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", hidden);
+      // Unmounting is a route change inside Studio: the waiting text still saves.
+      flush();
+    };
+  }, []);
+
+  const pick = (next: () => void) => {
+    flushRef.current();
+    setDraft(null);
+    setState({ kind: "idle" });
+    setUndo(null);
+    next();
+  };
+
+  const send = async (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => {
+    pending.current = null;
+    setState({ kind: "saving" });
+    const failed = await persist(input);
+    setState(failed ? { kind: "failed", message: failed } : { kind: "saved" });
+  };
+
+  const change = (next: { subject: string; body: string }) => {
+    setDraft(next);
+    forget(slot(channel, key));
+    setUndo(null);
+    if (timer.current) clearTimeout(timer.current);
+    pending.current = null;
+    const message = styleTextError({ channel, subject: next.subject, body: next.body }, variables);
+    if (message) return setState({ kind: "invalid", message });
+    setState({ kind: "idle" });
+    const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
+    pending.current = target;
+    timer.current = setTimeout(() => void send(target), delay);
+  };
+
+  const insert = (variable: string) => {
+    const el = area.current;
+    const token = `{{${variable}}}`;
+    const start = el?.selectionStart ?? body.length;
+    const end = el?.selectionEnd ?? body.length;
+    change({ subject, body: body.slice(0, start) + token + body.slice(end) });
+    requestAnimationFrame(() => {
+      el?.focus();
+      el?.setSelectionRange(start + token.length, start + token.length);
+    });
+  };
+
+  const restore = async () => {
+    if (timer.current) clearTimeout(timer.current);
+    forget(slot(channel, key));
+    pending.current = null;
+    setState({ kind: "saving" });
+    const result = await reset({ key, channel });
+    if (result.error || !result.text) return setState({ kind: "failed", message: result.error ?? "Belum tersimpan. Coba lagi." });
+    keep(result.text);
+    setDraft(null);
+    setState({ kind: "idle" });
+    if (result.previous) setUndo({ key, channel, ...result.previous });
+    // The button stays, so keyboard focus moves to the text it just changed.
+    requestAnimationFrame(() => area.current?.focus());
+  };
+
+  const undoReset = async () => {
+    if (!undo) return;
+    const input = undo;
+    setUndo(null);
+    await send(input);
+    // "Urungkan" disappears with the toast; focus goes back to the text instead of the page.
+    requestAnimationFrame(() => area.current?.focus());
+  };
+
+  const editedItem = (it: Item) => it.styles.some((s) => (["whatsapp", "email"] as const).some((c) => store.get(slot(c, it.keyOf(s)))?.edited));
+
+  const values = { ...sample.values, hadiah: channel === "whatsapp" ? sample.rewardWhatsApp : sample.rewardEmail };
+  const filledBody = fill(body, values);
+  const purpose = key.startsWith("promo.") ? "marketing" : "transactional";
+  const emailHtml =
+    channel === "email" && !system
+      ? renderEmailHtml({
+          brand,
+          place: sample.place,
+          subject: fill(subject, values) || " ",
+          body: filledBody,
+          reward: body.includes("{{hadiah}}") ? { sentence: sample.rewardEmail, code: sample.code, summary: sample.summary } : null,
+          button: purpose === "marketing" && sample.orderUrl ? { label: "Pesan sekarang", url: sample.orderUrl } : null,
+          footer: purpose === "marketing" ? sample.footer : sample.accountFooter,
+          inert: true,
+          purpose,
+        })
+      : "";
+
+  const status =
+    shownState.kind === "invalid"
+      ? `${shownState.message} Teks belum disimpan; pesan tetap memakai versi terakhir yang benar.`
+      : shownState.kind === "failed"
+        ? shownState.message
+        : shownState.kind === "saving"
+          ? "Menyimpan…"
+          : shownState.kind === "saved"
+            ? "Tersimpan otomatis"
+            : "";
+
+  const nav = (
+    <nav className="crm-texts-nav" aria-label="Daftar pesan">
+      {(["Promo", "Pesan otomatis"] as const).map((group) => (
+        <div key={group} className="crm-texts-group">
+          <p className="crm-texts-heading">{group}</p>
+          {items
+            .filter((it) => it.group === group)
+            .map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                className="crm-texts-item"
+                aria-current={!system && it.id === item?.id ? "true" : undefined}
+                onClick={() => pick(() => (setItemId(it.id), setSystemId(null)))}
+              >
+                <span>{it.label}</span>
+                {editedItem(it) && <span className="crm-texts-badge">diubah</span>}
+              </button>
+            ))}
+        </div>
+      ))}
+      {systemTexts.length > 0 && (
+        <div className="crm-texts-group">
+          <p className="crm-texts-heading">Teks sistem</p>
+          {systemTexts.map((s) => (
+            <button key={s.id} type="button" className="crm-texts-item" aria-current={system?.id === s.id ? "true" : undefined} onClick={() => pick(() => setSystemId(s.id))}>
+              <span>{s.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </nav>
+  );
+
+  const picker = (
+    <label className="crm-texts-pick" htmlFor={ids.pick}>
+      <span>Pesan</span>
+      <select
+        id={ids.pick}
+        value={system ? `system:${system.id}` : (item?.id ?? "")}
+        onChange={(e) => {
+          const value = e.target.value;
+          pick(() => (value.startsWith("system:") ? setSystemId(value.slice(7)) : (setItemId(value), setSystemId(null))));
+        }}
+      >
+        {(["Promo", "Pesan otomatis"] as const).map((group) => (
+          <optgroup key={group} label={group}>
+            {items
+              .filter((it) => it.group === group)
+              .map((it) => (
+                <option key={it.id} value={it.id}>
+                  {it.label}
+                  {editedItem(it) ? " (diubah)" : ""}
+                </option>
+              ))}
+          </optgroup>
+        ))}
+        {systemTexts.length > 0 && (
+          <optgroup label="Teks sistem">
+            {systemTexts.map((s) => (
+              <option key={s.id} value={`system:${s.id}`}>
+                {s.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
+  );
+
+  if (!item) return null;
+
+  return (
+    <div className="crm-texts" data-pane={pane}>
+      {nav}
+      <div className="crm-texts-main">
+        {picker}
+        {system ? (
+          <div className="crm-texts-edit" data-system="">
+            <h3 className="crm-texts-title">{system.label}</h3>
+            <div className="crm-texts-lock">
+              <strong>Teks sistem, tidak bisa diubah.</strong>
+              <span>{system.note}</span>
+            </div>
+            <p className="crm-texts-readonly">{whatsAppText(system.body)}</p>
+          </div>
+        ) : (
+          <>
+            <div className="crm-texts-edit">
+              <h3 className="crm-texts-title">{item.title}</h3>
+              <div className="crm-texts-row">
+                <div className="crm-seg" role="group" aria-label="Saluran">
+                  {(["whatsapp", "email"] as const).map((c) => (
+                    <button key={c} type="button" aria-pressed={channel === c} onClick={() => pick(() => setChannel(c))}>
+                      {c === "whatsapp" ? "WhatsApp" : "Email"}
+                    </button>
+                  ))}
+                </div>
+                <div className="crm-texts-styles" role="group" aria-label="Gaya">
+                  {item.styles.map((s) => (
+                    <button key={s} type="button" className="crm-texts-chip" aria-pressed={activeStyle === s} onClick={() => pick(() => setStyle(s))}>
+                      {STYLE_NAMES[s]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {current?.lock === "registered" ? (
+                <div className="crm-texts-lock" role="note">
+                  <strong>Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.</strong>
+                  <span>Untuk mengubahnya, daftarkan teks baru di sana, lalu minta admin Servana memasukkan ID-nya.</span>
+                </div>
+              ) : current?.lock ? (
+                <div className="crm-texts-lock" role="note">
+                  <strong>Dikunci karena WhatsApp lewat {current.lock === "meta" ? "Meta" : "Qontak"}.</strong>
+                  <span>
+                    {current.lock === "meta" ? "Meta" : "Qontak"} hanya mengirim teks yang sudah disetujui. Untuk mengubahnya, daftarkan teks baru di{" "}
+                    {current.lock === "meta" ? "Meta" : "Qontak"}, lalu minta admin Servana memasukkan ID-nya.
+                  </span>
+                </div>
+              ) : !canEdit ? (
+                <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>
+              ) : null}
+
+              {editable ? (
+                <>
+                  {channel === "email" && (
+                    <div className="crm-texts-field">
+                      <label htmlFor={ids.subject}>Subjek</label>
+                      <input id={ids.subject} value={subject} maxLength={150} onChange={(e) => change({ subject: e.target.value, body })} />
+                    </div>
+                  )}
+                  <div className="crm-texts-field">
+                    <div className="crm-texts-label">
+                      <label htmlFor={ids.body}>Isi pesan</label>
+                      <span id={ids.count} className="admin-muted">
+                        {body.length.toLocaleString("id-ID")} / {STYLE_TEXT_MAX.toLocaleString("id-ID")} huruf
+                      </span>
+                    </div>
+                    <textarea
+                      ref={area}
+                      id={ids.body}
+                      rows={6}
+                      value={body}
+                      aria-invalid={state.kind === "invalid" || undefined}
+                      aria-describedby={`${ids.count} ${ids.status}`}
+                      onChange={(e) => change({ subject, body: e.target.value })}
+                    />
+                  </div>
+                  <div className="crm-texts-insert">
+                    <span className="admin-muted">Sisipkan:</span>
+                    <ul className="crm-vars">
+                      {variables.map((v) => (
+                        <li key={v.key}>
+                          <button type="button" onClick={() => insert(v.key)} aria-label={`Sisipkan ${v.label}`}>
+                            + {v.label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <p id={ids.status} role="status" aria-live="polite" className={shownState.kind === "invalid" || shownState.kind === "failed" ? "admin-error" : "admin-muted"}>
+                    {status}
+                  </p>
+                  <div className="crm-texts-actions">
+                    <button
+                      type="button"
+                      className="admin-button admin-button-quiet"
+                      disabled={!current || (current.body === current.defaultBody && (channel !== "email" || current.subject === current.defaultSubject) && !draft)}
+                      onClick={() => void restore()}
+                    >
+                      Kembalikan ke teks awal
+                    </button>
+                  </div>
+                  {undo && undo.key === key && undo.channel === channel && (
+                    <div className="crm-texts-toast" role="status">
+                      <span>Teks awal dipakai lagi.</span>
+                      <button type="button" onClick={() => void undoReset()}>
+                        Urungkan
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {channel === "email" && <p className="crm-texts-readonly">{subject}</p>}
+                  <p className="crm-texts-readonly">{whatsAppText(body)}</p>
+                </>
+              )}
+            </div>
+
+            <div className="crm-texts-toggle crm-seg" role="group" aria-label="Tampilan">
+              <button type="button" aria-pressed={pane === "edit"} onClick={() => setPane("edit")}>
+                Edit
+              </button>
+              <button type="button" aria-pressed={pane === "preview"} onClick={() => setPane("preview")}>
+                Pratinjau
+              </button>
+            </div>
+
+            <div className="crm-texts-preview">
+              <p className="crm-texts-heading">
+                {channel === "whatsapp" ? `Pratinjau untuk ${sample.values.nama ?? "tamu"} (contoh data)` : "Pratinjau email (contoh data)"}
+              </p>
+              {channel === "whatsapp" ? (
+                <div className="crm-template-preview" data-channel="whatsapp">
+                  <small>{brand.name}</small>
+                  {whatsAppText(filledBody)}
+                </div>
+              ) : (
+                <iframe className="crm-texts-email" title="Pratinjau email" sandbox="" srcDoc={emailHtml} />
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

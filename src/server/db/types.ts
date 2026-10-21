@@ -347,6 +347,7 @@ export interface CrmMessages {
 export interface CrmMessageTemplates {
   approval_status: Generated<string>;
   body: string;
+  body_edited_at: Timestamp | null;
   channel: string;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
