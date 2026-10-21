@@ -24,7 +24,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
-import { recordMemberVoucherEvent } from "./member-events";
+import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
 import { blockError, counterQrisBlock, payingOnlineBlock, refuseWhileCounterQrisOpen, type ChangeBlock } from "./online-payment";
 import { recordSaleStock } from "./stock";
@@ -571,6 +571,8 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     });
 
   await flagOutsideOpenPrices(ctx, input.id, number.orderNo, lines);
+  // The cashier gave the order a number: counted per shift for the earning anomaly (#608, PM on #610).
+  if (input.customerPhone) await recordCustomerNumberEvent(ctx, { orderId: input.id, source: "order_create", orderShiftId: shift.id });
   await insertCharges(db, input.id, totals.charges);
   if (discounts.length) {
     await db

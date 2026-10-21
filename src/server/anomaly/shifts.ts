@@ -2,6 +2,7 @@ import { sql, type Kysely, type RawBuilder } from "kysely";
 import {
   BASELINE_DAYS,
   MEMBER_REDEEM_REPEAT_AT,
+  NUMBER_EARN_REPEAT_AT,
   DEFAULT_THRESHOLDS,
   LABEL_LOOKBACK_DAYS,
   LABELS,
@@ -20,6 +21,8 @@ import {
   type Thresholds,
   type ThresholdSignal,
 } from "@/lib/anomaly/rules";
+import { normalizePhone } from "@/lib/contact";
+import { maskPhone } from "@/server/crm/contact";
 import type { DB, Json } from "@/server/db/types";
 import { VOID_CORRECTION_WINDOW_MS } from "@/server/counter/voids";
 import { realOrder } from "@/server/order/test-orders";
@@ -317,6 +320,122 @@ async function memberRedeems(db: Kysely<DB>, shiftIds: readonly string[]): Promi
     }));
 }
 
+export interface NumberEarning {
+  shiftId: string;
+  orderId: string;
+  orderNo: string;
+  /** The order's grand total, integer rupiah. */
+  amount: number;
+  /** The number, masked: a staff member's too. */
+  phone: string;
+  /** Which number of the shift it is (1, 2, …): two numbers can share a mask. */
+  guest: number;
+  /** The number is a staff member's or the store's own. */
+  staff: boolean;
+  /** Typed in the cart, or kept by "Cari" in Pelanggan. */
+  source: "order_create" | "lookup";
+  attachedBy: string | null;
+}
+
+/**
+ * The store's own numbers and its staff's (#608, PM on #610): the store's phone, and each staff
+ * member's WhatsApp number on the daily summary (`owner_summary_recipients`, the number Servana knows
+ * for a staff member, as "Kirim tes" reads it, #539) when they may work at the store. ASSUMPTION:
+ * staff have no phone field of their own, so a cashier who is not a summary recipient is not known.
+ */
+async function staffNumbers(db: Kysely<DB>, merchantId: string, storeId: string): Promise<Set<string>> {
+  const [store, recipients] = await Promise.all([
+    db.selectFrom("stores").select("phone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
+    db
+      .selectFrom("owner_summary_recipients as r")
+      .innerJoin("memberships as m", (join) => join.onRef("m.id", "=", "r.membership_id").onRef("m.merchant_id", "=", "r.merchant_id"))
+      .select("r.phone")
+      .where("r.merchant_id", "=", merchantId)
+      .where("r.removed_at", "is", null)
+      .where("m.is_platform_support", "=", false)
+      .where((eb) =>
+        eb.or([
+          eb.not(eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "m.id"))),
+          eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "m.id").where("ms.store_id", "=", storeId)),
+        ]),
+      )
+      .execute(),
+  ]);
+  return new Set([store?.phone, ...recipients.map((r) => r.phone)].map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
+}
+
+/**
+ * Completed orders that earn (the CRM programme is on) whose number the cashier gave them in the
+ * shift (#608, PM on #610), from `counter_customer_number_events`: the last number given to an order
+ * counts, in the shift it was given in. A web guest's own number is not in the log, so a guest order
+ * counts only when the cashier changed its number. Kept per shift only for numbers with
+ * `NUMBER_EARN_REPEAT_AT` or more orders, or a staff number; the number leaves here masked.
+ */
+async function numberEarnings(db: Kysely<DB>, shifts: readonly Pick<ShiftRow, "id" | "store_id" | "merchant_id">[]): Promise<NumberEarning[]> {
+  if (shifts.length === 0) return [];
+  const ids = shifts.map((s) => s.id);
+  const rows = (
+    await sql<{ shift_id: string; order_id: string; order_no: string; grand_total: string; customer_phone: string; source: "order_create" | "lookup"; full_name: string | null }>`
+      WITH latest AS (
+        SELECT DISTINCT ON (e.order_id) e.order_id, e.shift_id, e.merchant_id, e.store_id, e.source, e.membership_id, e.created_at, e.seq
+        FROM counter_customer_number_events e
+        WHERE e.order_id IN (SELECT x.order_id FROM counter_customer_number_events x WHERE x.shift_id = ANY(${ids}::uuid[]))
+        ORDER BY e.order_id, e.created_at DESC, e.seq DESC
+      )
+      SELECT l.shift_id, o.id AS order_id, o.order_no, o.grand_total::text AS grand_total, o.customer_phone, l.source, u.full_name
+      FROM latest l
+      JOIN orders o ON o.id = l.order_id AND o.merchant_id = l.merchant_id AND o.store_id = l.store_id
+      JOIN crm_programs p ON p.merchant_id = o.merchant_id AND p.is_active
+      LEFT JOIN memberships m ON m.id = l.membership_id AND m.merchant_id = l.merchant_id
+      LEFT JOIN users u ON u.id = m.user_id
+      WHERE l.shift_id = ANY(${ids}::uuid[])
+        AND o.status = 'completed'
+        AND o.customer_phone IS NOT NULL
+        AND ${realOrder("o")}
+      ORDER BY l.created_at, l.seq`.execute(db)
+  ).rows;
+  const staffOf = new Map<string, Set<string>>();
+  for (const shift of shifts) {
+    if (!staffOf.has(shift.store_id)) staffOf.set(shift.store_id, await staffNumbers(db, shift.merchant_id, shift.store_id));
+  }
+  const storeOf = new Map(shifts.map((s) => [s.id, s.store_id]));
+  const key = (r: (typeof rows)[number]) => `${r.shift_id}:${r.customer_phone}`;
+  const orders = new Map<string, number>();
+  for (const r of rows) orders.set(key(r), (orders.get(key(r)) ?? 0) + 1);
+  const guests = new Map<string, number>();
+  const guestOf = (r: (typeof rows)[number]) => {
+    if (!guests.has(key(r))) guests.set(key(r), [...guests.keys()].filter((k) => k.startsWith(`${r.shift_id}:`)).length + 1);
+    return guests.get(key(r))!;
+  };
+  return rows.flatMap((r) => {
+    const staff = staffOf.get(storeOf.get(r.shift_id)!)!.has(r.customer_phone);
+    if (!staff && (orders.get(key(r)) ?? 0) < NUMBER_EARN_REPEAT_AT) return [];
+    return [{
+      shiftId: r.shift_id,
+      orderId: r.order_id,
+      orderNo: r.order_no,
+      amount: Number(r.grand_total),
+      phone: maskPhone(r.customer_phone),
+      guest: guestOf(r),
+      staff,
+      source: r.source,
+      attachedBy: r.full_name,
+    }];
+  });
+}
+
+/** Orders per number, as the score reads them. */
+function earningsOf(rows: readonly NumberEarning[]): NonNullable<ShiftMetrics["numberEarnings"]> {
+  const byGuest = new Map<number, { phone: string; count: number; amount: number; staff: boolean }>();
+  for (const r of rows) {
+    const entry = byGuest.get(r.guest) ?? { phone: r.phone, count: 0, amount: 0, staff: r.staff };
+    entry.count += 1;
+    entry.amount += r.amount;
+    byGuest.set(r.guest, entry);
+  }
+  return [...byGuest.values()];
+}
+
 /** Uses per member, as the score reads them: removals are shown, never subtracted from the count. */
 function repeatsOf(rows: readonly MemberRedeem[]): NonNullable<ShiftMetrics["memberRedeemRepeats"]> {
   const byGuest = new Map<number, { phone: string; count: number; removed: number; amount: number }>();
@@ -336,7 +455,7 @@ function repeatsOf(rows: readonly MemberRedeem[]): NonNullable<ShiftMetrics["mem
 
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
   const ids = shifts.map((s) => s.id);
-  const [sales, voids, discounts, doubleUsed, redeems] = await Promise.all([
+  const [sales, voids, discounts, doubleUsed, redeems, earnings] = await Promise.all([
     sql<{ shift_id: string; rung_up: string; subtotal: string }>`
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
@@ -346,6 +465,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
     manualDiscounts(db, ids),
     doubleUsedVouchers(db, ids),
     memberRedeems(db, ids),
+    numberEarnings(db, shifts),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
   const out = new Map<string, ShiftMetrics>();
@@ -371,6 +491,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       voucherDoubleUseCount: doubleUsed.filter((row) => row.shiftId === shift.id).length,
       voucherDoubleUseValue: doubleUsed.filter((row) => row.shiftId === shift.id).reduce((sum, row) => sum + row.amount, 0),
       memberRedeemRepeats: repeatsOf(redeems.filter((row) => row.shiftId === shift.id)),
+      numberEarnings: earningsOf(earnings.filter((row) => row.shiftId === shift.id)),
     });
   }
   return out;
@@ -685,11 +806,12 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .where(sql<boolean>`${storeLimit("a.store_id", scope.storeIds)}`)
     .executeTakeFirst();
   if (!row) return null;
-  const [voids, discounts, doubleUsed, redeems, movements] = await Promise.all([
+  const [voids, discounts, doubleUsed, redeems, earnings, movements] = await Promise.all([
     voidedItems(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
     doubleUsedVouchers(db, [shiftId]),
     memberRedeems(db, [shiftId]),
+    numberEarnings(db, [{ id: shiftId, store_id: row.store_id, merchant_id: scope.merchantId }]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
@@ -726,6 +848,8 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     doubleUsedVouchers: doubleUsed,
     /** Member vouchers used at the till for a number that got several in this shift (#403). */
     memberRedeems: redeems,
+    /** Orders a number the cashier gave earned on, for a number with several or a staff number (#608). */
+    numberEarnings: earnings,
     movements: movements.map((m) => ({ type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.created_at })),
   };
 }

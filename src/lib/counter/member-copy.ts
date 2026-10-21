@@ -21,6 +21,11 @@ const points = {
   rewardAria: (name: string, cost: number, affordable: boolean) =>
     affordable ? `Tukar ${cost.toLocaleString("id-ID")} poin untuk ${name}` : `Poin kurang untuk ${name}: perlu ${cost.toLocaleString("id-ID")} poin`,
   orderPhone: (phone: string) => `Nomor di pesanan: ${phone}. Minta tamu membuktikan nomornya untuk melihat poin dan memakai voucher.`,
+  /**
+   * The typed number in full, before "Cari" keeps it on the order (PM on #610, R-CTR-3-26): the cashier
+   * typed it, so reading it back leaks nothing. The guest's name stays masked (#607's privacy guard).
+   */
+  readBack: (phone: string) => `Cocokkan dengan tamu: ${phone}`,
 };
 
 export type MemberPanelText = typeof points;

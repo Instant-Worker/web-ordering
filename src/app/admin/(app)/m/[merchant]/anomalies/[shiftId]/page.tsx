@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { MEMBER_REDEEM_REPEAT_AT, memberRedeemCount } from "@/lib/anomaly/rules";
+import { MEMBER_REDEEM_REPEAT_AT, memberRedeemCount, NUMBER_EARN_REPEAT_AT } from "@/lib/anomaly/rules";
 import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
@@ -284,6 +284,47 @@ export default async function ShiftAnomalyPage({
                   </td>
                   <td>{d.action === "removed" ? "Dihapus" : "Dipakai"}</td>
                   <td className="crm-num">{d.action === "removed" ? `−${formatIdr(d.amount)}` : formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {shift.numberEarnings.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="number-earnings">
+          <h2 id="number-earnings">Poin ke nomor yang diisi kasir ({shift.numberEarnings.length} pesanan)</h2>
+          <p className="admin-muted">
+            Pesanan selesai yang dapat poin atau stempel ke nomor yang diisi kasir, untuk nomor yang dapat dari {NUMBER_EARN_REPEAT_AT} pesanan atau lebih dalam shift ini, atau nomor HP staf atau nomor cabang. Nomornya disamarkan.
+          </p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Nomor</th>
+                <th scope="col">Diisi lewat</th>
+                <th scope="col" className="crm-num">
+                  Total
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.numberEarnings.map((d) => (
+                <tr key={d.orderId}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link>
+                      </strong>
+                      {d.attachedBy ? <small>Oleh {d.attachedBy}</small> : null}
+                    </span>
+                  </td>
+                  <td>
+                    Tamu {d.guest} · {d.phone}
+                    {d.staff ? " · nomor staf atau cabang" : ""}
+                  </td>
+                  <td>{d.source === "lookup" ? "Cari di Pelanggan" : "Keranjang"}</td>
+                  <td className="crm-num">{formatIdr(d.amount)}</td>
                 </tr>
               ))}
             </tbody>

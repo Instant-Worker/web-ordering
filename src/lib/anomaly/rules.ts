@@ -20,10 +20,12 @@ export type ThresholdSignal = (typeof THRESHOLD_SIGNALS)[number];
 /**
  * Events that flag a shift whenever they happen, with no baseline and no threshold the owner sets:
  * a member voucher whose discount was given twice (#145, ADR-062), and member vouchers used at the
- * till for one number `MEMBER_REDEEM_REPEAT_AT` times or more in one shift (#403, ADR-077). Not in
+ * till for one number `MEMBER_REDEEM_REPEAT_AT` times or more in one shift (#403, ADR-077), and a number
+ * the cashier gave to `NUMBER_EARN_REPEAT_AT` or more earning orders in one shift, or a staff number
+ * given to one (#608, PM on #610). Not in
  * `SIGNALS`, so the threshold panel and the owner's labels never see them.
  */
-export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat"] as const;
+export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat", "number_earn_repeat", "staff_number_earn"] as const;
 
 /**
  * Uses of member vouchers at the till for the same number in one shift that flag it (#403, ADR-077).
@@ -31,6 +33,15 @@ export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat"] as c
  * so use, remove, use is two. It only flags the shift report; it never blocks the cashier.
  */
 export const MEMBER_REDEEM_REPEAT_AT = 3;
+
+/**
+ * Orders in one cashier shift that one number earns points or stamps on, counted only where the cashier
+ * put the number on the order (typed in the cart or kept by "Cari", #608), that flag the shift (PM on
+ * #610, R-CTR-3-26). ASSUMPTION (PM): 3, to be revisited with pilot data, as `MEMBER_REDEEM_REPEAT_AT`.
+ * A regular who comes back three times in a shift, or a cashier collecting a stranger's points on
+ * their own number: the report shows the number, never a cause. It only flags; it never blocks.
+ */
+export const NUMBER_EARN_REPEAT_AT = 3;
 export type EventSignal = (typeof EVENT_SIGNALS)[number];
 
 /** What one closed shift did, in integer rupiah. */
@@ -73,6 +84,12 @@ export interface ShiftMetrics {
    * of the uses less the removals. Absent on rows written before rules 6.
    */
   memberRedeemRepeats?: { phone: string; count: number; removed?: number; amount: number }[];
+  /**
+   * Numbers the cashier gave to completed orders that earn (#608, PM on #610), masked, kept only when
+   * `count` (the orders) reaches `NUMBER_EARN_REPEAT_AT` or the number is a staff member's or the
+   * store's own (`staff`). `amount` is the orders' grand total. Absent on rows written before rules 7.
+   */
+  numberEarnings?: { phone: string; count: number; amount: number; staff: boolean }[];
 }
 
 /**
@@ -124,8 +141,10 @@ export const FLAG_AT = 30;
  * scored at 4 are scored again, so each row carries both the double-used vouchers and the window voids.
  * 6: member vouchers used at the till for one number 3 or more times in a shift flag it,
  * `member_redeem_repeat` (#403, ADR-077).
+ * 7: a number the cashier gave to 3 or more earning orders in a shift flags it (`number_earn_repeat`),
+ * and so does a staff or store number on one (`staff_number_earn`) (#608, PM on #610).
  */
-export const RULES_VERSION = 6;
+export const RULES_VERSION = 7;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 
@@ -330,6 +349,28 @@ export function scoreShift(
       short: `voucher pelanggan berulang ${list}`,
     });
   }
+  // A number earning on many orders, or a staff number earning at all, is worth a look, not a cause:
+  // a regular back three times, or a cashier collecting strangers' points (#608, PM on #610).
+  const earnings = metrics.numberEarnings ?? [];
+  const pushEarning = (signal: "number_earn_repeat" | "staff_number_earn", rows: typeof earnings, text: (list: string) => string, short: (list: string) => string) => {
+    if (rows.length === 0) return;
+    const count = rows.reduce((sum, r) => sum + r.count, 0);
+    const amount = rows.reduce((sum, r) => sum + r.amount, 0);
+    const list = rows.map((r) => `${r.phone} (${r.count} pesanan)`).join(", ");
+    reasons.push({ signal, points: FLAG_AT, value: count, amount, count, storeMedian: null, cashierMedian: null, text: text(list), short: short(list) });
+  };
+  pushEarning(
+    "number_earn_repeat",
+    earnings.filter((r) => r.count >= NUMBER_EARN_REPEAT_AT),
+    (list) => `Nomor yang sama dapat poin atau stempel dari ${NUMBER_EARN_REPEAT_AT} pesanan atau lebih di shift ini, nomornya diisi kasir: ${list}.`,
+    (list) => `poin ke nomor yang sama ${list}`,
+  );
+  pushEarning(
+    "staff_number_earn",
+    earnings.filter((r) => r.staff),
+    (list) => `Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir: ${list}.`,
+    (list) => `poin ke nomor staf ${list}`,
+  );
   const score = Math.min(100, reasons.reduce((sum, r) => sum + r.points, 0));
   return { score, flagged: score >= FLAG_AT, reasons };
 }

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { normalizePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
 import { memberPanelText, type LoyaltyMode } from "@/lib/counter/member-copy";
+import { nationalPhone } from "@/lib/counter/receipt";
 import { rupiah } from "./format";
 
 /*
@@ -171,6 +172,8 @@ export function MemberPanel({
   const cameraSupported = typeof window !== "undefined" && "BarcodeDetector" in window && Boolean(navigator.mediaDevices?.getUserMedia);
   const disabled = busy || locked || !online;
   const text = memberPanelText(mode);
+  /** The typed number as the server keeps it, or null while it cannot be one yet. */
+  const typedInFull = normalizePhone(phone.trim());
 
   useEffect(() => {
     if (busy) return;
@@ -366,6 +369,7 @@ export function MemberPanel({
             placeholder="No. HP, misalnya 0812 3456 7890"
             value={phone}
             disabled={busy || locked}
+            aria-describedby={typedInFull ? `${id}-full` : undefined}
             onChange={(e) => {
               setPhone(e.target.value);
               setLookup(null);
@@ -378,6 +382,12 @@ export function MemberPanel({
           <button type="submit" className="c-btn c-btn-ghost" disabled={disabled || phone.trim().length < 8}>
             Cari
           </button>
+          {/* In full before "Cari" keeps it on the order, so the cashier reads it back (PM on #610). */}
+          {typedInFull ? (
+            <p id={`${id}-full`} className="c-member-note">
+              {text.readBack(nationalPhone(typedInFull))}
+            </p>
+          ) : null}
         </form>
       ) : null}
 

@@ -12,6 +12,7 @@ import {
   formatBasisPoints,
   quartiles,
   relaxedSignals,
+  NUMBER_EARN_REPEAT_AT,
   RULES_VERSION,
   scoreShift,
   SIGNALS,
@@ -329,8 +330,8 @@ describe("a member voucher used twice (#145, PM decision 18 Oct 2026)", () => {
     const result = scoreShift(both, others);
     expect(result.reasons.map((r) => r.signal).sort()).toEqual(["void_in_window", "voucher_double_use"]);
     expect(result).toMatchObject({ score: FLAG_AT + POINTS.inWindow, flagged: true });
-    // 6 added member vouchers repeated to one number (#403).
-    expect(RULES_VERSION).toBe(6);
+    // 6 added member vouchers repeated to one number (#403), 7 numbers the cashier gave to earning orders (#608).
+    expect(RULES_VERSION).toBe(7);
   });
 
   it("is not a threshold the owner sets", () => {
@@ -396,5 +397,47 @@ describe("member vouchers used at the till for one number (#403, ADR-077)", () =
     expect(EVENT_SIGNALS).toContain("member_redeem_repeat");
     expect(SIGNALS).not.toContain("member_redeem_repeat");
     expect(THRESHOLD_SIGNALS).not.toContain("member_redeem_repeat");
+  });
+});
+
+describe("numbers the cashier gave to earning orders (#608, PM on #610)", () => {
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] }, void_in_window: { store: [], cashier: [] } };
+  const cases: { name: string; earnings: ShiftMetrics["numberEarnings"]; signals: string[]; text?: Record<string, string> }[] = [
+    { name: "rows scored before rules 7", earnings: undefined, signals: [] },
+    { name: "two orders to one number: under the line", earnings: [{ phone: "+62 812-****-7890", count: 2, amount: 60_000, staff: false }], signals: [] },
+    {
+      name: "three orders to one number flag it",
+      earnings: [{ phone: "+62 812-****-7890", count: 3, amount: 90_000, staff: false }],
+      signals: ["number_earn_repeat"],
+      text: { number_earn_repeat: "Nomor yang sama dapat poin atau stempel dari 3 pesanan atau lebih di shift ini, nomornya diisi kasir: +62 812-****-7890 (3 pesanan)." },
+    },
+    {
+      name: "one order to a staff number flags it",
+      earnings: [{ phone: "+62 813-****-1111", count: 1, amount: 30_000, staff: true }],
+      signals: ["staff_number_earn"],
+      text: { staff_number_earn: "Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir: +62 813-****-1111 (1 pesanan)." },
+    },
+    {
+      name: "a staff number on three orders is both",
+      earnings: [{ phone: "+62 813-****-1111", count: 3, amount: 90_000, staff: true }],
+      signals: ["number_earn_repeat", "staff_number_earn"],
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      const result = scoreShift({ ...quiet, numberEarnings: c.earnings }, none);
+      const found = result.reasons.filter((r) => r.signal === "number_earn_repeat" || r.signal === "staff_number_earn");
+      expect(found.map((r) => r.signal)).toEqual(c.signals);
+      expect(result.flagged).toBe(c.signals.length > 0);
+      for (const r of found) expect(r.points).toBe(FLAG_AT);
+      for (const [signal, text] of Object.entries(c.text ?? {})) expect(found.find((r) => r.signal === signal)!.text).toBe(text);
+    });
+  }
+
+  it("is an event signal at 3 (a PM assumption), not a threshold the owner sets", () => {
+    expect(NUMBER_EARN_REPEAT_AT).toBe(3);
+    expect(EVENT_SIGNALS).toEqual(expect.arrayContaining(["number_earn_repeat", "staff_number_earn"]));
+    expect(SIGNALS).not.toContain("number_earn_repeat");
+    expect(THRESHOLD_SIGNALS).not.toContain("staff_number_earn");
   });
 });

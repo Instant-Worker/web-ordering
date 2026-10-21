@@ -17,7 +17,7 @@ import { consumeRate } from "@/server/limits";
 import { requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
-import { recordMemberVoucherEvent } from "./member-events";
+import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
 import { releaseIfNothingDue } from "./nothing-due";
 import { assertChangeable, changeBlock, getOrder, lockOrder, recomputeTableSession, repriceOrder } from "./orders";
 
@@ -243,6 +243,8 @@ export async function attachOrderNumber(ctx: CounterContext, input: { orderId: s
       .where("store_id", "=", ctx.device.storeId)
       .where("order_id", "=", order.id)
       .execute();
+    // Counted for the earning anomaly in the shift open on this till (PM on #610).
+    await recordCustomerNumberEvent(ctx, { orderId: order.id, source: "lookup", orderShiftId: order.shift_id });
   }
   return { orderId: order.id, phone: maskPhone(phone) };
 }

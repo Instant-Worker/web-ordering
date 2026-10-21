@@ -35,3 +35,20 @@ Option (a) from the issue, as ADR-077 already promised: the looked-up number goe
 1. `attachOrderNumber` and the `order.customer_phone` command, `POST orders/:id/customer-phone`, telemetry `counter.customer_number_attached` (no number).
 2. MemberPanel: attach on an order before drawing the answer, or `onNumber` for a cart; PaySheet passes it to `prepare`, and the receipt reads the order's number; PosScreen makes the order with it.
 3. Docs: COUNTER_API, ADR-077, TELEMETRY.
+
+## PM additions on #610 (R-CTR-3-26)
+
+PM approved the rule: earning and the receipt need no proof, seeing points and using vouchers do, and the number is locked once the order completes. Two additions in the same PR:
+
+1. **Read the number back.** Under the field, before "Cari", the panel shows the typed number in full ("Cocokkan dengan tamu: 0812-3456-7890"), tied to the field with `aria-describedby`. No confirm step, so no extra tap. The name stays masked: a full name on an unproven lookup would let anyone at the till learn whose number it is (#607's `noLeak`).
+2. **Earning anomaly.** `number_earn_repeat` (one number, 3 or more earning orders in a cashier shift; `NUMBER_EARN_REPEAT_AT`, a PM assumption) and `staff_number_earn` (a staff or store number earning at all). Flag only. Counted from `counter_customer_number_events` (migration 0098), so only numbers the cashier gave; web guest orders never write a row. `RULES_VERSION` 7, so older shifts are scored again.
+
+| Row | Case | Expected |
+|---|---|---|
+| E1 | Cart, Cari, Cari on one number, all paid | `number_earn_repeat`, masked |
+| E2 | Two orders | nothing |
+| E3 | A staff member's summary number on one order | `staff_number_earn`, masked |
+| E3b | The store's own phone on one order | `staff_number_earn` |
+| E4 | Two given and one number no cashier gave (a guest's own) | nothing |
+| E5 | Two paid and one open | nothing |
+| DOM N8–N8c | Typed 0812…, +62…, unfinished | full number tied to the field before Cari, nothing sent; nothing for an unfinished number |

@@ -71,3 +71,28 @@ export async function recordMemberVoucherEvent(ctx: CounterContext, event: Membe
     })
     .execute();
 }
+
+/**
+ * A number the cashier put on an order at the till (#608, ADR-077, PM on #610): typed in the cart
+ * (`order_create`) or kept by "Cari" in Pelanggan (`lookup`). The shift anomaly counts the completed
+ * orders per number from these rows; the number itself is read from the order, never stored here.
+ * A cart's number counts for the order's own shift; "Cari" for the shift open on this device.
+ */
+export async function recordCustomerNumberEvent(
+  ctx: CounterContext,
+  event: { orderId: string; source: "order_create" | "lookup"; orderShiftId: string | null },
+): Promise<void> {
+  await ctx.db
+    .insertInto("counter_customer_number_events")
+    .values({
+      merchant_id: ctx.device.merchantId,
+      store_id: ctx.device.storeId,
+      order_id: event.orderId,
+      shift_id: event.source === "order_create" ? event.orderShiftId : await eventShift(ctx, event.orderShiftId),
+      source: event.source,
+      membership_id: ctx.actor.membershipId,
+      device_id: ctx.device.id,
+      created_at: ctx.now,
+    })
+    .execute();
+}

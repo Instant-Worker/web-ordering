@@ -28,6 +28,7 @@ const { runCrmTick } = await import("@/server/crm-bridge");
 const { EXPIRY_GRACE_MS } = await import("@/server/payments/settlement");
 const { createTestPass } = await import("@/server/order/test-orders");
 const { shiftAnomalyDetail } = await import("@/server/anomaly/shifts");
+const { RULES_VERSION } = await import("@/lib/anomaly/rules");
 const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 type VoucherProgramInput = import("@/server/crm/vouchers").VoucherProgramInput;
 
@@ -1430,7 +1431,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       const shiftId = (await closeShift())!;
       const anomaly = await db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics", "rules_version"]).where("shift_id", "=", shiftId).executeTakeFirstOrThrow();
       const repeat = (anomaly.reasons as Loose[]).find((r) => r.signal === "member_redeem_repeat");
-      expect(anomaly.rules_version).toBe(6);
+      expect(anomaly.rules_version).toBe(RULES_VERSION);
       for (const phone of phones) {
         noLeak(anomaly.reasons, phone);
         noLeak(anomaly.metrics, phone);
@@ -1447,6 +1448,65 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       const detail = await shiftAnomalyDetail(db, { merchantId: MERCHANT, storeIds: null }, shiftId);
       expect(page).toEqual(phones.map((_, g) => detail!.memberRedeems.filter((r) => r.guest === g + 1).map((r) => r.action)));
       noLeak(detail!.memberRedeems, phones[0]);
+    });
+  }
+
+  // ------------------------------------------------------------------ The earning anomaly (#608, PM on #610)
+  // R-CTR-3-26: a number the cashier gave to 3 or more orders that earn in one shift, or a staff or store
+  // number on one, flags the shift; only flags, the orders and points go on. Each row runs in a shift
+  // of its own. Only numbers the cashier gave count (typed in the cart, or kept by "Cari").
+  type EarnOrder = "cart" | "lookup" | "not_given" | "unpaid";
+  const earnRows: { row: string; orders: EarnOrder[]; number?: "staff" | "store"; expected: string[] }[] = [
+    { row: "E1 one number the cashier gave to 3 orders that earn (cart, Cari, Cari) flags the shift, masked", orders: ["cart", "lookup", "lookup"], expected: ["number_earn_repeat"] },
+    { row: "E2 two orders to one number stay under the line", orders: ["cart", "lookup"], expected: [] },
+    { row: "E3 a staff member's number on one order flags the shift, masked", orders: ["lookup"], number: "staff", expected: ["staff_number_earn"] },
+    { row: "E3b the store's own number on one order flags the shift", orders: ["cart"], number: "store", expected: ["staff_number_earn"] },
+    { row: "E4 a number the cashier did not give (a guest's own) is not counted: two given and one not stay under", orders: ["cart", "lookup", "not_given"], expected: [] },
+    { row: "E5 an order not paid does not earn: two paid and one open stay under", orders: ["cart", "lookup", "unpaid"], expected: [] },
+  ];
+  for (const { row, orders, number, expected } of earnRows) {
+    it(row, async () => {
+      sessions.owner = (await call("POST", "auth/login", { email: "budi@pelanggan.test", password: PASSWORD })).sessionToken;
+      await closeShift();
+      await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
+      const phone = nextPhone();
+      await member(phone);
+      const ownerMembership = (await db.selectFrom("memberships as m").innerJoin("users as u", "u.id", "m.user_id").select("m.id").where("u.email", "=", "budi@pelanggan.test").executeTakeFirstOrThrow()).id;
+      const storePhone = (await db.selectFrom("stores").select("phone").where("id", "=", STORE).executeTakeFirstOrThrow()).phone;
+      if (number === "staff") await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, membership_id: ownerMembership, name: "Budi", phone }).execute();
+      if (number === "store") await db.updateTable("stores").set({ phone: localForm(phone) }).where("id", "=", STORE).execute();
+      try {
+        for (const kind of orders) {
+          let id: string;
+          if (kind === "cart" || kind === "unpaid") {
+            id = randomUUID();
+            await call("POST", "orders", { id, channel: "takeaway", printKitchen: false, customerPhone: phone, items: [{ id: randomUUID(), dishId: kopi, qty: 2 }] });
+          } else {
+            id = await newOrder();
+            if (kind === "lookup") await call("POST", `orders/${id}/customer-phone`, { phone: localForm(phone) });
+            // A number on the order that no cashier gave, as a web guest's own.
+            else await db.updateTable("orders").set({ customer_phone: phone }).where("id", "=", id).execute();
+          }
+          if (kind !== "unpaid") await serveAndPay(id, 40_000);
+        }
+        const shiftId = (await closeShift())!;
+        const anomaly = await db.selectFrom("shift_anomalies").select(["flagged", "reasons", "metrics"]).where("shift_id", "=", shiftId).executeTakeFirstOrThrow();
+        noLeak(anomaly.reasons, phone);
+        noLeak(anomaly.metrics, phone);
+        const found = (anomaly.reasons as Loose[]).filter((r) => r.signal === "number_earn_repeat" || r.signal === "staff_number_earn");
+        expect(found.map((r) => r.signal)).toEqual(expected);
+        if (!expected.length) return;
+        expect(anomaly.flagged).toBe(true);
+        for (const r of found) expect(r.text).toContain(maskPhone(phone));
+        const detail = await shiftAnomalyDetail(db, { merchantId: MERCHANT, storeIds: null }, shiftId);
+        expect(detail!.numberEarnings.map((e) => [e.source, e.phone, e.staff])).toEqual(
+          orders.map((kind) => [kind === "lookup" ? "lookup" : "order_create", maskPhone(phone), Boolean(number)]),
+        );
+        noLeak(detail!.numberEarnings, phone);
+      } finally {
+        await db.deleteFrom("owner_summary_recipients").where("merchant_id", "=", MERCHANT).execute();
+        await db.updateTable("stores").set({ phone: storePhone }).where("id", "=", STORE).execute();
+      }
     });
   }
 

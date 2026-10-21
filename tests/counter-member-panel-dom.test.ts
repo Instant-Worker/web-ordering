@@ -559,6 +559,32 @@ describe("Pelanggan on the pay sheet", () => {
     expect(host.textContent).not.toContain("masuk ke nomor ini");
   });
 
+  // PM on #610 (R-CTR-3-26): the cashier reads the typed number back in full before "Cari" keeps it on
+  // the order, at no extra tap; the guest's name stays masked as the server sends it (#607's noLeak).
+  const readBackRows: { row: string; typed: string; shown: string | null }[] = [
+    { row: "N8 a number typed as 0812 3456 7890 reads back in full", typed: "0812 3456 7890", shown: "Cocokkan dengan tamu: 0812-3456-7890" },
+    { row: "N8b typed as +62 812-3456-7890 reads back the same way", typed: "+62 812-3456-7890", shown: "Cocokkan dengan tamu: 0812-3456-7890" },
+    { row: "N8c a number not finished yet reads back nothing", typed: "0812 34", shown: null },
+  ];
+  for (const { row, typed, shown } of readBackRows) {
+    it(row, async () => {
+      const { api, calls } = fakeApi({ "GET customers/lookup": lookupMember, [`POST orders/${ORDER}/customer-phone`]: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }) });
+      render(api, { initialPhone: null, orderId: ORDER });
+      type("No. HP pelanggan", typed);
+      const field = host.querySelector<HTMLInputElement>("input[type=tel]")!;
+      const note = field.getAttribute("aria-describedby") ? document.getElementById(field.getAttribute("aria-describedby")!) : null;
+      // Before "Cari": no lookup and nothing kept, and the number shows in full, tied to the field.
+      expect(calls.filter((c) => c.method === "POST" || c.path.startsWith("customers/"))).toEqual([]);
+      expect(note?.textContent ?? null).toBe(shown);
+      if (!shown) return;
+      await tap("Cari");
+      // The name is the server's masked one; the number stays shown in full for the cashier.
+      expect(host.textContent).toContain("Ran***");
+      expect(host.textContent).toContain(shown);
+      expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`orders/${ORDER}/customer-phone`]);
+    });
+  }
+
   it("N7 a proof makes the order's number the one the receipt reads", async () => {
     const { api } = fakeApi({ [`POST orders/${ORDER}/member/verify`]: () => verified() });
     const onNumber = vi.fn();
