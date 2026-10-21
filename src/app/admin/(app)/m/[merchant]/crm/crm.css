@@ -2343,6 +2343,17 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   min-height: 44px;
 }
 
+/* Kirim tes (#539): where the test goes or why it waits, then what happened. */
+.crm-texts-test {
+  display: grid;
+  gap: 2px;
+}
+
+.crm-texts-test p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .crm-texts-lock {
   display: grid;
   gap: 4px;

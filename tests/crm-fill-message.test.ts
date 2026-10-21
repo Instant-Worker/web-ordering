@@ -1,0 +1,79 @@
+import { describe, expect, it, vi } from "vitest";
+import { fillMessage, VOUCHER_VARIABLES } from "@/lib/crm/fill-message";
+
+vi.mock("server-only", () => ({}));
+
+/*
+ * #584: a promo sent without a voucher must not carry an empty {{kode_voucher}} (or its date or value);
+ * the variable goes, and on a text of several lines its whole line goes.
+ */
+
+describe("filling a message", () => {
+  it("fills every variable it has", () => {
+    expect(fillMessage("Halo {{nama}}, kode {{kode_voucher}} sampai {{berlaku_sampai}}.", { nama: "Rina", kode_voucher: "K7PQ", berlaku_sampai: "31 Oktober 2026" })).toBe(
+      "Halo Rina, kode K7PQ sampai 31 Oktober 2026.",
+    );
+  });
+
+  it("drops a voucher variable that has no value, and tidies the gap it leaves (QA #584)", () => {
+    expect(fillMessage("Halo Kak {{nama}},{{kode_voucher}} makasih ya.", { nama: "Rina" })).toBe("Halo Kak Rina, makasih ya.");
+    expect(fillMessage("Halo {{nama}}, pakai {{kode_voucher}} ya.", { nama: "Rina" })).toBe("Halo Rina, pakai ya.");
+    expect(fillMessage("Halo {{nama}} ({{kode_voucher}}).", { nama: "Rina" })).toBe("Halo Rina.");
+    expect(fillMessage("{{kode_voucher}} Halo {{nama}}.", { nama: "Rina" })).toBe("Halo Rina.");
+    expect(fillMessage("Halo {{nama}}, kode {{kode_voucher}}", { nama: "Rina", kode_voucher: "" })).toBe("Halo Rina, kode");
+    // A link on the same line keeps its "https://".
+    expect(fillMessage("Pesan di https://contoh.example/pesan {{kode_voucher}}", {})).toBe("Pesan di https://contoh.example/pesan");
+  });
+
+  it("drops the whole line of a voucher variable on a text of several lines", () => {
+    const body = "Halo {{nama}}, ada kabar dari kami.\nKode: *{{kode_voucher}}*\nBerlaku sampai {{berlaku_sampai}}\nSampai ketemu.";
+    expect(fillMessage(body, { nama: "Rina" })).toBe("Halo Rina, ada kabar dari kami.\nSampai ketemu.");
+    expect(fillMessage(body, { nama: "Rina", kode_voucher: "K7PQ", berlaku_sampai: "31 Oktober 2026" })).toBe(
+      "Halo Rina, ada kabar dari kami.\nKode: *K7PQ*\nBerlaku sampai 31 Oktober 2026\nSampai ketemu.",
+    );
+  });
+
+  it("leaves other missing variables empty, as before, and never leaves {{ }}", () => {
+    expect(fillMessage("Halo {{nama}}, level {{tier}}.", { nama: "Rina" })).toBe("Halo Rina, level .");
+    expect(fillMessage("Halo {{ nama }}.", { nama: "Rina" })).toBe("Halo Rina.");
+    expect(VOUCHER_VARIABLES).toEqual(["kode_voucher", "nilai_voucher", "berlaku_sampai"]);
+  });
+});
+
+describe("the voucher's variables, for the preview and the send (#584)", async () => {
+  const { voucherVariables } = await import("@/lib/crm/reward-sentence");
+  const { renderTemplate } = await import("@/server/crm/messaging");
+  const expiresAt = new Date("2026-10-31T10:00:00Z");
+  const amount = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
+
+  it("gives a voucher's code, value and end date, and only the reward sentence without one", () => {
+    expect(voucherVariables(amount, { code: "K7PQ", expiresAt })).toEqual({
+      hadiah: "Gunakan kode K7PQ untuk potongan Rp10.000 (min. belanja Rp50.000), berlaku sampai 31 Oktober 2026",
+      kode_voucher: "K7PQ",
+      nilai_voucher: "Rp10.000",
+      berlaku_sampai: "31 Oktober 2026",
+    });
+    expect(voucherVariables({ ...amount, discountType: "percent", value: 10 }, { code: "K7PQ", expiresAt }).nilai_voucher).toBe("10%");
+    expect(voucherVariables({ ...amount, name: "Gratis Kopi Susu", discountType: "free_dish" }, { code: "K7PQ", expiresAt }).nilai_voucher).toBe("Gratis Kopi Susu");
+    expect(voucherVariables(null, null)).toEqual({ hadiah: "Kunjungi kami kapan saja" });
+    expect(voucherVariables(amount, { code: "K7PQ", expiresAt }, { bold: true }).hadiah).toContain("*K7PQ*");
+  });
+
+  it("sends a promo without a voucher with no empty code in it", () => {
+    const body = "Halo Kak {{nama}},{{kode_voucher}} makasih sudah sering mampir ke {{cabang}}. {{hadiah}}.";
+    expect(renderTemplate(body, { nama: "Rina", cabang: "Nostro", ...voucherVariables(null, null) })).toBe(
+      "Halo Kak Rina, makasih sudah sering mampir ke Nostro. Kunjungi kami kapan saja.",
+    );
+  });
+
+  it("is what Kirim promo and the suggestion sheet preview", async () => {
+    const { readFileSync } = await import("node:fs");
+    const crm = "src/app/admin/(app)/m/[merchant]/crm";
+    const quick = readFileSync(`${crm}/_ui/QuickPromo.tsx`, "utf8");
+    expect(quick).toContain("voucherVariables(");
+    expect(quick).toContain("withoutMissingVoucher(");
+    expect(quick).not.toContain("sudah disetujui WhatsApp");
+    const suggestions = readFileSync(`${crm}/_lib/suggestions.ts`, "utf8");
+    expect(suggestions).toContain("voucherVariables(");
+  });
+});

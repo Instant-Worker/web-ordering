@@ -53,6 +53,7 @@ export function resendPayload(message: OutgoingMessage, config: Pick<ResendConfi
     to: [message.to],
     subject: headerSafe(message.subject ?? ""),
     text: message.body,
+    ...(message.email?.html ? { html: message.email.html } : {}),
     ...(config.replyTo ? { reply_to: config.replyTo } : {}),
     ...(Object.keys(headers).length ? { headers } : {}),
   };
@@ -89,14 +90,17 @@ export class ResendEmailSender implements MessageSender {
       headers: { authorization: `Bearer ${this.config.apiKey}`, "content-type": "application/json", "idempotency-key": message.id },
       body,
     };
+    // The audit log keeps the HTML's size, not the HTML: it is the same layout for every message (#539).
+    const html = message.email?.html;
+    const logged: HttpRequest = html ? { ...request, body: JSON.stringify({ ...JSON.parse(body), html: `[HTML, ${html.length} karakter]` }) } : request;
     let response: HttpResponse;
     try {
       response = await this.transport(request);
     } catch (error) {
       const reason = error instanceof Error ? error.message : "network error";
-      throw new ProviderError(scrubSecrets(`Email provider could not be reached: ${reason}`, secrets), true, providerLog("resend", request, null, secrets, reason));
+      throw new ProviderError(scrubSecrets(`Email provider could not be reached: ${reason}`, secrets), true, providerLog("resend", logged, null, secrets, reason));
     }
-    const log = providerLog("resend", request, response, secrets);
+    const log = providerLog("resend", logged, response, secrets);
     const json = parseJson(response.body);
     if (response.status < 200 || response.status >= 300) {
       const detail = typeof json?.message === "string" ? json.message : `HTTP ${response.status}`;

@@ -178,7 +178,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 
 - `program_saved`, `tiers_saved`, `voucher_program_saved`, `voucher_issued`, `voucher_voided`, `points_adjusted`
 - `customer_profile_updated`, `customer_consent_changed`, `customer_erased`
-- `segment_saved`, `segment_deleted`, `template_saved`, `style_text_saved`, `style_text_reset` (#539: a promo or automatic message text saved or reset in Isi pesan)
+- `segment_saved`, `segment_deleted`, `template_saved`, `style_text_saved`, `style_text_reset` (#539: a promo or automatic message text saved or reset in Isi pesan), `style_text_tested` (#539: "Kirim tes" sent a text to the staff member's own email or WhatsApp; no address in the event)
 - `campaign_saved`, `campaign_scheduled`, `campaign_cancelled`
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
@@ -197,7 +197,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 | `crm.whatsapp_inbound` | `outcome`, `status`, `reply` | OpenWA's inbound webhook answered a call (ADR-065, ADR-073). `outcome` is what it decided: `activated`, `promo_stopped` (a BERHENTI, STOP or STOP PROMO reply, ADR-071; `reply` then says whether its answer was `sent`, `failed` or had `no_sender`), `not_keyword`, `not_locked`, `ambiguous`, `unknown_merchant`, `other_channel`, `not_customer`, `unrecognised`, `duplicate`, `unauthorized`, `not_configured`, or `ignored` (an OpenWA delivery ack or session event). The message, the number and the merchant are not sent. Counting by `outcome` shows whether the first real OpenWA message was read. |
 

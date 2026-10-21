@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { STYLE_VARIABLES, placeholders, styleTextError, styleTextLock, styleVariableSet } from "@/lib/crm/style-text";
+import { STYLE_VARIABLES, placeholders, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { getTemplate, listTemplates } from "@/server/crm/messaging";
 import {
@@ -41,9 +41,10 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(placeholders("Hai {{ nama }}, {{nama}} dan {{x y}}")).toEqual(["nama", "x y"]);
   });
 
-  it("refuses a text that starts or ends with a variable, an empty one and a long one", () => {
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{nama}}, ada kabar." }, PROMO)).toMatch(/Awali dan akhiri/);
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}" }, PROMO)).toMatch(/Awali dan akhiri/);
+  it("accepts a text that starts or ends with a variable or a link, and refuses an empty one and a long one (v61)", () => {
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "{{nama}}, ada kabar." }, PROMO)).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}" }, PROMO)).toBeNull();
+    expect(styleTextError({ channel: "email", subject: "{{nama}}", body: "Pesan lagi di https://contoh.example/pesan" }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Ada kabar dari {{cabang}}." }, PROMO)).toBeNull();
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "   " }, PROMO)).toMatch(/belum diisi/);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: `Halo ${"a".repeat(1020)}` }, PROMO)).toMatch(/1\.024 huruf/);
@@ -64,21 +65,6 @@ describe("an owner's message text: what may be saved (#539)", () => {
   });
 });
 
-describe("who may edit a text (#539, owner decision 3)", () => {
-  it("keeps email editable", () => {
-    expect(styleTextLock({ channel: "email", providerTemplateName: null })).toBeNull();
-    expect(styleTextLock({ channel: "email", providerTemplateName: "0f8e0c1a-1111-4222-8333-444455556666" })).toBeNull();
-  });
-
-  it("keeps a WhatsApp text editable unless the row was registered with a provider that approved it", () => {
-    // OpenWA is the only sender now (ADR-073 as amended), so free text is the normal case; a row written
-    // while Qontak existed still carries its id and its words are kept.
-    expect(styleTextLock({ channel: "whatsapp", providerTemplateName: null })).toBeNull();
-    expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "  " })).toBeNull();
-    expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "0f8e0c1a-1111-4222-8333-444455556666" })).toBe("registered");
-  });
-});
-
 describe("the text a style row sends (#539, DEFAULTS rule)", () => {
   const key = promoStyleKey("lapsed", "santai");
   const style = findStyle(key)!;
@@ -89,7 +75,7 @@ describe("the text a style row sends (#539, DEFAULTS rule)", () => {
     expect(effectiveStyleText({ ...row, channel: "email", subject: "Lama" })).toEqual({ subject: style.subject, body: style.body });
   });
 
-  it("keeps the merchant's words and the words a provider approved", () => {
+  it("keeps the merchant's words, and the words a previous provider approved until the owner changes them", () => {
     expect(effectiveStyleText({ ...row, body_edited_at: new Date() }).body).toBe(row.body);
     expect(effectiveStyleText({ ...row, provider_template_name: "0f8e0c1a-1111-4222-8333-444455556666" }).body).toBe(row.body);
   });
@@ -131,7 +117,7 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
 
   it("saves the merchant's words, sends them, and keeps them when the default changes", async () => {
     const saved = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: ` ${mine} ` }, openwa);
-    expect(saved).toMatchObject({ body: mine, edited: true, lock: null, defaultBody: findStyle(key)!.body });
+    expect(saved).toMatchObject({ body: mine, edited: true, defaultBody: findStyle(key)!.body });
     const wa = await ensureStyleTemplate(crm, menu.merchantId, key);
     expect((await getTemplate(crm, menu.merchantId, wa.id))!.body).toBe(mine);
     // A row nobody edited, holding an older default, reads the current one.
@@ -158,21 +144,33 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     expect(same.edited).toBe(false);
   });
 
-  it("edits email and WhatsApp texts freely, and keeps a row a previous provider approved", async () => {
-    // OpenWA is the only sender (ADR-073 as amended, 2026-10-21): a WhatsApp text is editable, because
-    // the gateway sends the rendered words. A row that still carries a provider id keeps its words.
+  it("edits email and WhatsApp texts freely, a row a previous provider approved included (review of #581)", async () => {
+    // OpenWA is the only sender (ADR-073 as amended, 2026-10-21): it sends the rendered words, so no
+    // text waits for an approval and none is locked.
     const email = await saveStyleText(crm, menu.merchantId, { key, channel: "email", subject: "Selamat ulang tahun, {{nama}}!", body: mine }, { provider: "openwa", now: T0 });
-    expect(email).toMatchObject({ subject: "Selamat ulang tahun, {{nama}}!", body: mine, edited: true, lock: null });
+    expect(email).toMatchObject({ subject: "Selamat ulang tahun, {{nama}}!", body: mine, edited: true });
     const wa = await saveStyleText(crm, menu.merchantId, { key, channel: "whatsapp", subject: null, body: mine }, { provider: "openwa", now: T0 });
-    expect(wa).toMatchObject({ body: mine, edited: true, lock: null });
+    expect(wa).toMatchObject({ body: mine, edited: true });
 
-    const frozen = promoStyleKey("everyone", "formal");
-    const row = await ensureStyleTemplate(crm, menu.merchantId, frozen);
-    await crm.updateTable("crm_message_templates").set({ provider_template_name: "0f8e0c1a-1111-4222-8333-444455556666" }).where("id", "=", row.id).execute();
-    await expect(saveStyleText(crm, menu.merchantId, { key: frozen, channel: "whatsapp", subject: null, body: "Halo {{nama}}, kabar dari {{cabang}}." }, openwa)).rejects.toThrow(
-      /didaftarkan ke penyedia WhatsApp/,
-    );
-    await expect(resetStyleText(crm, menu.merchantId, { key: frozen, channel: "whatsapp" }, openwa)).rejects.toThrow(/didaftarkan ke penyedia WhatsApp/);
+    // A row that still carries a Qontak id keeps its approved words, shown as the merchant's own, so
+    // "Kembalikan ke teks awal" is offered; editing or resetting it drops the dead id.
+    const frozenKey = promoStyleKey("everyone", "formal");
+    const approved = "Halo {{nama}}, ada kabar dari {{cabang}}. {{hadiah}}. Terima kasih.";
+    const row = await ensureStyleTemplate(crm, menu.merchantId, frozenKey);
+    const freeze = () =>
+      crm.updateTable("crm_message_templates").set({ body: approved, body_edited_at: null, provider_template_name: "0f8e0c1a-1111-4222-8333-444455556666", provider_variables: ["nama", "cabang", "hadiah"] }).where("id", "=", row.id).execute();
+    const providerId = async () => (await crm.selectFrom("crm_message_templates").select(["provider_template_name", "provider_variables"]).where("id", "=", row.id).executeTakeFirstOrThrow());
+    await freeze();
+    expect((await listStyleTexts(crm, menu.merchantId, "openwa")).find((t) => t.key === frozenKey && t.channel === "whatsapp")).toMatchObject({ body: approved, edited: true });
+    const edited = await saveStyleText(crm, menu.merchantId, { key: frozenKey, channel: "whatsapp", subject: null, body: "Halo {{nama}}, kabar dari {{cabang}}. {{hadiah}}." }, openwa);
+    expect(edited).toMatchObject({ body: "Halo {{nama}}, kabar dari {{cabang}}. {{hadiah}}.", edited: true });
+    expect(await providerId()).toEqual({ provider_template_name: null, provider_variables: null });
+
+    await freeze();
+    const { previous, text } = await resetStyleText(crm, menu.merchantId, { key: frozenKey, channel: "whatsapp" }, openwa);
+    expect(previous).toEqual({ subject: null, body: approved });
+    expect(text).toMatchObject({ body: findStyle(frozenKey)!.body, edited: false });
+    expect(await providerId()).toEqual({ provider_template_name: null, provider_variables: null });
   });
 
   it("refuses an unknown variable and touches no other merchant's row", async () => {

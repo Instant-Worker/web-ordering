@@ -2,7 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import { openWaConfig } from "@/server/crm/providers/openwa";
-import { openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
+import type { HttpTransport } from "@/server/crm/providers/http";
+import { openWaLidSender, openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import type { DB } from "@/server/db/types";
 import type { SenderNames } from "@/server/crm/contracts";
@@ -35,7 +36,8 @@ export interface StopReplyDeps {
  * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Same
  * rules: nothing is written before the signature holds, every signed event is stored once,
  * and only the activation keyword changes anything. Events other than an incoming message (delivery
- * acks, session status) are acknowledged without a row.
+ * acks, session status) are acknowledged without a row. A sender addressed by LID is resolved to its
+ * phone through OpenWA first (#563), and stays unrecognised when OpenWA cannot say.
  */
 export async function handleOpenWaInbound(
   db: Kysely<DB>,
@@ -43,6 +45,7 @@ export async function handleOpenWaInbound(
   env: Env = process.env,
   now = new Date(),
   replyDeps?: StopReplyDeps,
+  transport?: HttpTransport,
 ): Promise<InboundResult> {
   const config = openWaConfig(env);
   if (!config || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
@@ -50,7 +53,11 @@ export async function handleOpenWaInbound(
   const event = typeof request.body === "object" && request.body !== null ? (request.body as { event?: unknown }).event : undefined;
   if (event !== "message.received") return { status: 200, outcome: "ignored" };
 
-  const message = parseOpenWaInbound(request.body);
+  const lid = openWaLidSender(request.body);
+  const lidPhone = lid ? await resolveOpenWaLid(config, lid, transport) : null;
+  // A trace for "my reply did nothing": the row stays unrecognised and OpenWA does not redeliver.
+  if (lid && !lidPhone) console.warn("openwa LID sender not resolved, stored as unrecognised", { sessionId: config.sessionId, lid });
+  const message = parseOpenWaInbound(request.body, lidPhone);
   const keyword = message !== null && parseActivation(message.text) !== null;
   return recordInbound(db, {
     provider: "openwa",

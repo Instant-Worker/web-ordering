@@ -21,13 +21,13 @@ import {
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
-import { loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
+import { emailBrandFrom, loadOwnWhatsAppNumber, loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
+import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { listStyleTexts } from "@/server/crm/styles";
 import { CONSENT_TEMPLATE_TEXT, fillTemplate } from "@/lib/owner-summary/content";
-import { formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
-import type { EmailBrand } from "@/lib/crm/email-html";
+import { formatDateId, rewardSentence, rewardSummary } from "@/lib/crm/reward-sentence";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
 import { listSegments } from "@/server/crm/segments";
 import { listVoucherPrograms } from "@/server/crm/vouchers";
@@ -36,6 +36,7 @@ import {
   draftTemplateAction,
   resetStyleTextAction,
   saveStyleTextAction,
+  sendStyleTestAction,
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
@@ -81,9 +82,6 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
         defaultSubject={template?.subject ?? ""}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
-      {template?.channel === "whatsapp" && template.providerTemplateName && (
-        <p className="admin-muted">Isi yang diubah perlu disetujui WhatsApp lagi. Sampai admin memasangnya, pesan dengan isi ini menunggu.</p>
-      )}
       <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>
     </ActionForm>
   );
@@ -216,21 +214,19 @@ function editorSample(sender: string, now: Date): EditorSample {
   const code = "K7PQ-3XMA";
   const program = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
   const until = formatDateId(expiresAt);
+  const identity = { senderName: sender, address: null, contact: null };
   return {
     values: { nama: "Rani", cabang: sender, kode_voucher: code, berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", no_pesanan: "A-012", total: formatIdr(40_000), link: `${SAMPLE_SITE}/struk` },
     rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
     rewardEmail: rewardSentence(program, { code, expiresAt }),
     code,
-    summary: `Potongan ${formatIdr(10_000)} · min. belanja ${formatIdr(50_000)} · sampai ${until}`,
+    summary: rewardSummary(program, { code, expiresAt })!,
     orderUrl: `${SAMPLE_SITE}/pesan`,
     place: null,
-    footer: {
-      identity: [sender],
-      reason: `Anda menerima email ini karena setuju menerima promo dari ${sender} lewat email.`,
-      unsubscribePage: `${SAMPLE_SITE}/berhenti`,
-    },
+    // The footer a sent email has (footerParts), so the preview says what the customer will read.
+    footer: footerParts({ purpose: "marketing", identity, unsubscribe: { oneClick: `${SAMPLE_SITE}/berhenti`, page: `${SAMPLE_SITE}/berhenti` } }),
     // Automatic messages are not promos: the reason #535 gives them, and no unsubscribe link.
-    accountFooter: { identity: [sender], reason: `Email ini dikirim karena Anda pelanggan ${sender}.`, unsubscribePage: null },
+    accountFooter: footerParts({ purpose: "transactional", identity, unsubscribe: null }),
   };
 }
 
@@ -239,8 +235,8 @@ function systemTexts(sender: string): SystemText[] {
     {
       id: "otp",
       label: "Kode verifikasi",
-      body: otpText("482913"),
-      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Kode dikirim apa adanya lewat OpenWA, jadi kalimat ini yang melindungi tamu.',
+      body: otpText("482913", sender),
+      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Hanya nama pengirimnya yang berbeda.',
     },
     {
       id: "summary",
@@ -291,17 +287,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
   const [styleTexts, brandRow, senderNames] = await Promise.all([listStyleTexts(crm, merchantId, provider), getBrand(getDb(), merchantId), loadSenderNames(getDb(), merchantId)]);
   const sender = senderNameFor(senderNames, null);
-  const emailBrand: EmailBrand = {
-    name: brandRow?.name ?? sender,
-    logoUrl: brandRow?.logoUrl ?? null,
-    primary: brandRow?.palette.primary ?? "#1f5c4b",
-    primaryText: brandRow?.palette.primaryText ?? "#1f5c4b",
-    instagram: brandRow?.instagram ?? null,
-    tiktok: brandRow?.tiktok ?? null,
-    whatsapp: brandRow?.whatsapp ?? null,
-    websiteUrl: brandRow?.websiteUrl ?? null,
-    mapsUrl: brandRow?.mapsUrl ?? null,
-  };
+  // Where "Kirim tes" sends a WhatsApp: the person's own number that agreed to the daily summary (#259).
+  const ownWhatsApp = canSend ? await loadOwnWhatsAppNumber(getDb(), merchantId, access.membershipId) : null;
+  // The brand the sent HTML email wears (#539): the same helpers as dispatch, so the preview matches it.
+  const emailBrand = emailBrandOrDefault(emailBrandFrom(brandRow), sender);
 
   return (
     <>
@@ -474,6 +463,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           sample={editorSample(sender, new Date())}
           save={saveStyleTextAction.bind(null, slug)}
           reset={resetStyleTextAction.bind(null, slug)}
+          draftKey={`crm-texts:${slug}`}
+          offChannels={offChannels}
+          sendTest={canSend ? sendStyleTestAction.bind(null, slug) : undefined}
+          testTargets={{ email: session.user.email, whatsapp: ownWhatsApp }}
         />
         <h3 className="crm-texts-own">Isi pesan buatan sendiri</h3>
         {canSend && (

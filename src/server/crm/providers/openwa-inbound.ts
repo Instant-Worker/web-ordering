@@ -1,5 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizePhone } from "@/lib/contact";
+import { fetchTransport, type HttpTransport } from "./http";
+import type { OpenWaConfig } from "./openwa";
 import { redactWhatsAppInbound, type InboundWhatsAppMessage } from "./whatsapp-inbound";
 
 type Env = Record<string, string | undefined>;
@@ -15,8 +17,11 @@ type Env = Record<string, string | undefined>;
  *   `data` holds { id, waMessageId, chatId, from, to, body, type, direction: "incoming", timestamp, ... }
  *   and `from` is "<digits>@c.us". `idempotencyKey` is stable per event across retries.
  * - The webhook also carries `message.ack` and `session.status`; those are acknowledged and not read.
- * ASSUMPTION: a contact WhatsApp shows only by its LID (`…@lid`) has no phone number to match, so it is
- * stored as unrecognised. To be checked against the first real messages.
+ * - A sender WhatsApp addresses by LID arrives as `from: "<digits>@lid"` (`isLidSender: true`); the
+ *   owner's first real reply did (#563). OpenWA resolves it with
+ *   `GET /api/sessions/{session}/contacts/{lid}/phone` → `{ contactId, phone }`, where `phone` is null
+ *   while the engine has not learned the mapping. The contact's `number` holds the LID digits, not the
+ *   phone, so it is never read.
  */
 
 /** The webhook's HMAC secret; null while it is unset or too short, which keeps the webhook closed. */
@@ -44,16 +49,67 @@ export function openWaEventId(body: unknown): string | null {
   return text(body.idempotencyKey, 200) ?? text(data.waMessageId, 200) ?? text(data.id, 200);
 }
 
-/** The message in an OpenWA webhook body, or null when it is not an incoming text from a phone number. */
-export function parseOpenWaInbound(body: unknown): InboundWhatsAppMessage | null {
+const LID = /^[0-9]{6,20}@lid$/;
+const PHONE_DIGITS = /^[0-9]{8,15}$/;
+
+/** The sender's LID when WhatsApp addressed the sender by LID instead of by phone, else null. */
+export function openWaLidSender(body: unknown): string | null {
+  if (!isRecord(body) || !isRecord(body.data)) return null;
+  const from = text(body.data.from, 64);
+  return from && LID.test(from) ? from : null;
+}
+
+/** Resolved LIDs per session for the life of the process; a LID does not change its phone. Only hits are kept. */
+const lidPhones = new Map<string, string>();
+const MAX_CACHED_LIDS = 5_000;
+
+/**
+ * The phone digits behind a LID, asked of OpenWA. Never throws: a failed or empty lookup is null, and
+ * the message is then stored as unrecognised with the LID kept in its payload. A throw here would turn
+ * the webhook into a 500 and OpenWA would redeliver a message that was already handled.
+ */
+export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transport: HttpTransport = fetchTransport(5_000)): Promise<string | null> {
+  const key = `${config.sessionId}:${lid}`;
+  const cached = lidPhones.get(key);
+  if (cached) return cached;
+  try {
+    const response = await transport({
+      method: "GET",
+      url: `${config.baseUrl}/api/sessions/${encodeURIComponent(config.sessionId)}/contacts/${encodeURIComponent(lid)}/phone`,
+      headers: { "x-api-key": config.apiKey, accept: "application/json" },
+      body: null,
+    });
+    if (response.status !== 200) return null;
+    const json: unknown = JSON.parse(response.body);
+    const phone = isRecord(json) && typeof json.phone === "string" ? json.phone.replace(/^\+/, "").replace(/@c\.us$/, "") : null;
+    if (!phone || !PHONE_DIGITS.test(phone)) return null;
+    // Oldest first: a Map keeps insertion order.
+    if (lidPhones.size >= MAX_CACHED_LIDS) lidPhones.delete(lidPhones.keys().next().value!);
+    lidPhones.set(key, phone);
+    return phone;
+  } catch {
+    return null;
+  }
+}
+
+/** Empties the LID cache. For tests. */
+export function forgetResolvedLids(): void {
+  lidPhones.clear();
+}
+
+/**
+ * The message in an OpenWA webhook body, or null when it is not an incoming text from a phone number.
+ * A LID sender counts only with `lidPhone`, the digits resolveOpenWaLid found for it.
+ */
+export function parseOpenWaInbound(body: unknown, lidPhone: string | null = null): InboundWhatsAppMessage | null {
   if (!isRecord(body) || body.event !== "message.received" || !isRecord(body.data)) return null;
   const data = body.data;
   const providerMessageId = openWaEventId(body);
   const sessionId = text(body.sessionId, 200);
   const messageText = typeof data.body === "string" && data.body.length <= 4096 ? data.body : null;
   const from = text(data.from, 64);
-  const digits = from?.endsWith("@c.us") ? from.slice(0, -"@c.us".length) : null;
-  const fromPhone = digits && /^[0-9]{8,15}$/.test(digits) ? normalizePhone(`+${digits}`) : null;
+  const digits = from?.endsWith("@c.us") ? from.slice(0, -"@c.us".length) : from && LID.test(from) ? lidPhone : null;
+  const fromPhone = digits && PHONE_DIGITS.test(digits) ? normalizePhone(`+${digits}`) : null;
   if (!providerMessageId || !sessionId || messageText === null || !fromPhone) return null;
   return {
     providerMessageId,

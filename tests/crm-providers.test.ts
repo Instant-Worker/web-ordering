@@ -101,13 +101,24 @@ describe("Resend email envelope (#535)", () => {
   const promo = (overrides: Partial<OutgoingMessage> = {}) =>
     message({ channel: "email", to: "rani@contoh.test", subject: "Promo", purpose: "marketing", email: { fromName: "Nostro Cafe", headers }, ...overrides });
 
-  it("sends a promo with the one-click headers, the merchant's name on the configured address, and text only", async () => {
+  it("sends a promo with the one-click headers, the merchant's name on the configured address, and text only without a layout", async () => {
     const { transport, calls } = recorder({ status: 200, body: JSON.stringify({ id: "em_9" }) });
     await new ResendEmailSender(config, transport).send(promo());
     const body = JSON.parse(calls[0].body!);
     expect(body).toMatchObject({ from: '"Nostro Cafe" <halo@toko-uji.test>', reply_to: "cs@toko-uji.test", headers });
     expect(body).not.toHaveProperty("html");
     expect(typeof body.text).toBe("string");
+  });
+
+  it("sends the branded HTML beside the text, with the same idempotency key (#539 unit 5)", async () => {
+    const { transport, calls } = recorder({ status: 200, body: JSON.stringify({ id: "em_10" }) });
+    const html = "<!doctype html><html><body>Halo Rani</body></html>";
+    const result = await new ResendEmailSender(config, transport).send(promo({ body: "Halo Rani", email: { fromName: "Nostro Cafe", headers, html } }));
+    const body = JSON.parse(calls[0].body!);
+    expect(body).toMatchObject({ text: "Halo Rani", html });
+    expect(calls[0].headers["idempotency-key"]).toBe(promo().id);
+    // The audit log keeps the text and only the HTML's size: the layout is the same for every message.
+    expect(result.log?.request.body).toMatchObject({ text: "Halo Rani", html: `[HTML, ${html.length} karakter]` });
   });
 
   it("keeps a promo without its unsubscribe headers waiting, before calling out", async () => {
@@ -185,9 +196,8 @@ describe("choosing the sender", () => {
   it("offers verification codes only with a sender that can send them", () => {
     expect(otpSendingAvailable({ NODE_ENV: "test" })).toBe(true);
     expect(otpSendingAvailable({ NODE_ENV: "production" })).toBe(false);
+    // OpenWA sends the code as text, so no template setting is read.
     expect(otpSendingAvailable({ ...waEnv, NODE_ENV: "production" })).toBe(true);
-    // OpenWA needs no template, so an empty template setting changes nothing.
-    expect(otpSendingAvailable({ ...waEnv, CRM_WHATSAPP_OTP_TEMPLATE: "", NODE_ENV: "production" })).toBe(true);
   });
 
   it("sends through the live adapter it picked, over the given transport", async () => {

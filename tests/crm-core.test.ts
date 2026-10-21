@@ -481,7 +481,8 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
   describe("messages, campaigns and automations", () => {
     it("renders templates and refuses unknown variables", () => {
-      expect(renderTemplate("Halo {{nama}}, poinmu {{ poin }}. {{kode_voucher}}", { nama: "Rani", poin: "1.200" })).toBe("Halo Rani, poinmu 1.200. ");
+      expect(renderTemplate("Halo {{nama}}, poinmu {{ poin }}. {{kode_voucher}}", { nama: "Rani", poin: "1.200" })).toBe("Halo Rani, poinmu 1.200.");
+      // Without a voucher its code is taken out, not left as an empty gap (#584).
       expect(() => validateTemplate({ name: "x", channel: "whatsapp", purpose: "marketing", subject: null, body: "Hai {{alamat}}", providerTemplateName: null })).toThrow(/alamat/);
       expect(() => validateTemplate({ name: "x", channel: "email", purpose: "marketing", subject: null, body: "Hai", providerTemplateName: null })).toThrow(/subjek/);
     });

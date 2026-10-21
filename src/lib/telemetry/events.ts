@@ -199,7 +199,7 @@ type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionPro
 export const CRM_ACTIONS = [
   "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
   "customer_profile_updated", "customer_consent_changed", "customer_erased",
-  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset",
+  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested",
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
@@ -285,8 +285,6 @@ type SystemEvents = {
     sent: number;
     failed: number;
     waiting: number;
-    status_checked: number;
-    status_updated: number;
     nightly_merchants: number;
     owner_summaries_built: number;
     owner_summaries_sent: number;

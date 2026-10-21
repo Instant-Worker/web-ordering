@@ -1,3 +1,4 @@
+import { renderEmailHtml, type EmailBrand, type EmailReward } from "@/lib/crm/email-html";
 import type { MessagePurpose } from "./messaging";
 
 type Env = Record<string, string | undefined>;
@@ -9,7 +10,8 @@ type Env = Record<string, string | undefined>;
  *   Yahoo ask of bulk senders. No mailto: nothing reads mail sent to us, and a mailto nobody acts on is
  *   worse than none;
  * - a From that keeps CRM_EMAIL_FROM's address and only borrows the merchant's name.
- * Email is plain text for now; the HTML layout is designed separately and must escape what it shows.
+ * The HTML part (#539) is `renderEmailHtml`, built by `composeEmail` below from the same footer parts,
+ * so both parts name the same sender, reason and unsubscribe page. The HTML escapes what it shows.
  */
 
 export interface EmailIdentity {
@@ -77,6 +79,59 @@ export function buildEmail(input: { purpose: MessagePurpose; body: string; ident
   const footer = footerParts(input);
   const lines = [...footer.identity, footer.reason, ...(footer.unsubscribePage ? [`Berhenti terima email promo: ${footer.unsubscribePage}`] : [])];
   return { text: `${input.body.trimEnd()}\n\n-- \n${lines.join("\n")}`, headers: unsubscribeHeaders(input.purpose, input.unsubscribe) };
+}
+
+/** The colours an email wears when the merchant has saved no brand: Studio's default green. */
+const DEFAULT_PRIMARY = "#1f5c4b";
+
+/** The brand an HTML email wears: the merchant's main brand, else its sender name in the default colours. */
+export function emailBrandOrDefault(brand: EmailBrand | null | undefined, senderName: string): EmailBrand {
+  return (
+    brand ?? {
+      name: senderName,
+      logoUrl: null,
+      primary: DEFAULT_PRIMARY,
+      primaryText: DEFAULT_PRIMARY,
+      instagram: null,
+      tiktok: null,
+      whatsapp: null,
+      websiteUrl: null,
+      mapsUrl: null,
+    }
+  );
+}
+
+export interface ComposedEmail extends BuiltEmail {
+  html: string;
+}
+
+/**
+ * The whole email as it leaves (#539): the plain-text part and headers from `buildEmail`, and the HTML
+ * part beside it with the same footer. A promo gets the "Pesan sekarang" button when the merchant has
+ * an https ordering page; the reward, when the message has one, shows as the code card.
+ */
+export function composeEmail(input: {
+  purpose: MessagePurpose;
+  subject: string;
+  body: string;
+  identity: EmailIdentity;
+  unsubscribe: UnsubscribeLinks | null;
+  brand?: EmailBrand | null;
+  orderUrl?: string | null;
+  reward?: EmailReward | null;
+}): ComposedEmail {
+  const built = buildEmail(input);
+  const purpose = input.purpose === "marketing" ? "marketing" : "transactional";
+  const html = renderEmailHtml({
+    brand: emailBrandOrDefault(input.brand, input.identity.senderName),
+    subject: input.subject,
+    body: input.body,
+    reward: input.reward ?? null,
+    button: purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null,
+    footer: footerParts(input),
+    purpose,
+  });
+  return { ...built, html };
 }
 
 /** The two unsubscribe addresses for a token, or null unless the base is https (RFC 8058 asks for it). */

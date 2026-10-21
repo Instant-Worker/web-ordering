@@ -1,0 +1,44 @@
+/**
+ * Fills a message's {{variables}} (ADR-069). Pure, so the Kirim promo preview and the sent message are
+ * the same words. A promo sent without a voucher has no code, value or end date: those variables are
+ * taken out instead of left empty (#584), and on a text of several lines their whole line goes. Any
+ * other variable without a value is left empty, as it always was.
+ */
+
+/** The variables that only a voucher fills. */
+export const VOUCHER_VARIABLES = ["kode_voucher", "nilai_voucher", "berlaku_sampai"] as const;
+
+const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
+const VOUCHER = new Set<string>(VOUCHER_VARIABLES);
+
+type Vars = Readonly<Record<string, string | undefined>>;
+
+const missing = (key: string, vars: Vars) => VOUCHER.has(key) && !vars[key];
+
+/** The gap a removed variable leaves: no space before punctuation, no empty brackets or bold marks, no double spaces. */
+function tidy(line: string): string {
+  return line
+    .replace(/\(\s*\)/g, "")
+    .replace(/\*\s*\*/g, "")
+    .replace(/[ \t]+([,.!?;:)])/g, "$1")
+    .replace(/([,;])(?=[^\s\d])/g, "$1 ")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+/**
+ * The text without the voucher variables that have no value (and, on a text of several lines, without
+ * their lines). Every other {{variable}} stays, so a preview can still mark what fills it.
+ */
+export function withoutMissingVoucher(body: string, vars: Vars): string {
+  const gap = (line: string) => [...line.matchAll(PLACEHOLDER)].some((m) => missing(m[1]!, vars));
+  let lines = body.split("\n");
+  if (lines.filter((line) => line.trim()).length > 1) lines = lines.filter((line) => !gap(line));
+  return lines.map((line) => (gap(line) ? tidy(line.replace(PLACEHOLDER, (m, key: string) => (missing(key, vars) ? "" : m))) : line)).join("\n");
+}
+
+export function fillMessage(body: string, vars: Vars): string {
+  return withoutMissingVoucher(body, vars)
+    .replace(PLACEHOLDER, (_, key: string) => vars[key] ?? "")
+    .replace(/[ \t]{2,}/g, " ");
+}

@@ -4,6 +4,7 @@ import { useOptimistic, useState, useTransition } from "react";
 import type { AutomationSwitch } from "@/server/crm/automation-switches";
 import { switchAutomationAction } from "../automation-actions";
 import { CHANNEL_NAME } from "../_lib/campaign-status";
+import { WhatsAppText } from "./WhatsAppText";
 
 /** Each {{variable}} shown as what fills it, so the owner reads a message, not code. */
 const VARIABLE_WORDS: Record<string, string> = {
@@ -67,7 +68,9 @@ export function AutomationSwitches({
                 </span>
               </span>
             </label>
-            <p className="crm-auto-body">{readable(s.body)}</p>
+            <p className="crm-auto-body">
+              <WhatsAppText text={readable(s.body)} />
+            </p>
           </li>
         ))}
       </ul>

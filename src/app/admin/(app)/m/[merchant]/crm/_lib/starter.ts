@@ -16,7 +16,7 @@ import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
 export async function readyStylesNow(crm: CrmConn, merchantId: string): Promise<Set<string>> {
   const mode = senderModes().whatsapp;
   if (mode === "off") return new Set();
-  return readyStyleKeys(crm, merchantId, false);
+  return readyStyleKeys(crm, merchantId);
 }
 
 /**

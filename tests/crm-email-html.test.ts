@@ -142,3 +142,25 @@ describe("the branded HTML email (#539, pm-1)", () => {
     expect(renderEmailHtml(promo)).not.toContain('tabindex="-1"');
   });
 });
+
+describe("the code card's summary line (#539 PR 2)", async () => {
+  const { rewardSummary, voucherVariables } = await import("@/lib/crm/reward-sentence");
+  const expiresAt = new Date("2026-10-31T10:00:00Z");
+
+  it("names the value, the conditions and the last day, as the editor's sample does", () => {
+    expect(rewardSummary({ name: "Balik", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 }, { code: "BALIK10", expiresAt })).toBe(
+      "Potongan Rp10.000 · min. belanja Rp50.000 · sampai 31 Oktober 2026",
+    );
+    expect(rewardSummary({ name: "Hemat", discountType: "percent", value: 20, maxDiscount: 25_000, minSpend: 0 }, { code: "H20", expiresAt })).toBe(
+      "Diskon 20% · maksimal Rp25.000 · sampai 31 Oktober 2026",
+    );
+    expect(rewardSummary({ name: "Gratis Kopi Susu", discountType: "free_dish", value: 0, maxDiscount: null, minSpend: 0 }, { code: "KOPI", expiresAt })).toBe(
+      "Kopi Susu gratis · sampai 31 Oktober 2026",
+    );
+  });
+
+  it("has nothing to say without a voucher", () => {
+    expect(rewardSummary(null, null)).toBeNull();
+    expect(voucherVariables(null, null)).toEqual({ hadiah: "Kunjungi kami kapan saja" });
+  });
+});

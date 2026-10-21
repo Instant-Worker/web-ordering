@@ -71,13 +71,13 @@ class FlakySender implements MessageSender {
   }
 }
 
-/** Claims messages but has no template id yet: nothing reached the provider. */
+/** Claims messages but is not set up yet: nothing reached the provider. */
 class UnconfiguredSender implements MessageSender {
   readonly channels = ["whatsapp"] as const;
   readonly seen: OutgoingMessage[] = [];
   async send(message: OutgoingMessage): Promise<SendResult> {
     this.seen.push(message);
-    throw new ProviderNotConfigured("Template WhatsApp belum punya ID Qontak.");
+    throw new ProviderNotConfigured("Pengiriman WhatsApp belum diatur.");
   }
 }
 

@@ -1,0 +1,113 @@
+import { createHash } from "node:crypto";
+import type { CrmConn } from "./db";
+import type { EmailSender } from "./contracts";
+import { composeEmail } from "./email-envelope";
+import { CrmError } from "./errors";
+import { senderNameFor } from "./sender-names";
+import { ProviderError, ProviderNotConfigured, type MessageSender } from "./sender";
+import { sentSubject } from "./messaging";
+import { effectiveStyleText, findStyle } from "./styles";
+import { withStopLine } from "./wa-guard";
+import { fillMessage } from "@/lib/crm/fill-message";
+import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
+import type { StyleTextChannel } from "@/lib/crm/style-text";
+
+/*
+ * "Kirim tes" in Isi pesan (#539): the saved text of one style on one channel, filled with sample data,
+ * sent at once to the staff member's own address. Nothing is queued and no customer is involved:
+ * an email goes to the signed-in account's address, a WhatsApp to their own number that agreed to the
+ * daily summary (the #259 rule for samples). The caller resolves the address and checks the rate.
+ */
+
+export const STYLE_TEST_PREFIX = "[Tes] ";
+
+/** The sample voucher: obviously not a real code, so a test never reads as a promise. */
+const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;
+export const SAMPLE_CODE = "CONTOH-123";
+
+/** One send per click: the form's nonce makes the provider's idempotency key, so a double click sends once. */
+export function styleTestId(merchantId: string, nonce: string): string {
+  const hex = createHash("sha256").update(`style-test:${merchantId}:${nonce}`).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+export interface StyleTestInput {
+  merchantId: string;
+  key: string;
+  channel: StyleTextChannel;
+  /** The staff member's own address: E.164 phone for WhatsApp, email address for email. */
+  to: string;
+  /** Their first name, for {{nama}}. */
+  firstName: string;
+  nonce: string;
+  now: Date;
+  /** Who the email says it is from, and its brand. */
+  emailSender: EmailSender | null;
+}
+
+/** Sends the test, or throws a CrmError the editor shows as written. */
+export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, input: StyleTestInput): Promise<void> {
+  const style = findStyle(input.key);
+  if (!style) throw new CrmError("Pesan ini tidak dikenal. Muat ulang halaman.", "not_found");
+  const channelName = input.channel === "whatsapp" ? "WhatsApp" : "Email";
+  if (!sender?.channels.includes(input.channel)) throw new CrmError(`${channelName} belum tersambung. Kirim tes bisa dipakai setelah tersambung.`);
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(input.nonce)) throw new CrmError("Muat ulang halaman, lalu coba lagi.");
+
+  const row = await db
+    .selectFrom("crm_message_templates")
+    .select(["style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name"])
+    .where("merchant_id", "=", input.merchantId)
+    .where("channel", "=", input.channel)
+    .where("style_key", "=", input.key)
+    .executeTakeFirst();
+  // The saved text, as a customer would get it now; a style never edited reads the default.
+  const text = row ? effectiveStyleText(row) : { subject: input.channel === "email" ? style.subject : null, body: style.body };
+
+  const senderName = input.emailSender ? senderNameFor(input.emailSender.names, input.emailSender.firstStoreId) : "kami";
+  const voucher = { code: SAMPLE_CODE, expiresAt: new Date(input.now.getTime() + 7 * 86_400_000) };
+  const vars: Record<string, string> = {
+    nama: input.firstName.trim().split(/\s+/)[0] || "Kak",
+    cabang: senderName,
+    poin: "1.250",
+    poin_hangus: "120",
+    tier: "Silver",
+    ...voucherVariables(SAMPLE_PROGRAM, voucher, { bold: input.channel === "whatsapp" }),
+  };
+  let body = fillMessage(text.body, vars);
+  const id = styleTestId(input.merchantId, input.nonce);
+
+  try {
+    if (input.channel === "whatsapp") {
+      // A promo goes with the line the owner cannot remove, so the test shows it too.
+      if (style.purpose === "marketing") body = withStopLine(body);
+      await sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
+      return;
+    }
+    const subject = `${STYLE_TEST_PREFIX}${sentSubject(text.subject, vars) ?? style.label}`;
+    const store = input.emailSender?.firstStoreId ? input.emailSender.stores[input.emailSender.firstStoreId] : undefined;
+    // Sent as an account email: it goes to staff, so it carries no unsubscribe link that would lead nowhere.
+    const built = composeEmail({
+      purpose: "transactional",
+      subject,
+      body,
+      identity: { senderName, address: store?.address ?? null, contact: store?.phone ?? null },
+      unsubscribe: null,
+      brand: input.emailSender?.brand,
+      orderUrl: input.emailSender?.orderUrl,
+      reward: text.body.includes("{{hadiah}}") ? { sentence: vars.hadiah, code: SAMPLE_CODE, summary: rewardSummary(SAMPLE_PROGRAM, voucher)! } : null,
+    });
+    await sender.send({
+      id,
+      channel: "email",
+      to: input.to,
+      subject,
+      body: built.text,
+      purpose: "transactional",
+      email: { fromName: senderName, headers: built.headers, html: built.html },
+    });
+  } catch (error) {
+    if (error instanceof ProviderNotConfigured) throw new CrmError(`${channelName} belum siap mengirim: ${error.message}`);
+    if (error instanceof ProviderError) throw new CrmError(`Tes belum terkirim: ${channelName} menolak pesannya. Coba lagi nanti.`);
+    throw error;
+  }
+}

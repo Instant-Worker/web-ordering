@@ -21,7 +21,8 @@ import {
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { redeemReward } from "@/server/crm/vouchers";
-import { stampRewardOnSale } from "@/server/crm-bridge";
+import { loadSenderNames, stampRewardOnSale } from "@/server/crm-bridge";
+import { senderNameFor } from "@/server/crm/sender-names";
 import { consumeRate } from "@/server/limits";
 import type { EntryRequest } from "./menu";
 import { findEntry, findMerchant, GuestOrderError } from "./place";
@@ -184,7 +185,7 @@ export async function identifyGuest(
   guard: WhatsAppGuard | null = null,
 ): Promise<IdentifyResult> {
   const verify = input.verify === true;
-  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
   const phone = verify ? (await sessionPhone(crm, merchantId, input.token, now)) : phoneOf(input.phone);
   const program = await readSavedProgram(crm, merchantId);
@@ -208,7 +209,8 @@ export async function identifyGuest(
       subject: null,
       body: "Kode verifikasi nomor HP",
       providerTemplateName: null,
-      otp: { code: otp.code },
+      // The message names who sends it, as {{cabang}} does in CRM messages (teks-pesan §5).
+      otp: { code: otp.code, senderName: senderNameFor(await loadSenderNames(db, merchantId), storeId) },
     });
     await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
     // Counted in the number's hour, so a number failing its codes pauses promos (ADR-071).

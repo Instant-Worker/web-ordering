@@ -20,6 +20,7 @@ import {
   saveSummarySettingAction,
   sendSummarySampleAction,
 } from "./actions";
+import { WhatsAppText } from "../crm/_ui/WhatsAppText";
 import "../crm/crm.css";
 import "../_reports/reports.css";
 import "./summary.css";
@@ -146,7 +147,7 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
         </p>
         <div className="summary-chat">
           <p className="summary-bubble" data-testid="summary-preview">
-            {preview.content.body}
+            <WhatsAppText text={preview.content.body} />
           </p>
         </div>
         <p className="admin-muted summary-rules">Paling banyak 6 baris. Tautan membuka Studio dan tetap minta login. Nama kasir tidak pernah disebut di WhatsApp.</p>
@@ -328,7 +329,9 @@ export default async function DailySummaryPage({ params }: { params: Promise<{ m
                   </span>
                   <details>
                     <summary>Lihat isi</summary>
-                    <p className="summary-bubble">{m.body}</p>
+                    <p className="summary-bubble">
+                      <WhatsAppText text={m.body} />
+                    </p>
                   </details>
                 </li>
               );
