@@ -81,9 +81,6 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
         defaultSubject={template?.subject ?? ""}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
-      {template?.channel === "whatsapp" && template.providerTemplateName && (
-        <p className="admin-muted">Isi yang diubah perlu disetujui WhatsApp lagi. Sampai admin memasangnya, pesan dengan isi ini menunggu.</p>
-      )}
       <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>
     </ActionForm>
   );

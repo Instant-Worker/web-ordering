@@ -55,11 +55,11 @@ export function isLocked(r: Pick<SummaryRecipient, "status" | "resend">): boolea
 }
 
 /**
- * The deployment's WhatsApp sender number: `WHATSAPP_SENDER_NUMBER`, else `QONTAK_WHATSAPP_NUMBER`
- * (the number behind `QONTAK_CHANNEL_INTEGRATION_ID`, kept for deployments set up before ADR-073).
+ * The deployment's WhatsApp sender number, `WHATSAPP_SENDER_NUMBER` only (ADR-065 as amended). An old
+ * `QONTAK_WHATSAPP_NUMBER` left in the environment is ignored: a link to it would never lift the lock.
  */
 function senderNumber(env: Env): string | null {
-  return normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim() || env.QONTAK_WHATSAPP_NUMBER);
+  return normalizePhone(env.WHATSAPP_SENDER_NUMBER?.trim());
 }
 
 /**

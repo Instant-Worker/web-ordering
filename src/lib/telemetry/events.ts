@@ -284,8 +284,6 @@ type SystemEvents = {
     sent: number;
     failed: number;
     waiting: number;
-    status_checked: number;
-    status_updated: number;
     nightly_merchants: number;
     owner_summaries_built: number;
     owner_summaries_sent: number;

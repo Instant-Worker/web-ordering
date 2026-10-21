@@ -73,18 +73,3 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
   }
   return null;
 }
-
-/**
- * Why a text cannot be edited here, or null when it can.
- *
- * With OpenWA as the only WhatsApp sender (ADR-073 as amended, 2026-10-21) every text is editable: the
- * gateway sends the rendered words, so nothing waits for a provider's approval. The `registered` state
- * is kept for rows written while an approved-template provider existed — those words are what was
- * approved, and rewriting them silently would change what a guest already received.
- */
-export type StyleTextLock = "registered" | null;
-
-export function styleTextLock(input: { channel: StyleTextChannel; providerTemplateName: string | null }): StyleTextLock {
-  if (input.channel === "email") return null;
-  return input.providerTemplateName?.trim() ? "registered" : null;
-}
