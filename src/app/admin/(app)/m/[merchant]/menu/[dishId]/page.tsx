@@ -1208,7 +1208,7 @@ export default async function DishPage({
                   <strong data-state={row.state}>
                     {stockLine(row.state, row.qtyOnHand)}
                   </strong>
-                  {canStock && (
+                  {canStock && row.state !== "not_sold" && (
                     <Link href={`/admin/m/${slug}/stock?store=${row.storeId}`}>
                       Catat stok
                     </Link>
