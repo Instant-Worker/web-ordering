@@ -165,7 +165,7 @@ Email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID).
 Unsubscribe, footer and suppression (ADR-076, #535):
 
 - **Headers.** A promo email is sent with `headers` holding `List-Unsubscribe` (https) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. `from` is the merchant's name on `CRM_EMAIL_FROM`'s address, `reply_to` is `CRM_EMAIL_REPLY_TO`, and only `text` is sent (no `html` yet).
-- **Unsubscribe secret.** `CRM_UNSUBSCRIBE_SECRET` signs the unsubscribe links. Until it is set, and `SITE_URL` (or `ORDER_BASE_URL`) is https, promo email waits in the queue. Rotating it ends every link already sent, so rotate it only if it leaked.
+- **Unsubscribe secret.** `CRM_UNSUBSCRIBE_SECRET` signs the unsubscribe links. Until it is set, and one of `STUDIO_BASE_URL`, `SITE_URL` or `ORDER_BASE_URL` is https (the first https one is used), promo email waits in the queue. Rotating it ends every link already sent, so rotate it only if it leaked.
 - **Webhook.** In Resend's dashboard, add the endpoint `https://<host>/api/crm/email/resend` for `email.delivered`, `email.bounced` and `email.complained`, and put its signing secret (`whsec_…`) in `RESEND_WEBHOOK_SECRET`. Without it the endpoint answers 503 and nothing is suppressed automatically.
 - ASSUMPTION, from Resend's documentation and not yet seen on our account:
   - Resend passes both `List-Unsubscribe` headers through unchanged;
@@ -181,7 +181,7 @@ No secret goes into DNS or into this repository; Resend shows the exact records 
 - [ ] **DKIM.** The DKIM records Resend gives are published, and the domain shows as verified in Resend.
 - [ ] **DMARC.** `_dmarc.<domain>` exists. Start with `v=DMARC1; p=none; rua=mailto:<an inbox you read>` to collect reports. Move to `p=quarantine` once the reports show only Resend and your own mail servers passing.
 - [ ] **Alignment.** `CRM_EMAIL_FROM` uses the verified domain, so SPF or DKIM aligns with the From address.
-- [ ] **Unsubscribe host.** `SITE_URL` (or `ORDER_BASE_URL`) is https with a valid certificate. Gmail ignores a non-https one-click link, and the app refuses to send promos without it.
+- [ ] **Unsubscribe host.** `STUDIO_BASE_URL` (else `SITE_URL`, else `ORDER_BASE_URL`) is https with a valid certificate. Gmail ignores a non-https one-click link, and the app refuses to send promos without it.
 - [ ] **Bounces and complaints.** The Resend webhook above is on, so a bounce or complaint stops further mail to that address.
 
 ### Behaviour without credentials
