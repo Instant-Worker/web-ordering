@@ -3,7 +3,7 @@ import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
 import { CUSTOMER_FILTERS, customerFilterCondition, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
-import { LEDGER_LABELS } from "./labels";
+import { LEDGER_LABELS, loyaltyWords } from "./labels";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
@@ -305,6 +305,15 @@ export interface ExportOptions {
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
+/**
+ * The loyalty columns an export writes for the programme's mode: the balance named in its own word,
+ * and no Level column for a stamp card, which has no levels (QA and Hermes on #604). The export route
+ * and the tests both read it, so the file a merchant downloads is the one the tests check.
+ */
+export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels">> {
+  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps" };
+}
+
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await memberRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
   const levels = options.levels ?? true;

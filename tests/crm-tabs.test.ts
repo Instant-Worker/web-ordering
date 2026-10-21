@@ -70,10 +70,10 @@ describe("the rules tab's name and the browser titles follow the mode (PM CRM on
     const program = readFileSync(`${crm}/program/page.tsx`, "utf8");
     expect(program).toContain("return { title: `${programTabLabel(mode)} · Servana Studio` };");
     expect(program).toContain("<h1>{programTabLabel(program.mode)}</h1>");
-    expect(program).not.toMatch(/export const metadata/);
+    expect(program).toContain('export async function generateMetadata({ params }: { params: Promise<{ merchant: string }> }): Promise<Metadata> {');
     const history = readFileSync(`${crm}/reports/points/page.tsx`, "utf8");
     expect(history).toContain("return { title: `${loyaltyWords(mode).history} · Servana Studio` };");
-    expect(history).not.toMatch(/export const metadata/);
+    expect(history).toContain('export async function generateMetadata({ params }: { params: Promise<{ merchant: string }> }): Promise<Metadata> {');
     const { loyaltyWords } = await import("@/server/crm/labels");
     expect(loyaltyWords("stamps").history).toBe("Riwayat stempel");
     expect(loyaltyWords("points").history).toBe("Riwayat poin");

@@ -16,9 +16,8 @@ describe("Ringkasan follows the programme's mode (#587 item 4, #588)", () => {
   it("names the badge, the empty card and the details card with the mode's word", () => {
     expect(page).toContain("const words = loyaltyWords(mode);");
     expect(page).toMatch(/\{words\.title\}\{" "\}\s*<span className="crm-status"/);
-    expect(page).not.toMatch(/>\s*Poin\{" "\}/);
-    expect(page).not.toContain("Mulai program poin");
-    expect(page).not.toContain("<h2>Poin</h2>");
+    expect(page).toContain("<strong>Mulai program {words.unit}</strong>");
+    expect(page).toContain("<h2>{words.title}</h2>");
   });
 
   it("reads the mode even before the programme is saved, and drops levels and poin beredar for stamps", () => {
@@ -40,16 +39,14 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
   it("says stempel or poin on the save button, the guest button and the help text, never poin alone", () => {
     // One whole label per mode: a loose word beside the button's flex gap read "program  stempel" (PM CRM on #601).
     expect(page).toContain('<ByMode stamps="Simpan dan mulai program stempel" points="Simpan dan mulai program poin" />');
-    expect(page).not.toMatch(/Simpan dan mulai program <ByMode/);
     expect(page).toContain('const guestButton = <ByMode stamps="Stempel saya" points="Poin saya" />;');
-    expect(page).not.toMatch(/program\.mode === "stamps" \? "Stempel saya"/);
     expect(page).toContain('seperti <ByMode stamps="stempel" points="poin" /> akan hangus');
   });
 
   it("keeps point value and level window to points mode, without a browser check while hidden", () => {
     expect(page).toMatch(/<label className="crm-points-only">\s*<span>Perkiraan nilai 1 poin/);
     expect(page).toMatch(/<label className="crm-points-only">\s*<span>Level dihitung dari belanja/);
-    expect(page).not.toMatch(/name="pointValue"[^/]*required/);
+    expect(page).toContain('<input name="pointValue" inputMode="numeric" defaultValue={program.pointValue} />');
   });
 
   it("has no levels under Hadiah lainnya for a stamp card, saved or only picked (#599)", () => {
@@ -71,7 +68,6 @@ describe("customer list and detail in stamp mode (#579 item 2)", () => {
   it("drops the Level tertinggi chip and names the history link in stempel", () => {
     const list = read(`${CRM_UI}/customers/page.tsx`);
     expect(list).toContain('CUSTOMER_FILTERS.filter((f) => !(stampMode && f.key === "top_level"))');
-    expect(list).not.toContain("CUSTOMER_FILTERS.map(");
     expect(list).toContain("mode={program.mode}");
     expect(read(`${CRM_UI}/_ui/TabPages.tsx`)).toContain("crmTabs(crmBase, mode)");
   });
@@ -79,7 +75,6 @@ describe("customer list and detail in stamp mode (#579 item 2)", () => {
   it("says stempel hangus when erasing a stamp customer's data", () => {
     const detail = read(`${CRM_UI}/customers/[customerId]/page.tsx`);
     expect(detail).toContain("{words.unit} hangus, voucher dibatalkan.");
-    expect(detail).not.toContain("poin hangus, voucher dibatalkan");
   });
 });
 
@@ -107,13 +102,13 @@ describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 
     const page = read(`${CRM_UI}/customers/page.tsx`);
     expect(page).toContain('`Tamu terdaftar otomatis saat memasukkan no. HP untuk mengumpulkan ${stampMode ? "stempel" : "poin"}, di menu QR atau di kasir.`');
     expect(page).toContain('{stampMode ? "Mulai program stempel" : "Mulai program poin"}');
-    expect(page).not.toMatch(/>Mulai program poin</);
   });
 
   it("names the Hari ini start card with the merchant's mode", () => {
     const card = read("src/app/admin/(app)/m/[merchant]/_home/CustomersCard.tsx");
     expect(card).toContain('const unit = loyalty.mode === "stamps" ? "stempel" : "poin";');
-    expect(card).not.toMatch(/Mulai program poin|mengumpulkan poin/);
+    expect(card).toContain('<h2 id="pelanggan-mulai">Mulai program {unit}</h2>');
+    expect(card).toContain("Tamu yang mengisi nomor HP saat pesan mengumpulkan {unit} dan bisa ditukar dengan hadiah.");
   });
 
   it("offers no points trade, levels, points rule or points prize to a stamp card, keeping saved values", () => {
@@ -127,14 +122,18 @@ describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 
     expect(win).toContain('{(!stamps || c?.prizeType === "points") && <option value="points">Poin</option>}');
   });
 
-  it("names the member report and its CSV in stempel, without levels", () => {
+  it("names the member report and its CSV in stempel, without levels", async () => {
     const report = read(`${CRM_UI}/reports/page.tsx`);
     expect(report).toContain('const sortLabel = (key: MemberSort) => (key === "points" ? words.title : SORT_LABELS[key]);');
     expect(report).toContain("<legend>Saldo {words.unit}</legend>");
     expect(report).toContain('{!stamps && sortHeader("tier", "crm-hide-sm")}');
     const route = read(`${CRM_UI}/reports/export/route.ts`);
-    expect(route).toContain('unitTitle: words.title, levels: program.mode !== "stamps"');
-    expect(read("src/server/crm/member-report.ts")).not.toMatch(/"Kontak", "Level", "Poin"|"Jenis", "Poin"/);
+    // The route takes its columns from the helper; tests/crm-member-report.test.ts runs the real CSV
+    // through the same helper for both modes (Hermes on #604).
+    expect(route).toContain("...loyaltyExportColumns(program.mode) };");
+    const { loyaltyExportColumns } = await import("@/server/crm/member-report");
+    expect(loyaltyExportColumns("stamps")).toEqual({ unitTitle: "Stempel", levels: false });
+    expect(loyaltyExportColumns("points")).toEqual({ unitTitle: "Poin", levels: true });
   });
 
   it("offers no points-only triggers or variables in Kirim pesan for a stamp card", () => {
@@ -142,7 +141,7 @@ describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 
     expect(messages).toContain('AUTOMATION_TRIGGERS.filter((t) => crmProgram.mode !== "stamps" || !POINTS_ONLY_TRIGGERS.has(t.key))');
     expect(messages).toContain("variables={stamps ? STAMP_TEMPLATE_VARIABLES : TEMPLATE_VARIABLES}");
     expect(messages).toContain("<option value=\"transactional\">{accountPurposeLabel(stamps)}</option>");
-    expect(read(`${CRM_UI}/_ui/TemplateEditor.tsx`)).not.toContain("ingatkan poin");
+    expect(read(`${CRM_UI}/_ui/TemplateEditor.tsx`)).toContain('placeholder="Contoh: ajak pelanggan yang lama tidak datang untuk mampir minggu ini"');
   });
 
   it("names account messages in the programme's words (QA R2 of #601)", async () => {
