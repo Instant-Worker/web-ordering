@@ -70,7 +70,7 @@ describe("the approved message texts (#539)", () => {
       const subject = styleSubject(style.key);
       expect(subject, style.key).toBeTruthy();
       expect(subject!.match(EMOJI) ?? [], style.key).toEqual([]);
-      for (const key of templateVariables(subject!)) expect(["nama", "cabang", "tier", "poin_hangus", "berlaku_sampai"], style.key).toContain(key);
+      for (const key of templateVariables(subject!)) expect(["nama", "cabang", "tier", "poin_hangus", "berlaku_sampai", "no_pesanan"], style.key).toContain(key);
     }
   });
 

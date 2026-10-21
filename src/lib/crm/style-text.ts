@@ -24,14 +24,17 @@ export const STYLE_VARIABLES = {
   first_order: [NAMA, CABANG],
   points_expiring: [NAMA, CABANG, { key: "poin_hangus", label: "Poin hangus" }, { key: "berlaku_sampai", label: "Berlaku sampai" }, { key: "poin", label: "Saldo poin" }],
   tier_upgraded: [NAMA, CABANG, { key: "tier", label: "Level" }, { key: "poin", label: "Saldo poin" }],
+  // The digital receipt (#402): no name, since the cashier often types only the number.
+  receipt: [CABANG, { key: "no_pesanan", label: "Nomor pesanan" }, { key: "total", label: "Total" }, { key: "link", label: "Link struk" }],
 } as const satisfies Record<string, readonly StyleVariable[]>;
 
 export type StyleVariableSet = keyof typeof STYLE_VARIABLES;
 
-/** The chip set of a style key such as "promo.lapsed.santai" or "auto.tier_upgraded.formal". */
+/** The chip set of a style key such as "promo.lapsed.santai", "auto.tier_upgraded.formal" or "receipt.order.santai". */
 export function styleVariableSet(key: string): StyleVariableSet {
   const [group, kind] = key.split(".");
   if (group === "auto" && (kind === "first_order" || kind === "points_expiring" || kind === "tier_upgraded")) return kind;
+  if (group === "receipt") return "receipt";
   return "promo";
 }
 

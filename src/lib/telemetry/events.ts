@@ -222,6 +222,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "order.remove_discount": "counter.discount_removed",
   "order.cancel": "counter.order_cancelled",
   "order.delete_test": "counter.test_order_deleted",
+  "order.send_receipt": "counter.receipt_sent",
   "payment.create": "counter.payment_taken",
   "table_session.open": "counter.table_opened",
   "table_session.move": "counter.table_moved",
