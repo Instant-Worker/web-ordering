@@ -40,7 +40,7 @@ describe.skipIf(!testDatabaseUrl)("BERHENTI from OpenWA's webhook", () => {
   let seq = 0;
 
   const names = async (merchantId: string) => ({ fallback: merchantId === kopi.merchantId ? "Kopi Tiga" : "Teh Dua", byStore: {} });
-  const delivery = (phone: string, text: string, id = randomUUID()) => {
+  const delivery = (phone: string, text: string, id: string = randomUUID()) => {
     const body = {
       event: "message.received",
       timestamp: T0.toISOString(),
