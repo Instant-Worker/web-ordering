@@ -50,3 +50,25 @@ export function rewardSentence(
   const code = options.bold ? `*${voucher.code}*` : voucher.code;
   return `Gunakan kode ${code} untuk ${what}${terms}, berlaku sampai ${formatDateId(voucher.expiresAt)}`;
 }
+
+type RewardProgram = Parameters<typeof rewardSentence>[0];
+
+/**
+ * What a voucher fills in a message: {{hadiah}}, and {{kode_voucher}}, {{nilai_voucher}} and
+ * {{berlaku_sampai}} when there is a voucher. Without one only the invitation is given, so the other
+ * three are taken out of the text (`fillMessage`, #584) instead of sent empty.
+ */
+export function voucherVariables(
+  program: RewardProgram,
+  voucher: { code: string; expiresAt: Date } | null,
+  options: { bold?: boolean } = {},
+): { hadiah: string; kode_voucher?: string; nilai_voucher?: string; berlaku_sampai?: string } {
+  const hadiah = rewardSentence(program, voucher, options);
+  if (!program || !voucher) return { hadiah };
+  return {
+    hadiah,
+    kode_voucher: voucher.code,
+    nilai_voucher: program.discountType === "percent" ? `${program.value}%` : program.discountType === "amount" ? formatIdr(program.value) : program.name,
+    berlaku_sampai: formatDateId(voucher.expiresAt),
+  };
+}

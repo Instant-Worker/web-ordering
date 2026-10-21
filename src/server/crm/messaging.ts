@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
-import { formatIdr } from "@/lib/ordering/cart";
-import { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
+import { NO_REWARD_SENTENCE, formatDateId, voucherVariables } from "@/lib/crm/reward-sentence";
+import { fillMessage } from "@/lib/crm/fill-message";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
@@ -55,12 +55,13 @@ export function templateVariables(body: string): string[] {
 }
 
 /** Fills {{placeholders}}. A variable with no value becomes empty rather than leaking braces to a customer. */
+/** The text with its variables filled; a voucher variable without a voucher is taken out (#584). */
 export function renderTemplate(body: string, vars: Partial<Record<TemplateVariable, string>>): string {
-  return body.replace(PLACEHOLDER, (_, key: string) => vars[key as TemplateVariable] ?? "").replace(/[ \t]{2,}/g, " ");
+  return fillMessage(body, vars);
 }
 
 // {{hadiah}}: one pure module, so the promo screen's preview and the sent message use the same words.
-export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
+export { NO_REWARD_SENTENCE, formatDateId, rewardSentence, voucherVariables } from "@/lib/crm/reward-sentence";
 
 // ---------------------------------------------------------------- Sender
 
@@ -411,16 +412,8 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       throw error;
     }
     voucherId = voucher.id;
-    vars.kode_voucher = voucher.code;
-    vars.berlaku_sampai = formatDateId(voucher.expiresAt);
-    vars.nilai_voucher =
-      program.discountType === "percent"
-        ? `${program.value}%`
-        : program.discountType === "amount"
-          ? formatIdr(program.value)
-          : program.name;
     // WhatsApp shows *…* as bold; email gets the code card from the HTML layout instead (#539).
-    vars.hadiah = rewardSentence(program, voucher, { bold: template.channel === "whatsapp" });
+    Object.assign(vars, voucherVariables(program, voucher, { bold: template.channel === "whatsapp" }));
   }
   const body = renderTemplate(template.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
