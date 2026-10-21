@@ -43,15 +43,7 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
   let issued = 0;
   for (;;) {
     if ((await openStamps(trx, merchantId, customerId, now)) < program.stampsPerCard) return issued;
-    if (rewardOnSale && onSale === null) {
-      const reward = await trx
-        .selectFrom("crm_voucher_programs")
-        .select("free_dish_id")
-        .where("merchant_id", "=", merchantId)
-        .where("id", "=", program.stampRewardProgramId)
-        .executeTakeFirst();
-      onSale = Boolean(reward?.free_dish_id) && (await rewardOnSale(reward!.free_dish_id!));
-    }
+    if (rewardOnSale && onSale === null) onSale = await stampRewardIsOnSale(trx, merchantId, program, rewardOnSale);
     if (onSale === false) return issued;
     const cards = await trx
       .selectFrom("crm_point_transactions")
@@ -126,8 +118,20 @@ export async function nextStampExpiry(db: CrmConn, merchantId: string, customerI
   return { points, expiresAt: lots[0].expires_at };
 }
 
+/** Whether the programme's reward item is on sale where `rewardOnSale` looks (T-31). False without a reward item. */
+export async function stampRewardIsOnSale(db: CrmConn, merchantId: string, program: Program, rewardOnSale: RewardOnSale): Promise<boolean> {
+  if (!program.stampRewardProgramId) return false;
+  const reward = await db
+    .selectFrom("crm_voucher_programs")
+    .select("free_dish_id")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", program.stampRewardProgramId)
+    .executeTakeFirst();
+  return Boolean(reward?.free_dish_id) && (await rewardOnSale(reward!.free_dish_id!));
+}
+
 /** `fillStampCards` in its own transaction, for a number that was just verified. */
-export async function fillStampCardsAfterVerification(db: CrmConn, merchantId: string, customerId: string, now: Date, rewardOnSale?: RewardOnSale): Promise<number> {
+export async function fillStampCardsAfterVerification(db: CrmConn, merchantId: string, customerId: string, now: Date, rewardOnSale: RewardOnSale): Promise<number> {
   // A merchant without a stamp programme gets no programme row from a sign-in.
   if ((await readProgram(db, merchantId))?.mode !== "stamps") return 0;
   return inTransaction(db, async (trx) => fillStampCards(trx, merchantId, customerId, await programForEarning(trx, merchantId), now, rewardOnSale));

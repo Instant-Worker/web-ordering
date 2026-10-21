@@ -161,7 +161,7 @@ export async function loyaltyView(
   if (!session) return { ...base, session: null, member: null };
   const view = { phone: maskPhone(session.phone), verified: session.verified };
   if (!session.verified) return { ...base, session: view, member: null };
-  const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now });
+  const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
   return { ...base, canSpend: true, session: view, member: loyalty.member };
 }
 
@@ -189,7 +189,7 @@ export async function identifyGuest(
   if (!program?.isActive) throw new GuestLoyaltyError("program_inactive", "Program poin sedang tidak aktif.");
   await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
   if (!program.redeemRequiresVerified && !verify) {
-    const session = await startGuestSession(crm, { merchantId, phone, verified: false, now });
+    const session = await startGuestSession(crm, { merchantId, phone, verified: false, now, rewardOnSale: null });
     return { state: "signed_in", ...session };
   }
   if (!sender?.channels.includes("whatsapp")) {

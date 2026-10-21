@@ -2,12 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
-import { loadMenuIndex, loadStaffNames } from "@/server/crm-bridge";
+import { loadMenuIndex, loadRewardBlocks, loadStaffNames } from "@/server/crm-bridge";
 import { crmDb, type CrmConn } from "@/server/crm/db";
 import { formatDateId, senderModes, whatsAppProvider } from "@/server/crm/messaging";
 import { readSavedProgram } from "@/server/crm/program";
 import type { StoreScope } from "@/server/crm/scope";
-import { listSetupRuns, popularDishIds, programMode, starterPreset } from "@/server/crm/starter";
+import { listSetupRuns, popularDishIds, programMode, rewardIsHidden, starterPreset } from "@/server/crm/starter";
 import { automationStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
@@ -30,11 +30,18 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
   const merchantId = access.merchantId;
   if (await readSavedProgram(crm, merchantId)) return null;
   const preset = starterPreset(await programMode(crm, merchantId));
-  const [menu, popular, ready] = await Promise.all([loadMenuIndex(db, merchantId), popularDishIds(crm, merchantId, now), readyStylesNow(crm, merchantId)]);
+  // A hidden card reward must be on sale at every branch, as on the programme page (T-31, #573 U-B).
+  const hidden = rewardIsHidden(preset);
+  const [menu, popular, ready, blocks] = await Promise.all([
+    loadMenuIndex(db, merchantId),
+    popularDishIds(crm, merchantId, now),
+    readyStylesNow(crm, merchantId),
+    hidden ? loadRewardBlocks(db, merchantId) : Promise.resolve(new Map<string, string>()),
+  ]);
   if (!menu.dishes.length) return null;
   const byId = new Map(menu.dishes.map((d) => [d.id, d.name]));
-  const picks = popular.filter((id) => byId.has(id));
-  for (const d of menu.dishes) if (picks.length < 2 && !picks.includes(d.id)) picks.push(d.id);
+  const picks = popular.filter((id) => byId.has(id) && !blocks.has(id));
+  for (const d of menu.dishes) if (picks.length < 2 && !picks.includes(d.id) && !blocks.has(d.id)) picks.push(d.id);
   return {
     mode: preset.mode,
     programLine: preset.programLine,
@@ -43,7 +50,7 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
     waitLine: preset.waitLine,
     ownLine: preset.ownLine,
     choices: picks.map((id) => ({ id, name: byId.get(id)! })),
-    dishes: menu.dishes.map((d) => ({ id: d.id, name: d.name })),
+    dishes: menu.dishes.map((d) => ({ id: d.id, name: d.name, blocked: blocks.get(d.id) ?? null })),
     messagesWaiting: preset.automations.some((a) => !ready.has(automationStyleKey(a.trigger, a.style))),
     canApply: hasPermission(access, "crm.write") && !storeScope,
     creationKey: `starter-${randomUUID()}`,

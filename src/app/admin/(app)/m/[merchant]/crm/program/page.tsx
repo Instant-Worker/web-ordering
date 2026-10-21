@@ -69,6 +69,8 @@ export default async function ProgramPage({
     ...DEFAULT_PROGRAM,
   };
   const words = loyaltyWords(program.mode);
+  // The guest's button on the menu: "Stempel saya" for a stamp card (copy.loyalty.stamps.words.open, #573 U-C).
+  const guestButton = program.mode === "stamps" ? "Stempel saya" : "Poin saya";
   const reward = program.stampRewardProgramId ? await getVoucherProgram(crm, access.merchantId, program.stampRewardProgramId) : null;
   const rewardName = menu.dishes.find((d) => d.id === reward?.freeDishId)?.name ?? null;
   // The saved reward stays pickable when it runs out, so the other rules still save (T-31).
@@ -201,13 +203,14 @@ export default async function ProgramPage({
             <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
             <label className="admin-check">
               <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
-              Wajib kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;
+              Wajib kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;
             </label>
             <p id="redeem-verified-help" className="admin-muted">
-              Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;Poin saya&rdquo;. Selama belum ada pengirim WhatsApp, tombol
-              &ldquo;Poin saya&rdquo; dan kolom voucher tidak tampil untuk tamu. Mati: tamu bisa mencatatkan nomor HP di &ldquo;Poin saya&rdquo;
-              tanpa kode. Apa pun setelan ini, poin dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan saldo, level, voucher, serta
-              riwayat poin hanya bisa dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
+              Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;. Selama belum ada pengirim WhatsApp, tombol
+              &ldquo;{guestButton}&rdquo; dan kolom voucher tidak tampil untuk tamu. Mati: tamu bisa mencatatkan nomor HP di &ldquo;{guestButton}&rdquo;
+              tanpa kode. Apa pun setelan ini, {words.unit} dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan{" "}
+              {program.mode === "stamps" ? "kartu stempel, voucher, serta riwayat stempel" : "saldo, level, voucher, serta riwayat poin"} hanya bisa
+              dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
             </p>
             {/* Not started yet: the switch stays out of sight and on, since saving these rules is what starts it. */}
             <label className="admin-check" hidden={!saved}>
@@ -266,7 +269,9 @@ export default async function ProgramPage({
             Atur voucher
           </Link>
         </header>
-        <p className="admin-muted">Voucher sambutan, hadiah ulang tahun, atau hadiah yang ditukar dengan poin.</p>
+        <p className="admin-muted">
+          {program.mode === "stamps" ? "Voucher sambutan dan hadiah ulang tahun." : "Voucher sambutan, hadiah ulang tahun, atau hadiah yang ditukar dengan poin."}
+        </p>
       </section>
 
       {/* Folded by default (design v47); a merchant who uses levels or scratch cards opens it once. */}
@@ -353,7 +358,7 @@ export default async function ProgramPage({
       <StarterRuns slug={slug} runs={runs} />
 
       <p className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
-        <Link href={`${base}/reports/points`}>Riwayat poin</Link>
+        <Link href={`${base}/reports/points`}>{words.history}</Link>
       </p>
     </>
   );

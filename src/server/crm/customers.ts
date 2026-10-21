@@ -7,7 +7,7 @@ import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 import { segmentCondition } from "./segments";
 import { monthStart } from "./time";
-import { fillStampCardsAfterVerification } from "./stamps";
+import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
 
 export interface ContactInput {
   phone?: string | null;
@@ -554,8 +554,12 @@ export async function updateProfile(db: CrmConn, merchantId: string, customerId:
   return { birthDateChanged: old !== birthDate };
 }
 
-/** Marks a phone number or email as verified (after an OTP or a member QR scan). */
-export async function markVerified(db: CrmConn, merchantId: string, customerId: string, kind: "phone" | "email", now = new Date()) {
+/**
+ * Marks a phone number or email as verified (after an OTP or a member QR scan). A full stamp card that
+ * waited for it is issued only while the reward is on sale (`rewardOnSale`, crm-bridge
+ * `stampRewardOnSale`, T-31): required, so no caller can skip the check.
+ */
+export async function markVerified(db: CrmConn, merchantId: string, customerId: string, kind: "phone" | "email", now: Date, rewardOnSale: RewardOnSale) {
   await db
     .updateTable("crm_identities")
     .set({ verified_at: now })
@@ -565,7 +569,7 @@ export async function markVerified(db: CrmConn, merchantId: string, customerId: 
     .where("verified_at", "is", null)
     .execute();
   // A full stamp card that waited for a verified number is issued now (ADR-075).
-  await fillStampCardsAfterVerification(db, merchantId, customerId, now);
+  await fillStampCardsAfterVerification(db, merchantId, customerId, now, rewardOnSale);
 }
 
 export async function isVerified(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
