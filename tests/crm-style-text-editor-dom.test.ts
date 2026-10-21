@@ -6,7 +6,7 @@ import { StyleTextEditor, type EditorResult, type EditorText } from "@/app/admin
 
 /*
  * #539: Studio › Kirim pesan › Isi pesan (pm-4, pm-5). Rendered in a DOM: the chips, the autosave,
- * the refused variable, the reset with its undo, the Qontak lock and a system text.
+ * the refused variable, the reset with its undo, the email preview and a system text.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,7 +23,6 @@ function text(overrides: Partial<EditorText> = {}): EditorText {
     defaultSubject: null,
     defaultBody: DEFAULT,
     edited: false,
-    lock: null,
     ...overrides,
   };
 }
@@ -140,22 +139,14 @@ describe("Isi pesan editor (#539)", () => {
     expect(area()!.value).toBe(MINE);
   });
 
-  it("shows a text a provider already approved as locked, with no editor, and keeps email editable", async () => {
-    await render([text({ lock: "registered" }), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
-    expect(area()).toBeNull();
-    expect(host.textContent).toContain("didaftarkan ke penyedia WhatsApp");
-    expect(button("Kembalikan ke teks awal")).toBeUndefined();
+  it("edits a WhatsApp text and its email twin, with the email preview", async () => {
+    await render([text(), text({ channel: "email", subject: "Selamat ulang tahun, {{nama}}", defaultSubject: "Selamat ulang tahun, {{nama}}" })]);
+    expect(area()).not.toBeNull();
+    expect(host.textContent).not.toContain("Dikunci");
     await act(async () => button("Email")!.click());
     expect(area()).not.toBeNull();
     expect(host.querySelector("iframe")!.getAttribute("title")).toBe("Pratinjau email");
     expect(host.querySelector("iframe")!.getAttribute("srcdoc")).toContain("Selamat ulang tahun, Rani");
-  });
-
-  it("locks a registered WhatsApp text without naming a provider (#555 review)", async () => {
-    await render([text({ lock: "registered" })]);
-    expect(area()).toBeNull();
-    expect(host.textContent).toContain("Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.");
-    expect(host.textContent).not.toMatch(/Qontak|Meta/);
   });
 
   it("shows a system text read-only", async () => {

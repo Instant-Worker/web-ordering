@@ -209,7 +209,7 @@ export async function saveTemplate(db: CrmConn, merchantId: string, id: string |
     body,
   };
   if (id) {
-    // A message style's text is fixed: it is what was registered with WhatsApp (styles.ts).
+    // A message style's text is edited in Isi pesan (saveStyleText in styles.ts), not here.
     const before = await db
       .selectFrom("crm_message_templates")
       .select(["body", "channel"])

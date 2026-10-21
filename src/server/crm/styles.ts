@@ -1,7 +1,6 @@
-import { sql } from "kysely";
 import type { CrmConn } from "./db";
 import { CrmError } from "./errors";
-import { STYLE_VARIABLES, styleTextError, styleTextLock, styleVariableSet, type StyleTextChannel, type StyleTextLock } from "@/lib/crm/style-text";
+import { STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { getTemplate, validateTemplate, type AutomationTrigger, type MessagePurpose, type Template } from "./messaging";
 
 /**
@@ -292,9 +291,11 @@ export interface StyleText {
   body: string;
   defaultSubject: string | null;
   defaultBody: string;
-  /** The merchant wrote this text; a new default does not replace it. */
+  /**
+   * The text is not the catalogue's default: the merchant wrote it, or a previous provider approved it
+   * (a row that still carries `provider_template_name`). A new default does not replace it.
+   */
   edited: boolean;
-  lock: StyleTextLock;
 }
 
 const styleTextColumns = ["id", "style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name"] as const;
@@ -317,8 +318,7 @@ function toStyleText(style: MessageStyle, channel: StyleTextChannel, row: StyleT
     body: text.body,
     defaultSubject: channel === "email" ? style.subject : null,
     defaultBody: style.body,
-    edited: Boolean(row?.body_edited_at),
-    lock: styleTextLock({ channel, providerTemplateName: row?.provider_template_name ?? null }),
+    edited: Boolean(row?.body_edited_at || row?.provider_template_name?.trim()),
   };
 }
 
@@ -346,9 +346,8 @@ async function styleTextRow(db: CrmConn, merchantId: string, key: string, channe
     .executeTakeFirstOrThrow();
 }
 
-const LOCK_MESSAGE: Record<Exclude<StyleTextLock, null>, string> = {
-  registered: "Teks ini sudah didaftarkan ke penyedia WhatsApp sebelumnya, jadi kata-katanya dipertahankan. Hubungi admin Servana kalau perlu diubah.",
-};
+/** Clears a template id left from Qontak (ADR-073 as amended): the row then follows the usual rules. */
+const NO_PROVIDER_TEMPLATE = { provider_template_name: null, provider_variables: null };
 
 function styleOrThrow(key: string): MessageStyle {
   const style = findStyle(key);
@@ -365,7 +364,9 @@ export interface StyleTextInput {
 
 /**
  * Saves the merchant's words for one style and channel. A text equal to the default is stored as
- * not edited, so the next default reaches it again; anything else keeps its words for good.
+ * not edited, so the next default reaches it again; anything else keeps its words for good. Every
+ * text is editable (review of #581): OpenWA sends the rendered words, so a row's leftover provider
+ * template id from Qontak is dropped on the first save or reset.
  */
 export async function saveStyleText(
   db: CrmConn,
@@ -378,22 +379,18 @@ export async function saveStyleText(
   const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)]);
   if (error) throw new CrmError(error);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
-  const lock = styleTextLock({ channel: input.channel, providerTemplateName: row.provider_template_name });
-  if (lock) throw new CrmError(LOCK_MESSAGE[lock], "conflict");
   const now = options.now ?? new Date();
   const body = input.body.trim();
   const subject = input.channel === "email" ? input.subject!.trim() : null;
   const isDefault = body === style.body && (input.channel !== "email" || subject === style.subject);
   const saved = await db
     .updateTable("crm_message_templates")
-    .set({ body, subject, body_edited_at: isDefault ? null : now, updated_at: now })
+    .set({ body, subject, body_edited_at: isDefault ? null : now, ...NO_PROVIDER_TEMPLATE, updated_at: now })
     .where("merchant_id", "=", merchantId)
     .where("id", "=", row.id)
-    // A provider id entered meanwhile locks the row: never change approved words.
-    .where(sql<boolean>`coalesce(trim(provider_template_name), '') = ''`)
     .returning(styleTextColumns)
     .executeTakeFirst();
-  if (!saved) throw new CrmError(LOCK_MESSAGE.registered, "conflict");
+  if (!saved) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   return toStyleText(style, input.channel, saved, options.provider);
 }
 
@@ -409,18 +406,15 @@ export async function resetStyleText(
 ): Promise<{ previous: { subject: string | null; body: string }; text: StyleText }> {
   const style = styleOrThrow(input.key);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
-  const lock = styleTextLock({ channel: input.channel, providerTemplateName: row.provider_template_name });
-  if (lock) throw new CrmError(LOCK_MESSAGE[lock], "conflict");
   const previous = effectiveStyleText(row);
   const now = options.now ?? new Date();
   const saved = await db
     .updateTable("crm_message_templates")
-    .set({ body: style.body, subject: input.channel === "email" ? style.subject : null, body_edited_at: null, updated_at: now })
+    .set({ body: style.body, subject: input.channel === "email" ? style.subject : null, body_edited_at: null, ...NO_PROVIDER_TEMPLATE, updated_at: now })
     .where("merchant_id", "=", merchantId)
     .where("id", "=", row.id)
-    .where(sql<boolean>`coalesce(trim(provider_template_name), '') = ''`)
     .returning(styleTextColumns)
     .executeTakeFirst();
-  if (!saved) throw new CrmError(LOCK_MESSAGE.registered, "conflict");
+  if (!saved) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   return { previous, text: toStyleText(style, input.channel, saved, options.provider) };
 }
