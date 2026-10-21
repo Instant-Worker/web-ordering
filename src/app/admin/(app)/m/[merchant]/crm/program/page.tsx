@@ -7,8 +7,6 @@ import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays } from "@/server/crm/messaging";
 import {
-  DEFAULT_PROGRAM,
-  DEFAULT_TIERS,
   modeLockedMessage,
   PROMO_CAP_MAX_DAYS,
   PROMO_CAP_MIN_DAYS,
@@ -16,12 +14,11 @@ import {
   modeSwitchState,
   promoCapForForm,
   pointsForSpend,
-  readProgram,
   readSavedProgram,
 } from "@/server/crm/program";
 import { loyaltyWords } from "@/server/crm/labels";
 import { getVoucherProgram } from "@/server/crm/vouchers";
-import { loadMenuIndex, loadRewardBlocks } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadRewardBlocks } from "@/server/crm-bridge";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
@@ -47,10 +44,11 @@ export default async function ProgramPage({
   const { merchant: slug } = await params;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  // Reading this page creates nothing: before the first save or the first order of a registered
-  // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, saved, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
-    readProgram(crm, access.merchantId),
+  // The programme row, created in the mode of the merchant's business type when there is none. The CRM
+  // layout creates it too, but Next.js renders this page beside the layout, so on a first visit the page
+  // would find no row and draw points for a cafe (#575). Created first, so the tiers below exist.
+  const program = await ensureMerchantProgram(getDb(), access.merchantId);
+  const [saved, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readSavedProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
@@ -64,10 +62,6 @@ export default async function ProgramPage({
   const cap = promoCapForForm(capDays);
   // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
   const showAdvanced = advancedOpen(await searchParams) || cap.storedOutside;
-  const program = stored ?? {
-    merchantId: access.merchantId,
-    ...DEFAULT_PROGRAM,
-  };
   const words = loyaltyWords(program.mode);
   // The guest's button on the menu: "Stempel saya" for a stamp card (copy.loyalty.stamps.words.open, #573 U-C).
   const guestButton = program.mode === "stamps" ? "Stempel saya" : "Poin saya";
@@ -292,12 +286,7 @@ export default async function ProgramPage({
               <h3 id="judul-level">Level pelanggan</h3>
               <span className="admin-muted">Level pertama mulai dari Rp0. Pelanggan langsung dipindah saat level diubah.</span>
             </header>
-            {!stored ? (
-              <p className="crm-hint">
-                Level bawaan ({DEFAULT_TIERS.map((t) => t.name).join(", ")}) dibuat bersama program poin. Simpan aturan poin di atas dulu, lalu ubah level di
-                sini.
-              </p>
-            ) : (
+            {(
               <ActionForm action={saveTiersAction.bind(null, slug)} className="admin-form">
                 <fieldset disabled={!canWrite} style={{ border: 0, padding: 0, margin: 0 }} className="crm-grid">
                   {rows.map((tier, index) => (

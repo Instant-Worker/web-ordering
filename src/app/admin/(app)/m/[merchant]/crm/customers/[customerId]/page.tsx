@@ -6,7 +6,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
-import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { contactFor } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
@@ -14,7 +14,7 @@ import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/serve
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
 import { loyaltyWords, stampProgress } from "@/server/crm/labels";
-import { DEFAULT_PROGRAM, readProgram } from "@/server/crm/program";
+import { DEFAULT_PROGRAM } from "@/server/crm/program";
 import { openStamps } from "@/server/crm/stamps";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
 import { customerInterests } from "@/server/crm/recommendations";
@@ -94,7 +94,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
     loadStoreNames(db, merchantId),
     canWrite && !erased ? loadMenuIndex(db, merchantId) : null,
     promoCapDays(crm, merchantId),
-    readProgram(crm, merchantId),
+    // Not readProgram: the layout's row may not exist yet on a first visit (#575).
+    ensureMerchantProgram(db, merchantId),
   ]);
   // Stamp mode (#405) names the same ledger in stempel.
   const mode = loyalty?.mode ?? DEFAULT_PROGRAM.mode;

@@ -2,12 +2,12 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
-import { loadMenuIndex, loadRewardBlocks, loadStaffNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadRewardBlocks, loadStaffNames } from "@/server/crm-bridge";
 import { crmDb, type CrmConn } from "@/server/crm/db";
 import { formatDateId, senderModes, whatsAppProvider } from "@/server/crm/messaging";
 import { readSavedProgram } from "@/server/crm/program";
 import type { StoreScope } from "@/server/crm/scope";
-import { listSetupRuns, popularDishIds, programMode, rewardIsHidden, starterPreset } from "@/server/crm/starter";
+import { listSetupRuns, popularDishIds, rewardIsHidden, starterPreset } from "@/server/crm/starter";
 import { automationStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
@@ -29,7 +29,8 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
   const crm = crmDb(db);
   const merchantId = access.merchantId;
   if (await readSavedProgram(crm, merchantId)) return null;
-  const preset = starterPreset(await programMode(crm, merchantId));
+  // The mode from the row, created in the business type's mode if this runs before the layout's (#575).
+  const preset = starterPreset((await ensureMerchantProgram(db, merchantId)).mode);
   // A hidden card reward must be on sale at every branch, as on the programme page (T-31, #573 U-B).
   const hidden = rewardIsHidden(preset);
   const [menu, popular, ready, blocks] = await Promise.all([
