@@ -55,13 +55,14 @@ jobs:
           LABELS="$(tr ',' '\n' <<<"${LABEL_LIST}")"
           holds=()
           grep -qx 'do-not-merge' <<<"${LABELS}" && holds+=("do-not-merge")
-          if grep -qx 'review:changes-requested' <<<"${LABELS}"; then
-            # The deploy gate clears this label when the reviewer approved the head it merged at (#538).
+          # The deploy gate lifts this label with `review:skip`, or when the reviewer approved the head it
+          # merged at (#538); `review:skip` never lifts `do-not-merge`.
+          if grep -qx 'review:changes-requested' <<<"${LABELS}" && ! grep -qx 'review:skip' <<<"${LABELS}"; then
             reviews="$(get "${api}/pulls/${PR}/reviews?per_page=100")"
             [ "$(review_verdict "${HEAD}" <<<"${reviews}")" = "approved" ] || holds+=("review:changes-requested")
           fi
           if [ "${#holds[@]}" -eq 0 ]; then
-            echo "#${PR} carried review:changes-requested, but the reviewer approved ${HEAD:0:8}: nothing holds production."
+            echo "#${PR} carried review:changes-requested, lifted by review:skip or an approval of ${HEAD:0:8}: nothing holds production."
             exit 0
           fi
           list="$(IFS=,; echo "${holds[*]}")"; list="${list//,/, }"
