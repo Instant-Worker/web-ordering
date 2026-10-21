@@ -392,7 +392,12 @@ export function StyleTextEditor({
                 </div>
               </div>
 
-              {current?.lock ? (
+              {current?.lock === "registered" ? (
+                <div className="crm-texts-lock" role="note">
+                  <strong>Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.</strong>
+                  <span>Untuk mengubahnya, daftarkan teks baru di sana, lalu minta admin Servana memasukkan ID-nya.</span>
+                </div>
+              ) : current?.lock ? (
                 <div className="crm-texts-lock" role="note">
                   <strong>Dikunci karena WhatsApp lewat {current.lock === "meta" ? "Meta" : "Qontak"}.</strong>
                   <span>

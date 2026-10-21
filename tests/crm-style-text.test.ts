@@ -16,6 +16,7 @@ import {
   resetStyleText,
   saveStyleText,
   setProviderTemplate,
+  styleBodies,
 } from "@/server/crm/styles";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -76,7 +77,7 @@ describe("who may edit a text (#539, owner decision 3)", () => {
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: null, whatsAppProvider: "qontak" })).toBe("qontak");
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: null, whatsAppProvider: "meta" })).toBe("meta");
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: null, whatsAppProvider: "openwa" })).toBeNull();
-    expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "0f8e0c1a-1111-4222-8333-444455556666", whatsAppProvider: "openwa" })).toBe("qontak");
+    expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "0f8e0c1a-1111-4222-8333-444455556666", whatsAppProvider: "openwa" })).toBe("registered");
     expect(styleTextLock({ channel: "whatsapp", providerTemplateName: "  ", whatsAppProvider: "openwa" })).toBeNull();
   });
 });
@@ -171,7 +172,7 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     const registered = promoStyleKey("everyone", "formal");
     await setProviderTemplate(crm, menu.merchantId, { styleKey: registered }, QONTAK_ID, null, { requireUuid: true });
     await expect(saveStyleText(crm, menu.merchantId, { key: registered, channel: "whatsapp", subject: null, body: "Halo {{nama}}, kabar dari {{cabang}}." }, openwa)).rejects.toThrow(
-      /Dikunci/,
+      /sudah didaftarkan ke penyedia WhatsApp/,
     );
   });
 
@@ -205,5 +206,16 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     );
     const rows = await crm.selectFrom("crm_message_templates").select(["merchant_id", "body_edited_at"]).where("style_key", "=", key).execute();
     expect(rows.filter((r) => r.merchant_id === other.merchantId && r.body_edited_at)).toHaveLength(0);
+  });
+  it("previews the words the guest gets: the merchant's edit on its own channel, the default elsewhere (#555 review)", async () => {
+    const promoKey = promoStyleKey("everyone", "santai");
+    const edited = "Halo {{nama}}, ada kabar dari {{cabang}}. {{hadiah}}. Sampai ketemu!";
+    await saveStyleText(crm, other.merchantId, { key: promoKey, channel: "whatsapp", subject: null, body: edited }, openwa);
+    await saveStyleText(crm, other.merchantId, { key: promoStyleKey("everyone", "singkat"), channel: "email", subject: "Kabar dari {{cabang}}", body: edited }, openwa);
+    const bodies = await styleBodies(crm, other.merchantId);
+    expect(bodies.get(promoKey)).toBe(edited);
+    expect(bodies.get(promoStyleKey("everyone", "singkat"))).toBe(findStyle(promoStyleKey("everyone", "singkat"))!.body);
+    expect(bodies.size).toBe(MESSAGE_STYLES.length);
+    expect((await styleBodies(crm, menu.merchantId)).get(promoKey)).toBe(findStyle(promoKey)!.body);
   });
 });

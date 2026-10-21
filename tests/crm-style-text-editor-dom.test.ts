@@ -151,6 +151,13 @@ describe("Isi pesan editor (#539)", () => {
     expect(host.querySelector("iframe")!.getAttribute("srcdoc")).toContain("Selamat ulang tahun, Rani");
   });
 
+  it("locks a registered WhatsApp text without naming a provider (#555 review)", async () => {
+    await render([text({ lock: "registered" })]);
+    expect(area()).toBeNull();
+    expect(host.textContent).toContain("Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp.");
+    expect(host.textContent).not.toMatch(/Qontak|Meta/);
+  });
+
   it("shows a system text read-only", async () => {
     await render([text()]);
     const item = [...host.querySelectorAll(".crm-texts-item")].find((b) => b.textContent === "Kode verifikasi") as HTMLButtonElement;

@@ -273,6 +273,33 @@ export interface StyleSetup {
 }
 
 /** Every style with what this merchant has set up for it, for the platform's WhatsApp set-up page. */
+/**
+ * The body each style sends right now on one channel, keyed by style key:
+ * the merchant's edit (or a provider-frozen text) where there is one, the
+ * catalogue default otherwise. Previews read this so they show what the
+ * guest receives (#555 review).
+ */
+export async function styleBodies(
+  db: CrmConn,
+  merchantId: string,
+  channel: "whatsapp" | "email" = "whatsapp",
+): Promise<Map<string, string>> {
+  const rows = await db
+    .selectFrom("crm_message_templates")
+    .select(["style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name"])
+    .where("merchant_id", "=", merchantId)
+    .where("channel", "=", channel)
+    .where("style_key", "is not", null)
+    .execute();
+  const byKey = new Map(rows.map((r) => [r.style_key!, r]));
+  return new Map(
+    MESSAGE_STYLES.map((style) => {
+      const row = byKey.get(style.key);
+      return [style.key, row ? effectiveStyleText(row).body : style.body];
+    }),
+  );
+}
+
 export async function listStyleSetup(db: CrmConn, merchantId: string): Promise<StyleSetup[]> {
   const rows = await db
     .selectFrom("crm_message_templates")
@@ -479,6 +506,7 @@ async function styleTextRow(db: CrmConn, merchantId: string, key: string, channe
 const LOCK_MESSAGE: Record<Exclude<StyleTextLock, null>, string> = {
   qontak: "Dikunci karena WhatsApp lewat Qontak. Daftarkan teks baru di Qontak, lalu minta admin Servana memasukkan ID-nya.",
   meta: "Dikunci karena WhatsApp lewat Meta. Daftarkan teks baru di Meta, lalu minta admin Servana memasukkan namanya.",
+  registered: "Dikunci karena teks ini sudah didaftarkan ke penyedia WhatsApp. Daftarkan teks baru di sana, lalu minta admin Servana memasukkan ID-nya.",
 };
 
 /** A WhatsApp text under Qontak or Meta is refused before anything is written (QA smoke of #555: no row for a refused request). */
@@ -531,7 +559,7 @@ export async function saveStyleText(
     .where(sql<boolean>`coalesce(trim(provider_template_name), '') = ''`)
     .returning(styleTextColumns)
     .executeTakeFirst();
-  if (!saved) throw new CrmError(LOCK_MESSAGE.qontak, "conflict");
+  if (!saved) throw new CrmError(LOCK_MESSAGE.registered, "conflict");
   return toStyleText(style, input.channel, saved, options.provider);
 }
 
@@ -560,6 +588,6 @@ export async function resetStyleText(
     .where(sql<boolean>`coalesce(trim(provider_template_name), '') = ''`)
     .returning(styleTextColumns)
     .executeTakeFirst();
-  if (!saved) throw new CrmError(LOCK_MESSAGE.qontak, "conflict");
+  if (!saved) throw new CrmError(LOCK_MESSAGE.registered, "conflict");
   return { previous, text: toStyleText(style, input.channel, saved, options.provider) };
 }

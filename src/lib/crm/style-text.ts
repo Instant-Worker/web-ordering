@@ -75,7 +75,7 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
 }
 
 /** Why a text cannot be edited here, or null when it can. */
-export type StyleTextLock = "qontak" | "meta" | null;
+export type StyleTextLock = "qontak" | "meta" | "registered" | null;
 
 /**
  * Email texts are always editable. A WhatsApp text is editable only when the sender sends free text
@@ -89,5 +89,5 @@ export function styleTextLock(input: {
 }): StyleTextLock {
   if (input.channel === "email") return null;
   if (input.whatsAppProvider !== "openwa") return input.whatsAppProvider;
-  return input.providerTemplateName?.trim() ? "qontak" : null;
+  return input.providerTemplateName?.trim() ? "registered" : null;
 }

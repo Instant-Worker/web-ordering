@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const { MESSAGE_STYLES, findStyle, promoStyleKey, automationStyleKey, styleSubject } = await import("@/server/crm/styles");
-const { templateVariables } = await import("@/server/crm/messaging");
+const { sentSubject, templateVariables } = await import("@/server/crm/messaging");
 
 /*
  * #539: the approved texts of servana-design/pesan/teks-pesan.md (PM CRM, 20 Oct, 8 review changes).
@@ -84,5 +84,18 @@ describe("the approved message texts (#539)", () => {
     }
     // The check itself catches a subject that promises something.
     for (const bad of ["Diskon 10% di {{cabang}}", "Kopi gratis dari {{cabang}}", "{{hadiah}} untuk {{nama}}", "Potongan Rp10.000"]) expect(bad).toMatch(REWARD_WORDS);
+  });
+});
+
+describe("the subject an email goes out with (#555 review)", () => {
+  it("turns a line break in a filled-in name into a space, so no header can be added", () => {
+    const subject = sentSubject("Halo {{nama}}, kabar dari {{cabang}}", { nama: "Rani\r\nBcc: x@contoh.example", cabang: "Kemang\n" })!;
+    expect(subject).not.toMatch(/[\r\n]/);
+    expect(subject).toBe("Halo Rani Bcc: x@contoh.example, kabar dari Kemang");
+  });
+
+  it("leaves a clean subject as it is, and no subject as none", () => {
+    expect(sentSubject("Halo {{nama}}", { nama: "Rani" })).toBe("Halo Rani");
+    expect(sentSubject(null, { nama: "Rani" })).toBeNull();
   });
 });
