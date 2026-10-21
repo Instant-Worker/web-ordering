@@ -233,3 +233,35 @@ export function CancelledOrder({ order }: { order: PlacedOrder }) {
     </main>
   );
 }
+
+/**
+ * A Counter order's digital receipt (#402): the status page's look, with only what a paper receipt
+ * carries. No status polling, no feedback or game card, no member or points.
+ */
+export function CounterReceiptView({ order, storeName, timeZone, phoneMasked }: { order: PlacedOrder; storeName: string; timeZone: string; phoneMasked: string }) {
+  const { tenant, copy, locale } = useOrder();
+  const router = useMotionRouter();
+  const placed = new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "id-ID", { dateStyle: "medium", timeStyle: "short", timeZone }).format(new Date(order.placedAt));
+  return (
+    <main className="success-screen">
+      <span className="success-screen__seal" aria-hidden="true"><ReceiptText size={46} /></span>
+      <p className="eyebrow">{copy.receiptTitle}</p>
+      <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
+      <p className="success-screen__lead">{storeName} · {placed}</p>
+      <section className="success-card" aria-label={copy.yourItems}>
+        {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
+        <ul className="success-card__items">
+          {localizeOrderItems(order.items, locale).map((item, index) => (
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+          ))}
+        </ul>
+        <OrderBill order={order} copy={copy} totalLabel={order.nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
+      </section>
+      {/* Non-breaking space and hyphen: the masked number stays on one line at 390 px (#595). */}
+      <p className="success-screen__lead">{copy.receiptSentTo(phoneMasked.replace(/ /g, "\u00a0").replace(/-/g, "\u2011"))}</p>
+      <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>
+        {copy.browseMenu} <ChevronRight size={19} aria-hidden="true" />
+      </button>
+    </main>
+  );
+}

@@ -7,14 +7,15 @@ import { SETTING_FIELDS, SHOWN_FIELDS, crossCheck, readSettingsForm, type Settin
 
 /*
  * Studio settings that no code reads yet (#368): "Pesanan masuk" (Kasir menerima dulu) with its time
- * limit, "Tamu boleh membatalkan sebelum pesanan diterima" and "Kirim struk digital lewat". They are
- * hidden until they work, and a save of the page keeps whatever the merchant stored for them.
+ * limit, and "Tamu boleh membatalkan sebelum pesanan diterima". They are hidden until they work, and a
+ * save of the page keeps whatever the merchant stored for them. "Kirim struk digital lewat" is shown
+ * again since #402 (settings-receipt-channel-dom.test.ts).
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const HIDDEN: SettingKey[] = ["accept_mode", "accept_timeout_min", "customer_can_cancel", "receipt_channel"];
-const LABELS = ["Pesanan masuk", "Batas waktu kasir menerima", "Tamu boleh membatalkan sebelum pesanan diterima", "Kirim struk digital lewat"];
+const HIDDEN: SettingKey[] = ["accept_mode", "accept_timeout_min", "customer_can_cancel"];
+const LABELS = ["Pesanan masuk", "Batas waktu kasir menerima", "Tamu boleh membatalkan sebelum pesanan diterima"];
 
 const merchant: SettingValues = {
   web_ordering_mode: "order",
@@ -67,7 +68,7 @@ describe("settings no code reads yet", () => {
     document.body.innerHTML = "";
   });
 
-  it("are exactly the four the PM named, and still known to the server", () => {
+  it("are exactly the three still waiting, and still known to the server", () => {
     expect(SETTING_FIELDS.filter((field) => field.hidden).map((field) => field.key).sort()).toEqual([...HIDDEN].sort());
     expect(SHOWN_FIELDS.some((field) => HIDDEN.includes(field.key))).toBe(false);
   });
@@ -94,7 +95,7 @@ describe("settings no code reads yet", () => {
   });
 
   it("keep a store's own values when the store's page is saved", () => {
-    const overrides = { customer_can_cancel: false, receipt_channel: "email", payment_timeout_min: 20 } as const;
+    const overrides = { customer_can_cancel: false, payment_timeout_min: 20 } as const;
     act(() => root!.render(createElement(SettingsForm, { action: async () => ({}), merchant, overrides, storeId: "s1", version: 3 })));
     for (const label of LABELS) expect(host.textContent).not.toContain(label);
     const read = readSettingsForm(new FormData(host.querySelector("form")!), true);
@@ -104,7 +105,8 @@ describe("settings no code reads yet", () => {
   });
 
   it("never refuse a save of another setting", () => {
-    // "Kirim struk digital lewat: WhatsApp" stored, and the owner turns off "Wajib isi nomor HP".
+    // "Kirim struk digital lewat: WhatsApp" stored, and the owner turns off "Wajib isi nomor HP" (#402:
+    // a receipt goes to the guests who left a number).
     expect(crossCheck({ ...merchant, require_phone: false })).toBeNull();
     expect(crossCheck({ ...merchant, receipt_channel: "email", require_email: false })).toBeNull();
     // The rules on settings that are shown still hold.

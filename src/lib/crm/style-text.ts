@@ -26,14 +26,17 @@ export const STYLE_VARIABLES = {
   first_order: [NAMA, CABANG],
   points_expiring: [NAMA, CABANG, { key: "poin_hangus", label: "Poin hangus" }, { key: "berlaku_sampai", label: "Berlaku sampai" }, { key: "poin", label: "Saldo poin" }],
   tier_upgraded: [NAMA, CABANG, { key: "tier", label: "Level" }, { key: "poin", label: "Saldo poin" }],
+  // The digital receipt (#402): no name, since the cashier often types only the number.
+  receipt: [CABANG, { key: "no_pesanan", label: "Nomor pesanan" }, { key: "total", label: "Total" }, { key: "link", label: "Link struk" }],
 } as const satisfies Record<string, readonly StyleVariable[]>;
 
 export type StyleVariableSet = keyof typeof STYLE_VARIABLES;
 
-/** The chip set of a style key such as "promo.lapsed.santai" or "auto.tier_upgraded.formal". */
+/** The chip set of a style key such as "promo.lapsed.santai", "auto.tier_upgraded.formal" or "receipt.order.santai". */
 export function styleVariableSet(key: string): StyleVariableSet {
   const [group, kind] = key.split(".");
   if (group === "auto" && (kind === "first_order" || kind === "points_expiring" || kind === "tier_upgraded")) return kind;
+  if (group === "receipt") return "receipt";
   return "promo";
 }
 
@@ -50,14 +53,129 @@ export interface StyleTextInput {
   body: string;
 }
 
+/** Voucher variables: the named ones, and any other with "voucher" in its name. */
+const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
+export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
+
+/** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
+const LINK_TLDS = [
+  "com", "id", "net", "org", "io", "ly", "me", "link", "xyz", "app", "site", "shop", "store", "info", "biz",
+  "gl", "cc", "to", "co", "ai", "page", "online", "example", "tv", "us", "uk", "sg", "my", "asia", "club",
+  "top", "dev", "live", "tk", "ml", "ga", "cf", "gq", "website", "web", "space", "fun", "click",
+  "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza", "delivery",
+  // Short-link and country endings seen on promos (QA W-3): linktr.ee, youtu.be, rb.gy, bit.do, msha.ke, linkr.bio.
+  "ee", "be", "gy", "gd", "do", "ke", "bio", "gg", "la", "li", "ws", "im", "sh", "so", "ms", "pw", "ph", "vn",
+  "th", "au", "nz", "ca", "de", "fr", "nl", "jp", "kr", "cn", "hk", "tw", "ru",
+];
+/**
+ * Endings that are also ordinary words. Capitalised right after a dot ("kasih.Info", "Kemang.Info
+ * promo"), they are read as a sentence missing its space (QA V-4, W-4). Other endings written that way
+ * ("Kopi.Com", "NostroCafe.Id") are still links.
+ */
+const WORD_ENDINGS = new Set([
+  "me", "link", "app", "site", "shop", "store", "info", "page", "online", "example", "club", "top", "dev", "live", "web",
+  "website", "space", "fun", "click", "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza",
+  "delivery", "bio", "do", "so", "be", "la", "to", "my", "us",
+]);
+const TLD = LINK_TLDS.join("|");
+const NOT_AFTER = "(?<![\\p{L}\\p{N}])";
+const LABELS = "[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*";
+/** Where an ending stops: not before a letter, digit or hyphen, so "PB1.Co-working" is a word (Hermes on ea307c5e). */
+const ENDS = "(?![\\p{L}\\p{N}-])";
+/** A domain from the list, written as word.tld, with more labels or a path or not; not after a letter or digit. */
+const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})${ENDS}`, "giu");
+/**
+ * A domain written with a space after its dot and no path ("bit. ly"). A space after a full stop is
+ * also how a sentence ends, so only endings that are no word a struk would start a sentence with,
+ * in lowercase: not "info", "me" or "online", nor "ga" (Indonesian for "no") or "ml".
+ */
+const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.[ \\t]+(?:com|net|org|ly|io|gl|gd|co|cc|xyz|tk|cf|gq)${ENDS}`, "u");
+/** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */
+const NON_LATIN_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:(?!\\p{Script=Latin})\\p{L}){2,}${ENDS}`, "u");
+/** The same, only with a path after it, for text whose spaces around dots were closed. */
+const LISTED_DOMAIN_PATH = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:${TLD})/`, "iu");
+/**
+ * Any domain with a path (QA V-1 on #592): linktr.ee/x, youtu.be/x, rb.gy/x. The ending is any two or
+ * more letters written in lowercase, or in capitals up to four; a capitalised word is a name, so an
+ * address such as "Jl.Sudirman/Gg.Mawar" stays an address.
+ */
+const ANY_DOMAIN_PATH = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:\\p{Ll}{2,}|\\p{Lu}{2,4})/`, "u");
+const LINK_START = /https?:\/\/|www\.|wa\.me/i;
+/** Zero-width and other invisible format characters. */
+const INVISIBLE = /[\p{Cf}\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/gu;
+/** A dot written so a filter misses it (QA V-3): kopi[.]com, kopi(.)com, kopi [dot] com, kopi dot com, kopi titik com. */
+const WRITTEN_DOT = /\s*[[({<]\s*(?:\.|dot|titik)\s*[\])}>]\s*|(?<=\p{L})\s+(?:dot|titik)\s+(?=\p{L})/giu;
+
+/**
+ * A domain from the list with no path, read as a link unless it is a sentence missing the space after
+ * its full stop (QA V-4, W-4): a capitalised ending that is a word ("kasih.Info", "Kemang.Info"), or any
+ * capitalised ending after a lowercase word, is a sentence. "kopi.com", "KOPI.COM", "Kopi.COM" and
+ * "Kopi.Com" are links.
+ */
+function hasListedDomain(text: string): boolean {
+  for (const m of text.matchAll(LISTED_DOMAIN)) {
+    const [, front, ending] = m;
+    const capitalised = /^\p{Lu}\p{Ll}+$/u.test(ending);
+    const sentence = capitalised && (WORD_ENDINGS.has(ending.toLowerCase()) || /^\p{Ll}+$/u.test(front.split(".").pop()!));
+    if (!sentence) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the text carries a link, however it is written (QA Q-1, V-1, V-3 on #592): full-width or
+ * zero-width characters, a dot written as [.] or "dot" or "titik", spaces around ".", ":" and "/", or
+ * letters spaced out ("h t t p s"). Three readings:
+ * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".";
+ * - `near` also closes spaces before "." and around "/" and ":". It catches a domain from the list
+ *   ("bit.ly", "bit .ly", "kopi.com"), one with a space after its dot and an ending no sentence starts
+ *   with ("bit. ly"), one with a non-Latin ending ("kopi.рф"), and any domain with a path
+ *   ("linktr .ee/x"). Otherwise a space after a full stop is kept, so "dll. dan/atau" stays a sentence;
+ * - `compact` closes every space around ".", ":" and "/" and joins spaced-out letters. It catches
+ *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
+ *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
+ */
+export function hasWrittenLink(text: string): boolean {
+  const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ").replace(WRITTEN_DOT, ".");
+  const near = tight.replace(/\s+\./g, ".").replace(/\s*([:/])\s*/g, "$1");
+  const compact = tight
+    .replace(/(?<![\p{L}\p{N}])(?:\p{L}[ \t]+){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[ \t]+/g, ""))
+    .replace(/\s*([.:/])\s*/g, "$1");
+  return (
+    LINK_START.test(compact) ||
+    hasListedDomain(near) ||
+    SPACED_DOMAIN.test(near) ||
+    NON_LATIN_DOMAIN.test(near) ||
+    ANY_DOMAIN_PATH.test(near) ||
+    LISTED_DOMAIN_PATH.test(compact)
+  );
+}
+
+/**
+ * Why a struk text carries what a struk may not: a voucher variable or a written link (PM ordering on
+ * #592, P-3). Null when it is clean. Checked on save and again when a struk is sent. Promo words with
+ * neither may be saved (PM, Q-4); Studio asks for none on the struk's card.
+ */
+export function receiptTextError(subject: string | null, body: string): string | null {
+  const text = `${subject ?? ""} ${body}`;
+  const voucher = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  return voucher || hasWrittenLink(text) ? RECEIPT_TEXT_REFUSED : null;
+}
+
 /**
  * Why this text cannot be saved, in the words the editor shows, or null when it can. Only what would
  * break the message is refused (canvas v61, OpenWA only): a variable the style does not know, a broken
  * {{ }}, an empty text, more than 1,024 characters, and an email without a subject. A text may end with
  * a variable or a link; the defaults start and end with words as a writing style, not a rule.
  */
-export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[]): string | null {
+export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[], kind?: StyleVariableSet): string | null {
   const body = input.body.trim();
+  // The struk's own rule first, so a voucher variable reads as what it is, not as an unknown chip. The
+  // kind comes from the style key (`styleVariableSet`), not from which list was passed (review of #592).
+  if (kind === "receipt") {
+    const refused = receiptTextError(input.channel === "email" ? input.subject : null, body);
+    if (refused) return refused;
+  }
   const known = new Set(variables.map((v) => v.key));
   const texts = input.channel === "email" ? `${input.subject ?? ""} ${body}` : body;
   const unknown = placeholders(texts).find((key) => !known.has(key));

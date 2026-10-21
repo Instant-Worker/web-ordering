@@ -2828,3 +2828,33 @@ select.c-input {
   color: var(--c-warn);
   font-weight: 600;
 }
+
+/* ------------------------------------------------------------------ WhatsApp receipt on Lunas (#402) */
+
+.c-wa-receipt {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
+  margin-top: 8px;
+  text-align: left;
+}
+
+.c-wa-receipt-label {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--c-ink-2);
+}
+
+.c-wa-receipt-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.c-success p.c-wa-receipt-note,
+.c-wa-receipt-note {
+  min-height: 1.4em;
+  font-size: 13px;
+  color: var(--c-ink-2);
+}

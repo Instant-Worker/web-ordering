@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
+import { WhatsAppReceipt } from "./WhatsAppReceipt";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { IconCheck } from "./icons";
@@ -81,6 +82,7 @@ export function PaySheet({
   target: initialTarget,
   prepare,
   warning = null,
+  receiptPhone = null,
   onClose,
 }: {
   title: string;
@@ -90,6 +92,8 @@ export function PaySheet({
   warning?: string | null;
   /** Makes the order the payment is for (first payment of a new cart). Null when it could not. */
   prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
+  /** The cart's "No. HP pelanggan (poin)", offered for the WhatsApp receipt once paid (#402). */
+  receiptPhone?: string | null;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
 }) {
   const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
@@ -373,6 +377,8 @@ export function PaySheet({
             qris={Boolean(finished.qris)}
             recheck={finished.qris?.printPending ? () => client.get<QrisAnswer>(`payments/${finished.qris!.id}`) : undefined}
           />
+          {/* One order: its receipt by WhatsApp. A table bill (several orders) is not offered yet (D4 of the #402 plan). */}
+          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} /> : null}
         </div>
       </Sheet>
     );

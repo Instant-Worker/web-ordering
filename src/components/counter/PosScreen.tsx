@@ -514,6 +514,7 @@ export function PosScreen() {
           title={`Bayar · ${CHANNEL_LABEL[channel]}`}
           due={totals.grandTotal}
           target={null}
+          receiptPhone={phone}
           prepare={async () => {
             const order = await placeOrder();
             return order ? { target: { orderId: order.id } as PayTarget, due: order.outstanding } : null;

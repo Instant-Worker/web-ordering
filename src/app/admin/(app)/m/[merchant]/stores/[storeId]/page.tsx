@@ -8,6 +8,7 @@ import { HoursEditor } from "@/components/admin/HoursEditor";
 import { SettingsForm } from "@/components/admin/SettingsForm";
 import { StoreTabs, storePageTab } from "@/components/admin/StoreTabs";
 import { hasPermission } from "@/server/auth/policy";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -530,7 +531,7 @@ export default async function StorePage({
           storeId={storeId}
           version={settings.version}
           disabled={!canWrite}
-          locked={lockedSettingKeys((code) => hasPermission(access, code))}
+          locked={lockedSettingKeys((code) => hasPermission(access, code), whatsAppReceiptsAvailable())}
         />
       </section>
       )}

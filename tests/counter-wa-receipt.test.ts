@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { receiptField, receiptFieldStart } from "@/lib/counter/receipt";
+
+/*
+ * "Kirim struk ke WA (no. HP)" on the Lunas screen (#402): one field for the receipt and the points,
+ * at most two taps after payment. What it says before and after the tap.
+ */
+describe("the Lunas screen's WhatsApp receipt field", () => {
+  it("takes the cart's number, so a cashier who typed it once only taps Kirim", () => {
+    expect(receiptField({ typed: "0812 3456 7890", available: true, online: true })).toEqual({ phone: "+6281234567890", invalid: false, button: "Kirim", note: null, disabled: false });
+  });
+
+  it("still saves the number for points when WhatsApp is not connected, and says so", () => {
+    expect(receiptField({ typed: "081234567890", available: false, online: true })).toMatchObject({ button: "Simpan no. HP", note: "Struk WA belum aktif. Nomor tetap dicatat untuk poin.", disabled: false });
+  });
+
+  it("asks for a valid number and a connection before the tap", () => {
+    expect(receiptField({ typed: "", available: true, online: true })).toMatchObject({ phone: null, invalid: false, disabled: true });
+    expect(receiptField({ typed: "12", available: true, online: true })).toMatchObject({ phone: null, invalid: true, disabled: true });
+    expect(receiptField({ typed: "081234567890", available: true, online: false })).toMatchObject({ disabled: true, note: "Perlu internet untuk kirim struk." });
+  });
+
+  it("says what happened, honestly: queued, already sent, or only saved", () => {
+    // Queued is not delivered: never a bare "Struk dikirim" (review of #592).
+    expect(receiptField({ typed: "081234567890", available: true, online: true, outcome: "queued" }).note).toBe("Struk masuk antrean ke 0812-3456-7890.");
+    expect(receiptField({ typed: "081234567890", available: true, online: true, outcome: "already_sent" }).note).toBe("Struk ke nomor ini sudah diminta tadi, tidak dikirim lagi.");
+    expect(receiptField({ typed: "081234567890", available: false, online: true, outcome: "unavailable" }).note).toBe("Nomor dicatat untuk poin. Struk WA belum aktif.");
+    // WhatsApp is connected, but CRM will not message this guest (erased, inactive, opted out).
+    expect(receiptField({ typed: "081234567890", available: true, online: true, outcome: "unavailable" }).note).toBe("Struk tidak bisa dikirim ke nomor ini. Nomor tetap dicatat untuk poin.");
+    for (const outcome of ["queued", "already_sent", "unavailable", "table_bill", "failed"] as const) {
+      expect(receiptField({ typed: "081234567890", available: true, online: true, outcome }).note).not.toMatch(/^Struk dikirim/);
+    }
+    // A server fault is not blamed on the number, and Kirim stays on for another try (review 5599799705).
+    const failed = receiptField({ typed: "081234567890", available: true, online: true, outcome: "failed" });
+    expect(failed.note).toBe("Struk belum bisa dikirim, coba lagi. Nomor tetap dicatat untuk poin.");
+    expect(failed.note).not.toContain("nomor ini");
+    expect(failed.disabled).toBe(false);
+    // An order on a table's bill: the bill is named, not the number (#598, review 5599866030).
+    const bill = receiptField({ typed: "081234567890", available: true, online: true, outcome: "table_bill" });
+    expect(bill.note).toBe("Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.");
+    expect(bill.disabled).toBe(true);
+  });
+
+  it("starts with the cart's number as the cashier reads it, not +62 (#595)", () => {
+    expect(receiptFieldStart("+6281200059201")).toBe("0812-0005-9201");
+    expect(receiptFieldStart(null)).toBe("");
+    expect(receiptField({ typed: receiptFieldStart("+6281200059201"), available: true, online: true }).phone).toBe("+6281200059201");
+  });
+
+  it("turns Kirim off once that number has its answer, so a second tap cannot look like a second struk (#595)", () => {
+    for (const outcome of ["queued", "already_sent", "unavailable"] as const) {
+      expect(receiptField({ typed: "081234567890", available: true, online: true, outcome }).disabled, outcome).toBe(true);
+    }
+    // A corrected number has no answer yet: Kirim is on again.
+    expect(receiptField({ typed: "081234567891", available: true, online: true }).disabled).toBe(false);
+  });
+});

@@ -217,6 +217,9 @@ function ServerCheckout({
   // Stamp mode (#405): the phone field says stempel.
   const stampMode = loyalty?.mode === "stamps";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
+  // "Struk dikirim ke WhatsApp …" only where a struk will go: WhatsApp receipts on, not a test order, and
+  // not an order on a table's bill, which gets none until a bill receipt page exists (#598).
+  const receiptHint = Boolean(entry.whatsAppReceipt) && tenant.testMode !== "on" && !(serviceMode && tenant.guestPayment?.[serviceMode] === "bill");
   const signedIn = memberReady(loyalty);
   const [voucherDraft, setVoucherDraft] = useState("");
   const [voucherDraftError, setVoucherDraftError] = useState(false);
@@ -544,7 +547,7 @@ function ServerCheckout({
             placeholder={phoneRequired ? copy.phonePlaceholderRequired : copy.phonePlaceholder}
             required={phoneRequired}
             aria-invalid={phoneError || phoneMissing || undefined}
-            aria-describedby="customer-phone-hint"
+            aria-describedby={receiptHint ? "customer-phone-hint customer-phone-receipt" : "customer-phone-hint"}
           />
           <small id="customer-phone-hint" className={phoneError || phoneMissing ? "text-field__hint text-field__hint--error" : "text-field__hint"} aria-live="polite">
             {phoneMissing
@@ -557,6 +560,11 @@ function ServerCheckout({
                     ? copy.phoneHintStamps
                     : copy.phoneHint}
           </small>
+          {receiptHint ? (
+            <small id="customer-phone-receipt" className="text-field__hint">
+              {copy.phoneReceiptHint}
+            </small>
+          ) : null}
         </label>
         )}
       </section>

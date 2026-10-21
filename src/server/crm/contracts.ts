@@ -53,6 +53,11 @@ export interface OrderSnapshot {
   items: OrderSnapshotItem[];
   /** Who a message about this order says it is from ({{cabang}}, ADR-069). */
   senderName?: string;
+  /**
+   * WhatsApp receipts due for this order (#402), decided by the ordering side: the number and the link
+   * to the receipt. CRM queues each one once per order and number.
+   */
+  receipts?: { phone: string; link: string }[];
 }
 
 /**

@@ -21,7 +21,7 @@ import {
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
-import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames } from "@/server/crm-bridge";
+import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
@@ -237,7 +237,7 @@ function editorSample(sender: string, now: Date): EditorSample {
   const until = formatDateId(expiresAt);
   const identity = { senderName: sender, address: null, contact: null };
   return {
-    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver" },
+    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", no_pesanan: "A-012", total: formatIdr(40_000), link: `${SAMPLE_SITE}/struk` },
     rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
     rewardEmail: rewardSentence(program, { code, expiresAt }),
     code,
@@ -287,7 +287,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
-    promoGate(crm, new Date()),
+    // In the branches' own time, as the dispatcher sends (Hermes on #576).
+    merchantTimeZones(getDb(), merchantId).then((zones) => promoGate(crm, new Date(), zones)),
   ]);
   const reports = new Map(
     storeScope

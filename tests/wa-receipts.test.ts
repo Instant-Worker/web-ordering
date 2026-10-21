@@ -1,0 +1,298 @@
+import { describe, expect, it } from "vitest";
+import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
+import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
+import { STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
+import {
+  RECEIPT_TOKEN_LENGTH,
+  counterReceiptLink,
+  newReceiptToken,
+  receiptBaseUrl,
+  statusPageLink,
+  whatsAppReceiptsAvailable,
+} from "@/server/receipts/links";
+
+/*
+ * WhatsApp receipts (#402, servana-design/pesan/teks-pesan.md section 3, approved in
+ * servana-crm/review-teks-pesan-v58.md c): the texts, the variables they use and the links they carry.
+ */
+
+describe("receipt texts", () => {
+  it("are the two approved styles, word for word, and transactional", () => {
+    expect(findStyle(receiptStyleKey("santai"))).toMatchObject({
+      purpose: "transactional",
+      body: "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.",
+    });
+    expect(findStyle(receiptStyleKey("formal"))).toMatchObject({
+      purpose: "transactional",
+      body: "Terima kasih atas pesanan Anda di {{cabang}}. Struk pesanan {{no_pesanan}} sebesar {{total}} dapat dilihat di {{link}}. Terima kasih.",
+    });
+    // A style key the template table accepts (0079: three dot-separated parts).
+    for (const style of MESSAGE_STYLES) expect(style.key).toMatch(/^[a-z_]{1,20}\.[a-z_]{1,30}\.[a-z_]{1,20}$/);
+  });
+
+  it("use no name, no promo and only known variables", () => {
+    for (const key of [receiptStyleKey("santai"), receiptStyleKey("formal")]) {
+      const style = findStyle(key)!;
+      // The cashier often types only the number (teks-pesan.md: no {{nama}}).
+      expect(style.body).not.toContain("{{nama}}");
+      expect(style.body).not.toContain("{{hadiah}}");
+      // No points balance in a receipt, in either text (PM ordering, #592).
+      expect(`${style.subject ?? ""} ${style.body}`).not.toMatch(/poin|point|saldo/i);
+      expect(() => validateTemplate({ name: style.label, channel: "whatsapp", purpose: style.purpose, subject: null, body: style.body })).not.toThrow();
+    }
+  });
+
+  it("fill the order number, the total and the link", () => {
+    expect(TEMPLATE_VARIABLES.map((v) => v.key)).toEqual(expect.arrayContaining(["link", "no_pesanan", "total"]));
+    const body = renderTemplate(findStyle(receiptStyleKey("santai"))!.body, {
+      cabang: "Nostro Cafe",
+      no_pesanan: "A-012",
+      total: "Rp40.000",
+      link: "https://order.example.com/order/nostro-cafe/status/abc",
+    });
+    expect(body).toBe("Makasih sudah mampir ke Nostro Cafe! Struk pesanan A-012 (Rp40.000) bisa dilihat di https://order.example.com/order/nostro-cafe/status/abc ya.");
+  });
+});
+
+describe("receipt links", () => {
+  it("use ORDER_BASE_URL only, never a guessed address", () => {
+    expect(receiptBaseUrl({ ORDER_BASE_URL: "https://order.example.com/" })).toBe("https://order.example.com");
+    expect(receiptBaseUrl({ ORDER_BASE_URL: "http://localhost:3000" })).toBe("http://localhost:3000");
+    expect(receiptBaseUrl({})).toBeNull();
+    expect(receiptBaseUrl({ ORDER_BASE_URL: "  " })).toBeNull();
+    expect(receiptBaseUrl({ ORDER_BASE_URL: "ftp://order.example.com" })).toBeNull();
+    expect(receiptBaseUrl({ ORDER_BASE_URL: "not a url" })).toBeNull();
+  });
+
+  it("point a web order at its status page and a Counter order at its token page", () => {
+    const base = "https://order.example.com";
+    expect(statusPageLink(base, "nostro-cafe", "0b9c2f8e-0000-4000-8000-000000000001")).toBe(
+      "https://order.example.com/order/nostro-cafe/status/0b9c2f8e-0000-4000-8000-000000000001",
+    );
+    expect(counterReceiptLink(base, "nostro-cafe", "AbC_dEf-123")).toBe("https://order.example.com/order/nostro-cafe/struk/AbC_dEf-123");
+  });
+
+  it("make long random URL-safe tokens, not order numbers", () => {
+    const tokens = new Set(Array.from({ length: 200 }, () => newReceiptToken()));
+    expect(tokens.size).toBe(200);
+    for (const token of tokens) expect(token).toMatch(new RegExp(`^[A-Za-z0-9_-]{${RECEIPT_TOKEN_LENGTH}}$`));
+    expect(RECEIPT_TOKEN_LENGTH).toBeGreaterThanOrEqual(32);
+  });
+
+  it("are available only with a WhatsApp sender and a public address", () => {
+    const live = { CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "https://wa.example.com", OPENWA_API_KEY: "k", OPENWA_SESSION_ID: "s", ORDER_BASE_URL: "https://order.example.com" };
+    expect(whatsAppReceiptsAvailable({ ...live, NODE_ENV: "production" })).toBe(true);
+    expect(whatsAppReceiptsAvailable({ ORDER_BASE_URL: "https://order.example.com", NODE_ENV: "production" })).toBe(false);
+    expect(whatsAppReceiptsAvailable({ ...live, ORDER_BASE_URL: "", NODE_ENV: "production" })).toBe(false);
+    // Development's fake sender counts, so the flow can be tried end to end.
+    expect(whatsAppReceiptsAvailable({ ORDER_BASE_URL: "http://localhost:3000", NODE_ENV: "development" })).toBe(true);
+    expect(whatsAppReceiptsAvailable({ ORDER_BASE_URL: "http://localhost:3000", NODE_ENV: "development", CRM_MESSAGE_SENDER: "off" })).toBe(false);
+  });
+});
+
+describe("the owner's struk text: no promo, no link (PM ordering on #592, P-3)", () => {
+  const RECEIPT = STYLE_VARIABLES.receipt;
+  const REFUSED = "Struk tidak boleh berisi promo atau link.";
+  const ok = "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.";
+
+  it("refuses a voucher variable or a link on save, on WhatsApp and in an email subject", () => {
+    for (const extra of [
+      "Pakai kode {{kode_voucher}} ya.",
+      "Diskon {{nilai_voucher}} buat kamu.",
+      "Berlaku sampai {{berlaku_sampai}}.",
+      "Dapat {{hadiah}} nih.",
+      "Kode {{voucher_baru}} juga.",
+      "Pesan lagi di https://contoh.id ya.",
+      "Lihat http://contoh.id ya.",
+      "Mampir ke www.contoh.id ya.",
+      "Chat kami di wa.me/6281234567890 ya.",
+      "Chat kami di WA.ME/6281234567890 ya.",
+    ]) {
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${extra}` }, RECEIPT, "receipt"), extra).toBe(REFUSED);
+      expect(styleTextError({ channel: "email", subject: `Struk ${extra}`, body: ok }, RECEIPT, "receipt"), extra).toBe(REFUSED);
+    }
+  });
+
+  it("accepts the default texts, a text with its own chips, and leaves promo texts free to carry both", () => {
+    for (const key of [receiptStyleKey("santai"), receiptStyleKey("formal")]) {
+      const style = findStyle(key)!;
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: style.body }, RECEIPT, "receipt")).toBeNull();
+      expect(styleTextError({ channel: "email", subject: style.subject, body: style.body }, RECEIPT, "receipt")).toBeNull();
+    }
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Sampai jumpa lagi.` }, RECEIPT, "receipt")).toBeNull();
+    // Words that only look like the rule's: "www" without a dot, "wa me", "http" without "://".
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Kopi www enak, wa me senang, http itu protokol.` }, RECEIPT, "receipt")).toBeNull();
+    // A promo may carry a voucher and a link: the rule is the struk's alone.
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kak {{nama}}, pakai {{kode_voucher}} di https://contoh.id ya." }, STYLE_VARIABLES.promo, "promo")).toBeNull();
+  });
+});
+
+describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () => {
+  const ok = "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.";
+  const refused = (extra: string) => receiptTextError(null, `${ok} ${extra}`);
+
+  it("refuses every way QA wrote a link: bare domains, spaced, split letters, zero-width and full-width", () => {
+    for (const extra of [
+      "Promo di bit.ly/promo10 ya.",
+      "Cek bit.ly ya.",
+      "Lihat contoh.example/promo ya.",
+      "Mampir ke www .x ya.",
+      "Buka https ://x ya.",
+      "Buka h t t p s://x ya.",
+      "Chat wa. me/6281234567890 ya.",
+      "Mampir ke w\u200Bww.x ya.",
+      "Mampir ke ｗｗｗ．x ya.",
+      "Belanja di tokokopi.co.id ya.",
+      "Belanja di kopi.my.id/menu ya.",
+      "Lihat promo.shop ya.",
+      "Kunjungi Kopi.COM ya.",
+      "Lihat bit. ly/promo10 ya.",
+      "Kirim ke promo@kopi.com ya.",
+      // Hermes's probe B (review 5600712399).
+      "Promo di bit.ly/promo-nostro ya.",
+      "Follow instagram.com/nostrocafe ya.",
+      "Gabung t.me/nostrocafe ya.",
+      "Lihat nostro-cafe.id/promo ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // The subject is read the same way.
+    expect(receiptTextError("Struk di bit.ly/x", ok)).toBe("Struk tidak boleh berisi promo atau link.");
+  });
+
+  it("leaves ordinary abbreviations, amounts and sentences alone", () => {
+    for (const extra of [
+      "Alamat Jl.Sudirman No.5.",
+      "Total Rp40.000 sudah lunas.",
+      "Transfer a.n. Kopi Senja.",
+      "Kopi, teh, dll. tersedia.",
+      "Kasir: Budi S.Kom.",
+      "Terima kasih. Info lebih lanjut di kasir.",
+      "Sampai jumpa. Online juga bisa pesan.",
+      "Makasih ya. Me time dulu.",
+      "Buka 08.00 s.d. 22.00 WIB.",
+      "Promo akhir pekan untuk semua menu.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+
+  it("refuses any domain with a path, whatever its ending (QA V-1)", () => {
+    for (const extra of [
+      "Cek linktr.ee/nostrocafe ya.",
+      "Lihat linkr.bio/nostro ya.",
+      "Tonton youtu.be/abc123 ya.",
+      "Buka rb.gy/x1y2 ya.",
+      "Buka is.gd/abc ya.",
+      "Buka bit.do/abc ya.",
+      "Buka msha.ke/nostro ya.",
+      "Buka linktr .ee / nostrocafe ya.",
+      "Buka YOUTU.BE/abc ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+  });
+
+  it("reads a dot written to slip past a filter as a dot (QA V-3)", () => {
+    for (const extra of [
+      "Mampir ke kopi[.]com ya.",
+      "Mampir ke kopi(.)com ya.",
+      "Mampir ke kopi [dot] com ya.",
+      "Mampir ke kopi dot com ya.",
+      "Mampir ke kopi titik com ya.",
+      "Mampir ke kopi DOT com ya.",
+      "Cek linktr[.]ee/nostrocafe ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // The words on their own stay words.
+    for (const extra of ["Antar ke titik jemput ya.", "Dot kopi kami lucu.", "Titik kumpul di depan kasir."]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+
+  it("reads a capitalised word after a full stop with no space as a sentence, a domain otherwise (QA V-4)", () => {
+    for (const extra of ["Terima kasih.Info lebih lanjut di kasir.", "Sampai jumpa.Online juga bisa pesan.", "Makasih ya.Me time dulu."]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+    for (const extra of ["Mampir ke kopi.info ya.", "Mampir ke KOPI.COM ya.", "Mampir ke Kopi.Com ya.", "Mampir ke NostroCafe.Com ya."]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+  });
+
+  it("refuses a listed domain with a space around its dot, and a non-Latin ending (Hermes on ea307c5e)", () => {
+    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com ya.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // A hyphenated word, and sentences whose next word only looks like an ending.
+    for (const extra of [
+      "Harga sudah termasuk PB1.Co-working space di lantai 2.",
+      "Kopi.Co-op kami buka pagi.",
+      "Makasih. ga usah bawa struk kertas.",
+      "Sampai jumpa. me time dulu.",
+      "Terima kasih. info promo di kasir.",
+      "Ukuran 250. ml per gelas.",
+      "Mampir ke Kemang.Info promo di kasir.",
+      "Lewat Kemang.Online juga bisa.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+
+  it("leaves addresses, amounts and abbreviations with a slash alone", () => {
+    for (const extra of [
+      "Alamat Jl.Sudirman/Gg.Mawar No.5/7.",
+      "Alamat Jl. Melati / Gg. Mawar.",
+      "Harga Rp40.000/porsi.",
+      "No.12/A, PT Kopi Tbk./cabang.",
+      "Kasir: Budi S.Kom/S.T.",
+      "Buka 08.00 s.d./hingga 22.00.",
+      "Kopi, teh, dll. dan/atau roti.",
+      "Pesan 2 times/hari.",
+      "Bayar a.n./atas nama Kopi Senja.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+});
+
+describe("the struk's resolver (one for the relay and the cashier)", async () => {
+  const { orderReceiptGate, receiptStep } = await import("@/server/receipts/state");
+  const order = { isTest: false, status: "completed", paymentStatus: "paid", tableSessionId: null };
+
+  it("gates the order the same way for both", () => {
+    expect(orderReceiptGate(order, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, paymentStatus: "paid_by_partner" }, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, paymentStatus: "partially_refunded" }, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, isTest: true }, true)).toBe("test_order");
+    expect(orderReceiptGate({ ...order, paymentStatus: "refunded" }, true)).toBe("refunded");
+    expect(orderReceiptGate({ ...order, status: "refunded", paymentStatus: "partially_refunded" }, true)).toBe("refunded");
+    for (const paymentStatus of ["unpaid", "pending", "pay_at_counter", "on_bill"]) expect(orderReceiptGate({ ...order, paymentStatus }, true)).toBe("not_paid");
+    expect(orderReceiptGate({ ...order, status: "cancelled" }, true)).toBe("cancelled");
+    expect(orderReceiptGate({ ...order, status: "expired" }, true)).toBe("expired");
+    expect(orderReceiptGate({ ...order, status: "pending_payment" }, true)).toBe("not_paid");
+    expect(orderReceiptGate(order, false)).toBe("whatsapp_off");
+    expect(orderReceiptGate({ ...order, tableSessionId: "t" }, true)).toBe("table_bill");
+    // A refusal comes before WhatsApp's state, which comes before the bill.
+    expect(orderReceiptGate({ ...order, paymentStatus: "unpaid", tableSessionId: "t" }, false)).toBe("not_paid");
+    expect(orderReceiptGate({ ...order, tableSessionId: "t" }, false)).toBe("whatsapp_off");
+  });
+
+  it("never lets an existing message trap the cashier, and never lets the relay revive one", () => {
+    const table: [string | undefined, string, string][] = [
+      [undefined, "queue", "queue"],
+      ["queued", "keep", "keep"],
+      ["sent", "keep", "keep"],
+      ["delivered", "keep", "keep"],
+      ["read", "keep", "keep"],
+      ["failed", "keep", "requeue"],
+      ["suppressed", "keep", "replace"],
+      ["holdout", "keep", "replace"],
+    ];
+    for (const [status, relay, cashier] of table) {
+      const message = status ? { status } : undefined;
+      expect(receiptStep(message, "relay"), String(status)).toBe(relay);
+      expect(receiptStep(message, "cashier"), String(status)).toBe(cashier);
+    }
+  });
+});

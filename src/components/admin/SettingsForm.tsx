@@ -9,6 +9,8 @@ import {
   SETTING_GROUPS,
   SHOWN_FIELDS,
   SHOWN_STORE_FIELDS,
+  shownChoice,
+  shownOptions,
   type SettingField,
   type SettingKey,
   type SettingValue,
@@ -35,7 +37,10 @@ function describe(field: SettingField, value: SettingValue): string {
   if ((value === null || value === "") && kind.type === "url") return "Tidak ada";
   if (value === null || value === "") return "Tidak dibatasi";
   if (kind.type === "bool") return value ? "Ya" : "Tidak";
-  if (kind.type === "enum") return kind.options.find((option) => option.value === value)?.label ?? String(value);
+  if (kind.type === "enum") {
+    const shown = shownChoice(kind.options, String(value));
+    return kind.options.find((option) => option.value === shown)?.label ?? String(value);
+  }
   if (kind.type === "int" && kind.unit) return `${value} ${kind.unit}`;
   return String(value);
 }
@@ -54,33 +59,36 @@ function Control({ field, value, disabled }: { field: SettingField; value: Setti
       </label>
     );
   }
-  if (kind.type === "enum" && kind.options.length <= 3 && kind.options.every((o) => o.label.length <= 26)) {
-    return (
-      <div className="studio-segments" role="radiogroup" aria-label={field.label}>
-        {kind.options.map((option) => (
-          <label key={option.value}>
-            <input
-              type="radio"
-              name={field.key}
-              value={option.value}
-              defaultChecked={value === option.value}
-              disabled={disabled}
-            />
-            <span>{option.label}</span>
-          </label>
-        ))}
-      </div>
-    );
-  }
   if (kind.type === "enum") {
+    const options = shownOptions(kind.options);
+    const stored = String(value ?? "");
+    const shown = shownChoice(kind.options, stored);
+    // A stored hidden choice shows as what it does; this marker keeps it unless another is picked.
+    const kept = shown !== stored && <input type="hidden" name={`kept:${field.key}`} value={stored} disabled={disabled} />;
+    if (options.length <= 3 && options.every((o) => o.label.length <= 26)) {
+      return (
+        <div className="studio-segments" role="radiogroup" aria-label={field.label}>
+          {kept}
+          {options.map((option) => (
+            <label key={option.value}>
+              <input type="radio" name={field.key} value={option.value} defaultChecked={shown === option.value} disabled={disabled} />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      );
+    }
     return (
-      <select id={id} name={field.key} defaultValue={String(value ?? "")} disabled={disabled}>
-        {kind.options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <>
+        {kept}
+        <select id={id} name={field.key} defaultValue={shown} disabled={disabled}>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </>
     );
   }
   if (kind.type === "int") {

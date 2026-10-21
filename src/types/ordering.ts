@@ -97,6 +97,11 @@ export interface OrderEntry {
    * field, since the server refuses a note then (#367). Absent means notes are allowed, the default.
    */
   itemNotes?: boolean;
+  /**
+   * A paid order's struk goes to the WhatsApp number given at checkout at this store (#592): its
+   * "Kirim struk digital lewat" is WhatsApp and WhatsApp can send. Absent when it does not.
+   */
+  whatsAppReceipt?: true;
 }
 
 export interface TableServiceOptions {

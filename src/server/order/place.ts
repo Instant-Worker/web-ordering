@@ -465,8 +465,15 @@ export interface PlacedGuestOrder {
   nothingDue: boolean;
 }
 
-/** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
-export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId: string): Promise<PlacedGuestOrder | null> {
+/** The orders a guest's status page serves: their own, placed on the web or at a table QR. */
+const GUEST_ORDER_SOURCES = ["web", "qr_table"];
+
+/**
+ * What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices.
+ * `sources` widens it for the Counter receipt page (#402), which reaches
+ * a Counter order only through its receipt token.
+ */
+export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId: string, sources: readonly string[] = GUEST_ORDER_SOURCES): Promise<PlacedGuestOrder | null> {
   const order = await db
     .selectFrom("orders as o")
     .leftJoin("dining_tables as t", "t.id", "o.table_id")
@@ -492,7 +499,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     ])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
-    .where("o.source", "in", ["web", "qr_table"])
+    .where("o.source", "in", [...sources])
     .executeTakeFirst();
   if (!order) return null;
   const [items, charges, discounts, payment, pendingRefund] = await Promise.all([

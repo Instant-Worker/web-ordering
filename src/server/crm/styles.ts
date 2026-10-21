@@ -148,6 +148,21 @@ const ACCOUNT_BODIES: Record<
   },
 };
 
+/**
+ * The WhatsApp receipt (#402, teks-pesan.md section 3): transactional, no promo, and no {{nama}},
+ * since the cashier often types only the number. Santai or Formal follows the merchant's first-order
+ * thank-you message.
+ */
+const RECEIPT_BODIES: Record<AutomationStyle, string> = {
+  santai: "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.",
+  formal: "Terima kasih atas pesanan Anda di {{cabang}}. Struk pesanan {{no_pesanan}} sebesar {{total}} dapat dilihat di {{link}}. Terima kasih.",
+};
+
+/** The approved email subject for both styles (teks-pesan.md section 3). */
+const RECEIPT_SUBJECT = "Struk pesanan {{no_pesanan}} di {{cabang}}";
+
+export const receiptStyleKey = (style: AutomationStyle) => `receipt.order.${style}`;
+
 export const promoStyleKey = (kind: PromoKind, style: PromoStyle) => `promo.${kind}.${style}`;
 
 /** The style an automation sends in. Santai and formal only; birthday and lapsed share the promo styles. */
@@ -177,6 +192,13 @@ export const MESSAGE_STYLES: readonly MessageStyle[] = [
       subject: spec.subjects[style],
     })),
   ),
+  ...(Object.keys(RECEIPT_BODIES) as AutomationStyle[]).map((style) => ({
+    key: receiptStyleKey(style),
+    label: `Struk digital · ${STYLE_LABELS[style]}`,
+    purpose: "transactional" as const,
+    body: RECEIPT_BODIES[style],
+    subject: RECEIPT_SUBJECT,
+  })),
 ];
 
 export function findStyle(key: string): MessageStyle | null {
@@ -381,7 +403,7 @@ export async function saveStyleText(
 ): Promise<StyleText> {
   const style = styleOrThrow(input.key);
   if (input.channel !== "whatsapp" && input.channel !== "email") throw new CrmError("Pilih WhatsApp atau email.");
-  const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)]);
+  const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)], styleVariableSet(style.key));
   if (error) throw new CrmError(error);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
   const now = options.now ?? new Date();

@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 import { senderModes } from "./providers";
 import { openWaConfig, openWaSessionReady } from "./providers/openwa";
 import { inTransaction, type CrmConn, type CrmTx } from "./db";
@@ -71,18 +72,13 @@ const dayText = (value: Date | string | null): string | null => {
   return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
 };
 
+/** At most this many queued promos are read for one turn (in pages of `scan`). */
+const MAX_PROMO_SCAN = 2_000;
+
 /** The branch time zone of the customer's latest order, else the merchant's first store, else Jakarta. */
-async function customerTimeZone(db: CrmConn, merchantId: string, customerId: string, zones: StoreTimeZones | null): Promise<string> {
+function branchTimeZone(lastStoreId: string | null, zones: StoreTimeZones | null): string {
   if (!zones) return CRM_TIME_ZONE;
-  const last = await db
-    .selectFrom("crm_orders")
-    .select("store_id")
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "=", customerId)
-    .orderBy("ordered_at", "desc")
-    .limit(1)
-    .executeTakeFirst();
-  const storeId = last?.store_id && zones.byStore[last.store_id] ? last.store_id : zones.firstStoreId;
+  const storeId = lastStoreId && zones.byStore[lastStoreId] ? lastStoreId : zones.firstStoreId;
   return (storeId && zones.byStore[storeId]) || CRM_TIME_ZONE;
 }
 
@@ -93,7 +89,7 @@ async function customerTimeZone(db: CrmConn, merchantId: string, customerId: str
  * whose branch is outside send hours waits where it is. A promo taken counts toward today's limit
  * whether or not the send then succeeds, since a failed send may still have reached WhatsApp.
  */
-export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date, scan = 25): Promise<string | null> {
+export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date, scan = 100): Promise<string | null> {
   const { config } = guard;
   const state = await lockSender(trx, guard.senderKey, now);
   if (state.paused_until && state.paused_until > now) return null;
@@ -103,45 +99,74 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
   if (count >= promoDailyLimit(config, firstPromoOn, today)) return null;
   if (state.next_promo_at && state.next_promo_at > now) return null;
 
-  const candidates = await trx
-    .selectFrom("crm_messages as m")
-    .select(["m.id", "m.merchant_id", "m.customer_id"])
-    .where("m.status", "=", "queued")
-    .where("m.channel", "=", "whatsapp")
-    .where("m.purpose", "=", "marketing")
-    .where("m.send_after", "<=", now)
-    // A row whose consent was withdrawn must not take a turn: taking one spends a slot of the day and
-    // pushes the gap out, and the row is then suppressed at dispatch without ever reaching WhatsApp.
-    // BERHENTI (this PR) withdraws consent while a campaign is still queued, so those rows are common.
-    // Dispatch still re-checks consent as the second line of defence.
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("crm_current_consents as c")
-          .select("c.customer_id")
-          .whereRef("c.merchant_id", "=", "m.merchant_id")
-          .whereRef("c.customer_id", "=", "m.customer_id")
-          .where("c.channel", "=", "whatsapp")
-          .where("c.purpose", "=", "marketing")
-          .where("c.granted", "=", true),
-      ),
-    )
-    .orderBy("m.send_after")
-    .orderBy("m.created_at")
-    .orderBy("m.id")
-    .limit(scan)
-    .forUpdate()
-    .skipLocked()
-    .execute();
+  // The queue is read in pages, oldest first, until a promo whose branch is inside its hours turns
+  // up: promos waiting for their branch's hours must not hide one that may go now (Hermes on #576).
+  // Pages are read without locks; only the promo picked is locked, and a row another worker holds is
+  // passed over. MAX_PROMO_SCAN bounds one turn's work.
   const zones = new Map<string, Promise<StoreTimeZones | null>>();
   let picked: string | null = null;
-  for (const message of candidates) {
-    if (!zones.has(message.merchant_id)) zones.set(message.merchant_id, guard.timeZones ? guard.timeZones(message.merchant_id) : Promise.resolve(null));
-    const zone = await customerTimeZone(trx, message.merchant_id, message.customer_id, await zones.get(message.merchant_id)!);
-    if (inSendHours(config, now, zone)) {
-      picked = message.id;
-      break;
+  // The last row read; compared in SQL, since a JavaScript Date drops the column's microseconds.
+  let after: string | null = null;
+  for (let scanned = 0; !picked && scanned < MAX_PROMO_SCAN; scanned += scan) {
+    const page: { id: string; merchant_id: string; customer_id: string; last_store_id: string | null }[] = await trx
+      .selectFrom("crm_messages as m")
+      .select(["m.id", "m.merchant_id", "m.customer_id"])
+      .select((eb) =>
+        eb
+          .selectFrom("crm_orders as o")
+          .select("o.store_id")
+          .whereRef("o.merchant_id", "=", "m.merchant_id")
+          .whereRef("o.customer_id", "=", "m.customer_id")
+          .orderBy("o.ordered_at", "desc")
+          .limit(1)
+          .as("last_store_id"),
+      )
+      .where("m.status", "=", "queued")
+      .where("m.channel", "=", "whatsapp")
+      .where("m.purpose", "=", "marketing")
+      .where("m.send_after", "<=", now)
+      .$if(after !== null, (q) =>
+        q.where(sql<boolean>`(m.send_after, m.created_at, m.id) > (SELECT p.send_after, p.created_at, p.id FROM crm_messages p WHERE p.id = ${after}::uuid)`),
+      )
+      // A row whose consent was withdrawn must not take a turn: taking one spends a slot of the day and
+      // pushes the gap out, and the row is then suppressed at dispatch without ever reaching WhatsApp.
+      // BERHENTI (this PR) withdraws consent while a campaign is still queued, so those rows are common.
+      // Dispatch still re-checks consent as the second line of defence.
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("crm_current_consents as c")
+            .select("c.customer_id")
+            .whereRef("c.merchant_id", "=", "m.merchant_id")
+            .whereRef("c.customer_id", "=", "m.customer_id")
+            .where("c.channel", "=", "whatsapp")
+            .where("c.purpose", "=", "marketing")
+            .where("c.granted", "=", true),
+        ),
+      )
+      .orderBy("m.send_after")
+      .orderBy("m.created_at")
+      .orderBy("m.id")
+      .limit(scan)
+      .execute();
+    for (const message of page) {
+      if (!zones.has(message.merchant_id)) zones.set(message.merchant_id, guard.timeZones ? guard.timeZones(message.merchant_id) : Promise.resolve(null));
+      if (!inSendHours(config, now, branchTimeZone(message.last_store_id, await zones.get(message.merchant_id)!))) continue;
+      const locked = await trx
+        .selectFrom("crm_messages")
+        .select("id")
+        .where("id", "=", message.id)
+        .where("status", "=", "queued")
+        .forUpdate()
+        .skipLocked()
+        .executeTakeFirst();
+      if (locked) {
+        picked = locked.id;
+        break;
+      }
     }
+    if (page.length < scan) break;
+    after = page[page.length - 1].id;
   }
   if (!picked) return null;
   await trx
@@ -296,17 +321,31 @@ export function liveWhatsAppGuard(env: Record<string, string | undefined> = proc
   };
 }
 
-/** The number's promo state for Studio, in the merchant's branch time (its first store's zone). */
-export async function promoGate(db: CrmConn, now: Date, timeZone: string = CRM_TIME_ZONE, env: Record<string, string | undefined> = process.env): Promise<PromoGate | null> {
+/**
+ * The number's promo state for Studio, in the merchant's branch time: the dispatcher sends each promo
+ * by its guest's branch, so Studio reads the same clocks (Hermes on #576). With branches in several
+ * zones, promos are "in hours" while any branch is, and resume when the first one opens. No zone given
+ * reads Jakarta.
+ */
+export async function promoGate(
+  db: CrmConn,
+  now: Date,
+  timeZones: string | readonly string[] = CRM_TIME_ZONE,
+  env: Record<string, string | undefined> = process.env,
+): Promise<PromoGate | null> {
   const guard = liveWhatsAppGuard(env);
   if (!guard) return null;
   const view = await promoGateView(db, guard.config, guard.senderKey, now);
-  const resume = nextSendStart(guard.config, now, timeZone, { capped: view.capped });
+  const zones = [...new Set(typeof timeZones === "string" ? [timeZones] : timeZones)];
+  if (!zones.length) zones.push(CRM_TIME_ZONE);
+  const resume = zones
+    .map((zone) => nextSendStart(guard.config, now, zone, { capped: view.capped }))
+    .reduce((first, next) => (next.at < first.at ? next : first));
   return {
     paused: view.paused,
     stoppedForDay: view.stoppedForDay,
     capped: view.capped,
-    inHours: inSendHours(guard.config, now, timeZone),
+    inHours: zones.some((zone) => inSendHours(guard.config, now, zone)),
     resumeTomorrow: resume.tomorrow,
     resumeAt: `${String(guard.config.hours[0]).padStart(2, "0")}.00`,
   };

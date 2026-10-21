@@ -47,6 +47,10 @@ export const TEMPLATE_VARIABLES = [
   // Message styles (#400, ADR-069): who the message is from, and the reward as one sentence.
   { key: "cabang", label: "Nama pengirim: cabang, merchant, atau brand", example: "Nostro Cafe" },
   { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
+  // WhatsApp receipts (#402): the order, its total and the page that shows it.
+  { key: "no_pesanan", label: "Nomor pesanan", example: "A-012" },
+  { key: "total", label: "Total pesanan", example: "Rp40.000" },
+  { key: "link", label: "Link ke struk", example: "https://order.example.com/order/nostro-cafe/struk/…" },
 ] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
 const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));
@@ -273,6 +277,11 @@ interface EnqueueInput {
   skipPromoCap?: boolean;
   /** Who the message is from ({{cabang}}): one name, or the merchant's names by store (ADR-069). */
   sender?: string | SenderNames;
+  /**
+   * The address this message goes to instead of the customer's own: a receipt goes to the number
+   * typed for that order (#402), which may not be the customer's verified one.
+   */
+  toAddress?: string;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -303,6 +312,38 @@ export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId
 }
 
 export type EnqueueOutcome = "queued" | "holdout" | "suppressed" | "duplicate";
+
+/**
+ * Puts a failed transactional message back in the queue, as it is: same row, same text and address,
+ * due now, attempts reset (the cashier's struk retry, review 5600712399). Only when the checks
+ * `enqueueMessage` makes would still let it go (Hermes, review 5601641416): the row keeps its address
+ * and text (an erasure blanks both), its guest is active, its template approved, and for email the
+ * address is not blocked. Otherwise nothing changes and the answer is "blocked"; the caller asks CRM
+ * again from the start, so CRM's own rules give the answer. Marketing is never requeued this way.
+ */
+export async function requeueFailedMessage(trx: CrmConn, merchantId: string, messageId: string, now: Date): Promise<"queued" | "blocked"> {
+  const row = await trx
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_customers as c", (join) => join.onRef("c.merchant_id", "=", "m.merchant_id").onRef("c.id", "=", "m.customer_id"))
+    .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+    .select(["m.id", "m.status", "m.purpose", "m.channel", "m.to_address", "m.body", "c.status as customer_status", "t.approval_status"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.id", "=", messageId)
+    .forUpdate("m")
+    .executeTakeFirst();
+  if (!row || row.status !== "failed" || row.purpose !== "transactional") return "blocked";
+  if (!row.to_address || !row.body || row.customer_status !== "active" || row.approval_status !== "approved") return "blocked";
+  if (row.channel === "email" && (await emailBlockedReason(trx, merchantId, row.to_address, "transactional"))) return "blocked";
+  const done = await trx
+    .updateTable("crm_messages")
+    .set({ status: "queued", attempts: 0, error: null, send_after: now, sent_at: null, provider_message_id: null })
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", row.id)
+    .where("status", "=", "failed")
+    .returning("id")
+    .executeTakeFirst();
+  return done ? "queued" : "blocked";
+}
 
 /**
  * Decides one message: skipped when it was already decided (dedupe key), suppressed when there is no
@@ -356,14 +397,16 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
 
   if (template.approvalStatus !== "approved") return suppress("template_not_approved");
 
-  const address = await trx
-    .selectFrom("crm_identities")
-    .select("value")
-    .where("customer_id", "=", input.customerId)
-    .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
-    .orderBy(sql`verified_at IS NULL`)
-    .orderBy("created_at", "desc")
-    .executeTakeFirst();
+  const address = input.toAddress
+    ? { value: input.toAddress }
+    : await trx
+        .selectFrom("crm_identities")
+        .select("value")
+        .where("customer_id", "=", input.customerId)
+        .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
+        .orderBy(sql`verified_at IS NULL`)
+        .orderBy("created_at", "desc")
+        .executeTakeFirst();
   if (!address) return suppress("no_address");
   // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
   if (template.channel === "email") {

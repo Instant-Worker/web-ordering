@@ -8,6 +8,7 @@ import { COUNTER_CHANNELS } from "./orders";
 import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
 import { counterQrisAvailability } from "./qris";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
@@ -116,6 +117,8 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     // Whether the counter can show a QRIS through the merchant's gateway (#154); never any key.
     // Its Studio range too, so the pay sheet warns before it asks for a code (review of #194).
     counterQris: { available: qris !== null, minAmount: qris?.range.min ?? null, maxAmount: qris?.range.max ?? null },
+    // "Kirim struk ke WA" on the Lunas screen (#402); without it the field only saves the number for points.
+    whatsappReceipt: { available: whatsAppReceiptsAvailable() },
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };

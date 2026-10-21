@@ -7,6 +7,7 @@ import type { DB } from "@/server/db/types";
 import type { Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { PaymentConfigError, checkStoreMethodsCoverage } from "@/server/payments/methods";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { FIELD_BY_KEY, crossCheck, lockedSettingKeys, lockedSettingNote, mergeSettings, type SettingKey, type SettingValue, type SettingValues } from "@/server/settings/fields";
 import { accessibleStoreIds } from "./access";
 import {
@@ -1142,7 +1143,7 @@ async function prepare(db: Db, actor: Actor, can: Can, request: CopyRequest, now
     today: localClock(now, target.timezone).date,
     merchantSettings: await getMerchantSettings(db, actor.merchantId),
     keepTargetPrices: request.keepTargetPrices ?? false,
-    locked: lockedSettingKeys(can),
+    locked: lockedSettingKeys(can, whatsAppReceiptsAvailable()),
   };
 }
 

@@ -50,6 +50,7 @@ import { savePrinter, setDishAvailability, setPrintRoutes, updateStoreConfig } f
 import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
+import { sendReceiptAtCounter } from "@/server/receipts/counter";
 
 /*
  * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
@@ -249,6 +250,13 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "orders",
     recordId: (i) => i.orderId,
     run: deleteTestOrderAtCounter,
+  }),
+  // "Kirim struk ke WA" on the Lunas screen (#402): the number for the receipt and the points.
+  "order.send_receipt": define(object({ orderId: uuid, phone }), {
+    onlineOnly: true,
+    table: "orders",
+    recordId: (i) => i.orderId,
+    run: (ctx, input) => sendReceiptAtCounter(ctx, input),
   }),
   "payment.create": define(object({
       id: uuid,

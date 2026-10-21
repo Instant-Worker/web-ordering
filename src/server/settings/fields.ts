@@ -7,8 +7,27 @@
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
 import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
+/**
+ * One choice of an enum setting. A hidden one is still a valid stored value but is not offered: Studio
+ * shows the choice it `actsAs` (what the app really does with it) and a save leaves the stored value
+ * as it is unless the owner picks another choice (#402, "Email" until email receipts are sent).
+ */
+export interface EnumOption {
+  value: string;
+  label: string;
+  hidden?: { actsAs: string };
+}
+
+/** The choices Studio offers, without hidden ones. */
+export const shownOptions = (options: readonly EnumOption[]) => options.filter((option) => !option.hidden);
+
+/** The offered choice a stored value shows as: itself, or what a hidden choice acts as. */
+export function shownChoice(options: readonly EnumOption[], value: string): string {
+  return options.find((option) => option.value === value)?.hidden?.actsAs ?? value;
+}
+
 export type SettingKind =
-  | { type: "enum"; options: readonly { value: string; label: string }[] }
+  | { type: "enum"; options: readonly EnumOption[] }
   | { type: "int"; min: number; max: number; unit?: string; optional?: boolean }
   | { type: "bool" }
   | { type: "time" }
@@ -38,6 +57,11 @@ export interface SettingField {
    * the forms neither show nor read it, and no migration rewrites it (DEFAULTS RULE).
    */
   hidden?: true;
+  /**
+   * It does something only once WhatsApp can send: until then Studio shows it disabled with
+   * `WHATSAPP_PENDING_NOTE`, and the server refuses a change to it like any locked setting (#402).
+   */
+  needsWhatsApp?: true;
 }
 
 export type SettingGroup = "guest_page" | "numbering" | "payment" | "acceptance" | "schedule" | "customer" | "menu" | "receipt" | "counter" | "printing";
@@ -243,11 +267,13 @@ export const SETTING_FIELDS: readonly SettingField[] = [
       type: "enum",
       options: [
         { value: "whatsapp", label: "WhatsApp" },
-        { value: "email", label: "Email" },
+        // Nothing sends an email receipt yet: not offered, and a stored "email" sends nothing (PM ordering, #592).
+        { value: "email", label: "Email", hidden: { actsAs: "none" } },
         { value: "none", label: "Tidak dikirim" },
       ],
     },
-    hidden: true,
+    help: "Struk dikirim ke tamu yang mengisi nomor HP.",
+    needsWhatsApp: true,
   },
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
   { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
@@ -340,6 +366,14 @@ export function readSettingsForm(
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
+    if (fieldDef.kind.type === "enum") {
+      const kept = formData.get(`kept:${key}`);
+      // A stored hidden choice shown as what it acts as, left as it was: keep the stored value.
+      if (typeof kept === "string" && raw === shownChoice(fieldDef.kind.options, kept) && kept !== raw) continue;
+      if (fieldDef.kind.options.some((option) => option.hidden && option.value === raw)) {
+        return { ok: false, error: `${fieldDef.label}: pilihan tidak dikenal.` };
+      }
+    }
     const saved = formData.get(`saved:${key}`);
     const parsed = parseSetting(fieldDef, raw, typeof saved === "string" ? saved : undefined);
     if (!parsed.ok) return parsed;
@@ -348,14 +382,22 @@ export function readSettingsForm(
   return { ok: true, changes };
 }
 
-/** The settings this viewer may see but not change, by the extra permission each needs. */
-export function lockedSettingKeys(can: (permission: string) => boolean): SettingKey[] {
-  return SETTING_FIELDS.filter((field) => field.permission && !can(field.permission.code)).map((field) => field.key);
+/**
+ * The settings this viewer may see but not change: by the extra permission each needs, and the ones
+ * that wait for WhatsApp while it cannot send (`whatsAppReceiptsAvailable`, read by the caller so this
+ * module stays free of server-only code).
+ */
+export function lockedSettingKeys(can: (permission: string) => boolean, whatsAppReady: boolean): SettingKey[] {
+  return SETTING_FIELDS.filter((field) => (field.permission && !can(field.permission.code)) || (field.needsWhatsApp && !whatsAppReady)).map(
+    (field) => field.key,
+  );
 }
 
-/** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles. */
+export const WHATSAPP_PENDING_NOTE = "Aktif setelah WhatsApp tersambung.";
+
+/** Why a locked setting cannot be changed: the permission it needs, by the name staff see on Roles, or WhatsApp. */
 export const lockedSettingNote = (field: SettingField) =>
-  field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : "";
+  field.permission ? `Perlu izin “${field.permission.name}” untuk mengubahnya.` : field.needsWhatsApp ? WHATSAPP_PENDING_NOTE : "";
 /** The refusal when a locked setting arrives changed anyway. */
 export const lockedSettingMessage = (field: SettingField) => `${field.label}: ${lockedSettingNote(field)}`;
 
@@ -436,16 +478,9 @@ export function crossCheck(values: SettingValues): string | null {
   if (!values.allow_guest && !values.require_phone && !values.require_email) {
     return "Tanpa pesan sebagai tamu, tamu perlu nomor HP atau email untuk masuk. Wajibkan salah satunya.";
   }
-  // "Kirim struk digital lewat" is hidden while nothing sends a digital receipt (#368): a stored value
-  // the owner cannot see must not refuse a save. Bring these back with the setting.
-  if (!FIELD_BY_KEY.get("receipt_channel")?.hidden) {
-    if (values.receipt_channel === "whatsapp" && !values.require_phone) {
-      return "Struk lewat WhatsApp butuh nomor HP tamu. Wajibkan nomor HP atau pilih pengiriman lain.";
-    }
-    if (values.receipt_channel === "email" && !values.require_email) {
-      return "Struk lewat email butuh email tamu. Wajibkan email atau pilih pengiriman lain.";
-    }
-  }
+  // "Kirim struk digital lewat" refuses nothing (#402): a receipt goes to the guests who left a number,
+  // and every merchant's stored "WhatsApp" was never chosen, so it must not block a save of another
+  // setting, least of all while WhatsApp is not connected and the owner cannot change it.
   return null;
 }
 

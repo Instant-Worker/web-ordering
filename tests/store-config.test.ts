@@ -85,8 +85,8 @@ describe("setting fields", () => {
     for (const bad of ["101", "-1", "12.5", "", "dua puluh"]) expect(parseSetting(limit, bad).ok, bad).toBe(false);
     // Owner (every permission) and Manajer toko (store.write and order.discount) may change it; anyone else sees it locked.
     const holding = (...codes: string[]) => (code: string) => codes.includes(code);
-    expect(lockedSettingKeys(holding("store.write", "order.discount"))).toEqual([]);
-    expect(lockedSettingKeys(holding("store.write"))).toEqual(["discount_pin_over_percent"]);
+    expect(lockedSettingKeys(holding("store.write", "order.discount"), true)).toEqual([]);
+    expect(lockedSettingKeys(holding("store.write"), true)).toEqual(["discount_pin_over_percent"]);
   });
 
   it("shows the manual-discount limit read-only, with the reason, to staff who may not change it (#374)", async () => {
@@ -187,7 +187,7 @@ describe("setting fields", () => {
     expect(crossCheck(base)).toBeNull();
     expect(crossCheck({ ...base, require_otp: true, require_phone: false, receipt_channel: "none" })).toMatch(/OTP/);
     expect(crossCheck({ ...base, allow_guest: false, require_phone: false, receipt_channel: "none" })).toMatch(/tamu/);
-    // "Kirim struk digital lewat" is hidden until it works (#368), so it no longer refuses a save.
+    // "Kirim struk digital lewat" refuses no save (#402): receipts go to the guests who left a number.
     expect(crossCheck({ ...base, require_phone: false })).toBeNull();
     expect(crossCheck({ ...base, receipt_channel: "email" })).toBeNull();
   });
@@ -459,8 +459,8 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
   it("saves merchant defaults, refusing a bad combination and one that breaks a store", async () => {
     await config.saveMerchantSettings(db, owner, { payment_timeout_min: 20, queue_prefix: "N" });
     expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ payment_timeout_min: 20, queue_prefix: "N" });
-    // The stored "Kirim struk digital lewat: WhatsApp" is hidden and read by nothing (#368): it no longer
-    // stops the owner from turning "Wajib isi nomor HP" off, and stays as it was.
+    // The stored "Kirim struk digital lewat: WhatsApp" does not stop the owner from turning "Wajib isi
+    // nomor HP" off (#402), and stays as it was.
     await config.saveMerchantSettings(db, owner, { require_phone: false });
     expect(await config.getMerchantSettings(db, owner.merchantId)).toMatchObject({ require_phone: false, receipt_channel: "whatsapp" });
     await config.saveMerchantSettings(db, owner, { require_phone: true });
