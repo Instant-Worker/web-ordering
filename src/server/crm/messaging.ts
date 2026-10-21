@@ -868,6 +868,20 @@ async function campaignChain(db: CrmConn, merchantId: string, sourceCampaignId: 
   return { chain: rows.map((r) => r.id), firstStartedAt: started.length ? new Date(started[started.length - 1].started_at!) : null };
 }
 
+/** How many guests still wait for a message from this chain (the daily limit): a send again leaves them out. */
+export async function chainWaitingCount(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<number> {
+  const { chain } = await campaignChain(db, merchantId, sourceCampaignId);
+  if (!chain.length) return 0;
+  const row = await db
+    .selectFrom("crm_messages")
+    .select((eb) => eb.fn.count<string>("customer_id").distinct().as("n"))
+    .where("merchant_id", "=", merchantId)
+    .where("campaign_id", "in", chain)
+    .where("status", "=", "queued")
+    .executeTakeFirst();
+  return toInt(row?.n ?? 0);
+}
+
 /** The comparison group of a "Kirim lagi" chain: whoever any send of it kept back (#587 item 5). */
 export async function chainHoldoutIds(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<Set<string>> {
   const { chain } = await campaignChain(db, merchantId, sourceCampaignId);

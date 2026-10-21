@@ -300,18 +300,21 @@ export interface ExportOptions {
   storeName: (storeId: string | null) => string;
   /** The balance column's name: "Stempel" for a stamp card, "Poin" otherwise (#601 sweep). */
   unitTitle?: string;
+  /** False for a stamp card, which has no levels: the member CSV has no Level column (QA on #604). */
+  levels?: boolean;
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
   const rows = await memberRows(db, merchantId, filters, options.scope, REPORT_EXPORT_LIMIT, 0);
-  const header = ["Nama", "Kontak", "Level", options.unitTitle ?? "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
+  const levels = options.levels ?? true;
+  const header = ["Nama", "Kontak", ...(levels ? ["Level"] : []), options.unitTitle ?? "Poin", "Total belanja (Rp)", "Kunjungan", "Terakhir datang", "Bergabung", "Cabang pertama"];
   const csv = toCsv(
     header,
     rows.map((r): CsvValue[] => [
       exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
-      r.tierName,
+      ...(levels ? [r.tierName] : []),
       r.pointsBalance,
       r.totalSpent,
       r.visits,

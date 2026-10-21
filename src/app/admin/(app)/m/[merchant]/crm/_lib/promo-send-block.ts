@@ -12,6 +12,8 @@ export function promoSendBlock(state: {
   audience: number;
   scheduled: boolean;
   freeDishMissing: boolean;
+  /** `promoNoneBeforeEnd` for a send now: nobody would get it before it ends. */
+  noneBeforeEnd?: string | null;
   /** A "Kirim lagi": nobody left says why, in the server's own words (#593 audit). */
   again?: boolean;
 }): string | null {
@@ -19,6 +21,7 @@ export function promoSendBlock(state: {
   if (!state.styleReady) return "Gaya ini belum disetujui WhatsApp. Pilih gaya lain.";
   if (state.audience === 0 && !state.scheduled) return state.again ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
   if (state.freeDishMissing) return "Pilih item menu yang digratiskan.";
+  if (state.noneBeforeEnd && !state.scheduled) return state.noneBeforeEnd;
   return null;
 }
 
@@ -69,6 +72,35 @@ export function promoSendDays(recipients: number, backlog: number, capacity: rea
   return null;
 }
 
+/**
+ * The note under a send again's fixed group (QA on #604): who it leaves out, and how many still wait
+ * for the first message behind the daily limit, so "· 0" while they wait is explained.
+ */
+export function sendAgainNote(waiting: number): string {
+  const base = "penerima promo ini, tanpa yang sudah datang lagi, masih memegang vouchernya, atau masih menunggu pesannya";
+  return waiting > 0 ? `${base}. ${count(waiting)} tamu masih menunggu pesan promo ini karena batas harian WhatsApp, jadi belum dihitung` : base;
+}
+
+/** Nobody can be reached before the promo ends: Kirim is off (QA on #604). */
+export const NONE_BEFORE_END_VOUCHER = "Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.";
+export const NONE_BEFORE_END_NO_VOUCHER = `Tidak ada tamu yang bisa dikirimi sebelum promo berakhir: antrean promo WhatsApp penuh selama ${PROMO_NO_VOUCHER_DAYS} hari ke depan. Coba lagi nanti.`;
+
+type SpreadState = { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; promoEndsAt: Date; voucher: boolean };
+
+/** The send days the promo has: those whose send hours end before it does. */
+const lifeDays = (state: SpreadState) => state.capacity.filter((day) => new Date(day.endsAt) <= state.promoEndsAt);
+
+/**
+ * Why Kirim is off because not one guest would get the promo before it ends (QA on #604): the
+ * WhatsApp queue fills its whole life, or its voucher ends before today's sending does. Null when at
+ * least one guest is reached; the spread note then says how many days and that some are not.
+ */
+export function promoNoneBeforeEnd(state: SpreadState): string | null {
+  if (state.recipients <= 0) return null;
+  if (promoSendDays(1, state.backlog, lifeDays(state))) return null;
+  return state.voucher ? NONE_BEFORE_END_VOUCHER : NONE_BEFORE_END_NO_VOUCHER;
+}
+
 /** What the screen says when part of a promo would outlive itself (#593 review 5600790556). */
 export const SPREAD_VOUCHER_WARNING = "Sebagian tamu tidak akan menerima promo karena voucher habis sebelum giliran mereka. Perpanjang masa berlaku atau kecilkan kelompok.";
 export const SPREAD_NO_VOUCHER_WARNING = `Sebagian tamu tidak akan menerima promo karena promo tanpa voucher berhenti dikirim setelah ${PROMO_NO_VOUCHER_DAYS} hari. Kecilkan kelompok.`;
@@ -81,11 +113,10 @@ export const SPREAD_NO_VOUCHER_WARNING = `Sebagian tamu tidak akan menerima prom
  * note never promises more days than the promo has (review 5600790556). A day counts only when its
  * send hours end before the promo does. Never blocks the send. Empty for a send that fits one day.
  */
-export function promoSpreadNotes(
-  state: { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; promoEndsAt: Date; voucher: boolean },
-): string[] {
-  if (state.recipients <= 0) return [];
-  const life = state.capacity.filter((day) => new Date(day.endsAt) <= state.promoEndsAt);
+export function promoSpreadNotes(state: SpreadState): string[] {
+  // Nobody reached at all is not "sebagian": Kirim is off with its own sentence (`promoNoneBeforeEnd`).
+  if (state.recipients <= 0 || promoNoneBeforeEnd(state)) return [];
+  const life = lifeDays(state);
   const notes: string[] = [];
   const spread = promoSendDays(state.recipients, state.backlog, life);
   if (spread) {

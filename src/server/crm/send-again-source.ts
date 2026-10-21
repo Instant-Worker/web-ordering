@@ -53,11 +53,11 @@ export function sendAgainName(sourceName: string): string {
 }
 
 /** Why a promo cannot be sent again; the screen says which (#593 audit). */
-export type SendAgainRefusal = "missing" | "not_sent" | "not_whatsapp";
+export type SendAgainRefusal = "missing" | "not_sent" | "cancelled" | "not_whatsapp";
 
 /**
  * The sent promo of this merchant, with its group's rules, or why it cannot be sent again: gone or
- * another merchant's, not finished sending (scheduled, sending, cancelled), or sent by email while
+ * another merchant's, not finished sending (scheduled, sending), cancelled, or sent by email while
  * Kirim promo sends by WhatsApp. The screen says so instead of opening on another group. A promo's
  * group cannot be deleted while a promo uses it (`deleteSegment`, and the foreign key).
  */
@@ -76,6 +76,8 @@ export async function lookUpSendAgain(
     .where("k.id", "=", campaignId)
     .executeTakeFirst();
   if (!row) return { ok: false, reason: "missing" };
+  // Cancelled is said apart: it will never finish sending (QA on #604).
+  if (row.status === "cancelled") return { ok: false, reason: "cancelled" };
   if (row.status !== "sent") return { ok: false, reason: "not_sent" };
   if (row.channel !== "whatsapp") return { ok: false, reason: "not_whatsapp" };
   const rules = parseSegmentRules(row.rules);

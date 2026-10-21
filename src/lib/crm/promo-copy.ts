@@ -15,6 +15,7 @@ export const SEND_AGAIN_MISSING = "Promo ini tidak bisa dikirim lagi ke kelompok
 export const SEND_AGAIN_REFUSALS = {
   missing: SEND_AGAIN_MISSING,
   not_sent: "Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi ke kelompok yang sama; ini promo baru.",
+  cancelled: "Promo ini dibatalkan, jadi tidak bisa dikirim lagi ke kelompok yang sama; ini promo baru.",
   not_whatsapp: "Promo ini dikirim lewat email, sedangkan Kirim promo mengirim lewat WhatsApp; ini promo baru.",
 } as const;
 /** The server's refusal when the promo sent again went away between opening and sending. */

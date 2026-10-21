@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -100,6 +100,16 @@ export function QuickPromo({
   const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
 
+  // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
+  const spread = screen.sendWindow
+    ? {
+        recipients: audience,
+        backlog: screen.sendWindow.backlog,
+        capacity: screen.sendWindow.capacity,
+        promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
+        voucher: Boolean(program),
+      }
+    : null;
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
     styleReady: style.ready,
@@ -107,6 +117,7 @@ export function QuickPromo({
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
     again: Boolean(again),
+    noneBeforeEnd: spread ? promoNoneBeforeEnd(spread) : null,
   });
 
   const send = () =>
@@ -365,16 +376,9 @@ export function QuickPromo({
       </p>
       {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
       {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
-      {screen.sendWindow &&
+      {spread &&
         !sendAt &&
-        promoSpreadNotes({
-          recipients: audience,
-          backlog: screen.sendWindow.backlog,
-          capacity: screen.sendWindow.capacity,
-          // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
-          promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
-          voucher: Boolean(program),
-        }).map((note) => (
+        promoSpreadNotes(spread).map((note) => (
           <p key={note} className="admin-warning crm-sheet-note">
             {note}
           </p>

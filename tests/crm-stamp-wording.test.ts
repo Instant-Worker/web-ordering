@@ -133,7 +133,7 @@ describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 
     expect(report).toContain("<legend>Saldo {words.unit}</legend>");
     expect(report).toContain('{!stamps && sortHeader("tier", "crm-hide-sm")}');
     const route = read(`${CRM_UI}/reports/export/route.ts`);
-    expect(route).toContain("unitTitle: words.title");
+    expect(route).toContain('unitTitle: words.title, levels: program.mode !== "stamps"');
     expect(read("src/server/crm/member-report.ts")).not.toMatch(/"Kontak", "Level", "Poin"|"Jenis", "Poin"/);
   });
 

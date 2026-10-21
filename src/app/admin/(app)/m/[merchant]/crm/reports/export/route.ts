@@ -26,7 +26,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const fullContact = fullContactAllowed(context.access, wantsFullContact(search));
   const [stores, program] = await Promise.all([loadStoreNames(getDb(), merchantId), ensureMerchantProgram(getDb(), merchantId)]);
   const words = loyaltyWords(program.mode);
-  const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : ""), unitTitle: words.title };
+  const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : ""), unitTitle: words.title, levels: program.mode !== "stamps" };
   const crm = crmDb(getDb());
   let result: { csv: string; rows: number };
   let filename: string;

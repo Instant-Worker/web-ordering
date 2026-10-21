@@ -1,4 +1,6 @@
 import "server-only";
+import { sendAgainNote } from "./promo-send-block";
+import { chainWaitingCount } from "@/server/crm/messaging";
 import { programTabLabel } from "@/lib/studio/crm-tabs";
 import { PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS, SEND_AGAIN_REFUSALS } from "@/lib/crm/promo-copy";
 import { randomUUID } from "node:crypto";
@@ -89,8 +91,6 @@ export interface PromoScreen {
   againRefusal: string | null;
 }
 
-/** Notes under the fixed group of a send again. */
-export const SEND_AGAIN_NOTE = "penerima promo ini, tanpa yang sudah datang lagi atau masih memegang vouchernya";
 
 /**
  * Everything the one-screen promo shows (#400 unit 5). The counts use the seed the send will use, so
@@ -143,7 +143,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
         campaignId: source.campaignId,
         style: source.style,
         group: await screenGroup(
-          { key: source.kind, label: source.name, note: SEND_AGAIN_NOTE },
+          { key: source.kind, label: source.name, note: sendAgainNote(await chainWaitingCount(crm, merchantId, source.campaignId)) },
           source.rules,
           await sendAgainOptions(crm, merchantId, source.campaignId, now),
         ),

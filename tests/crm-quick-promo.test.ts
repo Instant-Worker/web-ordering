@@ -19,6 +19,7 @@ import {
   expireStalePromos,
   getCampaign,
   chainHoldoutIds,
+  chainWaitingCount,
   runDueCampaigns,
   runScheduledAutomations,
   saveCampaign,
@@ -742,6 +743,9 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const treated = sourceMessages.filter((m) => m.status === "sent").map((m) => m.customer_id);
     const waiting = sourceMessages.filter((m) => m.status === "queued").map((m) => m.customer_id);
     expect(waiting.length).toBeGreaterThan(0);
+    // The screen's note says how many still wait, so a "· 0" while they do is explained (QA on #604).
+    expect(await chainWaitingCount(c, menu.merchantId, made.campaignId)).toBe(waiting.length);
+    expect(await chainWaitingCount(c, "00000000-0000-4000-8000-000000000000", made.campaignId)).toBe(0);
     const returning = treated[0];
     await applyOrderSnapshot(c, orderSnapshot(menu, { phone: phones[customers.indexOf(returning)], lines: [{ dish: "Croissant" }], at: new Date(t2.getTime() - 3600_000) }), new Date(t2.getTime() - 3600_000), { rewardOnSale: ALWAYS_ON_SALE });
     // A promo without a voucher has nobody holding one.
@@ -779,7 +783,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const scheduled = await createQuickPromo(c, menu.merchantId, base({ creationKey: "refuse-sched-01", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(5) }), known, null, at(1));
     expect(await lookUpSendAgain(c, menu.merchantId, scheduled.campaignId, at(1))).toEqual({ ok: false, reason: "not_sent" });
     await cancelCampaign(c, menu.merchantId, scheduled.campaignId);
-    expect(await lookUpSendAgain(c, menu.merchantId, scheduled.campaignId, at(1))).toEqual({ ok: false, reason: "not_sent" });
+    // Cancelled is said apart from "belum selesai terkirim" (QA on #604).
+    expect(await lookUpSendAgain(c, menu.merchantId, scheduled.campaignId, at(1))).toEqual({ ok: false, reason: "cancelled" });
     const email = await saveTemplate(c, menu.merchantId, null, { name: "Email", channel: "email", purpose: "marketing", subject: "Promo", body: "Halo {{nama}}", providerTemplateName: null });
     const segmentId = await saveSegment(c, menu.merchantId, null, { name: "Semua email", description: null, rules: {} }, at(1));
     const byEmail = await saveCampaign(c, menu.merchantId, null, { name: "Promo email", segmentId, templateId: email, voucherProgramId: null, holdoutPercent: 0, attributionDays: 14 });
@@ -790,7 +795,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     // A promo's group cannot be deleted while a promo uses it, so "Kirim lagi" never finds it gone.
     await expect(deleteSegment(c, menu.merchantId, segmentId)).rejects.toThrow(/dipakai promo/);
     // Every reason has a sentence on the screen; none falls back silently to another group.
-    for (const reason of ["missing", "not_sent", "not_whatsapp"] as const) expect(SEND_AGAIN_REFUSALS[reason]).toMatch(/ini promo baru\.$/);
+    for (const reason of ["missing", "not_sent", "cancelled", "not_whatsapp"] as const) expect(SEND_AGAIN_REFUSALS[reason]).toMatch(/ini promo baru\.$/);
     // Points reminders and the starter pack's automatic messages are not promos: no "Kirim lagi" to start from.
     expect(SUGGESTION_PROMO_KIND.points_expiring).toBeNull();
     expect(sendAgainName("Semua · lagi · lagi")).toBe("Semua · lagi");

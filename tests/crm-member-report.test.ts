@@ -436,6 +436,13 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     const everyone = await memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: true, storeName });
     expect(everyone.csv.split("\r\n").slice(1, 4).map((line) => line.split(",")[0])).toEqual(["Rani Putri", "\"'=Sari \"\"Kopi\"\"", "Dimas Wijaya"]);
 
+    // A stamp card: no Level column, and the balance reads Stempel (QA on #604).
+    const stamps = await memberReportCsv(crm, menu.merchantId, filters({ sort: "spend", dir: "desc" }), { scope: null, fullContact: false, storeName, unitTitle: "Stempel", levels: false });
+    const stampLines = stamps.csv.split("\r\n");
+    expect(stampLines[0]).toBe(`${CSV_BOM}Nama,Kontak,Stempel,Total belanja (Rp),Kunjungan,Terakhir datang,Bergabung,Cabang pertama`);
+    expect(stampLines[1]).toMatch(/^Ran\*\*\*,0812\*\*\*\*0001,\d+,316000,2,/);
+    expect(stamps.csv).not.toContain("Gold");
+
     const scoped = await memberReportCsv(crm, menu.merchantId, filters(), { scope: [menu.storeIds[1]], fullContact: false, storeName });
     expect(scoped.rows).toBe(2);
     expect(scoped.csv).not.toContain("Sari");
