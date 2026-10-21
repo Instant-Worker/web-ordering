@@ -5,6 +5,7 @@ import { enqueueMessage, type EnqueueOutcome } from "./messaging";
 import { receiptStyleKey, ensureStyleTemplate, findStyle, type AutomationStyle } from "./styles";
 import { receiptTextError } from "@/lib/crm/style-text";
 import { captureServerMessage } from "@/server/telemetry/posthog";
+import { receiptDedupeKey, receiptStep } from "@/server/receipts/state";
 
 /**
  * Santai or Formal for the receipt: the voice of the merchant's first-order thank-you, the account
@@ -27,7 +28,8 @@ async function receiptStyle(trx: CrmTx, merchantId: string): Promise<AutomationS
 /**
  * Queues the WhatsApp receipts the ordering side found due (#402), in the same transaction that
  * applied the order. Transactional: no promo consent, no promo cap, no BERHENTI line. One per order
- * and number (the dedupe key), so a snapshot applied again queues nothing more.
+ * and number (the dedupe key), so a snapshot applied again queues nothing more; what an existing
+ * message gets is `receiptStep`'s answer for the relay.
  */
 export async function queueReceipts(
   trx: CrmTx,
@@ -43,19 +45,28 @@ export async function queueReceipts(
   let template = saved;
   if (receiptTextError(saved.subject, saved.body)) {
     template = { ...saved, body: findStyle(key)!.body };
-    captureServerMessage("A saved struk text carries a voucher or a link; the default struk was sent", {
-      service: "crm",
-      tags: { merchant_id: snapshot.merchantId, style_key: key, template_id: saved.id },
-    });
+    warnOnce(saved.id, () =>
+      captureServerMessage("A saved struk text carries a voucher or a link; the default struk was sent", {
+        service: "crm",
+        tags: { merchant_id: snapshot.merchantId, style_key: key, template_id: saved.id },
+      }),
+    );
   }
   const outcomes: EnqueueOutcome[] = [];
   for (const receipt of due) {
+    const dedupeKey = receiptDedupeKey(snapshot.orderId, receipt.phone);
+    const earlier = await trx.selectFrom("crm_messages").select("status").where("merchant_id", "=", snapshot.merchantId).where("dedupe_key", "=", dedupeKey).executeTakeFirst();
+    // The relay never sends a struk twice nor revives one: only the cashier's tap does (receiptStep).
+    if (receiptStep(earlier, "relay") !== "queue") {
+      outcomes.push("duplicate");
+      continue;
+    }
     outcomes.push(
       await enqueueMessage(trx, {
         merchantId: snapshot.merchantId,
         customerId: input.customerId,
         template,
-        dedupeKey: `receipt:${snapshot.orderId}:${receipt.phone}`,
+        dedupeKey,
         now: input.now,
         toAddress: receipt.phone,
         extraVars: { no_pesanan: snapshot.orderNo, total: formatIdr(snapshot.grandTotal), link: receipt.link },
@@ -65,3 +76,20 @@ export async function queueReceipts(
   }
   return outcomes;
 }
+
+/**
+ * At most one warning per saved text an hour, not one per struk (review 5600712399). Per server
+ * process, which is enough to notice; the map stays small (one entry per template).
+ */
+const WARN_EVERY_MS = 3600_000;
+const warned = new Map<string, number>();
+export function warnOnce(templateId: string, warn: () => void, now = Date.now()): void {
+  const last = warned.get(templateId);
+  if (last !== undefined && now - last < WARN_EVERY_MS) return;
+  if (warned.size > 1_000) warned.clear();
+  warned.set(templateId, now);
+  warn();
+}
+
+/** Tests start each case with no warning given yet. */
+export const forgetReceiptWarnings = () => warned.clear();

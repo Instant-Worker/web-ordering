@@ -98,7 +98,10 @@ export async function buildOrderSnapshot(
       "o.discount_total",
       "o.grand_total",
       "o.placed_at",
+      "o.paid_at",
       "o.completed_at",
+      "o.is_test",
+      "o.table_session_id",
       "c.phone as c_phone",
       "c.email as c_email",
       "c.name as c_name",
@@ -154,6 +157,9 @@ export async function buildOrderSnapshot(
       // Only the number on the order itself, never one from the guest's CRM profile (PM ordering, #592).
       phone: order.customer_phone,
       placedAt: order.placed_at,
+      paidAt: order.paid_at,
+      isTest: order.is_test,
+      tableSessionId: order.table_session_id,
     },
     { now: options.now ?? new Date(), webReceipts: options.webReceipts },
   );

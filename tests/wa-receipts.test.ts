@@ -148,6 +148,11 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       "Kunjungi Kopi.COM ya.",
       "Lihat bit. ly/promo10 ya.",
       "Kirim ke promo@kopi.com ya.",
+      // Hermes's probe B (review 5600712399).
+      "Promo di bit.ly/promo-nostro ya.",
+      "Follow instagram.com/nostrocafe ya.",
+      "Gabung t.me/nostrocafe ya.",
+      "Lihat nostro-cafe.id/promo ya.",
     ]) {
       expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
     }
@@ -169,6 +174,104 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       "Promo akhir pekan untuk semua menu.",
     ]) {
       expect(refused(extra), extra).toBeNull();
+    }
+  });
+
+  it("refuses any domain with a path, whatever its ending (QA V-1)", () => {
+    for (const extra of [
+      "Cek linktr.ee/nostrocafe ya.",
+      "Lihat linkr.bio/nostro ya.",
+      "Tonton youtu.be/abc123 ya.",
+      "Buka rb.gy/x1y2 ya.",
+      "Buka is.gd/abc ya.",
+      "Buka bit.do/abc ya.",
+      "Buka msha.ke/nostro ya.",
+      "Buka linktr .ee / nostrocafe ya.",
+      "Buka YOUTU.BE/abc ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+  });
+
+  it("reads a dot written to slip past a filter as a dot (QA V-3)", () => {
+    for (const extra of [
+      "Mampir ke kopi[.]com ya.",
+      "Mampir ke kopi(.)com ya.",
+      "Mampir ke kopi [dot] com ya.",
+      "Mampir ke kopi dot com ya.",
+      "Mampir ke kopi titik com ya.",
+      "Mampir ke kopi DOT com ya.",
+      "Cek linktr[.]ee/nostrocafe ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // The words on their own stay words.
+    for (const extra of ["Antar ke titik jemput ya.", "Dot kopi kami lucu.", "Titik kumpul di depan kasir."]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+
+  it("reads a capitalised word after a full stop with no space as a sentence, a domain otherwise (QA V-4)", () => {
+    for (const extra of ["Terima kasih.Info lebih lanjut di kasir.", "Sampai jumpa.Online juga bisa pesan.", "Makasih ya.Me time dulu."]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+    for (const extra of ["Mampir ke kopi.info ya.", "Mampir ke KOPI.COM ya.", "Mampir ke Kopi.Com ya.", "Mampir ke NostroCafe.Com ya."]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+  });
+
+  it("leaves addresses, amounts and abbreviations with a slash alone", () => {
+    for (const extra of [
+      "Alamat Jl.Sudirman/Gg.Mawar No.5/7.",
+      "Alamat Jl. Melati / Gg. Mawar.",
+      "Harga Rp40.000/porsi.",
+      "No.12/A, PT Kopi Tbk./cabang.",
+      "Kasir: Budi S.Kom/S.T.",
+      "Buka 08.00 s.d./hingga 22.00.",
+      "Kopi, teh, dll. dan/atau roti.",
+      "Pesan 2 times/hari.",
+      "Bayar a.n./atas nama Kopi Senja.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
+  });
+});
+
+describe("the struk's resolver (one for the relay and the cashier)", async () => {
+  const { orderReceiptGate, receiptStep } = await import("@/server/receipts/state");
+  const order = { isTest: false, status: "completed", paymentStatus: "paid", tableSessionId: null };
+
+  it("gates the order the same way for both", () => {
+    expect(orderReceiptGate(order, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, paymentStatus: "paid_by_partner" }, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, paymentStatus: "partially_refunded" }, true)).toBe("due");
+    expect(orderReceiptGate({ ...order, isTest: true }, true)).toBe("test_order");
+    expect(orderReceiptGate({ ...order, paymentStatus: "refunded" }, true)).toBe("refunded");
+    expect(orderReceiptGate({ ...order, status: "refunded", paymentStatus: "partially_refunded" }, true)).toBe("refunded");
+    for (const paymentStatus of ["unpaid", "pending", "pay_at_counter", "on_bill"]) expect(orderReceiptGate({ ...order, paymentStatus }, true)).toBe("not_paid");
+    for (const status of ["cancelled", "expired", "pending_payment"]) expect(orderReceiptGate({ ...order, status }, true)).toBe("cancelled");
+    expect(orderReceiptGate(order, false)).toBe("whatsapp_off");
+    expect(orderReceiptGate({ ...order, tableSessionId: "t" }, true)).toBe("table_bill");
+    // A refusal comes before WhatsApp's state, which comes before the bill.
+    expect(orderReceiptGate({ ...order, paymentStatus: "unpaid", tableSessionId: "t" }, false)).toBe("not_paid");
+    expect(orderReceiptGate({ ...order, tableSessionId: "t" }, false)).toBe("whatsapp_off");
+  });
+
+  it("never lets an existing message trap the cashier, and never lets the relay revive one", () => {
+    const table: [string | undefined, string, string][] = [
+      [undefined, "queue", "queue"],
+      ["queued", "keep", "keep"],
+      ["sent", "keep", "keep"],
+      ["delivered", "keep", "keep"],
+      ["read", "keep", "keep"],
+      ["failed", "keep", "requeue"],
+      ["suppressed", "keep", "replace"],
+      ["holdout", "keep", "replace"],
+    ];
+    for (const [status, relay, cashier] of table) {
+      const message = status ? { status } : undefined;
+      expect(receiptStep(message, "relay"), String(status)).toBe(relay);
+      expect(receiptStep(message, "cashier"), String(status)).toBe(cashier);
     }
   });
 });

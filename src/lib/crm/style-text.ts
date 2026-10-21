@@ -65,28 +65,57 @@ const LINK_TLDS = [
   "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza", "delivery",
 ];
 const TLD = LINK_TLDS.join("|");
-/** A domain written as word.tld, with more labels or a path or not; not after a letter or digit. */
-const BARE_DOMAIN = new RegExp(`(?<![\\p{L}\\p{N}])[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*\\.(?:${TLD})(?![\\p{L}\\p{N}])`, "iu");
+const NOT_AFTER = "(?<![\\p{L}\\p{N}])";
+const LABELS = "[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*";
+/** A domain from the list, written as word.tld, with more labels or a path or not; not after a letter or digit. */
+const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})(?![\\p{L}\\p{N}])`, "giu");
 /** The same, only with a path after it, for text whose spaces around dots were closed. */
-const BARE_DOMAIN_PATH = new RegExp(`${BARE_DOMAIN.source}/`, "iu");
+const LISTED_DOMAIN_PATH = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:${TLD})/`, "iu");
+/**
+ * Any domain with a path (QA V-1 on #592): linktr.ee/x, youtu.be/x, rb.gy/x. The ending is any two or
+ * more letters written in lowercase, or in capitals up to four; a capitalised word is a name, so an
+ * address such as "Jl.Sudirman/Gg.Mawar" stays an address.
+ */
+const ANY_DOMAIN_PATH = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:\\p{Ll}{2,}|\\p{Lu}{2,4})/`, "u");
 const LINK_START = /https?:\/\/|www\.|wa\.me/i;
 /** Zero-width and other invisible format characters. */
 const INVISIBLE = /[\p{Cf}\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/gu;
+/** A dot written so a filter misses it (QA V-3): kopi[.]com, kopi(.)com, kopi [dot] com, kopi dot com, kopi titik com. */
+const WRITTEN_DOT = /\s*[[({<]\s*(?:\.|dot|titik)\s*[\])}>]\s*|(?<=\p{L})\s+(?:dot|titik)\s+(?=\p{L})/giu;
 
 /**
- * Whether the text carries a link, however it is written (QA Q-1 on #592): full-width or zero-width
- * characters, spaces around ".", ":" and "/", or letters spaced out ("h t t p s"). Two readings:
- * - `tight`, after NFKC and dropping invisible characters, catches a bare domain ("bit.ly/promo10");
- * - `compact` also closes spaces around ".", ":" and "/" and joins spaced-out letters. It catches
- *   "https ://", "www .x", "wa. me", and a domain with a path ("bit. ly/x"). A bare word after a full
- *   stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
+ * A domain from the list with no path, read as a link unless it is a sentence missing the space after
+ * its full stop (QA V-4): "kasih.Info" (a lowercase word, then a capitalised one) is a sentence;
+ * "kopi.com", "KOPI.COM", "Kopi.COM" and "Kopi.Com" are links.
+ */
+function hasListedDomain(text: string): boolean {
+  for (const m of text.matchAll(LISTED_DOMAIN)) {
+    const [, front, ending] = m;
+    const sentence = /^\p{Lu}\p{Ll}+$/u.test(ending) && /^\p{Ll}+$/u.test(front.split(".").pop()!);
+    if (!sentence) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the text carries a link, however it is written (QA Q-1, V-1, V-3 on #592): full-width or
+ * zero-width characters, a dot written as [.] or "dot" or "titik", spaces around ".", ":" and "/", or
+ * letters spaced out ("h t t p s"). Three readings:
+ * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".", catches a
+ *   domain from the list ("bit.ly", "kopi.com");
+ * - `near` also closes spaces before "." and around "/" and ":", and catches any domain with a path
+ *   ("linktr .ee/x"). A space after a full stop is kept, so "dll. dan/atau" stays a sentence;
+ * - `compact` closes every space around ".", ":" and "/" and joins spaced-out letters. It catches
+ *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
+ *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
  */
 export function hasWrittenLink(text: string): boolean {
-  const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ");
+  const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ").replace(WRITTEN_DOT, ".");
+  const near = tight.replace(/\s+\./g, ".").replace(/\s*([:/])\s*/g, "$1");
   const compact = tight
     .replace(/(?<![\p{L}\p{N}])(?:\p{L}[ \t]+){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[ \t]+/g, ""))
     .replace(/\s*([.:/])\s*/g, "$1");
-  return LINK_START.test(compact) || BARE_DOMAIN.test(tight) || BARE_DOMAIN_PATH.test(compact);
+  return LINK_START.test(compact) || hasListedDomain(tight) || ANY_DOMAIN_PATH.test(near) || LISTED_DOMAIN_PATH.test(compact);
 }
 
 /**

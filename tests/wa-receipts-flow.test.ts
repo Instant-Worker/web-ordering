@@ -271,6 +271,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
     it("sends the default struk, and warns, when a saved text carries a voucher or a link", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       warned.length = 0;
+      (await import("@/server/crm/receipts")).forgetReceiptWarnings();
       // Saved before the rule, straight into the row.
       await setBody("Makasih! Struk {{no_pesanan}} di {{link}}. Pakai {{kode_voucher}} di https://promo.example ya.");
       const id = await counterOrder();
@@ -280,9 +281,33 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(warned).toEqual([[expect.stringContaining("struk"), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ style_key: KEY }) })]]);
     });
 
+    it("warns at most once an hour per saved text (review 5600712399, minor 3)", async () => {
+      const { warnOnce } = await import("@/server/crm/receipts");
+      const calls: string[] = [];
+      const t0 = Date.parse("2026-10-21T08:00:00Z");
+      warnOnce("tpl-unit-a", () => calls.push("a"), t0);
+      warnOnce("tpl-unit-a", () => calls.push("a"), t0 + 59 * 60_000);
+      warnOnce("tpl-unit-b", () => calls.push("b"), t0 + 60_000);
+      warnOnce("tpl-unit-a", () => calls.push("a"), t0 + 60 * 60_000);
+      expect(calls).toEqual(["a", "b", "a"]);
+    });
+
+    it("warns once per bad text, not once per struk (review 5600712399)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      warned.length = 0;
+      (await import("@/server/crm/receipts")).forgetReceiptWarnings();
+      await setBody("Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya. Info di t.me/nostrocafe");
+      for (const phone of ["081234567853", "081234567854", "081234567855"]) {
+        const id = await counterOrder();
+        expect(await call("POST", `orders/${id}/receipt`, { phone })).toMatchObject({ receipt: "queued" });
+      }
+      expect(warned).toHaveLength(1);
+    });
+
     it("sends the default struk for a saved bare domain too, as QA's A032 carried (Q-1)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       warned.length = 0;
+      (await import("@/server/crm/receipts")).forgetReceiptWarnings();
       await setBody("Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya. Promo di bit.ly/promo10");
       const id = await counterOrder();
       await call("POST", `orders/${id}/receipt`, { phone: "081234567852" });
@@ -294,12 +319,256 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
     it("sends the owner's clean edit as written, with no warning", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       warned.length = 0;
+      (await import("@/server/crm/receipts")).forgetReceiptWarnings();
       await setBody("Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya. Sampai jumpa lagi.");
       const id = await counterOrder();
       await call("POST", `orders/${id}/receipt`, { phone: "081234567851" });
       const [row] = await rows(id);
       expect((await receipts(id)).map((m) => m.body)).toEqual([`${DEFAULT(await orderNo(id), row.token)} Sampai jumpa lagi.`]);
       expect(warned).toEqual([]);
+    });
+  });
+
+  describe("the struk's state table (ADR-071 amendment, owner's ordering on #592)", () => {
+    /*
+     * One test, one entry per row of the table in docs/DECISIONS.md. Each row sets the state up, does
+     * what the row says (a cashier's tap, or the relay applying the order again), and checks the answer
+     * and every side effect: the order's number, the receipt row and its token, the messages.
+     */
+    it("gives each state and entry point the table's answer and side effect", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const KEY_PHONE = (n: number) => `0812999900${String(n).padStart(2, "0")}`;
+      const e164 = (phone: string) => `+62${phone.slice(1)}`;
+      const key = (id: string, phone: string) => `receipt:${id}:${e164(phone)}`;
+      const message = (id: string, phone: string) =>
+        db.selectFrom("crm_messages").select(["id", "status", "attempts", "error", "suppressed_reason", "body", "dedupe_key"]).where("merchant_id", "=", MERCHANT).where("dedupe_key", "=", key(id, phone)).executeTakeFirst();
+      const setMessage = (id: string, phone: string, values: Record<string, unknown>) =>
+        db.updateTable("crm_messages").set(values).where("merchant_id", "=", MERCHANT).where("dedupe_key", "=", key(id, phone)).execute();
+      const tap = async (id: string, phone: string, idempotencyKey?: string) => {
+        const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken, authorization: `Bearer ${session}`, "idempotency-key": idempotencyKey ?? randomUUID() };
+        const req = new Request(`http://counter.test/api/counter/v1/orders/${id}/receipt`, { method: "POST", headers, body: JSON.stringify({ phone }) });
+        const response = await handleCounterRequest(db, req, ["orders", id, "receipt"], { now: NOON, orderBaseUrl: null });
+        const json = (await response.json()) as { data?: Loose; error?: Loose };
+        return json.data?.receipt ?? `error:${json.error?.details?.reason}`;
+      };
+      const phoneOf = async (id: string) => (await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow()).customer_phone;
+      const relayAgain = async (id: string, now = NOON) => {
+        const snap = await buildOrderSnapshot(db, id, undefined, { webReceipts: true, now });
+        if (snap) await applyOrderSnapshot(crmDb(db), snap, now, { rewardOnSale: ALWAYS_ON_SALE });
+        return snap?.receipts ?? [];
+      };
+      const table = await db.selectFrom("dining_tables").select("id").where("store_id", "=", STORE).executeTakeFirstOrThrow();
+      let n = 0;
+      const rowsChecked: string[] = [];
+
+      const cases: { row: string; run: () => Promise<void> }[] = [
+        // ---- The order: may it carry a struk at all? Same gate for the cashier and the relay.
+        { row: "G1 test order", run: async () => {
+          const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON);
+          const p = KEY_PHONE(++n); const id = await webOrder(p, { testToken: pass.token });
+          await db.updateTable("orders").set({ payment_status: "paid", paid_at: NOON }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await tap(id, p)).toBe("error:test_order");
+          expect(await rows(id)).toEqual([]);
+          expect(await message(id, p)).toBeUndefined();
+        } },
+        { row: "G2 not paid", run: async () => {
+          const id = await webOrder(KEY_PHONE(++n)); const p = KEY_PHONE(n);
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await tap(id, p)).toBe("error:not_paid");
+          expect(await message(id, p)).toBeUndefined();
+        } },
+        { row: "G3 refunded in full", run: async () => {
+          const id = await webOrder(KEY_PHONE(++n)); const p = KEY_PHONE(n);
+          await db.updateTable("orders").set({ payment_status: "refunded", paid_at: NOON }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await tap(id, p)).toBe("error:refunded");
+          expect(await message(id, p)).toBeUndefined();
+        } },
+        { row: "G4 refunded in part: still paid", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await db.updateTable("orders").set({ payment_status: "partially_refunded" }).where("id", "=", id).execute();
+          expect(await tap(id, p)).toBe("queued");
+          expect(await message(id, p)).toMatchObject({ status: "queued" });
+        } },
+        { row: "G5 cancelled, paid", run: async () => {
+          const id = await webOrder(KEY_PHONE(++n)); const p = KEY_PHONE(n);
+          await db.updateTable("orders").set({ payment_status: "paid", paid_at: NOON, status: "cancelled" }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await tap(id, p)).toBe("error:cancelled");
+          expect(await message(id, p)).toBeUndefined();
+        } },
+        { row: "G6 WhatsApp off, then back on", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          vi.stubEnv("CRM_MESSAGE_SENDER", "off");
+          expect(await tap(id, p)).toBe("unavailable");
+          expect(await phoneOf(id)).toBe(e164(p));
+          expect(await rows(id)).toEqual([]);
+          vi.stubEnv("CRM_MESSAGE_SENDER", "");
+          // Nothing is sent late on its own; the cashier's tap now sends it.
+          await relayOrderEvents(db, NOON);
+          expect(await message(id, p)).toBeUndefined();
+          expect(await tap(id, p)).toBe("queued");
+        } },
+        { row: "G7 on a table's bill", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          const bill = await db.insertInto("table_sessions").values({ store_id: STORE, table_id: table.id, status: "open" }).returning("id").executeTakeFirstOrThrow();
+          await db.updateTable("orders").set({ table_session_id: bill.id }).where("id", "=", id).execute();
+          expect(await tap(id, p)).toBe("table_bill");
+          expect(await phoneOf(id)).toBe(e164(p));
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await message(id, p)).toBeUndefined();
+          await db.updateTable("table_sessions").set({ status: "closed", closed_at: NOON }).where("id", "=", bill.id).execute();
+        } },
+
+        // ---- The cashier's tap, by the message this order has for the number.
+        { row: "C1 no message, no receipt row: first tap", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          expect(await tap(id, p)).toBe("queued");
+          const [row] = await rows(id);
+          expect((await message(id, p))!.body).toContain(row!.token);
+        } },
+        { row: "C2 receipt row with no message (an old tap): queued again, same token", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          const [before] = await rows(id);
+          await db.deleteFrom("crm_messages").where("dedupe_key", "=", key(id, p)).execute();
+          await db.updateTable("order_receipts").set({ created_at: new Date(NOON.getTime() - 3 * 86_400_000) }).where("id", "=", before!.id).execute();
+          expect(await tap(id, p)).toBe("queued");
+          const [after] = await rows(id);
+          expect(after).toMatchObject({ id: before!.id, token: before!.token, created_at: NOON });
+          expect((await message(id, p))!.body).toContain(before!.token);
+        } },
+        { row: "C3 queued, being sent, sent, delivered, read: already_sent, untouched", run: async () => {
+          for (const state of [{ status: "queued" }, { status: "queued", claimed_at: NOON }, { status: "sent" }, { status: "delivered" }, { status: "read" }]) {
+            const id = await counterOrder(); const p = KEY_PHONE(++n);
+            await tap(id, p);
+            await setMessage(id, p, state);
+            const before = await message(id, p);
+            expect(await tap(id, p), JSON.stringify(state)).toBe("already_sent");
+            expect(await message(id, p)).toEqual(before);
+          }
+        } },
+        { row: "C4 failed: the same message queued again, same token", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          const [row] = await rows(id);
+          const before = await message(id, p);
+          await setMessage(id, p, { status: "failed", attempts: 5, error: "session down", provider_message_id: `gone-${id}` });
+          expect(await tap(id, p)).toBe("queued");
+          expect(await message(id, p)).toMatchObject({ id: before!.id, status: "queued", attempts: 0, error: null, body: before!.body });
+          expect(await rows(id)).toEqual([expect.objectContaining({ id: row!.id, token: row!.token })]);
+          // Asked again right away: it is on its way now.
+          expect(await tap(id, p)).toBe("already_sent");
+        } },
+        { row: "C5 failed web struk: queued again with its status link", run: async () => {
+          const p = KEY_PHONE(++n); const id = await webOrder(p);
+          await pay(id);
+          await relayAgain(id);
+          await setMessage(id, p, { status: "failed", attempts: 5 });
+          expect(await tap(id, p)).toBe("queued");
+          expect(await message(id, p)).toMatchObject({ status: "queued", body: expect.stringContaining(`/status/${id}`) });
+          expect(await rows(id)).toEqual([]);
+        } },
+        { row: "C6 held back, reason gone: tried again, the old row kept aside", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          const old = await message(id, p);
+          await setMessage(id, p, { status: "suppressed", suppressed_reason: "template_not_approved" });
+          expect(await tap(id, p)).toBe("queued");
+          expect(await message(id, p)).toMatchObject({ status: "queued" });
+          const aside = await db.selectFrom("crm_messages").select(["status", "dedupe_key"]).where("id", "=", old!.id).executeTakeFirstOrThrow();
+          expect(aside).toEqual({ status: "suppressed", dedupe_key: `${key(id, p)}:held:${old!.id}` });
+        } },
+        { row: "C7 held back, reason still there: unavailable, nothing changed", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await tap(id, p);
+          const crm = await db.selectFrom("crm_orders").select("customer_id").where("source_order_id", "=", id).executeTakeFirstOrThrow();
+          await setMessage(id, p, { status: "suppressed", suppressed_reason: "customer_inactive" });
+          const before = await message(id, p);
+          const [row] = await rows(id);
+          await db.updateTable("crm_customers").set({ status: "erased" }).where("id", "=", crm.customer_id!).execute();
+          try {
+            expect(await tap(id, p)).toBe("unavailable");
+          } finally {
+            await db.updateTable("crm_customers").set({ status: "active" }).where("id", "=", crm.customer_id!).execute();
+          }
+          expect(await message(id, p)).toEqual(before);
+          expect(await rows(id)).toEqual([row]);
+        } },
+        { row: "C8 CRM error: failed, only the number kept", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n);
+          await sql`CREATE FUNCTION zz_break2() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'crm down'; END $$`.execute(db);
+          await sql`CREATE TRIGGER zz_break2 BEFORE INSERT ON crm_messages FOR EACH ROW EXECUTE FUNCTION zz_break2()`.execute(db);
+          try {
+            expect(await tap(id, p)).toBe("failed");
+          } finally {
+            await sql`DROP TRIGGER zz_break2 ON crm_messages`.execute(db);
+            await sql`DROP FUNCTION zz_break2()`.execute(db);
+          }
+          expect(await phoneOf(id)).toBe(e164(p));
+          expect(await rows(id)).toEqual([]);
+          expect(await tap(id, p)).toBe("queued");
+        } },
+        { row: "C9 another number: its own struk, the first untouched", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n); const q = KEY_PHONE(++n);
+          await tap(id, p);
+          const first = await message(id, p);
+          expect(await tap(id, q)).toBe("queued");
+          expect(await message(id, p)).toEqual(first);
+          expect(await phoneOf(id)).toBe(e164(q));
+        } },
+        { row: "C10 the same tap twice (one idempotency key): one answer, one struk", run: async () => {
+          const id = await counterOrder(); const p = KEY_PHONE(++n); const same = randomUUID();
+          expect(await tap(id, p, same)).toBe("queued");
+          expect(await tap(id, p, same)).toBe("queued");
+          expect(await receipts(id)).toHaveLength(1);
+        } },
+
+        // ---- The relay: every order event applies the order again.
+        { row: "R1 web or QR order paid: the status page struk, once", run: async () => {
+          const p = KEY_PHONE(++n); const id = await webOrder(p);
+          await pay(id);
+          await relayAgain(id);
+          await relayAgain(id);
+          expect(await receipts(id)).toEqual([expect.objectContaining({ status: "queued", to_address: e164(p) })]);
+        } },
+        { row: "R2 a message in any state: the relay keeps it, never revives it", run: async () => {
+          for (const state of [{ status: "failed" }, { status: "suppressed", suppressed_reason: "template_not_approved" }, { status: "sent" }]) {
+            const p = KEY_PHONE(++n); const id = await webOrder(p);
+            await pay(id);
+            await relayAgain(id);
+            await setMessage(id, p, state);
+            const before = await message(id, p);
+            await relayAgain(id);
+            expect(await message(id, p), state.status).toEqual(before);
+            expect(await receipts(id)).toHaveLength(1);
+          }
+        } },
+        { row: "R3 paid a day after it was placed: still due, counted from payment", run: async () => {
+          const p = KEY_PHONE(++n); const id = await webOrder(p);
+          await db.updateTable("orders").set({ placed_at: new Date(NOON.getTime() - 3 * 86_400_000), payment_status: "paid", paid_at: NOON }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([{ phone: e164(p), link: `${BASE}/order/nostro-cafe/status/${id}` }]);
+        } },
+        { row: "R4 paid more than a day ago: not sent late", run: async () => {
+          const p = KEY_PHONE(++n); const id = await webOrder(p);
+          await db.updateTable("orders").set({ payment_status: "paid", paid_at: new Date(NOON.getTime() - 2 * 86_400_000) }).where("id", "=", id).execute();
+          expect(await relayAgain(id)).toEqual([]);
+          expect(await receipts(id)).toEqual([]);
+        } },
+      ];
+      for (const c of cases) {
+        try {
+          await c.run();
+        } catch (error) {
+          throw new Error(`${c.row}: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+          vi.unstubAllEnvs();
+          vi.stubEnv("ORDER_BASE_URL", BASE);
+        }
+        rowsChecked.push(c.row.split(" ")[0]!);
+      }
+      expect(rowsChecked).toEqual(["G1", "G2", "G3", "G4", "G5", "G6", "G7", "C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "R1", "R2", "R3", "R4"]);
     });
   });
 

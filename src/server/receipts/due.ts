@@ -2,20 +2,15 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
 import { counterReceiptLink, receiptBaseUrl, statusPageLink, whatsAppReceiptsAvailable } from "./links";
+import { orderReceiptGate } from "./state";
 
 export interface DueReceipt {
   phone: string;
   link: string;
 }
 
-/**
- * Paid: a struk is proof of payment, so nothing goes before (PM ordering, decision B of #595). An order
- * placed to pay at the counter waits for that payment. An order on a table's bill gets none yet (#598).
- */
-const DUE_PAYMENT = new Set(["paid", "paid_by_partner"]);
-const NOT_DUE_STATUS = new Set(["pending_payment", "expired", "cancelled"]);
 const GUEST_SOURCES = new Set(["web", "qr_table"]);
-/** A receipt that could not go out within a day is not sent late. */
+/** A web struk that could not go out within a day of payment is not sent late. */
 const FRESH_MS = 24 * 3600_000;
 
 /**
@@ -25,19 +20,34 @@ const FRESH_MS = 24 * 3600_000;
 export const webReceiptsFollowSetting = () => !FIELD_BY_KEY.get("receipt_channel")?.hidden;
 
 /**
- * The WhatsApp receipts an order should have now, for the CRM relay. CRM queues each one once per order
- * and number, so a list that repeats an earlier one is safe.
+ * The WhatsApp receipts an order should have now, for the CRM relay. Whether the order carries one at
+ * all is `orderReceiptGate`, the same rule the cashier's command uses. CRM queues each one once per
+ * order and number (`receiptStep`), so a list that repeats an earlier one is safe.
+ *
+ * - The cashier's: every receipt row asked for in the last day. The command refreshes its row on
+ *   each tap, so an old row never hides a new request.
+ * - The web or QR guest's: the order's own number, when the store sends struks by WhatsApp, within a
+ *   day of payment (an order paid late still gets one).
  */
 export async function dueReceipts(
   db: Kysely<DB>,
-  order: { id: string; merchantId: string; storeId: string; source: string; status: string; paymentStatus: string; phone: string | null; placedAt: Date },
+  order: {
+    id: string;
+    merchantId: string;
+    storeId: string;
+    source: string;
+    status: string;
+    paymentStatus: string;
+    phone: string | null;
+    placedAt: Date;
+    paidAt: Date | null;
+    isTest: boolean;
+    tableSessionId: string | null;
+  },
   options: { now: Date; webReceipts?: boolean; env?: Record<string, string | undefined> },
 ): Promise<DueReceipt[]> {
   const env = options.env ?? process.env;
-  if (!DUE_PAYMENT.has(order.paymentStatus) || NOT_DUE_STATUS.has(order.status)) return [];
-  if (!whatsAppReceiptsAvailable(env)) return [];
-  // Counter's rows too, as a guard: Counter refuses a bill's order first, answering `table_bill` (#598).
-  if (!(await carriesTheStruk(db, order))) return [];
+  if (orderReceiptGate(order, whatsAppReceiptsAvailable(env)) !== "due") return [];
   const base = receiptBaseUrl(env)!;
   const since = new Date(options.now.getTime() - FRESH_MS);
   const merchant = await db.selectFrom("merchants").select("slug").where("id", "=", order.merchantId).executeTakeFirst();
@@ -54,7 +64,8 @@ export async function dueReceipts(
   const due: DueReceipt[] = asked.map((row) => ({ phone: row.phone, link: counterReceiptLink(base, merchant.slug, row.token) }));
 
   const webReceipts = options.webReceipts ?? webReceiptsFollowSetting();
-  if (webReceipts && GUEST_SOURCES.has(order.source) && order.phone && order.placedAt > since && !due.some((r) => r.phone === order.phone)) {
+  const paidAt = order.paidAt ?? order.placedAt;
+  if (webReceipts && GUEST_SOURCES.has(order.source) && order.phone && paidAt > since && !due.some((r) => r.phone === order.phone)) {
     const settings = await db
       .selectFrom("effective_store_settings as e")
       .innerJoin("stores as s", "s.id", "e.store_id")
@@ -67,19 +78,4 @@ export async function dueReceipts(
     }
   }
   return due;
-}
-
-/**
- * Whether this order's guest gets the struk: an order on its own does. An order on a table's bill gets
- * none, paid or not, until a bill receipt page exists (#598, PM ordering on #592): a struk that shows
- * one order of a bill would mislead the guest about what was paid.
- */
-async function carriesTheStruk(db: Kysely<DB>, order: { id: string; merchantId: string }): Promise<boolean> {
-  const own = await db
-    .selectFrom("orders")
-    .select("table_session_id")
-    .where("id", "=", order.id)
-    .where("merchant_id", "=", order.merchantId)
-    .executeTakeFirst();
-  return own !== undefined && own.table_session_id === null;
 }
