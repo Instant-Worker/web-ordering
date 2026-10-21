@@ -54,7 +54,10 @@ export async function handleOpenWaInbound(
   if (event !== "message.received") return { status: 200, outcome: "ignored" };
 
   const lid = openWaLidSender(request.body);
-  const message = parseOpenWaInbound(request.body, lid ? await resolveOpenWaLid(config, lid, transport) : null);
+  const lidPhone = lid ? await resolveOpenWaLid(config, lid, transport) : null;
+  // A trace for "my reply did nothing": the row stays unrecognised and OpenWA does not redeliver.
+  if (lid && !lidPhone) console.warn("openwa LID sender not resolved, stored as unrecognised");
+  const message = parseOpenWaInbound(request.body, lidPhone);
   const keyword = message !== null && parseActivation(message.text) !== null;
   return recordInbound(db, {
     provider: "openwa",

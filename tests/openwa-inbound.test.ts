@@ -160,6 +160,14 @@ describe("OpenWA webhook: a sender addressed by LID (#563)", () => {
     expect(api.calls).toHaveLength(1);
   });
 
+  it("keeps a resolved LID per session, so another session asks again", async () => {
+    const api = contacts("6287832132821");
+    await resolveOpenWaLid(CONFIG, LID, api.transport);
+    expect(await resolveOpenWaLid({ ...CONFIG, sessionId: "another-session" }, LID, contacts(null).transport)).toBeNull();
+    expect(await resolveOpenWaLid(CONFIG, LID, api.transport)).toBe("6287832132821");
+    expect(api.calls).toHaveLength(1);
+  });
+
   it("answers null, never throws, when OpenWA cannot say", async () => {
     expect(await resolveOpenWaLid(CONFIG, LID, contacts(null).transport)).toBeNull();
     expect(await resolveOpenWaLid(CONFIG, LID, contacts("6287832132821", 409).transport)).toBeNull();
