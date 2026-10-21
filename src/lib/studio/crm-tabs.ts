@@ -1,7 +1,7 @@
 /**
  * The five sections of Studio's Pelanggan page (#400, spec §4): Ringkasan, Daftar pelanggan,
  * Poin & hadiah, Kirim pesan, Penilaian tamu. Each tab owns some of the older pages, which stay at
- * their addresses and show as the tab's sub-sections.
+ * their addresses; the tab stays marked on them, and its own page links to the others (#544).
  */
 
 export interface CrmSection {
@@ -28,7 +28,7 @@ export function crmTabs(base: string, mode: string = "points"): CrmTab[] {
       label: "Daftar pelanggan",
       sections: [
         { href: `${base}/customers`, label: "Pelanggan" },
-        // Both reports sit under one tab, and this row is their only switch (review of #407).
+        // Both reports sit under one tab, linked from Daftar pelanggan (review of #407, #544).
         { href: `${base}/reports`, label: "Laporan pelanggan" },
         { href: `${base}/reports/points`, label: `Riwayat ${unit}` },
       ],

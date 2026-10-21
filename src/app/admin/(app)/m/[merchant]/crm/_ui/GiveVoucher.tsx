@@ -6,6 +6,11 @@ import { cancelGivenVoucher, giveVoucherNow } from "../voucher-actions";
 const UNDO_MS = 6_000;
 /** PM CRM's sentence after the gift (#511): where the voucher went, and how the guest uses it. */
 const GIVEN = "Voucher sudah masuk ke akun pelanggan ini. Mereka bisa memakainya saat pesan dengan no. HP yang sama.";
+/**
+ * Guests see their vouchers only after verifying their number by WhatsApp (loyaltyView), so until a
+ * sender is set up the voucher waits; the toast must not promise otherwise (#544 point 7, PM wording).
+ */
+const GIVEN_WAITING = "Voucher tersimpan. Tamu bisa memakainya setelah WhatsApp tersambung.";
 
 type Choice = "amount" | "percent" | "free_dish";
 
@@ -20,6 +25,7 @@ export function GiveVoucher({
   dishes,
   defaultDishId,
   validDays,
+  guestCanUse,
 }: {
   slug: string;
   customerId: string;
@@ -27,6 +33,8 @@ export function GiveVoucher({
   dishes: { id: string; name: string }[];
   defaultDishId: string | null;
   validDays: number;
+  /** Whether a guest can see and use the voucher now (`otpSendingAvailable`). */
+  guestCanUse: boolean;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -59,7 +67,7 @@ export function GiveVoucher({
         return;
       }
       setOpen(false);
-      setToast({ voucherId: result.voucherId, text: GIVEN });
+      setToast({ voucherId: result.voucherId, text: guestCanUse ? GIVEN : GIVEN_WAITING });
     });
 
   const undo = (voucherId: string) =>

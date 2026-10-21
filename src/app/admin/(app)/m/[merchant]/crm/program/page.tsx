@@ -17,6 +17,7 @@ import {
   promoCapForForm,
   pointsForSpend,
   readProgram,
+  readSavedProgram,
 } from "@/server/crm/program";
 import { loyaltyWords } from "@/server/crm/labels";
 import { getVoucherProgram } from "@/server/crm/vouchers";
@@ -48,8 +49,9 @@ export default async function ProgramPage({
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
+  const [stored, saved, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readProgram(crm, access.merchantId),
+    readSavedProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
     loadStarterCard(access, storeScope),
@@ -90,8 +92,6 @@ export default async function ProgramPage({
     },
   ];
   const base = `/admin/m/${slug}/crm`;
-  // A merchant who saved a programme has levels in use; one with a scratch card or prize uses those.
-  const othersInUse = (stored !== null && tiers.length > 0) || winCampaigns.length > 0;
 
   return (
     <>
@@ -108,7 +108,7 @@ export default async function ProgramPage({
               Mau diskon untuk semua tamu? Pakai <Link href={`/admin/m/${slug}/promotions`}>Promo</Link> di Menu.
             </p>
           )}
-          {!stored && (
+          {!saved && (
             <p className="admin-muted">
               Program belum disimpan. Angka di bawah adalah bawaannya, yang berlaku sejak pesanan pertama pelanggan terdaftar atau saat Anda menyimpan.
             </p>
@@ -117,8 +117,11 @@ export default async function ProgramPage({
             <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Poin dan level berlaku untuk semua cabang, jadi hanya bisa dilihat.</p>
           )}
         </div>
-        <span className="crm-status" data-tone={program.isActive ? "good" : "warn"}>
-          {program.isActive ? `${words.title} aktif` : `${words.title} berhenti`}
+        {/* Guests earn points only from a saved, active programme (ADR-035). The row CRM makes by itself is
+            active by default and an undone starter pack leaves it so, which is why the badge read "Poin
+            aktif" before anything started (#544 point 8). In stamp mode it says Stempel (#405). */}
+        <span className="crm-status" data-tone={saved?.isActive ? "good" : "warn"}>
+          {saved ? (saved.isActive ? `${words.title} aktif` : `${words.title} berhenti`) : `${words.title} belum dimulai`}
         </span>
       </header>
 
@@ -206,8 +209,9 @@ export default async function ProgramPage({
               tanpa kode. Apa pun setelan ini, poin dari pesanan masuk ke nomor HP yang ditulis di pesanan, dan saldo, level, voucher, serta
               riwayat poin hanya bisa dilihat dan dipakai setelah nomor diverifikasi dengan kode WhatsApp.
             </p>
-            <label className="admin-check">
-              <input type="checkbox" name="isActive" defaultChecked={program.isActive} /> Program aktif
+            {/* Not started yet: the switch stays out of sight and on, since saving these rules is what starts it. */}
+            <label className="admin-check" hidden={!saved}>
+              <input type="checkbox" name="isActive" defaultChecked={saved?.isActive ?? true} /> Program {words.unit} aktif
             </label>
             {/* Open when "Ubah di Poin & hadiah" on the promo screen asks for it (`promoCapHref`). */}
             <details className="crm-details" open={showAdvanced}>
@@ -250,7 +254,7 @@ export default async function ProgramPage({
                 </p>
               </div>
             </details>
-            {canWrite && <SubmitButton>Simpan aturan</SubmitButton>}
+            {canWrite && <SubmitButton>{saved ? "Simpan aturan" : "Simpan dan mulai program poin"}</SubmitButton>}
           </fieldset>
         </ActionForm>
       </section>
@@ -265,7 +269,8 @@ export default async function ProgramPage({
         <p className="admin-muted">Voucher sambutan, hadiah ulang tahun, atau hadiah yang ditukar dengan poin.</p>
       </section>
 
-      <details className="crm-card crm-section crm-rise crm-details" style={{ "--i": 3 } as CSSProperties} open={othersInUse}>
+      {/* Folded by default (design v47); a merchant who uses levels or scratch cards opens it once. */}
+      <details className="crm-card crm-section crm-rise crm-details" style={{ "--i": 3 } as CSSProperties}>
         <summary>
           <strong>Hadiah lainnya</strong>
           <span className="admin-muted">Level pelanggan dan kartu gosok</span>

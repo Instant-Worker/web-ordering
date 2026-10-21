@@ -14,10 +14,13 @@ import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
 import {
   cancelCampaign,
+  getCampaign,
+  getTemplate,
   saveAutomation,
   saveCampaign,
   saveTemplate,
   scheduleCampaign,
+  senderModes,
   setAutomationActive,
   type AutomationTrigger,
   type MessageChannel,
@@ -32,6 +35,8 @@ import { deleteSegment, parseSegmentRules, saveSegment } from "@/server/crm/segm
 import { getVoucherProgram, issueVoucher, listVoucherPrograms, saveVoucherProgram, voidVoucher, type DiscountType } from "@/server/crm/vouchers";
 import { chancePercentToBp, saveWinCampaign, type WinCondition, type WinKind, type WinPrize } from "@/server/crm/win-campaigns";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { captureServerError } from "@/server/telemetry/posthog";
+import { refreshSuggestions } from "@/server/crm/suggestions";
 import type { CrmAction } from "@/lib/telemetry/events";
 import { CrmAssistantError, getCrmAssistant, parseMessageDraft } from "@/server/ai/crm-assistant";
 import { DRAFT_BRIEF_MAX } from "@/server/ai/crm-prompt";
@@ -304,10 +309,25 @@ export async function adjustPointsAction(slug: string, customerId: string, _prev
   });
 }
 
+/**
+ * A birthday or a promo consent can make a ready suggestion (#544 question): recount today's now
+ * instead of waiting for the nightly run, up to 20 hours away. The save already happened, so a
+ * failure here is reported, not shown.
+ */
+async function refreshReadySuggestions(crm: CrmDb, merchantId: string) {
+  try {
+    await refreshSuggestions(crm, merchantId, new Date());
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "refresh_suggestions" } });
+  }
+}
+
 export async function updateProfileAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
   return run("customer_profile_updated", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
-    await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
+    const saved = await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
+    // Only a new birthday can change a suggestion; a name edit does not wait for the recount.
+    if (saved.birthDateChanged) await refreshReadySuggestions(crm, merchantId);
   });
 }
 
@@ -316,7 +336,8 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
     const channel = text(formData, "channel");
     if (channel !== "whatsapp" && channel !== "email") throw new InputError("Pilih WhatsApp atau email.");
-    await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
+    const changed = await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
+    if (changed) await refreshReadySuggestions(crm, merchantId);
   });
 }
 
@@ -427,6 +448,14 @@ export async function draftTemplateAction(slug: string, _prev: DraftTemplateStat
 export async function saveCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_saved", slug, "crm.campaign", async ({ crm, merchantId, access, storeScope }) => {
     requireAllStores(storeScope, "promo");
+    const when = text(formData, "when");
+    if (when === "now" || when === "later") {
+      // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
+      const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
+      if (template && senderModes()[template.channel] === "off") {
+        throw new InputError(`${template.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung. Pilih Simpan draf, lalu kirim setelah tersambung.`);
+      }
+    }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
       crm,
@@ -442,7 +471,6 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       },
       access.membershipId,
     );
-    const when = text(formData, "when");
     if (when === "now") await scheduleCampaign(crm, merchantId, campaignId, new Date());
     if (when === "later") {
       const at = localDateTime(formData, "scheduledAt");
@@ -455,6 +483,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
 export async function scheduleCampaignAction(slug: string, _prev: ActionState, formData: FormData) {
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "promo");
+    const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
+    if (campaign && senderModes()[campaign.channel] === "off") throw new InputError(`${campaign.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung.`);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }

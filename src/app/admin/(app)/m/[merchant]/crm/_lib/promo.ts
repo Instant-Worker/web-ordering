@@ -10,6 +10,7 @@ import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { STYLE_LABELS, findStyle, promoStyleKey, readyStyleKeys, type PromoKind, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
+import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
 
 /** One chip of "Kepada siapa", counted the way the send counts. */
@@ -21,6 +22,8 @@ export interface PromoScreenGroup {
   audience: number;
   /** Kept back by "Ukur hasilnya"; reached too when it is off. */
   heldOut: number;
+  /** In the group with a number, but never agreed to receive promos: not counted (#544 point 10). */
+  noConsent: number;
   /** Each style's body for this group, with its variables still in. */
   styles: { style: PromoStyle; label: string; body: string; ready: boolean }[];
 }
@@ -38,6 +41,8 @@ export interface PromoScreen {
   whatsAppReady: boolean;
   /** Vouchers need crm.write as well (decision 5): without it only "Tanpa" is offered. */
   canReward: boolean;
+  /** Recording a customer's promo consent needs `crm.write`; the no-consent note says who can. */
+  canRecordConsent: boolean;
   /** Made per opening: one tap is one promo, and the count shown is the control group sent. */
   creationKey: string;
   holdoutSeed: string;
@@ -70,12 +75,14 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
       seed: holdoutSeed,
     });
+    const noConsent = await withoutPromoConsent(crm, merchantId, group.rules(now), now);
     groups.push({
       key: group.key,
       label: group.label,
       note: group.note,
       audience: counted.audience,
       heldOut: counted.heldOut,
+      noConsent,
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(group.key, style);
         return { style, label: STYLE_LABELS[style], body: findStyle(key)!.body, ready: ready.has(key) };
@@ -97,6 +104,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
     canReward: hasPermission(access, "crm.write"),
+    canRecordConsent: hasPermission(access, "crm.write"),
     creationKey: `promo-${randomUUID()}`,
     holdoutSeed,
   };

@@ -153,11 +153,12 @@ describe.skipIf(!testDatabaseUrl)("starter pack against PostgreSQL", () => {
     expect(after.automations).toEqual([expect.objectContaining({ is_active: false })]);
   });
 
-  it("leaves automatic messages waiting while WhatsApp cannot send their style, and keeps a merchant's own automation", async () => {
+  it("switches automatic messages on even while WhatsApp cannot send their style (#544), and keeps a merchant's own automation", async () => {
     const waiting = await fresh("starter-c");
     const run = await applyStarterPack(crm, waiting.merchantId, input(waiting, "starter-key-0005", new Set()), names(waiting), NOW);
-    expect(run.applied.automationIds).toEqual([]);
+    expect(run.applied.automationIds).toHaveLength(3);
     expect(run.applied.waitingTriggers.sort()).toEqual(["birthday", "first_order", "inactive"]);
+    expect((await counts(waiting.merchantId)).automations.map((a) => a.is_active)).toEqual([true, true, true]);
     expect(await readSavedProgram(crm, waiting.merchantId)).not.toBeNull();
     await undoSetupRun(crm, waiting.merchantId, run.id, null, NOW);
 

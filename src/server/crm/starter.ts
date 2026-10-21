@@ -55,7 +55,7 @@ export const STARTER_PRESETS: Record<ProgramMode, StarterPreset> = {
     programLine: "Poin: belanja Rp10.000 = 1 poin, berlaku 12 bulan",
     rewardLine: "Hadiah 50 poin, pilih itemnya:",
     doneLine: "Program poin aktif dengan hadiah {item}.",
-    waitLine: "Pesan otomatis menunggu WhatsApp tersambung. Poin tetap bisa dimulai sekarang.",
+    waitLine: "Pesan otomatis ikut menyala dan mulai terkirim setelah WhatsApp tersambung.",
     ownLine: "Atau atur sendiri: belanja berapa untuk 1 poin, berapa lama berlaku, dan hadiah apa.",
     program: { spendPerPoint: 10_000, pointsExpiryMonths: 12 },
     reward: { pointsCost: 50, validDays: 30 },
@@ -108,7 +108,7 @@ interface Applied {
   voucherProgramId: string;
   /** Automations the run created. Triggers the merchant had already set up are left alone. */
   automationIds: string[];
-  /** Triggers skipped because WhatsApp could not send their style yet. */
+  /** Triggers whose style WhatsApp could not send yet when the run switched them on. */
   waitingTriggers: AutomationTrigger[];
 }
 
@@ -128,7 +128,7 @@ export interface StarterInput {
   /** One per tap, made with the card: a double tap is one run. */
   creationKey: string;
   createdBy: string | null;
-  /** The style keys WhatsApp can send now (`readyStyleKeys`); automations whose style is missing wait. */
+  /** The style keys WhatsApp can send now (`readyStyleKeys`); the run records which were not ready. */
   readyStyles: ReadonlySet<string>;
 }
 
@@ -250,10 +250,9 @@ export async function applyStarterPack(
     for (const auto of preset.automations) {
       if (existing.has(auto.trigger)) continue;
       const styleKey = automationStyleKey(auto.trigger, auto.style);
-      if (!input.readyStyles.has(styleKey)) {
-        waitingTriggers.push(auto.trigger);
-        continue;
-      }
+      // Switched on even before WhatsApp can send its style (#544 point 4): it queues nothing until a
+      // sender is set up (`fire`), and the owner does not have to come back to switch it on.
+      if (!input.readyStyles.has(styleKey)) waitingTriggers.push(auto.trigger);
       const template = await ensureStyleTemplate(trx, merchantId, styleKey);
       const created = await trx
         .insertInto("crm_automations")

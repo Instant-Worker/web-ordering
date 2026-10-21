@@ -2,14 +2,23 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireCrmAccess } from "../../_lib/access";
 import { loadPromoScreen } from "../../_lib/promo";
+import { promoSentence } from "../../_lib/promo-links";
 import { QuickPromo } from "../../_ui/QuickPromo";
 
 export const metadata = { title: "Kirim promo · Servana Studio" };
 // Counts and the control-group seed are made per opening.
 export const dynamic = "force-dynamic";
 
-export default async function QuickPromoPage({ params }: { params: Promise<{ merchant: string }> }) {
+export default async function QuickPromoPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ merchant: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { merchant: slug } = await params;
+  // "Mau kirim apa?" on Hari ini or Ringkasan brings the sentence; the screen reads it on load (#544).
+  const sentence = promoSentence(await searchParams);
   const { access, storeScope } = await requireCrmAccess(slug);
   const screen = await loadPromoScreen(access, storeScope);
   if (!screen) notFound();
@@ -25,7 +34,7 @@ export default async function QuickPromoPage({ params }: { params: Promise<{ mer
           <p className="admin-muted">Pilih kepada siapa, hadiahnya, dan gaya pesan. Semua pesan lewat WhatsApp.</p>
         </div>
       </header>
-      <QuickPromo slug={slug} screen={screen} programHref={`${base}/program`} />
+      <QuickPromo slug={slug} screen={screen} programHref={`${base}/program`} initialSentence={sentence} />
     </>
   );
 }

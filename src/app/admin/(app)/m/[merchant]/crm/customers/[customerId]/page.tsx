@@ -4,13 +4,13 @@ import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
-import { canSeeFullContact } from "../../_lib/contact";
+import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
-import { formatPhone, maskEmail, maskPhone } from "@/server/crm/contact";
+import { contactFor } from "@/server/crm/contact";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
-import { listCustomerMessages, promoCapDays } from "@/server/crm/messaging";
+import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
 import { loyaltyWords, stampProgress } from "@/server/crm/labels";
@@ -76,7 +76,9 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const crm = crmDb(db);
   const merchantId = access.merchantId;
   const now = new Date();
-  const customer = await getCustomer(crm, merchantId, customerId, now, storeScope);
+  // Staff who may only read CRM get phone and email masked by the query itself (#550).
+  const view = contactView(access);
+  const customer = await getCustomer(crm, merchantId, customerId, now, storeScope, view);
   if (!customer || customer.status === "merged") notFound();
   const canWrite = hasPermission(access, "crm.write");
   const canAdjust = hasPermission(access, "crm.points_adjust");
@@ -101,7 +103,6 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
   const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
   const hasChannel = (kind: "phone" | "email") => customer.identities.some((i) => i.kind === kind);
-  const fullContact = canSeeFullContact(access);
   // The store of the last visit is named only when the latest completed order shown is that visit.
   const lastCompleted = orders.find((o) => o.status === "completed");
   const lastStoreName =
@@ -130,13 +131,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             {customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
             {customer.identities.map((identity) => (
               <span key={identity.id}>
-                {identity.kind === "phone"
-                  ? fullContact
-                    ? formatPhone(identity.value)
-                    : maskPhone(identity.value)
-                  : fullContact
-                    ? identity.value
-                    : maskEmail(identity.value)}
+                {view === "full" ? contactFor(identity.kind, identity.value, "full") : identity.value}
                 {identity.verifiedAt && (
                   <span className="crm-status" data-tone="good" style={{ marginLeft: 6 }}>
                     terverifikasi
@@ -341,6 +336,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                     dishes={dishes}
                     defaultDishId={favouriteDish}
                     validDays={GIVE_VOUCHER_DAYS}
+                    guestCanUse={otpSendingAvailable()}
                   />
                   {issuable.length > 0 && (
                     <details className="crm-details" style={{ marginTop: 12 }}>

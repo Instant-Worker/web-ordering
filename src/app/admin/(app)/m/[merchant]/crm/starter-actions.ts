@@ -52,6 +52,8 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
   }
   trackStaffAction("crm", "starter_pack_applied", context);
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
+  // Hari ini shows the pack too (#544).
+  revalidatePath(`/admin/m/${slug}`);
   return { ok: true, runId };
 }
 
@@ -76,5 +78,7 @@ export async function undoStarter(slug: string, runId: string): Promise<StarterR
   }
   trackStaffAction("crm", "starter_pack_undone", context);
   revalidatePath(`/admin/m/${slug}/crm`, "layout");
+  // Hari ini shows the pack too (#544).
+  revalidatePath(`/admin/m/${slug}`);
   return { ok: true, runId };
 }

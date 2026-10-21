@@ -160,3 +160,19 @@ export function currentNavHref(items: readonly StudioNavItem[], pathname: string
     .filter((item) => pathname === item.href || (item.icon !== "home" && pathname.startsWith(`${item.href}/`)))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
 }
+
+/**
+ * Where the merchant's address sends staff who may not read sales, so the home page never sends them
+ * to a page that sends them back (#548). Menu and stores keep their old priority; anyone else lands on
+ * the first page the nav lists for them, such as Pelanggan for a role with only CRM permissions. Null
+ * when their permissions open no page at all.
+ */
+export function studioLandingHref(base: string, can: (permission: string) => boolean): string | null {
+  if (can("menu.read")) return `${base}/menu`;
+  if (can("store.read")) return `${base}/stores`;
+  for (const group of studioNavGroups(base, can)) {
+    const item = group.items.find((i) => i.href !== base);
+    if (item) return item.href;
+  }
+  return null;
+}

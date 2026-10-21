@@ -106,10 +106,10 @@ describe("report filters from the URL", () => {
 
 describe("contact in reports", () => {
   it("masks phone numbers and emails unless full contact is allowed", () => {
-    expect(reportContact("+6281211110001", "rani@example.com", false)).toBe("0812-****-0001");
+    expect(reportContact("+6281211110001", "rani@example.com", false)).toBe("0812****0001");
     expect(reportContact("+6281211110001", null, true)).toBe("0812-1111-0001");
-    expect(reportContact("+6591234567", null, false)).toBe("+65 912-****-4567");
-    expect(reportContact(null, "dimas.wijaya@example.com", false)).toBe("di***@example.com");
+    expect(reportContact("+6591234567", null, false)).toBe("+6591****4567");
+    expect(reportContact(null, "dimas.wijaya@example.com", false)).toBe("d***@example.com");
     expect(reportContact(null, "dimas.wijaya@example.com", true)).toBe("dimas.wijaya@example.com");
     expect(reportContact(null, null, true)).toBe("");
     expect(maskEmail("ab@example.com")).toBe("a***@example.com");
@@ -421,9 +421,9 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(masked.rows).toBe(3);
     const lines = masked.csv.split("\r\n");
     expect(lines[0]).toBe(`${CSV_BOM}Nama,Kontak,Level,Poin,Total belanja (Rp),Kunjungan,Terakhir datang,Bergabung,Cabang pertama`);
-    expect(lines[1]).toMatch(/^Ran\*\*\*,0812-\*\*\*\*-0001,Gold,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
-    expect(lines[2]).toMatch(/^'=Sa\*\*\*,0812-\*\*\*\*-0003,/);
-    expect(lines[3]).toMatch(/^Dim\*\*\*,di\*\*\*@example\.com,/);
+    expect(lines[1]).toMatch(/^Ran\*\*\*,0812\*\*\*\*0001,Gold,\d+,316000,2,2026-03-12 11:\d\d,2026-03-02 11:00,Tebet$/);
+    expect(lines[2]).toMatch(/^'=Sa\*\*\*,0812\*\*\*\*0003,/);
+    expect(lines[3]).toMatch(/^Dim\*\*\*,d\*\*\*@example\.com,/);
     for (const fullName of ["Rani Putri", "Dimas Wijaya", "Lestari", "Putri", "Wijaya"]) expect(masked.csv).not.toContain(fullName);
     expect(masked.csv).not.toContain("0812-1111-0001");
     expect(masked.csv).not.toContain("dimas.wijaya@");
@@ -446,9 +446,9 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     expect(rows).toBe(4);
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Poin,No. pesanan,Cabang,Catatan`);
-    expect(lines[1]).toBe("2026-03-17 11:00,Ran***,0812-****-0001,Ditukar,-30,,,");
-    expect(lines[2]).toBe("2026-03-14 11:00,Ran***,0812-****-0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
-    expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812-\*\*\*\*-0001,Dapat dari pesanan,\d+,T-\d+,Blok M,$/);
+    expect(lines[1]).toBe("2026-03-17 11:00,Ran***,0812****0001,Ditukar,-30,,,");
+    expect(lines[2]).toBe("2026-03-14 11:00,Ran***,0812****0001,Penyesuaian staf,50,,,Kompensasi pesanan telat");
+    expect(lines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812\*\*\*\*0001,Dapat dari pesanan,\d+,T-\d+,Blok M,$/);
     expect(csv).not.toContain("Rani Putri");
     const full = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: true, storeName });
     expect(full.csv.split("\r\n")[1]).toBe("2026-03-17 11:00,Rani Putri,0812-1111-0001,Ditukar,-30,,,");
