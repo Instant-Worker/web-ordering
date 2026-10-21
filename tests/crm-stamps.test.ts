@@ -349,6 +349,9 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       await visit(menu, phone, at(3), last.orderId, 28_000);
       expect(await rewards(menu, last.customerId)).toHaveLength(1);
       expect(await balance(last.customerId)).toBe(0);
+      // The history says stempel, not poin (#557 QA S4).
+      const reversal = (await listLedger(crm, menu.merchantId, last.customerId)).find((entry) => entry.kind === "reverse");
+      expect(reversal?.note).toContain("Stempel kurang 1; sudah dipakai sebelumnya.");
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
     });
 
@@ -514,6 +517,17 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
     const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(381) });
     expect(view.member?.stampCard).toEqual({ filled: 1, perCard: 3, waitingVerification: false });
+  });
+
+  it("gives the guest no tier and no level-up line in stamp mode (#557 QA S4)", async () => {
+    const menu = await merchant("stempel-tanpa-level");
+    await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) });
+    const phone = nextPhone();
+    await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
+    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, at(0)))!.customerId;
+    const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+    const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(1) });
+    expect(view.member).toMatchObject({ tier: null, nextTier: null });
   });
 
   describe("the reward item must be on sale (T-31, PM CRM 2026-10-20 22:49)", () => {

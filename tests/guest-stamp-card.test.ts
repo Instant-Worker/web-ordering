@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { getOrderingCopy } from "@/lib/ordering/copy";
-import type { LoyaltyMember, LoyaltyView } from "@/lib/ordering/loyalty";
+import { loyaltyText, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
 
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => {} }));
 const { LoyaltySummary } = await import("@/components/ordering/LoyaltySheet");
@@ -142,3 +142,34 @@ describe("an unverified number in stamp mode (#405, PM CRM: no exception to #365
     expect(html).not.toContain(voucher.name);
   });
 });
+
+describe("no points words in stamp mode on the guest pages (#557 QA S4)", () => {
+  const keys = ["open", "title", "close", "signIn", "noVerification", "spendUnavailable", "noMember", "earnOnly", "verifyToView"] as const;
+
+  it("swaps every sentence that names points for its stamp version, in both languages", () => {
+    for (const [lang, word] of [["id", /poin/i], ["en", /point/i]] as const) {
+      const text = loyaltyText(getOrderingCopy(lang), "stamps");
+      for (const key of keys) expect(text[key], `${lang} ${key}`).not.toMatch(word);
+    }
+    expect(loyaltyText(copy, "stamps")).toMatchObject({ open: "Stempel saya", title: "Stempel dan voucher", signIn: "Kumpulkan stempel" });
+  });
+
+  it("keeps the points sentences in points mode (reverse case)", () => {
+    const text = loyaltyText(copy, "points");
+    for (const key of keys) expect(text[key]).toBe(copy.loyalty[key]);
+    expect(loyaltyText(copy, undefined).title).toBe(copy.loyalty.title);
+  });
+
+  it("reads those sentences through loyaltyText in the sheet, not copy.loyalty", () => {
+    const source = readFileSync("src/components/ordering/LoyaltySheet.tsx", "utf8");
+    for (const key of keys) expect(source, key).not.toMatch(new RegExp(`copy\\.loyalty\\.${key}\\b`));
+    expect(source).toMatch(/loyaltyText\(/);
+  });
+
+  it("shows no tier card and no level-up line in stamp mode, even if a tier reached the sheet", () => {
+    const html = render("stamps", { ...member({ filled: 4, perCard: 9, waitingVerification: false }), tier: { name: "Gold", color: "#c90", rank: 1 }, nextTier: { name: "Platinum", remainingSpend: 50_000 } });
+    expect(html).not.toContain(copy.loyalty.tier);
+    expect(html).not.toContain("Platinum");
+  });
+});
+

@@ -217,3 +217,18 @@ describe("the stamp reward must be on sale (T-31, PM CRM 2026-10-20 22:49)", () 
     expect(read("src/server/order/loyalty.ts")).toMatch(/verified: true, now, rewardOnSale: stampRewardOnSale\(/);
   });
 });
+
+describe("Riwayat stempel says stempel and gives stamps no rupiah value (#557 QA S4)", () => {
+  const source = readFileSync("src/app/admin/(app)/m/[merchant]/crm/reports/points/page.tsx", "utf8");
+
+  it("words the summary line in the programme's unit", () => {
+    expect(source).not.toMatch(/\} poin, ditarik/);
+    expect(source).not.toMatch(/Poin beredar tetap/);
+    expect(source).toMatch(/\$\{words\.unit\}/);
+  });
+
+  it("puts no rupiah value on stamps in circulation", () => {
+    expect(source).toMatch(/words\.unit === "stempel"|stampMode/);
+  });
+});
+
