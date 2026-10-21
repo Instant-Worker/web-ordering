@@ -13,6 +13,8 @@ import { crmDb } from "@/server/crm/db";
 import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
+import { loyaltyWords, stampProgress } from "@/server/crm/labels";
+import { DEFAULT_PROGRAM, readProgram } from "@/server/crm/program";
 import { GIVE_VOUCHER_DAYS } from "@/server/crm/give-voucher";
 import { customerInterests } from "@/server/crm/recommendations";
 import { listCustomerVouchers, listVoucherPrograms } from "@/server/crm/vouchers";
@@ -81,7 +83,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const canWrite = hasPermission(access, "crm.write");
   const canAdjust = hasPermission(access, "crm.points_adjust");
   const erased = customer.status === "erased";
-  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays] = await Promise.all([
+  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays, loyalty] = await Promise.all([
     listCustomerOrders(crm, merchantId, customerId, 15, storeScope),
     listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
@@ -91,7 +93,12 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
     loadStoreNames(db, merchantId),
     canWrite && !erased ? loadMenuIndex(db, merchantId) : null,
     promoCapDays(crm, merchantId),
+    readProgram(crm, merchantId),
   ]);
+  // Stamp mode (#405) names the same ledger in stempel.
+  const mode = loyalty?.mode ?? DEFAULT_PROGRAM.mode;
+  const words = loyaltyWords(mode);
+  const perCard = loyalty?.stampsPerCard ?? DEFAULT_PROGRAM.stampsPerCard;
   const issuable = programs.filter((p) => p.isActive && !p.sharedCode);
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
   const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
@@ -184,7 +191,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                         <small className="admin-muted">
                           {formatDateTime(order.orderedAt)}
                           {store && ` · ${store}`} · {SOURCE_LABELS[order.source] ?? order.source} · {order.orderNo}
-                          {order.pointsEarned > 0 && ` · +${order.pointsEarned} poin`}
+                          {order.pointsEarned > 0 && ` · +${order.pointsEarned} ${words.unit}`}
                         </small>
                       </span>
                       <span className="crm-num">
@@ -203,34 +210,40 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
 
           <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties} aria-labelledby="crm-person-points">
             <header>
-              <h2 id="crm-person-points">Poin</h2>
+              <h2 id="crm-person-points">{words.title}</h2>
               {storeScope && <span className="admin-muted">semua cabang</span>}
             </header>
-            <p className="crm-points-line">
-              <strong>
-                <CountUp value={customer.pointsBalance} /> poin
-              </strong>{" "}
-              <span className="admin-muted">
-                ≈ <CountUp value={customer.pointsValue} format="rupiah" />
-              </span>
-            </p>
+            {mode === "stamps" ? (
+              <p className="crm-points-line">
+                <strong>{stampProgress(customer.pointsBalance, perCard)}</strong>
+              </p>
+            ) : (
+              <p className="crm-points-line">
+                <strong>
+                  <CountUp value={customer.pointsBalance} /> poin
+                </strong>{" "}
+                <span className="admin-muted">
+                  ≈ <CountUp value={customer.pointsValue} format="rupiah" />
+                </span>
+              </p>
+            )}
             {customer.nextExpiry && (
               <p className="admin-muted">
-                {formatNumber(customer.nextExpiry.points)} poin hangus {formatDate(customer.nextExpiry.expiresAt)}
+                {formatNumber(customer.nextExpiry.points)} {words.unit} hangus {formatDate(customer.nextExpiry.expiresAt)}
               </p>
             )}
             <details className="crm-details" style={{ marginTop: 12 }}>
-              <summary>Riwayat poin</summary>
+              <summary>{words.history}</summary>
               <div className="crm-details-body">
                 {ledger.length === 0 ? (
-                  <p className="admin-muted">Belum ada poin.</p>
+                  <p className="admin-muted">{words.none}</p>
                 ) : (
                   <ul className="crm-timeline">
                     {ledger.map((entry, i) => (
                       <li key={entry.id} style={{ "--i": i } as CSSProperties}>
                         <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
                         <span>
-                          <strong>{LEDGER_LABELS[entry.kind] ?? entry.kind}</strong>
+                          <strong>{entry.kind === "earn" ? words.earn : (LEDGER_LABELS[entry.kind] ?? entry.kind)}</strong>
                           {entry.status === "held" && (
                             <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
                               ditahan

@@ -26,7 +26,7 @@ import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, sendAgain,
 import { sendAgainAudience } from "@/server/crm/suggestions";
 import { NO_AUDIENCE, NO_AUDIENCE_AGAIN } from "@/lib/crm/promo-copy";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
-import { promoAudienceNote, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoSendBlock } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -444,5 +444,19 @@ describe("the sentence under Kirim (review 5588763881, minor)", () => {
       "Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor, dan belum dapat promo 7 hari sebelum waktu kirim. Sebagian sengaja tidak dikirimi untuk mengukur hasil.",
     );
     expect(note).not.toMatch(/12|hari terakhir/);
+  });
+});
+
+describe("a group chip on the promo screen (review 5588933791, minor)", () => {
+  const group = { label: "Ulang tahun bulan ini", audience: 12, heldOut: 2 };
+
+  it("shows today's count for a send now, with the held-out guests unless results are measured", () => {
+    expect(promoChipLabel(group, { measure: true, scheduled: false })).toBe("Ulang tahun bulan ini · 12");
+    expect(promoChipLabel(group, { measure: false, scheduled: false })).toBe("Ulang tahun bulan ini · 14");
+  });
+
+  it("shows no count once a date is picked: the send counts at its own time (the reverse case)", () => {
+    expect(promoChipLabel(group, { measure: true, scheduled: true })).toBe("Ulang tahun bulan ini");
+    expect(promoChipLabel({ ...group, audience: 0, heldOut: 0 }, { measure: false, scheduled: true })).toBe("Ulang tahun bulan ini");
   });
 });

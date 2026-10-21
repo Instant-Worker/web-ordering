@@ -37,6 +37,16 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
 }
 
 /**
+ * A group chip's text. For a send now it carries the screen's count (with the held-out guests when
+ * results are not measured, since they are sent to as well). With a date picked that count is
+ * today's, so the chip shows the label only (review 5588933791).
+ */
+export function promoChipLabel(group: { label: string; audience: number; heldOut: number }, state: { measure: boolean; scheduled: boolean }): string {
+  if (state.scheduled) return group.label;
+  return `${group.label} · ${count(state.measure ? group.audience : group.audience + group.heldOut)}`;
+}
+
+/**
  * Who the count leaves out because they never agreed to receive promos (#544 point 10), or null when
  * nobody is. Consent is recorded per customer, so the sentence says where, or, for staff who may not
  * record it, who can (review of #559).
