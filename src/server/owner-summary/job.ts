@@ -10,6 +10,8 @@ import {
 } from "@/lib/owner-summary/content";
 import { dueBusinessDate } from "@/lib/owner-summary/schedule";
 import { ProviderError, ProviderNotConfigured, senderModes, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
+import { crmDb } from "@/server/crm/db";
+import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import type { DB } from "@/server/db/types";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
@@ -36,9 +38,15 @@ export interface OwnerSummaryReport {
 
 type Env = Record<string, string | undefined>;
 
-export async function runOwnerSummaries(db: Kysely<DB>, sender: MessageSender | null, now = new Date(), env: Env = process.env): Promise<OwnerSummaryReport> {
+export async function runOwnerSummaries(
+  db: Kysely<DB>,
+  sender: MessageSender | null,
+  now = new Date(),
+  env: Env = process.env,
+  guard: WhatsAppGuard | null = null,
+): Promise<OwnerSummaryReport> {
   const built = await buildDueSummaries(db, now, env);
-  const delivery = await dispatchOwnerSummaryMessages(db, sender, now, env);
+  const delivery = await dispatchOwnerSummaryMessages(db, sender, now, env, { guard });
   return { built, ...delivery };
 }
 
@@ -181,9 +189,10 @@ export async function dispatchOwnerSummaryMessages(
   sender: MessageSender | null,
   now = new Date(),
   env: Env = process.env,
-  options: { ids?: readonly string[]; limit?: number } = {},
+  options: { ids?: readonly string[]; limit?: number; guard?: WhatsAppGuard | null } = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
   const result = { sent: 0, failed: 0, waiting: 0 };
+  const guard = options.guard ?? null;
   if (!sender?.channels.includes("whatsapp")) return result;
   if (options.ids && options.ids.length === 0) return result;
   const mode = senderModes(env).whatsapp === "fake" ? "fake" : "live";
@@ -228,7 +237,11 @@ export async function dispatchOwnerSummaryMessages(
         // No provider template and no numbered parameters: OpenWA sends the rendered text.
         variables,
       });
+      if (guard) await recordWhatsAppOutcome(crmDb(db), guard, "sent", now);
     } catch (error) {
+      if (guard && !(error instanceof ProviderNotConfigured)) {
+        await recordWhatsAppOutcome(crmDb(db), guard, "failed", now);
+      }
       if (error instanceof ProviderNotConfigured) {
         await db
           .updateTable("owner_summary_messages")

@@ -281,7 +281,8 @@ export async function runCrmTick(
   const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard);
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
-    ownerSummary = await runOwnerSummaries(db, sender, now);
+    // The guard goes in, so a failing number pauses promos whichever path is failing (ADR-071).
+    ownerSummary = await runOwnerSummaries(db, sender, now, process.env, guard);
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "owner_summary" } });
     report.errors.push(`owner_summary: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);

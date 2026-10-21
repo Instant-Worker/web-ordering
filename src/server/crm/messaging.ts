@@ -1253,8 +1253,21 @@ export interface EmailDispatch {
  */
 async function sendBlockedReason(
   db: CrmConn,
-  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null },
+  message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null; voucher_id?: string | null },
+  now: Date,
 ): Promise<SuppressedReason | null> {
+  // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
+  // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
+  // till. Check it here, at the last moment before the provider, not at enqueue.
+  if (message.voucher_id) {
+    const voucher = await db
+      .selectFrom("crm_vouchers")
+      .select(["status", "expires_at"])
+      .where("id", "=", message.voucher_id)
+      .where("merchant_id", "=", message.merchant_id)
+      .executeTakeFirst();
+    if (!voucher || voucher.status !== "active" || voucher.expires_at <= now) return "voucher_unavailable";
+  }
   if (message.purpose === "marketing") {
     const consent = await db
       .selectFrom("crm_current_consents")
@@ -1320,6 +1333,8 @@ export async function dispatchDueMessages(
           "t.provider_variables",
           "t.style_key",
           "t.body_edited_at",
+          // Needed at dispatch: the queue can span days, and a voucher that died meanwhile must not go out.
+          "m.voucher_id",
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1354,7 +1369,7 @@ export async function dispatchDueMessages(
   const env = email.env ?? process.env;
   const senders = new Map<string, Promise<EmailSender | null>>();
   for (const message of due) {
-    const blocked = await sendBlockedReason(db, message);
+    const blocked = await sendBlockedReason(db, message, now);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
       continue;

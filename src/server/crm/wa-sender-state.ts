@@ -104,15 +104,31 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
   if (state.next_promo_at && state.next_promo_at > now) return null;
 
   const candidates = await trx
-    .selectFrom("crm_messages")
-    .select(["id", "merchant_id", "customer_id"])
-    .where("status", "=", "queued")
-    .where("channel", "=", "whatsapp")
-    .where("purpose", "=", "marketing")
-    .where("send_after", "<=", now)
-    .orderBy("send_after")
-    .orderBy("created_at")
-    .orderBy("id")
+    .selectFrom("crm_messages as m")
+    .select(["m.id", "m.merchant_id", "m.customer_id"])
+    .where("m.status", "=", "queued")
+    .where("m.channel", "=", "whatsapp")
+    .where("m.purpose", "=", "marketing")
+    .where("m.send_after", "<=", now)
+    // A row whose consent was withdrawn must not take a turn: taking one spends a slot of the day and
+    // pushes the gap out, and the row is then suppressed at dispatch without ever reaching WhatsApp.
+    // BERHENTI (this PR) withdraws consent while a campaign is still queued, so those rows are common.
+    // Dispatch still re-checks consent as the second line of defence.
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom("crm_current_consents as c")
+          .select("c.customer_id")
+          .whereRef("c.merchant_id", "=", "m.merchant_id")
+          .whereRef("c.customer_id", "=", "m.customer_id")
+          .where("c.channel", "=", "whatsapp")
+          .where("c.purpose", "=", "marketing")
+          .where("c.granted", "=", true),
+      ),
+    )
+    .orderBy("m.send_after")
+    .orderBy("m.created_at")
+    .orderBy("m.id")
     .limit(scan)
     .forUpdate()
     .skipLocked()
