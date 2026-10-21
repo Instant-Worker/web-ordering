@@ -125,6 +125,14 @@ export default async function StockPage({
   });
   const record = recordStockAction.bind(null, slug);
   const settings = saveStockSettingsAction.bind(null, slug);
+  const stopTracking = (row: { dishId: string; name: string }) => (
+    <ActionForm
+      action={setTrackStockAction.bind(null, slug, row.dishId)}
+      confirm={`Berhenti menghitung stok ${row.name}? Riwayatnya tetap tersimpan.`}
+    >
+      <SubmitButton variant="quiet">Berhenti menghitung stok</SubmitButton>
+    </ActionForm>
+  );
 
   return (
     <>
@@ -170,33 +178,33 @@ export default async function StockPage({
                     reasons={STOCK_OUT_REASONS}
                   />
                 )}
-                <details className="admin-details">
-                  <summary>Peringatan dan habis otomatis</summary>
-                  <ActionForm action={settings} className="admin-form admin-form-grid">
-                    <input type="hidden" name="storeId" value={store.id} />
-                    <input type="hidden" name="dishId" value={row.dishId} />
-                    <label htmlFor={`low-${row.dishId}`}>Beri tanda menipis saat sisa</label>
-                    <input
-                      id={`low-${row.dishId}`}
-                      name="lowStockAt"
-                      inputMode="numeric"
-                      defaultValue={row.lowStockAt === null ? "" : String(row.lowStockAt)}
-                      placeholder="Contoh: 5"
-                    />
-                    <label className="admin-check admin-span">
-                      <input type="checkbox" name="autoSoldOut" defaultChecked={row.autoSoldOut} /> Tandai habis di menu tamu saat stok 0
-                    </label>
-                    <div className="admin-span">
-                      <SubmitButton variant="quiet">Simpan pengaturan</SubmitButton>
-                    </div>
-                  </ActionForm>
-                  <ActionForm
-                    action={setTrackStockAction.bind(null, slug, row.dishId)}
-                    confirm={`Berhenti menghitung stok ${row.name}? Riwayatnya tetap tersimpan.`}
-                  >
-                    <SubmitButton variant="quiet">Berhenti menghitung stok</SubmitButton>
-                  </ActionForm>
-                </details>
+                {/* Not sold here (#561): no warning or auto sold-out to set; only stopping the count stays. */}
+                {row.state === "not_sold" ? (
+                  stopTracking(row)
+                ) : (
+                  <details className="admin-details">
+                    <summary>Peringatan dan habis otomatis</summary>
+                    <ActionForm action={settings} className="admin-form admin-form-grid">
+                      <input type="hidden" name="storeId" value={store.id} />
+                      <input type="hidden" name="dishId" value={row.dishId} />
+                      <label htmlFor={`low-${row.dishId}`}>Beri tanda menipis saat sisa</label>
+                      <input
+                        id={`low-${row.dishId}`}
+                        name="lowStockAt"
+                        inputMode="numeric"
+                        defaultValue={row.lowStockAt === null ? "" : String(row.lowStockAt)}
+                        placeholder="Contoh: 5"
+                      />
+                      <label className="admin-check admin-span">
+                        <input type="checkbox" name="autoSoldOut" defaultChecked={row.autoSoldOut} /> Tandai habis di menu tamu saat stok 0
+                      </label>
+                      <div className="admin-span">
+                        <SubmitButton variant="quiet">Simpan pengaturan</SubmitButton>
+                      </div>
+                    </ActionForm>
+                    {stopTracking(row)}
+                  </details>
+                )}
               </li>
             ))}
           </ul>

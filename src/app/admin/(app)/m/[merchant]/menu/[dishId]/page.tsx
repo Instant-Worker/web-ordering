@@ -48,7 +48,7 @@ import { setTrackStockAction } from "../../stock/actions";
 import { getSchedule } from "@/server/menu/highlights";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { SELL_AT_STORE_PERMISSION, dishNotSoldStores } from "@/server/menu/not-sold";
-import { NOT_SOLD_HERE, STORE_PRICES_HEADING, stockLine } from "@/lib/menu/not-sold";
+import { NOT_SOLD_HERE, SELL_PUSH_FAILED, STORE_PRICES_HEADING, stockLine } from "@/lib/menu/not-sold";
 import { saveScheduleAction } from "../highlights/actions";
 import { DishTagsPanel } from "../tags/DishTagsPanel";
 import { RecipeSection } from "./RecipeSection";
@@ -676,6 +676,7 @@ function StorePrices({
   canPrice,
   canAvailability,
   canChangeWhereSold,
+  pushFailed,
 }: {
   slug: string;
   dishId: string;
@@ -688,6 +689,8 @@ function StorePrices({
   canAvailability: boolean;
   /** menu.write (PM, #421): only a menu editor changes which branches sell the item. */
   canChangeWhereSold: boolean;
+  /** The POS menu push after "Jual di cabang ini" could not be queued (#552). */
+  pushFailed: boolean;
 }) {
   const stores = new Map<string, { name: string; rows: StoreDishPrice[] }>();
   const notSoldIds = new Set(notSold.map((store) => store.id));
@@ -704,6 +707,11 @@ function StorePrices({
       <h2 id="store-prices-title">
         {showPrice ? STORE_PRICES_HEADING.item : STORE_PRICES_HEADING.modifier}
       </h2>
+      {pushFailed && (
+        <p className="studio-notice" data-tone="warning" role="status">
+          {SELL_PUSH_FAILED}
+        </p>
+      )}
       {showPrice && canPrice && (
         <p className="admin-muted">
           Kosongkan harga untuk memakai harga dasar {formatIdr(basePrice)}.
@@ -770,10 +778,14 @@ function StorePrices({
 
 export default async function DishPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ merchant: string; dishId: string }>;
+  searchParams: Promise<{ pos?: string }>;
 }) {
-  const { merchant: slug, dishId } = await params;
+  const [{ merchant: slug, dishId }, { pos }] = await Promise.all([params, searchParams]);
+  // After "Jual di cabang ini" when the branch's POS menu push could not be queued (#552).
+  const pushFailed = pos === "belum-terkirim";
   const context = await requireMerchant(slug);
   const { access } = context;
   if (!hasPermission(access, "menu.read")) {
@@ -1160,6 +1172,7 @@ export default async function DishPage({
         canPrice={permissions.canPrice}
         canAvailability={hasPermission(access, "menu.availability")}
         canChangeWhereSold={hasPermission(access, SELL_AT_STORE_PERMISSION)}
+        pushFailed={pushFailed}
       />
 
       <RecipeSection db={db} access={access} slug={slug} dish={dish} />
@@ -1208,7 +1221,7 @@ export default async function DishPage({
                   <strong data-state={row.state}>
                     {stockLine(row.state, row.qtyOnHand)}
                   </strong>
-                  {canStock && (
+                  {canStock && row.state !== "not_sold" && (
                     <Link href={`/admin/m/${slug}/stock?store=${row.storeId}`}>
                       Catat stok
                     </Link>

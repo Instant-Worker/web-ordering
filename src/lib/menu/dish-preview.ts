@@ -59,7 +59,7 @@ const text = (value: string | undefined) => (value?.trim() ? value.trim() : null
  * be filled; sold out when a required group cannot be filled. Levels below 1 come from what is saved.
  */
 export function guestItem(draft: DishDraft): MenuItem {
-  const modifierGroups = draft.groups.map((group) => ({
+  const allGroups = draft.groups.map((group) => ({
     id: group.id,
     name: group.name,
     nameEn: group.nameEn ?? undefined,
@@ -76,6 +76,8 @@ export function guestItem(draft: DishDraft): MenuItem {
         ...(option.below?.groups.length ? { modifierGroups: option.below.groups } : {}),
       })),
   }));
+  // As on the guest menu (#543): an optional group with nothing left to pick is not shown.
+  const modifierGroups = allGroups.filter((group) => group.modifierOptions.length > 0 || group.minSelections > 0);
   const name = draft.name.trim() || UNNAMED_DISH;
   return {
     id: draft.id,
