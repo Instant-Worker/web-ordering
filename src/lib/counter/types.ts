@@ -223,6 +223,8 @@ export interface OrderView {
   kitchenHeldUntil?: string | null;
   /** A guest order paid at the counter, still waiting for its payment before the kitchen gets it (#442). */
   kitchenAwaitsPayment?: boolean;
+  /** Rp0 with nothing ever taken: tagged "Tidak perlu bayar" (#534). Absent from older servers. */
+  nothingDue?: boolean;
   /** While it waits: dishes the store's stock no longer covers; a warning before payment, never a block (#442). */
   stockShort?: string[];
   items: OrderItemView[];

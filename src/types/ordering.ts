@@ -331,6 +331,8 @@ export interface PlacedOrder {
   cancellation?: { by: "store" | "payment"; reason: string | null } | null;
   /** Rupiah of the order's refunds not yet returned (a card or QRIS refund waits for staff). Absent from older pages. */
   refundPending?: number;
+  /** The server's answer to "nothing to pay" (`nothingDue` in lib/ordering/nothing-due.ts, #534). Absent from older pages. */
+  nothingDue?: boolean;
 }
 
 /** One dish of a placed order, named as the order saved it (Indonesian). */
@@ -388,6 +390,8 @@ export interface OrderQuote {
   roundingAmount: number;
   grandTotal: number;
   payment: "counter" | "bill" | "online";
+  /** The priced total is Rp0: checkout asks for no payment and opens none (#534, #547). Absent from older servers. */
+  nothingDue?: boolean;
   minOrderAmount: number;
   /** Pickup slots when the store takes scheduled takeaway orders; null otherwise. */
   preorder: { timeZone: string; slots: PickupSlot[] } | null;
