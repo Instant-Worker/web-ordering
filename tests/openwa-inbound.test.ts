@@ -84,8 +84,9 @@ describe("OpenWA webhook: signature and shape", () => {
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe(true);
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000", OPENWA_WEBHOOK_SECRET: undefined })).toBe(false);
     expect(activationLink("kopi-tiga", { WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe("https://wa.me/6287800000000?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
-    // Deployments set up for Qontak keep their number.
-    expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+6287800000001" })).toBe("https://wa.me/6287800000001?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
+    // Review of #581: only WHATSAPP_SENDER_NUMBER counts; a deployment's old Qontak number gives no link.
+    expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+6287800000001" })).toBeNull();
+    expect(activationByReply({ ...ENV, QONTAK_WHATSAPP_NUMBER: "+6287800000001" })).toBe(false);
   });
 });
 
