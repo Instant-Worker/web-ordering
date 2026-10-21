@@ -21,6 +21,7 @@ export type RateKind =
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
   | "email_webhook_ip"
+  | "unsubscribe_token"
   | "unsubscribe_ip"
   | "reservation_ip"
   | "reservation_store"
@@ -75,9 +76,13 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "whatsapp_inbound_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // Resend calls from its own few addresses for every merchant: a backstop before the signature (#535).
   if (kind === "email_webhook_ip") return { limit: 6000, windowMs: 60 * 1000 };
-  // Unsubscribe links: mail providers post one-click unsubscribes from shared addresses, and a guest
-  // clicks once, so this only stops one address walking tokens (#535).
-  if (kind === "unsubscribe_ip") return { limit: 300, windowMs: 10 * 60 * 1000 };
+  // One-click unsubscribes, per verified token (a SHA-256 of it): Gmail and Yahoo post them from their own
+  // shared addresses, so a tight limit per address would drop real unsubscribes once a campaign works
+  // (#562). A repeat is idempotent; this only holds one link posted over and over. A forged token is
+  // refused before either limit, so the subjects stay bounded to links we sent (review of #565).
+  if (kind === "unsubscribe_token") return { limit: 30, windowMs: 10 * 60 * 1000 };
+  // A coarse flood stop per address, far above one provider's share of a large campaign.
+  if (kind === "unsubscribe_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
   // Guests at one cafe often share its Wi-Fi address, so this only stops a flood, not a busy lunch.
   if (kind === "guest_order_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Web orders one store takes in 10 minutes, whatever address they come from: a flood stop, far above

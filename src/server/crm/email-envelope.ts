@@ -93,16 +93,20 @@ export function unsubscribeLinks(base: string, token: string): UnsubscribeLinks 
   return { oneClick: `${root}/api/crm/email/unsubscribe/${token}`, page: `${root}/admin/email/berhenti/${token}` };
 }
 
-/** Where the unsubscribe links point: SITE_URL, else ORDER_BASE_URL, and only when it is https. */
+/**
+ * Where the unsubscribe links point. The page is a Studio page, so Studio's host comes first, as in
+ * `studioBaseUrl`: STUDIO_BASE_URL, else SITE_URL, else ORDER_BASE_URL. Only an https address counts; a
+ * malformed or plain-http value is skipped for the next, so one typo does not hold every promo (#562).
+ */
 export function emailPublicBaseUrl(env: Env = process.env): string | null {
-  for (const value of [env.SITE_URL, env.ORDER_BASE_URL]) {
+  for (const value of [env.STUDIO_BASE_URL, env.SITE_URL, env.ORDER_BASE_URL]) {
     const trimmed = value?.trim();
     if (!trimmed) continue;
     try {
       const url = new URL(trimmed);
-      return url.protocol === "https:" ? url.origin : null;
+      if (url.protocol === "https:") return url.origin;
     } catch {
-      return null;
+      // A malformed value is skipped like a missing one.
     }
   }
   return null;

@@ -6,6 +6,7 @@ import { ensureProgram, reevaluateTiers, windowStart } from "./program";
 import { LAPSED_NOTE, LAPSED_RULES } from "./lapsed";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 import { segmentCondition } from "./segments";
+import type { SuppressedReason } from "./suppressed-reasons";
 import { monthStart } from "./time";
 import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
 
@@ -616,7 +617,7 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
     // Nothing queued goes out to an erased person; what was sent keeps no address or text.
     await trx
       .updateTable("crm_messages")
-      .set({ status: "suppressed", suppressed_reason: "customer_erased" })
+      .set({ status: "suppressed", suppressed_reason: "customer_erased" satisfies SuppressedReason })
       .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("status", "=", "queued")
