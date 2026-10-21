@@ -153,12 +153,13 @@ jobs:
           set -o pipefail
           npm run typecheck 2>&1 | tee reports/typecheck.log
 
-      # Auto merge decides which PR waits for which from commit overlap, and reads Hermes's verdict on the head; these fixtures pin both rules.
+      # Auto merge decides which PR waits for which from commit overlap and reads Hermes's verdict on the head, and the deploy gate decides what holds production; these fixtures pin those rules.
       - name: Auto merge rule fixtures
         shell: bash
         run: |-
           scripts/ci/auto-merge-carried.test.sh
           scripts/ci/auto-merge-review.test.sh
+          scripts/ci/deploy-gate.test.sh
 
       - name: Upload logs
         if: always()
@@ -551,6 +552,28 @@ jobs:
             printf '%s' "${all}"
           }
 
+          # What a review label on one pull request in the window holds production with, or nothing.
+          # $1 state (open/closed), $2 its labels one per line, $3 the reviewer's verdict on the head
+          # it merged at (`approved` clears a stale `review:changes-requested` on a merged PR, #538).
+          # `review:skip` lifts a review block. scripts/ci/deploy-gate.test.sh pins this rule.
+          deploy_block() {
+            local block=""
+            if grep -qx 'review:changes-requested' <<<"$2"; then
+              block="review:changes-requested"
+              if [ "$1" = "closed" ] && [ "$3" = "approved" ]; then block=""; fi
+            elif [ "$1" = "open" ] && grep -qx 'review:re-requested' <<<"$2"; then
+              block="review:re-requested"
+            fi
+            if [ -n "${block}" ] && grep -qx 'review:skip' <<<"$2"; then block=""; fi
+            printf '%s' "${block}"
+          }
+          # Whether a `do-not-merge` pull request holds this deploy: $1 its merged_at (empty when it
+          # was closed without merging), $2 the status of compare/<its merge commit>...<SHA>. Its code
+          # is in the tree about to deploy when the merge commit is an ancestor of SHA (ahead/identical).
+          dnm_holds() {
+            [ -n "$1" ] && [ "$1" != "null" ] && { [ "$2" = "ahead" ] || [ "$2" = "identical" ]; }
+          }
+
           # HARD MODE (asked for on 2026-09-27): a block is not cleared by a later merge. We judge the
           # commits this push brings AND the recent history of the tip, so an unfixed block keeps
           # refusing every deploy until the finding is fixed and the label comes off — or the
@@ -593,33 +616,40 @@ jobs:
               checked=$((checked + 1))
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
               echo "  ${commit:0:8} to pull request #${pr} (${state}): labels ${labels//$'\n'/, }"
-              block=""
-              if printf '%s\n' "${labels}" | grep -qx 'review:changes-requested'; then
-                block="review:changes-requested"
-                if [ "${state}" = "closed" ]; then
-                  head="$(fetch "${api}/pulls/${pr}" | jq -r '.head.sha')"
-                  if [ "$(reviews_of "${pr}" | review_verdict "${head}")" = "approved" ]; then
-                    echo "    #${pr} carries review:changes-requested, but the reviewer's latest verdict approved ${head:0:8}, the head it merged at."
-                    block=""
-                  fi
-                fi
-              elif [ "${state}" = "open" ] && printf '%s\n' "${labels}" | grep -qx 'review:re-requested'; then
-                block="review:re-requested"
+              verdict="none"
+              if [ "${state}" = "closed" ] && grep -qx 'review:changes-requested' <<<"${labels}"; then
+                head="$(fetch "${api}/pulls/${pr}" | jq -r '.head.sha')"
+                verdict="$(reviews_of "${pr}" | review_verdict "${head}")"
+                [ "${verdict}" != "approved" ] || echo "    #${pr} carries review:changes-requested, but the reviewer's latest verdict approved ${head:0:8}, the head it merged at."
               fi
-              if [ -n "${block}" ] && printf '%s\n' "${labels}" | grep -qx 'review:skip'; then
-                block=""
-              fi
-              # `do-not-merge` is a hold on the code itself (the reviewer's or the owner's), so `review:skip`
-              # does not lift it. A pull request merged by hand while it carried one (#515, #559) must not
-              # reach production until whoever set the hold removes it. Only a merged one counts: an open
-              # pull request that merely carries an already-merged commit holds nothing on `main`.
-              if [ "${state}" = "closed" ] && printf '%s\n' "${labels}" | grep -qx 'do-not-merge'; then
-                block="${block:+${block}, }do-not-merge"
-              fi
+              block="$(deploy_block "${state}" "${labels}" "${verdict}")"
               if [ -n "${block}" ]; then
                 blocked="${blocked} #${pr}(${block})"
               fi
             done <<< "${prs}"
+          done
+
+          # `do-not-merge` is a hold on the code itself (the reviewer's or the owner's), so `review:skip`
+          # does not lift it, and it is judged by ancestry, not by the window: every merged pull request
+          # that still carries it holds production for as long as its merge commit is in the tree about
+          # to deploy, however far back (#515, #559, #570). One that was closed without merging holds
+          # nothing.
+          page=1
+          while :; do
+            held="$(fetch "${api}/issues?labels=do-not-merge&state=closed&per_page=100&page=${page}")"
+            while read -r pr merged_at; do
+              [ -n "${pr:-}" ] || continue
+              dnm_holds "${merged_at}" ahead || continue   # closed without merging: nothing to compare
+              merge_sha="$(fetch "${api}/pulls/${pr}" | jq -r '.merge_commit_sha // ""')"
+              [ -n "${merge_sha}" ] || continue
+              status="$(fetch "${api}/compare/${merge_sha}...${SHA}" | jq -r '.status')"
+              if dnm_holds "${merged_at}" "${status}"; then
+                blocked="${blocked} #${pr}(do-not-merge)"
+                seen="${seen} ${pr}"
+              fi
+            done < <(jq -r '.[] | select(.pull_request) | "\(.number) \(.pull_request.merged_at // "")"' <<<"${held}")
+            [ "$(jq 'length' <<<"${held}")" -eq 100 ] || break
+            page=$((page + 1))
           done
 
           if [ -z "${seen}" ]; then
