@@ -82,12 +82,14 @@ export default async function PointsReportPage({
   const pickedMember = filters.customerId ? ledger.items.find((r) => r.customerId === filters.customerId) : undefined;
   const period = `${formatDate(wibDayStart(filters.from))} – ${formatDate(wibDayStart(filters.to))}`;
 
-  const outstandingValue = summary.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(summary.outstandingValue)}`;
+  // A stamp has no rupiah value: "Nilai 1 poin" is a points setting (#557 QA S4).
+  const stampMode = words.unit === "stempel";
+  const outstandingValue = stampMode ? null : summary.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(summary.outstandingValue)}`;
   const transactions = (kind: LedgerKind) => `${formatNumber(summary.byKind[kind].transactions)} transaksi`;
   const outstandingCard = {
     label: `${words.title} beredar`,
     value: summary.outstanding,
-    note: `saat ini, ${outstandingValue} · ${formatNumber(summary.membersWithPoints)} pelanggan`,
+    note: `saat ini, ${outstandingValue ? `${outstandingValue} · ` : ""}${formatNumber(summary.membersWithPoints)} pelanggan`,
     color: "var(--crm-accent)",
   };
   // The cards count the same transactions as the list below: with a type chosen, only that type.
@@ -117,8 +119,8 @@ export default async function PointsReportPage({
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
-              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. Poin beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
-              : `Penyesuaian staf ${signed(summary.adjusted)} poin, ditarik karena batal atau refund ${formatNumber(summary.reversed)} poin.`}
+              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. ${words.title} beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
+              : `Penyesuaian staf ${signed(summary.adjusted)} ${words.unit}, ditarik karena batal atau refund ${formatNumber(summary.reversed)} ${words.unit}.`}
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola."}
           </p>
         </div>

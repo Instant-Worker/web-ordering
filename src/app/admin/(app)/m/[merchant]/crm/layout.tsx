@@ -10,10 +10,10 @@ export default async function CrmLayout({ children, params }: Readonly<{ childre
   const { access } = await requireCrmAccess(slug);
   // The programme row is created here, before any CRM screen or action needs it, so it starts in the
   // mode of the merchant's business type (#405). An existing row is left as it is.
-  await ensureMerchantProgram(getDb(), access.merchantId);
+  const program = await ensureMerchantProgram(getDb(), access.merchantId);
   return (
     <div className="crm">
-      <CrmTabs tabs={crmTabs(`/admin/m/${slug}/crm`)} />
+      <CrmTabs tabs={crmTabs(`/admin/m/${slug}/crm`, program.mode)} />
       {children}
     </div>
   );

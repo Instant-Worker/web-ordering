@@ -600,6 +600,16 @@ const id = {
       verifyToView: "Verifikasi nomor Anda untuk melihat stempel dan hadiah.",
       expiring: (stamps: string, date: string) => `${stamps} stempel berakhir ${date}.`,
       phoneFromSession: (phone: string) => `Stempel dari pesanan ini masuk ke ${phone}.`,
+      /** The sheet's points sentences in stamp mode (#557 QA S4), read through `loyaltyText`. */
+      words: {
+        open: "Stempel saya",
+        title: "Stempel dan voucher",
+        close: "Tutup stempel",
+        signIn: "Kumpulkan stempel",
+        noVerification: "Verifikasi nomor belum tersedia di cabang ini. Tanyakan stempel ke kasir.",
+        spendUnavailable: "Stempel bisa dilihat setelah nomor diverifikasi. Fitur ini belum aktif di cabang ini.",
+        noMember: "Nomor ini belum punya stempel. Stempel masuk setelah pesanan pertama dengan nomor ini.",
+      },
     },
   },
   /** Indonesian guests read the server's own sentence, so none is needed here. */
@@ -1140,6 +1150,15 @@ const en: OrderingCopy = {
       verifyToView: "Verify your number to see your stamps and rewards.",
       expiring: (stamps: string, date: string) => `${stamps} stamps expire on ${date}.`,
       phoneFromSession: (phone: string) => `Stamps from this order go to ${phone}.`,
+      words: {
+        open: "My stamps",
+        title: "Stamps and vouchers",
+        close: "Close stamps",
+        signIn: "Collect stamps",
+        noVerification: "Number verification isn't available at this store yet. Ask the cashier about your stamps.",
+        spendUnavailable: "Stamps can be seen once the number is verified. That isn't available at this store yet.",
+        noMember: "This number has no stamps yet. Stamps arrive after the first order with this number.",
+      },
     },
   },
   voucherReasons: {

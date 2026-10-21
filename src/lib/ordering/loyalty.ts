@@ -1,3 +1,4 @@
+import type { OrderingCopy } from "./copy";
 import type { OrderFailure, OrderResult } from "./guest-order";
 
 /*
@@ -111,4 +112,11 @@ export function signOutMember(slug: string) {
 /** Whether the guest can use points and vouchers now, as far as the page knows. */
 export function memberReady(view: LoyaltyView | null): boolean {
   return Boolean(view?.available && view.session && (!view.requiresVerification || view.session.verified));
+}
+
+/** The loyalty sheet's sentences in the programme's unit: stempel in stamp mode, poin otherwise (#557 QA S4). */
+export function loyaltyText(copy: OrderingCopy, mode: LoyaltyView["mode"]) {
+  const loyalty = copy.loyalty;
+  if (mode !== "stamps") return loyalty;
+  return { ...loyalty, ...loyalty.stamps.words, earnOnly: loyalty.stamps.earnOnly, verifyToView: loyalty.stamps.verifyToView };
 }

@@ -333,14 +333,15 @@ export async function guestLoyalty(db: CrmConn, input: { merchantId: string; sto
         waitingVerification: live >= program.stampsPerCard && program.redeemRequiresVerified && !(await isVerified(db, merchantId, customerId)),
       }
     : null;
-  const nextTier = customer.nextTier ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
+  // No levels in stamp mode (#557 QA S4): a stamp has no multiplier, so there is nothing to climb to.
+  const nextTier = customer.nextTier && !stamps ? { name: customer.nextTier.name, remainingSpend: Math.max(0, customer.nextTier.minSpend - customer.windowSpend) } : null;
   return {
     ...base,
     member: {
       firstName: customer.name?.trim().split(/\s+/)[0] || null,
       points: customer.pointsBalance,
       pointsValue: customer.pointsValue,
-      tier: customer.tier ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
+      tier: customer.tier && !stamps ? { name: customer.tier.name, color: customer.tier.color, rank: customer.tier.rank } : null,
       nextTier,
       nextExpiry: customer.nextExpiry,
       vouchers: vouchers

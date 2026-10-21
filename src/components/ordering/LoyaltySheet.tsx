@@ -6,7 +6,7 @@ import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader
 import { normalizePhone } from "@/lib/contact";
 import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderingCopy } from "@/lib/ordering/copy";
-import { fetchLoyalty, identifyMember, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
+import { fetchLoyalty, identifyMember, loyaltyText, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import { useExit } from "./motion";
@@ -24,6 +24,7 @@ import { useOrder } from "./OrderProvider";
 /** The points button in the menu header and at checkout; hidden where the store has no points programme. */
 export function LoyaltyButton({ className = "loyalty-chip" }: { className?: string }) {
   const { loyalty, copy, setLoyaltyOpen } = useOrder();
+  const text = loyaltyText(copy, loyalty?.mode);
   if (!loyalty?.available) return null;
   const points = loyalty.member && memberReady(loyalty) ? loyalty.member.points : null;
   return (
@@ -39,7 +40,7 @@ export function LoyaltyButton({ className = "loyalty-chip" }: { className?: stri
       <Sparkles size={15} aria-hidden="true" />
       <span>
         {points === null
-          ? copy.loyalty.open
+          ? text.open
           : loyalty.mode === "stamps"
             ? copy.loyalty.stamps.open(points.toLocaleString("id-ID"))
             : copy.loyalty.openWithPoints(points.toLocaleString("id-ID"))}
@@ -65,6 +66,7 @@ function initialStep(view: LoyaltyView | null): Step {
 
 function LoyaltyDialog({ onClose }: { onClose: () => void }) {
   const { tenant, copy, locale, loyalty, setLoyalty, voucherCode, setVoucherCode, showToast } = useOrder();
+  const text = loyaltyText(copy, loyalty?.mode);
   const [step, setStep] = useState<Step>(() => initialStep(loyalty));
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
@@ -131,7 +133,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     const result = await identifyMember(tenant.slug, phone);
     setBusy(null);
     if (!result.ok) {
-      setError(result.error.code === "verification_unavailable" ? copy.loyalty.noVerification : say(result.error.message, copy.loyalty.failed));
+      setError(result.error.code === "verification_unavailable" ? text.noVerification : say(result.error.message, copy.loyalty.failed));
       return;
     }
     if (result.value.state === "code_sent") {
@@ -152,7 +154,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
     const result = await identifyMember(tenant.slug, null);
     setBusy(null);
     if (!result.ok) {
-      setError(result.error.code === "verification_unavailable" ? copy.loyalty.spendUnavailable : say(result.error.message, copy.loyalty.failed));
+      setError(result.error.code === "verification_unavailable" ? text.spendUnavailable : say(result.error.message, copy.loyalty.failed));
       return;
     }
     if (result.value.state === "code_sent") {
@@ -228,8 +230,8 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
         aria-labelledby="loyalty-sheet-title"
       >
         <header className="loyalty-sheet__header">
-          <h2 id="loyalty-sheet-title">{copy.loyalty.title}</h2>
-          <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={copy.loyalty.close}>
+          <h2 id="loyalty-sheet-title">{text.title}</h2>
+          <button ref={closeButtonRef} className="icon-button" type="button" onClick={close} aria-label={text.close}>
             <X size={21} aria-hidden="true" />
           </button>
         </header>
@@ -239,7 +241,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
 
           {step.kind === "phone" ? (
             loyalty?.requiresVerification && !loyalty.verificationAvailable ? (
-              <p className="loyalty-sheet__note">{copy.loyalty.noVerification}</p>
+              <p className="loyalty-sheet__note">{text.noVerification}</p>
             ) : (
               <form className="loyalty-form" onSubmit={(event) => void submitPhone(event)} noValidate>
                 <p className="loyalty-sheet__note">{copy.loyalty.intro}</p>
@@ -262,7 +264,7 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
                 </label>
                 <button className="primary-button" type="submit" disabled={Boolean(busy) || !phone.trim()} aria-busy={busy === "phone"}>
                   {busy === "phone" ? <ServingSpinner /> : null}
-                  {loyalty?.requiresVerification ? copy.loyalty.sendCode : copy.loyalty.signIn}
+                  {loyalty?.requiresVerification ? copy.loyalty.sendCode : text.signIn}
                 </button>
               </form>
             )
@@ -363,6 +365,7 @@ export function LoyaltySummary({
   const unverifiedSession = Boolean(view.session && !view.session.verified);
   // Stamp mode (#405): a card of circles instead of the points card, and no "Tukar poin".
   const stamps = view.mode === "stamps";
+  const text = loyaltyText(copy, view.mode);
   const n = (value: number) => value.toLocaleString("id-ID");
   return (
     <div className="loyalty-summary">
@@ -377,10 +380,10 @@ export function LoyaltySummary({
         // The same view for a member and a stranger. The code goes to the session's own number, so the
         // guest does not have to sign out first (#324 review).
         <div className="loyalty-sheet__verify">
-          <p className="loyalty-sheet__note">{stamps ? copy.loyalty.stamps.earnOnly : copy.loyalty.earnOnly}</p>
+          <p className="loyalty-sheet__note">{text.earnOnly}</p>
           {view.verificationAvailable ? (
             <>
-              <p className="loyalty-sheet__note">{stamps ? copy.loyalty.stamps.verifyToView : copy.loyalty.verifyToView}</p>
+              <p className="loyalty-sheet__note">{text.verifyToView}</p>
               <button className="primary-button" type="button" onClick={onVerify} disabled={Boolean(busy)} aria-busy={busy === "verify"}>
                 {busy === "verify" ? <ServingSpinner /> : null}
                 {copy.loyalty.sendCode}
@@ -388,23 +391,22 @@ export function LoyaltySummary({
             </>
           ) : (
             // No WhatsApp sender at this store (Qontak not set up): say why the points cannot be seen yet.
-            <p className="loyalty-sheet__note">{copy.loyalty.spendUnavailable}</p>
+            <p className="loyalty-sheet__note">{text.spendUnavailable}</p>
           )}
         </div>
       ) : !member ? (
-        <p className="loyalty-sheet__note">{copy.loyalty.noMember}</p>
+        <p className="loyalty-sheet__note">{text.noMember}</p>
       ) : (
         <>
           {stamps && member.stampCard ? <StampCard copy={copy} card={member.stampCard} /> : null}
-          {stamps && !member.tier ? null : (
+          {/* No levels in stamp mode (#557 QA S4): a stamp has no multiplier, so there is nothing to climb to. */}
+          {stamps ? null : (
             <div className="loyalty-card">
-              {stamps ? null : (
-                <div>
-                  <span className="loyalty-card__label">{copy.loyalty.points}</span>
-                  <strong className="loyalty-card__points">{n(member.points)}</strong>
-                  {member.pointsValue > 0 ? <small>{copy.loyalty.pointsWorth(formatIdr(member.pointsValue))}</small> : null}
-                </div>
-              )}
+              <div>
+                <span className="loyalty-card__label">{copy.loyalty.points}</span>
+                <strong className="loyalty-card__points">{n(member.points)}</strong>
+                {member.pointsValue > 0 ? <small>{copy.loyalty.pointsWorth(formatIdr(member.pointsValue))}</small> : null}
+              </div>
               {member.tier ? (
                 <div className="loyalty-card__tier">
                   <span className="loyalty-card__label">{copy.loyalty.tier}</span>
@@ -416,7 +418,7 @@ export function LoyaltySummary({
               ) : null}
             </div>
           )}
-          {member.nextTier ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
+          {member.nextTier && !stamps ? <p className="loyalty-sheet__note">{copy.loyalty.nextTier(member.nextTier.name, formatIdr(member.nextTier.remainingSpend))}</p> : null}
           {member.nextExpiry ? (
             <p className="loyalty-sheet__note">
               {(stamps ? copy.loyalty.stamps.expiring : copy.loyalty.expiring)(n(member.nextExpiry.points), date(member.nextExpiry.expiresAt))}

@@ -108,6 +108,8 @@ interface DebitInput {
   crmOrderId?: string | null;
   reference?: string | null;
   note?: string | null;
+  /** The programme's unit, for a shortfall note: stempel in stamp mode (#557 QA S4). */
+  unit?: "poin" | "stempel";
   createdBy?: string | null;
   now: Date;
 }
@@ -147,7 +149,7 @@ export async function debitPoints(trx: CrmTx, input: DebitInput): Promise<{ tran
   const taking = Math.min(available, input.points);
   // Only a reversal may be a 0-point row (migration 0074); anything else that finds nothing writes nothing.
   if (taking === 0 && input.kind !== "reverse") return { transactionId: null, taken: 0, duplicate: false };
-  const shortfall = taking < input.points ? `Poin kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null;
+  const shortfall = taking < input.points ? `${input.unit === "stempel" ? "Stempel" : "Poin"} kurang ${input.points - taking}; sudah dipakai sebelumnya.` : null;
   const note = [input.note, shortfall].filter(Boolean).join(" ") || null;
 
   const tx = await trx

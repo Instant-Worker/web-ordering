@@ -147,6 +147,7 @@ export async function applyOrderSnapshot(
         idempotencyKey: `order:${orderId}:move:${now.getTime()}`,
         crmOrderId: order.id,
         note: "Pesanan dipindah ke pelanggan lain.",
+        unit: program.mode === "stamps" ? "stempel" : "poin",
         now,
       });
       pointsDelta -= pointsEarned;
@@ -195,6 +196,7 @@ export async function applyOrderSnapshot(
           crmOrderId: order.id,
           reference: orderId,
           note: counted === 0 ? "Pesanan dibatalkan atau di-refund." : "Sebagian pesanan di-refund.",
+          unit: program.mode === "stamps" ? "stempel" : "poin",
           now,
         });
         pointsDelta -= reversal.taken;

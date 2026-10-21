@@ -318,7 +318,7 @@ export default async function ProgramPage({
                           <input name="minSpend" inputMode="numeric" defaultValue={tier.isNew ? "" : tier.minSpend} />
                         </label>
                         <label>
-                          <span>Poin berlipat (×)</span>
+                          <span>{program.mode === "stamps" ? "Poin berlipat (×, hanya di mode poin)" : "Poin berlipat (×)"}</span>
                           <input name="earnMultiplier" inputMode="decimal" defaultValue={tier.earnMultiplier} />
                         </label>
                         <label>

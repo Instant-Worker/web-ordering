@@ -104,7 +104,8 @@ describe("stamp copy in both languages (#405 unit 7)", () => {
     expect(checkout).toContain("copy.loyalty.stamps.phoneFromSession");
     const sheet = readFileSync("src/components/ordering/LoyaltySheet.tsx", "utf8");
     expect(sheet).toContain("copy.loyalty.stamps.open(");
-    expect(sheet).toContain("copy.loyalty.stamps.earnOnly");
+    // The stamp sentences come through loyaltyText (#557 QA S4).
+    expect(sheet).toContain("text.earnOnly");
   });
 });
 
