@@ -682,8 +682,11 @@ export async function saveCampaign(
   return row.id;
 }
 
-/** Schedules a draft. `at` in the past or omitted means "send on the next tick". */
-export async function scheduleCampaign(db: CrmConn, merchantId: string, campaignId: string, at: Date, now = new Date()) {
+/**
+ * Marks a draft scheduled, with no reach check. Staff go through `scheduleCampaign` in ./send-reach,
+ * which refuses a send that reaches nobody first (#601); this is its last step.
+ */
+export async function markCampaignScheduled(db: CrmConn, merchantId: string, campaignId: string, at: Date, now = new Date()) {
   const when = at < now ? now : at;
   const row = await db
     .updateTable("crm_campaigns")
@@ -875,7 +878,8 @@ async function drawCampaignHoldout(
     if (!segment && c.percent > 0) throw new Error(`Campaign ${campaignId}: its group is missing, so its comparison group cannot be drawn`);
     if (segment && c.percent > 0) {
       const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
-      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, capDays: c.capDays, exclude: c.skip });
+      // Drawn on the send's channel, as `reachRefusal` and the promo screen count it (#609).
+      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, channel: c.template.channel, capDays: c.capDays, exclude: c.skip });
       const carried = c.sourceCampaignId ? await chainHoldoutIds(trx, merchantId, c.sourceCampaignId) : undefined;
       for (const customerId of drawHoldout(c.seed, eligible, c.percent, carried)) {
         await enqueueMessage(trx, {

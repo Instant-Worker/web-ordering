@@ -9,6 +9,7 @@ import { segmentCondition } from "./segments";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { monthStart } from "./time";
 import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
+import { liveStampsOf } from "./live-stamps";
 
 export interface ContactInput {
   phone?: string | null;
@@ -356,13 +357,7 @@ export async function listCustomers(
   // The stamp screens show `liveStampCounts`, so their "Stempel terbanyak" must order by that same sum
   // and not by `points_balance`: the cached balance counts stamps past their date until the nightly
   // sweep closes them, which put a row with 0 live stamps above one with 2 (#574 review).
-  const liveStamps = sql<number>`coalesce((
-    SELECT sum(l.points_remaining)
-    FROM crm_point_lots l
-    WHERE l.merchant_id = c.merchant_id
-      AND l.customer_id = c.id
-      AND l.expires_at > ${query.now ?? new Date()}
-  ), 0)`;
+  const liveStamps = liveStampsOf(query.now ?? new Date());
   const order =
     query.sort === "stamps"
       ? sql`${liveStamps} DESC, c.id`

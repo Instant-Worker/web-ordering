@@ -45,6 +45,8 @@ export function drawHoldout(seed: string, eligible: readonly string[], percent: 
 
 export interface EligibleOptions {
   purpose: "marketing" | "transactional";
+  /** The channel the send goes by: a number and WhatsApp consent, or an email address and email consent. WhatsApp when left out. */
+  channel?: "whatsapp" | "email";
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   /** Left out before the comparison group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
@@ -52,11 +54,14 @@ export interface EligibleOptions {
 }
 
 /**
- * The customers a WhatsApp send to `rules` can reach: the filters `enqueueMessage` applies. An active
- * customer with a number, marketing consent for a promo, and no promo within the cap.
+ * The customers a send to `rules` can reach: the filters `enqueueMessage` applies. An active customer
+ * with an address on the channel (a number for WhatsApp, an email for email), that channel's marketing
+ * consent for a promo, and no promo within the cap. An email address blocked after a bounce is not
+ * read here, so an email count can be a little high, never low.
  */
 export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<string[]> {
   const marketing = options.purpose === "marketing";
+  const channel = options.channel ?? "whatsapp";
   const since = new Date(now.getTime() - Math.max(0, options.capDays) * 86_400_000);
   const rows = await db
     .selectFrom("crm_customers as c")
@@ -69,7 +74,7 @@ export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules
           .select(sql`1`.as("one"))
           .where("i.merchant_id", "=", merchantId)
           .whereRef("i.customer_id", "=", "c.id")
-          .where("i.kind", "=", "phone"),
+          .where("i.kind", "=", channel === "email" ? "email" : "phone"),
       ),
     )
     .$if(marketing, (q) =>
@@ -79,7 +84,7 @@ export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules
             .selectFrom("crm_current_consents as cc")
             .select(sql`1`.as("one"))
             .whereRef("cc.customer_id", "=", "c.id")
-            .where("cc.channel", "=", "whatsapp")
+            .where("cc.channel", "=", channel)
             .where("cc.purpose", "=", "marketing")
             .where("cc.granted", "=", true),
         ),

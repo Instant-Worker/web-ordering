@@ -19,7 +19,6 @@ import {
   saveAutomation,
   saveCampaign,
   saveTemplate,
-  scheduleCampaign,
   senderModes,
   setAutomationActive,
   type AutomationTrigger,
@@ -27,6 +26,7 @@ import {
   type MessagePurpose,
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
+import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";

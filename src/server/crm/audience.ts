@@ -11,6 +11,8 @@ import { segmentCondition, type SegmentRules } from "./segments";
 
 export interface AudienceOptions {
   purpose: "marketing" | "transactional";
+  /** WhatsApp when left out; the campaign form can send by email too. */
+  channel?: "whatsapp" | "email";
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   holdoutPercent: number;
@@ -32,10 +34,10 @@ export async function sendAgainOptions(db: CrmConn, merchantId: string, sourceCa
 }
 
 /**
- * How many customers a WhatsApp send to `rules` reaches, and how many the comparison group keeps back:
- * the same filters `enqueueMessage` applies, and the same group size the send draws (`holdoutSize`,
- * none under 20 people). The draw itself happens once, at send (`runDueCampaigns`), so the number on
- * the screen does not change each time it is opened (#587 item 5).
+ * How many customers a send to `rules` reaches (WhatsApp unless `channel` says email), and how many
+ * the comparison group keeps back: the same filters `enqueueMessage` applies, and the same group size
+ * the send draws (`holdoutSize`, none under 20 people). The draw itself happens once, at send
+ * (`runDueCampaigns`), so the number on the screen does not change each time it is opened (#587 item 5).
  */
 export async function promoAudience(
   db: CrmConn,

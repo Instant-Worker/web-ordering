@@ -4,6 +4,7 @@ import { toCsv, type CsvValue } from "./csv";
 import { customerFilterCondition, customerFiltersFor, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
 import { ledgerLabels, loyaltyWords } from "./labels";
+import { liveStampsOf } from "./live-stamps";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
@@ -99,6 +100,11 @@ export interface MemberFilters {
   filter?: Exclude<CustomerFilter, "all">;
   /** The clock the chip reads; defaults to now. */
   now?: Date;
+  /**
+   * A stamp card's report (set by `parseMemberFilters` from the mode): the balance column, its sort and
+   * its min/max read live stamps (`liveStampsOf`), as Daftar pelanggan does, not the cached balance.
+   */
+  stamps?: true;
   sort: MemberSort;
   dir: SortDirection;
 }
@@ -132,6 +138,7 @@ export function parseMemberFilters(params: ReportParams, mode = "points"): Membe
     filter: customerFiltersFor(mode).find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
     sort: sort ?? DEFAULT_MEMBER_SORT.sort,
     dir: sort ? (dir === "asc" ? "asc" : "desc") : DEFAULT_MEMBER_SORT.dir,
+    ...(levels ? {} : { stamps: true as const }),
   };
 }
 
@@ -178,6 +185,9 @@ const firstPhone = sql<string | null>`(SELECT i.value FROM crm_identities i
 const firstEmail = sql<string | null>`(SELECT i.value FROM crm_identities i
   WHERE i.merchant_id = c.merchant_id AND i.customer_id = c.id AND i.kind = 'email' ORDER BY i.created_at LIMIT 1)`;
 
+/** The balance a member row shows, sorts and filters by: live stamps for a stamp card, else points. */
+const memberBalance = (filters: MemberFilters) => (filters.stamps ? liveStampsOf(filters.now ?? new Date()) : sql<string>`c.points_balance`);
+
 /** Customer `c` passes every member filter. The chip is the list's own predicate (`customerFilterCondition`). */
 function memberMatches(filters: MemberFilters, merchantId: string) {
   return (eb: CustomerEb) => {
@@ -189,8 +199,8 @@ function memberMatches(filters: MemberFilters, merchantId: string) {
     if (filters.storeId) and.push(eb(firstStore, "=", filters.storeId));
     if (filters.joinedFrom) and.push(eb("c.created_at", ">=", wibDayStart(filters.joinedFrom)));
     if (filters.joinedTo) and.push(eb("c.created_at", "<", wibDayEnd(filters.joinedTo)));
-    if (filters.pointsMin !== undefined) and.push(eb("c.points_balance", ">=", String(filters.pointsMin)));
-    if (filters.pointsMax !== undefined) and.push(eb("c.points_balance", "<=", String(filters.pointsMax)));
+    if (filters.pointsMin !== undefined) and.push(eb(memberBalance(filters), ">=", String(filters.pointsMin)));
+    if (filters.pointsMax !== undefined) and.push(eb(memberBalance(filters), "<=", String(filters.pointsMax)));
     if (filters.spendMin !== undefined) and.push(eb("c.total_spent", ">=", String(filters.spendMin)));
     if (filters.spendMax !== undefined) and.push(eb("c.total_spent", "<=", String(filters.spendMax)));
     return eb.and(and);
@@ -205,7 +215,7 @@ function memberOrder(filters: MemberFilters) {
     case "tier":
       return sql`t.rank ${dir} NULLS LAST`;
     case "points":
-      return sql`c.points_balance ${dir}`;
+      return sql`${memberBalance(filters)} ${dir}`;
     case "spend":
       return sql`c.total_spent ${dir}`;
     case "visits":
@@ -233,7 +243,7 @@ async function memberRows(db: CrmConn, merchantId: string, filters: MemberFilter
     .select([
       "c.id",
       "c.full_name",
-      "c.points_balance",
+      memberBalance(filters).as("points_balance"),
       "c.order_count",
       "c.total_spent",
       "c.last_order_at",
@@ -427,7 +437,7 @@ export interface PointsSummary {
  * now, whatever the kind. Read-only: a merchant without a programme row gets no rupiah value instead
  * of a new row.
  */
-export async function pointsSummary(db: CrmConn, merchantId: string, filters: PointsFilters, scope: StoreScope): Promise<PointsSummary> {
+export async function pointsSummary(db: CrmConn, merchantId: string, filters: PointsFilters, scope: StoreScope, now = new Date()): Promise<PointsSummary> {
   const members = pointsMemberMatches(filters, scope);
   let flowsQuery = db
     .selectFrom("crm_point_transactions as t")
@@ -440,13 +450,15 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
     .where(members)
     .groupBy("t.kind");
   if (filters.kind) flowsQuery = flowsQuery.where("t.kind", "=", filters.kind);
-  const [program, held, flows] = await Promise.all([
-    readProgram(db, merchantId),
+  // "Stempel beredar" counts live stamps, as every stamp screen does (`liveStampsOf`, #601).
+  const program = await readProgram(db, merchantId);
+  const balance = program?.mode === "stamps" ? liveStampsOf(now) : sql<string>`c.points_balance`;
+  const [held, flows] = await Promise.all([
     db
       .selectFrom("crm_customers as c")
       .select([
-        sql<string>`coalesce(sum(c.points_balance), 0)`.as("points"),
-        sql<string>`count(*) filter (where c.points_balance > 0)`.as("members"),
+        sql<string>`coalesce(sum(${balance}), 0)`.as("points"),
+        sql<string>`count(*) filter (where ${balance} > 0)`.as("members"),
       ])
       .where("c.merchant_id", "=", merchantId)
       .where("c.status", "=", "active")

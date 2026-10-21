@@ -66,3 +66,22 @@ No migration, no env var. QA smoke on a local build before merge (`do-not-merge`
 
 - The nonce key could have been a new column; a row of its own kind in `rate_events` needs no migration and is cleaned with the rest.
 - The spaced-domain rule had two options from Hermes. I took "end, clause end, digit or slash after the ending" for the endings a sentence can start with, and kept the rest strict. That leaves "kopi. com ya" passing. A spaced dot on both sides ("kopi . com ya") is still refused, and the edge is written in DECISIONS.
+- PM approved that option (option 1) on #609: the rule stops accidental promos, not an owner who works around it on purpose. Recorded in DECISIONS.
+
+## Second push: the rest of the family
+
+Asked by the owner's rule of one PR per family, before QA.
+
+1. **The campaign form refuses a send that reaches nobody**, on the server, through the quick promo's rule (`reachRefusal`, `src/server/crm/send-reach.ts`). Entry points:
+   - One-screen promo, "Kirim lagi", suggestion sheet (`createQuickPromo`): refused, as before, now through the shared function.
+   - Campaign form "Kirim sekarang" and "Jadwalkan", and "Jadwalkan" on a draft (`scheduleCampaign`): refused; the draft stays a draft.
+   - A group nobody can receive (counted on the send's channel and time): refused for now and for a schedule.
+   - Nobody before the end: refused only for a WhatsApp promo sent now while WhatsApp is live.
+   - A scheduled campaign that turns due (`runDueCampaigns`, CRM tick API): not refused, since nobody reads it; expiry and the result card explain.
+   - Automations: not promo sends, outside the rule.
+   - The audience count is now channel-aware: an email send counts email addresses and email consent.
+2. **One live stamp count** (`liveStampsOf`, `src/server/crm/live-stamps.ts`): the member report's column, sort and range filter, its CSV, "Stempel beredar", and the CRM home's outstanding figure now agree with Daftar pelanggan and the customer page. Points mode keeps the cached balance.
+
+Tests: `tests/crm-quick-promo.test.ts` (campaign-form matrix, email comparison group, source guard), `tests/crm-live-stamps.test.ts` (both modes). Mutation-checked.
+
+Found on the way and fixed with it: `drawCampaignHoldout` drew an email campaign's comparison group from WhatsApp-eligible customers, so the count the form is checked on and the draw at send were different people. It now draws on the send's channel.
