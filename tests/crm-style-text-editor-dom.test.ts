@@ -45,7 +45,7 @@ let root: Root | null = null;
 let host: HTMLElement;
 const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
 
-async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canEdit = true) {
+async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canEdit = true, draftKey?: string) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -60,6 +60,7 @@ async function render(texts: EditorText[], save = vi.fn(), reset = vi.fn(), canE
         save,
         reset,
         delay: 10,
+        draftKey,
       }),
     );
   });
@@ -233,6 +234,39 @@ describe("Isi pesan editor (#539)", () => {
       expect(host.textContent).not.toContain("Belum tersimpan");
     });
 
+    it("keeps the typed words in the browser until the server has them, so a reload in the pause loses nothing (#583)", async () => {
+      localStorage.clear();
+      let answer: (value: EditorResult) => void = () => {};
+      const save = vi.fn((input: { body: string }) => new Promise<EditorResult>((resolve) => (answer = () => resolve({ text: text({ body: input.body, edited: true }) }))));
+      await render([text()], save, vi.fn(), true, "crm-texts:kedai");
+      await type(MINE);
+      expect(JSON.parse(localStorage.getItem("crm-texts:kedai")!)).toEqual({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } });
+      // The reload: the page goes before the save is answered.
+      await act(async () => void window.dispatchEvent(new Event("pagehide")));
+      expect(localStorage.getItem("crm-texts:kedai")).not.toBeNull();
+      await act(async () => answer({}));
+      expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+    });
+
+    it("saves and shows words a reload left in the browser", async () => {
+      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+      const save = saving();
+      await render([text()], save, vi.fn(), true, "crm-texts:kedai");
+      await wait(0);
+      expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE });
+      expect(area()!.value).toBe(MINE);
+      expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
+    });
+
+    it("leaves a stored draft alone for staff who may only look", async () => {
+      localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
+      const save = saving();
+      await render([text()], save, vi.fn(), false, "crm-texts:kedai");
+      await wait(0);
+      expect(save).not.toHaveBeenCalled();
+      localStorage.clear();
+    });
+
     it("does not save a refused text on the way out", async () => {
       const save = saving();
       await render([text()], save);
@@ -264,5 +298,12 @@ describe("Isi pesan editor (#539)", () => {
     const html = host.querySelector("iframe")!.getAttribute("srcdoc")!;
     expect(html).toContain("Email ini dikirim karena Anda pelanggan Nostro Cafe.");
     expect(html).not.toMatch(/promo/i);
+  });
+});
+
+describe("Kirim pesan wires the browser copy per merchant (#583)", () => {
+  it("passes a draft key with the merchant's slug", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain("draftKey={`crm-texts:${slug}`}");
   });
 });

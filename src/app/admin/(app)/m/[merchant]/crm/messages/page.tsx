@@ -473,6 +473,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           sample={editorSample(sender, new Date())}
           save={saveStyleTextAction.bind(null, slug)}
           reset={resetStyleTextAction.bind(null, slug)}
+          draftKey={`crm-texts:${slug}`}
         />
         <h3 className="crm-texts-own">Isi pesan buatan sendiri</h3>
         {canSend && (

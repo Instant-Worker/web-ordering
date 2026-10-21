@@ -122,6 +122,7 @@ export function StyleTextEditor({
   save,
   reset,
   delay = 700,
+  draftKey,
 }: {
   texts: readonly EditorText[];
   systemTexts: readonly SystemText[];
@@ -131,6 +132,11 @@ export function StyleTextEditor({
   save: (input: { key: string; channel: StyleTextChannel; subject: string | null; body: string }) => Promise<EditorResult>;
   reset: (input: { key: string; channel: StyleTextChannel }) => Promise<EditorResult>;
   delay?: number;
+  /**
+   * Where this browser keeps typed words until the server has them (#583): a save sent on the way out
+   * of a reload can be cut off, so the next visit sends it again. One key per merchant.
+   */
+  draftKey?: string;
 }) {
   const items = useMemo(() => itemsOf(texts), [texts]);
   const [store, setStore] = useState(() => new Map(texts.map((t) => [slot(t.channel, t.key), t])));
@@ -172,6 +178,34 @@ export function StyleTextEditor({
     forget(slot(text.channel, text.key));
   };
   type SaveInput = { key: string; channel: StyleTextChannel; subject: string | null; body: string };
+  // Browser storage can be missing or refuse (private window, blocked site data): then this is a no-op.
+  const readDrafts = (): Record<string, SaveInput> => {
+    if (!draftKey) return {};
+    try {
+      const parsed: unknown = JSON.parse(localStorage.getItem(draftKey) ?? "{}");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, SaveInput>) : {};
+    } catch {
+      return {};
+    }
+  };
+  const writeDrafts = (drafts: Record<string, SaveInput>) => {
+    if (!draftKey) return;
+    try {
+      if (Object.keys(drafts).length) localStorage.setItem(draftKey, JSON.stringify(drafts));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      // Not kept in this browser; the save itself still goes out.
+    }
+  };
+  const holdDraft = (input: SaveInput) => writeDrafts({ ...readDrafts(), [slot(input.channel, input.key)]: input });
+  /** Drops the browser's copy once the server has these words, but not newer words typed meanwhile. */
+  const releaseDraft = (input: SaveInput) => {
+    const drafts = readDrafts();
+    const at = slot(input.channel, input.key);
+    if (drafts[at]?.body !== input.body || (drafts[at]?.subject ?? null) !== input.subject) return;
+    delete drafts[at];
+    writeDrafts(drafts);
+  };
   /**
    * Saves one text. A refusal or a lost connection keeps the words for their slot with the reason,
    * so leaving the text before the answer comes never drops it (#555 review); a saved text clears it.
@@ -189,6 +223,7 @@ export function StyleTextEditor({
       return message;
     }
     keep(result.text);
+    releaseDraft(input);
     return null;
   };
 
@@ -221,6 +256,20 @@ export function StyleTextEditor({
     };
   }, []);
 
+  // Words a reload cut off on their way to the server are sent again (#583).
+  useEffect(() => {
+    if (!canEdit) return;
+    for (const input of Object.values(readDrafts())) {
+      if (input && typeof input.key === "string" && typeof input.body === "string" && (input.channel === "whatsapp" || input.channel === "email")) {
+        const again = { key: input.key, channel: input.channel, subject: typeof input.subject === "string" ? input.subject : null, body: input.body };
+        // After this render: the save answers asynchronously and only then updates the editor.
+        void Promise.resolve().then(() => persist(again));
+      }
+    }
+    // Once, when the editor opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const pick = (next: () => void) => {
     flushRef.current();
     setDraft(null);
@@ -247,6 +296,7 @@ export function StyleTextEditor({
     setState({ kind: "idle" });
     const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
     pending.current = target;
+    holdDraft(target);
     timer.current = setTimeout(() => void send(target), delay);
   };
 
