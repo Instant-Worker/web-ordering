@@ -190,6 +190,18 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     expect(await statusOf(jakarta)).toBe("queued");
   });
 
+  it("finds an in-hours promo behind many that wait for their branch's hours (Hermes on #576)", async () => {
+    const early = new Date("2026-10-21T00:00:00Z");
+    // 120 Jakarta promos (08.30 WIB, before 09.00) queued ahead of one Makassar promo (09.30 WITA).
+    const jakarta = await guest(menu, 0);
+    for (let i = 0; i < 120; i++) await queue("marketing", menu, jakarta, new Date(early.getTime() + i));
+    const makassar = await queue("marketing", menu, await guest(menu, 1), new Date(early.getTime() + 500));
+    const timeZones = async () => ({ byStore: { [menu.storeIds[0]]: "Asia/Jakarta", [menu.storeIds[1]]: "Asia/Makassar" }, firstStoreId: menu.storeIds[0] });
+    const sender = new Scripted();
+    await dispatchDueMessages(crm, sender, new Date("2026-10-21T01:30:00Z"), 100, { whatsAppGuard: guard({ timeZones }) });
+    expect(sender.sent.map((m) => m.id)).toEqual([makassar]);
+  });
+
   it("pauses promos for every merchant on the number above 5% failures in an hour; receipts keep going", async () => {
     const sender = new Scripted();
     // 18 receipts sent fine, then two that fail: 2 of 20 is 10%.
