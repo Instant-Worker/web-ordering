@@ -41,15 +41,7 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
   let onSale: boolean | null = null;
   let issued = 0;
   for (;;) {
-    // Open stamps only: a lot past its date is the expiry job's to close.
-    const open = await trx
-      .selectFrom("crm_point_lots")
-      .select((eb) => eb.fn.coalesce(eb.fn.sum<string>("points_remaining"), sql<string>`0`).as("stamps"))
-      .where("merchant_id", "=", merchantId)
-      .where("customer_id", "=", customerId)
-      .where("expires_at", ">", now)
-      .executeTakeFirstOrThrow();
-    if (toInt(open.stamps) < program.stampsPerCard) return issued;
+    if ((await openStamps(trx, merchantId, customerId, now)) < program.stampsPerCard) return issued;
     if (rewardOnSale && onSale === null) {
       const reward = await trx
         .selectFrom("crm_voucher_programs")
@@ -91,6 +83,21 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
     });
     issued += 1;
   }
+}
+
+/**
+ * A customer's stamps that are still live: a lot past its date is the expiry job's to close, so the
+ * cached balance can count it for a while. The full-card check and the guest card both read this.
+ */
+export async function openStamps(db: CrmConn, merchantId: string, customerId: string, now: Date): Promise<number> {
+  const open = await db
+    .selectFrom("crm_point_lots")
+    .select((eb) => eb.fn.coalesce(eb.fn.sum<string>("points_remaining"), sql<string>`0`).as("stamps"))
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("expires_at", ">", now)
+    .executeTakeFirstOrThrow();
+  return toInt(open.stamps);
 }
 
 /** `fillStampCards` in its own transaction, for a number that was just verified. */
