@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { programTabLabel } from "@/lib/studio/crm-tabs";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
@@ -26,7 +28,12 @@ import { StarterPack, StarterRuns } from "../_ui/StarterPack";
 import { advancedOpen } from "../_lib/program-links";
 import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
-export const metadata = { title: "Poin & hadiah · Servana Studio" };
+/** The browser title follows the tab's name in the programme's mode (PM CRM on #604). */
+export async function generateMetadata({ params }: { params: Promise<{ merchant: string }> }): Promise<Metadata> {
+  const { access } = await requireCrmAccess((await params).merchant);
+  const { mode } = await ensureMerchantProgram(getDb(), access.merchantId);
+  return { title: `${programTabLabel(mode)} · Servana Studio` };
+}
 
 /**
  * Poin & hadiah (#400, design v47): the points rule first, then vouchers as the main reward. Levels
@@ -95,7 +102,7 @@ export default async function ProgramPage({
     <div className="crm-program-page">
       <header className="crm-head crm-rise">
         <div>
-          <h1>Poin & hadiah</h1>
+          <h1>{programTabLabel(program.mode)}</h1>
           <p className="admin-muted">
             {program.mode === "stamps"
               ? `Tamu pesan ${formatIdr(program.stampMinSpend)} → dapat 1 stempel; ${program.stampsPerCard} stempel → gratis ${rewardName ?? "1 item"}.`

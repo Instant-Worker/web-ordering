@@ -348,7 +348,7 @@ export function QuickPromo({
         <summary>Pengaturan lanjutan</summary>
         <p>
           Batas promo: paling banyak 1 promo per {screen.capDays} hari per pelanggan.{" "}
-          <Link href={promoCapHref(programHref)}>Ubah di Poin &amp; hadiah</Link>
+          <Link href={promoCapHref(programHref)}>Ubah di {screen.programLabel}</Link>
         </p>
         <label className="admin-check">
           <input type="checkbox" checked={measure} onChange={(e) => setMeasure(e.target.checked)} disabled={sent} /> Ukur hasilnya: {screen.holdoutPercent}% pelanggan sengaja

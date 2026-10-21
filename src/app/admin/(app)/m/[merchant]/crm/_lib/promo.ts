@@ -1,9 +1,10 @@
 import "server-only";
+import { programTabLabel } from "@/lib/studio/crm-tabs";
 import { PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS, SEND_AGAIN_REFUSALS } from "@/lib/crm/promo-copy";
 import { randomUUID } from "node:crypto";
 import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
-import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
@@ -57,6 +58,8 @@ export interface PromoScreen {
   dishes: { id: string; name: string }[];
   /** The suggested amount and minimum spend (decision 6 of #400), in rupiah. */
   suggested: { amount: number; minSpend: number; validDays: number; /** ISO time a voucher made now would expire, for the preview. */ expiresAt: string };
+  /** The rules tab's name in the programme's mode, for "Ubah di …" (PM CRM on #604). */
+  programLabel: string;
   /** ISO time a promo without a voucher queued now stops being sent (PROMO_NO_VOUCHER_DAYS). */
   noVoucherEndsAt: string;
   capDays: number;
@@ -158,6 +161,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       validDays: suggested.validDays,
       expiresAt: new Date(now.getTime() + suggested.validDays * 86_400_000).toISOString(),
     },
+    programLabel: programTabLabel((await ensureMerchantProgram(db, merchantId)).mode),
     noVoucherEndsAt: new Date(now.getTime() + PROMO_NO_VOUCHER_DAYS * 86_400_000).toISOString(),
     capDays,
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,

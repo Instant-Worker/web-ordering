@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
@@ -23,7 +24,12 @@ import { CountUp } from "../../_ui/CountUp";
 import { ExportLink, ReportPager } from "../../_ui/ReportParts";
 import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
 
-export const metadata = { title: "Riwayat poin · Servana Studio" };
+/** "Riwayat stempel" for a stamp card, in the browser title too (PM CRM on #604). */
+export async function generateMetadata({ params }: { params: Promise<{ merchant: string }> }): Promise<Metadata> {
+  const { access } = await requireCrmAccess((await params).merchant);
+  const { mode } = await ensureMerchantProgram(getDb(), access.merchantId);
+  return { title: `${loyaltyWords(mode).history} · Servana Studio` };
+}
 
 const PAGE_SIZE = 25;
 
