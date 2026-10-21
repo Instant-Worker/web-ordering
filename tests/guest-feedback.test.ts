@@ -126,9 +126,10 @@ describe("the Studio feedback filter", () => {
     expect(feedbackContact(row, "full", null)).toEqual({ value: "+6281234565678", masked: false });
     // A manager of Tebet reading Tebet's feedback: the guest asked that branch to call.
     expect(feedbackContact(row, "masked", ["tebet"])).toEqual({ value: "+6281234565678", masked: false });
-    // Another branch's feedback, or crm.read for every branch: masked.
+    // crm.read with no branch limit manages every branch, this one too (review and QA of #559).
+    expect(feedbackContact(row, "masked", null)).toEqual({ value: "+6281234565678", masked: false });
+    // Another branch's feedback: masked.
     expect(feedbackContact(row, "masked", ["kemang"])).toEqual({ value: "0812****5678", masked: true });
-    expect(feedbackContact(row, "masked", null)).toEqual({ value: "0812****5678", masked: true });
     expect(feedbackContact({ storeId: "kemang", contactChannel: "email", contactValue: "rina@example.com" }, "masked", ["tebet"])).toEqual({
       value: "r***@example.com",
       masked: true,
@@ -348,7 +349,7 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     expect((await feedbackCsvLines(db, ids.nostro, {}, [ids.tebet])).join("")).not.toContain("Kemang");
   });
 
-  it("unmasks a feedback contact for crm.read staff only on their own branch's rows, in the list and the file (#550)", async () => {
+  it("unmasks a feedback contact for crm.read staff only on the branches they manage, in the list and the file (#550)", async () => {
     const at = new Date("2026-10-03T10:00:00+07:00");
     await submitGuestFeedback(db, "nostro-cafe", await addOrder(ids.nostro, ids.tebet), { rating: 2, comment: null, contact: { channel: "whatsapp", value: "+6281234561111" } }, at);
     await submitGuestFeedback(db, "nostro-cafe", await addOrder(ids.nostro, ids.kemang), { rating: 1, comment: null, contact: { channel: "whatsapp", value: "+6281234562222" } }, at);
@@ -359,11 +360,17 @@ describe.skipIf(!testDatabaseUrl)("guest feedback against PostgreSQL", () => {
     expect(tebet.items.map((row) => [row.contactValue, row.contactMasked])).toEqual([["+6281234561111", false]]);
     expect((await feedbackCsvLines(db, ids.nostro, {}, [ids.tebet], "masked")).join("")).toContain("+6281234561111");
 
-    // crm.read for every branch: no branch is theirs to call from, so both are masked, list and file.
+    // A Kemang-only manager asking for Tebet's rows gets none; a row outside their branches is masked
+    // even if it reached them (the rule, not only the query, keeps it out).
+    expect((await listFeedback(db, ids.nostro, { storeId: ids.tebet }, [ids.kemang], page, "masked")).total).toBe(0);
+    const kemang = await listFeedback(db, ids.nostro, {}, [ids.kemang], page, "masked");
+    expect(kemang.items.map((row) => [row.contactValue, row.contactMasked])).toEqual([["+6281234562222", false]]);
+    expect(JSON.stringify(kemang)).not.toContain("81234561111");
+
+    // crm.read with no branch limit manages every branch: both in full, list and file.
     const everyBranch = await listFeedback(db, ids.nostro, {}, null, page, "masked");
-    expect(everyBranch.items.every((row) => row.contactMasked)).toBe(true);
-    expect(JSON.stringify(everyBranch)).not.toMatch(/81234561111|81234562222/);
-    expect((await feedbackCsvLines(db, ids.nostro, {}, null, "masked")).join("")).not.toMatch(/81234561111|81234562222/);
+    expect(everyBranch.items.every((row) => !row.contactMasked)).toBe(true);
+    expect((await feedbackCsvLines(db, ids.nostro, {}, null, "masked")).join("")).toMatch(/81234561111[\s\S]*81234562222|81234562222[\s\S]*81234561111/);
 
     // The owner sees both.
     const owner = await listFeedback(db, ids.nostro, {}, null, page, "full");

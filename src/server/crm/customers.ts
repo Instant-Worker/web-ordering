@@ -200,7 +200,7 @@ export async function recordConsent(
   source: ConsentSource,
   recordedBy: string | null = null,
   now: Date = new Date(),
-): Promise<void> {
+): Promise<boolean> {
   const customer = await db.selectFrom("crm_customers").select("id").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
   if (!customer) throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
   const current = await db
@@ -211,7 +211,8 @@ export async function recordConsent(
     .where("channel", "=", channel)
     .where("purpose", "=", "marketing")
     .executeTakeFirst();
-  if (current?.granted === granted) return;
+  // Unchanged: nothing is recorded, and false tells the caller nothing needs recounting.
+  if (current?.granted === granted) return false;
   await db
     .insertInto("crm_consents")
     .values({
@@ -225,6 +226,7 @@ export async function recordConsent(
       recorded_at: now,
     })
     .execute();
+  return true;
 }
 
 export interface CustomerListItem {
@@ -519,7 +521,8 @@ export interface ProfileInput {
   birthDate: string | null;
 }
 
-export async function updateProfile(db: CrmConn, merchantId: string, customerId: string, input: ProfileInput): Promise<void> {
+/** Saves the name and birthday; says whether the birthday changed, which is what suggestions count. */
+export async function updateProfile(db: CrmConn, merchantId: string, customerId: string, input: ProfileInput): Promise<{ birthDateChanged: boolean }> {
   const name = input.name?.trim() || null;
   if (name && name.length > 80) throw new CrmError("Nama maksimal 80 karakter.");
   let birthDate: string | null = null;
@@ -532,6 +535,12 @@ export async function updateProfile(db: CrmConn, merchantId: string, customerId:
     }
     birthDate = input.birthDate;
   }
+  const before = await db
+    .selectFrom("crm_customers")
+    .select("birth_date")
+    .where("merchant_id", "=", merchantId)
+    .where("id", "=", customerId)
+    .executeTakeFirst();
   const result = await db
     .updateTable("crm_customers")
     .set({ full_name: name, birth_date: birthDate, updated_at: new Date() })
@@ -540,6 +549,8 @@ export async function updateProfile(db: CrmConn, merchantId: string, customerId:
     .where("status", "=", "active")
     .executeTakeFirst();
   if (Number(result.numUpdatedRows) === 0) throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+  const old = before?.birth_date ? toDateString(before.birth_date) : null;
+  return { birthDateChanged: old !== birthDate };
 }
 
 /** Marks a phone number or email as verified (after an OTP or a member QR scan). */

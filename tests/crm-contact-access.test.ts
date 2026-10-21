@@ -45,6 +45,8 @@ describe("who sees customer contact in full (#550, UU PDP)", () => {
     expect(route.indexOf("customerExportAllowed(")).toBeGreaterThan(-1);
     expect(route.indexOf("customerExportAllowed(")).toBeLessThan(route.indexOf("memberReportCsv("));
     expect(route).toContain("status: 403");
+    // The file shows contact as the screen did: the "Tampilkan kontak lengkap" choice, for those allowed (review of #559).
+    expect(route).toContain("fullContactAllowed(context.access, wantsFullContact(search))");
     for (const page of [`${CRM_UI}/customers/page.tsx`, `${CRM_UI}/reports/page.tsx`, `${CRM_UI}/reports/points/page.tsx`]) {
       expect(read(page), page).toContain("mayExport &&");
     }

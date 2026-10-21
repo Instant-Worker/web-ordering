@@ -6,7 +6,7 @@ import { contactFor } from "@/server/crm/contact";
 import { CUSTOMER_FILTERS, getCustomer, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { contactView } from "../_lib/contact";
 import { customerExportAllowed } from "../_lib/access";
-import { clearSearchHref, customerExportHref, customerListHref, filterHref, panelCustomerId } from "../_lib/customer-links";
+import { clearSearchHref, customerExportHref, customerListHref, panelCustomerId } from "../_lib/customer-links";
 import { CustomerRowLink, PanelHeading } from "../_ui/CustomerRowLink";
 import { TabPages } from "../_ui/TabPages";
 import { crmDb } from "@/server/crm/db";
@@ -56,9 +56,10 @@ export default async function CustomersPage({
     c.phone ? (fullContact ? contactFor("phone", c.phone, "full") : c.phone) : c.email ?? "";
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/crm/customers`;
-  const link = (p: number) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page: p });
+  // Paging and the filter chips keep the customer open beside the list (review of #559).
+  const link = (p: number) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page: p, panel: panel?.id });
   const panelLink = (id?: string) => customerListHref(base, { q: query.q, tier: tierId, sort, filter, page, panel: id });
-  const filterLink = (key: CustomerFilter) => filterHref(base, query.q, key);
+  const filterLink = (key: CustomerFilter) => customerListHref(base, { q: query.q, filter: key, panel: panel?.id });
   const now = new Date();
 
   return (
@@ -123,7 +124,7 @@ export default async function CustomersPage({
           {!fullContact && " · No. HP dan email disamarkan. Nomor lengkap hanya untuk staf yang boleh mengubah atau mengirimi pelanggan."}
         </span>
         {mayExport && (
-          <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })} className="admin-button admin-button-quiet" download>
+          <a href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort, fullContact })} className="admin-button admin-button-quiet" download>
             Unduh daftar (Excel/CSV)
           </a>
         )}

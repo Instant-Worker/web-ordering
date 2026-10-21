@@ -234,9 +234,9 @@ export function QuickPromo({
         <p id={ids.group} className="admin-muted">
           {group.note}
         </p>
-        {promoConsentNote(group.noConsent) && (
+        {promoConsentNote(group.noConsent, screen.canRecordConsent) && (
           <p className="crm-hint">
-            {promoConsentNote(group.noConsent)} <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
+            {promoConsentNote(group.noConsent, screen.canRecordConsent)} <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
           </p>
         )}
       </fieldset>

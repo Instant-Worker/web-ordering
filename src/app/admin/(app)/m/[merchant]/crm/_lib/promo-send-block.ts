@@ -40,9 +40,13 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
 
 /**
  * Who the count leaves out because they never agreed to receive promos (#544 point 10), or null when
- * nobody is. Consent is recorded per customer, so the sentence says where.
+ * nobody is. Consent is recorded per customer, so the sentence says where, or, for staff who may not
+ * record it, who can (review of #559).
  */
-export function promoConsentNote(noConsent: number): string | null {
+export function promoConsentNote(noConsent: number, canRecord = true): string | null {
   if (noConsent <= 0) return null;
-  return `${count(noConsent)} pelanggan belum setuju terima promo, jadi tidak dihitung. Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.`;
+  const left = `${count(noConsent)} pelanggan belum setuju terima promo, jadi tidak dihitung.`;
+  return canRecord
+    ? `${left} Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.`
+    : `${left} Minta staf yang boleh mengubah data pelanggan mencatat persetujuannya.`;
 }

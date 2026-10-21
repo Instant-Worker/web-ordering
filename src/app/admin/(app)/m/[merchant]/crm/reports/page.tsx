@@ -94,7 +94,7 @@ export default async function MemberReportPage({
         <div>
           <h1>Laporan pelanggan</h1>
           <p className="admin-muted">
-            {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
+            {formatNumber(result.total)} pelanggan{filtered ? " cocok dengan filter" : ""}. {!mayExport ? (fullContact ? "Kontak ditampilkan lengkap." : "Kontak disamarkan.") : fullContact ? "Kontak ditampilkan lengkap, juga di file CSV." : "Kontak disamarkan; di file CSV nama juga disingkat."}
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola. Poin, belanja, dan kunjungan mereka dihitung dari semua cabang."}
           </p>
         </div>

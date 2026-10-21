@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TabPages } from "../_ui/TabPages";
+import { CampaignSendChoice } from "../_ui/CampaignSendChoice";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -116,7 +117,7 @@ function CampaignRow({
   report,
   canSend,
   showResults,
-  whatsAppReady,
+  senderReady,
   index,
 }: {
   slug: string;
@@ -124,12 +125,13 @@ function CampaignRow({
   report: CampaignReport | null;
   canSend: boolean;
   showResults: boolean;
-  whatsAppReady: boolean;
+  /** Whether the promo's own channel has a sender. */
+  senderReady: boolean;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, whatsAppReady);
+  const status = campaignStatus(campaign, senderReady);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -273,16 +275,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                       </select>
                     </label>
                     <label>
-                      <span>Isi pesan</span>
-                      <select name="templateId" required>
-                        {marketing.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} · {t.channel === "whatsapp" ? "WhatsApp" : "Email"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
                       <span>Sertakan voucher</span>
                       <select name="voucherProgramId" defaultValue="">
                         <option value="">Tanpa voucher</option>
@@ -293,32 +285,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                         ))}
                       </select>
                     </label>
-                    <label>
-                      <span>Ukur hasilnya (%)</span>
-                      <input name="holdoutPercent" inputMode="numeric" defaultValue={10} />
-                    </label>
-                    <label>
-                      <span>Hitung yang kembali dalam (hari)</span>
-                      <input name="attributionDays" inputMode="numeric" defaultValue={7} />
-                    </label>
+                    {/* No "Ukur hasilnya" or attribution fields (QA of #559, #400 plan): the server keeps 10% back
+                        and counts returns over 7 days, as the one-screen promo does. */}
                   </div>
-                  <fieldset className="crm-choices">
-                    <legend>Kirim</legend>
-                    <label>
-                      <input type="radio" name="when" value="draft" defaultChecked /> Simpan draf
-                    </label>
-                    {/* Without a sender nothing would go out, yet the promo would read as sent (#544 point 6). */}
-                    <label>
-                      <input type="radio" name="when" value="now" disabled={modes.whatsapp === "off"} /> Sekarang
-                    </label>
-                    <label>
-                      <input type="radio" name="when" value="later" disabled={modes.whatsapp === "off"} /> Jadwalkan
-                    </label>
-                    <label>
-                      <input type="datetime-local" name="scheduledAt" aria-label="Tanggal dan jam kirim (WIB)" />
-                    </label>
-                  </fieldset>
-                  {modes.whatsapp === "off" && <p className="admin-muted">WhatsApp belum tersambung, jadi promo ini hanya bisa disimpan sebagai draf.</p>}
+                  <CampaignSendChoice templates={marketing.map((t) => ({ id: t.id, name: t.name, channel: t.channel }))} offChannels={offChannels} />
                   <SubmitButton>Simpan promo</SubmitButton>
                 </ActionForm>
               )}
@@ -331,7 +301,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} whatsAppReady={modes.whatsapp !== "off"} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} index={i} />)
         )}
       </section>
 

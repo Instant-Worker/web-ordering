@@ -323,8 +323,8 @@ export interface FeedbackRow {
 /**
  * The contact a guest left in their feedback, as a viewer may see it (#550, PM decision on #544).
  * Staff who see customers' contacts in full see it in full. Staff who may only read CRM see it in full
- * only for feedback from a branch they manage, since the guest asked that branch to contact them;
- * otherwise masked. This is the contact typed into the feedback, never the customer's own number, and
+ * only for feedback from a branch they manage (all of them when their role has no branch limit), since
+ * the guest asked that branch to contact them; otherwise masked. This is the contact typed into the feedback, never the customer's own number, and
  * it unmasks nothing on the customer pages.
  */
 export function feedbackContact(
@@ -333,7 +333,8 @@ export function feedbackContact(
   scope: StoreScope,
 ): { value: string | null; masked: boolean } {
   if (!row.contactValue) return { value: row.contactValue, masked: false };
-  if (view === "full" || (scope !== null && scope.includes(row.storeId))) return { value: row.contactValue, masked: false };
+  // `scope === null` is every branch of the merchant: such a reader manages the branch of every row.
+  if (view === "full" || scope === null || scope.includes(row.storeId)) return { value: row.contactValue, masked: false };
   const value = row.contactChannel === "email" ? maskStaffEmail(row.contactValue) : maskStaffPhone(row.contactValue);
   return { value, masked: true };
 }

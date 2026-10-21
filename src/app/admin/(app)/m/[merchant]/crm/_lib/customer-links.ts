@@ -43,8 +43,10 @@ export const clearSearchHref = (base: string, filter: string) => customerListHre
  */
 const EXPORT_SORT: Record<string, string> = { spend: "spend", points: "points", new: "joined" };
 
-export function customerExportHref(listBase: string, state: Omit<CustomerListState, "page">): string {
+export function customerExportHref(listBase: string, state: Omit<CustomerListState, "page" | "panel"> & { fullContact?: boolean }): string {
   const next = new URLSearchParams({ report: "members" });
+  // The list shows full contacts to the owner, so the file does too (#551).
+  if (state.fullContact) next.set("contact", "full");
   if (state.q) next.set("q", state.q);
   if (state.tier) next.set("tier", state.tier);
   if (state.filter && state.filter !== "all") next.set("filter", state.filter);

@@ -48,6 +48,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const pointsOn = Boolean(program?.isActive);
   // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
   const lastPromo = canSend ? (campaigns.find((c) => c.status === "sent") ?? null) : null;
+  const lastPromoStatus = lastPromo ? campaignStatus(lastPromo, senderModes()[lastPromo.channel] !== "off") : null;
   const cards = monthCards(month);
   const levels = levelsLine(overview.tiers);
   const shownTotal = reco.reduce((s, r) => s + r.shown, 0);
@@ -112,8 +113,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
               {formatNumber(lastPromo.counts.sent + lastPromo.counts.delivered + lastPromo.counts.read)} terkirim
               {lastPromo.startedAt && ` · ${formatDate(lastPromo.startedAt)}`}
             </span>
-            <span className="crm-status" data-tone={campaignStatus(lastPromo, whatsAppOn).tone}>
-              {campaignStatus(lastPromo, whatsAppOn).label}
+            <span className="crm-status" data-tone={lastPromoStatus!.tone}>
+              {lastPromoStatus!.label}
             </span>
           </p>
           <div className="crm-last-promo-actions">
@@ -210,7 +211,9 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
               <section className="crm-card">
                 <header>
                   <h2>Saran tambahan yang dibeli</h2>
-                  <Link href={`/admin/m/${slug}/saran-tambahan`}>Lihat</Link>
+                  <Link href={`/admin/m/${slug}/saran-tambahan`} className="crm-tap">
+                    Lihat
+                  </Link>
                 </header>
                 {shownTotal ? (
                   <Meters

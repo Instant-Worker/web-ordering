@@ -11,9 +11,12 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { DEFAULT_TIERS } from "@/server/crm/program";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
-import { WAITING_FOR_WHATSAPP, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { PROMO_SENTENCE_MAX, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
-import { customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
+import { customerExportHref, customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
+import { CampaignSendChoice } from "@/app/admin/(app)/m/[merchant]/crm/_ui/CampaignSendChoice";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { crmTabs } from "@/lib/studio/crm-tabs";
 
 vi.mock("server-only", () => ({}));
@@ -55,13 +58,49 @@ describe("ways into the promo screen (#544 points 1 and 2)", () => {
 });
 
 describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)", () => {
-  const counts = (over: Partial<Record<"queued" | "sent" | "delivered" | "read", number>> = {}) => ({ queued: 0, sent: 0, delivered: 0, read: 0, ...over });
+  const counts = (over: Partial<Record<"queued" | "sent" | "delivered" | "read" | "failed", number>> = {}) => ({ queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, ...over });
 
   it("never calls a promo with nothing sent Terkirim", () => {
     // The persona test: the old form's "Sekarang" without WhatsApp, 0 sent and 2 waiting.
     expect(campaignStatus({ status: "sent", counts: counts({ queued: 2 }) }, false)).toEqual({ label: WAITING_FOR_WHATSAPP, tone: "warn" });
     expect(campaignStatus({ status: "sent", counts: counts({ queued: 2 }) }, true).label).toBe("Menunggu dikirim");
     expect(campaignStatus({ status: "sending", counts: counts({ queued: 5 }) }, false).label).toBe(WAITING_FOR_WHATSAPP);
+  });
+
+  it("never calls a promo whose messages failed Terkirim (review of #559)", () => {
+    expect(campaignStatus({ status: "sent", counts: counts({ failed: 5 }) }, true)).toEqual({ label: "Gagal terkirim", tone: "bad" });
+    expect(campaignStatus({ status: "sending", counts: counts({ failed: 2 }) }, false)).toEqual({ label: "Gagal terkirim", tone: "bad" });
+    expect(campaignStatus({ status: "sent", counts: counts({ sent: 3, failed: 2 }) }, true)).toEqual({ label: "Sebagian gagal", tone: "warn" });
+    expect(campaignStatus({ status: "sent", counts: counts({ delivered: 1, read: 1, failed: 1 }) }, true).label).toBe("Sebagian gagal");
+  });
+
+  it("waits on the promo's own channel: an email promo never waits for WhatsApp (review of #559)", () => {
+    expect(campaignStatus({ status: "sent", channel: "email", counts: counts({ queued: 3 }) }, false).label).toBe(WAITING_FOR_EMAIL);
+    expect(campaignStatus({ status: "sent", channel: "email", counts: counts({ queued: 3 }) }, true).label).toBe("Menunggu dikirim");
+    for (const file of [`${CRM_UI}/page.tsx`, `${CRM_UI}/messages/page.tsx`]) expect(read(file), file).toMatch(/senderModes\(\)\[lastPromo\.channel\]|modes\[c\.channel\]/);
+  });
+
+  it("gates the old form's Sekarang and Jadwalkan on the chosen message's channel, and names it (review of #559)", () => {
+    const render = (channel: string, off: string[]) =>
+      renderToStaticMarkup(createElement(CampaignSendChoice, { templates: [{ id: "t1", name: "Promo", channel }], offChannels: off }));
+    const radio = (html: string, value: string) => html.match(new RegExp(`<input[^>]*value="${value}"[^>]*>`))![0];
+    // WhatsApp not connected, email connected: an email promo can go out now or later.
+    const email = render("email", ["whatsapp"]);
+    expect(radio(email, "now")).not.toContain("disabled");
+    expect(radio(email, "later")).not.toContain("disabled");
+    expect(email).not.toContain("belum tersambung");
+    const whatsapp = render("whatsapp", ["whatsapp"]);
+    expect(radio(whatsapp, "now")).toContain("disabled");
+    expect(radio(whatsapp, "later")).toContain("disabled");
+    expect(whatsapp).toContain("WhatsApp belum tersambung, jadi promo lewat WhatsApp hanya bisa disimpan sebagai draf.");
+    expect(render("email", ["email"])).toContain("Email belum tersambung, jadi promo lewat Email hanya bisa disimpan sebagai draf.");
+    expect(read(`${CRM_UI}/messages/page.tsx`)).not.toContain('disabled={modes.whatsapp === "off"}');
+  });
+
+  it("leaves Ukur hasilnya and the return window off the old form (QA of #559)", () => {
+    const page = read(`${CRM_UI}/messages/page.tsx`);
+    expect(page).not.toContain('name="holdoutPercent"');
+    expect(page).not.toContain('name="attributionDays"');
   });
 
   it("keeps Terkirim once a message went out, and the other statuses as they were", () => {
@@ -108,6 +147,8 @@ describe("honest copy (#544 points 7 to 10)", () => {
   it("says who a promo leaves out for no consent, and where to record it", () => {
     expect(promoConsentNote(0)).toBeNull();
     expect(promoConsentNote(5)).toBe("5 pelanggan belum setuju terima promo, jadi tidak dihitung. Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.");
+    // A campaign-only owner cannot record consent, so the note says who can (review of #559).
+    expect(promoConsentNote(5, false)).toBe("5 pelanggan belum setuju terima promo, jadi tidak dihitung. Minta staf yang boleh mengubah data pelanggan mencatat persetujuannya.");
   });
 });
 
@@ -171,6 +212,27 @@ describe("focus, tabs and the customer beside the list (#544 point 11)", () => {
     expect(panelCustomerId(undefined)).toBeNull();
   });
 
+  it("keeps the panel open across paging and filters, and focuses it only after a click (review of #559)", () => {
+    const page = read(`${CRM_UI}/customers/page.tsx`);
+    expect(page).toContain("page: p, panel: panel?.id");
+    expect(page).toContain("filter: key, panel: panel?.id");
+    const row = read(`${CRM_UI}/_ui/CustomerRowLink.tsx`);
+    expect(row).toMatch(/if \(!focusPanelOnOpen\) return;/);
+  });
+
+  it("makes the customer row and the card links tap targets of 48 px (QA of #559)", () => {
+    const css = read(`${CRM_UI}/crm.css`);
+    const rule = (selector: string) => css.slice(css.indexOf(`${selector} {`), css.indexOf("}", css.indexOf(`${selector} {`)));
+    expect(rule(".crm-person")).toContain("min-height: 48px");
+    expect(rule(".crm-tap")).toContain("min-height: 48px");
+    expect(read(`${CRM_UI}/page.tsx`)).toMatch(/saran-tambahan`\} className="crm-tap"/);
+  });
+
+  it("downloads the owner's list with the full contact the list shows (#551, review of #559)", () => {
+    expect(customerExportHref("/admin/m/kedai/crm/customers", { fullContact: true })).toBe("/admin/m/kedai/crm/reports/export?report=members&contact=full");
+    expect(customerExportHref("/admin/m/kedai/crm/customers", {})).toBe("/admin/m/kedai/crm/reports/export?report=members");
+  });
+
   it("reads the panel's customer with the list's branch scope and contact masking", () => {
     const page = read(`${CRM_UI}/customers/page.tsx`);
     expect(page).toContain("getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view)");
@@ -213,6 +275,20 @@ describe.skipIf(!testDatabaseUrl)("five customers against PostgreSQL (#544 point
     for (const id of ids) await recordConsent(crm, menu.merchantId, id, "whatsapp", true, "studio", null, NOW);
     expect(await refreshSuggestions(crm, menu.merchantId, NOW)).toBe(0);
     expect(await listSuggestions(crm, menu.merchantId, NOW)).toEqual([]);
+  });
+
+  it("tells the save whether the birthday or the consent changed, so only those recount suggestions (review of #559)", async () => {
+    expect(await updateProfile(crm, menu.merchantId, ids[0], { name: "Tamu Satu", birthDate: null })).toEqual({ birthDateChanged: false });
+    expect(await updateProfile(crm, menu.merchantId, ids[0], { name: "Tamu Satu", birthDate: "1991-01-02" })).toEqual({ birthDateChanged: true });
+    expect(await updateProfile(crm, menu.merchantId, ids[0], { name: "Tamu 1", birthDate: "1991-01-02" })).toEqual({ birthDateChanged: false });
+    expect(await updateProfile(crm, menu.merchantId, ids[0], { name: "Tamu 1", birthDate: null })).toEqual({ birthDateChanged: true });
+    // Consented in the test above: the same answer again records nothing.
+    expect(await recordConsent(crm, menu.merchantId, ids[0], "whatsapp", true, "studio", null, NOW)).toBe(false);
+    expect(await recordConsent(crm, menu.merchantId, ids[0], "whatsapp", false, "studio", null, NOW)).toBe(true);
+    expect(await recordConsent(crm, menu.merchantId, ids[0], "whatsapp", true, "studio", null, NOW)).toBe(true);
+    const actions = read(`${CRM_UI}/actions.ts`);
+    expect(actions).toContain("if (saved.birthDateChanged) await refreshReadySuggestions(crm, merchantId);");
+    expect(actions).toContain("if (changed) await refreshReadySuggestions(crm, merchantId);");
   });
 
   it("prepares the birthday suggestion once consented customers have a birthday within the week", async () => {

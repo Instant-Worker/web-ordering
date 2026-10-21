@@ -1,15 +1,16 @@
 import type { NextRequest } from "next/server";
 import { customerExportAllowed, requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
-import { canSeeFullContact } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
+import { fullContactAllowed } from "@/app/admin/(app)/m/[merchant]/crm/_lib/contact";
 import { loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay } from "@/server/crm/member-report";
+import { memberReportCsv, parseMemberFilters, parsePointsFilters, pointLedgerCsv, toWibDay, wantsFullContact } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
 import { staffActor } from "@/server/telemetry/staff";
 import { trackServer } from "@/server/telemetry/posthog";
 
 // CSV of the member report or the point ledger, with the filters on screen (#99). Only the owner (and
-// platform support) may download it (#550); their file carries contact in full (#551).
+// platform support) may download it (#550). The file shows contact as the screen did: in full when
+// "Tampilkan kontak lengkap" is on, which Daftar pelanggan's download always asks for (#551).
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ merchant: string }> }) {
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   if (report !== "members" && report !== "points") return new Response("Laporan tidak dikenal.", { status: 400 });
 
   const merchantId = context.access.merchantId;
-  const fullContact = canSeeFullContact(context.access);
+  const fullContact = fullContactAllowed(context.access, wantsFullContact(search));
   const stores = await loadStoreNames(getDb(), merchantId);
   const options = { scope: context.storeScope, fullContact, storeName: (id: string | null) => (id ? (stores.get(id) ?? "") : "") };
   const crm = crmDb(getDb());

@@ -317,8 +317,9 @@ async function refreshReadySuggestions(crm: CrmDb, merchantId: string) {
 export async function updateProfileAction(slug: string, customerId: string, _prev: ActionState, formData: FormData) {
   return run("customer_profile_updated", slug, "crm.write", async ({ crm, merchantId, storeScope }) => {
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
-    await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
-    await refreshReadySuggestions(crm, merchantId);
+    const saved = await updateProfile(crm, merchantId, customerId, { name: text(formData, "name") || null, birthDate: text(formData, "birthDate") || null });
+    // Only a new birthday can change a suggestion; a name edit does not wait for the recount.
+    if (saved.birthDateChanged) await refreshReadySuggestions(crm, merchantId);
   });
 }
 
@@ -327,8 +328,8 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
     const channel = text(formData, "channel");
     if (channel !== "whatsapp" && channel !== "email") throw new InputError("Pilih WhatsApp atau email.");
-    await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
-    await refreshReadySuggestions(crm, merchantId);
+    const changed = await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
+    if (changed) await refreshReadySuggestions(crm, merchantId);
   });
 }
 

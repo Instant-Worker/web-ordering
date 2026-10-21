@@ -41,6 +41,8 @@ export interface PromoScreen {
   whatsAppReady: boolean;
   /** Vouchers need crm.write as well (decision 5): without it only "Tanpa" is offered. */
   canReward: boolean;
+  /** Recording a customer's promo consent needs `crm.write`; the no-consent note says who can. */
+  canRecordConsent: boolean;
   /** Made per opening: one tap is one promo, and the count shown is the control group sent. */
   creationKey: string;
   holdoutSeed: string;
@@ -102,6 +104,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
     canReward: hasPermission(access, "crm.write"),
+    canRecordConsent: hasPermission(access, "crm.write"),
     creationKey: `promo-${randomUUID()}`,
     holdoutSeed,
   };

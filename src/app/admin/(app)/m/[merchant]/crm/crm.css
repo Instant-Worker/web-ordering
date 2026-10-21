@@ -351,6 +351,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  /* The whole row is the tap target: 48 px tall, like every Studio control (QA of #559). */
+  min-height: 48px;
   color: inherit;
   text-decoration: none;
 }
@@ -2057,4 +2059,12 @@
 
 .crm-table a[aria-current="true"] strong {
   color: var(--crm-accent);
+}
+
+/* A text link that is a tap target of its own, such as a card header's "Lihat" (QA of #559). */
+.crm-tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 8px;
 }
