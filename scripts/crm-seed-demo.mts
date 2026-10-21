@@ -107,7 +107,9 @@ try {
       completedAt: cancelled ? null : new Date(orderedAt.getTime() + 20 * 60_000),
       items,
     };
-    const result = await applyOrderSnapshot(crm, snapshot, new Date(orderedAt.getTime() + 25 * 60_000));
+    // The stamp reward's on-sale check (#574, T-31). The live relay's `stampRewardOnSale` sits behind
+    // "server-only"; the demo's dishes are all on sale, so every full card turns into its reward here.
+    const result = await applyOrderSnapshot(crm, snapshot, new Date(orderedAt.getTime() + 25 * 60_000), { rewardOnSale: async () => true });
     orders++;
     if (result.customerId && result.firstOrder && who !== null) {
       if (random() < 0.7) await recordConsent(crm, merchant.id, result.customerId, "whatsapp", true, "checkout", null, orderedAt);
