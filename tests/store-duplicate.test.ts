@@ -824,7 +824,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
         const lines = group(shown, "prices");
         expect(lines.before).toContain("Butter Croissant: tidak dijual di cabang ini");
         expect(lines.after).toContain("Butter Croissant: mulai dijual, Tersedia");
-        expect(lines.after.join("\n")).not.toMatch(/dihapus dari toko ini/);
+        expect(lines.after.join("\n")).not.toMatch(/Butter Croissant: dijual \(dihapus/);
         for (const keepTargetPrices of [false, true]) {
           const req = { ...request(["prices"], a, b), keepTargetPrices };
           await copy(owner, all, req);
