@@ -11,7 +11,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { DEFAULT_TIERS } from "@/server/crm/program";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
-import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus, senderOffMessage } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { PROMO_SENTENCE_MAX, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
 import { customerExportHref, customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
 import { CampaignSendChoice } from "@/app/admin/(app)/m/[merchant]/crm/_ui/CampaignSendChoice";
@@ -72,6 +72,30 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     expect(campaignStatus({ status: "sending", counts: counts({ failed: 2 }) }, false)).toEqual({ label: "Gagal terkirim", tone: "bad" });
     expect(campaignStatus({ status: "sent", counts: counts({ sent: 3, failed: 2 }) }, true)).toEqual({ label: "Sebagian gagal", tone: "warn" });
     expect(campaignStatus({ status: "sent", counts: counts({ delivered: 1, read: 1, failed: 1 }) }, true).label).toBe("Sebagian gagal");
+  });
+
+  it("shows lost messages before waiting ones: some failed and the rest still queued is Sebagian gagal (review of #559)", () => {
+    expect(campaignStatus({ status: "sent", counts: counts({ failed: 3, queued: 2 }) }, true)).toEqual({ label: "Sebagian gagal", tone: "warn" });
+    expect(campaignStatus({ status: "sent", channel: "email", counts: counts({ failed: 1, queued: 4 }) }, false).label).toBe("Sebagian gagal");
+  });
+
+  it("lets Kirim lagi send an email promo while WhatsApp is off, and refuses it on its own channel (review of #559)", () => {
+    expect(senderOffMessage("email", { whatsapp: "off", email: "live" })).toBeNull();
+    expect(senderOffMessage("whatsapp", { whatsapp: "live", email: "off" })).toBeNull();
+    expect(senderOffMessage("email", { whatsapp: "live", email: "off" })).toBe("Email belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
+    expect(senderOffMessage("whatsapp", { whatsapp: "off", email: "live" })).toBe("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
+    const actions = read(`${CRM_UI}/promo-actions.ts`);
+    const body = actions.slice(actions.indexOf("export async function sendPromoAgain"), actions.indexOf("return { ok: true, campaignId: created, audience };"));
+    expect(body).toContain("senderOffMessage(source.channel, senderModes())");
+    expect(body.indexOf("senderOffMessage(")).toBeLessThan(body.indexOf("sendAgain("));
+    expect(body).not.toContain("senderModes().whatsapp");
+  });
+
+  it("names the channel each automatic message waits for, not always WhatsApp (review of #559)", () => {
+    const ui = read(`${CRM_UI}/_ui/AutomationSwitches.tsx`);
+    expect(ui).not.toContain("setelah WhatsApp tersambung");
+    expect(ui).toContain("waitsFor(s.channel)");
+    expect(read(`${CRM_UI}/messages/page.tsx`)).toContain("<AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} />");
   });
 
   it("waits on the promo's own channel: an email promo never waits for WhatsApp (review of #559)", () => {

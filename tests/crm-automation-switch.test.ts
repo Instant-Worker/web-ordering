@@ -49,6 +49,8 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
     const switches = await listAutomationSwitches(crm, menu.merchantId);
     expect(switches.map((s) => [s.trigger, s.on])).toEqual(AUTOMATION_SWITCHES.map((s) => [s.trigger, false]));
     expect(switches.find((s) => s.trigger === "birthday")!.body).toMatch(/^Selamat ulang tahun, \{\{nama\}\}!/);
+    // Each switch says which sender it waits for; a new one is made in the Santai style, on WhatsApp.
+    expect(switches.every((s) => s.channel === "whatsapp")).toBe(true);
   });
 
   it("switches the birthday greeting on in one tap, and a second tap changes nothing", async () => {

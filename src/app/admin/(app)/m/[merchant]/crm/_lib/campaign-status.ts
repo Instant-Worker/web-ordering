@@ -30,12 +30,23 @@ export function campaignStatus(
   // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
   if (campaign.status === "cancelled" && reached + c.queued > 0) return { label: "Dihentikan, sebagian terkirim", tone: "warn" };
   if (campaign.status === "sent" || campaign.status === "sending") {
+    // Failures first: a promo that lost messages is not "waiting", even while others still are (review of #559).
+    if (failed > 0) return reached === 0 && c.queued === 0 ? { label: "Gagal terkirim", tone: "bad" } : { label: "Sebagian gagal", tone: "warn" };
     if (reached === 0 && c.queued > 0) {
       const waiting = campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP;
       return { label: senderReady ? "Menunggu dikirim" : waiting, tone: "warn" };
     }
-    if (reached === 0 && failed > 0) return { label: "Gagal terkirim", tone: "bad" };
-    if (failed > 0) return { label: "Sebagian gagal", tone: "warn" };
   }
   return CAMPAIGN_STATUS[campaign.status] ?? { label: campaign.status, tone: "" };
+}
+
+export const CHANNEL_NAME: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };
+
+/**
+ * Why a promo on `channel` cannot be sent now, or null when its sender is connected. Every send path
+ * asks the promo's own channel, so an email promo is never refused for WhatsApp (review of #559).
+ */
+export function senderOffMessage(channel: string, modes: Readonly<Record<string, string>>): string | null {
+  if (modes[channel] !== "off") return null;
+  return `${CHANNEL_NAME[channel] ?? channel} belum tersambung. Hubungi tim Servana untuk menyambungkannya.`;
 }

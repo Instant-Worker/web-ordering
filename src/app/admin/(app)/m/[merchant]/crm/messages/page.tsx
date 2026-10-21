@@ -310,7 +310,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
-        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} whatsAppReady={modes.whatsapp !== "off"} />
+        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} />
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
             <summary>+ Pesan otomatis baru</summary>

@@ -34,6 +34,8 @@ export interface AutomationSwitch {
   on: boolean;
   /** The text that goes out: the merchant's own when they have one, else the Santai style. */
   body: string;
+  /** The channel of that text, which is the sender it waits for (`fire()` gates per channel). */
+  channel: string;
 }
 
 /** The five switches with their state for this merchant. */
@@ -41,7 +43,7 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
   const rows = await db
     .selectFrom("crm_automations as a")
     .innerJoin("crm_message_templates as t", "t.id", "a.template_id")
-    .select(["a.trigger", "a.name", "a.is_active", "t.body"])
+    .select(["a.trigger", "a.name", "a.is_active", "t.body", "t.channel"])
     .where("a.merchant_id", "=", merchantId)
     .orderBy("a.created_at")
     .execute();
@@ -54,6 +56,8 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
       when: AUTOMATION_TRIGGERS.find((t) => t.key === spec.trigger)!.description,
       on: own.some((r) => r.is_active),
       body: shown?.body ?? findStyle(automationStyleKey(spec.trigger, "santai"))!.body,
+      // A new switch is made in the Santai style, which goes out on WhatsApp.
+      channel: shown?.channel ?? "whatsapp",
     };
   });
 }

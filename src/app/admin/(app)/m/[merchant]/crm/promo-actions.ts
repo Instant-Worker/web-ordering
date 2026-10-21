@@ -9,7 +9,8 @@ import { CrmError } from "@/server/crm/errors";
 import { createQuickPromo, promoSendTime, sendAgain } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
-import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { getCampaign, promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { senderOffMessage } from "./_lib/campaign-status";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
 import { INTENT_MAX_LENGTH, checkPromoIntent, matchPromoIntent, type PromoIntent } from "@/server/crm/promo-intent";
@@ -137,8 +138,11 @@ export async function sendPromoAgain(slug: string, campaignId: string, creationK
   let created: string;
   let audience: number;
   try {
-    if (senderModes().whatsapp === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     const crm = crmDb(getDb());
+    // The source promo's own channel, as the old form's actions ask: an email promo is not WhatsApp's.
+    const source = await getCampaign(crm, merchantId, campaignId);
+    const off = source && senderOffMessage(source.channel, senderModes());
+    if (off) throw new CrmError(off);
     created = (await sendAgain(crm, merchantId, campaignId, String(creationKey ?? ""), access.membershipId)).campaignId;
     audience = (await sendAgainAudience(crm, merchantId, created, new Date())) ?? 0;
   } catch (error) {
