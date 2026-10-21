@@ -501,6 +501,21 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     });
   });
 
+  it("draws the guest card from live stamps only, as the full-card check counts them (review 5593213509, minor 3)", async () => {
+    const menu = await merchant("stempel-kartu-hidup");
+    await saveProgram(crm, menu.merchantId, { ...stamps(menu), stampsPerCard: 3 }, { dishes: dishes(menu) });
+    const phone = nextPhone();
+    // Two stamps that pass their date after 12 months and are not swept yet, then one live stamp.
+    for (const when of [at(0), at(1), at(380)]) {
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: when }), when);
+    }
+    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, at(380)))!.customerId;
+    expect(await balance(customerId)).toBe(3);
+    const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+    const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(381) });
+    expect(view.member?.stampCard).toEqual({ filled: 1, perCard: 3, waitingVerification: false });
+  });
+
   describe("the reward item must be on sale (T-31, PM CRM 2026-10-20 22:49)", () => {
     /** Tebet and Blok M sell dine-in and takeaway. */
     async function shop(slug: string) {
