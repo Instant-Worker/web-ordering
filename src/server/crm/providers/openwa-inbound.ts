@@ -59,7 +59,7 @@ export function openWaLidSender(body: unknown): string | null {
   return from && LID.test(from) ? from : null;
 }
 
-/** Resolved LIDs for the life of the process; a LID does not change its phone. Only hits are kept. */
+/** Resolved LIDs per session for the life of the process; a LID does not change its phone. Only hits are kept. */
 const lidPhones = new Map<string, string>();
 const MAX_CACHED_LIDS = 5_000;
 
@@ -69,7 +69,8 @@ const MAX_CACHED_LIDS = 5_000;
  * the webhook into a 500 and OpenWA would redeliver a message that was already handled.
  */
 export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transport: HttpTransport = fetchTransport(5_000)): Promise<string | null> {
-  const cached = lidPhones.get(lid);
+  const key = `${config.sessionId}:${lid}`;
+  const cached = lidPhones.get(key);
   if (cached) return cached;
   try {
     const response = await transport({
@@ -84,7 +85,7 @@ export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transp
     if (!phone || !PHONE_DIGITS.test(phone)) return null;
     // Oldest first: a Map keeps insertion order.
     if (lidPhones.size >= MAX_CACHED_LIDS) lidPhones.delete(lidPhones.keys().next().value!);
-    lidPhones.set(lid, phone);
+    lidPhones.set(key, phone);
     return phone;
   } catch {
     return null;
