@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { crmDb } from "@/server/crm/db";
 import { changeConsentByToken } from "@/server/crm/unsubscribe";
+import { readUnsubscribeToken } from "@/server/crm/unsubscribe-token";
 import { getDb } from "@/server/db/client";
+import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { captureServerError } from "@/server/telemetry/posthog";
 
@@ -19,16 +21,22 @@ const MAX_BYTES = 1024;
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   if (!process.env.DATABASE_URL) return Response.json({ error: "unavailable" }, { status: 503 });
-  const db = getDb();
+  // Free checks first, so neither an oversized body nor a forged link spends budget or writes a row.
+  if (Buffer.byteLength(await request.text()) > MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
   const { token } = await params;
-  // Per token, never per address: mail providers post every recipient's one-click from shared addresses (#562).
+  // The same answer for a malformed, forged or erased link: nothing tells a caller which it was.
+  if (!readUnsubscribeToken(token)) return Response.json({ error: "not_found" }, { status: 404 });
+  const db = getDb();
+  // A coarse flood stop per address, then the real limit per link: mail providers post every
+  // recipient's one-click from shared addresses (#562).
+  if (!(await consumeRate(db, "unsubscribe_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
+    return Response.json({ error: "rate_limited" }, { status: 429 });
+  }
   if (!(await consumeRate(db, "unsubscribe_token", createHash("sha256").update(token).digest("hex")))) {
     return Response.json({ error: "rate_limited" }, { status: 429 });
   }
-  if ((await request.text()).length > MAX_BYTES) return Response.json({ error: "too_large" }, { status: 413 });
   try {
     const state = await changeConsentByToken(crmDb(db), token, "withdraw", "one_click", new Date());
-    // The same answer for a malformed, forged or erased link: nothing tells a caller which it was.
     if (!state) return Response.json({ error: "not_found" }, { status: 404 });
     return Response.json({ unsubscribed: true });
   } catch (error) {

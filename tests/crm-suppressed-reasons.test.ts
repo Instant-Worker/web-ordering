@@ -1,14 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { SUPPRESSED_REASONS } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
+import { SUPPRESSED_REASONS, suppressedReasonLabel } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
+import { SUPPRESSED_REASON_CODES } from "@/server/crm/suppressed-reasons";
 
-/* Review of #546 (minor 2, #562): the owner reads why an email was held in Indonesian, not as an identifier. */
+/*
+ * Reviews of #546 and #565 (#562): the owner reads why a message was held in Indonesian, never as an
+ * identifier. Every writer of crm_messages.suppressed_reason is typed with SuppressedReason, so walking
+ * SUPPRESSED_REASON_CODES walks every reason the code can produce, not only the keys the map has.
+ */
 describe("suppressed reasons in the customer timeline", () => {
-  it("names the two email reasons #535 added", () => {
-    expect(SUPPRESSED_REASONS.email_bounced).toBe("alamat email menolak pesan");
-    expect(SUPPRESSED_REASONS.email_complained).toBe("alamat email menandai kami spam");
+  it("labels every reason a writer can produce in Indonesian", () => {
+    for (const reason of SUPPRESSED_REASON_CODES) {
+      const label = suppressedReasonLabel(reason);
+      expect(label, reason).not.toBe(reason);
+      expect(label, reason).not.toMatch(/_/);
+    }
+    expect(Object.keys(SUPPRESSED_REASONS).sort()).toEqual([...SUPPRESSED_REASON_CODES].sort());
   });
 
-  it("shows no raw identifier for any reason", () => {
-    for (const label of Object.values(SUPPRESSED_REASONS)) expect(label).not.toMatch(/_/);
+  it("names the reasons #535 and erasure write", () => {
+    expect(suppressedReasonLabel("email_bounced")).toBe("alamat email menolak pesan");
+    expect(suppressedReasonLabel("email_complained")).toBe("alamat email menandai kami spam");
+    expect(suppressedReasonLabel("customer_erased")).toBe("data pelanggan dihapus");
   });
 });

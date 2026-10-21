@@ -6,6 +6,7 @@ import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
 import { buildEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import { emailBlockedReason } from "./email-suppression";
+import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
@@ -321,7 +322,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .executeTakeFirst();
     return Boolean(row);
   };
-  const suppress = async (reason: string): Promise<EnqueueOutcome> =>
+  const suppress = async (reason: SuppressedReason): Promise<EnqueueOutcome> =>
     (await insert({ status: "suppressed", suppressed_reason: reason })) ? "suppressed" : "duplicate";
 
   const customer = await trx
@@ -651,7 +652,7 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
     if (!row) throw new CrmError("Promo ini sudah terkirim atau dibatalkan.");
     const withdrawn = await trx
       .updateTable("crm_messages")
-      .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" })
+      .set({ status: "suppressed", suppressed_reason: "campaign_cancelled" satisfies SuppressedReason })
       .where("merchant_id", "=", merchantId)
       .where("campaign_id", "=", campaignId)
       .where("status", "=", "queued")
@@ -1230,7 +1231,7 @@ export interface EmailDispatch {
 async function sendBlockedReason(
   db: CrmConn,
   message: { merchant_id: string; customer_id: string; channel: string; purpose: string; to_address: string | null },
-): Promise<string | null> {
+): Promise<SuppressedReason | null> {
   if (message.purpose === "marketing") {
     const consent = await db
       .selectFrom("crm_current_consents")

@@ -21,8 +21,9 @@ describe("rate rules", () => {
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);
   });
 
-  it("holds one unsubscribe link posted over and over, not a mail provider's shared address (#562)", () => {
+  it("holds one unsubscribe link posted over and over, and keeps only a coarse flood stop per address (#562)", () => {
     expect(rateRule("unsubscribe_token")).toEqual({ limit: 30, windowMs: 10 * 60 * 1000 });
+    expect(rateRule("unsubscribe_ip")).toEqual({ limit: 3000, windowMs: 10 * 60 * 1000 });
   });
 });
 
@@ -65,6 +66,15 @@ describe.skipIf(!testDatabaseUrl)("rate limits against PostgreSQL", () => {
     await consumeRate(db, "login_ip", "10.0.0.9", rule, now);
     expect(await rateAvailable(db, "login_ip", "10.0.0.9", rule, now)).toBe(false);
     expect(await rateAvailable(db, "login_ip", "10.0.0.9", rule, new Date(now.getTime() + 61_000))).toBe(true);
+  });
+
+  it("limits each unsubscribe token on its own with the real rule (review of #565)", async () => {
+    const now = new Date("2026-10-21T03:00:00Z");
+    const results = [];
+    for (let i = 0; i < 31; i++) results.push(await consumeRate(db, "unsubscribe_token", "hash-a", rateRule("unsubscribe_token"), now));
+    expect(results.filter(Boolean)).toHaveLength(30);
+    expect(results[30]).toBe(false);
+    expect(await consumeRate(db, "unsubscribe_token", "hash-b", rateRule("unsubscribe_token"), now)).toBe(true);
   });
 
   it("holds the limit under parallel requests", async () => {

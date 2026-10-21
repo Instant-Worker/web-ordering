@@ -1,5 +1,6 @@
 import { formatIdr } from "@/lib/ordering/cart";
 import type { MonthNumbers } from "@/server/crm/month-summary";
+import type { SuppressedReason } from "@/server/crm/suppressed-reasons";
 
 export { formatIdr };
 
@@ -77,7 +78,8 @@ export const MESSAGE_STATUS: Record<string, { label: string; tone: string }> = {
   holdout: { label: "Sengaja tidak dikirimi", tone: "" },
 };
 
-export const SUPPRESSED_REASONS: Record<string, string> = {
+/** One label for every reason a writer can produce: the type makes a missing one a compile error. */
+export const SUPPRESSED_REASONS: Record<SuppressedReason, string> = {
   no_consent: "tidak setuju terima promo",
   no_address: "tanpa nomor atau email",
   customer_inactive: "profil tidak aktif",
@@ -85,9 +87,15 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   voucher_unavailable: "voucher tidak aktif",
   campaign_cancelled: "promo dibatalkan",
   promo_cap: "sudah menerima promo minggu ini",
+  customer_erased: "data pelanggan dihapus",
   email_bounced: "alamat email menolak pesan",
   email_complained: "alamat email menandai kami spam",
 };
+
+/** The label for a stored reason; a value from before a reason was named shows as it is. */
+export function suppressedReasonLabel(reason: string): string {
+  return (SUPPRESSED_REASONS as Record<string, string | undefined>)[reason] ?? reason;
+}
 
 const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
 
