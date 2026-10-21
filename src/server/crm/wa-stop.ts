@@ -43,7 +43,7 @@ export async function withdrawWhatsAppPromosByReply(trx: CrmTx, phone: string, n
   return stopped;
 }
 
-/** {{cabang}} of each stopped merchant, in order and without repeats, for the one reply. */
+/** {{cabang}} of each stopped merchant, alphabetical and without repeats, for the one reply. */
 export async function stoppedSenderNames(
   trx: CrmTx,
   stopped: readonly StoppedPromo[],
@@ -54,5 +54,5 @@ export async function stoppedSenderNames(
     const name = await senderNameForCustomer(trx, row.merchantId, row.customerId, await namesOf(row.merchantId));
     if (!names.includes(name)) names.push(name);
   }
-  return names;
+  return names.sort((a, b) => a.localeCompare(b, "id"));
 }

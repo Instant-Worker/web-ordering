@@ -1291,23 +1291,23 @@ export async function dispatchDueMessages(
   const due = await inTransaction(db, async (trx) => {
     const claimable = () =>
       trx
-      .selectFrom("crm_messages as m")
-      .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
-      .select([
-        "m.id",
-        "m.merchant_id",
-        "m.customer_id",
-        "m.channel",
-        "m.purpose",
-        "m.to_address",
-        "m.body",
-        "m.variables",
-        "m.attempts",
-        "t.subject",
-        "t.body as template_body",
-        "t.provider_template_name",
-        "t.provider_variables",
-      ]);
+        .selectFrom("crm_messages as m")
+        .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
+        .select([
+          "m.id",
+          "m.merchant_id",
+          "m.customer_id",
+          "m.channel",
+          "m.purpose",
+          "m.to_address",
+          "m.body",
+          "m.variables",
+          "m.attempts",
+          "t.subject",
+          "t.body as template_body",
+          "t.provider_template_name",
+          "t.provider_variables",
+        ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
     if (guard) batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "whatsapp"), eb("m.purpose", "=", "marketing")])));
@@ -1399,9 +1399,6 @@ export async function dispatchDueMessages(
         waiting++;
         continue;
       }
-      if (guard && message.channel === "whatsapp") {
-        await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
-      }
       const attempts = message.attempts + 1;
       const giveUp = attempts >= MAX_ATTEMPTS || (error instanceof ProviderError && !error.retryable);
       await db
@@ -1416,10 +1413,11 @@ export async function dispatchDueMessages(
         .where("id", "=", message.id)
         .where("status", "=", "queued")
         .execute();
+      // Counted after the message's own row, so a failed count never leaves a message unrecorded.
+      if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
       if (giveUp) failed++;
       continue;
     }
-    if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, "sent", now);
     const delivered = {
       status: "sent",
       sent_at: now,
@@ -1445,6 +1443,8 @@ export async function dispatchDueMessages(
         .where("id", "=", message.id)
         .execute();
     }
+    // After the sent row is written: a failed count must never send the message again.
+    if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, "sent", now);
     sent++;
   }
   return { sent, failed, waiting };
