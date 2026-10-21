@@ -390,7 +390,7 @@ export function LoyaltySummary({
               </button>
             </>
           ) : (
-            // No WhatsApp sender at this store (Qontak not set up): say why the points cannot be seen yet.
+            // No WhatsApp sender at this store: say why the points cannot be seen yet.
             <p className="loyalty-sheet__note">{text.spendUnavailable}</p>
           )}
         </div>

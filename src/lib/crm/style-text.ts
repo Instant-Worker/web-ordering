@@ -50,8 +50,8 @@ export interface StyleTextInput {
 
 /**
  * Why this text cannot be saved, in the words the editor shows, or null when it can. The variables
- * are the style's own; a text must start and end with words, so the same text can still be
- * registered with Qontak or Meta (teks-pesan.md, "Aturan menulis").
+ * are the style's own; a text must start and end with words, so the message reads as prose
+ * (teks-pesan.md, "Aturan menulis").
  */
 export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[]): string | null {
   const body = input.body.trim();
@@ -74,20 +74,17 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
   return null;
 }
 
-/** Why a text cannot be edited here, or null when it can. */
-export type StyleTextLock = "qontak" | "meta" | "registered" | null;
-
 /**
- * Email texts are always editable. A WhatsApp text is editable only when the sender sends free text
- * (OpenWA, #527) and the row is not registered as a provider template: Qontak and Meta send only the
- * words they approved (owner decision 3 on #539).
+ * Why a text cannot be edited here, or null when it can.
+ *
+ * With OpenWA as the only WhatsApp sender (ADR-073 as amended, 2026-10-21) every text is editable: the
+ * gateway sends the rendered words, so nothing waits for a provider's approval. The `registered` state
+ * is kept for rows written while an approved-template provider existed — those words are what was
+ * approved, and rewriting them silently would change what a guest already received.
  */
-export function styleTextLock(input: {
-  channel: StyleTextChannel;
-  providerTemplateName: string | null;
-  whatsAppProvider: "qontak" | "meta" | "openwa";
-}): StyleTextLock {
+export type StyleTextLock = "registered" | null;
+
+export function styleTextLock(input: { channel: StyleTextChannel; providerTemplateName: string | null }): StyleTextLock {
   if (input.channel === "email") return null;
-  if (input.whatsAppProvider !== "openwa") return input.whatsAppProvider;
   return input.providerTemplateName?.trim() ? "registered" : null;
 }

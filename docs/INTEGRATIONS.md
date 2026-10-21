@@ -139,43 +139,7 @@ The provider-neutral payment contract allows another merchant to use Xendit or a
 
 CRM campaigns, automations and guest verification codes go through the sender interface in `src/server/crm/sender.ts`. Each provider is an adapter that calls the provider's HTTP API with `fetch` through an injectable transport; no provider SDK is installed.
 
-Providers, as decided on 2026-09-29: email through Resend (confirmed); WhatsApp through Mekari Qontak "for now" (`CRM_WHATSAPP_PROVIDER=qontak`, the default), with Meta's WhatsApp Cloud API kept as the alternative (`CRM_WHATSAPP_PROVIDER=meta`). On 2026-10-20 the owner set up a self-hosted OpenWA gateway (`CRM_WHATSAPP_PROVIDER=openwa`, ADR-073).
-
-### WhatsApp through Qontak
-
-The adapter is `src/server/crm/providers/qontak.ts`. Everything below about Qontak's API comes from these public sources, not from a tested account:
-
-- [Qontak: WhatsApp outbound message, direct API](https://docs.qontak.com/docs/omnichannel-hub/08dd8ed375f87-whats-app-outbound-message-direct-api)
-- [Go client `impack-pratama/qontak`, direct message](https://pkg.go.dev/github.com/impack-pratama/qontak/whatsapp/broadcasts/direct_message)
-- [Mekari `qontak-api-js`, WhatsApp broadcast API](https://github.com/mekari-engineering/qontak-api-js/blob/main/WhatsAppBroadcastAPI.md)
-
-- ASSUMPTION: the API is at `https://service-chat.qontak.com/api/open/v1` with `Authorization: Bearer <access token>`. Qontak also offers the Mekari API at `api.mekari.com`, signed with HMAC; it is not built.
-- ASSUMPTION: a message is sent with `POST /broadcasts/whatsapp/direct` and the body `{ to_name, to_number, message_template_id, channel_integration_id, language: { code }, parameters: { body: [{ key: "1", value: "<variable name>", value_text: "<text>" }, ...] } }`. `to_number` is the number with the country code and no `+` (`628…`; a local `08…` number becomes `628…`). `to_name` is the member's first name when the message has one, else the number.
-- ASSUMPTION: the answer is `{ status: "success", data: { id, ... } }`; `data.id` (the broadcast id) is stored as the message's provider id.
-- ASSUMPTION: the status is read with `GET /broadcasts/{id}/whatsapp/log`, whose `data` is a list of entries with `status` (`pending`, `sent`, `delivered`, `read` or `failed`), `whatsapp_error_message` and `created_at`. The newest entry is the message's state.
-- ASSUMPTION: an authentication template takes the code as body parameter `{{1}}` and, when it has a copy-code button, again in `parameters.buttons` as `{ index: "0", type: "url", value: <code> }`. Set `QONTAK_OTP_COPY_BUTTON=false` for a template without the button.
-- ASSUMPTION: 401, 403, 404 and 422 answers are final; 408, 409, 429, 5xx and network failures are retried by the queue.
-- Qontak sends only approved templates. There is no free-text fallback.
-
-#### What to set up in Qontak
-
-1. Connect the merchant's WhatsApp Business number in Qontak and copy its channel integration id into `QONTAK_CHANNEL_INTEGRATION_ID`. Put that number in `QONTAK_WHATSAPP_NUMBER`: the daily summary's activation link (ADR-054) is a wa.me link to it. The reply to that link is read by Qontak's inbound webhook; see step 6.
-2. Create an Open API access token and put it in `QONTAK_ACCESS_TOKEN` (a secret; never in the browser or the repository).
-3. Submit an authentication template in Indonesian whose `{{1}}` is the code, preferably with a copy-code button, and put its template id in `QONTAK_OTP_TEMPLATE_ID` once approved. Until then guests cannot verify their number, and a programme that asks for verification is not offered to guests.
-4. For each CRM WhatsApp template in Studio (CRM, Pesan), submit a matching template in Qontak. Once approved, enter its template id in "ID template Qontak", and in "Urutan variabel di template Qontak" list the CRM variables that fill `{{1}}`, `{{2}}` and so on (for example `nama, poin`). Left empty, the variables are used in the order they first appear in the CRM body. Messages from a template without an id wait in the queue, with the reason shown on the message, and go out within the hour after the id is added.
-
-5. For the owner's daily summary (ADR-054), submit two utility templates in Indonesian with exactly the text of `SUMMARY_TEMPLATE_TEXT` (`{{1}}` the header, `{{2}}` to `{{7}}` the six lines) and `CONSENT_TEMPLATE_TEXT` (`{{1}}` name, `{{2}}` business, `{{3}}` link) in `src/lib/owner-summary/content.ts`, and put their template ids in `OWNER_SUMMARY_WHATSAPP_TEMPLATE` and `OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE`. ASSUMPTION: a template parameter cannot hold a line break, which is why each line is its own parameter. Until the ids are set, summaries and confirmations wait in the outbox and Studio shows them as not sent.
-
-6. For the daily summary's activation keyword (ADR-054, ADR-065), generate a random secret of at least 24 characters and put it in `QONTAK_WEBHOOK_SECRET`. In Qontak, register `https://<studio host>/api/whatsapp/qontak/inbound?token=<that secret>` as the webhook for incoming WhatsApp messages (or send the secret in an `x-webhook-token` header if Qontak allows custom headers). ASSUMPTION: how Qontak authenticates its webhook and the shape of an inbound text are not documented where we could find them. Before setting `QONTAK_WHATSAPP_NUMBER`, which makes the "Bagikan link aktivasi" button appear, send one message to the number and compare its row in `whatsapp_inbound_events` with the fields ADR-065 assumes. An `unrecognised` outcome means the shape differs and `src/server/crm/providers/qontak-inbound.ts` needs adjusting. The link's text is `AKTIFKAN RINGKASAN <SLUG>`; Servana sends no reply to the message. Inbound events are kept 90 days, activations longer (ADR-065).
-
-For delivery status Qontak does not call us back: the minute tick (`/api/internal/crm/tick`) asks Qontak for the status of sent messages for 3 days after sending, with growing gaps between checks.
-
-### WhatsApp through Meta (alternative)
-
-- ASSUMPTION: messages use Meta's WhatsApp Cloud API (`POST /{version}/{phone-number-id}/messages`, bearer token), selected with `CRM_WHATSAPP_PROVIDER=meta`.
-- ASSUMPTION: CRM templates are sent as approved Meta templates with named parameters matching the CRM template variables. A template without an approved Meta name is sent as plain text, which Meta accepts only inside the 24-hour customer service window.
-- ASSUMPTION: verification codes use a Meta "authentication" template with a copy-code button (`CRM_WHATSAPP_OTP_TEMPLATE`). Until one is approved, a programme that asks for verification is not offered to guests.
-- Delivery receipts would come from Meta's webhook, which is not built.
+Providers: email through Resend (decided 2026-09-29); WhatsApp through a self-hosted OpenWA gateway, the only WhatsApp provider (ADR-073; owner decision of 2026-10-21).
 
 ### WhatsApp through OpenWA (ADR-073)
 
@@ -183,14 +147,14 @@ The adapter is `src/server/crm/providers/openwa.ts`, written from OpenWA's publi
 
 - `POST /api/sessions/{OPENWA_SESSION_ID}/messages/send-text` with `X-API-Key`, body `{ chatId: "628…@c.us", text, linkPreview: false }`, and the queue row id as `Idempotency-Key`. Answer 201 `{ messageId, timestamp }`; `messageId` is stored as the provider id. 201 means handed to the session, not delivered.
 - Errors are `{ statusCode, message, code? }`. 409 (session not connected), 429 and 5xx are retried; 400, 401, 403 and the idempotency codes `IDEMPOTENCY_OUTCOME_UNKNOWN` and `IDEMPOTENCY_KEY_REUSED` are final.
-- Free text: the rendered body is sent; a verification code goes as `otpText(code)`. No template ids are needed anywhere.
+- Free text: the rendered body is sent; a verification code goes as `otpText(code)`. No template ids are needed anywhere: every message style can be sent once WhatsApp is connected, and the owner's daily summary goes out as the text Servana renders.
 - Delivery status is not read (OpenWA reports it by webhook, not built).
 - Replies: `POST /api/whatsapp/openwa/inbound` reads the daily summary's activation keyword from the webhook, signed with `X-OpenWA-Signature: sha256=<HMAC-SHA256 of the raw body>` (ADR-073). `message.ack` and `session.status` deliveries are acknowledged and not read.
 
 #### What to set up
 
 1. In the OpenWA dashboard, create an API key for Servana with the OPERATOR role, scoped to the session of Servana's WhatsApp number. Never give Servana the admin key.
-2. On the `servana` app in Coolify: `OPENWA_BASE_URL=http://openwa:2785` (the service name inside Coolify's network; the public dashboard is VPN-only), `OPENWA_API_KEY`, `OPENWA_SESSION_ID`, then `CRM_WHATSAPP_PROVIDER=openwa`.
+2. On the `servana` app in Coolify: `OPENWA_BASE_URL=http://openwa:2785` (the service name inside Coolify's network; the public dashboard is VPN-only), `OPENWA_API_KEY` and `OPENWA_SESSION_ID`. With all three set, WhatsApp is live.
 3. For replies: register `https://<host>/api/whatsapp/openwa/inbound` as the session's webhook (event `message.received`) with its own HMAC secret, and put that secret in `OPENWA_WEBHOOK_SECRET`. Put the session's phone number in `WHATSAPP_SENDER_NUMBER`; that makes the "Bagikan link aktivasi" button appear.
 4. Send a sample from Studio (Ringkasan harian, Kirim contoh) to your own number and check it arrives; then reply to an activation link and check the event in `whatsapp_inbound_events`.
 
@@ -224,13 +188,13 @@ No secret goes into DNS or into this repository; Resend shows the exact records 
 
 | Setting | Development and tests | Production |
 | --- | --- | --- |
-| Channel credentials set (Qontak: access token and channel integration id) | Real adapter | Real adapter |
+| Channel credentials set (WhatsApp: `OPENWA_BASE_URL`, `OPENWA_API_KEY` and `OPENWA_SESSION_ID`) | Real adapter | Real adapter |
 | No credentials | Fake sender: marks messages sent and prints verification codes to the server log | Messages stay queued; guests cannot verify their number, so a programme that asks for it is hidden from guests |
 | `CRM_MESSAGE_SENDER=off` | Messages stay queued | Messages stay queued |
 
 ### What is kept
 
-Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the access tokens, API key and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
+Each send stores the request and the provider's answer in `crm_messages.provider_log` (and `crm_phone_otps.provider_log` for codes), with the API keys and the verification code replaced by `[redacted]`. Provider errors with status 408, 409, 429 or 5xx, and network failures, are retried by the message queue; other refusals fail the message at once.
 
 ## Sources consulted
 

@@ -74,9 +74,9 @@ export interface Template {
   purpose: MessagePurpose;
   subject: string | null;
   body: string;
-  /** The provider's template for this one: the approved name for Meta, the template id for Qontak. */
+  /** The provider's template for this one, for a row written while an approved-template provider existed. */
   providerTemplateName: string | null;
-  /** The variables, in order, that fill the provider template's numbered body parameters (Qontak). */
+  /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables: string[] | null;
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
 }
@@ -84,7 +84,7 @@ export interface Template {
 /**
  * What a template form saves. The provider fields are the technical admin's (platform WhatsApp set-up,
  * #400): left out, as Studio's own form does, they stay as they are, except that a WhatsApp body that
- * changes drops them, since the approved Qontak template no longer matches the text.
+ * changes drops them, since the approved template no longer matches the text.
  */
 export type TemplateInput = Omit<Template, "id" | "approvalStatus" | "providerVariables" | "providerTemplateName"> & {
   providerTemplateName?: string | null;
@@ -1461,7 +1461,7 @@ const STATUS_SYNC_MAX_WAIT_MINUTES = 360;
 
 /**
  * Asks the provider where sent messages stand, for providers that are polled instead of calling back
- * (Qontak). Each run takes a bounded batch of messages still "sent" or "delivered" within
+ * Each run takes a bounded batch of messages still "sent" or "delivered" within
  * STATUS_SYNC_DAYS of sending, oldest check first; each message waits 1, 2, 4 ... minutes (at most
  * 6 hours) between checks. Status only moves forward, and a failure keeps the provider's reason.
  * Messages are claimed with SKIP LOCKED and a check timestamp, so two ticks never ask twice.

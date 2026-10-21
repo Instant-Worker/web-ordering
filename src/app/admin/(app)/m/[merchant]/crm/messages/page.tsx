@@ -232,7 +232,7 @@ function systemTexts(sender: string): SystemText[] {
       id: "otp",
       label: "Kode verifikasi",
       body: otpText("482913"),
-      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Lewat Qontak atau Meta, kode dikirim dengan teks autentikasi yang ditentukan Meta.',
+      note: 'Kalimat peringatan "jangan berikan kode ke siapa pun" melindungi tamu dari penipuan, jadi teks ini sama untuk semua merchant. Kode dikirim apa adanya lewat OpenWA, jadi kalimat ini yang melindungi tamu.',
     },
     {
       id: "summary",
@@ -480,7 +480,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 <strong>{t.name}</strong>
                 <span className="crm-summary-meta">
                   {t.channel === "whatsapp" ? "WhatsApp" : "Email"} · {t.purpose === "marketing" ? "Promo" : "Info akun"}
-                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Menunggu disetujui WhatsApp, pesan ditahan dulu"}
                 </span>
               </span>
             </summary>

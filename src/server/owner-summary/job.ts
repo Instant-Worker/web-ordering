@@ -9,7 +9,7 @@ import {
   type SummaryContent,
 } from "@/lib/owner-summary/content";
 import { dueBusinessDate } from "@/lib/owner-summary/schedule";
-import { ProviderError, ProviderNotConfigured, senderModes, whatsAppNeedsTemplate, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
+import { ProviderError, ProviderNotConfigured, senderModes, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
 import type { DB } from "@/server/db/types";
 import { captureServerError } from "@/server/telemetry/posthog";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
@@ -35,12 +35,6 @@ export interface OwnerSummaryReport {
 }
 
 type Env = Record<string, string | undefined>;
-
-/** The approved WhatsApp template for each kind: a Qontak template id or a Meta template name. */
-function templateFor(kind: string, env: Env): string | null {
-  const value = kind === "consent" ? env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE : env.OWNER_SUMMARY_WHATSAPP_TEMPLATE;
-  return value?.trim() || null;
-}
 
 export async function runOwnerSummaries(db: Kysely<DB>, sender: MessageSender | null, now = new Date(), env: Env = process.env): Promise<OwnerSummaryReport> {
   const built = await buildDueSummaries(db, now, env);
@@ -220,13 +214,8 @@ export async function dispatchOwnerSummaryMessages(
     const order = message.kind === "consent" ? CONSENT_TEMPLATE_VARIABLES : SUMMARY_TEMPLATE_VARIABLES;
     let sent: SendResult;
     try {
-      const template = templateFor(message.kind, env);
-      // OpenWA sends the rendered text and needs no approved template (ADR-073).
-      if (mode === "live" && !template && whatsAppNeedsTemplate(env)) {
-        throw new ProviderNotConfigured(
-          `Template WhatsApp ${message.kind === "consent" ? "konfirmasi (OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE)" : "ringkasan (OWNER_SUMMARY_WHATSAPP_TEMPLATE)"} belum diatur.`,
-        );
-      }
+      // OpenWA sends the rendered text and needs no approved template (ADR-073 as amended), so there is
+      // no template to wait for: the message goes as soon as its variables are filled.
       const empty = order.find((key) => !variables[key]?.trim());
       if (empty) throw new ProviderNotConfigured(`Isi {{${empty}}} kosong; pesan menunggu sampai bisa diisi.`);
       sent = await sender.send({
@@ -236,9 +225,8 @@ export async function dispatchOwnerSummaryMessages(
         subject: null,
         // A consent body is stored with its link masked; the one sent carries the real link.
         body: message.kind === "consent" ? consentBody(variables.nama ?? "", variables.usaha ?? "", variables.tautan ?? "") : message.body,
-        providerTemplateName: template,
+        // No provider template and no numbered parameters: OpenWA sends the rendered text.
         variables,
-        providerVariables: [...order],
       });
     } catch (error) {
       if (error instanceof ProviderNotConfigured) {

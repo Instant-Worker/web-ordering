@@ -3,14 +3,7 @@ import { createHash } from "node:crypto";
 import type { Kysely, Transaction } from "kysely";
 import { openWaConfig } from "@/server/crm/providers/openwa";
 import { openWaWebhookSecret, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
-import { qontakConfig } from "@/server/crm/providers/qontak";
-import {
-  parseQontakInbound,
-  redactQontakInbound,
-  verifyQontakWebhookToken,
-  qontakWebhookSecret,
-  type InboundWhatsAppMessage,
-} from "@/server/crm/providers/qontak-inbound";
+import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import type { DB } from "@/server/db/types";
 import { isLocked, parseActivation } from "./activation";
 import { phoneResendState } from "./settings";
@@ -24,34 +17,10 @@ export interface InboundResult {
   outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured" | "ignored";
 }
 
-/**
- * A message from Qontak's inbound webhook (ADR-065, #330). The secret is checked before anything is
- * written, so whoever can reach the address cannot fill the table. Every authenticated event is stored
- * once per message id, redacted, in the same transaction as what it changes; a resend is "duplicate"
- * and changes nothing. The only change it can make is the one ADR-054 allows: AKTIFKAN RINGKASAN from a
- * number locked at exactly one merchant counts as that number's consent and lifts the lock.
- */
-export async function handleQontakInbound(db: Kysely<DB>, request: { token: string | null; body: unknown; raw: string }, env: Env = process.env, now = new Date()): Promise<InboundResult> {
-  const config = qontakConfig(env);
-  if (!config || !qontakWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
-  if (!verifyQontakWebhookToken(env, request.token)) return { status: 401, outcome: "unauthorized" };
-
-  const message = parseQontakInbound(request.body);
-  const keyword = message !== null && parseActivation(message.text) !== null;
-  return recordInbound(db, {
-    provider: "qontak",
-    message,
-    // An event without a message id still gets one row: the hash of its body, so a resend is the same row.
-    providerMessageId: message?.providerMessageId ?? bodyId(request.raw),
-    payload: redactQontakInbound(request.body, { keep: keyword ? "text" : null }),
-    channelId: config.channelIntegrationId,
-    now,
-  });
-}
 
 /**
  * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Same
- * rules as Qontak's: nothing is written before the signature holds, every signed event is stored once,
+ * rules: nothing is written before the signature holds, every signed event is stored once,
  * and only the activation keyword changes anything. Events other than an incoming message (delivery
  * acks, session status) are acknowledged without a row.
  */
@@ -79,7 +48,7 @@ const bodyId = (raw: string) => `body:${createHash("sha256").update(raw).digest(
 /** Stores one authenticated event and applies it, in one transaction; a resend is "duplicate". */
 async function recordInbound(
   db: Kysely<DB>,
-  input: { provider: "qontak" | "openwa"; message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
+  input: { provider: "openwa"; message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
 ): Promise<InboundResult> {
   const { message, now } = input;
   const activation = message === null ? null : parseActivation(message.text);
@@ -124,7 +93,7 @@ async function decide(
 ): Promise<Decision> {
   const none = (outcome: InboundOutcome): Decision => ({ outcome, merchantId: null, recipientId: null });
   if (!message) return none("unrecognised");
-  // A message to another number on the same Qontak account or OpenWA gateway is not ours to read.
+  // A message to another number on the same OpenWA gateway is not ours to read.
   if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
   if (!activation) return none("not_keyword");
