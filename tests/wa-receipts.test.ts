@@ -35,6 +35,8 @@ describe("receipt texts", () => {
       // The cashier often types only the number (teks-pesan.md: no {{nama}}).
       expect(style.body).not.toContain("{{nama}}");
       expect(style.body).not.toContain("{{hadiah}}");
+      // No points balance in a receipt, in either text (PM ordering, #592).
+      expect(`${style.subject ?? ""} ${style.body}`).not.toMatch(/poin|point|saldo/i);
       expect(() => validateTemplate({ name: style.label, channel: "whatsapp", purpose: style.purpose, subject: null, body: style.body })).not.toThrow();
     }
   });

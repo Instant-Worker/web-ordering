@@ -4,6 +4,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { accessibleStoreIds } from "@/server/stores/access";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { getMerchantSettings } from "@/server/stores/config";
 import { saveMerchantSettingsAction } from "../stores/actions";
@@ -38,7 +39,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
         action={saveMerchantSettingsAction.bind(null, slug)}
         merchant={settings}
         disabled={!canWrite}
-        locked={lockedSettingKeys((code) => hasPermission(access, code))}
+        locked={lockedSettingKeys((code) => hasPermission(access, code), whatsAppReceiptsAvailable())}
       />
     </>
   );

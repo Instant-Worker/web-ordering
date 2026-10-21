@@ -218,14 +218,17 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       await applyOrderSnapshot(crmDb(db), snap!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
       await applyOrderSnapshot(crmDb(db), snap!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
       expect(await receipts(id)).toEqual([expect.objectContaining({ purpose: "transactional", to_address: "+6281234567897", body: expect.stringContaining(`/order/nostro-cafe/status/${id} ya.`) })]);
+      // Only to the number on the order itself, and with no points balance (PM ordering, #592).
+      const order = await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow();
+      expect((await receipts(id)).map((m) => m.to_address)).toEqual([order.customer_phone]);
+      expect((await receipts(id))[0]!.body).not.toMatch(/poin|point|saldo/i);
     });
 
-    it("sends nothing while Studio hides the setting, which is how main ships", async () => {
+    it("follows the setting now that Studio shows it, and sends nothing when it is hidden again", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = await webOrder("081234567898");
-      expect((await buildOrderSnapshot(db, id, undefined, { now: NOON }))!.receipts).toEqual([]);
-      await relayOrderEvents(db, NOON);
-      expect(await receipts(id)).toEqual([]);
+      expect((await buildOrderSnapshot(db, id, undefined, { now: NOON }))!.receipts).toEqual([{ phone: "+6281234567898", link: `${BASE}/order/nostro-cafe/status/${id}` }]);
+      expect((await snapshot(id, false))!.receipts).toEqual([]);
     });
 
     it("sends nothing without a number, to a store that chose another channel, for an old order or a test order", async () => {

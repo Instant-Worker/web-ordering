@@ -16,9 +16,8 @@ const GUEST_SOURCES = new Set(["web", "qr_table"]);
 const FRESH_MS = 24 * 3600_000;
 
 /**
- * Web and QR receipts follow the store's "Kirim struk digital lewat" only once Studio shows it again
- * (D1 of the #402 plan). The stored default is WhatsApp for every merchant, and nobody chose it while it
- * was hidden, so showing the setting is the owner's opt-in.
+ * Web and QR receipts follow the store's "Kirim struk digital lewat" while Studio shows it (D1 of the
+ * #402 plan, approved by PM ordering). Hiding the setting again stops them.
  */
 export const webReceiptsFollowSetting = () => !FIELD_BY_KEY.get("receipt_channel")?.hidden;
 
