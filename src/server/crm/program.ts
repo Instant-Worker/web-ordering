@@ -211,6 +211,8 @@ export interface ProgramInput {
 export interface ProgramSaveContext {
   /** Dish id to name. */
   dishes?: ReadonlyMap<string, string>;
+  /** Dish id to why it cannot be a stamp reward now (crm-bridge `loadRewardBlocks`, T-31). */
+  unavailableDishes?: ReadonlyMap<string, string>;
   now?: Date;
 }
 
@@ -251,7 +253,7 @@ export async function saveProgram(db: CrmConn, merchantId: string, input: Progra
 
     let rewardProgramId = current.stamp_reward_program_id;
     if (mode === "stamps") {
-      rewardProgramId = await saveStampReward(trx, merchantId, rewardProgramId, input.stampRewardDishId ?? null, context.dishes, now);
+      rewardProgramId = await saveStampReward(trx, merchantId, rewardProgramId, input.stampRewardDishId ?? null, context.dishes, now, context.unavailableDishes);
     }
     const row = await trx
       .updateTable("crm_programs")
@@ -329,12 +331,21 @@ export async function saveStampReward(
   dishId: string | null,
   dishes: ReadonlyMap<string, string> | undefined,
   now: Date,
+  unavailable?: ReadonlyMap<string, string>,
 ): Promise<string> {
   if (!dishId) {
     if (existingId) return existingId;
     throw new CrmError("Pilih menu hadiah untuk kartu stempel.");
   }
   if (dishes && !dishes.has(dishId)) throw new CrmError("Menu hadiah tidak ditemukan. Muat ulang halaman.");
+  const blocked = unavailable?.get(dishId);
+  if (blocked) {
+    // The saved reward may run out later; the owner can still save the other rules (T-31).
+    const current = existingId
+      ? await trx.selectFrom("crm_voucher_programs").select("free_dish_id").where("merchant_id", "=", merchantId).where("id", "=", existingId).executeTakeFirst()
+      : undefined;
+    if (current?.free_dish_id !== dishId) throw new CrmError(`${dishes?.get(dishId) ?? "Item ini"} tidak bisa jadi hadiah: ${blocked}.`);
+  }
   const name = `Hadiah kartu stempel: ${dishes?.get(dishId) ?? "menu gratis"}`.slice(0, STAMP_REWARD_NAME_MAX);
   const values = { name, discount_type: "free_dish", value: 0, free_dish_id: dishId, points_cost: null, is_active: true, updated_at: now };
   if (existingId) {

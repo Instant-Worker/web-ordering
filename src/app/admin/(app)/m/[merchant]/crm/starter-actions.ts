@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
-import { loadMenuIndex } from "@/server/crm-bridge";
+import { loadMenuIndex, loadRewardBlocks } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { PROGRAM_MODES, applyStarterPack, undoSetupRun, type ProgramMode } from "@/server/crm/starter";
@@ -35,12 +35,12 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
   const crm = crmDb(db);
   let runId: string;
   try {
-    const [menu, readyStyles] = await Promise.all([loadMenuIndex(db, merchantId), readyStylesNow(crm, merchantId)]);
+    const [menu, readyStyles, unavailableDishes] = await Promise.all([loadMenuIndex(db, merchantId), readyStylesNow(crm, merchantId), loadRewardBlocks(db, merchantId)]);
     const run = await applyStarterPack(
       crm,
       merchantId,
       { mode: mode as ProgramMode, dishId, creationKey: String(input.creationKey ?? ""), createdBy: access.membershipId, readyStyles },
-      { dishNames: new Map(menu.dishes.map((d) => [d.id, d.name])) },
+      { dishNames: new Map(menu.dishes.map((d) => [d.id, d.name])), unavailableDishes },
     );
     runId = run.id;
   } catch (error) {

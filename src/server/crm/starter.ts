@@ -164,7 +164,7 @@ export async function applyStarterPack(
   db: CrmConn,
   merchantId: string,
   input: StarterInput,
-  known: { dishNames: ReadonlyMap<string, string> },
+  known: { dishNames: ReadonlyMap<string, string>; unavailableDishes?: ReadonlyMap<string, string> },
   now = new Date(),
 ): Promise<SetupRun> {
   const preset = starterPreset(input.mode);
@@ -205,7 +205,7 @@ export async function applyStarterPack(
     // A full stamp card's reward is hidden and linked from the programme; a points reward is in the catalogue.
     const voucherProgramId =
       preset.reward.pointsCost === null
-        ? await saveStampReward(trx, merchantId, null, input.dishId, known.dishNames, now)
+        ? await saveStampReward(trx, merchantId, null, input.dishId, known.dishNames, now, known.unavailableDishes)
         : await saveVoucherProgram(trx, merchantId, null, {
             name: `Gratis ${dishName}`.slice(0, 80),
             discountType: "free_dish",

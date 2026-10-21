@@ -4,7 +4,7 @@ import { resolveCustomerId, getCustomer, isVerified } from "./customers";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { DEFAULT_PROGRAM, readProgram, type LoyaltyMode } from "./program";
 import type { ProviderLog } from "./sender";
-import { fillStampCardsAfterVerification } from "./stamps";
+import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
 import type { DiscountType } from "./vouchers";
 
 /*
@@ -135,7 +135,7 @@ const SESSION_TOKEN = /^svg_[A-Za-z0-9_-]{43}$/;
 /** Starts a guest session for a number. Returns the token for the cookie; only its hash is stored. */
 export async function startGuestSession(
   db: CrmConn,
-  input: { merchantId: string; phone: string; verified: boolean; now: Date },
+  input: { merchantId: string; phone: string; verified: boolean; now: Date; rewardOnSale?: RewardOnSale },
 ): Promise<{ token: string; expiresAt: Date }> {
   const token = `svg_${randomBytes(32).toString("base64url")}`;
   const expiresAt = new Date(input.now.getTime() + GUEST_SESSION_DAYS * 86_400_000);
@@ -151,7 +151,7 @@ export async function startGuestSession(
       last_seen_at: input.now,
     })
     .execute();
-  if (input.verified) await markPhoneVerified(db, input.merchantId, input.phone, input.now);
+  if (input.verified) await markPhoneVerified(db, input.merchantId, input.phone, input.now, input.rewardOnSale);
   return { token, expiresAt };
 }
 
@@ -191,7 +191,7 @@ export async function purgeGuestSessions(db: CrmConn, now: Date): Promise<number
 }
 
 /** Marks this one phone number of the merchant's member verified, when a member has it. */
-export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date): Promise<void> {
+export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: string, now: Date, rewardOnSale?: RewardOnSale): Promise<void> {
   await db
     .updateTable("crm_identities")
     .set({ verified_at: now })
@@ -202,7 +202,7 @@ export async function markPhoneVerified(db: CrmConn, merchantId: string, phone: 
     .execute();
   // A full stamp card that waited for this number is issued now (ADR-075).
   const customerId = await memberIdForPhone(db, merchantId, phone);
-  if (customerId) await fillStampCardsAfterVerification(db, merchantId, customerId, now);
+  if (customerId) await fillStampCardsAfterVerification(db, merchantId, customerId, now, rewardOnSale);
 }
 
 /** The active member of this merchant with the phone number, following merges; null when there is none. */

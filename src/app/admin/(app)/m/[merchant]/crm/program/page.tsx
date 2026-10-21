@@ -20,7 +20,7 @@ import {
 } from "@/server/crm/program";
 import { loyaltyWords } from "@/server/crm/labels";
 import { getVoucherProgram } from "@/server/crm/vouchers";
-import { loadMenuIndex } from "@/server/crm-bridge";
+import { loadMenuIndex, loadRewardBlocks } from "@/server/crm-bridge";
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
@@ -48,7 +48,7 @@ export default async function ProgramPage({
   const crm = crmDb(getDb());
   // Reading this page creates nothing: before the first save or the first order of a registered
   // customer there is no programme row, and the form shows the defaults that row will get.
-  const [stored, tiers, winCampaigns, starter, runs, capDays, switchState, menu] = await Promise.all([
+  const [stored, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
@@ -57,6 +57,7 @@ export default async function ProgramPage({
     promoCapDays(crm, access.merchantId),
     modeSwitchState(crm, access.merchantId),
     loadMenuIndex(getDb(), access.merchantId),
+    loadRewardBlocks(getDb(), access.merchantId),
   ]);
   const cap = promoCapForForm(capDays);
   // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
@@ -68,6 +69,8 @@ export default async function ProgramPage({
   const words = loyaltyWords(program.mode);
   const reward = program.stampRewardProgramId ? await getVoucherProgram(crm, access.merchantId, program.stampRewardProgramId) : null;
   const rewardName = menu.dishes.find((d) => d.id === reward?.freeDishId)?.name ?? null;
+  // The saved reward stays pickable when it runs out, so the other rules still save (T-31).
+  const rewardBlocked = program.mode === "stamps" && reward?.freeDishId ? (rewardBlocks.get(reward.freeDishId) ?? null) : null;
   const lockedReason = modeLockedMessage(switchState, program.mode);
   const locked = lockedReason !== null;
   // Points and levels apply at every store, so staff limited to some stores only view them.
@@ -162,15 +165,24 @@ export default async function ProgramPage({
               </label>
               <label>
                 <span>Hadiah kartu penuh</span>
-                <select name="stampRewardDishId" defaultValue={reward?.freeDishId ?? ""}>
+                <select name="stampRewardDishId" defaultValue={reward?.freeDishId ?? ""} aria-describedby={rewardBlocked ? "reward-blocked" : undefined}>
                   <option value="">Pilih item</option>
-                  {menu.dishes.map((dish) => (
-                    <option key={dish.id} value={dish.id}>
-                      {dish.name}
-                    </option>
-                  ))}
+                  {menu.dishes.map((dish) => {
+                    const blocked = rewardBlocks.get(dish.id);
+                    return (
+                      <option key={dish.id} value={dish.id} disabled={Boolean(blocked) && dish.id !== reward?.freeDishId}>
+                        {blocked ? `${dish.name} (${blocked})` : dish.name}
+                      </option>
+                    );
+                  })}
                 </select>
               </label>
+              {rewardBlocked && (
+                <p id="reward-blocked" className="admin-warning">
+                  Hadiah sedang habis: {rewardName ?? "item hadiah"} {rewardBlocked.charAt(0).toLowerCase() + rewardBlocked.slice(1)}. Kartu yang penuh di
+                  cabang itu menunggu sampai item tersedia lagi, dan stempel tamu tetap. Pilih item lain atau isi stoknya.
+                </p>
+              )}
             </div>
             <div className="crm-fields">
               <label className="crm-points-only">

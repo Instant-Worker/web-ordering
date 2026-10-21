@@ -10,7 +10,7 @@ import {
   restoreRedeemedPoints,
   settlePointHolds,
 } from "./points";
-import { fillStampCards } from "./stamps";
+import { fillStampCards, type RewardOnSale } from "./stamps";
 import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { onOrderApplied } from "./messaging";
@@ -53,7 +53,12 @@ export function countedSpend(snapshot: Pick<OrderSnapshot, "status" | "paymentSt
  * It works from state, not from the change that happened, so the same snapshot applied twice, or
  * snapshots applied out of order, end in the same result as the latest one applied once.
  */
-export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, now: Date = new Date()): Promise<OrderSyncResult> {
+export async function applyOrderSnapshot(
+  db: CrmConn,
+  snapshot: OrderSnapshot,
+  now: Date = new Date(),
+  options: { rewardOnSale?: RewardOnSale } = {},
+): Promise<OrderSyncResult> {
   validateSnapshot(snapshot);
   const { merchantId, orderId } = snapshot;
   return inTransaction(db, async (trx) => {
@@ -208,7 +213,7 @@ export async function applyOrderSnapshot(db: CrmConn, snapshot: OrderSnapshot, n
       .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
       .where("id", "=", order.id)
       .execute();
-    if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now);
+    if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now, options.rewardOnSale);
 
     let firstOrder = false;
     let tierChanges: TierChange[] = [];

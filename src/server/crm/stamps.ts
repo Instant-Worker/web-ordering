@@ -10,6 +10,12 @@ import { issueVoucher } from "./vouchers";
 export const STAMP_CARD_FULL_NOTE = "Kartu stempel penuh";
 
 /**
+ * Whether the reward item can be had now where the card fills (T-31). CRM cannot read the menu
+ * (ADR-019), so crm-bridge `stampRewardOnSale` answers it; a caller without a menu passes nothing.
+ */
+export type RewardOnSale = (dishId: string) => Promise<boolean>;
+
+/**
  * Turns every full stamp card of one customer into a free-item voucher (ADR-075). Runs after an order
  * earns a stamp and after the customer's number is verified. Under the customer row lock, while the
  * open stamps fill a card it issues one voucher from the stamp reward programme and spends one card,
@@ -17,9 +23,10 @@ export const STAMP_CARD_FULL_NOTE = "Kartu stempel penuh";
  *
  * Nothing happens in points mode, while the programme is paused, before the owner picked the reward
  * item, or while the programme asks for a verified number the customer does not have yet: the stamps
- * stay, and the guest card says the card is full and waits for verification.
+ * stay, and the guest card says the card is full and waits for verification. Nothing happens either while
+ * `rewardOnSale` says the item is Habis or not sold there: the stamps stay for a later order (T-31).
  */
-export async function fillStampCards(trx: CrmTx, merchantId: string, customerId: string, program: Program, now: Date): Promise<number> {
+export async function fillStampCards(trx: CrmTx, merchantId: string, customerId: string, program: Program, now: Date, rewardOnSale?: RewardOnSale): Promise<number> {
   if (program.mode !== "stamps" || !program.isActive || !program.stampRewardProgramId) return 0;
   const customer = await trx
     .selectFrom("crm_customers")
@@ -31,6 +38,7 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
   if (customer?.status !== "active") return 0;
   if (program.redeemRequiresVerified && !(await isVerified(trx, merchantId, customerId))) return 0;
 
+  let onSale: boolean | null = null;
   let issued = 0;
   for (;;) {
     // Open stamps only: a lot past its date is the expiry job's to close.
@@ -42,6 +50,16 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
       .where("expires_at", ">", now)
       .executeTakeFirstOrThrow();
     if (toInt(open.stamps) < program.stampsPerCard) return issued;
+    if (rewardOnSale && onSale === null) {
+      const reward = await trx
+        .selectFrom("crm_voucher_programs")
+        .select("free_dish_id")
+        .where("merchant_id", "=", merchantId)
+        .where("id", "=", program.stampRewardProgramId)
+        .executeTakeFirst();
+      onSale = Boolean(reward?.free_dish_id) && (await rewardOnSale(reward!.free_dish_id!));
+    }
+    if (onSale === false) return issued;
     const cards = await trx
       .selectFrom("crm_point_transactions")
       .select((eb) => eb.fn.countAll<string>().as("count"))
@@ -76,8 +94,8 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
 }
 
 /** `fillStampCards` in its own transaction, for a number that was just verified. */
-export async function fillStampCardsAfterVerification(db: CrmConn, merchantId: string, customerId: string, now: Date): Promise<number> {
+export async function fillStampCardsAfterVerification(db: CrmConn, merchantId: string, customerId: string, now: Date, rewardOnSale?: RewardOnSale): Promise<number> {
   // A merchant without a stamp programme gets no programme row from a sign-in.
   if ((await readProgram(db, merchantId))?.mode !== "stamps") return 0;
-  return inTransaction(db, async (trx) => fillStampCards(trx, merchantId, customerId, await programForEarning(trx, merchantId), now));
+  return inTransaction(db, async (trx) => fillStampCards(trx, merchantId, customerId, await programForEarning(trx, merchantId), now, rewardOnSale));
 }

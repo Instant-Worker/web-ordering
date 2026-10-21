@@ -20,6 +20,7 @@ import {
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { redeemReward } from "@/server/crm/vouchers";
+import { stampRewardOnSale } from "@/server/crm-bridge";
 import { consumeRate } from "@/server/limits";
 import type { EntryRequest } from "./menu";
 import { findEntry, findMerchant, GuestOrderError } from "./place";
@@ -227,7 +228,7 @@ export async function verifyGuest(
 ): Promise<{ token: string; expiresAt: Date }> {
   const code = typeof input.code === "string" ? input.code.trim() : "";
   if (!/^\d{6}$/.test(code)) throw new GuestLoyaltyError("invalid_input", "Kode terdiri dari 6 angka.", { field: "code" });
-  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
   await limit(db, "otp_verify_ip", input.ip, now, "Terlalu banyak percobaan dari jaringan ini. Coba lagi sebentar lagi.");
   const crm = crmDb(db);
   // Without a number, the code is for the number this browser is signed in with ("verify to spend").
@@ -240,7 +241,7 @@ export async function verifyGuest(
     if (check.reason === "too_many") throw new GuestLoyaltyError("code_too_many", "Terlalu banyak kode salah. Minta kode baru.");
     throw new GuestLoyaltyError("code_expired", "Kodenya sudah tidak berlaku. Minta kode baru.");
   }
-  return startGuestSession(crm, { merchantId, phone, verified: true, now });
+  return startGuestSession(crm, { merchantId, phone, verified: true, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
 }
 
 /** Buys a reward with points for the signed-in member, at the store of the entry link. */
