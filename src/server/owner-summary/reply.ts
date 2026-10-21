@@ -12,16 +12,29 @@ import {
   type InboundWhatsAppMessage,
 } from "@/server/crm/providers/qontak-inbound";
 import type { DB } from "@/server/db/types";
+import type { SenderNames } from "@/server/crm/contracts";
+import type { CrmTx } from "@/server/crm/db";
+import { ProviderError, type MessageSender } from "@/server/crm/sender";
+import { isStopKeyword, stopReply } from "@/server/crm/wa-guard";
+import { stoppedSenderNames, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
 import { isLocked, parseActivation } from "./activation";
 import { phoneResendState } from "./settings";
 
 type Env = Record<string, string | undefined>;
 
-export type InboundOutcome = "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised";
+export type InboundOutcome = "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised";
 
 export interface InboundResult {
   status: 200 | 401 | 503;
   outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured" | "ignored";
+  /** For a BERHENTI that stopped promos: whether its one reply went out (ADR-071). */
+  reply?: "sent" | "failed" | "no_sender";
+}
+
+/** How a BERHENTI is answered: the sender, and each merchant's {{cabang}} names. Absent, no reply is sent. */
+export interface StopReplyDeps {
+  sender: MessageSender | null;
+  senderNames: (merchantId: string) => Promise<SenderNames>;
 }
 
 /**
@@ -55,7 +68,13 @@ export async function handleQontakInbound(db: Kysely<DB>, request: { token: stri
  * and only the activation keyword changes anything. Events other than an incoming message (delivery
  * acks, session status) are acknowledged without a row.
  */
-export async function handleOpenWaInbound(db: Kysely<DB>, request: { signature: string | null; body: unknown; raw: string }, env: Env = process.env, now = new Date()): Promise<InboundResult> {
+export async function handleOpenWaInbound(
+  db: Kysely<DB>,
+  request: { signature: string | null; body: unknown; raw: string },
+  env: Env = process.env,
+  now = new Date(),
+  replyDeps?: StopReplyDeps,
+): Promise<InboundResult> {
   const config = openWaConfig(env);
   if (!config || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
   if (!verifyOpenWaSignature(env, request.raw, request.signature)) return { status: 401, outcome: "unauthorized" };
@@ -71,6 +90,7 @@ export async function handleOpenWaInbound(db: Kysely<DB>, request: { signature: 
     payload: redactOpenWaInbound(request.body, message, { keep: keyword ? "text" : null }),
     channelId: config.sessionId,
     now,
+    replyDeps,
   });
 }
 
@@ -79,11 +99,19 @@ const bodyId = (raw: string) => `body:${createHash("sha256").update(raw).digest(
 /** Stores one authenticated event and applies it, in one transaction; a resend is "duplicate". */
 async function recordInbound(
   db: Kysely<DB>,
-  input: { provider: "qontak" | "openwa"; message: InboundWhatsAppMessage | null; providerMessageId: string; payload: unknown; channelId: string; now: Date },
+  input: {
+    provider: "qontak" | "openwa";
+    message: InboundWhatsAppMessage | null;
+    providerMessageId: string;
+    payload: unknown;
+    channelId: string;
+    now: Date;
+    replyDeps?: StopReplyDeps;
+  },
 ): Promise<InboundResult> {
   const { message, now } = input;
   const activation = message === null ? null : parseActivation(message.text);
-  return db.transaction().execute(async (trx) => {
+  const recorded = await db.transaction().execute(async (trx) => {
     const event = await trx
       .insertInto("whatsapp_inbound_events")
       .values({
@@ -97,7 +125,7 @@ async function recordInbound(
       .onConflict((oc) => oc.columns(["provider", "provider_message_id"]).doNothing())
       .returning("id")
       .executeTakeFirst();
-    if (!event) return { status: 200, outcome: "duplicate" } as const;
+    if (!event) return { result: { status: 200, outcome: "duplicate" } as InboundResult, reply: null };
 
     const decided = await decide(trx, message, activation, input.channelId, now);
     await trx
@@ -105,14 +133,37 @@ async function recordInbound(
       .set({ outcome: decided.outcome, merchant_id: decided.merchantId, recipient_id: decided.recipientId })
       .where("id", "=", event.id)
       .execute();
-    return { status: 200, outcome: decided.outcome } as const;
+    const stopped = decided.stopped ?? [];
+    // The reply's text is settled with the consent it reports; it is sent after the commit.
+    const replyText = stopped.length && input.replyDeps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, input.replyDeps.senderNames)) : null;
+    return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText && message ? { id: event.id, to: message.fromPhone, text: replyText } : null };
   });
+  if (!recorded.reply || !input.replyDeps) return recorded.result;
+  return { ...recorded.result, reply: await sendStopReply(input.replyDeps.sender, recorded.reply) };
+}
+
+/**
+ * The one answer to BERHENTI (system text, never a promo). It goes after the consent is stored, so a
+ * failed send never undoes the withdrawal. A resent delivery is "duplicate" before this point, so the
+ * guest is answered once; the event id is the provider's idempotency key for a retried send.
+ */
+async function sendStopReply(sender: MessageSender | null, reply: { id: string; to: string; text: string }): Promise<"sent" | "failed" | "no_sender"> {
+  if (!sender?.channels.includes("whatsapp")) return "no_sender";
+  try {
+    await sender.send({ id: reply.id, channel: "whatsapp", to: reply.to, subject: null, body: reply.text, purpose: "transactional", providerTemplateName: null });
+    return "sent";
+  } catch (error) {
+    console.error("BERHENTI reply was not sent", error instanceof ProviderError ? error.message : error);
+    return "failed";
+  }
 }
 
 interface Decision {
   outcome: InboundOutcome;
   merchantId: string | null;
   recipientId: string | null;
+  /** The customers whose WhatsApp promos a BERHENTI stopped. */
+  stopped?: StoppedPromo[];
 }
 
 async function decide(
@@ -127,6 +178,11 @@ async function decide(
   // A message to another number on the same Qontak account or OpenWA gateway is not ours to read.
   if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
+  if (!activation && isStopKeyword(message.text)) {
+    const stopped = await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now);
+    const merchants = [...new Set(stopped.map((s) => s.merchantId))];
+    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped };
+  }
   if (!activation) return none("not_keyword");
 
   // The sender number serves every merchant on this deployment, so the phone is looked up across

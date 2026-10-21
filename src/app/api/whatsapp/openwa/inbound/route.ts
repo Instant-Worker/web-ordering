@@ -1,4 +1,6 @@
 import type { NextRequest } from "next/server";
+import { loadSenderNames } from "@/server/crm-bridge";
+import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
@@ -29,8 +31,10 @@ export async function POST(request: NextRequest) {
     return Response.json({ error: "invalid" }, { status: 400 });
   }
   try {
-    const result = await handleOpenWaInbound(db, { signature: request.headers.get("x-openwa-signature"), body, raw });
-    trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status }, INBOUND);
+    // A BERHENTI reply is answered once, by the same sender the queue uses (ADR-071).
+    const replyDeps = { sender: configuredSender(), senderNames: (merchantId: string) => loadSenderNames(db, merchantId) };
+    const result = await handleOpenWaInbound(db, { signature: request.headers.get("x-openwa-signature"), body, raw }, process.env, new Date(), replyDeps);
+    trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status, ...(result.reply ? { reply: result.reply } : {}) }, INBOUND);
     return Response.json({ outcome: result.outcome }, { status: result.status });
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { area: "owner_summary", route: "openwa_inbound" } });
