@@ -50,6 +50,7 @@ export async function buildOrderSnapshot(
   db: Kysely<DB>,
   orderId: string,
   senderNames: (merchantId: string) => Promise<SenderNames> = (merchantId) => loadSenderNames(db, merchantId),
+  options: { now?: Date; webReceipts?: boolean } = {},
 ): Promise<OrderSnapshot | null> {
   const order = await db
     .selectFrom("orders as o")
@@ -116,6 +117,20 @@ export async function buildOrderSnapshot(
   const senderName = senderNameFor(await senderNames(order.merchant_id), order.store_id);
   const identifiedBy: IdentifiedBy =
     !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
+  const receipts = await dueReceipts(
+    db,
+    {
+      id: order.id,
+      merchantId: order.merchant_id,
+      storeId: order.store_id,
+      source: order.source,
+      status: order.status,
+      paymentStatus: order.payment_status,
+      phone,
+      placedAt: order.placed_at,
+    },
+    { now: options.now ?? new Date(), webReceipts: options.webReceipts },
+  );
   return {
     merchantId: order.merchant_id,
     orderId: order.id,
@@ -146,6 +161,7 @@ export async function buildOrderSnapshot(
       lineTotal: Number(item.line_total),
     })),
     senderName,
+    receipts,
   };
 }
 
@@ -199,7 +215,7 @@ export async function relayOrderEvents(db: Kysely<DB>, now = new Date(), limit =
           // overwrites a newer one. applyOrderSnapshot takes the same lock again (re-entrant).
           await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${first.order_id}`}, 0))`.execute(trx);
         }
-        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames) : null;
+        const snapshot = first.order_id ? await buildOrderSnapshot(trx, first.order_id, senderNames, { now }) : null;
         if (snapshot) {
           await ensureMerchantProgram(trx, snapshot.merchantId);
           const result = await applyOrderSnapshot(crmDb(trx), snapshot, now, { rewardOnSale: stampRewardOnSale(trx, snapshot.merchantId, snapshot.storeId) });

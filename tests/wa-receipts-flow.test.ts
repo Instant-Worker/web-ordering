@@ -1,0 +1,257 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+
+vi.mock("server-only", () => ({}));
+
+const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
+const { createTestPass } = await import("@/server/order/test-orders");
+const { registerCounterDevice } = await import("@/server/counter/auth");
+const { handleCounterRequest } = await import("@/server/counter/http");
+const { hashPassword } = await import("@/server/auth/password");
+const { buildOrderSnapshot, relayOrderEvents } = await import("@/server/crm-bridge");
+const { applyOrderSnapshot } = await import("@/server/crm/orders");
+const { crmDb } = await import("@/server/crm/db");
+const { getCounterReceipt } = await import("@/server/receipts/read");
+
+/*
+ * WhatsApp receipts (#402): the cashier's "Kirim struk ke WA" on the Lunas screen, the token page it
+ * links to, and the web or QR order's receipt once it is paid or placed to pay at the counter. The
+ * development fake sender stands in for OpenWA; nothing is sent, only queued.
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
+const NOON = new Date("2026-10-21T12:00:00+07:00");
+const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
+const PASSWORD = "kasir-uji-2026";
+const BASE = "https://order.example.com";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- JSON answers are read loosely; the assertions are the check
+type Loose = any;
+
+describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web orders (#402)", () => {
+  let db: Kysely<DB>;
+  let kopi = "";
+  let deviceToken = "";
+  let session = "";
+
+  const request = async (method: string, route: string, body?: unknown) => {
+    const headers: Record<string, string> = { "content-type": "application/json", "x-device-token": deviceToken };
+    if (session) headers.authorization = `Bearer ${session}`;
+    if (method !== "GET") headers["idempotency-key"] = randomUUID();
+    const req = new Request(`http://counter.test/api/counter/v1/${route}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await handleCounterRequest(db, req, route.split("?")[0].split("/"), { now: NOON, orderBaseUrl: null });
+    return { status: response.status, json: (await response.json()) as { data?: Loose; error?: Loose } };
+  };
+  const call = async (method: string, route: string, body?: unknown) => {
+    const { status, json } = await request(method, route, body);
+    if (status !== 200) throw new Error(`HTTP ${status}: ${JSON.stringify(json.error)}`);
+    return json.data;
+  };
+  const counterOrder = async () => {
+    const id = randomUUID();
+    await call("POST", "orders", { id, channel: "takeaway", printKitchen: false, items: [{ id: randomUUID(), dishId: kopi, qty: 2 }] });
+    await call("POST", "payments", { id: randomUUID(), orderId: id, method: "cash_at_counter", amount: 40_000, tendered: 50_000 });
+    return id;
+  };
+  const webOrder = async (phone: string | null, options: { testToken?: string } = {}) => {
+    const input = parseGuestOrderInput({
+      idempotencyKey: randomUUID(),
+      channel: "takeaway",
+      items: [{ dishId: kopi, qty: 2, note: null, options: [] }],
+      customerName: "Rina",
+      ...(phone ? { customerPhone: phone } : {}),
+      expectedGrandTotal: 40_000,
+    });
+    return (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, input, NOON, options)).order.id;
+  };
+  const receipts = (orderId: string) =>
+    db.selectFrom("crm_messages").select(["channel", "purpose", "status", "to_address", "body", "dedupe_key"]).where("merchant_id", "=", MERCHANT).where("dedupe_key", "like", `receipt:${orderId}:%`).orderBy("created_at").execute();
+  const rows = (orderId: string) => db.selectFrom("order_receipts").selectAll().where("order_id", "=", orderId).orderBy("created_at").execute();
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.query("UPDATE merchant_settings SET require_phone = false");
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    kopi = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Struk", base_price: 20_000 }).returning("id").executeTakeFirstOrThrow()).id;
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Struk", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: kopi, sort_order: 0 }).execute();
+    await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
+
+    const user = await db.insertInto("users").values({ email: "budi@struk.test", full_name: "Budi", password_hash: await hashPassword(PASSWORD) }).returning("id").executeTakeFirstOrThrow();
+    await db.insertInto("memberships").values({ user_id: user.id, merchant_id: MERCHANT, role_id: OWNER_ROLE, status: "active" }).execute();
+    const registered = await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-01", name: "Kasir depan" }, NOON);
+    deviceToken = (await call("POST", "devices/pair", { pairingCode: registered.pairingCode })).deviceToken;
+    session = (await call("POST", "auth/login", { email: "budi@struk.test", password: PASSWORD })).sessionToken;
+    await call("POST", "shifts", { id: randomUUID(), openingCash: 100_000 });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  describe("at Counter", () => {
+    it("queues one receipt to the typed number, links it to a token page, and attaches the number for points", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await counterOrder();
+      const answer = await call("POST", `orders/${id}/receipt`, { phone: "0812 3456 7890" });
+      expect(answer).toEqual({ orderId: id, phone: "+6281234567890", receipt: "queued" });
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567890");
+      const [row] = await rows(id);
+      expect(row).toMatchObject({ merchant_id: MERCHANT, store_id: STORE, phone: "+6281234567890" });
+      expect(row.token).toMatch(/^[A-Za-z0-9_-]{32}$/);
+      expect(row.requested_by).not.toBeNull();
+
+      await relayOrderEvents(db, NOON);
+      const order = await db.selectFrom("orders").select("order_no").where("id", "=", id).executeTakeFirstOrThrow();
+      expect(await receipts(id)).toEqual([
+        {
+          channel: "whatsapp",
+          purpose: "transactional",
+          status: "queued",
+          to_address: "+6281234567890",
+          body: `Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan ${order.order_no} (Rp40.000) bisa dilihat di ${BASE}/order/nostro-cafe/struk/${row.token} ya.`,
+          dedupe_key: `receipt:${id}:+6281234567890`,
+        },
+      ]);
+      // The number collects the order's points like the cart's "No. HP pelanggan (poin)".
+      const crmOrder = await db.selectFrom("crm_orders").select("customer_id").where("source_order_id", "=", id).executeTakeFirstOrThrow();
+      expect(crmOrder.customer_id).not.toBeNull();
+    });
+
+    it("sends nothing more for a second tap with the same number, and one more for a corrected number", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await counterOrder();
+      await call("POST", `orders/${id}/receipt`, { phone: "081234567891" });
+      await relayOrderEvents(db, NOON);
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "+62 812-3456-7891" })).toMatchObject({ receipt: "already_sent" });
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(id)).toHaveLength(1);
+
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567892" })).toMatchObject({ receipt: "queued", phone: "+6281234567892" });
+      await relayOrderEvents(db, NOON);
+      expect((await receipts(id)).map((m) => m.to_address)).toEqual(["+6281234567891", "+6281234567892"]);
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567892");
+    });
+
+    it("still saves the number for points when WhatsApp cannot send, and queues no receipt then or later", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      vi.stubEnv("CRM_MESSAGE_SENDER", "off");
+      const id = await counterOrder();
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567893" })).toEqual({ orderId: id, phone: "+6281234567893", receipt: "unavailable" });
+      expect((await db.selectFrom("orders").select("customer_phone").where("id", "=", id).executeTakeFirstOrThrow()).customer_phone).toBe("+6281234567893");
+      expect(await rows(id)).toEqual([]);
+      vi.unstubAllEnvs();
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(id)).toEqual([]);
+    });
+
+    it("needs a public address for the link", async () => {
+      vi.stubEnv("ORDER_BASE_URL", "");
+      const id = await counterOrder();
+      expect(await call("POST", `orders/${id}/receipt`, { phone: "081234567894" })).toMatchObject({ receipt: "unavailable" });
+      expect(await rows(id)).toEqual([]);
+    });
+
+    it("refuses a test order, a bad number and another store's order", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON);
+      const test = await webOrder(null, { testToken: pass.token });
+      const refused = await request("POST", `orders/${test}/receipt`, { phone: "081234567895" });
+      expect(refused.status).toBe(409);
+      expect(refused.json.error).toMatchObject({ code: "invalid_state", details: { reason: "test_order" } });
+      expect(await rows(test)).toEqual([]);
+
+      const id = await counterOrder();
+      expect((await request("POST", `orders/${id}/receipt`, { phone: "12" })).status).toBe(400);
+      expect((await request("POST", `orders/${randomUUID()}/receipt`, { phone: "081234567895" })).status).toBe(404);
+    });
+  });
+
+  describe("the receipt page", () => {
+    it("shows only the receipt, behind the token and the merchant's own address", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await counterOrder();
+      await call("POST", `orders/${id}/receipt`, { phone: "081234567896" });
+      const [row] = await rows(id);
+      const receipt = await getCounterReceipt(db, "nostro-cafe", row.token);
+      expect(receipt).toMatchObject({ phoneMasked: "+62 812-****-7896", order: { id, grandTotal: 40_000, paymentStatus: "paid" } });
+      expect(receipt!.order.items).toEqual([expect.objectContaining({ name: "Kopi Struk", qty: 2, lineTotal: 40_000 })]);
+      // Nothing about the cashier or the member: no staff name, no points, no full number.
+      expect(JSON.stringify(receipt)).not.toMatch(/Budi|6281234567896|points|poin/i);
+      expect(await getCounterReceipt(db, "another-merchant", row.token)).toBeNull();
+      expect(await getCounterReceipt(db, "nostro-cafe", `${row.token.slice(0, -1)}x`)).toBeNull();
+      expect(await getCounterReceipt(db, "nostro-cafe", "short")).toBeNull();
+    });
+  });
+
+  describe("from a web order", () => {
+    const snapshot = (id: string, webReceipts: boolean) => buildOrderSnapshot(db, id, undefined, { webReceipts, now: NOON });
+
+    it("links the status page once it is placed to pay at the counter, when the store sends receipts by WhatsApp", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await webOrder("081234567897");
+      const snap = await snapshot(id, true);
+      expect(snap!.receipts).toEqual([{ phone: "+6281234567897", link: `${BASE}/order/nostro-cafe/status/${id}` }]);
+      await applyOrderSnapshot(crmDb(db), snap!, NOON);
+      await applyOrderSnapshot(crmDb(db), snap!, NOON);
+      expect(await receipts(id)).toEqual([expect.objectContaining({ purpose: "transactional", to_address: "+6281234567897", body: expect.stringContaining(`/order/nostro-cafe/status/${id} ya.`) })]);
+    });
+
+    it("sends nothing while Studio hides the setting, which is how main ships", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await webOrder("081234567898");
+      expect((await buildOrderSnapshot(db, id, undefined, { now: NOON }))!.receipts).toEqual([]);
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(id)).toEqual([]);
+    });
+
+    it("sends nothing without a number, to a store that chose another channel, for an old order or a test order", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      expect((await snapshot(await webOrder(null), true))!.receipts).toEqual([]);
+
+      const id = await webOrder("081234567899");
+      expect((await buildOrderSnapshot(db, id, undefined, { webReceipts: true, now: new Date(NOON.getTime() + 2 * 86_400_000) }))!.receipts).toEqual([]);
+      await db.insertInto("store_settings").values({ store_id: STORE, receipt_channel: "none" }).onConflict((oc) => oc.column("store_id").doUpdateSet({ receipt_channel: "none" })).execute();
+      expect((await snapshot(id, true))!.receipts).toEqual([]);
+      await db.updateTable("store_settings").set({ receipt_channel: null }).where("store_id", "=", STORE).execute();
+
+      const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON);
+      expect(await snapshot(await webOrder("081234567890", { testToken: pass.token }), true)).toBeNull();
+    });
+
+    it("writes in Formal when the merchant's first-order thank-you is Formal", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const { ensureStyleTemplate } = await import("@/server/crm/styles");
+      const formal = await ensureStyleTemplate(crmDb(db), MERCHANT, "auto.first_order.formal");
+      await db
+        .insertInto("crm_automations")
+        .values({ merchant_id: MERCHANT, trigger: "first_order", name: "Terima kasih", template_id: formal.id, is_active: true })
+        .execute();
+      const id = await webOrder("081234567880");
+      await applyOrderSnapshot(crmDb(db), (await snapshot(id, true))!, NOON);
+      expect((await receipts(id))[0].body).toMatch(/^Terima kasih atas pesanan Anda di Nostro Cafe Tebet\. Struk pesanan .+ sebesar Rp40\.000 dapat dilihat di https:\/\/order\.example\.com\/order\/nostro-cafe\/status\/.+\. Terima kasih\.$/);
+    });
+  });
+});

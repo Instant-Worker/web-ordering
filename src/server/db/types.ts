@@ -1440,6 +1440,17 @@ export interface OrderItemVoids {
   wasted: Generated<boolean>;
 }
 
+export interface OrderReceipts {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string;
+  order_id: string;
+  phone: string;
+  requested_by: string | null;
+  store_id: string;
+  token: string;
+}
+
 export interface Orders {
   business_date: Timestamp;
   cancel_reason: string | null;
@@ -2341,6 +2352,7 @@ export interface DB {
   order_feedback: OrderFeedback;
   order_item_voids: OrderItemVoids;
   order_items: OrderItems;
+  order_receipts: OrderReceipts;
   order_status_history: OrderStatusHistory;
   ordering_devices: OrderingDevices;
   orders: Orders;

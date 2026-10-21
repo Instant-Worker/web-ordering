@@ -225,6 +225,7 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
   return ok(approval);
 });
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "orders/:id/receipt", command("order.send_receipt", (body, [id]) => ({ ...body, orderId: id })));
 
 route("GET", "payment-methods", async (env, _params, { device }) => ok(await listCounterPaymentMethods({ db: env.db, device })));
 route("POST", "payments", command("payment.create"));
