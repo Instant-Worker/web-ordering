@@ -8,8 +8,6 @@ import {
   renderBody,
   shiftLabels,
   shortIdr,
-  summaryVariables,
-  SUMMARY_TEMPLATE_TEXT,
   type SummaryFacts,
 } from "@/lib/owner-summary/content";
 
@@ -43,7 +41,7 @@ describe("daily summary content", () => {
     expect(summary.header).toBe("Nostro Cafe · Kamis 15 Okt");
     expect(summary.lines).toHaveLength(6);
     expect(summary.lines[0]).toBe(
-      "Penjualan bersih Rp18,4 jt dari 412 pesanan, naik 8% dari Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
+      "Penjualan bersih *Rp18,4 jt* dari 412 pesanan, naik 8% dari Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
     );
     expect(summary.lines[1]).toMatch(/^RSPI Bintaro turun 22%; Nostro Kemang tutup hari ini\. Lihat https:\/\/servana\.example\.id\/admin\/m\/nostro\/sales\?/);
     // Voided items sit on orders that went through, so the link opens the day's orders, not only cancelled ones.
@@ -54,15 +52,27 @@ describe("daily summary content", () => {
     expect(summary.lines[5]).toBe("Saran: buka shift Nostro Tebet 15.00 di Studio dan tanyakan ke kasirnya sebelum menilai.");
   });
 
-  it("is the template filled with its parameters, so preview, outbox and WhatsApp agree", () => {
+  it("reads as teks-pesan §6: the header in bold, the lines without numbers, and Studio at the end", () => {
     const summary = buildSummary(nostroDay());
-    const values = Object.values(summaryVariables(summary));
-    expect(values).toHaveLength(7);
-    expect(SUMMARY_TEMPLATE_TEXT.replace(/\{\{(\d)\}\}/g, (_, n) => values[Number(n) - 1])).toBe(summary.body);
-    expect(renderBody(summary.header, summary.lines)).toBe(summary.body);
-    // A WhatsApp parameter cannot hold a line break.
-    for (const value of values) expect(value).not.toMatch(/[\n\t]| {4}/);
-    expect(summary.body.split("\n").filter((line) => /^\d\. /.test(line))).toHaveLength(6);
+    expect(renderBody(summary.header, summary.lines, "https://servana.example.id/admin/m/nostro")).toBe(summary.body);
+    const rows = summary.body.split("\n");
+    expect(rows[0]).toBe("*Nostro Cafe · Kamis 15 Okt*");
+    expect(rows[1]).toBe("");
+    expect(rows.slice(2, 8)).toEqual(summary.lines);
+    expect(rows.slice(8)).toEqual(["", "Buka Studio lewat https://servana.example.id/admin/m/nostro untuk detailnya."]);
+    expect(summary.body).not.toMatch(/^\d\. /m);
+    // Each line stays one line, as the rules write it.
+    for (const line of summary.lines) expect(line).not.toMatch(/[\n\t]| {4}/);
+  });
+
+  it("bolds the sales figure and keeps a * in the merchant's name out of the bold marks", () => {
+    const summary = buildSummary(nostroDay({ merchantName: "Nostro *Cafe*" }));
+    expect(summary.body.split("\n")[0]).toBe("*Nostro Cafe · Kamis 15 Okt*");
+    expect(summary.lines[0]).toMatch(/^Penjualan bersih \*Rp18,4 jt\* dari/);
+    // Without Studio's address there is no closing line.
+    const offline = buildSummary(nostroDay({ studioBaseUrl: null }));
+    expect(offline.body).not.toContain("Buka Studio");
+    expect(offline.body.split("\n").at(-1)).toBe(offline.lines.at(-1));
   });
 
   it("never carries text that is not in the facts, such as a cashier's name", () => {
@@ -97,7 +107,7 @@ describe("daily summary content", () => {
       }),
     );
     expect(summary.lines).toEqual([
-      "Penjualan bersih Rp1,8 jt dari 40 pesanan, sama dengan Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
+      "Penjualan bersih *Rp1,8 jt* dari 40 pesanan, sama dengan Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15",
       "Rata-rata per pesanan Rp44 rb.",
       "Tidak ada pesanan atau item yang dibatalkan.",
       "Tidak ada shift kasir yang perlu dilihat.",
@@ -147,7 +157,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
-    expect(several.lines[0]).toMatch(/^Penjualan bersih Rp1 jt dari 10 pesanan, turun 50% dari Kamis lalu; 2 pesanan belum dibayar\./);
+    expect(several.lines[0]).toMatch(/^Penjualan bersih \*Rp1 jt\* dari 10 pesanan, turun 50% dari Kamis lalu; 2 pesanan belum dibayar\./);
     expect(several.lines[1]).toContain("RSPI Bintaro 2 pesanan belum dibayar");
     expect(several.lines[1]).toContain("Nostro Kemang buka tanpa penjualan, perlu dicek (kasir atau internet)");
     expect(several.lines[1]).not.toContain("RSPI Bintaro buka tanpa penjualan");
@@ -172,7 +182,7 @@ describe("daily summary content", () => {
         ],
       }),
     );
-    expect(both.lines[0]).toMatch(/^Penjualan bersih Rp3 jt dari 30 pesanan, Kamis lalu belum ada penjualan\./);
+    expect(both.lines[0]).toMatch(/^Penjualan bersih \*Rp3 jt\* dari 30 pesanan, Kamis lalu belum ada penjualan\./);
     // The store line links to Laporan, where the day's per-store sales are.
     expect(both.lines[1]).toBe("Belum ada pembanding Kamis lalu. Lihat https://servana.example.id/admin/m/nostro/sales?from=2026-10-15&to=2026-10-15");
     expect(both.body).not.toMatch(/±/);
@@ -288,7 +298,8 @@ describe("daily summary content", () => {
       }),
     );
     expect(summary.body.length).toBeLessThanOrEqual(MAX_BODY);
-    expect(summary.lines[0]).toContain("Lihat https://");
+    // The per-line links go first; the closing line always keeps the way into Studio.
+    expect(summary.body).toMatch(/Buka Studio lewat https:\/\/x+\.example\.id\/admin\/m\/nostro untuk detailnya\.$/);
   });
 
   it("leaves links out when Studio's address is unknown", () => {
@@ -311,5 +322,14 @@ describe("daily summary content", () => {
     expect(consentBody("Sari", "Nostro Cafe", "https://servana.example.id/ringkasan-harian/setuju/abc")).toBe(
       "Halo Sari, Nostro Cafe ingin mengirim ringkasan penjualan harian ke nomor ini lewat WhatsApp. Setuju atau tolak di sini: https://servana.example.id/ringkasan-harian/setuju/abc",
     );
+  });
+});
+
+describe("the Ringkasan harian page shows the summary as WhatsApp does (#539, f1-ringkasan-wa)", () => {
+  it("renders *x* as bold in the preview and in the sent list", async () => {
+    const { readFileSync } = await import("node:fs");
+    const page = readFileSync("src/app/admin/(app)/m/[merchant]/ringkasan-harian/page.tsx", "utf8");
+    expect(page).toContain("<WhatsAppText text={preview.content.body} />");
+    expect(page).toContain("<WhatsAppText text={m.body} />");
   });
 });
