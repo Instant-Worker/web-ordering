@@ -28,7 +28,7 @@ import { computeAffinities, getRecommendations, identifySession, recordBehavior,
 import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
 import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -152,7 +152,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
           await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, redeemRequiresVerified });
           for (const verified of [false, true]) {
             const phone = `08123456788${index++}`;
-            if (verified) await markVerified(crm, menu.merchantId, await customerOf(phone), "phone", at(0));
+            if (verified) await markVerified(crm, menu.merchantId, await customerOf(phone), "phone", at(0), ALWAYS_ON_SALE);
             const result = await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 2 }], at: at(0) }), at(0)); // 110.000 → 11
             expect(result.pointsDelta, `switch ${redeemRequiresVerified}, verified ${verified}`).toBe(11);
             expect((await profile(result.customerId!))?.pointsBalance).toBe(11);
@@ -261,7 +261,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await expect(holdPointsForOrder(crm, { merchantId: menu.merchantId, customerId, orderId: crypto.randomUUID(), points: 100, orderSubtotal: 100000, now: at(6) })).rejects.toThrow(
         /Verifikasi/,
       );
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(6));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(6), ALWAYS_ON_SALE);
     });
 
     it("holds, then commits when the order is paid, and gives points back when it is cancelled", async () => {
@@ -460,7 +460,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
 
     it("trades points for a reward voucher", async () => {
       const programId = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Gratis Croissant", discountType: "free_dish", value: 0, freeDishId: menu.dishes.Croissant.id, minSpend: 0, pointsCost: 5, perCustomerLimit: 3 });
-      await markVerified(crm, menu.merchantId, customerId, "phone", at(5));
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(5), ALWAYS_ON_SALE);
       const before = (await profile(customerId, at(5)))!.pointsBalance;
       const reward = await redeemReward(crm, { merchantId: menu.merchantId, customerId, programId, now: at(5) });
       expect(reward.pointsSpent).toBe(5);

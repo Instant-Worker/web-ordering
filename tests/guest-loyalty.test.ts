@@ -18,6 +18,9 @@ import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/progr
 import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
 import { issueVoucher, redeemReward, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
+/** The stamp reward is on sale everywhere: these tests are not about T-31. */
+const ALWAYS_ON_SALE = async (_dishId: string) => true;
+
 vi.mock("server-only", () => ({}));
 
 /*
@@ -243,7 +246,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
   describe("guest sessions", () => {
     it("records when a session was last used, at most every five minutes", async () => {
       const phone = nextPhone();
-      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON });
+      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON, rewardOnSale: ALWAYS_ON_SALE });
       const seen = async () => (await db.selectFrom("crm_guest_sessions").select("last_seen_at").where("phone", "=", phone).executeTakeFirstOrThrow()).last_seen_at;
       expect(await readGuestSession(crm, MERCHANT, session.token, minutes(4))).toMatchObject({ phone, verified: true });
       expect(await seen()).toEqual(NOON);
@@ -366,7 +369,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
     it("shows nothing to an unverified session once the programme asks for verification", async () => {
       const phone = nextPhone();
       await member(phone, 200);
-      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      const session = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON, rewardOnSale: null });
       expect(await loyaltyView(db, SLUG, TAKEAWAY, session.token, true, NOON)).toMatchObject({ session: { verified: false }, member: null });
       expect(await loyaltyView(db, SLUG, TAKEAWAY, "svg_not-a-real-token", true, NOON)).toMatchObject({ session: null, member: null });
     });
@@ -430,7 +433,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       await expect(redeemReward(crm, { merchantId: MERCHANT, customerId: (await member(phone))!, programId: elsewhere, storeId: STORE, now: NOON })).rejects.toThrow(/cabang ini/);
 
       const anywhere = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Hadiah semua toko", pointsCost: 50 });
-      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON, rewardOnSale: null });
       expect(await loyaltyError(redeemGuestReward(db, SLUG, TAKEAWAY, unverified.token, { programId: anywhere, idempotencyKey: randomUUID(), ip: nextIp() }, NOON))).toMatchObject({
         code: "verification_required",
       });
@@ -657,7 +660,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const { code } = await personalVoucher(customerId);
       const items = order([{ dish: "Croissant" }], 0).items;
       expect((await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, null)).voucherError).toMatchObject({ code: "member_required" });
-      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON });
+      const unverified = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: false, now: NOON, rewardOnSale: null });
       expect((await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items, voucherCode: code }, NOON, unverified.token)).voucherError).toMatchObject({ code: "verification_required" });
       // Someone else's personal voucher does not work for a signed-in stranger.
       const stranger = await signIn(nextPhone());

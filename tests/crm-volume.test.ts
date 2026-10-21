@@ -13,7 +13,7 @@ import { FakeMessageSender } from "@/server/crm/messaging";
 import { crmOverview } from "@/server/crm/reports";
 import { getRecommendations, topPairs } from "@/server/crm/recommendations";
 import { buildOrderSnapshot, relayOrderEvents } from "@/server/crm-bridge";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type LineSpec, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -228,7 +228,7 @@ describe.skipIf(!testDatabaseUrl)("CRM with a realistic order history", () => {
         if (phone && random() < 0.06) {
           const id = (await identifyCustomer(crm, menu.merchantId, { phone }, t))!.customerId;
           if (!verified.has(phone)) {
-            await markVerified(crm, menu.merchantId, id, "phone", t);
+            await markVerified(crm, menu.merchantId, id, "phone", t, ALWAYS_ON_SALE);
             verified.add(phone);
           }
           const balance = toInt((await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow()).points_balance);

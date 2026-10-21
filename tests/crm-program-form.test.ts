@@ -232,3 +232,38 @@ describe("Riwayat stempel says stempel and gives stamps no rupiah value (#557 QA
   });
 });
 
+describe("no leftover poin words or levels on Studio screens in stamp mode (#573 U-B, U-C)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+  const CRM = "src/app/admin/(app)/m/[merchant]/crm";
+
+  it("words the customer page's adjust form in the programme's unit, and hides the level badge and ring in stamp mode", () => {
+    const page = read(`${CRM}/customers/[customerId]/page.tsx`);
+    expect(page).not.toContain("<summary>Tambah atau kurangi poin</summary>");
+    expect(page).not.toContain("<span>Jumlah poin</span>");
+    expect(page).toMatch(/Tambah atau kurangi \{words\.unit\}/);
+    expect(page).toMatch(/!stampMode && customer\.tier && <span className="crm-chip"/);
+    expect(page).toMatch(/\{!stampMode && customer\.tier && \(\s*<Ring/);
+  });
+
+  it("counts live stamps on the customer page, as the guest card does (review 5594572092 minor 2)", () => {
+    const page = read(`${CRM}/customers/[customerId]/page.tsx`);
+    expect(page).toMatch(/openStamps\(/);
+    expect(page).toContain("stampProgress(liveStamps, perCard)");
+  });
+
+  it("names the guest button and the history in the programme's unit on Poin & hadiah", () => {
+    const page = read(PAGE);
+    expect(page).not.toMatch(/>Riwayat poin</);
+    expect(page).not.toContain("atau hadiah yang ditukar dengan poin.</p>");
+    expect(page).not.toMatch(/&ldquo;Poin saya&rdquo;/);
+    expect(page).toMatch(/\{words\.history\}<\/Link>/);
+  });
+
+  it("disables a Habis or unsold item in the starter pack's Item lain picker, with the reason (T-31)", () => {
+    expect(read(`${CRM}/_lib/starter.ts`)).toMatch(/loadRewardBlocks\(/);
+    const ui = read(`${CRM}/_ui/StarterPack.tsx`);
+    expect(ui).toMatch(/disabled=\{Boolean\(dish\.blocked\)\}/);
+    expect(ui).toMatch(/dish\.blocked \? `\$\{dish\.name\} \(\$\{dish\.blocked\}\)`/);
+  });
+});
+

@@ -13,6 +13,9 @@ import { startGuestSession } from "@/server/crm/guest";
 import { ensureProgram, PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
 import { issueVoucher, saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
 
+/** The stamp reward is on sale everywhere: these tests are not about T-31. */
+const ALWAYS_ON_SALE = async (_dishId: string) => true;
+
 vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
@@ -442,7 +445,7 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
       const customerId = (await identifyCustomer(crm, MERCHANT, { phone, name: "Rani" }, NOON))!.customerId;
       const programId = await saveVoucherProgram(crm, MERCHANT, null, { ...voucherBase, ...input });
       const voucher = await db.transaction().execute((trx) => issueVoucher(crmDb(trx) as never, { merchantId: MERCHANT, programId, customerId, reason: "manual", now: NOON }));
-      const { token } = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON });
+      const { token } = await startGuestSession(crm, { merchantId: MERCHANT, phone, verified: true, now: NOON, rewardOnSale: ALWAYS_ON_SALE });
       return { phone, token, code: voucher.code };
     }
     const quoteWith = (items: GuestItemInput[], token: string | null, voucherCode: string | null, customerPhone: string | null = null) =>

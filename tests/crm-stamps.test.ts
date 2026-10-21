@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
-import { identifyCustomer } from "@/server/crm/customers";
+import { identifyCustomer, markVerified } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { creditPoints, debitPoints, holdPointsForOrder, listLedger } from "@/server/crm/points";
 import { PROGRAM_DEFAULTS, PROGRAM_MODE_LOCKED, ensureProgram, modeLockedMessage, modeSwitchState, readProgram, saveProgram, saveTiers } from "@/server/crm/program";
@@ -10,7 +10,7 @@ import { ensureMerchantProgram, loadRewardBlocks, stampRewardOnSale } from "@/se
 import { getVoucherProgram, listVoucherPrograms, redeemReward, saveVoucherProgram } from "@/server/crm/vouchers";
 import { guestLoyalty, markPhoneVerified } from "@/server/crm/guest";
 import { STAMP_CARD_FULL_NOTE } from "@/server/crm/stamps";
-import { freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -334,7 +334,7 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       expect(await rewards(menu, customerId)).toHaveLength(0);
       expect(await balance(customerId)).toBe(6); // two full cards, kept for the guest
       const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
-      await markPhoneVerified(crm, menu.merchantId, identity.value, at(7));
+      await markPhoneVerified(crm, menu.merchantId, identity.value, at(7), ALWAYS_ON_SALE);
       expect(await rewards(menu, customerId)).toHaveLength(2);
       expect(await balance(customerId)).toBe(0);
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
@@ -383,7 +383,7 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
       const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(7) });
       expect(view).toMatchObject({ mode: "stamps", stampsPerCard: 4 });
-      expect(view.member?.stampCard).toEqual({ filled: 2, perCard: 4, waitingVerification: false });
+      expect(view.member?.stampCard).toEqual({ filled: 2, perCard: 4, waitingVerification: false, waitingReward: false });
       expect(view.member?.vouchers.map((v) => v.discountType)).toEqual(["free_dish"]);
       expect(view.member?.rewards).toEqual([]);
     });
@@ -395,7 +395,7 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       for (let i = 0; i < 3; i++) customerId = (await visit(menu, phone, at(i))).customerId;
       const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
       const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(4) });
-      expect(view.member?.stampCard).toEqual({ filled: 3, perCard: 3, waitingVerification: true });
+      expect(view.member?.stampCard).toEqual({ filled: 3, perCard: 3, waitingVerification: true, waitingReward: false });
     });
 
     it("refuses paying for an order with stamps", async () => {
@@ -516,7 +516,9 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     expect(await balance(customerId)).toBe(3);
     const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
     const view = await guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now: at(381) });
-    expect(view.member?.stampCard).toEqual({ filled: 1, perCard: 3, waitingVerification: false });
+    expect(view.member?.stampCard).toEqual({ filled: 1, perCard: 3, waitingVerification: false, waitingReward: false });
+    // The chip above the card reads the same live count (review 5594572092, minor 2).
+    expect(view.member?.points).toBe(1);
   });
 
   it("gives the guest no tier and no level-up line in stamp mode (#557 QA S4)", async () => {
@@ -629,6 +631,47 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       expect(await vouchers()).toEqual([{ program_id: program.stampRewardProgramId }]);
       expect(await balance(customerId!)).toBe(1);
       expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    });
+
+    it("tells the guest a full card waits for the reward while it is Habis at the branch (review 5594572092, minor 1)", async () => {
+      const menu = await shop("hadiah-kartu-tunggu-stok");
+      await saveProgram(crm, menu.merchantId, { ...stamps(menu, "Croissant"), stampsPerCard: 3, redeemRequiresVerified: false }, await context(menu));
+      const phone = nextPhone();
+      await soldOut(menu, "Croissant", 0, ["dine_in", "takeaway"]);
+      let customerId = "";
+      for (const day of [0, 1, 2]) {
+        const when = at(day);
+        customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: when }), when, {
+          rewardOnSale: stampRewardOnSale(db, menu.merchantId, menu.storeIds[0]),
+        })).customerId!;
+      }
+      const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+      const view = (storeIndex: number) =>
+        guestLoyalty(crm, {
+          merchantId: menu.merchantId,
+          storeId: menu.storeIds[storeIndex],
+          phone: identity.value,
+          now: at(3),
+          rewardOnSale: stampRewardOnSale(db, menu.merchantId, menu.storeIds[storeIndex]),
+        });
+      expect((await view(0)).member?.stampCard).toEqual({ filled: 3, perCard: 3, waitingVerification: false, waitingReward: true });
+      // At a branch that has it, the card does not say it waits (reverse case).
+      expect((await view(1)).member?.stampCard?.waitingReward).toBe(false);
+    });
+
+    it("checks the reward is on sale when markVerified issues a waiting card (review 5594572092, minor 3)", async () => {
+      const menu = await shop("hadiah-verifikasi-studio");
+      await saveProgram(crm, menu.merchantId, { ...stamps(menu, "Croissant"), stampsPerCard: 3, redeemRequiresVerified: true }, await context(menu));
+      const phone = nextPhone();
+      let customerId = "";
+      for (const day of [0, 1, 2]) customerId = (await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(day) }), at(day))).customerId!;
+      const vouchers = () => crm.selectFrom("crm_vouchers").select("id").where("customer_id", "=", customerId).execute();
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(3), async () => false);
+      expect(await vouchers()).toEqual([]);
+      expect(await balance(customerId)).toBe(3);
+      await markVerified(crm, menu.merchantId, customerId, "phone", at(4), ALWAYS_ON_SALE);
+      expect(await vouchers()).toHaveLength(1);
+      expect(await balance(customerId)).toBe(0);
     });
 
     it("tells a branch where the reward is on sale from one where it is not, and anywhere from nowhere", async () => {
