@@ -16,7 +16,8 @@ import type { StyleTextChannel } from "@/lib/crm/style-text";
  * "Kirim tes" in Isi pesan (#539): the saved text of one style on one channel, filled with sample data,
  * sent at once to the staff member's own address. Nothing is queued and no customer is involved:
  * an email goes to the signed-in account's address, a WhatsApp to their own number that agreed to the
- * daily summary (the #259 rule for samples). The caller resolves the address and checks the rate.
+ * daily summary (the #259 rule for samples). The caller resolves the address and passes the rate as
+ * `spend`, which runs only when a send is attempted.
  */
 
 export const STYLE_TEST_PREFIX = "[Tes] ";
@@ -46,6 +47,11 @@ export interface StyleTestInput {
   now: Date;
   /** Who the email says it is from, and its brand. */
   emailSender: EmailSender | null;
+  /**
+   * Spends one of the person's tests, called once every check has passed and right before the
+   * provider: a refusal here (not connected, unknown text) costs nothing. False means over the limit.
+   */
+  spend?: () => Promise<boolean>;
 }
 
 /** Sends the test, or throws a CrmError the editor shows as written. */
@@ -78,11 +84,15 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   };
   let body = fillMessage(text.body, vars);
   const id = styleTestId(input.merchantId, input.nonce);
+  const spend = async () => {
+    if (input.spend && !(await input.spend())) throw new CrmError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+  };
 
   try {
     if (input.channel === "whatsapp") {
       // A promo goes with the line the owner cannot remove, so the test shows it too.
       if (style.purpose === "marketing") body = withStopLine(body);
+      await spend();
       await sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
       return;
     }
@@ -99,6 +109,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
       orderUrl: input.emailSender?.orderUrl,
       reward: text.body.includes("{{hadiah}}") ? { sentence: vars.hadiah, code: SAMPLE_CODE, summary: rewardSummary(SAMPLE_PROGRAM, voucher)! } : null,
     });
+    await spend();
     await sender.send({
       id,
       channel: "email",
