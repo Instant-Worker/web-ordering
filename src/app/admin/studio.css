@@ -13,6 +13,8 @@
   --studio-muted: #5f5c55;
   --studio-border: #e2ded6;
   --studio-border-strong: #c9c4ba;
+  /* A control's outline: 3:1 or more on surface, page and sunken (WCAG 1.4.11, #599). */
+  --studio-control-border: #8a8478;
   --studio-primary: #1f5c4b;
   --studio-primary-strong: #153f34;
   --studio-primary-soft: #e3efe9;
@@ -498,7 +500,7 @@ form[aria-busy="true"] .admin-button[type="submit"]:disabled::after {
   min-height: 38px;
   background: var(--studio-surface);
   color: var(--studio-ink);
-  border: 1px solid var(--studio-border-strong);
+  border: 1px solid var(--studio-control-border);
   box-shadow: none;
 }
 

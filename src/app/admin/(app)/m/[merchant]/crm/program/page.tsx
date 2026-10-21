@@ -63,7 +63,6 @@ export default async function ProgramPage({
   // A stored cap the form would refuse opens the fold, so the owner sees the field and its note.
   const showAdvanced = advancedOpen(await searchParams) || cap.storedOutside;
   const words = loyaltyWords(program.mode);
-  const stampMode = program.mode === "stamps";
   // The guest's button on the menu: "Stempel saya" for a stamp card (copy.loyalty.stamps.words.open, #573 U-C).
   // Inside the form it follows the mode picked there, saved or not (#587 item 7).
   const guestButton = <ByMode stamps="Stempel saya" points="Poin saya" />;
@@ -92,7 +91,8 @@ export default async function ProgramPage({
   const base = `/admin/m/${slug}/crm`;
 
   return (
-    <>
+    // A wrapper for the mode CSS outside the rules form; `display: contents` keeps the layout (#599).
+    <div className="crm-program-page">
       <header className="crm-head crm-rise">
         <div>
           <h1>Poin & hadiah</h1>
@@ -289,7 +289,9 @@ export default async function ProgramPage({
       <details className="crm-card crm-section crm-rise crm-details" style={{ "--i": 3 } as CSSProperties}>
         <summary>
           <strong>Hadiah lainnya</strong>
-          <span className="admin-muted">{stampMode ? "Kartu gosok" : "Level pelanggan dan kartu gosok"}</span>
+          <span className="admin-muted">
+            <ByMode stamps="Kartu gosok" points="Level pelanggan dan kartu gosok" />
+          </span>
         </summary>
         <div className="crm-details-body">
           <section className="crm-section" aria-labelledby="judul-kartu-gosok">
@@ -299,8 +301,9 @@ export default async function ProgramPage({
             </header>
           </section>
           {/* A stamp card has no levels (ADR-075, #588). */}
-          {!stampMode && (
-          <section className="crm-section" aria-labelledby="judul-level">
+          {/* Levels belong to points: hidden by CSS for a stamp card, saved or only picked (#599). */}
+          {(
+          <section className="crm-section crm-points-only" aria-labelledby="judul-level">
             <header>
               <h3 id="judul-level">Level pelanggan</h3>
               <span className="admin-muted">Level pertama mulai dari Rp0. Pelanggan langsung dipindah saat level diubah.</span>
@@ -367,9 +370,11 @@ export default async function ProgramPage({
       <StarterRuns slug={slug} runs={runs} />
 
       <p className="crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
-        <Link href={`${base}/reports/points`}>{words.history}</Link>
+        <Link href={`${base}/reports/points`}>
+          <ByMode stamps="Riwayat stempel" points="Riwayat poin" />
+        </Link>
       </p>
-    </>
+    </div>
   );
 }
 

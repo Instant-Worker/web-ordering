@@ -33,7 +33,7 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
   const css = read(`${CRM_UI}/crm.css`);
 
   it("hides the other mode's words with the same rule that hides its fields", () => {
-    expect(css).toMatch(/form:has\(input\[name="mode"\]\[value="stamps"\]:checked\) \.crm-points-only,\s*form:has\(input\[name="mode"\]\[value="points"\]:checked\) \.crm-stamps-only \{\s*display: none;/);
+    expect(css).toMatch(/form:has\(input\[name="mode"\]\[value="stamps"\]:checked\) \.crm-points-only,\s*form:has\(input\[name="mode"\]\[value="points"\]:checked\) \.crm-stamps-only,[\s\S]*?\{\s*display: none;/);
     expect(page).toMatch(/function ByMode[\s\S]*className="crm-stamps-only"[\s\S]*className="crm-points-only"/);
   });
 
@@ -51,9 +51,14 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
     expect(page).not.toMatch(/name="pointValue"[^/]*required/);
   });
 
-  it("has no levels under Hadiah lainnya for a stamp card", () => {
-    expect(page).toContain('{stampMode ? "Kartu gosok" : "Level pelanggan dan kartu gosok"}');
-    expect(page).toMatch(/\{!stampMode && \(\s*<section className="crm-section" aria-labelledby="judul-level">/);
+  it("has no levels under Hadiah lainnya for a stamp card, saved or only picked (#599)", () => {
+    expect(page).toContain('<ByMode stamps="Kartu gosok" points="Level pelanggan dan kartu gosok" />');
+    expect(page).toContain('<section className="crm-section crm-points-only" aria-labelledby="judul-level">');
+    expect(page).toContain('<ByMode stamps="Riwayat stempel" points="Riwayat poin" />');
+    // The mode CSS reaches past the rules form, on this page only.
+    expect(page).toContain('<div className="crm-program-page">');
+    expect(css).toMatch(/\.crm-program-page:has\(input\[name="mode"\]\[value="stamps"\]:checked\) \.crm-points-only,/);
+    expect(css).toMatch(/\.crm-program-page \{\s*display: contents;/);
   });
 
   it("says where a points reward is made, until points mode has its own field (#558)", () => {
@@ -74,5 +79,24 @@ describe("customer list and detail in stamp mode (#579 item 2)", () => {
     const detail = read(`${CRM_UI}/customers/[customerId]/page.tsx`);
     expect(detail).toContain("{words.unit} hangus, voucher dibatalkan.");
     expect(detail).not.toContain("poin hangus, voucher dibatalkan");
+  });
+});
+
+describe("Kirim pesan after #593's smoke (#599)", () => {
+  const page = read(`${CRM_UI}/messages/page.tsx`);
+
+  it("does not offer the Poin mau hangus and Naik level texts for a stamp card", () => {
+    const hidden = /^auto\.(points_expiring|tier_upgraded)\./;
+    expect(page).toContain("const STAMP_HIDDEN_TEXTS = /^auto\\.(points_expiring|tier_upgraded)\\./;");
+    expect(page).toContain('crmProgram.mode === "stamps" ? allStyleTexts.filter((t) => !STAMP_HIDDEN_TEXTS.test(t.key)) : allStyleTexts');
+    expect(["auto.points_expiring.santai", "auto.tier_upgraded.formal"].every((k) => hidden.test(k))).toBe(true);
+    expect(["auto.first_order.santai", "promo.loyal.santai"].some((k) => hidden.test(k))).toBe(false);
+  });
+
+  it("shows no comparison for a promo nobody was held back from, and a Kedaluwarsa row", () => {
+    expect(page).toMatch(/if \(report\.holdout\.customers === 0\) \{[\s\S]*Tanpa kelompok pembanding/);
+    expect(page).toContain('{ label: "Kedaluwarsa, tidak dikirim", value: c.expired');
+    expect(page).toContain("value: c.suppressed - c.expired");
+    expect(page).toContain("`Tidak diukur: di bawah ${HOLDOUT_MIN_GROUP} penerima, semua dikirimi`");
   });
 });

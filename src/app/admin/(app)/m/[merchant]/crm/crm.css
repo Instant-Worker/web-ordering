@@ -2060,7 +2060,10 @@
   opacity: 0.7;
 }
 form:has(input[name="mode"][value="stamps"]:checked) .crm-points-only,
-form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
+form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
+/* Outside the rules form on the same page too: "Hadiah lainnya" and the history link (#599). */
+.crm-program-page:has(input[name="mode"][value="stamps"]:checked) .crm-points-only,
+.crm-program-page:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   display: none;
 }
 @media (max-width: 520px) {
@@ -2496,4 +2499,13 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   .crm-texts-main > .crm-texts-edit[data-system] {
     grid-column: 1 / -1;
   }
+}
+
+/* "Matikan" in the starter toast lands here: clear of the sticky header on a phone (#599). */
+#pesan-otomatis {
+  scroll-margin-top: 150px;
+}
+
+.crm-program-page {
+  display: contents;
 }

@@ -218,3 +218,17 @@ describe("customer beside the list on a laptop (#587 point 3)", () => {
     expect(page).not.toMatch(/crm-hide-panel[^"]*">\s*Terakhir datang/);
   });
 });
+
+describe("the quiet button's outline (#599)", () => {
+  it("is 3:1 or more against the card, the page and its hover background (WCAG 1.4.11)", () => {
+    const border = resolveVar("var(--studio-control-border)");
+    for (const bg of ["var(--studio-surface)", "var(--studio-bg)", "var(--studio-sunken)"]) expect(contrast(border, resolveVar(bg)), bg).toBeGreaterThanOrEqual(3);
+    expect(readFileSync(path.join(ROOT, "src/app/admin/studio.css"), "utf8")).toMatch(/\.admin-button-quiet \{[^}]*border: 1px solid var\(--studio-control-border\);/);
+  });
+});
+
+describe("Matikan's target clears the sticky header (#599)", () => {
+  it("gives Pesan otomatis a scroll margin", () => {
+    expect(readFileSync(path.join(ROOT, "src/app/admin/(app)/m/[merchant]/crm/crm.css"), "utf8")).toMatch(/#pesan-otomatis \{\s*scroll-margin-top: 150px;/);
+  });
+});
