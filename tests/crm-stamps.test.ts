@@ -530,6 +530,25 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
     expect(view.member).toMatchObject({ tier: null, nextTier: null });
   });
 
+  it("tells the guest how many stamps expire on the earliest day, and only within 30 days (PM CRM on QA S4 item 5)", async () => {
+    const menu = await merchant("stempel-hangus");
+    await saveProgram(crm, menu.merchantId, stamps(menu), { dishes: dishes(menu) });
+    const phone = nextPhone();
+    // Two stamps on one day (11.00 and 14.00 WIB), one the next day: 12 months each.
+    for (const when of [at(0), new Date(at(0).getTime() + 3 * 3_600_000), at(1)]) {
+      await applyOrderSnapshot(crm, orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: when }), when);
+    }
+    const customerId = (await identifyCustomer(crm, menu.merchantId, { phone }, at(1)))!.customerId;
+    const identity = await crm.selectFrom("crm_identities").select("value").where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow();
+    const view = (now: Date) => guestLoyalty(crm, { merchantId: menu.merchantId, storeId: menu.storeIds[0], phone: identity.value, now });
+    // 2027-09-30, five days before the first two expire on 5 Oct 2027.
+    const soon = (await view(at(360))).member?.nextExpiry;
+    expect(soon?.points).toBe(2);
+    expect(soon?.expiresAt.toISOString().slice(0, 10)).toBe("2027-10-05");
+    // More than 30 days away: no line.
+    expect((await view(at(300))).member?.nextExpiry).toBeNull();
+  });
+
   describe("the reward item must be on sale (T-31, PM CRM 2026-10-20 22:49)", () => {
     /** Tebet and Blok M sell dine-in and takeaway. */
     async function shop(slug: string) {

@@ -174,3 +174,11 @@ describe("no points words in stamp mode on the guest pages (#557 QA S4)", () => 
   });
 });
 
+describe("the stamp expiry line (PM CRM on QA S4 item 5)", () => {
+  it("reads \"{jumlah} stempel hangus {tanggal}\"", () => {
+    expect(copy.loyalty.stamps.expiring("2", "15 Des")).toBe("2 stempel hangus 15 Des");
+    const html = render("stamps", { ...member({ filled: 4, perCard: 9, waitingVerification: false }), nextExpiry: { points: 2, expiresAt: "2026-12-15T00:00:00.000Z" } });
+    expect(html).toContain("2 stempel hangus 2026-12-15");
+  });
+});
+
