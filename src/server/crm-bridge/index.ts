@@ -16,6 +16,7 @@ import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summa
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
+import { dueReceipts } from "@/server/receipts/due";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
 /**

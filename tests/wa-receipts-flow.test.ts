@@ -6,6 +6,7 @@ import { Client, Pool } from "pg";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
+import { ALWAYS_ON_SALE } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 
@@ -214,8 +215,8 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       const id = await webOrder("081234567897");
       const snap = await snapshot(id, true);
       expect(snap!.receipts).toEqual([{ phone: "+6281234567897", link: `${BASE}/order/nostro-cafe/status/${id}` }]);
-      await applyOrderSnapshot(crmDb(db), snap!, NOON);
-      await applyOrderSnapshot(crmDb(db), snap!, NOON);
+      await applyOrderSnapshot(crmDb(db), snap!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
+      await applyOrderSnapshot(crmDb(db), snap!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
       expect(await receipts(id)).toEqual([expect.objectContaining({ purpose: "transactional", to_address: "+6281234567897", body: expect.stringContaining(`/order/nostro-cafe/status/${id} ya.`) })]);
     });
 
@@ -250,7 +251,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         .values({ merchant_id: MERCHANT, trigger: "first_order", name: "Terima kasih", template_id: formal.id, is_active: true })
         .execute();
       const id = await webOrder("081234567880");
-      await applyOrderSnapshot(crmDb(db), (await snapshot(id, true))!, NOON);
+      await applyOrderSnapshot(crmDb(db), (await snapshot(id, true))!, NOON, { rewardOnSale: ALWAYS_ON_SALE });
       expect((await receipts(id))[0].body).toMatch(/^Terima kasih atas pesanan Anda di Nostro Cafe Tebet\. Struk pesanan .+ sebesar Rp40\.000 dapat dilihat di https:\/\/order\.example\.com\/order\/nostro-cafe\/status\/.+\. Terima kasih\.$/);
     });
   });

@@ -160,6 +160,9 @@ const RECEIPT_BODIES: Record<AutomationStyle, string> = {
   formal: "Terima kasih atas pesanan Anda di {{cabang}}. Struk pesanan {{no_pesanan}} sebesar {{total}} dapat dilihat di {{link}}. Terima kasih.",
 };
 
+/** The approved email subject for both styles (teks-pesan.md section 3). */
+const RECEIPT_SUBJECT = "Struk pesanan {{no_pesanan}} di {{cabang}}";
+
 export const receiptStyleKey = (style: AutomationStyle) => `receipt.order.${style}`;
 
 export const promoStyleKey = (kind: PromoKind, style: PromoStyle) => `promo.${kind}.${style}`;
@@ -193,9 +196,10 @@ export const MESSAGE_STYLES: readonly MessageStyle[] = [
   ),
   ...(Object.keys(RECEIPT_BODIES) as AutomationStyle[]).map((style) => ({
     key: receiptStyleKey(style),
-    label: `Struk WhatsApp · ${STYLE_LABELS[style]}`,
+    label: `Struk digital · ${STYLE_LABELS[style]}`,
     purpose: "transactional" as const,
     body: RECEIPT_BODIES[style],
+    subject: RECEIPT_SUBJECT,
   })),
 ];
 

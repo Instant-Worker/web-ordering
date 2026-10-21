@@ -58,6 +58,8 @@ const AUTO_ITEMS: Record<string, string> = {
   points_expiring: "Poin mau hangus",
   tier_upgraded: "Naik level",
 };
+// The digital receipt (#402): sent after a paid order, so it sits with the automatic messages.
+const RECEIPT_ITEMS: Record<string, string> = { order: "Struk digital" };
 const STYLE_NAMES: Record<string, string> = { santai: "Santai", singkat: "Singkat", formal: "Formal" };
 const STYLE_ORDER = ["santai", "singkat", "formal"];
 
@@ -76,6 +78,7 @@ function itemsOf(texts: readonly EditorText[]): Item[] {
   for (const [group, prefix, labels] of [
     ["Promo", "promo", PROMO_ITEMS],
     ["Pesan otomatis", "auto", AUTO_ITEMS],
+    ["Pesan otomatis", "receipt", RECEIPT_ITEMS],
   ] as const) {
     for (const [kind, label] of Object.entries(labels)) {
       const styles = STYLE_ORDER.filter((s) => keys.includes(`${prefix}.${kind}.${s}`));

@@ -14,6 +14,7 @@ import { fillStampCards, type RewardOnSale } from "./stamps";
 import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { onOrderApplied } from "./messaging";
+import { queueReceipts } from "./receipts";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
 /** Payment states in which the order's money is settled or promised, so held points and vouchers become final. */
@@ -242,6 +243,8 @@ export async function applyOrderSnapshot(
         senderName: snapshot.senderName,
       });
     }
+    // WhatsApp receipts the ordering side found due (#402), to the number typed for this order.
+    if (customerId) await queueReceipts(trx, { snapshot, customerId, now });
 
     return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };
   });

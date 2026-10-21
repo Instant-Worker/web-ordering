@@ -270,6 +270,11 @@ interface EnqueueInput {
   skipPromoCap?: boolean;
   /** Who the message is from ({{cabang}}): one name, or the merchant's names by store (ADR-069). */
   sender?: string | SenderNames;
+  /**
+   * The address this message goes to instead of the customer's own: a receipt goes to the number
+   * typed for that order (#402), which may not be the customer's verified one.
+   */
+  toAddress?: string;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -353,14 +358,16 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
 
   if (template.approvalStatus !== "approved") return suppress("template_not_approved");
 
-  const address = await trx
-    .selectFrom("crm_identities")
-    .select("value")
-    .where("customer_id", "=", input.customerId)
-    .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
-    .orderBy(sql`verified_at IS NULL`)
-    .orderBy("created_at", "desc")
-    .executeTakeFirst();
+  const address = input.toAddress
+    ? { value: input.toAddress }
+    : await trx
+        .selectFrom("crm_identities")
+        .select("value")
+        .where("customer_id", "=", input.customerId)
+        .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
+        .orderBy(sql`verified_at IS NULL`)
+        .orderBy("created_at", "desc")
+        .executeTakeFirst();
   if (!address) return suppress("no_address");
   // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
   if (template.channel === "email") {

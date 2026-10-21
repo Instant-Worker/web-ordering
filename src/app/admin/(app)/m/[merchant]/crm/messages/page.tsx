@@ -217,7 +217,7 @@ function editorSample(sender: string, now: Date): EditorSample {
   const program = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
   const until = formatDateId(expiresAt);
   return {
-    values: { nama: "Rani", cabang: sender, kode_voucher: code, berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver" },
+    values: { nama: "Rani", cabang: sender, kode_voucher: code, berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", no_pesanan: "A-012", total: formatIdr(40_000), link: `${SAMPLE_SITE}/struk` },
     rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
     rewardEmail: rewardSentence(program, { code, expiresAt }),
     code,
