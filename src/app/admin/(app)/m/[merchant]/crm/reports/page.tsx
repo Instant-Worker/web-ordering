@@ -46,17 +46,21 @@ export default async function MemberReportPage({
   const query = await searchParams;
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  // The programme first: a stamp card's filters drop levels (Hermes on #604).
-  const program = await ensureMerchantProgram(getDb(), access.merchantId);
+  // The programme comes before the report: a stamp card's filters drop levels (Hermes on #604). What does
+  // not need it is read alongside, so the report costs no extra round trip (nit on #609).
+  // The file is the owner\'s alone (#550); the route refuses everyone else too.
+  const [program, storeNames, mayExport] = await Promise.all([
+    ensureMerchantProgram(getDb(), access.merchantId),
+    loadStoreNames(getDb(), access.merchantId),
+    customerExportAllowed(access),
+  ]);
   const filters = parseMemberFilters(query, program.mode);
   const page = parsePage(query);
   const mayShowContact = canSeeFullContact(access);
-  // The file is the owner\'s alone (#550); the route refuses everyone else too.
-  const mayExport = await customerExportAllowed(access);
   const fullContact = fullContactAllowed(access, wantsFullContact(query));
-  const [tiers, storeNames, result] = await Promise.all([
+  // Levels after the programme, which creates them on a first visit.
+  const [tiers, result] = await Promise.all([
     listTiers(crm, access.merchantId),
-    loadStoreNames(getDb(), access.merchantId),
     listMemberReport(crm, access.merchantId, filters, { scope: storeScope, page, pageSize: PAGE_SIZE }),
   ]);
   // A stamp card's ledger counts stamps and has no levels (#601 sweep).

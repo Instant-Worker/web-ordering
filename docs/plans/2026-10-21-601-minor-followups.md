@@ -85,3 +85,11 @@ Asked by the owner's rule of one PR per family, before QA.
 Tests: `tests/crm-quick-promo.test.ts` (campaign-form matrix, email comparison group, source guard), `tests/crm-live-stamps.test.ts` (both modes). Mutation-checked.
 
 Found on the way and fixed with it: `drawCampaignHoldout` drew an email campaign's comparison group from WhatsApp-eligible customers, so the count the form is checked on and the draw at send were different people. It now draws on the send's channel.
+
+## Hermes's review of 7dd88827 (5606762688)
+
+1. **Major, the struk link check.** `BOTH_SIDES_SPACED` read the whole `LINK_TLDS` list, so "Terima kasih . info menu ada di papan" was refused and a saved struk text fell back to the default at send. Every rule that reads an ending across a space now draws from one curated set, `SPACED_ENDINGS`; the long list applies only to an address written whole. `tests/fixtures/struk-sentences.ts` holds 24 ordinary struk sentences that must pass every rule. Run against main, 7dd88827 and this head: main refused 2 of them ("Terima kasih .info menu …", "Terima kasih .menu baru …", a space before the dot only), 7dd88827 refused 19, this head refuses none.
+2. **Minor, badges.** A space before each "draf", "draf menunggu" and "diubah" mark, so the button's name reads "Email draf".
+3. **Minor, doc comment.** `STAMP_MODE_REFUSAL` moved above `cashierRefusal`'s doc block.
+4. **Nit, report page.** The programme, store names and export permission are read together, then the levels and the report.
+- Advice on `consumeRateOnce`: its doc comment now says the provider's idempotency key is what stops a repeat going out twice.

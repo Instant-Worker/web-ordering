@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
 import { STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
+import { STRUK_SENTENCES } from "./fixtures/struk-sentences";
 import {
   RECEIPT_TOKEN_LENGTH,
   counterReceiptLink,
@@ -264,6 +265,20 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       ["Cek kopi. com ya.", false],
     ];
     for (const [extra, link] of rows) expect(refused(extra), extra).toBe(link ? "Struk tidak boleh berisi promo atau link." : null);
+  });
+
+  it("reads ordinary struk sentences as sentences, whatever spaces sit around their full stops (Hermes on #609)", () => {
+    // Before this, a dot spaced on both sides read the whole LINK_TLDS list, so "Terima kasih . info
+    // menu" was refused and a saved struk text fell back to the default at send. Every spaced rule now
+    // reads the curated SPACED_ENDINGS only.
+    for (const sentence of STRUK_SENTENCES) {
+      expect(refused(sentence), sentence).toBeNull();
+      expect(receiptTextError(null, sentence), sentence).toBeNull();
+    }
+    // The links the spaced rules were written for still read as links.
+    for (const link of ["Mampir ke kopi . id", "Mampir ke kopi . com ya.", "Cek kopi .COM ya.", "Cek bit .ly ya.", "Cek bit . ly", "Cek kopi .net/menu"]) {
+      expect(refused(link), link).toBe("Struk tidak boleh berisi promo atau link.");
+    }
   });
 
   it("leaves addresses, amounts and abbreviations with a slash alone", () => {

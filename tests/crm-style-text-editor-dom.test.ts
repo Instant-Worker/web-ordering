@@ -327,7 +327,9 @@ describe("Isi pesan editor (#539)", () => {
         expect(item.textContent).toContain("draf menunggu");
         expect([...host.querySelectorAll("option")].some((o) => o.textContent?.includes("(draf menunggu)"))).toBe(true);
         const emailButton = [...host.querySelectorAll<HTMLButtonElement>(".crm-seg button")].find((b) => b.textContent?.startsWith("Email"))!;
-        expect(emailButton.textContent).toBe("Emaildraf");
+        // A space before the mark: the button's name reads "Email draf", not "Emaildraf" (Hermes on #609).
+        expect(emailButton.textContent).toBe("Email draf");
+        expect(item.textContent).toMatch(/ draf menunggu$/);
         expect([...host.querySelectorAll<HTMLButtonElement>(".crm-seg button")].find((b) => b.textContent?.startsWith("WhatsApp"))!.textContent).toBe("WhatsApp");
         await act(async () => emailButton.click());
         const box = host.querySelector(".crm-texts-conflict")!;

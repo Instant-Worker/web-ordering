@@ -502,8 +502,9 @@ export function StyleTextEditor({
                 onClick={() => pick(() => (setItemId(it.id), setSystemId(null)))}
               >
                 <span>{it.label}</span>
-                {editedItem(it) && <span className="crm-texts-badge">diubah</span>}
-                {waitingItem(it) && <span className="crm-texts-badge">draf menunggu</span>}
+                {/* A space before each mark, so a screen reader says "Ulang tahun diubah", not one word (Hermes on #609). */}
+                {editedItem(it) && <> <span className="crm-texts-badge">diubah</span></>}
+                {waitingItem(it) && <> <span className="crm-texts-badge">draf menunggu</span></>}
               </button>
             ))}
         </div>
@@ -584,7 +585,7 @@ export function StyleTextEditor({
                   {(["whatsapp", "email"] as const).map((c) => (
                     <button key={c} type="button" aria-pressed={channel === c} onClick={() => pick(() => setChannel(c))}>
                       {c === "whatsapp" ? "WhatsApp" : "Email"}
-                      {waitsIn([c], item.styles.map(item.keyOf)) && <span className="crm-texts-badge">draf</span>}
+                      {waitsIn([c], item.styles.map(item.keyOf)) && <> <span className="crm-texts-badge">draf</span></>}
                     </button>
                   ))}
                 </div>
@@ -592,7 +593,7 @@ export function StyleTextEditor({
                   {item.styles.map((s) => (
                     <button key={s} type="button" className="crm-texts-chip" aria-pressed={activeStyle === s} onClick={() => pick(() => setStyle(s))}>
                       {STYLE_NAMES[s]}
-                      {waitsIn([channel], [item.keyOf(s)]) && <span className="crm-texts-badge">draf</span>}
+                      {waitsIn([channel], [item.keyOf(s)]) && <> <span className="crm-texts-badge">draf</span></>}
                     </button>
                   ))}
                 </div>

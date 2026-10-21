@@ -329,12 +329,13 @@ export type MemberView =
 
 const rp = (value: number) => `Rp${value.toLocaleString("id-ID")}`;
 
+/** A reward tapped while the programme is a stamp card (Hermes on #607): stamps buy nothing from the catalogue (ADR-075). */
+export const STAMP_MODE_REFUSAL = "Program ini memakai kartu stempel: voucher keluar sendiri saat kartu penuh, tidak ditukar dengan poin.";
+
 /**
  * A voucher or reward refusal in the cashier's words (M5 on #607). CRM's own sentences are written for
  * the guest ("ke keranjang", "Masuk dengan nomor HP"); the till names what to do at the till.
  */
-/** A reward tapped while the programme is a stamp card (Hermes on #607): stamps buy nothing from the catalogue (ADR-075). */
-export const STAMP_MODE_REFUSAL = "Program ini memakai kartu stempel: voucher keluar sendiri saat kartu penuh, tidak ditukar dengan poin.";
 
 export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number }): string {
   switch (code) {
@@ -502,7 +503,7 @@ async function whatWouldRefuse(
     return check.ok ? null : { reason: check.code, why: cashierRefusal(check.code, check.reason, { subtotal }) };
   }
   const r = what.reward;
-  if (!r.affordable) return { reason: "points", why: `Poin kurang: perlu ${r.pointsCost.toLocaleString("id-ID")} poin.` };
+  if (!r.affordable) return { reason: "points", why: pointsShortRefusal(r.pointsCost) };
   // The voucher a reward buys does not exist yet, so its programme is checked against the order.
   const program = await getVoucherProgram(c, device.merchantId, r.programId);
   if (!program) return { reason: "not_found", why: "Hadiah ini sedang tidak tersedia." };
@@ -606,6 +607,12 @@ async function redeemable(ctx: CounterContext, orderId: string) {
 /** Why a second member voucher is refused, wherever the till asks. */
 export const ONE_VOUCHER_REFUSAL = "Pesanan ini sudah memakai voucher pelanggan. Satu voucher per pesanan.";
 
+/** Why a member voucher waits while the order carries a bill promo (ADR-035). Quoted in docs/COUNTER_API.md. */
+export const BILL_PROMO_REFUSAL = "Pesanan ini sudah memakai promo. Voucher pelanggan tidak bisa digabung dengan promo.";
+
+/** Why a reward the member cannot afford is refused. Quoted in docs/COUNTER_API.md. */
+export const pointsShortRefusal = (cost: number) => `Poin kurang: perlu ${cost.toLocaleString("id-ID")} poin.`;
+
 /** One bill-level discount per order: a member's voucher or a bill promo, never both (ADR-035). */
 async function secondVoucherRefusal(db: Kysely<DB>, orderId: string): Promise<Refusal | null> {
   if (await memberDiscount(db, orderId)) {
@@ -621,7 +628,7 @@ async function secondVoucherRefusal(db: Kysely<DB>, orderId: string): Promise<Re
     .where("promotion_id", "is not", null)
     .where("order_item_id", "is", null)
     .executeTakeFirst();
-  if (billPromo) return { reason: "bill_promo", why: "Pesanan ini sudah memakai promo. Voucher pelanggan tidak bisa digabung dengan promo." };
+  if (billPromo) return { reason: "bill_promo", why: BILL_PROMO_REFUSAL };
   return null;
 }
 

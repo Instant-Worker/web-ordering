@@ -204,7 +204,9 @@ export interface RateSpend {
  * the first call with `once` counts, a repeat in the same window is allowed without counting again
  * (QA on #600: the same nonce counted twice). The key is kept beside the count, under the same lock.
  * `release` gives the action and its key back, so a send the provider refused costs nothing (Hermes
- * on #600).
+ * on #600). A repeat under the same key is not counted, so what stops it going out twice is the
+ * provider's idempotency key made from the same nonce (`styleTestId`, sent to OpenWA and Resend): a
+ * change to how either key is made changes what the hourly cap promises (Hermes on #609).
  */
 export async function consumeRateOnce(
   db: Kysely<DB>,
