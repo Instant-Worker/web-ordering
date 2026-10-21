@@ -260,6 +260,11 @@ export const CUSTOMER_FILTERS: readonly { key: CustomerFilter; label: string; no
   { key: "birthday", label: "Ulang tahun bulan ini" },
 ];
 
+/** The chips a programme offers: a stamp card has no levels, so no "Level tertinggi" (#579 item 2). */
+export function customerFiltersFor(mode: string): readonly { key: CustomerFilter; label: string; note?: string }[] {
+  return mode === "stamps" ? CUSTOMER_FILTERS.filter((f) => f.key !== "top_level") : CUSTOMER_FILTERS;
+}
+
 /**
  * Customer `c` matches a Daftar pelanggan chip. The one predicate behind the list and its download
  * ("Unduh daftar", review of #511), so the file always holds the rows on screen. "Lama tidak datang"

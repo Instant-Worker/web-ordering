@@ -1,9 +1,9 @@
 import { sql } from "kysely";
 import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
-import { CUSTOMER_FILTERS, customerFilterCondition, customerSearch, type CustomerFilter } from "./customers";
+import { customerFilterCondition, customerFiltersFor, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
-import { LEDGER_LABELS, loyaltyWords } from "./labels";
+import { ledgerLabels, loyaltyWords } from "./labels";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
@@ -105,8 +105,14 @@ export interface MemberFilters {
 
 export const DEFAULT_MEMBER_SORT: Pick<MemberFilters, "sort" | "dir"> = { sort: "last_visit", dir: "desc" };
 
-export function parseMemberFilters(params: ReportParams): MemberFilters {
-  const sort = MEMBER_SORTS.find((s) => s === read(params, "sort"));
+/**
+ * The report's filters from the URL. A stamp card has no levels, so a level, the "Level tertinggi"
+ * chip and the level sort in the URL are ignored as the screen hides them (Hermes on #604): a stale
+ * link or bookmark cannot filter or order a stamp card's list by levels it does not use.
+ */
+export function parseMemberFilters(params: ReportParams, mode = "points"): MemberFilters {
+  const levels = mode !== "stamps";
+  const sort = MEMBER_SORTS.find((s) => s === read(params, "sort") && (levels || s !== "tier"));
   const dir = read(params, "dir");
   let joinedFrom = parseDay(read(params, "joined_from"));
   let joinedTo = parseDay(read(params, "joined_to"));
@@ -115,7 +121,7 @@ export function parseMemberFilters(params: ReportParams): MemberFilters {
   const [spendMin, spendMax] = orderedRange(parseAmount(read(params, "spend_min")), parseAmount(read(params, "spend_max")));
   return {
     search: parseSearch(read(params, "q")),
-    tierId: parseId(read(params, "tier")),
+    tierId: levels ? parseId(read(params, "tier")) : undefined,
     storeId: parseId(read(params, "store")),
     joinedFrom,
     joinedTo,
@@ -123,7 +129,7 @@ export function parseMemberFilters(params: ReportParams): MemberFilters {
     pointsMax,
     spendMin,
     spendMax,
-    filter: CUSTOMER_FILTERS.find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
+    filter: customerFiltersFor(mode).find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
     sort: sort ?? DEFAULT_MEMBER_SORT.sort,
     dir: sort ? (dir === "asc" ? "asc" : "desc") : DEFAULT_MEMBER_SORT.dir,
   };
@@ -302,6 +308,8 @@ export interface ExportOptions {
   unitTitle?: string;
   /** False for a stamp card, which has no levels: the member CSV has no Level column (QA on #604). */
   levels?: boolean;
+  /** What each ledger kind is called: "Dapat stempel dari pesanan" for a stamp card (Hermes on #604). */
+  kindLabels?: Record<string, string>;
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
@@ -310,8 +318,8 @@ export interface ExportOptions {
  * and no Level column for a stamp card, which has no levels (QA and Hermes on #604). The export route
  * and the tests both read it, so the file a merchant downloads is the one the tests check.
  */
-export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels">> {
-  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps" };
+export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels" | "kindLabels">> {
+  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps", kindLabels: ledgerLabels(mode) };
 }
 
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
@@ -558,7 +566,7 @@ export async function pointLedgerCsv(db: CrmConn, merchantId: string, filters: P
       wibDateTime(r.createdAt),
       exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
-      LEDGER_LABELS[r.kind] ?? r.kind,
+      (options.kindLabels ?? ledgerLabels("points"))[r.kind] ?? r.kind,
       r.points,
       r.orderNo,
       r.storeId ? options.storeName(r.storeId) : "",

@@ -22,7 +22,7 @@ import { getDb } from "@/server/db/client";
 import { loyaltyWords } from "@/server/crm/labels";
 import { CountUp } from "../../_ui/CountUp";
 import { ExportLink, ReportPager } from "../../_ui/ReportParts";
-import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
+import { formatDate, formatDateTime, formatIdr, formatNumber, ledgerLabels } from "../../_ui/format";
 
 /** "Riwayat stempel" for a stamp card, in the browser title too (PM CRM on #604). */
 export async function generateMetadata({ params }: { params: Promise<{ merchant: string }> }): Promise<Metadata> {
@@ -74,6 +74,7 @@ export default async function PointsReportPage({
   ]);
   // Stamp mode (#405) names the same ledger in stempel.
   const words = loyaltyWords(program?.mode ?? "points");
+  const kindLabel = ledgerLabels(program?.mode ?? "points");
 
   const crmBase = `/admin/m/${slug}/crm`;
   const base = `${crmBase}/reports/points`;
@@ -105,7 +106,7 @@ export default async function PointsReportPage({
     ? [
         outstandingCard,
         {
-          label: LEDGER_LABELS[filters.kind],
+          label: kindLabel[filters.kind],
           // Signed, as the ledger shows it: redeem, expire and reverse take points away.
           value: summary.byKind[filters.kind].points,
           note: `${transactions(filters.kind)} dalam periode`,
@@ -127,7 +128,7 @@ export default async function PointsReportPage({
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
-              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. ${words.title} beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
+              ? `Hanya jenis "${kindLabel[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. ${words.title} beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
               : `Penyesuaian staf ${signed(summary.adjusted)} ${words.unit}, ditarik karena batal atau refund ${formatNumber(summary.reversed)} ${words.unit}.`}
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola."}
           </p>
@@ -165,7 +166,7 @@ export default async function PointsReportPage({
               <option value="">Semua jenis</option>
               {LEDGER_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
-                  {LEDGER_LABELS[kind]}
+                  {kindLabel[kind]}
                 </option>
               ))}
             </select>
@@ -238,7 +239,7 @@ export default async function PointsReportPage({
                     </td>
                     <td>
                       <span className="crm-status" data-tone={KIND_TONES[r.kind] || undefined}>
-                        {LEDGER_LABELS[r.kind] ?? r.kind}
+                        {kindLabel[r.kind] ?? r.kind}
                       </span>
                     </td>
                     <td className={`crm-num ${r.points > 0 ? "crm-plus" : r.points < 0 ? "crm-minus" : ""}`}>{signed(r.points)}</td>

@@ -33,7 +33,7 @@ import { Ring } from "../../_ui/Charts";
 import { GiveVoucher } from "../../_ui/GiveVoucher";
 import { CountUp } from "../../_ui/CountUp";
 import {
-  LEDGER_LABELS,
+  ledgerLabels,
   MESSAGE_STATUS,
   SOURCE_LABELS,
   suppressedReasonLabel,
@@ -250,7 +250,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                       <li key={entry.id} style={{ "--i": i } as CSSProperties}>
                         <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
                         <span>
-                          <strong>{entry.kind === "earn" ? words.earn : (LEDGER_LABELS[entry.kind] ?? entry.kind)}</strong>
+                          <strong>{ledgerLabels(mode)[entry.kind] ?? entry.kind}</strong>
                           {entry.status === "held" && (
                             <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
                               ditahan
