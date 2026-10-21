@@ -2130,3 +2130,319 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only {
   min-height: 48px;
   padding: 0 8px;
 }
+
+/* ---------------------------------------------------------------- Isi pesan: editable texts (#539, pm-4/pm-5) */
+
+.crm-texts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.crm-texts-nav {
+  display: none;
+}
+
+.crm-texts-main {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.crm-texts-pick {
+  display: grid;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.crm-texts-pick select {
+  min-height: 44px;
+}
+
+.crm-texts-heading {
+  margin: 0 0 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--crm-muted);
+}
+
+.crm-texts-group + .crm-texts-group {
+  margin-top: 14px;
+}
+
+.crm-texts-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--crm-ink);
+  font: inherit;
+  font-size: 0.92rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crm-texts-item:hover {
+  background: var(--crm-soft);
+}
+
+.crm-texts-item[aria-current="true"] {
+  background: var(--crm-accent-soft);
+  color: var(--crm-accent);
+  font-weight: 700;
+}
+
+.crm-texts-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--crm-warm-soft);
+  color: var(--crm-warn);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.crm-texts-edit {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.crm-texts-title {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.crm-texts-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.crm-seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--crm-soft);
+}
+
+.crm-seg button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--crm-muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crm-seg button[aria-pressed="true"] {
+  background: var(--crm-surface);
+  color: var(--crm-ink);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.crm-texts-styles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.crm-texts-chip {
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1.5px solid var(--crm-line);
+  border-radius: 999px;
+  background: var(--crm-surface);
+  color: var(--crm-ink);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crm-texts-chip[aria-pressed="true"] {
+  border-color: var(--crm-ink);
+  background: var(--crm-ink);
+  color: var(--crm-surface);
+}
+
+.crm-texts-field {
+  display: grid;
+  gap: 4px;
+}
+
+.crm-texts-field label,
+.crm-texts-label label {
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+
+.crm-texts-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.crm-texts-field input,
+.crm-texts-field textarea {
+  min-height: 44px;
+  font-size: 1rem;
+}
+
+.crm-texts-field textarea {
+  line-height: 1.55;
+  resize: vertical;
+}
+
+.crm-texts-field textarea[aria-invalid="true"] {
+  border-color: var(--crm-bad);
+}
+
+.crm-texts-insert {
+  display: grid;
+  gap: 4px;
+  font-size: 0.85rem;
+}
+
+.crm-texts-insert .crm-vars button {
+  min-height: 44px;
+  border-color: var(--crm-accent);
+  color: var(--crm-accent);
+  font-family: inherit;
+  font-weight: 700;
+}
+
+.crm-texts-edit [role="status"] {
+  min-height: 1.2em;
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.crm-texts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Every control here is at least 44 px (QA smoke of #555); Studio's phone block raises buttons to 48. */
+.crm-texts-actions .admin-button {
+  min-height: 44px;
+}
+
+.crm-texts-lock {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--crm-soft);
+  color: var(--crm-ink);
+  font-size: 0.88rem;
+}
+
+.crm-texts-readonly {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--crm-line);
+  border-radius: 12px;
+  background: var(--crm-surface);
+  white-space: pre-wrap;
+  font-size: 0.95rem;
+}
+
+.crm-texts-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--crm-ink);
+  color: var(--crm-surface);
+  font-size: 0.9rem;
+}
+
+.crm-texts-toast button {
+  min-height: 44px;
+  margin-left: auto;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--crm-surface);
+  color: var(--crm-ink);
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.crm-texts-email {
+  display: block;
+  width: 100%;
+  height: 640px;
+  border: 1px solid var(--crm-line);
+  border-radius: 12px;
+  background: #f3f1ee;
+}
+
+.crm-texts-own {
+  margin: 8px 0 10px;
+  font-size: 1rem;
+}
+
+.crm-texts-item:focus-visible,
+.crm-seg button:focus-visible,
+.crm-texts-chip:focus-visible,
+.crm-texts-toast button:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+/* Phone (pm-5): edit and preview take turns. */
+@media (max-width: 767px) {
+  .crm-texts[data-pane="edit"] .crm-texts-preview,
+  .crm-texts[data-pane="preview"] .crm-texts-edit {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  .crm-texts-toggle {
+    display: none;
+  }
+}
+
+/* Desktop (pm-4): the list, the editor and the preview side by side. */
+@media (min-width: 1100px) {
+  .crm-texts {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .crm-texts-nav {
+    display: block;
+  }
+
+  .crm-texts-pick {
+    display: none;
+  }
+
+  .crm-texts-main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .crm-texts-main > .crm-texts-edit[data-system] {
+    grid-column: 1 / -1;
+  }
+}

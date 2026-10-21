@@ -300,7 +300,7 @@ function fit(header: string, parts: Line[]): SummaryContent {
 
 /**
  * The approved WhatsApp template body, with {{1}} the header and {{2}} to {{7}} the lines. The template
- * registered in Qontak (or Meta) must have exactly this text, so the message equals `body`.
+ * registered with a provider must have exactly this text, so the message equals `body`.
  * ASSUMPTION: WhatsApp refuses a line break inside a template parameter, so each line is its own.
  */
 export const SUMMARY_TEMPLATE_TEXT = "{{1}}\n\n1. {{2}}\n2. {{3}}\n3. {{4}}\n4. {{5}}\n5. {{6}}\n6. {{7}}";

@@ -2,7 +2,7 @@ import { sql } from "kysely";
 import { inTransaction, type CrmConn } from "./db";
 import { CrmError } from "./errors";
 import { AUTOMATION_TRIGGERS, saveAutomation, type AutomationTrigger } from "./messaging";
-import { automationStyleKey, ensureStyleTemplate, findStyle } from "./styles";
+import { automationStyleKey, effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import { POINTS_REMINDER_DAYS } from "./suggestions";
 
 /**
@@ -43,7 +43,7 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
   const rows = await db
     .selectFrom("crm_automations as a")
     .innerJoin("crm_message_templates as t", "t.id", "a.template_id")
-    .select(["a.trigger", "a.name", "a.is_active", "t.body", "t.channel"])
+    .select(["a.trigger", "a.name", "a.is_active", "t.body", "t.channel", "t.subject", "t.style_key", "t.body_edited_at", "t.provider_template_name"])
     .where("a.merchant_id", "=", merchantId)
     .orderBy("a.created_at")
     .execute();
@@ -55,7 +55,8 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
       name: shown?.name ?? spec.name,
       when: AUTOMATION_TRIGGERS.find((t) => t.key === spec.trigger)!.description,
       on: own.some((r) => r.is_active),
-      body: shown?.body ?? findStyle(automationStyleKey(spec.trigger, "santai"))!.body,
+      // The words the guest gets: a style row nobody edited reads the current default (#539).
+      body: shown ? effectiveStyleText(shown).body : findStyle(automationStyleKey(spec.trigger, "santai"))!.body,
       // A new switch is made in the Santai style, which goes out on WhatsApp.
       channel: shown?.channel ?? "whatsapp",
     };

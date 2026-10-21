@@ -1,10 +1,7 @@
 import "server-only";
 import { normalizePhone } from "@/lib/contact";
-import { whatsAppProvider } from "@/server/crm/providers";
 import { openWaConfig } from "@/server/crm/providers/openwa";
 import { openWaWebhookSecret } from "@/server/crm/providers/openwa-inbound";
-import { qontakConfig } from "@/server/crm/providers/qontak";
-import { qontakWebhookSecret } from "@/server/crm/providers/qontak-inbound";
 import { MAX_RESENDS, type SummaryRecipient } from "./settings";
 
 type Env = Record<string, string | undefined>;
@@ -19,16 +16,13 @@ type Env = Record<string, string | undefined>;
 export const ACTIVATION_KEYWORD = "AKTIFKAN RINGKASAN";
 
 /**
- * Whether a reply with the keyword is read (#330, ADR-065): WhatsApp goes through Qontak or OpenWA, it
- * can send, its inbound webhook has a secret, and the sender number is set for the link. Otherwise the link
- * would send a message nobody reads, so Studio shows the lock without the button.
+ * Whether a reply with the keyword is read (#330, ADR-065): OpenWA can send, its inbound webhook has a
+ * secret, and the sender number is set for the link. Otherwise the link would send a message nobody
+ * reads, so Studio shows the lock without the button.
  */
 export function activationByReply(env: Env = process.env): boolean {
   if (senderNumber(env) === null) return false;
-  const provider = whatsAppProvider(env);
-  // OpenWA's webhook is read the same way (ADR-073, #530).
-  if (provider === "openwa") return openWaConfig(env) !== null && openWaWebhookSecret(env) !== null;
-  return provider === "qontak" && qontakConfig(env) !== null && qontakWebhookSecret(env) !== null;
+  return openWaConfig(env) !== null && openWaWebhookSecret(env) !== null;
 }
 
 /**

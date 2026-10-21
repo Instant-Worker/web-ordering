@@ -9,7 +9,7 @@ import { CrmError } from "@/server/crm/errors";
 import { createQuickPromo, promoSendTime, sendAgain } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience, sendAgainAudience } from "@/server/crm/suggestions";
-import { getCampaign, promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { getCampaign, promoCapDays, senderModes } from "@/server/crm/messaging";
 import { senderOffMessage } from "./_lib/campaign-status";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -40,7 +40,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     const input = parseQuickPromoForm(form, hasPermission(access, "crm.write"), now);
     const key = promoStyleKey(input.group.key, input.style);
-    const ready = await readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak");
+    const ready = await readyStyleKeys(crm, merchantId, false);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
     const rules = input.group.rules(now);

@@ -6,6 +6,7 @@ import { identifyCustomer } from "@/server/crm/customers";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { AUTOMATION_TRIGGERS, onOrderApplied } from "@/server/crm/messaging";
 import { STARTER_PRESETS } from "@/server/crm/starter";
+import { automationStyleKey, findStyle, saveStyleText } from "@/server/crm/styles";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -48,7 +49,7 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
   it("shows five switches, all off, for a merchant with no automatic message and no template", async () => {
     const switches = await listAutomationSwitches(crm, menu.merchantId);
     expect(switches.map((s) => [s.trigger, s.on])).toEqual(AUTOMATION_SWITCHES.map((s) => [s.trigger, false]));
-    expect(switches.find((s) => s.trigger === "birthday")!.body).toMatch(/^Selamat ulang tahun, \{\{nama\}\}!/);
+    expect(switches.find((s) => s.trigger === "birthday")!.body).toBe(findStyle(automationStyleKey("birthday", "santai"))!.body);
     // Each switch says which sender it waits for; a new one is made in the Santai style, on WhatsApp.
     expect(switches.every((s) => s.channel === "whatsapp")).toBe(true);
   });
@@ -83,5 +84,17 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
     vi.unstubAllEnvs();
     expect(await fire()).toBe(1);
     expect(await messages()).toEqual([{ status: "queued" }]);
+  });
+  it("shows the text the guest gets: the current default, or the merchant's edit (#555)", async () => {
+    const shop = await seedMerchant(db, "kedai-saklar-teks");
+    const key = automationStyleKey("birthday", "santai");
+    await switchAutomation(crm, shop.merchantId, "birthday", true);
+    // A row nobody edited reads the current default, whatever words it was stored with.
+    await crm.updateTable("crm_message_templates").set({ body: "Teks lama {{nama}}." }).where("merchant_id", "=", shop.merchantId).where("style_key", "=", key).execute();
+    const shown = async () => (await listAutomationSwitches(crm, shop.merchantId)).find((s) => s.trigger === "birthday")!.body;
+    expect(await shown()).toBe(findStyle(key)!.body);
+    const mine = "Selamat ulang tahun, {{nama}}! Salam hangat dari {{cabang}}.";
+    await saveStyleText(crm, shop.merchantId, { key, channel: "whatsapp", subject: null, body: mine }, { provider: "openwa" });
+    expect(await shown()).toBe(mine);
   });
 });

@@ -4,7 +4,7 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadStaffNames } from "@/server/crm-bridge";
 import { crmDb, type CrmConn } from "@/server/crm/db";
-import { formatDateId, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { formatDateId, senderModes } from "@/server/crm/messaging";
 import { readSavedProgram } from "@/server/crm/program";
 import type { StoreScope } from "@/server/crm/scope";
 import { listSetupRuns, popularDishIds, programMode, starterPreset } from "@/server/crm/starter";
@@ -16,7 +16,7 @@ import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
 export async function readyStylesNow(crm: CrmConn, merchantId: string): Promise<Set<string>> {
   const mode = senderModes().whatsapp;
   if (mode === "off") return new Set();
-  return readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak");
+  return readyStyleKeys(crm, merchantId, false);
 }
 
 /**

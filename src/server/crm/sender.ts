@@ -15,13 +15,13 @@ export interface OutgoingMessage {
   subject: string | null;
   body: string;
   /**
-   * The provider's own template for this CRM template, when staff set one: the approved template name
-   * for Meta, the template id for Qontak.
+   * The provider's own template for this CRM template, when staff set one. OpenWA needs none, so this is
+   * null in practice; it stays optional so a row written under an approved-template provider still sends.
    */
-  providerTemplateName: string | null;
+  providerTemplateName?: string | null;
   /** The values the template's {{variables}} were filled with, for a provider template's parameters. */
   variables?: Readonly<Record<string, string>> | null;
-  /** The variables, in order, that fill a provider template's numbered body parameters (Qontak). */
+  /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables?: readonly string[] | null;
   /** A phone verification code. Only a WhatsApp sender takes it; it never reaches a log. */
   otp?: { code: string } | null;
