@@ -132,6 +132,18 @@ describe("choosing OpenWA", () => {
     expect(calls[0].url).toContain("/messages/send-text");
   });
 
+  it("polls no provider for delivery status: the CRM tick has no such step (review of #581)", async () => {
+    // OpenWA reports delivery by webhook only, so the sender offers no status check and the tick
+    // no longer runs one (ADR-035 as amended).
+    const sender = configuredSender({ ...env, NODE_ENV: "production" }, recorder({ status: 201, body: "{}" }).transport)!;
+    expect(sender).not.toHaveProperty("checkStatus");
+    expect(sender).not.toHaveProperty("statusChannels");
+    vi.stubEnv("DATABASE_URL", "postgres://unused");
+    const messaging: Record<string, unknown> = await import("@/server/crm/messaging");
+    expect(messaging.syncDeliveryStatuses).toBeUndefined();
+    vi.unstubAllEnvs();
+  });
+
   it("sends verification codes and summaries without any approved template", () => {
     // Nothing waits for an approved template now that OpenWA is the only sender.
     expect(whatsAppNeedsTemplate()).toBe(false);
