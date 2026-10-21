@@ -1619,6 +1619,8 @@
   max-width: 92%;
   padding: 10px 12px;
   line-height: 1.45;
+  /* The message's own line breaks, as WhatsApp keeps them (#599 S4). */
+  white-space: pre-line;
   background: var(--crm-surface);
   border-radius: 4px 14px 14px;
 }

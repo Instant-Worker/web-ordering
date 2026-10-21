@@ -319,10 +319,13 @@ export interface StyleText {
    * (a row that still carries `provider_template_name`). A new default does not replace it.
    */
   edited: boolean;
+  /** When this row was last saved (ISO), or null before it exists: the editor's drafts compare it (#599). */
+  updatedAt: string | null;
 }
 
-const styleTextColumns = ["id", "style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name"] as const;
+const styleTextColumns = ["id", "style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name", "updated_at"] as const;
 type StyleTextRow = {
+  updated_at?: Date | null;
   style_key: string | null;
   channel: string;
   subject: string | null;
@@ -342,6 +345,7 @@ function toStyleText(style: MessageStyle, channel: StyleTextChannel, row: StyleT
     defaultSubject: channel === "email" ? style.subject : null,
     defaultBody: style.body,
     edited: Boolean(row?.body_edited_at || row?.provider_template_name?.trim()),
+    updatedAt: row?.updated_at ? new Date(row.updated_at).toISOString() : null,
   };
 }
 

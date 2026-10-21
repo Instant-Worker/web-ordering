@@ -14,6 +14,8 @@ export interface EditorText {
   defaultSubject: string | null;
   defaultBody: string;
   edited: boolean;
+  /** When the server last saved this text (ISO), or null; a stored draft names the version it was typed on (#599). */
+  updatedAt?: string | null;
 }
 
 export interface EditorResult {
@@ -165,12 +167,19 @@ export function StyleTextEditor({
   const [state, setState] = useState<SaveState>({ kind: "idle" });
   // Words whose save on the way out failed, per slot: shown again with the reason instead of lost.
   const [unsaved, setUnsaved] = useState(() => new Map<string, { subject: string; body: string; message: string }>());
+  // Drafts from this browser that met a newer save: shown with a choice instead of sent (#599 S3).
+  const [conflicts, setConflicts] = useState(() => new Map<string, { key: string; channel: StyleTextChannel; subject: string | null; body: string }>());
   const [undo, setUndo] = useState<{ key: string; channel: StyleTextChannel; subject: string | null; body: string } | null>(null);
   const [pane, setPane] = useState<"edit" | "preview">("edit");
   const area = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const ids = { body: useId(), subject: useId(), count: useId(), status: useId(), pick: useId(), test: useId(), testResult: useId() };
   const [testing, setTesting] = useState<{ kind: "idle" } | { kind: "sending" } | ({ kind: "done" } & StyleTestResult)>({ kind: "idle" });
+  // One nonce per open text, kept until the server answers: a double click or a retry after a lost
+  // answer is the same test at the provider (Hermes on #594). The ref also stops a second click in the
+  // same tick, before the button re-renders as disabled.
+  const testNonce = useRef<string | null>(null);
+  const testSending = useRef(false);
 
   const item = items.find((i) => i.id === itemId) ?? items[0];
   const activeStyle = item && item.styles.includes(style) ? style : (item?.styles[0] ?? "santai");
@@ -196,17 +205,19 @@ export function StyleTextEditor({
     forget(slot(text.channel, text.key));
   };
   type SaveInput = { key: string; channel: StyleTextChannel; subject: string | null; body: string };
+  /** A draft kept in the browser, with the saved version it was typed on (`updatedAt`, #599). */
+  type StoredDraft = SaveInput & { base?: string | null };
   // Browser storage can be missing or refuse (private window, blocked site data): then this is a no-op.
-  const readDrafts = (): Record<string, SaveInput> => {
+  const readDrafts = (): Record<string, StoredDraft> => {
     if (!draftKey) return {};
     try {
       const parsed: unknown = JSON.parse(localStorage.getItem(draftKey) ?? "{}");
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, SaveInput>) : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, StoredDraft>) : {};
     } catch {
       return {};
     }
   };
-  const writeDrafts = (drafts: Record<string, SaveInput>) => {
+  const writeDrafts = (drafts: Record<string, StoredDraft>) => {
     if (!draftKey) return;
     try {
       if (Object.keys(drafts).length) localStorage.setItem(draftKey, JSON.stringify(drafts));
@@ -215,12 +226,21 @@ export function StyleTextEditor({
       // Not kept in this browser; the save itself still goes out.
     }
   };
-  const holdDraft = (input: SaveInput) => writeDrafts({ ...readDrafts(), [slot(input.channel, input.key)]: input });
+  const holdDraft = (input: SaveInput, base: string | null) => writeDrafts({ ...readDrafts(), [slot(input.channel, input.key)]: { ...input, base } });
   /** Drops the browser's copy once the server has these words, but not newer words typed meanwhile. */
-  const releaseDraft = (input: SaveInput) => {
+  const releaseDraft = (input: SaveInput, updatedAt?: string | null) => {
     const drafts = readDrafts();
     const at = slot(input.channel, input.key);
-    if (drafts[at]?.body !== input.body || (drafts[at]?.subject ?? null) !== input.subject) return;
+    if (drafts[at]?.body !== input.body || (drafts[at]?.subject ?? null) !== input.subject) {
+      // Newer words wait in the browser: they now stand on the version just saved, not a stranger's.
+      if (drafts[at] && updatedAt !== undefined) writeDrafts({ ...drafts, [at]: { ...drafts[at]!, base: updatedAt } });
+      return;
+    }
+    delete drafts[at];
+    writeDrafts(drafts);
+  };
+  const dropDraft = (at: string) => {
+    const drafts = readDrafts();
     delete drafts[at];
     writeDrafts(drafts);
   };
@@ -241,7 +261,7 @@ export function StyleTextEditor({
       return message;
     }
     keep(result.text);
-    releaseDraft(input);
+    releaseDraft(input, result.text.updatedAt ?? null);
     return null;
   };
 
@@ -274,14 +294,19 @@ export function StyleTextEditor({
     };
   }, []);
 
-  // Words a reload cut off on their way to the server are sent again (#583).
+  // Words a reload cut off on their way to the server are sent again (#583), but only onto the version
+  // they were typed on. When the text was saved since, from another device or tab, nothing is sent:
+  // the owner picks which words stay (#599 S3).
   useEffect(() => {
     if (!canEdit) return;
     for (const input of Object.values(readDrafts())) {
       if (input && typeof input.key === "string" && typeof input.body === "string" && (input.channel === "whatsapp" || input.channel === "email")) {
         const again = { key: input.key, channel: input.channel, subject: typeof input.subject === "string" ? input.subject : null, body: input.body };
+        const saved = store.get(slot(again.channel, again.key));
+        const unchanged = typeof input.base !== "undefined" && (input.base ?? null) === (saved?.updatedAt ?? null);
         // After this render: the save answers asynchronously and only then updates the editor.
-        void Promise.resolve().then(() => persist(again));
+        if (unchanged) void Promise.resolve().then(() => persist(again));
+        else void Promise.resolve().then(() => setConflicts((map) => new Map(map).set(slot(again.channel, again.key), again)));
       }
     }
     // Once, when the editor opens.
@@ -294,6 +319,7 @@ export function StyleTextEditor({
     setState({ kind: "idle" });
     setUndo(null);
     setTesting({ kind: "idle" });
+    testNonce.current = null;
     next();
   };
 
@@ -304,7 +330,30 @@ export function StyleTextEditor({
     setState(failed ? { kind: "failed", message: failed } : { kind: "saved" });
   };
 
+  const settle = (at: string) =>
+    setConflicts((map) => {
+      if (!map.has(at)) return map;
+      const next = new Map(map);
+      next.delete(at);
+      return next;
+    });
+  const conflict = conflicts.get(slot(channel, key));
+  /** The owner's answer to a draft that met a newer save: send the browser's words, or drop them. */
+  const resolveConflict = (useDraft: boolean) => {
+    if (!conflict) return;
+    const at = slot(conflict.channel, conflict.key);
+    settle(at);
+    if (useDraft) {
+      setDraft({ subject: conflict.subject ?? "", body: conflict.body });
+      void send(conflict);
+    } else {
+      dropDraft(at);
+    }
+  };
+
   const change = (next: { subject: string; body: string }) => {
+    // Typing answers the question too: the new words stand on the saved text the owner sees.
+    settle(slot(channel, key));
     setDraft(next);
     forget(slot(channel, key));
     setUndo(null);
@@ -315,7 +364,7 @@ export function StyleTextEditor({
     setState({ kind: "idle" });
     const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
     pending.current = target;
-    holdDraft(target);
+    holdDraft(target, current?.updatedAt ?? null);
     timer.current = setTimeout(() => void send(target), delay);
   };
 
@@ -391,13 +440,19 @@ export function StyleTextEditor({
         : null;
   const testNote = testHeld ?? `Teks tersimpan dikirim ke ${channel === "whatsapp" ? `WhatsApp ${target}` : target} dengan contoh data.`;
   const runTest = async () => {
-    if (!sendTest || testHeld || testing.kind === "sending") return;
+    if (!sendTest || testHeld || testSending.current) return;
+    testSending.current = true;
     setTesting({ kind: "sending" });
+    const nonce = (testNonce.current ??= crypto.randomUUID().replace(/-/g, ""));
     let result: StyleTestResult;
     try {
-      result = await sendTest({ key, channel, nonce: crypto.randomUUID().replace(/-/g, "") });
+      result = await sendTest({ key, channel, nonce });
+      // Answered: the next click is a new test.
+      testNonce.current = null;
     } catch {
       result = { error: "Tes belum terkirim. Periksa koneksi, lalu coba lagi." };
+    } finally {
+      testSending.current = false;
     }
     setTesting({ kind: "done", ...result });
   };
@@ -521,6 +576,22 @@ export function StyleTextEditor({
               </div>
 
               {!canEdit && <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>}
+
+              {conflict && canEdit && (
+                <div className="crm-texts-lock crm-texts-conflict" role="note">
+                  <strong>Teks ini diubah di perangkat lain setelah Anda mengetik di browser ini.</strong>{" "}
+                  <span>Yang tampil di bawah adalah teks tersimpan. Teks dari browser ini belum dikirim:</span>
+                  <p className="crm-texts-readonly">{whatsAppText(conflict.body)}</p>
+                  <div className="crm-texts-actions">
+                    <button type="button" className="admin-button" onClick={() => resolveConflict(true)}>
+                      Pakai teks dari browser ini
+                    </button>
+                    <button type="button" className="admin-button admin-button-quiet" onClick={() => resolveConflict(false)}>
+                      Pakai teks tersimpan
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {offline && (
                 <div className="crm-texts-lock" role="note">

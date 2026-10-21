@@ -201,7 +201,7 @@ The specs above were read as specs, not instructions. What the code does today (
   - refuses unknown variables and a start or end on a variable;
   - is locked with Qontak, and shows system texts read-only.
 - [ ] CRM email leaves as branded HTML plus text, with a reward card, one button, and the #535 footer and unsubscribe.
-- [ ] The daily summary uses the unnumbered text only with OpenWA, and the numbered template with Qontak.
+- [x] The daily summary uses the unnumbered text only with OpenWA, and the numbered template with Qontak. Done as unnumbered for every sender: Qontak and Meta were removed (ADR-073 amended 21 Oct), so no sender needs the numbered template; ADR-054 amended.
 - [ ] Every test named above exists and failed before its change.
 
 ## Verification

@@ -37,6 +37,15 @@ export function withoutMissingVoucher(body: string, vars: Vars): string {
   return lines.map((line) => (gap(line) ? tidy(line.replace(PLACEHOLDER, (m, key: string) => (missing(key, vars) ? "" : m))) : line)).join("\n");
 }
 
+/**
+ * Whether the text has no words left once a promo without a voucher drops the voucher variables: such
+ * a text would be sent empty, which OpenWA refuses for good (Hermes on #594). Any other variable, such
+ * as {{nama}} or {{hadiah}}, counts as words.
+ */
+export function emptyWithoutVoucher(body: string): boolean {
+  return !/[\p{L}\p{N}]/u.test(withoutMissingVoucher(body, {}).replace(PLACEHOLDER, "x"));
+}
+
 export function fillMessage(body: string, vars: Vars): string {
   return withoutMissingVoucher(body, vars)
     .replace(PLACEHOLDER, (_, key: string) => vars[key] ?? "")

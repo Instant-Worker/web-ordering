@@ -16,7 +16,8 @@ import type { StyleTextChannel } from "@/lib/crm/style-text";
  * "Kirim tes" in Isi pesan (#539): the saved text of one style on one channel, filled with sample data,
  * sent at once to the staff member's own address. Nothing is queued and no customer is involved:
  * an email goes to the signed-in account's address, a WhatsApp to their own number that agreed to the
- * daily summary (the #259 rule for samples). The caller resolves the address and checks the rate.
+ * daily summary (the #259 rule for samples). The caller resolves the address and passes the rate as
+ * `spend`, which runs only when a send is attempted.
  */
 
 export const STYLE_TEST_PREFIX = "[Tes] ";
@@ -25,7 +26,10 @@ export const STYLE_TEST_PREFIX = "[Tes] ";
 const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;
 export const SAMPLE_CODE = "CONTOH-123";
 
-/** One send per click: the form's nonce makes the provider's idempotency key, so a double click sends once. */
+/**
+ * The provider's idempotency key for one test: the editor keeps one nonce per open text until the
+ * server answers, so a double click or a retry after a lost answer sends once.
+ */
 export function styleTestId(merchantId: string, nonce: string): string {
   const hex = createHash("sha256").update(`style-test:${merchantId}:${nonce}`).digest("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
@@ -43,6 +47,11 @@ export interface StyleTestInput {
   now: Date;
   /** Who the email says it is from, and its brand. */
   emailSender: EmailSender | null;
+  /**
+   * Spends one of the person's tests, called once every check has passed and right before the
+   * provider: a refusal here (not connected, unknown text) costs nothing. False means over the limit.
+   */
+  spend?: () => Promise<boolean>;
 }
 
 /** Sends the test, or throws a CrmError the editor shows as written. */
@@ -75,19 +84,25 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   };
   let body = fillMessage(text.body, vars);
   const id = styleTestId(input.merchantId, input.nonce);
+  const spend = async () => {
+    if (input.spend && !(await input.spend())) throw new CrmError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+  };
 
   try {
     if (input.channel === "whatsapp") {
       // A promo goes with the line the owner cannot remove, so the test shows it too.
       if (style.purpose === "marketing") body = withStopLine(body);
+      await spend();
       await sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
       return;
     }
     const subject = `${STYLE_TEST_PREFIX}${sentSubject(text.subject, vars) ?? style.label}`;
     const store = input.emailSender?.firstStoreId ? input.emailSender.stores[input.emailSender.firstStoreId] : undefined;
-    // Sent as an account email: it goes to staff, so it carries no unsubscribe link that would lead nowhere.
+    // Built as the customer gets it, footer and button included (QA of #594). It goes to staff, so the
+    // unsubscribe words carry no link, and the provider sends it as an account email (no one-click headers).
     const built = composeEmail({
-      purpose: "transactional",
+      purpose: style.purpose,
+      sample: true,
       subject,
       body,
       identity: { senderName, address: store?.address ?? null, contact: store?.phone ?? null },
@@ -96,6 +111,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
       orderUrl: input.emailSender?.orderUrl,
       reward: text.body.includes("{{hadiah}}") ? { sentence: vars.hadiah, code: SAMPLE_CODE, summary: rewardSummary(SAMPLE_PROGRAM, voucher)! } : null,
     });
+    await spend();
     await sender.send({
       id,
       channel: "email",
