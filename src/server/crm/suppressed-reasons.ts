@@ -1,0 +1,19 @@
+/*
+ * Every reason CRM writes to crm_messages.suppressed_reason. Each writer is typed with it, so a new
+ * reason cannot be written without being added here, and Studio's labels (SUPPRESSED_REASONS) must
+ * name every one (#562).
+ */
+export const SUPPRESSED_REASON_CODES = [
+  "no_consent",
+  "no_address",
+  "customer_inactive",
+  "template_not_approved",
+  "voucher_unavailable",
+  "campaign_cancelled",
+  "promo_cap",
+  "customer_erased",
+  "email_bounced",
+  "email_complained",
+] as const;
+
+export type SuppressedReason = (typeof SUPPRESSED_REASON_CODES)[number];

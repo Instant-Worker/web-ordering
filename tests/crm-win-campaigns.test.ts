@@ -114,6 +114,10 @@ describe("the Studio label follows the rule the guest side applies", () => {
     expect(prizeBlocker({ prizeType: "voucher" }, { isActive: false, endsAt: null }, true, T0)).toMatch(/tidak aktif/);
     expect(prizeBlocker({ prizeType: "voucher" }, { isActive: true, endsAt: T0 }, true, T0)).toMatch(/berakhir/);
     expect(prizeBlocker({ prizeType: "voucher" }, null, true, T0)).toMatch(/tidak ditemukan/);
+    // Stamp mode (#405): a points prize would land as stamps, so it is blocked; a voucher prize still works.
+    expect(prizeBlocker({ prizeType: "points" }, null, { isActive: true, mode: "stamps" }, T0)).toMatch(/kartu stempel/);
+    expect(prizeBlocker({ prizeType: "points" }, null, { isActive: true, mode: "points" }, T0)).toBeNull();
+    expect(prizeBlocker({ prizeType: "voucher" }, { isActive: true, endsAt: null }, { isActive: true, mode: "stamps" }, T0)).toBeNull();
   });
 });
 

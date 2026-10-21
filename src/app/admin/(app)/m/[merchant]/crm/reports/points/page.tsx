@@ -18,6 +18,8 @@ import {
   type PointsFilters,
 } from "@/server/crm/member-report";
 import { getDb } from "@/server/db/client";
+import { loyaltyWords } from "@/server/crm/labels";
+import { readProgram } from "@/server/crm/program";
 import { CountUp } from "../../_ui/CountUp";
 import { ExportLink, ReportPager } from "../../_ui/ReportParts";
 import { LEDGER_LABELS, formatDate, formatDateTime, formatIdr, formatNumber } from "../../_ui/format";
@@ -58,11 +60,14 @@ export default async function PointsReportPage({
   // The file is the owner\'s alone (#550); the route refuses everyone else too.
   const mayExport = await customerExportAllowed(access);
   const fullContact = fullContactAllowed(access, wantsFullContact(query));
-  const [summary, ledger, storeNames] = await Promise.all([
+  const [summary, ledger, storeNames, program] = await Promise.all([
     pointsSummary(crm, access.merchantId, filters, storeScope),
     listPointLedger(crm, access.merchantId, filters, { scope: storeScope, page, pageSize: PAGE_SIZE }),
     loadStoreNames(getDb(), access.merchantId),
+    readProgram(crm, access.merchantId),
   ]);
+  // Stamp mode (#405) names the same ledger in stempel.
+  const words = loyaltyWords(program?.mode ?? "points");
 
   const crmBase = `/admin/m/${slug}/crm`;
   const base = `${crmBase}/reports/points`;
@@ -79,12 +84,14 @@ export default async function PointsReportPage({
   const pickedMember = filters.customerId ? ledger.items.find((r) => r.customerId === filters.customerId) : undefined;
   const period = `${formatDate(wibDayStart(filters.from))} – ${formatDate(wibDayStart(filters.to))}`;
 
-  const outstandingValue = summary.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(summary.outstandingValue)}`;
+  // A stamp has no rupiah value: "Nilai 1 poin" is a points setting (#557 QA S4).
+  const stampMode = words.unit === "stempel";
+  const outstandingValue = stampMode ? null : summary.outstandingValue === null ? "program poin belum diatur" : `senilai ${formatIdr(summary.outstandingValue)}`;
   const transactions = (kind: LedgerKind) => `${formatNumber(summary.byKind[kind].transactions)} transaksi`;
   const outstandingCard = {
-    label: "Poin beredar",
+    label: `${words.title} beredar`,
     value: summary.outstanding,
-    note: `saat ini, ${outstandingValue} · ${formatNumber(summary.membersWithPoints)} pelanggan`,
+    note: `saat ini, ${outstandingValue ? `${outstandingValue} · ` : ""}${formatNumber(summary.membersWithPoints)} pelanggan`,
     color: "var(--crm-accent)",
   };
   // The cards count the same transactions as the list below: with a type chosen, only that type.
@@ -110,12 +117,12 @@ export default async function PointsReportPage({
     <>
       <header className="crm-head crm-rise">
         <div>
-          <h1>Riwayat poin</h1>
+          <h1>{words.history}</h1>
           <p className="admin-muted">
             {period}.{" "}
             {filters.kind
-              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. Poin beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
-              : `Penyesuaian staf ${signed(summary.adjusted)} poin, ditarik karena batal atau refund ${formatNumber(summary.reversed)} poin.`}
+              ? `Hanya jenis "${LEDGER_LABELS[filters.kind]}": kartu jenis dan daftar di bawah memakai filter ini. ${words.title} beredar tetap saldo semua pelanggan yang cocok saat ini, apa pun jenisnya.`
+              : `Penyesuaian staf ${signed(summary.adjusted)} ${words.unit}, ditarik karena batal atau refund ${formatNumber(summary.reversed)} ${words.unit}.`}
             {storeScope && " Hanya pelanggan yang pernah memesan di cabang yang Anda kelola."}
           </p>
         </div>
@@ -182,14 +189,14 @@ export default async function PointsReportPage({
         </div>
       </form>
 
-      <section className="crm-card crm-rise" style={{ "--i": 6, padding: "6px 8px" } as CSSProperties} aria-label="Transaksi poin">
+      <section className="crm-card crm-rise" style={{ "--i": 6, padding: "6px 8px" } as CSSProperties} aria-label={`Transaksi ${words.unit}`}>
         <header style={{ padding: "10px 10px 0" }}>
-          <h2>Transaksi poin</h2>
+          <h2>Transaksi {words.unit}</h2>
           <span className="admin-muted">{formatNumber(ledger.total)} transaksi, terbaru di atas</span>
         </header>
         {ledger.items.length === 0 ? (
           <div className="crm-empty">
-            <strong>Tidak ada transaksi poin</strong>
+            <strong>Tidak ada transaksi {words.unit}</strong>
             <span>Coba periode yang lebih panjang, atau pilih semua jenis.</span>
           </div>
         ) : (
@@ -201,7 +208,7 @@ export default async function PointsReportPage({
                   <th scope="col">Pelanggan</th>
                   <th scope="col">Jenis</th>
                   <th scope="col" className="crm-num">
-                    Poin
+                    {words.title}
                   </th>
                   <th scope="col" className="crm-hide-sm">
                     Pesanan
