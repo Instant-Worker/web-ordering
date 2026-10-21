@@ -7,8 +7,27 @@
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
 import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
+/**
+ * One choice of an enum setting. A hidden one is still a valid stored value but is not offered: Studio
+ * shows the choice it `actsAs` (what the app really does with it) and a save leaves the stored value
+ * as it is unless the owner picks another choice (#402, "Email" until email receipts are sent).
+ */
+export interface EnumOption {
+  value: string;
+  label: string;
+  hidden?: { actsAs: string };
+}
+
+/** The choices Studio offers, without hidden ones. */
+export const shownOptions = (options: readonly EnumOption[]) => options.filter((option) => !option.hidden);
+
+/** The offered choice a stored value shows as: itself, or what a hidden choice acts as. */
+export function shownChoice(options: readonly EnumOption[], value: string): string {
+  return options.find((option) => option.value === value)?.hidden?.actsAs ?? value;
+}
+
 export type SettingKind =
-  | { type: "enum"; options: readonly { value: string; label: string }[] }
+  | { type: "enum"; options: readonly EnumOption[] }
   | { type: "int"; min: number; max: number; unit?: string; optional?: boolean }
   | { type: "bool" }
   | { type: "time" }
@@ -248,11 +267,12 @@ export const SETTING_FIELDS: readonly SettingField[] = [
       type: "enum",
       options: [
         { value: "whatsapp", label: "WhatsApp" },
-        { value: "email", label: "Email" },
+        // Nothing sends an email receipt yet: not offered, and a stored "email" sends nothing (PM ordering, #592).
+        { value: "email", label: "Email", hidden: { actsAs: "none" } },
         { value: "none", label: "Tidak dikirim" },
       ],
     },
-    help: "Struk WhatsApp terkirim ke tamu yang mengisi nomor HP.",
+    help: "Struk dikirim ke tamu yang mengisi nomor HP.",
     needsWhatsApp: true,
   },
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
@@ -346,6 +366,14 @@ export function readSettingsForm(
     // An unticked checkbox sends nothing; the hidden "false" before it carries the value.
     const values = formData.getAll(key).map(String);
     const raw = fieldDef.kind.type === "bool" ? (values.includes("true") ? "true" : "false") : (values[0] ?? "");
+    if (fieldDef.kind.type === "enum") {
+      const kept = formData.get(`kept:${key}`);
+      // A stored hidden choice shown as what it acts as, left as it was: keep the stored value.
+      if (typeof kept === "string" && raw === shownChoice(fieldDef.kind.options, kept) && kept !== raw) continue;
+      if (fieldDef.kind.options.some((option) => option.hidden && option.value === raw)) {
+        return { ok: false, error: `${fieldDef.label}: pilihan tidak dikenal.` };
+      }
+    }
     const saved = formData.get(`saved:${key}`);
     const parsed = parseSetting(fieldDef, raw, typeof saved === "string" ? saved : undefined);
     if (!parsed.ok) return parsed;

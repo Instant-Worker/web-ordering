@@ -239,6 +239,9 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect((await buildOrderSnapshot(db, id, undefined, { webReceipts: true, now: new Date(NOON.getTime() + 2 * 86_400_000) }))!.receipts).toEqual([]);
       await db.insertInto("store_settings").values({ store_id: STORE, receipt_channel: "none" }).onConflict((oc) => oc.column("store_id").doUpdateSet({ receipt_channel: "none" })).execute();
       expect((await snapshot(id, true))!.receipts).toEqual([]);
+      // A stored "Email" (no longer offered, #592) sends nothing, like "Tidak dikirim", and stays stored.
+      await db.updateTable("store_settings").set({ receipt_channel: "email" }).where("store_id", "=", STORE).execute();
+      expect((await snapshot(id, true))!.receipts).toEqual([]);
       await db.updateTable("store_settings").set({ receipt_channel: null }).where("store_id", "=", STORE).execute();
 
       const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON);

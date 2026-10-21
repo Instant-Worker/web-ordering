@@ -68,14 +68,46 @@ describe("Kirim struk digital lewat in Studio (#402)", () => {
     document.body.innerHTML = "";
   });
 
-  const render = (whatsAppReady: boolean) =>
-    act(() => root!.render(createElement(SettingsForm, { action: async () => ({}), merchant, locked: lockedSettingKeys(everyPermission, whatsAppReady) })));
+  const render = (whatsAppReady: boolean, values: SettingValues = merchant) =>
+    act(() => root!.render(createElement(SettingsForm, { action: async () => ({}), merchant: values, locked: lockedSettingKeys(everyPermission, whatsAppReady) })));
+  const read = () => readSettingsForm(new FormData(host.querySelector("form")!), false);
   const row = () => [...host.querySelectorAll(".studio-setting")].find((el) => el.textContent?.includes(LABEL)) ?? null;
   const inputs = () => [...host.querySelectorAll<HTMLInputElement>('[name="receipt_channel"]')];
 
-  it("is on the merchant's and every store's settings page again", () => {
+  it("is on the merchant's and every store's settings page again, with the PM's help line", () => {
     expect(SHOWN_FIELDS.map((field) => field.key)).toContain("receipt_channel");
     expect(SHOWN_STORE_FIELDS.map((field) => field.key)).toContain("receipt_channel");
+    render(true);
+    expect(row()!.querySelector("small")!.textContent).toBe("Struk dikirim ke tamu yang mengisi nomor HP.");
+  });
+
+  it("offers WhatsApp and Tidak dikirim only: no Email until email receipts are sent", () => {
+    render(true);
+    expect(inputs().map((input) => input.value)).toEqual(["whatsapp", "none"]);
+    expect(row()!.textContent).not.toMatch(/Email|Segera hadir/);
+  });
+
+  it("shows a stored Email as Tidak dikirim, what the app does with it, and keeps it on a save", () => {
+    render(true, { ...merchant, receipt_channel: "email" });
+    expect(inputs().find((input) => input.value === "none")!.checked).toBe(true);
+    let result = read();
+    expect(result.ok && result.changes).not.toHaveProperty("receipt_channel");
+    // Picking WhatsApp changes it.
+    act(() => inputs().find((input) => input.value === "whatsapp")!.click());
+    result = read();
+    expect(result.ok && result.changes).toMatchObject({ receipt_channel: "whatsapp" });
+    // Locked while WhatsApp is not connected: also kept.
+    act(() => root!.unmount());
+    root = createRoot(host);
+    render(false, { ...merchant, receipt_channel: "email" });
+    result = read();
+    expect(result.ok && result.changes).not.toHaveProperty("receipt_channel");
+  });
+
+  it("refuses an Email sent by hand", () => {
+    const form = new FormData();
+    form.set("receipt_channel", "email");
+    expect(readSettingsForm(form, false)).toMatchObject({ ok: false });
   });
 
   it("is disabled, with the reason, while WhatsApp is not connected, and a save keeps the stored value", () => {
