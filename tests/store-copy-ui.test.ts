@@ -72,3 +72,30 @@ describe("price per store for all ways to order at once (#160, #188)", () => {
     expect(html).not.toContain("Atur per cara pesan");
   });
 });
+
+// #561: a row the copy removes says what that means for the branch. Removing "tidak dijual" means the
+// branch starts selling the item, not that something is deleted.
+describe("Salin dari: a removed row", () => {
+  it("uses the row's own words when it has them, and the fallback otherwise", async () => {
+    const { diffRows } = await import("@/server/stores/duplicate");
+    const before = [
+      { key: "not-sold:kopi", label: "Kopi QA", value: "tidak dijual di cabang ini", fallback: "dijual", removed: "mulai dijual, Tersedia" },
+      { key: "dish:roti:dine_in", label: "Roti (makan di tempat)", value: "Rp35.000, tersedia", fallback: "harga dasar Rp32.000, tersedia" },
+    ];
+    const result = diffRows(before, []);
+    expect(result.after).toEqual(["Kopi QA: mulai dijual, Tersedia", "Roti (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)"]);
+    expect(result.after.join("\n")).not.toMatch(/dijual \(dihapus/);
+  });
+});
+
+// #552: what Salin dari keeps is a price or a Habis, so the count no longer says "harga khusus".
+describe("Salin dari: the kept count", () => {
+  it("says dipertahankan on the result and in the history", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const file of ["src/components/admin/StoreCopyPush.tsx", "src/app/admin/(app)/m/[merchant]/stores/salin/page.tsx"]) {
+      const source = readFileSync(file, "utf8");
+      expect(source, file).not.toMatch(/harga khusus tetap/);
+      expect(source, file).toMatch(/\} dipertahankan` : ""/);
+    }
+  });
+});

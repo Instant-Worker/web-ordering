@@ -291,7 +291,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     // PM, #421: Habis is not copied. Tebet's croissant is Habis for takeaway; at Bintaro it starts Tersedia.
     expect([...prices.before, ...prices.after].join("\n")).not.toMatch(/tidak tersedia/);
     expect(prices.before).toContain("Butter Croissant: dijual");
-    expect(prices.after).toContain("Butter Croissant: tidak dijual di toko ini");
+    expect(prices.after).toContain("Butter Croissant: tidak dijual di cabang ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
     expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
@@ -818,6 +818,13 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       await db.insertInto("store_dish_not_sold").values({ store_id: b, dish_id: croissant }).execute();
       await db.insertInto("store_dish_prices").values({ store_id: b, dish_id: croissant, channel: "takeaway", price: null, is_available: false }).execute();
       try {
+        // #552 and #561: the preview names the kept Habis, and says the croissant starts selling.
+        const shown = await duplicate.previewStoreCopy(db, owner, all, request(["prices"], a, b), now);
+        expect(shown.kept).toEqual(["Kopi Susu Nostro (makan di tempat) Habis dipertahankan"]);
+        const lines = group(shown, "prices");
+        expect(lines.before).toContain("Butter Croissant: tidak dijual di cabang ini");
+        expect(lines.after).toContain("Butter Croissant: mulai dijual, Tersedia");
+        expect(lines.after.join("\n")).not.toMatch(/dihapus dari toko ini/);
         for (const keepTargetPrices of [false, true]) {
           const req = { ...request(["prices"], a, b), keepTargetPrices };
           await copy(owner, all, req);

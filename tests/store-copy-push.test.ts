@@ -139,7 +139,8 @@ describe.skipIf(!testDatabaseUrl)("copying one store to many, with undo, against
     const beforeRspi = await rowsOf(rspi);
     const { previews, results } = await push(owner, [bintaro, rspi]);
     const bintaroPreview = previews.find((p) => p.targetStoreId === bintaro)!.preview!;
-    expect(bintaroPreview.kept).toEqual(["Ice Americano (makan di tempat) Rp30.000 dipertahankan"]);
+    // #552: the Habis Bintaro keeps is named too, not only the price.
+    expect(bintaroPreview.kept).toEqual(["Ice Americano (makan di tempat) Rp30.000 dipertahankan", "Almond Croissant (makan di tempat) Habis dipertahankan"]);
     const prices = bintaroPreview.groups.find((g) => g.group === "prices")!;
     // Bintaro sells the croissant and has it Habis for dine-in: its own stock, kept (PM on #533), so the
     // preview does not list that row as a change at all.

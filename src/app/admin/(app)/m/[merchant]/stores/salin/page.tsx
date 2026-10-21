@@ -83,7 +83,7 @@ export default async function StoreCopyPage({ params, searchParams }: { params: 
                   </small>
                   <small>
                     {entry.changes.map((c) => c.label).join(", ")}
-                    {entry.changes.some((c) => c.kept.length) ? ` · ${entry.changes.reduce((n, c) => n + c.kept.length, 0)} harga khusus tetap` : ""}
+                    {entry.changes.some((c) => c.kept.length) ? ` · ${entry.changes.reduce((n, c) => n + c.kept.length, 0)} dipertahankan` : ""}
                   </small>
                   {entry.undoneAt && <small>Dibatalkan {when.format(entry.undoneAt)}</small>}
                 </div>
