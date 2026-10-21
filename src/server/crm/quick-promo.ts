@@ -1,13 +1,15 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
-import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_MAX_VALID_DAYS } from "@/lib/crm/promo-copy";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
+import { promoNoneBeforeEnd } from "@/lib/crm/promo-spread";
 import { promoAudience, sendAgainOptions } from "./audience";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
 import { checkSegmentIds, parseSegmentRules, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
 import { saveVoucherProgram } from "./vouchers";
+import { liveWhatsAppGuard, promoBacklog, promoCapacity, type WhatsAppGuard } from "./wa-sender-state";
 
 /**
  * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
@@ -157,6 +159,8 @@ export async function createQuickPromo(
   known: QuickPromoKnown,
   createdBy: string | null,
   now = new Date(),
+  /** The live WhatsApp guard, whose daily promo limit decides who is reached before the promo ends. */
+  whatsApp: WhatsAppGuard | null = liveWhatsAppGuard(),
 ): Promise<{ campaignId: string; created: boolean }> {
   validateQuickPromo(input);
   const sourceId = input.sourceCampaignId ?? null;
@@ -214,6 +218,20 @@ export async function createQuickPromo(
       ...(sourceId ? await sendAgainOptions(trx, merchantId, sourceId, sendAt) : {}),
     });
     if (counted.audience === 0) throw new CrmError(sourceId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE);
+    // A send now that nobody gets before it ends is refused in the screen's own words (QA on #604):
+    // the screen's check alone was skipped by an old tab or a hand-made request. A scheduled send is
+    // counted at its time, as the screen does not block it either.
+    if (whatsApp && sendAt.getTime() <= now.getTime() + SEND_GRACE_MS) {
+      const days = voucherProgramId ? input.rewardValidDays : PROMO_NO_VOUCHER_DAYS;
+      const refused = promoNoneBeforeEnd({
+        recipients: counted.audience,
+        backlog: await promoBacklog(trx),
+        capacity: await promoCapacity(trx, whatsApp.config, whatsApp.senderKey, now, PROMO_MAX_VALID_DAYS + 1),
+        promoEndsAt: new Date(now.getTime() + days * 86_400_000),
+        voucher: Boolean(voucherProgramId),
+      });
+      if (refused) throw new CrmError(refused);
+    }
     return { campaignId: row.id, created: true };
   });
 }

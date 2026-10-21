@@ -33,6 +33,7 @@ import {
 } from "@/server/crm/messaging";
 import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { NO_AUDIENCE, SEND_AGAIN_REFUSALS } from "@/lib/crm/promo-copy";
+import { NONE_BEFORE_END_VOUCHER } from "@/lib/crm/promo-spread";
 import { PROMO_GROUPS, findPromoGroup, promoGroupForRules } from "@/server/crm/promo-groups";
 import { lookUpSendAgain, promoKindForRules, sendAgainName } from "@/server/crm/send-again-source";
 import { SUGGESTION_PROMO_KIND, SUGGESTION_RULES } from "@/server/crm/suggestions";
@@ -453,6 +454,36 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     });
     afterEach(async () => {
       await c.deleteFrom("crm_whatsapp_offline_periods").execute();
+    });
+
+    it("refuses on the server, in the screen's words, a send now that nobody gets before it ends (QA on #604)", async () => {
+      const { menu, promoTemplate, known } = await merchantWith("promo-tak-sampai", 3, "08137610");
+      const now = at(1);
+      await spendToday(now);
+      const campaigns = async () => (await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).length;
+      const rows: { case: string; input: Partial<QuickPromoInput>; guard: WhatsAppGuard | null; refused: string | null }[] = [
+        // Today's promo quota is spent and a one-day voucher ends before tomorrow's sending.
+        { case: "send now, nobody before the voucher ends", input: { creationKey: "tak-sampai-0001", rewardValidDays: 1 }, guard: cappedGuard(), refused: NONE_BEFORE_END_VOUCHER },
+        // Reverse cases: a scheduled send is counted at its time; a number with room today, more than the
+        // queue other tests left behind; no live guard, no capacity to read.
+        { case: "scheduled", input: { creationKey: "tak-sampai-0002", rewardValidDays: 1, sendAt: at(1, 120) }, guard: cappedGuard(), refused: null },
+        { case: "a number with room today", input: { creationKey: "tak-sampai-0003", rewardValidDays: 1 }, guard: { config: { ...waGuardConfig({}), dailyLimit: 100_000, warmup: [100_000] }, senderKey: "uji-sisa-hari-ini" }, refused: null },
+        { case: "WhatsApp not live", input: { creationKey: "tak-sampai-0004", rewardValidDays: 1 }, guard: null, refused: null },
+      ];
+      for (const row of rows) {
+        const before = await campaigns();
+        const run = createQuickPromo(c, menu.merchantId, base({ templateId: promoTemplate, holdoutPercent: 0, ...row.input }), known, null, now, row.guard);
+        if (row.refused) {
+          await expect(run, row.case).rejects.toThrow(row.refused);
+          // Rolled back: no promo, group or voucher programme is left behind.
+          expect(await campaigns(), row.case).toBe(before);
+        } else {
+          await expect(run, row.case).resolves.toMatchObject({ created: true });
+        }
+      }
+      // The server's sentence is the screen's.
+      const { promoNoneBeforeEnd } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+      expect(promoNoneBeforeEnd).toBe((await import("@/lib/crm/promo-spread")).promoNoneBeforeEnd);
     });
 
     it("expires after 24 hours of WhatsApp off, not before: Kedaluwarsa, tidak dikirim, not Gagal", async () => {
