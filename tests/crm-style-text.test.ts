@@ -66,7 +66,9 @@ describe("an owner's message text: what may be saved (#539)", () => {
     expect(styleVariableSet(promoStyleKey("birthday", "santai"))).toBe("promo");
     expect(styleVariableSet(automationStyleKey("points_expiring", "formal"))).toBe("points_expiring");
     expect(styleVariableSet(automationStyleKey("birthday", "formal"))).toBe("promo");
-    expect(PROMO.map((v) => v.label)).toEqual(["Nama tamu", "Nama pengirim", "Hadiah", "Kode voucher", "Berlaku sampai"]);
+    // "Nilai voucher" as in "+ Isi pesan baru", which fillMessage fills (#599 S4).
+    expect(PROMO.map((v) => v.label)).toEqual(["Nama tamu", "Nama pengirim", "Hadiah", "Kode voucher", "Nilai voucher", "Berlaku sampai"]);
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Hemat {{nilai_voucher}} untuk Kak {{nama}}." }, PROMO)).toBeNull();
   });
 });
 

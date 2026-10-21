@@ -22,7 +22,7 @@ const CABANG = { key: "cabang", label: "Nama pengirim" };
 
 /** The chips per kind of message, in the order the editor shows them (pm-4). */
 export const STYLE_VARIABLES = {
-  promo: [NAMA, CABANG, { key: "hadiah", label: "Hadiah" }, { key: "kode_voucher", label: "Kode voucher" }, { key: "berlaku_sampai", label: "Berlaku sampai" }],
+  promo: [NAMA, CABANG, { key: "hadiah", label: "Hadiah" }, { key: "kode_voucher", label: "Kode voucher" }, { key: "nilai_voucher", label: "Nilai voucher" }, { key: "berlaku_sampai", label: "Berlaku sampai" }],
   first_order: [NAMA, CABANG],
   points_expiring: [NAMA, CABANG, { key: "poin_hangus", label: "Poin hangus" }, { key: "berlaku_sampai", label: "Berlaku sampai" }, { key: "poin", label: "Saldo poin" }],
   tier_upgraded: [NAMA, CABANG, { key: "tier", label: "Level" }, { key: "poin", label: "Saldo poin" }],
