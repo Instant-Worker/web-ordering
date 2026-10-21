@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
-import { fillMessage } from "@/lib/crm/fill-message";
+import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
-import { effectiveStyleText } from "./styles";
+import { effectiveStyleText, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
@@ -86,6 +86,8 @@ export interface Template {
   /** The variables, in order, that fill a numbered provider template's body parameters. */
   providerVariables: string[] | null;
   approvalStatus: "draft" | "pending" | "approved" | "rejected";
+  /** The message style this row belongs to (#539); null for the merchant's own template. */
+  styleKey?: string | null;
 }
 
 /**
@@ -107,6 +109,7 @@ export function validateTemplate(input: TemplateInput): void {
   if (!["transactional", "marketing"].includes(input.purpose)) throw new CrmError("Pilih tujuan isi pesan.");
   if (!input.body.trim()) throw new CrmError("Isi pesan wajib diisi.");
   if (input.body.length > 1024) throw new CrmError("Isi pesan maksimal 1.024 karakter.");
+  if (emptyWithoutVoucher(input.body)) throw new CrmError("Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.");
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
@@ -168,6 +171,7 @@ function toTemplate(row: TemplateRow): Template {
     providerTemplateName: row.provider_template_name,
     providerVariables: row.provider_variables,
     approvalStatus: row.approval_status as Template["approvalStatus"],
+    styleKey: row.style_key,
   };
 }
 
@@ -419,7 +423,11 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     const summary = rewardSummary(program, voucher);
     if (template.channel === "email" && summary) reward = { sentence: vars.hadiah!, code: voucher.code, summary };
   }
-  const body = renderTemplate(template.body, vars);
+  let body = renderTemplate(template.body, vars);
+  // A text saved before the editor refused it may have no words left without a voucher; sending it
+  // empty fails for good at OpenWA, so the style's default goes instead (Hermes on #594).
+  const fallback = template.styleKey ? findStyle(template.styleKey) : null;
+  if (!/[\p{L}\p{N}]/u.test(body) && fallback) body = renderTemplate(fallback.body, vars);
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
   const used: Record<string, string> = {};
   for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {

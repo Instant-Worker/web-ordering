@@ -15,6 +15,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
 import type { EmailBrand } from "@/lib/crm/email-html";
 import { emailOrderUrl, loadEmailSender } from "@/server/crm-bridge";
+import { ensureStyleTemplate, findStyle, promoStyleKey } from "@/server/crm/styles";
 
 vi.mock("server-only", () => ({}));
 
@@ -292,6 +293,22 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
       expect(sent.email!.html).toContain("&lt;script&gt;");
     });
 
+    it("sends the style's default instead of an empty text when a promo without a voucher drops every word (Hermes on #594)", async () => {
+      const { customerId } = await customer();
+      const key = promoStyleKey("lapsed", "santai");
+      const row = await ensureStyleTemplate(crm, menu.merchantId, key, "email");
+      // Saved before the editor refused it: only voucher variables.
+      await db.updateTable("crm_message_templates").set({ body: "{{kode_voucher}}\n{{berlaku_sampai}}", body_edited_at: T0, approval_status: "approved" }).where("id", "=", row.id).execute();
+      const template = (await getTemplate(crm, menu.merchantId, row.id))!;
+      expect(template.body).toBe("{{kode_voucher}}\n{{berlaku_sampai}}");
+      await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `empty:${customerId}`, now: at(15), skipPromoCap: true }));
+      const queued = await db.selectFrom("crm_messages").select(["status", "body"]).where("dedupe_key", "=", `empty:${customerId}`).executeTakeFirstOrThrow();
+      expect(queued.status).toBe("queued");
+      expect(queued.body).toContain("Kunjungi kami kapan saja");
+      expect(queued.body).not.toContain("{{");
+      expect(findStyle(key)!.body).toContain("{{hadiah}}");
+    });
+
     it("reads the main brand and the https ordering page from the merchant", async () => {
       await db.insertInto("merchant_brand").values({ merchant_id: menu.merchantId, brand_name: "Nostro Coffee" }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ brand_name: "Nostro Coffee" })).execute();
       const info = await loadEmailSender(db, menu.merchantId, { ORDER_BASE_URL: "https://pesan.servana.example.id/" });
@@ -303,9 +320,11 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
   });
 });
 
-describe("the ordering page an email links to", () => {
+describe("the ordering page an email links to, as the QR codes build it", () => {
   it("is the merchant's slug on an https ORDER_BASE_URL, and nothing otherwise", () => {
-    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/order/nostro");
+    // A path in the base is kept, as the QR codes keep it (Hermes nit on #594).
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id/x/" })).toBe("https://pesan.example.id/x/order/nostro");
+    expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "https://pesan.example.id" })).toBe("https://pesan.example.id/order/nostro");
     expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "http://pesan.example.id" })).toBeNull();
     expect(emailOrderUrl("nostro", { ORDER_BASE_URL: "bukan url" })).toBeNull();
     expect(emailOrderUrl("nostro", {})).toBeNull();

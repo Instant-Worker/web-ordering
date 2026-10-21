@@ -60,7 +60,7 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     await db?.destroy();
   });
 
-  it("emails the default text with sample data, marked as a test, with the code card and no unsubscribe", async () => {
+  it("emails the default text with sample data, marked as a test, with the code card and no unsubscribe link", async () => {
     const sender = new FakeMessageSender();
     await sendStyleTest(crm, sender, input());
     expect(sender.sent).toHaveLength(1);
@@ -73,6 +73,17 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sent.email?.headers).toEqual({});
     expect(sent.email?.html).toContain(`>${SAMPLE_CODE}</div>`);
     expect(sent.email?.html).not.toContain("/admin/email/berhenti/");
+    // The promo's own footer and button, as the customer gets them (QA of #594, #599 S4).
+    expect(sent.body).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
+    expect(sent.email?.html).toContain('href="https://pesan.servana.example.id/order/nostro"');
+    expect(sent.email?.html).not.toMatch(/<a [^>]*>Berhenti terima promo/);
+  });
+
+  it("gives a test of an automatic message the account footer, without a button", async () => {
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input({ key: "auto.first_order.santai", nonce: "n0nce-automatic-abcdef" }));
+    expect(sender.sent[0].body).toContain("Email ini dikirim karena kamu pelanggan Nostro Cafe.");
+    expect(sender.sent[0].email?.html).not.toContain("Pesan sekarang");
   });
 
   it("sends what the merchant saved, and a WhatsApp promo with its stop line and the code in bold", async () => {
@@ -108,6 +119,21 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sender.sent).toHaveLength(0);
   });
 
+  it("spends the hourly count only when a send is attempted (Hermes on #594)", async () => {
+    const spend = vi.fn(async () => true);
+    await expect(sendStyleTest(crm, null, { ...input(), spend })).rejects.toThrow("belum tersambung");
+    await expect(sendStyleTest(crm, new FakeMessageSender(), { ...input({ key: "promo.nope.santai" }), spend })).rejects.toThrow("tidak dikenal");
+    expect(spend).not.toHaveBeenCalled();
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, { ...input(), spend });
+    expect(spend).toHaveBeenCalledTimes(1);
+    expect(sender.sent).toHaveLength(1);
+    // Over the limit: refused, nothing sent.
+    const over = new FakeMessageSender();
+    await expect(sendStyleTest(crm, over, { ...input(), spend: async () => false })).rejects.toThrow("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+    expect(over.sent).toHaveLength(0);
+  });
+
   it("turns a provider refusal into a sentence, without the provider's words", async () => {
     const refusing: MessageSender = {
       channels: ["email"],
@@ -126,15 +152,19 @@ describe("Kirim tes guards (source)", async () => {
   const action = actions.slice(actions.indexOf("export async function sendStyleTestAction"), actions.indexOf("export interface DraftTemplateState"));
   const editor = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/StyleTextEditor.tsx", "utf8");
 
-  it("checks the permission, all stores and the rate before anything is sent", () => {
+  it("checks the permission and all stores before anything is sent, and spends the rate only on a send", () => {
     const at = (needle: string) => {
       const i = action.indexOf(needle);
       expect(i, needle).toBeGreaterThan(-1);
       return i;
     };
     expect(at('hasPermission(context.access, "crm.campaign")')).toBeLessThan(at("requireAllStores("));
-    expect(at("requireAllStores(")).toBeLessThan(at('consumeRate(db, "style_test_user"'));
-    expect(at('consumeRate(db, "style_test_user"')).toBeLessThan(at("await sendStyleTest("));
+    expect(at("requireAllStores(")).toBeLessThan(at("await sendStyleTest("));
+    // The count is spent inside the send, after its own checks and right before the provider (Hermes on #594).
+    expect(action).toMatch(/spend: \(\) => consumeRate\(db, "style_test_user", `\$\{merchantId\}:\$\{context\.user\.userId\}`\)/);
+    const send = readFileSync("src/server/crm/style-test.ts", "utf8");
+    expect(send.indexOf("belum tersambung")).toBeLessThan(send.indexOf("input.spend()"));
+    expect(send.indexOf("input.spend()")).toBeLessThan(send.indexOf("await sender.send("));
   });
 
   it("takes the address from the session or the person's own number, never from the browser", () => {
