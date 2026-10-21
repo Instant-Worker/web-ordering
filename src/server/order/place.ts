@@ -43,6 +43,7 @@ import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, 
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
+import { nothingDue } from "@/lib/ordering/nothing-due";
 import { findTestPass, recomputeTableSession, testOrderColumns } from "./test-orders";
 
 /*
@@ -460,6 +461,8 @@ export interface PlacedGuestOrder {
    * in the provider's dashboard (ADR-034), so the page says "returned" only once this is 0 (#387).
    */
   refundPending: number;
+  /** Whether it owes nothing and never did (#534): the page then asks for no payment and shows a plain "Total". */
+  nothingDue: boolean;
 }
 
 /** What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices. */
@@ -565,6 +568,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     payment,
     cancellation: guestCancellation(order.status, order.cancel_reason),
     refundPending: Number(pendingRefund?.amount ?? 0),
+    nothingDue: nothingDue({ grandTotal: Number(order.grand_total), paymentStatus: order.payment_status }),
   };
 }
 
@@ -609,6 +613,8 @@ export interface GuestQuote {
   grandTotal: number;
   /** How this order is paid: at the counter, on the table's open bill, or online before the kitchen sees it. */
   payment: "counter" | "bill" | "online";
+  /** The total is Rp0: there is nothing to pay, so checkout asks for no payment and none is opened (#534, #547). */
+  nothingDue: boolean;
   minOrderAmount: number;
   /** Pickup slots when this store takes scheduled takeaway orders (ADR-043); null otherwise. */
   preorder: { timeZone: string; slots: { at: string; date: string; time: string }[] } | null;
@@ -742,7 +748,7 @@ async function prepareGuestOrder(
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
   if (!test && guest === null) throw new GuestOrderError("no_payment", NO_PAYMENT_MESSAGE);
   const timing: PaymentTiming = test ? "pay_at_counter" : (guest ?? effectiveTiming(channel.paymentTiming, gatewayOn));
-  const online = timing === "pay_per_order";
+  const paidOnline = timing === "pay_per_order";
   // An open bill belongs to a table; without one the guest pays at the counter.
   const onBill = timing === "open_bill" && entry.table !== null;
 
@@ -852,7 +858,8 @@ async function prepareGuestOrder(
     charges: shown.totals.charges.map((c) => ({ name: c.name, amount: c.amount, isInclusive: c.isInclusive })),
     roundingAmount: shown.totals.roundingAmount,
     grandTotal: shown.totals.grandTotal,
-    payment: online ? "online" : onBill ? "bill" : "counter",
+    payment: paidOnline ? "online" : onBill ? "bill" : "counter",
+    nothingDue: shown.totals.grandTotal === 0,
     minOrderAmount: channel.minOrderAmount,
     preorder: preorder
       ? { timeZone: store.timezone, slots: slots.map((slot) => ({ at: slot.at.toISOString(), date: slot.date, time: slot.time })) }
@@ -864,6 +871,11 @@ async function prepareGuestOrder(
   }
   // The order mode's form, else the channel's own (ADR-038).
   const formTemplateId = entry.mode?.formTemplateId ?? channel.formTemplateId;
+  // An Rp0 order has nothing to pay, so it opens no payment: Midtrans refuses Rp0, and the order would be
+  // left waiting for a payment that cannot exist (#547). It is placed as an Rp0 order at the counter is,
+  // straight to the kitchen and, paid in full with nothing to pay, to the POS (`posPaid`). Never `paid`:
+  // no payment says so (CLAUDE.md).
+  const online = paidOnline && totals.grandTotal > 0;
   return { catalog, runtime, lines, totals, quote, onBill, online, promotions: saved.promotions, voucher, schedule: pickup.schedule, formTemplateId };
 }
 
@@ -1401,8 +1413,8 @@ async function placeNewGuestOrder(
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
   // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
-  // order and an order with nothing to pay go to the kitchen when sent.
-  const awaitsPayment = !online && !onBill && !test && totals.grandTotal > 0;
+  // order and an order with nothing to pay (#534) go to the kitchen when sent.
+  const awaitsPayment = !online && !onBill && !test && !nothingDue({ grandTotal: totals.grandTotal, paymentStatus });
   const orderId = randomUUID();
   let replayOf: string | null = null;
   try {
@@ -1517,8 +1529,9 @@ async function placeNewGuestOrder(
       // It goes to the kitchen now, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
-      // With nothing to pay it goes to the POS now; on a table bill it waits until Counter settles the bill
-      // (CLAUDE.md: ESB only once fully paid), so this queues nothing for it. A store without a POS gets no job.
+      // CLAUDE.md: ESB only once fully paid. An order on a table bill that still owes money waits until
+      // Counter settles the bill, so this queues nothing for it; an order with nothing to pay (Rp0, on a
+      // bill or not) is paid in full and goes now (`posPaid`). A store without a POS gets no job.
       await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {

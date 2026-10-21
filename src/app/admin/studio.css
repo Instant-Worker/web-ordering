@@ -4861,6 +4861,58 @@ details[open] > :not(summary) {
 .studio-stock-history [data-sign="plus"] { color: var(--studio-success); }
 .studio-stock-history [data-sign="minus"] { color: var(--danger); }
 
+/* Refund menunggu on a phone (#547) */
+.studio-stock-history-wrap {
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  /* Seven columns do not fit 390 px: each refund becomes a block of labelled rows inside its card. */
+  .studio-refund-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .studio-refund-table tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--studio-border);
+  }
+
+  .studio-refund-table td {
+    display: block;
+    padding: 4px 0;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .studio-refund-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--studio-muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+  }
+
+  .studio-refund-table td.studio-stock-num {
+    text-align: left;
+  }
+
+  /* The action's form has its own label. */
+  .studio-refund-table td[data-label="Tindakan"]::before {
+    content: none;
+  }
+
+  .studio-refund-table td input {
+    max-width: 100%;
+  }
+}
+
 @media (max-width: 560px) {
   .studio-stock-fields {
     grid-template-columns: 1fr;

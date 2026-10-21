@@ -190,7 +190,9 @@ export async function requestBill(ctx: CounterContext, input: { tableSessionId: 
 
 /**
  * Frees the table. A paid bill closes; a bill with nothing ordered (or only cancelled orders) is
- * cancelled; a bill with money still owed stays open.
+ * cancelled; a bill with orders but nothing owed (only Rp0 rounds, or comped to Rp0) is settled, its
+ * orders paid and sent to the POS, then closed, which needs `payment.take` too (#556); a bill with money
+ * still owed stays open.
  */
 export async function closeTableSession(ctx: CounterContext, input: { tableSessionId: string; reason?: string }) {
   requirePermission(ctx.actor, "table.manage");
@@ -215,6 +217,11 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
       // become paid and go to the POS (review 5589574096 of #536, CLAUDE.md: ESB once fully paid).
       if (Number(session.grand_total) - (await paidAmount(ctx, "table_session_id", session.id)) > 0) {
         throw new CounterError("invalid_state", "Bill meja ini belum lunas.", { reason: "unpaid" });
+      }
+      // Settling marks the bill paid, which only someone who may take payments can do: `table.manage` is
+      // about the table, not the money (#556).
+      if (!ctx.actor.permissions.has("payment.take")) {
+        throw new CounterError("forbidden", "Menutup bill ini menandainya lunas. Minta kasir yang bisa menerima bayar.", { permission: "payment.take" });
       }
       await settle(ctx, { kind: "session", id: session.id });
       paid = true;

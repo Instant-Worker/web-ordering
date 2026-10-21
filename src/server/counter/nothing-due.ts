@@ -1,4 +1,5 @@
 import { takeOrderIngredients } from "@/server/costing/deduction";
+import { nothingDue } from "@/lib/ordering/nothing-due";
 import { enqueueOrderPush } from "@/server/pos/jobs";
 import type { CounterContext } from "./context";
 import { paidAmount, releaseAwaitingKitchen, settle } from "./payments";
@@ -22,7 +23,7 @@ import { printKitchenTickets } from "./printing";
 export async function releaseIfNothingDue(ctx: CounterContext, orderId: string): Promise<void> {
   const order = await ctx.db
     .selectFrom("orders")
-    .select(["id", "status", "grand_total", "kitchen_awaits_payment"])
+    .select(["id", "status", "grand_total", "payment_status", "kitchen_awaits_payment"])
     .where("id", "=", orderId)
     .where("store_id", "=", ctx.device.storeId)
     .executeTakeFirst();
@@ -31,7 +32,7 @@ export async function releaseIfNothingDue(ctx: CounterContext, orderId: string):
     // Already in the kitchen (a cashier's own order, or an order on a table bill): at Rp0 nothing will
     // settle it, so it goes to the POS now, as an Rp0 order does when placed (CLAUDE.md: ESB once fully
     // paid; nothing to pay is paid in full, posPaid in pos/jobs.ts).
-    if (Number(order.grand_total) === 0) await enqueueOrderPush(ctx.db, order.id);
+    if (nothingDue({ grandTotal: Number(order.grand_total), paymentStatus: order.payment_status })) await enqueueOrderPush(ctx.db, order.id);
     return;
   }
   const paid = await paidAmount(ctx, "order_id", order.id);

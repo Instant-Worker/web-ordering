@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
-import { checkoutButtonText, checkoutMode } from "@/lib/ordering/checkout-mode";
+import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
@@ -216,13 +216,15 @@ function ServerCheckout({
   const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   // Stamp mode (#405): the phone field says stempel.
   const stampMode = loyalty?.mode === "stamps";
-  const online = payment === "online";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
   const signedIn = memberReady(loyalty);
   const [voucherDraft, setVoucherDraft] = useState("");
   const [voucherDraftError, setVoucherDraftError] = useState(false);
   const [quote, setQuote] = useState<OrderQuote | null>(null);
   const [quoteState, setQuoteState] = useState<"loading" | "ready" | "failed">("loading");
+  // What the guest is asked to pay: nothing once the server priced the order at Rp0 (#534, #547).
+  const asked = paymentAsked(payment, quote);
+  const online = asked === "online";
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [phoneError, setPhoneError] = useState(false);
@@ -486,7 +488,7 @@ function ServerCheckout({
             </div>
           </>
         ) : (
-          <PaymentIntro payment={payment} scheduled={scheduled} />
+          <PaymentIntro payment={asked} scheduled={scheduled} />
         )}
         <label className="text-field">
           <span>

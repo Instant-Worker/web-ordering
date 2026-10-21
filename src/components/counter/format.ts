@@ -59,6 +59,12 @@ export const PAYMENT_STATUS: Record<string, { label: string; tone: "ok" | "warn"
   refunded: { label: "Dikembalikan", tone: "bad" },
 };
 
+/** The payment tag of an order: "Tidak perlu bayar" when the server says it owes nothing (#534), else its payment status. */
+export function paymentTag(order: { paymentStatus: string; nothingDue: boolean }): { label: string; tone: "ok" | "warn" | "bad" | "" } {
+  if (order.nothingDue) return { label: "Tidak perlu bayar", tone: "ok" };
+  return PAYMENT_STATUS[order.paymentStatus] ?? { label: order.paymentStatus, tone: "" };
+}
+
 /** The fields of an order line the screen needs to price it: an item and its customizations. */
 export interface PricedLine {
   name: string;

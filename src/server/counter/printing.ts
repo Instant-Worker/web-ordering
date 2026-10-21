@@ -428,6 +428,11 @@ async function kitchenTickets(origin: JobOrigin, orderId: string, reprint: boole
   // A guest order paid at the counter reaches the kitchen only once it is paid (#442), so not through a
   // reprint either: that would give the kitchen its first ticket for food nobody paid for (#523). The flag
   // is the one `releaseAwaitingKitchen` clears when the settling payment lands.
+  // An ended order first: a cancelled or expired one can take no payment, so "Terima bayar dulu" would
+  // send the cashier nowhere, and its kitchen has nothing to cook (#534).
+  if (reprint && (order.status === "cancelled" || order.status === "expired")) {
+    throw new CounterError("invalid_state", order.status === "cancelled" ? "Pesanan ini sudah batal." : "Pesanan ini sudah kedaluwarsa.", { reason: "closed", status: order.status });
+  }
   if (reprint && held.kitchen_awaits_payment) {
     throw new CounterError("invalid_state", "Pesanan ini masuk dapur setelah lunas. Terima bayar dulu.", { reason: "awaits_payment" });
   }
