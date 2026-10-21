@@ -26,7 +26,9 @@ export interface Tier {
 }
 
 export const DEFAULT_TIERS: readonly Omit<Tier, "id">[] = [
-  { name: "Member", rank: 0, minSpend: 0, earnMultiplier: 1, benefits: null, color: "#8a8f98" },
+  // "Pelanggan", not "Member" (spec §5; #544 point 9). Only new merchants get it: a stored level keeps
+  // its name until the owner renames it (D9).
+  { name: "Pelanggan", rank: 0, minSpend: 0, earnMultiplier: 1, benefits: null, color: "#8a8f98" },
   { name: "Silver", rank: 1, minSpend: 1_000_000, earnMultiplier: 1.25, benefits: null, color: "#6f7f94" },
   { name: "Gold", rank: 2, minSpend: 3_000_000, earnMultiplier: 1.5, benefits: null, color: "#b8860b" },
 ];

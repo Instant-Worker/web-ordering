@@ -20,6 +20,11 @@ export interface PromoIntent {
   /** Days the voucher is valid. */
   validDays: number | null;
   style: PromoStyle | null;
+  /**
+   * The item after "gratis" when it is not on this merchant's menu (QA on #551): the screen asks the
+   * owner to pick one instead of silently keeping another reward. "" when the item has no name to show.
+   */
+  missingDish: string | null;
 }
 
 /** A dish the owner may give away, from the merchant's own menu. */
@@ -147,6 +152,16 @@ function readDish(text: string, dishes: readonly IntentDish[]): string | null {
   return best?.id ?? null;
 }
 
+const DISH_STOP = /\s(?:buat|untuk|bagi|ke|kirim|yang|dan|atau|biar|supaya|sama|plus|dengan)\b|[,.;!?]/;
+
+/** "gratis croissant buat pelanggan setia" with no croissant on the menu → "croissant". */
+function readMissingDish(text: string): string | null {
+  const m = text.match(/\b(?:gratis|free)\s+(.+)$/);
+  if (!m) return null;
+  const words = m[1].split(DISH_STOP)[0].replace(/^(?:1|satu|se)\s+/, "").trim().split(/\s+/).slice(0, 3).join(" ");
+  return words.slice(0, 40);
+}
+
 function normalise(text: string): string {
   return text.toLowerCase().replace(/\s+/g, " ").trim();
 }
@@ -166,7 +181,8 @@ export function matchPromoIntent(sentence: string, dishes: readonly IntentDish[]
     else if (percent !== null) reward = { kind: "percent", percent };
     else if (amount !== null) reward = { kind: "amount", amount };
   }
-  const intent = { group, reward, validDays: readDays(text), style };
+  const missingDish = !reward && /\b(gratis|free)\b/.test(text) ? readMissingDish(text) : null;
+  const intent = { group, reward, validDays: readDays(text), style, missingDish };
   return checkPromoIntent(intent, dishes);
 }
 
@@ -187,5 +203,8 @@ export function checkPromoIntent(input: unknown, dishes: readonly IntentDish[]):
   else if (r?.kind === "amount" && whole(r.amount, AMOUNT_MIN, AMOUNT_MAX)) reward = { kind: "amount", amount: r.amount as number };
   else if (r?.kind === "percent" && whole(r.percent, 1, 100)) reward = { kind: "percent", percent: r.percent as number };
   else if (r?.kind === "free_dish" && typeof r.dishId === "string" && dishes.some((d) => d.id === r.dishId)) reward = { kind: "free_dish", dishId: r.dishId };
-  return { group, reward, validDays, style };
+  // A free item that is not on the menu: the owner picks one. Only a short plain name comes through.
+  const named = typeof raw.missingDish === "string" ? raw.missingDish.replace(/[^\p{L}\p{N} '-]/gu, "").trim().slice(0, 40) : null;
+  const missingDish = reward ? null : r?.kind === "free_dish" ? (named ?? "") : named;
+  return { group, reward, validDays, style, missingDish };
 }

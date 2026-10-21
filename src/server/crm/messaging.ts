@@ -12,6 +12,7 @@ import { CRM_TIME_ZONE, localDate } from "./time";
 import { refreshSegment } from "./segments";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
+import { senderModes } from "./providers";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
@@ -32,7 +33,7 @@ export { CRM_TIME_ZONE, localDate };
 export const TEMPLATE_VARIABLES = [
   { key: "nama", label: "Nama depan pelanggan", example: "Rani" },
   { key: "poin", label: "Saldo poin", example: "1.250" },
-  { key: "tier", label: "Nama tier", example: "Silver" },
+  { key: "tier", label: "Nama level", example: "Silver" },
   { key: "kode_voucher", label: "Kode voucher", example: "K7PQ-3XMA" },
   { key: "nilai_voucher", label: "Nilai voucher", example: "Rp25.000" },
   { key: "berlaku_sampai", label: "Voucher atau poin berlaku sampai", example: "12 Oktober 2026" },
@@ -1041,10 +1042,14 @@ async function fire(
   now: Date,
   extraVars?: Partial<Record<TemplateVariable, string>>,
   sender?: string | SenderNames,
-): Promise<EnqueueOutcome | "cooldown"> {
+): Promise<EnqueueOutcome | "cooldown" | "no_sender"> {
   if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
   const template = await getTemplate(trx, merchantId, automation.templateId);
   if (!template) return "suppressed";
+  // An automation may be switched on before WhatsApp is connected (#544 point 4). Until then it queues
+  // nothing: a birthday greeting held for weeks would otherwise go out late, all at once, the day the
+  // sender is set up, and a queued promo would use up the customer's weekly cap with nothing sent.
+  if (senderModes()[template.channel] === "off") return "no_sender";
   const reason: VoucherReason =
     automation.trigger === "birthday" ? "birthday" : automation.trigger === "inactive" ? "winback" : automation.trigger === "first_order" ? "welcome" : "automation";
   return enqueueMessage(trx, {

@@ -48,7 +48,8 @@ describe("'Unduh daftar' follows the screen (review of #511, major 2)", () => {
 
   it("is what the page links to", () => {
     const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/page.tsx", "utf8");
-    expect(page).toContain("href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort })}");
+    // The screen's search, level, chip and sort, and its contact view: the owner's list is full, so is the file (#551, review of #559).
+    expect(page).toContain("href={customerExportHref(base, { q: query.q, tier: tierId, filter, sort, fullContact })}");
     expect(page).not.toContain("reports/export?report=members`");
   });
 });

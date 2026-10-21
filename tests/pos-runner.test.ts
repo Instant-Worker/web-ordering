@@ -832,11 +832,11 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     await db.insertInto("store_dish_not_sold").values({ store_id: ids.store, dish_id: ids.pizza }).execute();
     try {
       expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeUndefined();
-      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await sellDishAtStore(db, actor(), ids.pizza, ids.store)).toEqual({ changed: true, menuPush: "queued" });
       expect(await waitingPushes()).toHaveLength(1);
       expect((await loadPosMenu(db, ids.merchant, ids.store)).find((d) => d.id === ids.pizza)).toBeDefined();
       // A second tap changes nothing and queues nothing more.
-      await sellDishAtStore(db, actor(), ids.pizza, ids.store);
+      expect(await sellDishAtStore(db, actor(), ids.pizza, ids.store)).toEqual({ changed: false, menuPush: null });
       expect(await waitingPushes()).toHaveLength(1);
       // Hermes on #533: the sale is already committed when the push is queued, so a push that cannot be
       // queued (the branch left the account in between) is reported, never thrown into a crash page.

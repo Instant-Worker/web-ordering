@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { TabPages } from "../_ui/TabPages";
+import { CampaignSendChoice } from "../_ui/CampaignSendChoice";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
@@ -9,7 +11,6 @@ import {
   AUTOMATION_TRIGGERS,
   TEMPLATE_VARIABLES,
   campaignReport,
-  listAutomations,
   listCampaigns,
   listTemplates,
   type CampaignReport,
@@ -38,23 +39,18 @@ import {
   saveAutomationAction,
   saveCampaignAction,
   saveTemplateAction,
-  toggleAutomationAction,
 } from "../actions";
 import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
+import { AutomationSwitches } from "../_ui/AutomationSwitches";
+import { listAutomationSwitches } from "@/server/crm/automation-switches";
+import { campaignStatus } from "../_lib/campaign-status";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
 export const metadata = { title: "Pesan · Servana Studio" };
 
-const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
-  draft: { label: "Draf", tone: "" },
-  scheduled: { label: "Terjadwal", tone: "warn" },
-  sending: { label: "Mengirim", tone: "accent" },
-  sent: { label: "Terkirim", tone: "good" },
-  cancelled: { label: "Dibatalkan", tone: "bad" },
-};
 
 /**
  * The owner's own template. The WhatsApp template id and variable order are not here: a technical
@@ -132,6 +128,7 @@ function CampaignRow({
   report,
   canSend,
   showResults,
+  senderReady,
   index,
 }: {
   slug: string;
@@ -139,14 +136,13 @@ function CampaignRow({
   report: CampaignReport | null;
   canSend: boolean;
   showResults: boolean;
+  /** Whether the promo's own channel has a sender. */
+  senderReady: boolean;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  // Cancelling stops only what the dispatcher has not taken (ADR-069). Messages it took are sent or
-  // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
-  const partlySent = campaign.status === "cancelled" && reached + c.queued > 0;
-  const status = partlySent ? { label: "Dihentikan, sebagian terkirim", tone: "warn" } : CAMPAIGN_STATUS[campaign.status];
+  const status = campaignStatus(campaign, senderReady);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -259,10 +255,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, automations, segments, programs] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
-    listAutomations(crm, merchantId),
+    listAutomationSwitches(crm, merchantId),
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
   ]);
@@ -305,6 +301,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           {storeScope && (
             <p className="admin-muted">Akun Anda hanya mengelola cabang tertentu. Pesan dikirim ke pelanggan semua cabang, jadi isi pesan, promo, dan pesan otomatis hanya bisa dilihat.</p>
           )}
+          <TabPages crmBase={`/admin/m/${slug}/crm`} tabHref={`/admin/m/${slug}/crm/messages`} />
         </div>
       </header>
 
@@ -355,16 +352,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                       </select>
                     </label>
                     <label>
-                      <span>Isi pesan</span>
-                      <select name="templateId" required>
-                        {marketing.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name} · {t.channel === "whatsapp" ? "WhatsApp" : "Email"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
                       <span>Sertakan voucher</span>
                       <select name="voucherProgramId" defaultValue="">
                         <option value="">Tanpa voucher</option>
@@ -375,30 +362,10 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                         ))}
                       </select>
                     </label>
-                    <label>
-                      <span>Ukur hasilnya (%)</span>
-                      <input name="holdoutPercent" inputMode="numeric" defaultValue={10} />
-                    </label>
-                    <label>
-                      <span>Hitung yang kembali dalam (hari)</span>
-                      <input name="attributionDays" inputMode="numeric" defaultValue={7} />
-                    </label>
+                    {/* No "Ukur hasilnya" or attribution fields (QA of #559, #400 plan): the server keeps 10% back
+                        and counts returns over 7 days, as the one-screen promo does. */}
                   </div>
-                  <fieldset className="crm-choices">
-                    <legend>Kirim</legend>
-                    <label>
-                      <input type="radio" name="when" value="draft" defaultChecked /> Simpan draf
-                    </label>
-                    <label>
-                      <input type="radio" name="when" value="now" /> Sekarang
-                    </label>
-                    <label>
-                      <input type="radio" name="when" value="later" /> Jadwalkan
-                    </label>
-                    <label>
-                      <input type="datetime-local" name="scheduledAt" aria-label="Tanggal dan jam kirim (WIB)" />
-                    </label>
-                  </fieldset>
+                  <CampaignSendChoice templates={marketing.map((t) => ({ id: t.id, name: t.name, channel: t.channel }))} offChannels={offChannels} />
                   <SubmitButton>Simpan promo</SubmitButton>
                 </ActionForm>
               )}
@@ -411,7 +378,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} index={i} />)
         )}
       </section>
 
@@ -420,32 +387,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
-        <div className="crm-grid crm-two">
-          {automations.map((a, i) => {
-            const trigger = AUTOMATION_TRIGGERS.find((t) => t.key === a.trigger)!;
-            return (
-              <article key={a.id} className="crm-card crm-rise" data-lift style={{ "--i": i } as CSSProperties}>
-                <header>
-                  <h3 style={{ margin: 0 }}>{a.name}</h3>
-                  <span className={`crm-status${a.isActive ? " crm-live" : ""}`} data-tone={a.isActive ? "good" : ""}>
-                    {a.isActive ? "Aktif" : "Mati"}
-                  </span>
-                </header>
-                <p className="admin-muted" style={{ margin: "0 0 8px" }}>
-                  {trigger.name}
-                  {trigger.daysLabel && ` · ${a.days} hari`} · {a.templateName} · jangan kirim lagi sebelum {a.cooldownDays} hari · {formatNumber(a.sentCount)} terkirim
-                </p>
-                {canSend && (
-                  <ActionForm action={toggleAutomationAction.bind(null, slug)} announceSaved={false}>
-                    <input type="hidden" name="id" value={a.id} />
-                    <input type="hidden" name="active" value={a.isActive ? "false" : "true"} />
-                    <SubmitButton variant="quiet">{a.isActive ? "Matikan" : "Nyalakan"}</SubmitButton>
-                  </ActionForm>
-                )}
-              </article>
-            );
-          })}
-        </div>
+        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} />
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
             <summary>+ Pesan otomatis baru</summary>

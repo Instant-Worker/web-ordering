@@ -77,4 +77,19 @@ describe("the Stok card for an item the branch does not sell", () => {
     expect(card).toMatch(/row\.state !== "not_sold" && \(\s*<p className="studio-stock-qty">/);
     expect(card).toMatch(/row\.state !== "not_sold" && \(\s*<StockEntryForm/);
   });
+
+  // #561: nor "Peringatan dan habis otomatis", which sets a stock warning for a branch that sells none.
+  // Stopping the count (for every branch) stays.
+  it("has no stock warning settings either", () => {
+    expect(page).toMatch(/row\.state === "not_sold" \? \(\s*stopTracking\(row\)\s*\) : \(\s*<details className="admin-details">\s*<summary>Peringatan dan habis otomatis<\/summary>/);
+  });
+});
+
+// #561: the item editor's stock list offers "Catat stok" only where the branch sells the item.
+describe("the item editor's stock list for a branch that does not sell the item", () => {
+  const page = readFileSync(path.join(process.cwd(), "src/app/admin/(app)/m/[merchant]/menu/[dishId]/page.tsx"), "utf8");
+
+  it("has no Catat stok link", () => {
+    expect(page).toMatch(/canStock && row\.state !== "not_sold" && \(\s*<Link href=\{`\/admin\/m\/\$\{slug\}\/stock\?store=\$\{row\.storeId\}`\}>\s*Catat stok/);
+  });
 });

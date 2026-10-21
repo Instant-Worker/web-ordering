@@ -414,7 +414,7 @@ export function StoreCopyPush(props: StoreCopyPushProps) {
                           ? r.error
                           : r.status === "unchanged"
                             ? "Sudah sama, tidak diubah"
-                            : `${lines} perubahan${kept ? ` · ${kept} harga khusus tetap` : ""}`}
+                            : `${lines} perubahan${kept ? ` · ${kept} dipertahankan` : ""}`}
                     </small>
                   </span>
                 </li>

@@ -103,40 +103,27 @@
 }
 
 .crm-tabs a:focus-visible,
-.crm-subtabs a:focus-visible {
+.crm-tab-pages a:focus-visible {
   outline: 2px solid var(--crm-accent);
   outline-offset: 2px;
 }
 
-/* The current tab's own pages, as a quieter second row. */
-.crm-subtabs {
+/* A tab's other pages, linked from its own page instead of a second row of tabs (#544). */
+.crm-tab-pages {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 0 4px;
-  margin: -12px -4px 16px;
-  padding: 0 4px 4px;
-  border-bottom: 1px solid var(--crm-line);
+  margin: 4px 0 0;
 }
 
-.crm-subtabs a {
+.crm-tab-pages a {
   display: inline-flex;
   align-items: center;
   min-height: 48px;
-  padding: 0 12px;
-  color: var(--crm-muted);
+  padding: 0 10px;
+  color: var(--crm-accent);
   font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  border-bottom: 2px solid transparent;
-}
-
-.crm-subtabs a:hover {
-  color: var(--crm-ink);
-}
-
-.crm-subtabs a[aria-current="page"] {
-  color: var(--crm-ink);
-  border-bottom-color: var(--crm-accent);
 }
 
 /* ---------------------------------------------------------------- Surfaces */
@@ -364,6 +351,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  /* The whole row is the tap target: 48 px tall, like every Studio control (QA of #559). */
+  min-height: 48px;
   color: inherit;
   text-decoration: none;
 }
@@ -774,7 +763,7 @@
 .crm .admin-form select:focus,
 .crm .admin-form textarea:focus {
   border-color: var(--crm-accent);
-  box-shadow: 0 0 0 3px var(--crm-accent-soft);
+  box-shadow: 0 0 0 2px var(--crm-accent);
 }
 
 .crm .admin-form input[type="checkbox"],
@@ -1792,6 +1781,87 @@
   font: inherit;
 }
 
+/* "Mau kirim apa?" on Hari ini and Ringkasan (#544): the same field, plus the way to pick by hand. */
+.crm-ask-entry {
+  margin-bottom: 16px;
+}
+
+.crm-ask-or {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 4px 0 0;
+}
+
+.crm-ask-or .admin-button {
+  min-height: 48px;
+}
+
+/* Ringkasan's "Promo terakhir · Kirim lagi" (#544). */
+.crm-last-promo {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.crm-last-promo h2 {
+  margin: 0;
+}
+
+.crm-last-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.crm-last-promo-actions a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+}
+
+/* Pesan otomatis as five switches (#544, #549). */
+.crm-auto-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 900px) {
+  .crm-auto-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.crm-auto-list > li {
+  display: grid;
+  gap: 8px;
+  padding: 14px;
+}
+
+.crm-auto-switch {
+  align-items: flex-start;
+  min-height: 48px;
+}
+
+.crm-auto-body {
+  margin: 0;
+  padding: 10px 12px;
+  color: var(--crm-muted);
+  font-size: 0.88rem;
+  background: var(--crm-soft);
+  border-radius: 10px;
+}
+
+/* .admin-check sets display: flex, which would otherwise beat the hidden attribute. */
+.crm .admin-check[hidden] {
+  display: none;
+}
+
 .crm-picked {
   margin-left: 6px;
   padding: 1px 8px;
@@ -1912,6 +1982,91 @@
    sticky CRM tabs (48px links + 16px padding), with some room (QA re-smoke of #511, R1). */
 #promo-cap {
   scroll-margin-top: 136px;
+}
+
+/* ---------------------------------------------------------------- Customer beside the list (#544, design crm-d2) */
+
+.crm-list-panel {
+  display: grid;
+  gap: 12px;
+}
+
+@media (min-width: 1100px) {
+  .crm-list-panel {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+  }
+
+  .crm-side-panel {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+.crm-side-panel {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+}
+
+.crm-side-panel h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.crm-side-panel h2:focus {
+  outline: none;
+}
+
+.crm-side-panel h2:focus-visible {
+  outline: 2px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+.crm-side-contact {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--crm-muted);
+}
+
+.crm-side-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.crm-side-facts dt {
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+}
+
+.crm-side-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
+}
+
+.crm-side-panel p {
+  margin: 0;
+}
+
+.crm-side-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crm-table a[aria-current="true"] strong {
+  color: var(--crm-accent);
+}
+
+/* A text link that is a tap target of its own, such as a card header's "Lihat" (QA of #559). */
+.crm-tap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 0 8px;
 }
 
 /* ---------------------------------------------------------------- Isi pesan: editable texts (#539, pm-4/pm-5) */
