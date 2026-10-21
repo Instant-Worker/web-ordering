@@ -9,6 +9,7 @@ import { runCrmMaintenance, type MaintenanceReport } from "@/server/crm/maintena
 import { configuredSender } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { senderNameFor, senderNamesFrom } from "@/server/crm/sender-names";
+import { liveWhatsAppGuard, type StoreTimeZones } from "@/server/crm/wa-sender-state";
 import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summary/job";
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { captureServerError } from "@/server/telemetry/posthog";
@@ -41,6 +42,21 @@ export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) 
 
 /** Who a merchant's CRM email is from, read once per run (#535). */
 export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
+
+/** Each merchant's branch time zones, for WhatsApp promo send hours (ADR-071), read once per run. */
+export const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
+
+export async function loadStoreTimeZones(db: Kysely<DB>, merchantId: string): Promise<StoreTimeZones> {
+  const stores = await db
+    .selectFrom("stores")
+    .select(["id", "timezone"])
+    .where("merchant_id", "=", merchantId)
+    .where("deleted_at", "is", null)
+    .orderBy("created_at")
+    .orderBy("id")
+    .execute();
+  return { byStore: Object.fromEntries(stores.map((s) => [s.id, s.timezone])), firstStoreId: stores[0]?.id ?? null };
+}
 
 /** The order as CRM needs it, read fresh. Null when the order no longer exists or is a test order. */
 export async function buildOrderSnapshot(
@@ -257,7 +273,8 @@ export async function runCrmTick(
 > {
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
-  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db));
+  const guard = liveWhatsAppGuard(process.env, storeTimeZonesOnce(db));
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard);
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     ownerSummary = await runOwnerSummaries(db, sender, now);

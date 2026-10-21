@@ -1,0 +1,177 @@
+import { senderModes } from "./providers";
+import { openWaConfig } from "./providers/openwa";
+import { inTransaction, type CrmConn, type CrmTx } from "./db";
+import { CRM_TIME_ZONE } from "./time";
+import { inSendHours, localDay, promoDailyLimit, promoGapMs, shouldPausePromos, waGuardConfig, type WaGuardConfig } from "./wa-guard";
+
+/*
+ * The per-number state behind the OpenWA guards (ADR-071, migration 0083). One row per sending
+ * number (the OpenWA session), shared by every merchant on the deployment: the pause and the daily
+ * limit protect the number, so they hold for all merchants at once. The row has no merchant data.
+ */
+
+/** The branch time zones of one merchant, for promo send hours. */
+export interface StoreTimeZones {
+  byStore: Record<string, string>;
+  /** The merchant's first store, for a customer with no order at a known store. */
+  firstStoreId: string | null;
+}
+
+export type StoreTimeZonesLookup = (merchantId: string) => Promise<StoreTimeZones>;
+
+/** What the dispatcher needs to guard WhatsApp promos. Absent, promos are not guarded (the development fake). */
+export interface WhatsAppGuard {
+  config: WaGuardConfig;
+  /** The sending number's key: the OpenWA session id. */
+  senderKey: string;
+  timeZones?: StoreTimeZonesLookup;
+  random?: () => number;
+}
+
+export interface PromoGateView {
+  paused: boolean;
+  /** The day's limit is used up. */
+  capped: boolean;
+  sentToday: number;
+  limitToday: number;
+}
+
+const HOUR_MS = 3_600_000;
+
+async function lockSender(trx: CrmTx, senderKey: string, now: Date) {
+  await trx.insertInto("crm_whatsapp_senders").values({ sender_key: senderKey, updated_at: now }).onConflict((oc) => oc.column("sender_key").doNothing()).execute();
+  return trx.selectFrom("crm_whatsapp_senders").selectAll().where("sender_key", "=", senderKey).forUpdate().executeTakeFirstOrThrow();
+}
+
+const dayText = (value: Date | string | null): string | null => {
+  if (value === null) return null;
+  if (typeof value === "string") return value.slice(0, 10);
+  // A DATE column comes back as local midnight of the database client; read its calendar day.
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`;
+};
+
+/** The branch time zone of the customer's latest order, else the merchant's first store, else Jakarta. */
+async function customerTimeZone(db: CrmConn, merchantId: string, customerId: string, zones: StoreTimeZones | null): Promise<string> {
+  if (!zones) return CRM_TIME_ZONE;
+  const last = await db
+    .selectFrom("crm_orders")
+    .select("store_id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .orderBy("ordered_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  const storeId = last?.store_id && zones.byStore[last.store_id] ? last.store_id : zones.firstStoreId;
+  return (storeId && zones.byStore[storeId]) || CRM_TIME_ZONE;
+}
+
+/**
+ * Takes the number's next promo turn, inside the caller's claim transaction: returns the id of one
+ * due WhatsApp promo to send now, or null. Nothing is taken while the number is paused, has used up
+ * today's limit (warm-up included), or is still inside the random gap after the last promo; a promo
+ * whose branch is outside send hours waits where it is. A promo taken counts toward today's limit
+ * whether or not the send then succeeds, since a failed send may still have reached WhatsApp.
+ */
+export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date, scan = 25): Promise<string | null> {
+  const { config } = guard;
+  const state = await lockSender(trx, guard.senderKey, now);
+  if (state.paused_until && state.paused_until > now) return null;
+  const today = localDay(now, CRM_TIME_ZONE);
+  const firstPromoOn = dayText(state.first_promo_on);
+  const count = dayText(state.promo_day) === today ? state.promo_count : 0;
+  if (count >= promoDailyLimit(config, firstPromoOn, today)) return null;
+  if (state.next_promo_at && state.next_promo_at > now) return null;
+
+  const candidates = await trx
+    .selectFrom("crm_messages")
+    .select(["id", "merchant_id", "customer_id"])
+    .where("status", "=", "queued")
+    .where("channel", "=", "whatsapp")
+    .where("purpose", "=", "marketing")
+    .where("send_after", "<=", now)
+    .orderBy("send_after")
+    .orderBy("created_at")
+    .orderBy("id")
+    .limit(scan)
+    .forUpdate()
+    .skipLocked()
+    .execute();
+  const zones = new Map<string, Promise<StoreTimeZones | null>>();
+  let picked: string | null = null;
+  for (const message of candidates) {
+    if (!zones.has(message.merchant_id)) zones.set(message.merchant_id, guard.timeZones ? guard.timeZones(message.merchant_id) : Promise.resolve(null));
+    const zone = await customerTimeZone(trx, message.merchant_id, message.customer_id, await zones.get(message.merchant_id)!);
+    if (inSendHours(config, now, zone)) {
+      picked = message.id;
+      break;
+    }
+  }
+  if (!picked) return null;
+  await trx
+    .updateTable("crm_whatsapp_senders")
+    .set({
+      first_promo_on: firstPromoOn ?? today,
+      promo_day: today,
+      promo_count: count + 1,
+      next_promo_at: new Date(now.getTime() + promoGapMs(config, guard.random)),
+      // A pause that has run out is cleared with a fresh window, so old failures do not pause it again.
+      ...(state.paused_until ? { paused_at: null, paused_until: null, paused_reason: null, window_started_at: now, window_attempts: 0, window_failures: 0 } : {}),
+      updated_at: now,
+    })
+    .where("sender_key", "=", guard.senderKey)
+    .execute();
+  return picked;
+}
+
+export type WhatsAppOutcome = "sent" | "failed" | "session_down";
+
+/**
+ * Counts one WhatsApp send of any kind in the number's hour, and pauses promos when a failure takes
+ * the hour past the limit or the session dropped. A pause already running is extended, never shortened.
+ */
+export async function recordWhatsAppOutcome(db: CrmConn, guard: WhatsAppGuard, outcome: WhatsAppOutcome, now: Date): Promise<void> {
+  await inTransaction(db, async (trx) => {
+    const state = await lockSender(trx, guard.senderKey, now);
+    const fresh = !state.window_started_at || state.window_started_at.getTime() <= now.getTime() - HOUR_MS;
+    const attempts = (fresh ? 0 : state.window_attempts) + 1;
+    const failures = (fresh ? 0 : state.window_failures) + (outcome === "sent" ? 0 : 1);
+    // Only a failure starts or extends a pause: a send that worked never keeps promos waiting longer.
+    const reason = outcome === "session_down" ? "session_down" : outcome === "failed" && shouldPausePromos(guard.config, attempts, failures) ? "failure_rate" : null;
+    const until = new Date(now.getTime() + guard.config.pauseMinutes * 60_000);
+    await trx
+      .updateTable("crm_whatsapp_senders")
+      .set({
+        window_started_at: fresh ? now : state.window_started_at,
+        window_attempts: attempts,
+        window_failures: failures,
+        ...(reason
+          ? {
+              paused_at: state.paused_until && state.paused_until > now ? state.paused_at : now,
+              paused_until: state.paused_until && state.paused_until > until ? state.paused_until : until,
+              paused_reason: reason,
+            }
+          : {}),
+        updated_at: now,
+      })
+      .where("sender_key", "=", guard.senderKey)
+      .execute();
+  });
+}
+
+/** Where the number stands today, for Studio's honest status. */
+export async function promoGateView(db: CrmConn, config: WaGuardConfig, senderKey: string, now: Date): Promise<PromoGateView> {
+  const state = await db.selectFrom("crm_whatsapp_senders").selectAll().where("sender_key", "=", senderKey).executeTakeFirst();
+  const today = localDay(now, CRM_TIME_ZONE);
+  const limitToday = promoDailyLimit(config, dayText(state?.first_promo_on ?? null), today);
+  const sentToday = state && dayText(state.promo_day) === today ? state.promo_count : 0;
+  return { paused: Boolean(state?.paused_until && state.paused_until > now), capped: sentToday >= limitToday, sentToday, limitToday };
+}
+
+/**
+ * The guards whenever WhatsApp is live, keyed by the OpenWA session (ADR-071). Null for the
+ * development fake and while WhatsApp is off: nothing then reaches a real number.
+ */
+export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
+  if (senderModes(env).whatsapp !== "live") return null;
+  return { config: waGuardConfig(env), senderKey: openWaConfig(env)?.sessionId ?? "whatsapp", timeZones };
+}

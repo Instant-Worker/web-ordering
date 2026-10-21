@@ -12,6 +12,9 @@ import { refreshSegment } from "./segments";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
+import { OpenWaSessionDown } from "./providers/openwa";
+import { withStopLine } from "./wa-guard";
+import { recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 
@@ -58,6 +61,8 @@ export function renderTemplate(body: string, vars: Partial<Record<TemplateVariab
 export { NO_REWARD_SENTENCE, formatDateId, rewardSentence } from "@/lib/crm/reward-sentence";
 
 // ---------------------------------------------------------------- Sender
+
+export { PROMO_STOP_LINE, withStopLine } from "./wa-guard";
 
 export { ChannelSender, FakeMessageSender, ProviderError, ProviderNotConfigured } from "./sender";
 export type { DeliveryCheck, MessageSender, OutgoingMessage, ProviderLog, SendResult } from "./sender";
@@ -1226,6 +1231,11 @@ const logJson = (log: ProviderLog | undefined) => (log ? JSON.stringify(log) : n
 export interface EmailDispatch {
   sender?: EmailSenderLookup;
   env?: Record<string, string | undefined>;
+  /**
+   * The OpenWA guards for WhatsApp promos (ADR-071). The tick passes them whenever WhatsApp is live;
+   * without them (the development fake) promos are not paced.
+   */
+  whatsAppGuard?: WhatsAppGuard | null;
 }
 
 /**
@@ -1277,8 +1287,10 @@ export async function dispatchDueMessages(
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
+  const guard = email.whatsAppGuard ?? null;
   const due = await inTransaction(db, async (trx) => {
-    const rows = await trx
+    const claimable = () =>
+      trx
       .selectFrom("crm_messages as m")
       .innerJoin("crm_message_templates as t", "t.id", "m.template_id")
       .select([
@@ -1295,15 +1307,22 @@ export async function dispatchDueMessages(
         "t.body as template_body",
         "t.provider_template_name",
         "t.provider_variables",
-      ])
-      .where("m.status", "=", "queued")
-      .where("m.send_after", "<=", now)
-      .where("m.channel", "in", [...sender.channels])
+      ]);
+    let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
+    // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
+    if (guard) batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "whatsapp"), eb("m.purpose", "=", "marketing")])));
+    const rows = await batch
+      // Receipts, codes and account messages first: a promo never delays them (ADR-071).
+      .orderBy(sql`m.purpose = 'marketing'`)
       .orderBy("m.send_after")
       .limit(limit)
       .forUpdate("m")
       .skipLocked()
       .execute();
+    if (guard && sender.channels.includes("whatsapp")) {
+      const promoId = await takePromoTurn(trx, guard, now);
+      if (promoId) rows.push(...(await claimable().where("m.id", "=", promoId).execute()));
+    }
     if (rows.length) {
       // claimed_at marks the point of no return for staff: from here the message may reach the
       // provider, so "Batalkan" no longer withdraws it (ADR-069). The first claim's time is kept.
@@ -1328,6 +1347,9 @@ export async function dispatchDueMessages(
       continue;
     }
     let body = message.body ?? "";
+    const whatsAppPromo = message.channel === "whatsapp" && message.purpose === "marketing";
+    // The system line the owner cannot remove; never on receipts, codes or account messages.
+    if (whatsAppPromo) body = withStopLine(body);
     let envelope: { fromName: string | null; headers: Record<string, string> } | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
@@ -1377,6 +1399,9 @@ export async function dispatchDueMessages(
         waiting++;
         continue;
       }
+      if (guard && message.channel === "whatsapp") {
+        await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
+      }
       const attempts = message.attempts + 1;
       const giveUp = attempts >= MAX_ATTEMPTS || (error instanceof ProviderError && !error.retryable);
       await db
@@ -1394,7 +1419,17 @@ export async function dispatchDueMessages(
       if (giveUp) failed++;
       continue;
     }
-    const delivered = { status: "sent", sent_at: now, cost: result.cost ?? 0, attempts: message.attempts + 1, error: null, provider_log: logJson(result.log) } as const;
+    if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, "sent", now);
+    const delivered = {
+      status: "sent",
+      sent_at: now,
+      cost: result.cost ?? 0,
+      attempts: message.attempts + 1,
+      error: null,
+      provider_log: logJson(result.log),
+      // The history shows the promo as it went, stop line included.
+      ...(whatsAppPromo ? { body } : {}),
+    } as const;
     try {
       await db
         .updateTable("crm_messages")
