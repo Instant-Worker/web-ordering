@@ -1,6 +1,6 @@
 import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderingCopy } from "@/lib/ordering/copy";
-import type { GuestPayment, ServiceMode, TenantConfig } from "@/types/ordering";
+import type { GuestPayment, OrderQuote, ServiceMode, TenantConfig } from "@/types/ordering";
 
 /**
  * Which checkout a guest sees (#162, ADR-034). Counter and open-bill orders, and online ones with the
@@ -22,6 +22,15 @@ export function checkoutMode(
   if (payment === "counter" || payment === "bill") return { kind: "server", payment };
   if (!tenant.guestPayment && nodeEnv !== "production") return { kind: "demo" };
   return { kind: "unavailable" };
+}
+
+/**
+ * What checkout asks the guest to pay: nothing once the server priced the order at Rp0 (`nothingDue`,
+ * #534), so no channel picker and no Midtrans page, which would refuse an Rp0 payment anyway (#547).
+ * Before the first quote, the channel's own payment.
+ */
+export function paymentAsked(payment: GuestPayment, quote: Pick<OrderQuote, "nothingDue"> | null): GuestPayment | "none" {
+  return quote?.nothingDue ? "none" : payment;
 }
 
 /**

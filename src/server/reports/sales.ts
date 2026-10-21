@@ -46,9 +46,11 @@ export const SOLD = sql<boolean>`(o.status NOT IN (${list(NOT_SOLD)}) AND o.paym
 /**
  * The condition on `orders o` for an order still to be paid (#372): an online order waiting for its
  * payment, or an open order not paid at the counter yet (`pay_at_counter`, a table's `on_bill`). An
- * expired, cancelled or refunded order is in neither this nor `SOLD`.
+ * expired, cancelled or refunded order is in neither this nor `SOLD`. An Rp0 order has nothing to pay
+ * (`nothingDue` in lib/ordering/nothing-due.ts, which this mirrors in SQL), so it is never "belum
+ * dibayar" (#534).
  */
-export const AWAITING_PAYMENT = sql<boolean>`(o.status NOT IN (${list(NOT_SOLD.filter((status) => status !== "pending_payment"))}) AND o.payment_status NOT IN (${list([...PAID_PAYMENT, "refunded"])}))`;
+export const AWAITING_PAYMENT = sql<boolean>`(o.status NOT IN (${list(NOT_SOLD.filter((status) => status !== "pending_payment"))}) AND o.payment_status NOT IN (${list([...PAID_PAYMENT, "refunded"])}) AND o.grand_total > 0)`;
 /** Statuses of an order that never reached the till: waiting for, or past, an online payment. */
 export const NOT_AT_TILL = NOT_COUNTED.filter((status) => status !== "cancelled");
 /**

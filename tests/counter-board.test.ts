@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { paymentTag } from "@/components/counter/format";
 import { actionName, boardAction, boardColumn, earlierDay, orderRef, waitedMinutes, type BoardOrder } from "@/lib/counter/board";
 
 const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
@@ -7,6 +8,7 @@ const order = (over: Partial<BoardOrder> = {}): BoardOrder => ({
   channel: "dine_in",
   tableSessionId: null,
   grandTotal: 32_000,
+  nothingDue: false,
   ...over,
 });
 
@@ -29,6 +31,19 @@ describe("Counter order board", () => {
   it("never offers payment on a table bill or a guest still paying online", () => {
     expect(boardAction(order({ paymentStatus: "on_bill", tableSessionId: "s1" }), true).kind).toBe("kitchen");
     expect(boardAction(order({ status: "pending_payment", paymentStatus: "pending" }), true)).toEqual({ kind: "none", label: "Menunggu bayar online" });
+  });
+
+  it("never asks for payment on an order the server says owes nothing (#534)", () => {
+    expect(boardAction(order({ paymentStatus: "pay_at_counter", grandTotal: 0, nothingDue: true }), true)).toEqual({ kind: "kitchen", status: "preparing", label: "Mulai buat" });
+  });
+
+  it("tags an order that owes nothing \"Tidak perlu bayar\", never \"Bayar di kasir\" or \"Lunas\" (#534)", () => {
+    for (const paymentStatus of ["pay_at_counter", "on_bill", "paid"]) {
+      expect(paymentTag({ paymentStatus, nothingDue: true })).toEqual({ label: "Tidak perlu bayar", tone: "ok" });
+    }
+    expect(paymentTag({ paymentStatus: "pay_at_counter", nothingDue: false })).toEqual({ label: "Bayar di kasir", tone: "warn" });
+    expect(paymentTag({ paymentStatus: "paid", nothingDue: false })).toEqual({ label: "Lunas", tone: "ok" });
+    expect(paymentTag({ paymentStatus: "mystery", nothingDue: false })).toEqual({ label: "mystery", tone: "" });
   });
 
   it("never offers payment on a test order, which is only deleted (ADR-058)", () => {

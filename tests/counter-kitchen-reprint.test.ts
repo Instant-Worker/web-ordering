@@ -16,4 +16,12 @@ describe("Cetak ulang dapur on the order sheet (#523)", () => {
     // An older server sends no flag: the button stays, and the server decides.
     expect(canReprintKitchen({})).toBe(true);
   });
+
+  it("is not offered on a cancelled or expired order, which the server refuses first (#534)", () => {
+    for (const status of ["cancelled", "expired"]) {
+      expect(canReprintKitchen({ status, kitchenAwaitsPayment: false })).toBe(false);
+      expect(canReprintKitchen({ status, kitchenAwaitsPayment: true })).toBe(false);
+    }
+    expect(canReprintKitchen({ status: "completed", kitchenAwaitsPayment: false })).toBe(true);
+  });
 });

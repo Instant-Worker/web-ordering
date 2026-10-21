@@ -7,7 +7,7 @@ import { useCounter } from "./CounterProvider";
 import { OrderSheet, type OrderRow } from "./OrdersScreen";
 import { useBusy } from "./useBusy";
 import { useResource } from "./useResource";
-import { CHANNEL_LABEL, PAYMENT_STATUS, rupiah } from "./format";
+import { CHANNEL_LABEL, paymentTag, rupiah } from "./format";
 
 /*
  * The order board (#157, design or-1): every open order in Baru / Dibuat / Siap diambil, with one big
@@ -154,8 +154,8 @@ export function OrderBoard() {
                             ))}
                           </span>
                         ) : null}
-                        <span className={`c-status c-status-${PAYMENT_STATUS[row.paymentStatus]?.tone || "warn"}`}>
-                          {PAYMENT_STATUS[row.paymentStatus]?.label ?? row.paymentStatus}
+                        <span className={`c-status c-status-${paymentTag(row).tone || "warn"}`}>
+                          {paymentTag(row).label}
                           {action.kind === "pay" ? ` · ${rupiah(row.grandTotal)}` : ""}
                         </span>
                       </button>

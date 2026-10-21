@@ -33,8 +33,17 @@ export function StoreNotice({ compact = false }: { compact?: boolean }) {
  * The top of checkout's payment step: paid online first, at the counter, or on the table's bill.
  * Servana Studio's store preview renders the same component.
  */
-export function PaymentIntro({ payment, scheduled = false }: { payment: GuestPayment; /** A scheduled pickup (ADR-043): the kitchen gets it shortly before. */ scheduled?: boolean }) {
+export function PaymentIntro({ payment, scheduled = false }: { payment: GuestPayment | "none"; /** A scheduled pickup (ADR-043): the kitchen gets it shortly before. */ scheduled?: boolean }) {
   const { copy } = useOrder();
+  // Priced at Rp0 (#534): nothing to pay, at the counter, on the bill or online.
+  if (payment === "none") {
+    return (
+      <>
+        <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.nothingDueTitle}</h2></div>
+        <div className="pay-counter-card"><span className="pay-counter-card__icon" aria-hidden="true"><ReceiptText size={22} /></span><p>{copy.nothingDueBody}</p></div>
+      </>
+    );
+  }
   if (payment === "online") {
     return <div className="checkout-section__heading"><p className="eyebrow">{copy.payment}</p><h2 id="payment-method-heading">{copy.payOnlineTitle}</h2><p>{copy.payOnlineBody}</p></div>;
   }
