@@ -2,7 +2,7 @@ import { senderModes } from "./providers";
 import { openWaConfig } from "./providers/openwa";
 import { inTransaction, type CrmConn, type CrmTx } from "./db";
 import { CRM_TIME_ZONE } from "./time";
-import { inSendHours, localDay, promoDailyLimit, promoGapMs, shouldPausePromos, waGuardConfig, type WaGuardConfig } from "./wa-guard";
+import { inSendHours, localDay, nextSendStart, promoDailyLimit, promoGapMs, shouldPausePromos, waGuardConfig, type WaGuardConfig } from "./wa-guard";
 
 /*
  * The per-number state behind the OpenWA guards (ADR-071, migration 0083). One row per sending
@@ -26,6 +26,22 @@ export interface WhatsAppGuard {
   senderKey: string;
   timeZones?: StoreTimeZonesLookup;
   random?: () => number;
+}
+
+/**
+ * Where the WhatsApp number stands for promos right now, as Studio says it (ADR-071, guard 10). Null
+ * from `promoGate` when WhatsApp promos are not paced (the development fake, or WhatsApp off).
+ */
+export interface PromoGate {
+  paused: boolean;
+  /** Today's limit is used up. */
+  capped: boolean;
+  /** Inside the send hours (09.00–20.00). */
+  inHours: boolean;
+  /** Sending starts again tomorrow, not later today. */
+  resumeTomorrow: boolean;
+  /** The opening hour, as Studio writes it: "09.00". */
+  resumeAt: string;
 }
 
 export interface PromoGateView {
@@ -174,4 +190,19 @@ export async function promoGateView(db: CrmConn, config: WaGuardConfig, senderKe
 export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
   if (senderModes(env).whatsapp !== "live") return null;
   return { config: waGuardConfig(env), senderKey: openWaConfig(env)?.sessionId ?? "whatsapp", timeZones };
+}
+
+/** The number's promo state for Studio, in the merchant's branch time (its first store's zone). */
+export async function promoGate(db: CrmConn, now: Date, timeZone: string = CRM_TIME_ZONE, env: Record<string, string | undefined> = process.env): Promise<PromoGate | null> {
+  const guard = liveWhatsAppGuard(env);
+  if (!guard) return null;
+  const view = await promoGateView(db, guard.config, guard.senderKey, now);
+  const resume = nextSendStart(guard.config, now, timeZone, { capped: view.capped });
+  return {
+    paused: view.paused,
+    capped: view.capped,
+    inHours: inSendHours(guard.config, now, timeZone),
+    resumeTomorrow: resume.tomorrow,
+    resumeAt: `${String(guard.config.hours[0]).padStart(2, "0")}.00`,
+  };
 }

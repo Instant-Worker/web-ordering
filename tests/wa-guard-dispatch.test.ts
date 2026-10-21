@@ -9,7 +9,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { OpenWaSessionDown } from "@/server/crm/providers/openwa";
 import { ProviderError, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import { PROMO_STOP_LINE, waGuardConfig } from "@/server/crm/wa-guard";
-import { liveWhatsAppGuard, promoGateView, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
+import { liveWhatsAppGuard, promoGate, promoGateView, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -231,6 +231,15 @@ describe.skipIf(!testDatabaseUrl)("OpenWA guards in the CRM queue", () => {
     await queue("transactional");
     await dispatchDueMessages(crm, sender, at(50), 100, { whatsAppGuard: guard() });
     expect((await senderRow()).paused_until).toEqual(at(110));
+  });
+
+  it("tells Studio the day is used up and sending starts again tomorrow at 09.00", async () => {
+    await queue("marketing");
+    await dispatchDueMessages(crm, new Scripted(), at(1), 100, { whatsAppGuard: guard() });
+    await db.updateTable("crm_whatsapp_senders").set({ promo_count: 30 }).where("sender_key", "=", key).execute();
+    const env = { NODE_ENV: "production", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: key };
+    expect(await promoGate(crm, at(5), "Asia/Jakarta", env)).toEqual({ paused: false, capped: true, inHours: true, resumeTomorrow: true, resumeAt: "09.00" });
+    expect(await promoGate(crm, at(5), "Asia/Jakarta", { NODE_ENV: "development" })).toBeNull();
   });
 
   it("is on whenever WhatsApp is live and off for the development fake", () => {

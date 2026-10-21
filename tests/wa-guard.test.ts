@@ -13,6 +13,7 @@ import {
   withStopLine,
 } from "@/server/crm/wa-guard";
 import { validateTemplate } from "@/server/crm/messaging";
+import { PROMO_PAUSED, campaignStatus, type PromoGate } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 
 /** The owner's numbers (04-openwa-saja.md): 30–90 s, 200 a day, 30 then 100 then 200, 09.00–20.00, 5%. */
 const cfg = waGuardConfig({});
@@ -160,5 +161,42 @@ describe("content checks after OpenWA (owner, 21 Oct)", () => {
     expect(() => validateTemplate({ ...base, body: "Halo {{nama}}, kabar baru dari {{cabang}}" })).not.toThrow();
     expect(() => validateTemplate({ ...base, body: "Lihat menu baru di https://servana.example/m/kopi" })).not.toThrow();
     expect(() => validateTemplate({ ...base, body: "{{nama}}, cek https://servana.example/m/kopi lalu mampir ya." })).not.toThrow();
+  });
+});
+
+describe("honest promo status in Studio (guard 10)", () => {
+  const counts = (c: Partial<{ queued: number; sent: number; delivered: number; read: number; failed: number }> = {}) => ({ queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, ...c });
+  const gate = (g: Partial<PromoGate> = {}): PromoGate => ({ paused: false, capped: false, inHours: true, resumeTomorrow: false, resumeAt: "09.00", ...g });
+  const wa = (c: Parameters<typeof counts>[0], g: PromoGate | null) => campaignStatus({ status: "sent", channel: "whatsapp", counts: counts(c) }, true, g);
+
+  it("says how many went and when the rest go once the day's limit is used", () => {
+    expect(wa({ sent: 150, delivered: 40, read: 10, queued: 340 }, gate({ capped: true, resumeTomorrow: true }))).toEqual({
+      label: "Terkirim 200 dari 540",
+      tone: "accent",
+      detail: "Terkirim 200 dari 540. Sisanya dikirim besok mulai 09.00.",
+    });
+    expect(wa({ sent: 1000, queued: 200 }, gate({ capped: true, resumeTomorrow: true })).label).toBe("Terkirim 1.000 dari 1.200");
+  });
+
+  it("waits for send hours, today before 09.00 and tomorrow after 20.00", () => {
+    expect(wa({ queued: 40 }, gate({ inHours: false, resumeTomorrow: true }))).toEqual({ label: "Menunggu jam kirim", tone: "warn", detail: "Menunggu jam kirim. Mulai besok 09.00." });
+    expect(wa({ queued: 40 }, gate({ inHours: false, resumeTomorrow: false })).detail).toBe("Menunggu jam kirim. Mulai 09.00.");
+    expect(wa({ sent: 10, queued: 30 }, gate({ inHours: false, resumeTomorrow: true })).detail).toBe("Terkirim 10 dari 40. Sisanya dikirim besok mulai 09.00.");
+  });
+
+  it("says a pause plainly and that nothing is lost", () => {
+    expect(wa({ sent: 12, queued: 30 }, gate({ paused: true }))).toEqual({ label: "Dijeda", tone: "warn", detail: PROMO_PAUSED });
+    expect(PROMO_PAUSED).toBe("Pengiriman promo dijeda karena WhatsApp bermasalah. Pesan yang belum terkirim tidak hilang.");
+  });
+
+  it("never says a bare Terkirim while messages are queued, guarded or not", () => {
+    expect(wa({ sent: 3, queued: 2 }, gate())).toEqual({ label: "Terkirim 3 dari 5", tone: "accent" });
+    expect(wa({ sent: 3, queued: 2 }, null).label).toBe("Terkirim 3 dari 5");
+    expect(wa({ sent: 5 }, gate()).label).toBe("Terkirim");
+  });
+
+  it("leaves email promos out of WhatsApp's guards", () => {
+    const email = campaignStatus({ status: "sent", channel: "email", counts: counts({ queued: 4 }) }, true, gate({ paused: true, capped: true, inHours: false }));
+    expect(email).toEqual({ label: "Menunggu dikirim", tone: "warn" });
   });
 });

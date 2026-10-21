@@ -128,7 +128,9 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
   });
 
   it("keeps Terkirim once a message went out, and the other statuses as they were", () => {
-    expect(campaignStatus({ status: "sent", counts: counts({ sent: 1, queued: 1 }) }, false).label).toBe("Terkirim");
+    // Some still queued: never a bare Terkirim, but how many of how many (ADR-071, guard 10).
+    expect(campaignStatus({ status: "sent", counts: counts({ sent: 1, queued: 1 }) }, false).label).toBe("Terkirim 1 dari 2");
+    expect(campaignStatus({ status: "sent", counts: counts({ sent: 2 }) }, true).label).toBe("Terkirim");
     // Everyone suppressed or held back: nothing waits, nothing to wait for.
     expect(campaignStatus({ status: "sent", counts: counts() }, false).label).toBe("Terkirim");
     expect(campaignStatus({ status: "cancelled", counts: counts({ delivered: 1 }) }, true).label).toBe("Dihentikan, sebagian terkirim");

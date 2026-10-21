@@ -34,7 +34,8 @@ import { Meters } from "../_ui/Charts";
 import { SendAgain } from "../_ui/SendAgain";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
 import { listAutomationSwitches } from "@/server/crm/automation-switches";
-import { campaignStatus } from "../_lib/campaign-status";
+import { campaignStatus, type PromoGate } from "../_lib/campaign-status";
+import { promoGate } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
@@ -118,6 +119,7 @@ function CampaignRow({
   canSend,
   showResults,
   senderReady,
+  gate,
   index,
 }: {
   slug: string;
@@ -127,11 +129,12 @@ function CampaignRow({
   showResults: boolean;
   /** Whether the promo's own channel has a sender. */
   senderReady: boolean;
+  gate: PromoGate | null;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, senderReady);
+  const status = campaignStatus(campaign, senderReady, gate);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -150,6 +153,11 @@ function CampaignRow({
         </span>
       </summary>
       <div className="crm-details-body">
+        {status.detail && (
+          <p className="crm-status-detail" role="status">
+            {status.detail}
+          </p>
+        )}
         {!showResults && campaign.status !== "draft" && (
           <p className="admin-muted">Hasil promo mencakup pelanggan semua cabang, jadi hanya tampil untuk akun yang mengelola semua cabang.</p>
         )}
@@ -191,12 +199,14 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, switches, segments, programs] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs, gate] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
     listSegments(crm, merchantId),
     listVoucherPrograms(crm, merchantId, storeScope),
+    // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
+    promoGate(crm, new Date()),
   ]);
   const reports = new Map(
     storeScope
@@ -301,7 +311,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
           </div>
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} index={i} />)
         )}
       </section>
 
