@@ -1,16 +1,17 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-import { handleQontakInbound, pruneInboundEvents } from "@/server/owner-summary/reply";
+import { handleOpenWaInbound, pruneInboundEvents } from "@/server/owner-summary/reply";
 import { listRecipients } from "@/server/owner-summary/settings";
 
 const SECRET = "whk-0123456789abcdef0123456789";
-const CHANNEL = "11111111-2222-4333-8444-555555555555";
-const ENV = { NODE_ENV: "test", QONTAK_ACCESS_TOKEN: "test-token", QONTAK_CHANNEL_INTEGRATION_ID: CHANNEL, QONTAK_WEBHOOK_SECRET: SECRET };
+const SESSION = "11111111-2222-4333-8444-555555555555";
+const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "owa_test", OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };
+const sign = (raw: string, secret = SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
 const T0 = new Date("2026-10-20T03:00:00Z");
 const at = (hours: number) => new Date(T0.getTime() + hours * 3_600_000);
 
@@ -18,7 +19,7 @@ const at = (hours: number) => new Date(T0.getTime() + hours * 3_600_000);
  * A locked number lifts its lock by sending AKTIFKAN RINGKASAN (ADR-054, ADR-065, #330). Recipients are
  * written directly with the confirmations they got, so each case states its own history.
  */
-describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qontak's webhook", () => {
+describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from OpenWA's webhook", () => {
   let db: Kysely<DB>;
   const m = { kopi: "", teh: "" };
   let seq = 0;
@@ -50,14 +51,19 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     return row.id;
   }
 
-  const send = (body: unknown, token: string | null = SECRET, env: Record<string, string | undefined> = ENV) =>
-    handleQontakInbound(db, { token, body, raw: JSON.stringify(body) }, env, at(200));
-  const text = (phone: string, words = "AKTIFKAN RINGKASAN", id = randomUUID(), room: Record<string, unknown> = {}) => ({
-    id,
-    type: "text",
-    text: words,
-    participant_type: "customer",
-    room: { id: "room-1", channel: "wa", channel_integration_id: CHANNEL, account_uniq_id: phone.replace("+", ""), ...room },
+  /** Signed with the secret unless `signature` says otherwise (null: no header). */
+  const send = (body: unknown, signature?: string | null, env: Record<string, string | undefined> = ENV) => {
+    const raw = JSON.stringify(body);
+    return handleOpenWaInbound(db, { signature: signature === undefined ? sign(raw) : signature, body, raw }, env, at(200));
+  };
+  /** One incoming text as OpenWA delivers it (`message.received`); `id` is its idempotency key. */
+  const text = (phone: string, words = "AKTIFKAN RINGKASAN", id: string = randomUUID(), over: { session?: string; data?: Record<string, unknown> } = {}) => ({
+    event: "message.received",
+    timestamp: "2026-10-20T16:26:09.365Z",
+    sessionId: over.session ?? SESSION,
+    idempotencyKey: id,
+    deliveryId: randomUUID(),
+    data: { id: randomUUID(), from: `${phone.slice(1)}@c.us`, to: "6287800000000@c.us", body: words, type: "text", direction: "incoming", ...over.data },
   });
   const status = async (merchant: string, id: string) => (await listRecipients(db, merchant)).find((r) => r.id === id)!;
   const event = (id: string) => db.selectFrom("whatsapp_inbound_events").selectAll().where("provider_message_id", "=", id).executeTakeFirstOrThrow();
@@ -81,25 +87,25 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     expect(await status(m.kopi, id)).toMatchObject({ status: "active", answeredAt: at(200) });
     const rows = await db.selectFrom("owner_summary_messages").select(["status", "error"]).where("recipient_id", "=", id).orderBy("idempotency_key").execute();
     expect(rows.at(-1)).toEqual({ status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim." });
-    expect(await event(messageId)).toMatchObject({ provider: "qontak", from_phone: "+6281200000101", outcome: "activated", merchant_id: m.kopi, recipient_id: id });
+    expect(await event(messageId)).toMatchObject({ provider: "openwa", from_phone: "+6281200000101", outcome: "activated", merchant_id: m.kopi, recipient_id: id });
 
-    // Qontak sends the same message again: stored once, nothing changes twice.
+    // OpenWA delivers the same event again: stored once, nothing changes twice.
     expect(await send(text("+6281200000101", "AKTIFKAN RINGKASAN", messageId))).toEqual({ status: 200, outcome: "duplicate" });
     expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", messageId).execute()).toHaveLength(1);
   });
 
-  it("refuses a call without the secret before storing anything, and stays closed without one", async () => {
+  it("refuses a call without a valid signature before storing anything, and stays closed without a secret", async () => {
     const id = await recipient(m.kopi, "+6281200000102", { sent: 4 });
     const body = text("+6281200000102");
-    expect(await send(body, "wrong-secret-0123456789abcdef")).toEqual({ status: 401, outcome: "unauthorized" });
+    expect(await send(body, sign(JSON.stringify(body), "wrong-secret-0123456789abcdef"))).toEqual({ status: 401, outcome: "unauthorized" });
     expect(await send(body, null)).toEqual({ status: 401, outcome: "unauthorized" });
-    expect(await send(body, SECRET, { ...ENV, QONTAK_WEBHOOK_SECRET: undefined })).toEqual({ status: 503, outcome: "not_configured" });
-    expect(await send(body, SECRET, { ...ENV, QONTAK_ACCESS_TOKEN: undefined })).toEqual({ status: 503, outcome: "not_configured" });
-    expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", body.id).executeTakeFirst()).toBeUndefined();
+    expect(await send(body, undefined, { ...ENV, OPENWA_WEBHOOK_SECRET: undefined })).toEqual({ status: 503, outcome: "not_configured" });
+    expect(await send(body, undefined, { ...ENV, OPENWA_API_KEY: undefined })).toEqual({ status: 503, outcome: "not_configured" });
+    expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", body.idempotencyKey).executeTakeFirst()).toBeUndefined();
     expect((await status(m.kopi, id)).status).toBe("pending");
   });
 
-  it("changes nothing for a number that is not locked, other words, or a message from an agent", async () => {
+  it("changes nothing for a number that is not locked, other words, or a message we sent", async () => {
     // Pending with resends left: the keyword is not consent; the link in the confirmation is.
     const fresh = await recipient(m.kopi, "+6281200000103", { sent: 1 });
     const freshMessage = text("+6281200000103");
@@ -112,16 +118,17 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     const chat = text("+6281200000104", "Halo, besok buka jam berapa?");
     expect(await send(chat)).toEqual({ status: 200, outcome: "not_keyword" });
     // Other people's chats with the business are not kept.
-    expect(JSON.stringify((await event(chat.id)).payload)).not.toContain("besok buka");
-    expect(await send({ ...text("+6281200000104"), participant_type: "agent" })).toEqual({ status: 200, outcome: "not_customer" });
-    // Review of #347: no participant_type is not a customer, so the keyword without it lifts nothing.
-    expect(await send({ ...text("+6281200000104"), id: "no-participant", participant_type: undefined })).toEqual({ status: 200, outcome: "not_customer" });
+    expect(JSON.stringify((await event(chat.idempotencyKey)).payload)).not.toContain("besok buka");
+    // Our own send echoed back is not the number's consent.
+    expect(await send(text("+6281200000104", "AKTIFKAN RINGKASAN", randomUUID(), { data: { fromMe: true } }))).toEqual({ status: 200, outcome: "not_customer" });
+    // Review of #347: only an explicit incoming message counts, so the keyword without a direction lifts nothing.
+    expect(await send(text("+6281200000104", "AKTIFKAN RINGKASAN", "no-direction", { data: { direction: undefined } }))).toEqual({ status: 200, outcome: "not_customer" });
     expect((await status(m.kopi, locked)).status).toBe("pending");
   });
 
-  it("reads only the WhatsApp number this deployment sends from", async () => {
+  it("reads only the OpenWA session this deployment sends from", async () => {
     const locked = await recipient(m.kopi, "+6281200000105", { sent: 4 });
-    expect(await send(text("+6281200000105", "AKTIFKAN RINGKASAN", randomUUID(), { channel_integration_id: "another-number" }))).toEqual({ status: 200, outcome: "other_channel" });
+    expect(await send(text("+6281200000105", "AKTIFKAN RINGKASAN", randomUUID(), { session: "another-session" }))).toEqual({ status: 200, outcome: "other_channel" });
     expect((await status(m.kopi, locked)).status).toBe("pending");
   });
 
@@ -132,7 +139,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     expect(await send(message)).toEqual({ status: 200, outcome: "ambiguous" });
     expect((await status(m.kopi, atKopi)).status).toBe("pending");
     expect((await status(m.teh, atTeh)).status).toBe("declined");
-    expect(await event(message.id)).toMatchObject({ outcome: "ambiguous", merchant_id: null, recipient_id: null });
+    expect(await event(message.idempotencyKey)).toMatchObject({ outcome: "ambiguous", merchant_id: null, recipient_id: null });
   });
 
   it("lets the merchant's slug in the text choose, and changes nothing for a slug that matches none", async () => {
@@ -143,7 +150,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     expect(await send(chosen)).toEqual({ status: 200, outcome: "activated" });
     expect((await status(m.teh, atTeh)).status).toBe("active");
     expect((await status(m.kopi, atKopi)).status).toBe("pending");
-    expect(await event(chosen.id)).toMatchObject({ merchant_id: m.teh, recipient_id: atTeh });
+    expect(await event(chosen.idempotencyKey)).toMatchObject({ merchant_id: m.teh, recipient_id: atTeh });
 
     // A slug that is not a merchant this number is locked at: nothing, even with only one lock left.
     expect(await send(text("+6281200000108", "AKTIFKAN RINGKASAN NOSTRO"))).toEqual({ status: 200, outcome: "unknown_merchant" });
@@ -163,7 +170,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
     await db.updateTable("owner_summary_recipients").set({ removed_at: old }).where("id", "=", stopped).execute();
     await db.updateTable("owner_summary_recipients").set({ removed_at: recent }).where("id", "=", stoppedRecently).execute();
     const row = (id: string, outcome: string, receivedAt: Date, recipientId: string | null = null) => ({
-      provider: "qontak",
+      provider: "openwa",
       provider_message_id: id,
       from_phone: "+6281200000110",
       payload: JSON.stringify({ id, text: "AKTIFKAN RINGKASAN" }),
@@ -199,7 +206,8 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Qo
   });
 
   it("keeps a body it cannot read, once, so the real shape can be checked", async () => {
-    const odd = { event: "message.created", data: { from: "6281200000107", body: "AKTIFKAN RINGKASAN" }, token: SECRET };
+    // A contact known only by its LID has no phone number to match.
+    const odd = { event: "message.received", sessionId: SESSION, data: { from: "123456789@lid", body: "AKTIFKAN RINGKASAN", direction: "incoming" }, token: SECRET };
     expect(await send(odd)).toEqual({ status: 200, outcome: "unrecognised" });
     expect(await send(odd)).toEqual({ status: 200, outcome: "duplicate" });
     const rows = await db.selectFrom("whatsapp_inbound_events").selectAll().where("outcome", "=", "unrecognised").execute();

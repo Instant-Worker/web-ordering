@@ -35,7 +35,8 @@ export async function applyStarter(slug: string, input: { mode: string; dishId: 
   const crm = crmDb(db);
   let runId: string;
   try {
-    const [menu, readyStyles] = await Promise.all([loadMenuIndex(db, merchantId), readyStylesNow(crm, merchantId)]);
+    const menu = await loadMenuIndex(db, merchantId);
+    const readyStyles = readyStylesNow();
     const run = await applyStarterPack(
       crm,
       merchantId,

@@ -3,10 +3,10 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { formatDateId, promoCapDays, rewardSentence, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { formatDateId, promoCapDays, rewardSentence, senderModes } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, findStyle, promoStyleKey, readyStyleKeys, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, findStyle, promoStyleKey, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, type Suggestion } from "@/server/crm/suggestions";
 import { CRM_TIME_ZONE } from "@/server/crm/time";
 import { getDb } from "@/server/db/client";
@@ -42,13 +42,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   ]);
   const cards: ReadyCard[] = [];
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
-  const [ready, names, capDays] = needs
-    ? await Promise.all([
-        readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
-        loadSenderNames(db, merchantId),
-        promoCapDays(crm, merchantId),
-      ])
-    : [new Set<string>(), null, 0];
+  const [names, capDays] = needs ? await Promise.all([loadSenderNames(db, merchantId), promoCapDays(crm, merchantId)]) : [null, 0];
   for (const s of suggestions) {
     const promoKind = SUGGESTION_PROMO_KIND[s.kind];
     if (promoKind && maySend && s.reward && names) {
@@ -81,7 +75,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
             " Kode voucher berbeda untuk tiap orang.",
           styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
             const key = promoStyleKey(promoKind, style);
-            return { key, label: STYLE_LABELS[style], parts: previewParts(findStyle(key)!.body, vars), ready: ready.has(key) };
+            return { key, label: STYLE_LABELS[style], parts: previewParts(findStyle(key)!.body, vars) };
           }),
         },
       });

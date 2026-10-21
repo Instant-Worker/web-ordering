@@ -299,9 +299,8 @@ function fit(header: string, parts: Line[]): SummaryContent {
 }
 
 /**
- * The approved WhatsApp template body, with {{1}} the header and {{2}} to {{7}} the lines. The template
- * registered in Qontak (or Meta) must have exactly this text, so the message equals `body`.
- * ASSUMPTION: WhatsApp refuses a line break inside a template parameter, so each line is its own.
+ * The summary's layout, with {{1}} the header and {{2}} to {{7}} the lines. OpenWA sends the filled
+ * text as it is (ADR-073); each line stays its own parameter so the stored variables keep the lines apart.
  */
 export const SUMMARY_TEMPLATE_TEXT = "{{1}}\n\n1. {{2}}\n2. {{3}}\n3. {{4}}\n4. {{5}}\n5. {{6}}\n6. {{7}}";
 export const SUMMARY_TEMPLATE_VARIABLES = ["judul", "baris_1", "baris_2", "baris_3", "baris_4", "baris_5", "baris_6"] as const;

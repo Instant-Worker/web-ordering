@@ -19,7 +19,7 @@ export interface ReadySheet {
   rewardNote: string;
   audience: number;
   filterNote: string;
-  styles: { key: string; label: string; parts: PreviewPiece[]; ready: boolean }[];
+  styles: { key: string; label: string; parts: PreviewPiece[] }[];
 }
 
 export type ReadyCard =
@@ -125,13 +125,13 @@ function PreviewSheet({
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const sheet = card.sheet;
-  const [style, setStyle] = useState(() => (sheet.styles.find((s) => s.ready) ?? sheet.styles[0]).key);
+  const [style, setStyle] = useState(() => sheet.styles[0].key);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // One key per opening: a double tap on "Kirim" is one promo (createQuickPromo's creation key).
   const [creationKey] = useState(() => `saran-${crypto.randomUUID()}`);
   const chosen = sheet.styles.find((s) => s.key === style) ?? sheet.styles[0];
-  const blocked = !whatsAppReady ? NO_WHATSAPP : !chosen.ready ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain." : null;
+  const blocked = !whatsAppReady ? NO_WHATSAPP : null;
 
   useEffect(() => {
     const el = dialog.current;
@@ -186,7 +186,6 @@ function PreviewSheet({
             <label key={s.key} className={s.key === style ? "is-on" : undefined}>
               <input type="radio" name={`gaya-${card.id}`} value={s.key} checked={s.key === style} onChange={() => setStyle(s.key)} />
               {s.label}
-              {!s.ready && <small> · belum disetujui</small>}
             </label>
           ))}
         </fieldset>

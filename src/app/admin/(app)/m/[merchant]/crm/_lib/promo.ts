@@ -4,11 +4,11 @@ import { hasPermission } from "@/server/auth/policy";
 import type { MerchantAccess } from "@/server/auth/service";
 import { loadMenuIndex, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
-import { promoCapDays, senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { promoCapDays, senderModes } from "@/server/crm/messaging";
 import { PROMO_GROUPS } from "@/server/crm/promo-groups";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, findStyle, promoStyleKey, readyStyleKeys, type PromoKind, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, findStyle, promoStyleKey, type PromoKind, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
 import { getDb } from "@/server/db/client";
 
@@ -22,7 +22,7 @@ export interface PromoScreenGroup {
   /** Kept back by "Ukur hasilnya"; reached too when it is off. */
   heldOut: number;
   /** Each style's body for this group, with its variables still in. */
-  styles: { style: PromoStyle; label: string; body: string; ready: boolean }[];
+  styles: { style: PromoStyle; label: string; body: string }[];
 }
 
 export interface PromoScreen {
@@ -55,9 +55,8 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
   const merchantId = access.merchantId;
   const mode = senderModes().whatsapp;
   const holdoutSeed = randomUUID();
-  const [capDays, ready, names, menu, stats] = await Promise.all([
+  const [capDays, names, menu, stats] = await Promise.all([
     promoCapDays(crm, merchantId),
-    readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak"),
     loadSenderNames(db, merchantId),
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),
@@ -78,7 +77,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       heldOut: counted.heldOut,
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(group.key, style);
-        return { style, label: STYLE_LABELS[style], body: findStyle(key)!.body, ready: ready.has(key) };
+        return { style, label: STYLE_LABELS[style], body: findStyle(key)!.body };
       }),
     });
   }

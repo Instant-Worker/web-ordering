@@ -85,7 +85,6 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
 
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
-    styleReady: style.ready,
     audience,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
@@ -249,7 +248,6 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
             <label key={s.style} className={s.style === style.style ? "is-on" : undefined}>
               <input type="radio" name="gaya" value={s.style} checked={s.style === style.style} onChange={() => setStyleKey(s.style)} disabled={sent} />
               {s.label}
-              {!s.ready && <small> · belum disetujui</small>}
             </label>
           ))}
         </div>
@@ -257,7 +255,7 @@ export function QuickPromo({ slug, screen, programHref }: { slug: string; screen
           <p className="crm-sheet-bubble">{preview.map((p, i) => (p.filled ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</p>
         </div>
         <p id={ids.style} className="admin-muted">
-          Nama, cabang, hadiah, dan tanggal terisi otomatis. Gaya pesan sudah disetujui WhatsApp, jadi tidak bisa diketik bebas.
+          Nama, cabang, hadiah, dan tanggal terisi otomatis. Isi gaya pesan sudah tetap, jadi tidak bisa diketik bebas.
         </p>
       </fieldset>
 

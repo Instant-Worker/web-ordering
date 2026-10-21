@@ -8,13 +8,11 @@ import { NO_AUDIENCE } from "@/lib/crm/promo-copy";
  */
 export function promoSendBlock(state: {
   whatsAppReady: boolean;
-  styleReady: boolean;
   audience: number;
   scheduled: boolean;
   freeDishMissing: boolean;
 }): string | null {
   if (!state.whatsAppReady) return "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.";
-  if (!state.styleReady) return "Gaya ini belum disetujui WhatsApp. Pilih gaya lain.";
   if (state.audience === 0 && !state.scheduled) return NO_AUDIENCE;
   if (state.freeDishMissing) return "Pilih item menu yang digratiskan.";
   return null;

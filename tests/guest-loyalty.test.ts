@@ -10,9 +10,9 @@ import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
 import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, readGuestSession, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
-import { dispatchDueMessages, saveTemplate, syncDeliveryStatuses } from "@/server/crm/messaging";
+import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
 import type { HttpRequest, HttpResponse } from "@/server/crm/providers/http";
-import { QontakWhatsAppSender, qontakConfig } from "@/server/crm/providers/qontak";
+import { OpenWaWhatsAppSender, openWaConfig } from "@/server/crm/providers/openwa";
 import { adjustPoints } from "@/server/crm/points";
 import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
 import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
@@ -764,8 +764,8 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
     it("sends only the channels the sender has, and keeps the provider log; a final refusal fails at once", async () => {
       const phone = nextPhone();
       const customerId = await member(phone);
-      const waTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
-      const mailTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo email", channel: "email", purpose: "transactional", subject: "Halo", body: "Halo {{nama}}", providerTemplateName: null });
+      const waTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}" });
+      const mailTemplate = await saveTemplate(crm, MERCHANT, null, { name: "Halo email", channel: "email", purpose: "transactional", subject: "Halo", body: "Halo {{nama}}" });
       const insert = (templateId: string, channel: string, to: string) =>
         db
           .insertInto("crm_messages")
@@ -782,43 +782,33 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(failed).toMatchObject({ status: "failed", attempts: 1, provider_log: log });
       expect((await db.selectFrom("crm_messages").select("status").where("id", "=", wa.id).executeTakeFirstOrThrow()).status).toBe("queued");
 
-      const sentLog = { ...log, provider: "whatsapp_cloud", response: { status: 200, body: { messages: [{ id: "wamid.9" }] } } };
-      const waOnly: MessageSender = { channels: ["whatsapp"], send: async () => ({ providerMessageId: "wamid.9", log: sentLog }) };
+      const sentLog = { ...log, provider: "openwa", response: { status: 201, body: { messageId: "wa.9" } } };
+      const waOnly: MessageSender = { channels: ["whatsapp"], send: async () => ({ providerMessageId: "wa.9", log: sentLog }) };
       expect(await dispatchDueMessages(crm, waOnly, minutes(2))).toEqual({ sent: 1, failed: 0, waiting: 0 });
       expect(await db.selectFrom("crm_messages").select(["status", "provider_message_id", "provider_log"]).where("id", "=", wa.id).executeTakeFirstOrThrow()).toMatchObject({
         status: "sent",
-        provider_message_id: "wamid.9",
+        provider_message_id: "wa.9",
         provider_log: sentLog,
       });
     });
 
-    describe("through Qontak", () => {
-      const QONTAK_TOKEN = "qontak-test-token-not-real";
-      const TEMPLATE_ID = "0f8e0c1a-1234-4abc-8def-001122334455";
-      const config = qontakConfig({
-        QONTAK_ACCESS_TOKEN: QONTAK_TOKEN,
-        QONTAK_CHANNEL_INTEGRATION_ID: "11111111-2222-4333-8444-555555555555",
-        QONTAK_OTP_TEMPLATE_ID: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
-      })!;
-      /** A Qontak that answers by URL, and remembers what it was asked. */
-      function qontak(answer: (request: HttpRequest) => HttpResponse) {
+    describe("through OpenWA", () => {
+      const OPENWA_KEY = "owa_test_key_not_real";
+      const config = openWaConfig({ OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: OPENWA_KEY, OPENWA_SESSION_ID: "session-1" })!;
+      /** An OpenWA that accepts every send, and remembers what it was asked. */
+      function openWa(id: string) {
         const calls: HttpRequest[] = [];
-        const sender = new QontakWhatsAppSender(config, async (request) => {
+        const sender = new OpenWaWhatsAppSender(config, async (request): Promise<HttpResponse> => {
           calls.push(request);
-          return answer(request);
+          return { status: 201, body: JSON.stringify({ messageId: id, timestamp: 1 }) };
         });
         return { calls, sender };
       }
-      const accepted = (id: string): HttpResponse => ({ status: 200, body: JSON.stringify({ status: "success", data: { id } }) });
-      const logOf = (status: string, error: string | null = null): HttpResponse => ({
-        status: 200,
-        body: JSON.stringify({ status: "success", data: [{ status: "sent", created_at: "2026-09-26T05:00:00Z" }, { status, whatsapp_error_message: error, created_at: "2026-09-26T05:01:00Z" }] }),
-      });
 
-      it("keeps a message whose template has no Qontak id in the queue with the reason, then sends it once staff add one", async () => {
+      it("sends a queued message as the text it was rendered to, keyed by its id, with no key in the log", async () => {
         const phone = nextPhone();
         const customerId = await member(phone);
-        const template = await saveTemplate(crm, MERCHANT, null, { name: "Poin WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}, poinmu {{poin}}.", providerTemplateName: null });
+        const template = await saveTemplate(crm, MERCHANT, null, { name: "Poin WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}, poinmu {{poin}}." });
         const message = await db
           .insertInto("crm_messages")
           .values({
@@ -835,127 +825,30 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
           })
           .returning("id")
           .executeTakeFirstOrThrow();
-        const { calls, sender } = qontak(() => accepted("bc-queue-1"));
+        const { calls, sender } = openWa("wa-queue-1");
 
-        expect(await dispatchDueMessages(crm, sender, minutes(101))).toEqual({ sent: 0, failed: 0, waiting: 1 });
-        expect(calls).toHaveLength(0);
-        const waiting = await db.selectFrom("crm_messages").select(["status", "attempts", "error", "send_after"]).where("id", "=", message.id).executeTakeFirstOrThrow();
-        expect(waiting).toMatchObject({ status: "queued", attempts: 0 });
-        expect(waiting.error).toMatch(/belum punya ID template Qontak/);
-        // Tried again an hour later, not every minute.
-        expect(waiting.send_after.getTime()).toBe(minutes(161).getTime());
-        expect(await dispatchDueMessages(crm, sender, minutes(130))).toEqual({ sent: 0, failed: 0, waiting: 0 });
-
-        // Staff add the id and the order of the template's variables in Studio.
-        await saveTemplate(crm, MERCHANT, template, { name: "Poin WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}, poinmu {{poin}}.", providerTemplateName: TEMPLATE_ID, providerVariables: ["poin", "nama"] });
-        expect(await dispatchDueMessages(crm, sender, minutes(161))).toEqual({ sent: 1, failed: 0, waiting: 0 });
+        // No approved template is waited for: the message goes out on the first tick.
+        expect(await dispatchDueMessages(crm, sender, minutes(101))).toEqual({ sent: 1, failed: 0, waiting: 0 });
         expect(calls).toHaveLength(1);
-        expect(JSON.parse(calls[0].body!)).toMatchObject({
-          to_number: phone.slice(1),
-          message_template_id: TEMPLATE_ID,
-          parameters: {
-            body: [
-              { key: "1", value: "poin", value_text: "1.200" },
-              { key: "2", value: "nama", value_text: "Rani" },
-            ],
-          },
-        });
+        expect(calls[0].headers["idempotency-key"]).toBe(message.id);
+        expect(JSON.parse(calls[0].body!)).toEqual({ chatId: `${phone.slice(1)}@c.us`, text: "Halo Rani, poinmu 1.200.", linkPreview: false });
         const sent = await db.selectFrom("crm_messages").select(["status", "attempts", "error", "provider_message_id", "provider_log"]).where("id", "=", message.id).executeTakeFirstOrThrow();
-        expect(sent).toMatchObject({ status: "sent", attempts: 1, error: null, provider_message_id: "bc-queue-1", provider_log: { provider: "qontak" } });
-        expect(JSON.stringify(sent.provider_log)).not.toContain(QONTAK_TOKEN);
+        expect(sent).toMatchObject({ status: "sent", attempts: 1, error: null, provider_message_id: "wa-queue-1", provider_log: { provider: "openwa" } });
+        expect(JSON.stringify(sent.provider_log)).not.toContain(OPENWA_KEY);
       });
 
-      it("asks Qontak where sent messages stand, with backoff and in bounded batches", async () => {
-        // Only this test's messages are waiting for a status.
-        await db.updateTable("crm_messages").set({ status: "read" }).where("status", "in", ["sent", "delivered"]).execute();
+      it("sends the verification code as its own text, and keeps no code in the log", async () => {
         const phone = nextPhone();
-        const customerId = await member(phone);
-        const template = await saveTemplate(crm, MERCHANT, null, { name: "Status WA", channel: "whatsapp", purpose: "transactional", subject: null, body: "Halo {{nama}}", providerTemplateName: TEMPLATE_ID });
-        const sentAt = minutes(200);
-        const insert = (providerId: string, provider: string) =>
-          db
-            .insertInto("crm_messages")
-            .values({
-              merchant_id: MERCHANT,
-              customer_id: customerId,
-              template_id: template,
-              channel: "whatsapp",
-              purpose: "transactional",
-              dedupe_key: randomUUID(),
-              to_address: phone,
-              body: "Halo Rani",
-              status: "sent",
-              sent_at: sentAt,
-              send_after: sentAt,
-              provider_message_id: providerId,
-              provider_log: JSON.stringify({ provider }),
-            })
-            .returning("id")
-            .executeTakeFirstOrThrow();
-        const delivered = await insert("bc-delivered", "qontak");
-        const read = await insert("bc-read", "qontak");
-        const failed = await insert("bc-failed", "qontak");
-        const pending = await insert("bc-pending", "qontak");
-        const meta = await insert("wamid.meta", "whatsapp_cloud");
-        const answers: Record<string, HttpResponse> = {
-          "bc-delivered": logOf("delivered"),
-          "bc-read": logOf("read"),
-          "bc-failed": logOf("failed", "Message undeliverable"),
-          "bc-pending": logOf("pending"),
-        };
-        const { calls, sender } = qontak((request) => answers[request.url.split("/broadcasts/")[1].split("/")[0]] ?? { status: 404, body: "{}" });
-        const statusOf = async (id: string) => db.selectFrom("crm_messages").select(["status", "error"]).where("id", "=", id).executeTakeFirstOrThrow();
-
-        // Not yet a minute since sending.
-        expect(await syncDeliveryStatuses(crm, sender, minutes(200.5))).toEqual({ checked: 0, updated: 0, errors: 0 });
-
-        // A bounded batch.
-        const first = await syncDeliveryStatuses(crm, sender, minutes(201), 2);
-        const rest = await syncDeliveryStatuses(crm, sender, minutes(201));
-        expect([first.checked, rest.checked]).toEqual([2, 3]);
-        expect(first.updated + rest.updated).toBe(3);
-        expect(first.errors + rest.errors).toBe(0);
-        // The Meta message is claimed but never asked of Qontak.
-        expect(calls.map((c) => c.url).sort()).toEqual(["bc-delivered", "bc-failed", "bc-pending", "bc-read"].map((id) => `${config.baseUrl}/broadcasts/${id}/whatsapp/log`));
-        expect(calls.every((c) => c.method === "GET" && c.headers.authorization === `Bearer ${QONTAK_TOKEN}`)).toBe(true);
-
-        expect(await statusOf(delivered.id)).toEqual({ status: "delivered", error: null });
-        expect(await statusOf(read.id)).toEqual({ status: "read", error: null });
-        expect(await statusOf(failed.id)).toEqual({ status: "failed", error: "Message undeliverable" });
-        expect(await statusOf(pending.id)).toEqual({ status: "sent", error: null });
-        expect(await statusOf(meta.id)).toEqual({ status: "sent", error: null });
-
-        // Checked a minute ago, so the next check waits two minutes.
-        calls.length = 0;
-        expect(await syncDeliveryStatuses(crm, sender, minutes(202))).toEqual({ checked: 0, updated: 0, errors: 0 });
-        answers["bc-pending"] = logOf("read");
-        answers["bc-delivered"] = logOf("failed", "late failure");
-        // Delivered and still-sent messages are asked again; read and failed ones are done.
-        expect(await syncDeliveryStatuses(crm, sender, minutes(203))).toEqual({ checked: 3, updated: 1, errors: 0 });
-        expect(calls).toHaveLength(2);
-        expect(await statusOf(pending.id)).toEqual({ status: "read", error: null });
-        // A failure reported after delivery does not undo it.
-        expect(await statusOf(delivered.id)).toEqual({ status: "delivered", error: null });
-
-        // A Qontak that refuses counts as an error and is asked again after the backoff.
-        answers["bc-delivered"] = { status: 503, body: "{}" };
-        expect(await syncDeliveryStatuses(crm, sender, minutes(208))).toMatchObject({ checked: 2, errors: 1 });
-        // Three days after sending, nothing is asked any more.
-        expect(await syncDeliveryStatuses(crm, sender, new Date(sentAt.getTime() + 3 * 86_400_000 + 60_000))).toEqual({ checked: 0, updated: 0, errors: 0 });
-      });
-
-      it("sends the verification code through the Qontak authentication template, and keeps no code in the log", async () => {
-        const phone = nextPhone();
-        const { calls, sender } = qontak(() => accepted("bc-otp-1"));
+        const { calls, sender } = openWa("wa-otp-1");
         const ip = nextIp();
         expect((await identifyGuest(db, SLUG, TAKEAWAY, { phone, ip }, sender, NOON)).state).toBe("code_sent");
-        const payload = JSON.parse(calls[0].body!) as { message_template_id: string; parameters: { body: { value_text: string }[] } };
-        expect(payload.message_template_id).toBe(config.otpTemplateId);
-        const code = payload.parameters.body[0].value_text;
+        const payload = JSON.parse(calls[0].body!) as { chatId: string; text: string };
+        expect(payload.chatId).toBe(`${phone.slice(1)}@c.us`);
+        const code = payload.text.match(/\n(\d{6})\n/)?.[1] ?? "";
         expect(code).toMatch(/^\d{6}$/);
-        const otp = await db.selectFrom("crm_phone_otps").select(["provider_message_id", "provider_log"]).where("provider_message_id", "=", "bc-otp-1").executeTakeFirstOrThrow();
+        const otp = await db.selectFrom("crm_phone_otps").select(["provider_message_id", "provider_log"]).where("provider_message_id", "=", "wa-otp-1").executeTakeFirstOrThrow();
         expect(JSON.stringify(otp.provider_log)).not.toContain(code);
-        expect(JSON.stringify(otp.provider_log)).not.toContain(QONTAK_TOKEN);
+        expect(JSON.stringify(otp.provider_log)).not.toContain(OPENWA_KEY);
         expect((await verifyGuest(db, SLUG, TAKEAWAY, { phone, code, ip }, NOON)).token).toBeTruthy();
       });
     });

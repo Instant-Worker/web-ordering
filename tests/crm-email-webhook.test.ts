@@ -32,7 +32,7 @@ describe.skipIf(!testDatabaseUrl)("Resend webhook events against PostgreSQL", ()
     const email = `tamu${++seq}@contoh.test`;
     const customerId = (await identifyCustomer(crm, merchant.merchantId, { email }, T0))!.customerId;
     await recordConsent(crm, merchant.merchantId, customerId, "email", true, "checkout", null, T0);
-    const templateId = await saveTemplate(crm, merchant.merchantId, null, { name: `Promo ${seq}`, channel: "email", purpose: "marketing", subject: "Promo", body: "Halo", providerTemplateName: null });
+    const templateId = await saveTemplate(crm, merchant.merchantId, null, { name: `Promo ${seq}`, channel: "email", purpose: "marketing", subject: "Promo", body: "Halo" });
     const providerId = `em_${seq}`;
     const message = await db
       .insertInto("crm_messages")

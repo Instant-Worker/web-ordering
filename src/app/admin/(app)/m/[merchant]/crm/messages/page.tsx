@@ -15,7 +15,6 @@ import {
   type CampaignReport,
   type CampaignSummary,
   senderModes,
-  whatsAppProvider,
   type Template,
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -73,9 +72,6 @@ function TemplateForm({ slug, template, aiDraft }: { slug: string; template: Tem
         defaultSubject={template?.subject ?? ""}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
-      {template?.channel === "whatsapp" && template.providerTemplateName && (
-        <p className="admin-muted">Isi yang diubah perlu disetujui WhatsApp lagi. Sampai admin memasangnya, pesan dengan isi ini menunggu.</p>
-      )}
       <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>
     </ActionForm>
   );
@@ -213,7 +209,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const personal = programs.filter((p) => p.isActive && !p.sharedCode);
   const marketing = templates.filter((t) => t.purpose === "marketing");
   const modes = senderModes();
-  const provider = whatsAppProvider();
   const offChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "off");
   const fakeChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "fake");
   const channelNames = (list: readonly ("whatsapp" | "email")[]) => list.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" dan ");
@@ -451,7 +446,6 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
                 <strong>{t.name}</strong>
                 <span className="crm-summary-meta">
                   {t.channel === "whatsapp" ? "WhatsApp" : "Email"} · {t.purpose === "marketing" ? "Promo" : "Info akun"}
-                  {provider === "qontak" && t.channel === "whatsapp" && !t.providerTemplateName && " · Menunggu disetujui WhatsApp, pesan ditahan dulu"}
                 </span>
               </span>
             </summary>

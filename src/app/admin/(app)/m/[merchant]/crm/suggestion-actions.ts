@@ -6,9 +6,9 @@ import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { senderModes, whatsAppProvider } from "@/server/crm/messaging";
+import { senderModes } from "@/server/crm/messaging";
 import { promoSendState } from "@/server/crm/quick-promo";
-import { STYLE_LABELS, ensureStyleTemplate, promoStyleKey, readyStyleKeys, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, ensureStyleTemplate, promoStyleKey, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_PROMO_KIND, cancelSuggestionSend, getSuggestion, sendSuggestion, switchOnPointsReminder } from "@/server/crm/suggestions";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { CrmAction } from "@/lib/telemetry/events";
@@ -65,8 +65,6 @@ export async function sendReadySuggestion(
     const kind = suggestion && SUGGESTION_PROMO_KIND[suggestion.kind];
     if (!suggestion || !kind) throw new CrmError("Saran ini sudah lewat. Muat ulang halaman untuk saran terbaru.");
     const key = promoStyleKey(kind, input.style as PromoStyle);
-    const ready = await readyStyleKeys(crm, merchantId, mode === "live" && whatsAppProvider() === "qontak");
-    if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const template = await ensureStyleTemplate(crm, merchantId, key);
     const name = suggestion.kind === "birthday_week" ? "Ucapan ulang tahun" : "Ajak kembali pelanggan setia";
     const sent = await sendSuggestion(

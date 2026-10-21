@@ -1,43 +1,17 @@
 import { ChannelSender, FakeMessageSender, type MessageChannel, type MessageSender } from "../sender";
 import type { HttpTransport } from "./http";
 import { OpenWaWhatsAppSender, openWaConfig } from "./openwa";
-import { QontakWhatsAppSender, qontakConfig } from "./qontak";
 import { ResendEmailSender, resendConfig } from "./resend-email";
-import { WhatsAppCloudSender, whatsAppCloudConfig } from "./whatsapp-cloud";
 
 export type SenderMode = "live" | "fake" | "off";
 
-/**
- * The WhatsApp provider (ADR-035, ADR-073): Qontak unless CRM_WHATSAPP_PROVIDER picks Meta's Cloud
- * API (`meta`) or a self-hosted OpenWA gateway (`openwa`).
+/*
+ * WhatsApp goes only through a self-hosted OpenWA gateway (ADR-073; owner decision of 2026-10-21).
+ * Email goes through Resend.
  */
-export type WhatsAppProvider = "qontak" | "meta" | "openwa";
-
-export function whatsAppProvider(env: Record<string, string | undefined> = process.env): WhatsAppProvider {
-  const value = env.CRM_WHATSAPP_PROVIDER?.trim().toLowerCase();
-  return value === "meta" || value === "openwa" ? value : "qontak";
-}
-
-/**
- * Whether the provider sends only templates approved by WhatsApp (Qontak, Meta). OpenWA sends the
- * rendered text, so nothing waits for a provider template id with it.
- */
-export function whatsAppNeedsTemplate(env: Record<string, string | undefined> = process.env): boolean {
-  return whatsAppProvider(env) !== "openwa";
-}
-
-function whatsAppConfigured(env: Record<string, string | undefined>): boolean {
-  const provider = whatsAppProvider(env);
-  if (provider === "meta") return whatsAppCloudConfig(env) !== null;
-  if (provider === "openwa") return openWaConfig(env) !== null;
-  return qontakConfig(env) !== null;
-}
 
 function whatsAppSender(env: Record<string, string | undefined>, transport?: HttpTransport): MessageSender {
-  const provider = whatsAppProvider(env);
-  if (provider === "meta") return new WhatsAppCloudSender(whatsAppCloudConfig(env)!, transport);
-  if (provider === "openwa") return new OpenWaWhatsAppSender(openWaConfig(env)!, transport);
-  return new QontakWhatsAppSender(qontakConfig(env)!, transport);
+  return new OpenWaWhatsAppSender(openWaConfig(env)!, transport);
 }
 
 /**
@@ -51,7 +25,7 @@ export function senderModes(env: Record<string, string | undefined> = process.en
   // The fake would mark real members' messages as sent, so production never uses it.
   const fallback: SenderMode = env.NODE_ENV === "production" || env.CRM_MESSAGE_SENDER === "off" ? "off" : "fake";
   return {
-    whatsapp: whatsAppConfigured(env) ? "live" : fallback,
+    whatsapp: openWaConfig(env) ? "live" : fallback,
     email: resendConfig(env) ? "live" : fallback,
   };
 }
@@ -77,15 +51,10 @@ export function configuredSender(env: Record<string, string | undefined> = proce
 }
 
 /**
- * Whether a verification code can be sent by WhatsApp: the development fake, or the live provider
- * with its verification template (QONTAK_OTP_TEMPLATE_ID for Qontak, CRM_WHATSAPP_OTP_TEMPLATE for Meta).
- * OpenWA needs none: the code goes as plain text.
+ * Whether a verification code can be sent by WhatsApp: the development fake, or OpenWA, which sends the
+ * code as plain text and needs no approved template.
  */
 export function otpSendingAvailable(env: Record<string, string | undefined> = process.env): boolean {
   const mode = senderModes(env).whatsapp;
-  if (mode === "fake") return true;
-  if (mode !== "live") return false;
-  const provider = whatsAppProvider(env);
-  if (provider === "openwa") return true;
-  return provider === "meta" ? Boolean(whatsAppCloudConfig(env)?.otpTemplate) : Boolean(qontakConfig(env)?.otpTemplateId);
+  return mode === "fake" || mode === "live";
 }

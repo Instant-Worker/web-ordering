@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { normalizePhone } from "@/lib/contact";
-import { redactQontakInbound, type InboundWhatsAppMessage } from "./qontak-inbound";
+import { redactWhatsAppInbound, type InboundWhatsAppMessage } from "./whatsapp-inbound";
 
 type Env = Record<string, string | undefined>;
 
@@ -66,10 +66,10 @@ export function parseOpenWaInbound(body: unknown): InboundWhatsAppMessage | null
 }
 
 /**
- * The body as it is stored: secrets removed and every message text masked, as for Qontak. An
+ * The body as it is stored: secrets removed and every message text masked (redactWhatsAppInbound). An
  * activation keeps its parsed text at the top level (`text`), so the keyword is on record.
  */
 export function redactOpenWaInbound(body: unknown, message: InboundWhatsAppMessage | null, { keep }: { keep: "text" | null }): unknown {
   const withText = isRecord(body) && keep && message ? { ...body, text: message.text } : body;
-  return redactQontakInbound(withText, { keep });
+  return redactWhatsAppInbound(withText, { keep });
 }

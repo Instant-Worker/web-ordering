@@ -482,8 +482,8 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
   describe("messages, campaigns and automations", () => {
     it("renders templates and refuses unknown variables", () => {
       expect(renderTemplate("Halo {{nama}}, poinmu {{ poin }}. {{kode_voucher}}", { nama: "Rani", poin: "1.200" })).toBe("Halo Rani, poinmu 1.200. ");
-      expect(() => validateTemplate({ name: "x", channel: "whatsapp", purpose: "marketing", subject: null, body: "Hai {{alamat}}", providerTemplateName: null })).toThrow(/alamat/);
-      expect(() => validateTemplate({ name: "x", channel: "email", purpose: "marketing", subject: null, body: "Hai", providerTemplateName: null })).toThrow(/subjek/);
+      expect(() => validateTemplate({ name: "x", channel: "whatsapp", purpose: "marketing", subject: null, body: "Hai {{alamat}}" })).toThrow(/alamat/);
+      expect(() => validateTemplate({ name: "x", channel: "email", purpose: "marketing", subject: null, body: "Hai" })).toThrow(/subjek/);
     });
 
     it("splits the holdout group the same way every time", () => {
@@ -511,7 +511,6 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
         purpose: "marketing",
         subject: null,
         body: "Halo {{nama}}! Pakai {{kode_voucher}} untuk potongan {{nilai_voucher}} sampai {{berlaku_sampai}}.",
-        providerTemplateName: "promo_v1",
       });
       const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, {
         name: "Promo 15rb",
@@ -588,7 +587,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const merchant = await seedMerchant(db, "otomasi");
       const c = crmDb(db);
       const template = (body: string, purpose: "transactional" | "marketing" = "marketing") =>
-        saveTemplate(c, merchant.merchantId, null, { name: body.slice(0, 20), channel: "whatsapp", purpose, subject: null, body, providerTemplateName: null });
+        saveTemplate(c, merchant.merchantId, null, { name: body.slice(0, 20), channel: "whatsapp", purpose, subject: null, body });
       const welcome = await saveAutomation(c, merchant.merchantId, null, { name: "Terima kasih", trigger: "first_order", days: 0, templateId: await template("Terima kasih {{nama}}", "transactional"), voucherProgramId: null, cooldownDays: 0, isActive: true });
       const birthday = await saveAutomation(c, merchant.merchantId, null, { name: "Ultah", trigger: "birthday", days: 0, templateId: await template("Selamat ulang tahun {{nama}}"), voucherProgramId: null, cooldownDays: 300, isActive: true });
       const winback = await saveAutomation(c, merchant.merchantId, null, { name: "Kangen", trigger: "inactive", days: 30, templateId: await template("Kami kangen {{nama}}"), voucherProgramId: null, cooldownDays: 45, isActive: true });
@@ -838,7 +837,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
         await recordConsent(c, merchant.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(0));
       }
       const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(1));
-      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Halo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}, poin kamu {{poin}}.", providerTemplateName: "halo_v1" });
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Halo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}, poin kamu {{poin}}." });
       const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Halo semua", segmentId, templateId, voucherProgramId: null, holdoutPercent: 0, attributionDays: 7 });
       await scheduleCampaign(c, merchant.merchantId, campaignId, at(2), at(1));
 
@@ -893,7 +892,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       }
       const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo kilat", at(1)));
       const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(0));
-      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}.", providerTemplateName: "promo_v1" });
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}." });
       const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Telat", segmentId, templateId, voucherProgramId, holdoutPercent: 0, attributionDays: 7 });
       await scheduleCampaign(c, merchant.merchantId, campaignId, at(0, 1), at(0));
       // A first-order automation tied to the ended program must not block new members' orders.
@@ -920,7 +919,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       }
       const voucherProgramId = await saveVoucherProgram(c, merchant.merchantId, null, voucherInput("Promo", null));
       const segmentId = await saveSegment(c, merchant.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(0));
-      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}.", providerTemplateName: "promo_v1" });
+      const templateId = await saveTemplate(c, merchant.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Pakai {{kode_voucher}}." });
       const campaignId = await saveCampaign(c, merchant.merchantId, null, { name: "Batal", segmentId, templateId, voucherProgramId, holdoutPercent: 0, attributionDays: 7 });
       await scheduleCampaign(c, merchant.merchantId, campaignId, at(0, 1), at(0));
       await runDueCampaigns(c, at(0, 1));

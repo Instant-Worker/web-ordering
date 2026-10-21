@@ -2,7 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { buildSummary, type SummaryContent } from "@/lib/owner-summary/content";
 import { addDays, latestBusinessDate, type SendOffset } from "@/lib/owner-summary/schedule";
-import { senderModes, whatsAppNeedsTemplate, whatsAppProvider, type SenderMode, type WhatsAppProvider } from "@/server/crm/messaging";
+import { senderModes, type SenderMode } from "@/server/crm/messaging";
 import type { DB } from "@/server/db/types";
 import { loadSummaryFacts, merchantClock, studioBaseUrl } from "./facts";
 import { storedSummary } from "./job";
@@ -12,35 +12,20 @@ type Env = Record<string, string | undefined>;
 
 export interface WhatsAppConnection {
   mode: SenderMode;
-  provider: WhatsAppProvider;
-  /** The approved summary template is set: the daily summary and "Kirim contoh" can go out. */
-  summaryTemplateReady: boolean;
-  /** The approved confirmation template is set: a new recipient can be asked to agree. */
-  consentTemplateReady: boolean;
-  /** Summaries really reach WhatsApp. */
+  /** Summaries really reach WhatsApp: OpenWA sends the rendered text, with no approved template (ADR-073). */
   connected: boolean;
 }
 
 export function whatsAppConnection(env: Env = process.env): WhatsAppConnection {
   const mode = senderModes(env).whatsapp;
-  // OpenWA sends the text itself, so it needs no approved template (ADR-073).
-  const free = !whatsAppNeedsTemplate(env);
-  const summaryTemplateReady = free || Boolean(env.OWNER_SUMMARY_WHATSAPP_TEMPLATE?.trim());
-  const consentTemplateReady = free || Boolean(env.OWNER_SUMMARY_CONSENT_WHATSAPP_TEMPLATE?.trim());
-  return { mode, provider: whatsAppProvider(env), summaryTemplateReady, consentTemplateReady, connected: mode === "live" && summaryTemplateReady };
+  return { mode, connected: mode === "live" };
 }
 
 const KEPT = "Ringkasan tetap dibuat setiap hari dan bisa dibaca di sini.";
 
-/** The banner over the page: what is not set up yet, naming the template that is actually missing. */
+/** The banner over the page while summaries cannot reach WhatsApp; null once they can. */
 export function connectionNote(connection: WhatsAppConnection): string | null {
-  if (connection.mode === "live") {
-    const { summaryTemplateReady: summary, consentTemplateReady: consent } = connection;
-    if (summary && consent) return null;
-    if (!summary && !consent) return `WhatsApp tersambung, tetapi template ringkasan dan template konfirmasi belum diatur. ${KEPT}`;
-    if (!summary) return `WhatsApp tersambung, tetapi template ringkasan belum diatur, jadi ringkasan dan contoh belum bisa dikirim. ${KEPT}`;
-    return "WhatsApp tersambung, tetapi template konfirmasi belum diatur, jadi penerima baru belum mendapat pesan untuk menyetujui. Penerima yang sudah setuju tetap menerima ringkasan.";
-  }
+  if (connection.mode === "live") return null;
   const base = `WhatsApp belum tersambung. ${KEPT} Pengiriman mulai setelah akun WhatsApp bisnis disambungkan.`;
   return connection.mode === "fake" ? `${base} Mode uji: pesan ditandai terkirim tanpa benar-benar keluar.` : base;
 }
@@ -48,7 +33,6 @@ export function connectionNote(connection: WhatsAppConnection): string | null {
 /** Why "Kirim contoh" cannot send a summary now, or null when it can. */
 export function sampleBlockedReason(connection: WhatsAppConnection): string | null {
   if (connection.connected) return null;
-  if (connection.mode === "live") return "Belum bisa dikirim karena template ringkasan belum diatur.";
   return "Belum bisa dikirim karena WhatsApp belum tersambung.";
 }
 

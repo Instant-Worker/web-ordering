@@ -406,7 +406,6 @@ export async function bookReservation(db: Kysely<DB>, merchantSlug: string, inpu
         to: row.guest_phone,
         subject: null,
         body: reservationConfirmation(reservation, link),
-        providerTemplateName: null,
       });
     } catch (error) {
       // The booking stands; the guest still has the link on the confirmation page.

@@ -24,18 +24,12 @@ import {
   automationStyleKey,
   ensureStyleTemplate,
   findStyle,
-  listStyleSetup,
-  numberedBody,
   promoStyleKey,
   readyStyleKeys,
-  setProviderTemplate,
-  styleVariables,
 } from "@/server/crm/styles";
 import { saveSegment } from "@/server/crm/segments";
 import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
-import { setWhatsAppTemplate } from "@/server/platform/whatsapp";
-import { PlatformError } from "@/server/platform/merchants";
 import { freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -54,19 +48,19 @@ describe("message styles (#400, ADR-069)", () => {
   it("gives every promo kind three styles and every automation two, all of them in the catalogue", () => {
     for (const { key } of PROMO_KINDS) for (const style of ["santai", "singkat", "formal"] as const) expect(findStyle(promoStyleKey(key, style))).not.toBeNull();
     for (const { key } of AUTOMATION_TRIGGERS) for (const style of ["santai", "formal"] as const) expect(findStyle(automationStyleKey(key, style))).not.toBeNull();
-    // Birthday and lapsed automations share the promo text, so it is registered with WhatsApp once.
+    // Birthday and lapsed automations share the promo text.
     expect(automationStyleKey("birthday", "santai")).toBe("promo.birthday.santai");
     expect(automationStyleKey("inactive", "formal")).toBe("promo.lapsed.formal");
   });
 
-  it("writes every text so WhatsApp can approve it and the blanks always read", () => {
+  it("writes every text so the blanks always read", () => {
     for (const style of MESSAGE_STYLES) {
       const label = style.key;
       // Only variables CRM fills, within WhatsApp's length, saved as a template would be.
       expect(templateVariables(style.body).every((k) => KNOWN.has(k)), label).toBe(true);
       expect(style.body.length, label).toBeLessThanOrEqual(1024);
       expect(() => validateTemplate({ name: style.label.slice(0, 80), channel: "whatsapp", purpose: style.purpose, subject: null, body: style.body })).not.toThrow();
-      // Meta refuses a template that starts or ends with a variable.
+      // Every body starts and ends with words, never with a blank.
       expect(style.body, label).not.toMatch(/^\s*\{\{/);
       expect(style.body, label).not.toMatch(/\}\}\s*$/);
       // Every style names its sender.
@@ -96,11 +90,11 @@ describe("message styles (#400, ADR-069)", () => {
     }
   });
 
-  it("numbers the variables for Qontak in order of first use, or in the order the admin set", () => {
-    const body = "Halo {{nama}}, dari {{cabang}}. {{hadiah}}. Salam {{nama}}.";
-    expect(styleVariables({ key: "x.y.z", label: "", purpose: "marketing", body })).toEqual(["nama", "cabang", "hadiah"]);
-    expect(numberedBody(body, null)).toBe("Halo {{1}}, dari {{2}}. {{3}}. Salam {{1}}.");
-    expect(numberedBody(body, ["hadiah", "nama", "cabang"])).toBe("Halo {{2}}, dari {{3}}. {{1}}. Salam {{2}}.");
+  it("offers every style while WhatsApp can send, and none while it is off", () => {
+    const all = MESSAGE_STYLES.map((s) => s.key);
+    expect([...readyStyleKeys("live")]).toEqual(all);
+    expect([...readyStyleKeys("fake")]).toEqual(all);
+    expect(readyStyleKeys("off").size).toBe(0);
   });
 });
 
@@ -183,7 +177,6 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
   let menu: Menu;
   let other: Menu;
   const T0 = new Date("2026-10-05T04:00:00Z");
-  const QONTAK_ID = "0f8e0c1a-1111-4222-8333-444455556666";
 
   beforeAll(async () => {
     db = await freshDatabase();
@@ -212,67 +205,6 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     await expect(
       saveTemplate(crm, menu.merchantId, style.id, { name: "Ubah", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}." }),
     ).rejects.toThrow(/tidak ditemukan/);
-  });
-
-  it("takes the Qontak id and variable order from the admin, and checks them", async () => {
-    const key = promoStyleKey("everyone", "singkat");
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(false);
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, "promo_maret", null, { requireUuid: true })).rejects.toThrow(/UUID/);
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["nama", "hadiah"], { requireUuid: true })).rejects.toThrow(
-      /\{\{cabang\}\}/,
-    );
-    // Exactly the body's variables: an extra or a repeated one would shift Qontak's {{1}}…{{n}} (#438 review).
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "poin"], { requireUuid: true })).rejects.toThrow(
-      /\{\{poin\}\} yang tidak dipakai/,
-    );
-    await expect(setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah", "nama"], { requireUuid: true })).rejects.toThrow(
-      /sama dua kali/,
-    );
-    const change = await setProviderTemplate(crm, menu.merchantId, { styleKey: key }, QONTAK_ID, ["cabang", "nama", "hadiah"], { requireUuid: true });
-    expect(change.before).toEqual({ providerTemplateName: null, providerVariables: null });
-    expect(change.after).toEqual({ providerTemplateName: QONTAK_ID, providerVariables: ["cabang", "nama", "hadiah"] });
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(true);
-    expect((await readyStyleKeys(crm, other.merchantId, true)).has(key)).toBe(false);
-    const setup = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
-    expect(setup).toMatchObject({ templateId: change.templateId, providerTemplateName: QONTAK_ID, body: findStyle(key)!.body });
-    // The page shows what was registered with Qontak: the saved row's body, even after the catalogue changes.
-    await crm.updateTable("crm_message_templates").set({ body: "Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}." }).where("id", "=", change.templateId).execute();
-    const saved = (await listStyleSetup(crm, menu.merchantId)).find((s) => s.style.key === key)!;
-    expect(saved.body).toBe("Hai {{nama}}, kabar dari {{cabang}}. {{hadiah}}.");
-    // A style not used yet shows the catalogue's body.
-    const unused = (await listStyleSetup(crm, other.merchantId)).find((s) => s.style.key === key)!;
-    expect(unused).toMatchObject({ templateId: null, body: findStyle(key)!.body });
-    // Another merchant's template id is not found from here.
-    await expect(setProviderTemplate(crm, other.merchantId, { templateId: change.templateId }, QONTAK_ID, null, { requireUuid: true })).rejects.toThrow(
-      /tidak ditemukan/,
-    );
-  });
-
-  it("records the platform admin's change in the platform audit log, and refuses what it cannot find", async () => {
-    const admin = await db.insertInto("users").values({ email: "teknis@servana.test", full_name: "Admin Teknis" }).returning("id").executeTakeFirstOrThrow();
-    const key = promoStyleKey("birthday", "formal");
-    const form = { styleKey: key, templateId: "", providerTemplateName: QONTAK_ID, providerVariables: "nama, cabang, hadiah" };
-    await setWhatsAppTemplate(db, admin.id, other.merchantId, form);
-    const log = await db.selectFrom("platform_audit_log").selectAll().where("action", "=", "whatsapp_template_set").execute();
-    expect(log).toHaveLength(1);
-    expect(log[0]).toMatchObject({ actor_user_id: admin.id, merchant_id: other.merchantId });
-    expect(log[0].detail).toMatchObject({ styleKey: key, from: { providerTemplateName: null }, to: { providerTemplateName: QONTAK_ID, providerVariables: ["nama", "cabang", "hadiah"] } });
-    expect((await readyStyleKeys(crm, other.merchantId, true)).has(key)).toBe(true);
-    expect((await readyStyleKeys(crm, menu.merchantId, true)).has(key)).toBe(false);
-    await expect(setWhatsAppTemplate(db, admin.id, other.merchantId, { ...form, styleKey: "promo.birthday.puitis" })).rejects.toBeInstanceOf(PlatformError);
-    await expect(setWhatsAppTemplate(db, admin.id, other.merchantId, { ...form, providerTemplateName: "bukan-uuid" })).rejects.toThrow(/UUID/);
-    // A refused change writes nothing to the log.
-    expect(await db.selectFrom("platform_audit_log").select("id").where("action", "=", "whatsapp_template_set").execute()).toHaveLength(1);
-  });
-
-  it("keeps the admin's id when the owner saves the same text, and drops it when the text changes", async () => {
-    const input = { name: "Info poin", channel: "whatsapp" as const, purpose: "transactional" as const, subject: null, body: "Halo {{nama}}, poinmu {{poin}}." };
-    const id = await saveTemplate(crm, menu.merchantId, null, input);
-    await setProviderTemplate(crm, menu.merchantId, { templateId: id }, QONTAK_ID, null, { requireUuid: true });
-    await saveTemplate(crm, menu.merchantId, id, { ...input, name: "Info poin baru" });
-    expect((await listTemplates(crm, menu.merchantId)).find((t) => t.id === id)).toMatchObject({ name: "Info poin baru", providerTemplateName: QONTAK_ID });
-    await saveTemplate(crm, menu.merchantId, id, { ...input, body: "Halo {{nama}}, poin kamu {{poin}}." });
-    expect((await listTemplates(crm, menu.merchantId)).find((t) => t.id === id)).toMatchObject({ providerTemplateName: null, providerVariables: null });
   });
 
   it("fills the sender and the reward when a promo in a style goes out", async () => {
@@ -343,7 +275,7 @@ describe.skipIf(!testDatabaseUrl)("message styles against PostgreSQL", () => {
     const second = byCustomer.get(customers[1])!;
     expect(first.body).toMatch(/^Halo Rani, sudah beberapa waktu Anda belum berkunjung ke Nostro Cafe\. Gunakan kode \S+ untuk potongan Rp10\.000 dengan belanja minimal Rp30\.000, berlaku sampai \d+ \w+ 2026\. Kami tunggu kedatangan Anda\.$/);
     expect(second.body).toContain("berkunjung ke Bakmi Nostro.");
-    // The values for Qontak's numbered parameters are stored with the message.
+    // The values of the variables are stored with the message (an email subject is filled from them).
     const vars = (typeof first.variables === "string" ? JSON.parse(first.variables) : first.variables) as Record<string, string>;
     expect(vars).toMatchObject({ nama: "Rani", cabang: "Nostro Cafe" });
     expect(vars.hadiah).toMatch(/^Gunakan kode /);

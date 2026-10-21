@@ -71,13 +71,13 @@ class FlakySender implements MessageSender {
   }
 }
 
-/** Claims messages but has no template id yet: nothing reached the provider. */
+/** Claims messages but its set-up is not finished: nothing reached the provider. */
 class UnconfiguredSender implements MessageSender {
   readonly channels = ["whatsapp"] as const;
   readonly seen: OutgoingMessage[] = [];
   async send(message: OutgoingMessage): Promise<SendResult> {
     this.seen.push(message);
-    throw new ProviderNotConfigured("Template WhatsApp belum punya ID Qontak.");
+    throw new ProviderNotConfigured("Pengirim WhatsApp belum selesai diatur.");
   }
 }
 
@@ -126,7 +126,6 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       purpose: "marketing",
       subject: null,
       body: "Halo {{nama}}, pakai {{kode_voucher}} untuk {{nilai_voucher}}.",
-      providerTemplateName: "santai_v1",
     });
     const known = { segment: { tierIds: new Set<string>(), dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)), storeIds: new Set(menu.storeIds) }, dishIds: new Set(Object.values(menu.dishes).map((d) => d.id)) };
     return { menu, customers, phones, promoTemplate, known };
@@ -287,7 +286,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect((await getCampaign(c, menu.merchantId, second.campaignId))!.counts).toMatchObject({ capped: 4, suppressed: 0 });
     expect((await getCampaign(c, menu.merchantId, first.campaignId))!.counts).toMatchObject({ queued: 4, unclaimed: 4, capped: 0 });
 
-    const info = await saveTemplate(c, menu.merchantId, null, { name: "Info", channel: "whatsapp", purpose: "transactional", subject: null, body: "Poin {{nama}}: {{poin}}", providerTemplateName: "info_v1" });
+    const info = await saveTemplate(c, menu.merchantId, null, { name: "Info", channel: "whatsapp", purpose: "transactional", subject: null, body: "Poin {{nama}}: {{poin}}" });
     const promoAuto = await saveAutomation(c, menu.merchantId, null, { name: "Kangen", trigger: "inactive", days: 2, templateId: promoTemplate, voucherProgramId: null, cooldownDays: 0, isActive: true });
     const infoAuto = await saveAutomation(c, menu.merchantId, null, { name: "Info", trigger: "inactive", days: 2, templateId: info, voucherProgramId: null, cooldownDays: 0, isActive: true });
     await runScheduledAutomations(c, at(4));
@@ -413,7 +412,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
 
 describe("Kirim on the promo screen (QA re-smoke of #511, R4; review 5588323952)", () => {
-  const ready = { whatsAppReady: true, styleReady: true, freeDishMissing: false };
+  const ready = { whatsAppReady: true, freeDishMissing: false };
 
   it("is blocked for a send now to nobody, with the server's own words", () => {
     expect(promoSendBlock({ ...ready, audience: 0, scheduled: false })).toBe(NO_AUDIENCE);
@@ -426,7 +425,6 @@ describe("Kirim on the promo screen (QA re-smoke of #511, R4; review 5588323952)
 
   it("still says why for the other blocks, scheduled or not", () => {
     expect(promoSendBlock({ ...ready, whatsAppReady: false, audience: 3, scheduled: true })).toMatch(/WhatsApp belum tersambung/);
-    expect(promoSendBlock({ ...ready, styleReady: false, audience: 3, scheduled: false })).toMatch(/belum disetujui/);
     expect(promoSendBlock({ ...ready, freeDishMissing: true, audience: 3, scheduled: true })).toMatch(/Pilih item menu/);
   });
 });

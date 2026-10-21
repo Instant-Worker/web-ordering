@@ -4,7 +4,7 @@ import { purgeGuestSessions, purgeOtps } from "./guest";
 import { purgeMemberTokens } from "./members";
 import { pruneEmailEvents } from "./email-events";
 import type { EmailSenderLookup, SenderNamesLookup } from "./contracts";
-import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, syncDeliveryStatuses, type MessageSender } from "./messaging";
+import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, type MessageSender } from "./messaging";
 import { expirePoints, releaseExpiredHolds } from "./points";
 import { reevaluateAllTiers } from "./program";
 import { computeAffinities } from "./recommendations";
@@ -22,11 +22,8 @@ export interface MaintenanceReport {
   automationMessages: number;
   sent: number;
   failed: number;
-  /** Messages kept in the queue until staff finish their set-up (a WhatsApp template without a provider id). */
+  /** Messages kept in the queue until the set-up is finished (an email promo without its unsubscribe link). */
   waiting: number;
-  /** Sent messages whose delivery status was asked for, and how many of them changed. */
-  statusChecked: number;
-  statusUpdated: number;
   nightlyMerchants: number;
   /** Steps that failed this run, by name; the rest still ran. */
   errors: string[];
@@ -66,7 +63,6 @@ export async function runCrmMaintenance(
   const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now, senderNames));
   const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now, senderNames));
   const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now, 100, { sender: emailSender }));
-  const statuses = await step("delivery_status", { checked: 0, updated: 0, errors: 0 }, () => syncDeliveryStatuses(db, sender, now));
   const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));
   await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
   await step("purge_guest_codes", undefined, () => purgeOtps(db, now).then(() => undefined));
@@ -84,8 +80,6 @@ export async function runCrmMaintenance(
     sent: delivery.sent,
     failed: delivery.failed,
     waiting: delivery.waiting,
-    statusChecked: statuses.checked,
-    statusUpdated: statuses.updated,
     nightlyMerchants,
     errors,
   };

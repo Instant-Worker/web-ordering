@@ -21,6 +21,7 @@ export const PLATFORM_ACTIONS = {
   user_sessions_revoked: "Mengeluarkan akun dari semua perangkat",
   password_reset_link_created: "Membuat link ganti password",
   password_reset_used: "Mengganti password lewat link",
+  // No longer written (the WhatsApp template set-up was removed on 2026-10-21); kept so older rows keep their label.
   whatsapp_template_set: "Mengatur template WhatsApp",
 } as const;
 

@@ -4,7 +4,7 @@ import { sql, type Kysely } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import { openWaEventId, parseOpenWaInbound, redactOpenWaInbound, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
-import { MASKED } from "@/server/crm/providers/qontak-inbound";
+import { MASKED } from "@/server/crm/providers/whatsapp-inbound";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -13,12 +13,12 @@ const { activationByReply, activationLink } = await import("@/server/owner-summa
 
 /*
  * OpenWA's webhook (ADR-073, #530): the HMAC signature, the body shape Hermes checked on the owner's
- * instance (issue #527), and the activation keyword through the same path as Qontak's.
+ * instance (issue #527), and the activation keyword that lifts a lock (ADR-054, ADR-065).
  */
 
 const SECRET = "c0ffee".repeat(10) + "abcd";
 const SESSION = "fa061b0d-ae30-435e-81bb-c80f0a57c412";
-const ENV = { NODE_ENV: "test", CRM_WHATSAPP_PROVIDER: "openwa", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "owa_test", OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };
+const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "owa_test", OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };
 const sign = (raw: string, secret = SECRET) => `sha256=${createHmac("sha256", secret).update(raw).digest("hex")}`;
 
 const delivery = (phone: string, words = "AKTIFKAN RINGKASAN", overrides: { key?: string; event?: string; session?: string; data?: Record<string, unknown> } = {}) => ({
@@ -80,8 +80,7 @@ describe("OpenWA webhook: signature and shape", () => {
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe(true);
     expect(activationByReply({ ...ENV, WHATSAPP_SENDER_NUMBER: "087800000000", OPENWA_WEBHOOK_SECRET: undefined })).toBe(false);
     expect(activationLink("kopi-tiga", { WHATSAPP_SENDER_NUMBER: "087800000000" })).toBe("https://wa.me/6287800000000?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
-    // Deployments set up for Qontak keep their number.
-    expect(activationLink("kopi-tiga", { QONTAK_WHATSAPP_NUMBER: "+6287800000001" })).toBe("https://wa.me/6287800000001?text=AKTIFKAN%20RINGKASAN%20KOPI-TIGA");
+    expect(activationLink("kopi-tiga", {})).toBeNull();
   });
 });
 
