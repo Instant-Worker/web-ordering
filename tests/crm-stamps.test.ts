@@ -463,6 +463,18 @@ describe.skipIf(!testDatabaseUrl)("kartu stempel: programme mode and the switch 
       expect((await ensureProgram(crm, cafe.merchantId, { mode: "stamps" })).mode).toBe("points");
     });
 
+    it("creates one stamp programme when the CRM layout and a page ask at the same time (#575)", async () => {
+      const cafe = await merchant("default-kafe-bersamaan");
+      await answer(cafe.merchantId, "cafe");
+      // Next.js renders a layout and its page in parallel: both reach a merchant with no row.
+      const [fromLayout, fromPage] = await Promise.all([ensureMerchantProgram(db, cafe.merchantId), ensureMerchantProgram(db, cafe.merchantId)]);
+      expect([fromLayout.mode, fromPage.mode]).toEqual(["stamps", "stamps"]);
+      const rows = await crm.selectFrom("crm_programs").select("mode").where("merchant_id", "=", cafe.merchantId).execute();
+      expect(rows).toEqual([{ mode: "stamps" }]);
+      const tiers = await crm.selectFrom("crm_tiers").select("rank").where("merchant_id", "=", cafe.merchantId).execute();
+      expect(new Set(tiers.map((t) => t.rank)).size).toBe(tiers.length);
+    });
+
     it("gives a new cafe's first member order a stamp", async () => {
       const cafe = await merchant("default-kafe-pesanan");
       await answer(cafe.merchantId, "cafe");

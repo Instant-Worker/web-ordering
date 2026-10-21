@@ -267,3 +267,20 @@ describe("no leftover poin words or levels on Studio screens in stamp mode (#573
   });
 });
 
+describe("a Studio page reads the programme's mode itself, not after the layout (#575)", () => {
+  const read = (file: string) => readFileSync(file, "utf8");
+  const CRM = "src/app/admin/(app)/m/[merchant]/crm";
+
+  // The layout creates the row in the business type's mode, but Next.js renders the page beside it,
+  // so a page that only reads saw no row on the first visit and drew points (QA #575).
+  it.each([`${CRM}/program/page.tsx`, `${CRM}/_lib/starter.ts`, `${CRM}/customers/[customerId]/page.tsx`, `${CRM}/reports/points/page.tsx`])(
+    "%s gets the programme from ensureMerchantProgram",
+    (file) => {
+      const source = read(file);
+      expect(source).toMatch(/ensureMerchantProgram\(/);
+      expect(source).not.toMatch(/\breadProgram\(/);
+      expect(source).not.toMatch(/\bprogramMode\(/);
+    },
+  );
+});
+
