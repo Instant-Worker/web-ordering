@@ -54,6 +54,7 @@ function pauseNextSessionRead() {
 }
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
+const { runCrmTick } = await import("@/server/crm-bridge");
 const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
 const { MEMBER_TOKEN_TTL_SECONDS, redeemMemberToken } = await import("@/server/crm/members");
 const { loadSenderNames } = await import("@/server/crm-bridge");
@@ -666,7 +667,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
   });
 
   describe("vouchers at checkout", () => {
-    it("prices the voucher on the server, keeps it on the order and spends it at once for pay at counter", async () => {
+    it("prices the voucher on the server, keeps it on the order and holds it until the counter is paid (QA C1 on #607)", async () => {
       const phone = nextPhone();
       const customerId = await member(phone);
       const { code } = await personalVoucher(customerId, { name: "Potongan 10rb" });
@@ -683,18 +684,42 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const redemption = await db
         .selectFrom("order_discounts as d")
         .innerJoin("crm_voucher_redemptions as r", "r.id", "d.crm_voucher_redemption_id")
-        .select(["r.status", "r.discount_amount", "r.merchant_id", "r.customer_id"])
+        .select(["r.id", "r.status", "r.discount_amount", "r.merchant_id", "r.customer_id", "r.hold_expires_at"])
         .where("d.order_id", "=", placed.order.id)
         .executeTakeFirstOrThrow();
-      expect(redemption).toMatchObject({ status: "committed", merchant_id: MERCHANT, customer_id: customerId });
+      // `pay_at_counter` is where the guest pays, not a payment: held until Counter takes the money, for the
+      // store's payment timeout plus a business day at most. It was committed here before (QA C1 on #607).
+      expect(redemption).toMatchObject({ status: "held", merchant_id: MERCHANT, customer_id: customerId });
       expect(Number(redemption.discount_amount)).toBe(10_000);
-      expect((await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status).toBe("used");
+      const timeout = (await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", STORE).executeTakeFirstOrThrow()).payment_timeout_min ?? 15;
+      expect(redemption.hold_expires_at!.getTime() - NOON.getTime()).toBe((timeout + 24 * 60) * 60_000);
+      expect((await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status).toBe("active");
+      // The CRM relay leaves it held: the order is not paid.
+      expect((await runCrmTick(db, minutes(1))).relay.failed).toBe(0);
+      expect((await db.selectFrom("crm_voucher_redemptions").select("status").where("id", "=", redemption.id).executeTakeFirstOrThrow()).status).toBe("held");
 
-      // Used once: the next quote shows why it no longer applies, and an order with it is refused.
+      // Held by this order: the next quote shows why it does not apply, and an order with it is refused.
       const again = await quoteGuestOrder(db, SLUG, TAKEAWAY, { channel: "takeaway", items: order([{ dish: "Kopi Susu" }], 0).items, voucherCode: code }, NOON, token);
       expect(again).toMatchObject({ discount: null, grandTotal: 25_000 });
       expect(again.voucherError).not.toBeNull();
       expect(await orderError(placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Kopi Susu" }], 25_000, { voucherCode: code }), NOON, { memberToken: token }))).toMatchObject({ code: "voucher_unavailable" });
+    });
+
+    it("commits at once a voucher that leaves nothing to pay: an Rp0 order is paid in full (QA C1 on #607)", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      const { code } = await personalVoucher(customerId, { name: "Gratis semua", value: 100_000 });
+      const token = await signIn(phone);
+      const placed = await placeGuestOrder(db, SLUG, TAKEAWAY, order([{ dish: "Croissant" }], 0, { voucherCode: code }), NOON, { memberToken: token });
+      expect(placed.order).toMatchObject({ grandTotal: 0, discountTotal: 30_000 });
+      const redemption = await db
+        .selectFrom("order_discounts as d")
+        .innerJoin("crm_voucher_redemptions as r", "r.id", "d.crm_voucher_redemption_id")
+        .select(["r.status", "r.hold_expires_at"])
+        .where("d.order_id", "=", placed.order.id)
+        .executeTakeFirstOrThrow();
+      expect(redemption).toMatchObject({ status: "committed", hold_expires_at: null });
+      expect((await db.selectFrom("crm_vouchers").select("status").where("code", "=", code).executeTakeFirstOrThrow()).status).toBe("used");
     });
 
     it("needs a signed-in, verified number", async () => {

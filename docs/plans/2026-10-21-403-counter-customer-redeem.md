@@ -75,13 +75,24 @@
 | V8b | Kirim kode to a number with no member, or an erased guest's (M7, PM on #607) | `no_member`, nothing sent | no code row; lookup says `new` |
 | V8c | The code's message (B2, PM text on #607) | "Kode {brand} kamu: … ke kasir {cabang} … Berlaku 10 menit. Jangan bagikan …" | brand and store from settings; stempel in stamp mode |
 | D3 | `removable` on a paid or cancelled order (Hermes 3) | false | none |
+| D4 | `removable` while the guest pays online (Hermes 5605315556, 2) | false, DELETE `online_payment_open`; true once past time and grace | DELETE then ends the payment and releases |
+| D5 | `removable` with a counter QRIS open for the order or its table bill | false, DELETE `counter_qris_open` | true once the QRIS is cancelled |
 | M3 | Paying from Pesanan with no live proof (QA M3, #606) | masked number and the voucher on the order | order view `customerPhoneMasked`; receipt with `orderPhone` |
 | M5 | A voucher or reward the order cannot take (QA M5) | `usable: false`, `why` in the cashier's words; Pakai off | the tap refused the same way |
+| M5b | A bill promo on the order (Hermes 5605315556, 1) | every voucher and reward `usable: false`, the `bill_promo` sentence | both taps 409 `bill_promo`, no points spent |
+| M5c | A member voucher already on the order | the others `usable: false`, the `one_voucher` sentence | both taps 409 `one_voucher` |
+| M5d | A reward above the member's level | not offered | Tukar 422 `tier_too_low` before any points move |
 | H1 | Order abandoned past the payment timeout plus a business day (Hermes 1) | hold released by the CRM tick | voucher offered again; the discount can still come off |
 | H1b | Late payment after the release, voucher used meanwhile | paid at the discounted total | discount marked "Voucher terpakai ganda" |
 | H1c | Reward on an abandoned order | released | reward voucher back with the guest; points stay spent |
 | H2, H2b | Shift close, day close, with orders still open | `releasedVoucherHolds` counted in the answer | holds released, paid orders untouched |
 | H4 | Member proofs a day past expiry (Hermes 4) | deleted by the CRM tick | none |
+| C1 | CRM tick between Pakai and Hapus (QA C1) | hold still held, `removable` true | Hapus releases it |
+| C1b | CRM tick, then the hold's expiry | held, then released by the tick | voucher offered again |
+| C1c | CRM tick, then paid at the counter | committed by the payment | the next tick keeps it; `removable` false |
+| C1d | CRM tick on an unpaid order with the member's number | no points earned | none |
+| C1e | A voucher that covers the whole bill | Rp0, committed at once | `removable` false, DELETE `member_voucher_locked` |
+| H2, H2b + tick | Shift close, day close, after a CRM tick | as H2, H2b | the tick commits nothing |
 
 ## Units
 

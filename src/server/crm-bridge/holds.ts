@@ -84,6 +84,21 @@ export async function holdOrderVouchersForPayment(trx: Kysely<DB>, merchantId: s
   await holdOrderVouchersUntil(crm(trx), merchantId, orderId, until);
 }
 
+/** One business day on top of the payment timeout. */
+const BUSINESS_DAY_MINUTES = 24 * 60;
+
+/**
+ * The hold's expiry for a voucher on an order paid at the till, a Counter member voucher or a guest's
+ * own on a pay-at-counter or table-bill order (Hermes and QA C1 on #607): the store's payment timeout
+ * plus one business day. Counter's `settle` commits it when the money is taken; cancelling releases it;
+ * a shift or day close with the order still open, or this expiry, gives it back (ADR-077).
+ */
+export async function tillHoldUntil(db: Kysely<DB>, storeId: string, now: Date): Promise<Date> {
+  const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", storeId).executeTakeFirst();
+  const minutes = (row?.payment_timeout_min ?? 15) + BUSINESS_DAY_MINUTES;
+  return new Date(now.getTime() + minutes * 60_000);
+}
+
 /** The order's payment ended without paying it: its point holds and voucher holds are given back. */
 export async function releaseOrderLoyalty(trx: Kysely<DB>, merchantId: string, orderId: string, now: Date): Promise<void> {
   await settlePointHolds(crm(trx), merchantId, orderId, "release", now);

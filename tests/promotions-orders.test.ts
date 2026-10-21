@@ -508,7 +508,8 @@ describe.skipIf(!testDatabaseUrl)("promotions on guest orders against PostgreSQL
       // The bill promo the voucher replaced is not used by this order.
       expect((await loadPromotionUsage(db, MERCHANT, [bill], null)).get(bill)).toBeUndefined();
       const redemption = await db.selectFrom("crm_voucher_redemptions").select(["status", "discount_amount"]).where("source_order_id", "=", order.id).executeTakeFirstOrThrow();
-      expect(redemption).toMatchObject({ status: "committed" });
+      // Held until the counter is paid: `pay_at_counter` is where the guest pays, not a payment (QA C1 on #607).
+      expect(redemption).toMatchObject({ status: "held" });
       expect(Number(redemption.discount_amount)).toBe(6_400);
     });
 

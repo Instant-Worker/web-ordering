@@ -4,27 +4,19 @@ import type { DB } from "@/server/db/types";
 import type { CounterContext } from "./context";
 
 /*
- * How long a member voucher held at the till lives (#403, Hermes review on #607). A hold that waits for
+ * How a member voucher held at the till is given back (#403, Hermes review on #607). A hold that waits for
  * the counter payment must not outlive the order the merchant has given up on: the guest would lose the
  * voucher everywhere, and for a reward the points too. Three things give it back:
- * - its expiry, the store's payment timeout plus one business day, which the CRM tick's
- *   `releaseExpiredVoucherHolds` already applies to every other hold;
+ * - its expiry, the store's payment timeout plus one business day (`tillHoldUntil`, crm-bridge), which
+ *   the CRM tick's `releaseExpiredVoucherHolds` already applies to every other hold;
  * - closing the shift the order is on, and closing the business day, for orders still open then;
  * - the cashier removing it, or cancelling the order.
+ * Only Counter taking the money commits it (`settle`), or the order owing nothing; the CRM relay no
+ * longer reads `pay_at_counter` as paid (QA C1 on #607, `loyaltySettled`).
  * A payment that lands after the release commits the voucher again when it is still free, else the
  * discount is marked "Voucher terpakai ganda" (`commitOrderLoyalty`, ADR-062): the guest is never
  * charged again.
  */
-
-/** One business day on top of the payment timeout. */
-const BUSINESS_DAY_MINUTES = 24 * 60;
-
-/** The hold's expiry for a member voucher used at the till now. */
-export async function counterHoldUntil(db: Kysely<DB>, storeId: string, now: Date): Promise<Date> {
-  const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", storeId).executeTakeFirst();
-  const minutes = (row?.payment_timeout_min ?? 15) + BUSINESS_DAY_MINUTES;
-  return new Date(now.getTime() + minutes * 60_000);
-}
 
 const CLOSED = ["completed", "cancelled", "refunded", "expired"] as const;
 

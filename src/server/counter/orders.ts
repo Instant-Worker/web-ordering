@@ -1,4 +1,4 @@
-import { keptAmount } from "@/server/payments/settlement";
+import { endPaymentForCounter, keptAmount } from "@/server/payments/settlement";
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
@@ -26,7 +26,7 @@ import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
 import { recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
-import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
+import { blockError, counterQrisBlock, payingOnlineBlock, refuseWhileCounterQrisOpen, type ChangeBlock } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { releaseIfNothingDue } from "./nothing-due";
@@ -761,29 +761,55 @@ export async function lockOrder(ctx: CounterContext, orderId: string) {
  */
 export async function assertChangeable(
   ctx: CounterContext,
-  order: { id: string; status: string; table_session_id: string | null; is_test: boolean },
+  order: ChangeableOrder,
   change: "void" | "discount",
 ): Promise<boolean> {
+  const { block, paid, overdueId } = await changeBlock(ctx, order, change);
+  if (block) throw blockError(block);
+  // An open gateway payment past its time and grace is ended here, in the command's transaction, and
+  // the counter goes ahead (refuseWhilePayingOnline, ADR-034).
+  if (overdueId) await endPaymentForCounter(ctx.db, overdueId, "counter_after_expiry", ctx.now);
+  return paid;
+}
+
+type ChangeableOrder = { id: string; status: string; table_session_id: string | null; is_test: boolean };
+
+/**
+ * What `assertChangeable` decides, read only and in the same order, so a view can answer "can this
+ * change now" with the command's own answer (Hermes on #607: the member view's `removable`). `lock`
+ * false for a read outside the command, which takes no row locks.
+ */
+export async function changeBlock(
+  ctx: Pick<CounterContext, "db" | "device" | "now">,
+  order: ChangeableOrder,
+  change: "void" | "discount",
+  lock = true,
+): Promise<{ block: ChangeBlock | null; paid: boolean; overdueId?: string }> {
+  const refuse = (message: string, details: Record<string, unknown>) => ({ block: { code: "invalid_state" as const, message, details }, paid: false });
   // A test order is deleted, not voided, cancelled or discounted (ADR-058); Counter hides those buttons,
   // and this refuses an older shell or an offline replay that still sends them.
-  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+  if (order.is_test) return refuse(TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   if (order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
-    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+    return refuse("Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
   // A void, discount or cancel would change the total the guest is paying online right now.
-  await refuseWhilePayingOnline(ctx, order.id);
+  const online = await payingOnlineBlock(ctx, order.id);
+  if (online.block) return { block: online.block, paid: false };
   // A QRIS shown for the whole table bill is for the bill's total: changing one of its orders would
   // change that total under a code the guest may be paying (review of #194).
-  if (order.table_session_id) await refuseWhileCounterQrisOpen(ctx, "table_session_id", order.table_session_id);
-  const paid = await isPaid(ctx, order);
+  if (order.table_session_id) {
+    const qris = await counterQrisBlock(ctx, "table_session_id", order.table_session_id);
+    if (qris) return { block: qris, paid: false };
+  }
+  const paid = await isPaid(ctx, order, lock);
   // A completed order was paid and served; only giving money back can still change it.
   if (order.status === "completed" && !(paid && change === "void")) {
-    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+    return refuse("Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
   if (paid && change === "discount") {
-    throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; diskon tidak bisa ditambah atau dihapus.", { reason: "has_payments" });
+    return refuse("Pesanan ini sudah dibayar sebagian atau penuh; diskon tidak bisa ditambah atau dihapus.", { reason: "has_payments" });
   }
-  return paid;
+  return { block: null, paid, overdueId: online.overdueId };
 }
 
 export interface VoidInput {
