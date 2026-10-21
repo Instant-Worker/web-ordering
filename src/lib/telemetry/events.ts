@@ -294,10 +294,12 @@ type SystemEvents = {
   "crm.tick_skipped": { reason: "flag_off" };
   /** One call to the inbound WhatsApp webhook (ADR-065, ADR-073) and what it decided; never the message itself. */
   "crm.whatsapp_inbound": {
-    outcome: "activated" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored";
+    outcome: "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored";
     status: number;
     /** Left out: OpenWA is the only sender. */
     provider?: "openwa";
+    /** For a BERHENTI that stopped promos: whether its reply went out (ADR-071). */
+    reply?: "sent" | "failed" | "no_sender";
   };
   "pos.order_pushed": { order_id: string; provider: string; attempt: number };
   "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };

@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
+import { liveWhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { identifyGuest, loyaltyView } from "@/server/order/loyalty";
 import { jsonBody, loyaltyFailure, loyaltyRequest, problem, setMemberCookie } from "@/server/order/loyalty-http";
 
@@ -14,7 +15,16 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!body) return problem(400, "invalid_input", "Isi permintaan tidak valid.");
   try {
     const available = otpSendingAvailable();
-    const result = await identifyGuest(req.db, req.slug, req.entry, { phone: body.phone, verify: body.verify, token: req.token, ip: req.ip }, available ? configuredSender() : null);
+    // The guard goes in, so a failing number pauses promos whichever path is failing (ADR-071).
+    const result = await identifyGuest(
+      req.db,
+      req.slug,
+      req.entry,
+      { phone: body.phone, verify: body.verify, token: req.token, ip: req.ip },
+      available ? configuredSender() : null,
+      new Date(),
+      available ? liveWhatsAppGuard(process.env) : null,
+    );
     if (result.state === "code_sent") return NextResponse.json({ state: result.state, phone: result.phone, expiresAt: result.expiresAt });
     const response = NextResponse.json({ state: result.state, loyalty: await loyaltyView(req.db, req.slug, req.entry, result.token, available) });
     setMemberCookie(request, response, req.slug, result.token, result.expiresAt);

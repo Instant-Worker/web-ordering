@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { HttpRequest, HttpResponse, HttpTransport } from "@/server/crm/providers/http";
 import { configuredSender, otpSendingAvailable, senderModes, whatsAppNeedsTemplate, whatsAppProvider } from "@/server/crm/providers";
-import { OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, otpText } from "@/server/crm/providers/openwa";
+import { OpenWaSessionDown, OpenWaWhatsAppSender, openWaChatId, openWaConfig, openWaPayload, openWaRetryable, openWaSessionReady, otpText } from "@/server/crm/providers/openwa";
 import { ProviderError, type OutgoingMessage } from "@/server/crm/sender";
 
 vi.mock("server-only", () => ({}));
@@ -89,7 +89,11 @@ describe("OpenWA adapter", () => {
 
   it("classes refusals: a session not connected (409), 429 and 5xx retry; 400, 401, 403 and an unknown outcome are final", async () => {
     const send = (status: number, body: unknown) => refusal(new OpenWaWhatsAppSender(config, recorder({ status, body: JSON.stringify(body) }).transport).send(message()));
-    expect((await send(409, { statusCode: 409, message: "Session not ready" })).retryable).toBe(true);
+    const down = await send(409, { statusCode: 409, message: "Session not ready" });
+    expect(down.retryable).toBe(true);
+    // A session that is not connected pauses promos (ADR-071), so it has its own class.
+    expect(down).toBeInstanceOf(OpenWaSessionDown);
+    expect((await send(503, { statusCode: 503, message: "down" }))).not.toBeInstanceOf(OpenWaSessionDown);
     expect((await send(429, { statusCode: 429, message: "slow down", code: "SEND_PACING_LIMITED" })).retryable).toBe(true);
     expect((await send(503, { statusCode: 503, message: "lookup timed out" })).retryable).toBe(true);
     expect((await send(400, { statusCode: 400, message: ["chatId must be a string"] })).retryable).toBe(false);
@@ -97,6 +101,7 @@ describe("OpenWA adapter", () => {
     expect((await send(403, { statusCode: 403, message: "scope" })).retryable).toBe(false);
     const unknown = await send(409, { statusCode: 409, message: "outcome unknown", code: "IDEMPOTENCY_OUTCOME_UNKNOWN" });
     expect(unknown.retryable).toBe(false);
+    expect(unknown).not.toBeInstanceOf(OpenWaSessionDown);
     expect(openWaRetryable(422, "IDEMPOTENCY_KEY_REUSED")).toBe(false);
     expect((await send(201, { timestamp: 1 })).retryable).toBe(false);
   });
@@ -134,5 +139,23 @@ describe("choosing OpenWA", () => {
     const connection = whatsAppConnection({ ...env, NODE_ENV: "production" });
     expect(connection).toMatchObject({ mode: "live", provider: "openwa", summaryTemplateReady: true, consentTemplateReady: true, connected: true });
     expect(connectionNote(connection)).toBeNull();
+  });
+});
+
+describe("asking OpenWA whether the session is connected (ADR-071)", () => {
+  it("is ready only when OpenWA says the session's status is ready", async () => {
+    const ok = recorder({ status: 200, body: JSON.stringify({ id: config.sessionId, name: "servana", status: "ready" }) });
+    expect(await openWaSessionReady(config, ok.transport)).toBe(true);
+    expect(ok.calls[0]).toMatchObject({ method: "GET", url: `http://openwa:2785/api/sessions/${config.sessionId}` });
+    expect(ok.calls[0].headers["x-api-key"]).toBe(KEY);
+    for (const status of ["disconnected", "qr_ready", "authenticating", "failed", "action_required", undefined]) {
+      expect(await openWaSessionReady(config, recorder({ status: 200, body: JSON.stringify({ status }) }).transport), String(status)).toBe(false);
+    }
+  });
+
+  it("counts every other answer as not connected, so promos keep waiting", async () => {
+    expect(await openWaSessionReady(config, recorder({ status: 404, body: JSON.stringify({ statusCode: 404, message: "Session not found" }) }).transport)).toBe(false);
+    expect(await openWaSessionReady(config, recorder({ status: 200, body: "not json" }).transport)).toBe(false);
+    expect(await openWaSessionReady(config, recorder(new Error(`connect ECONNREFUSED ${KEY}`)).transport)).toBe(false);
   });
 });
