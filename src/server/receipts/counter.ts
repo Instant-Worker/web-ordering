@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import { applyOrderToCrm } from "@/server/crm-bridge";
+import { maskPhone } from "@/server/crm/contact";
 import { crmDb } from "@/server/crm/db";
 import { requeueFailedMessage } from "@/server/crm/messaging";
 import { requirePermission } from "@/server/counter/auth";
@@ -29,7 +30,7 @@ export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable" | 
  */
 export async function sendReceiptAtCounter(
   ctx: CounterContext,
-  input: { orderId: string; phone: string },
+  input: { orderId: string; phone?: string; orderPhone?: boolean },
   env: Record<string, string | undefined> = process.env,
 ): Promise<{ orderId: string; phone: string; receipt: CounterReceiptOutcome }> {
   requirePermission(ctx.actor, "order.create");
@@ -51,16 +52,23 @@ export async function sendReceiptAtCounter(
     throw new CounterError("invalid_state", REFUSAL_TEXT[gate], { reason: gate });
   }
 
-  if (order.customer_phone !== input.phone) {
-    // The order's CRM trigger announces the change, so the relay reads the new number.
-    await ctx.db.updateTable("orders").set({ customer_phone: input.phone }).where("id", "=", order.id).execute();
+  // Paying from Pesanan (#606): the number already on the order, which the till has only masked. The
+  // answer names it masked too, so a number proved by a member QR never reaches the till (#403).
+  const phone = input.orderPhone ? order.customer_phone : (input.phone ?? null);
+  if (!phone) {
+    throw new CounterError("invalid_input", input.orderPhone ? "Pesanan ini belum punya nomor HP. Ketik nomornya." : "Isi nomor HP dulu.", { field: "phone" });
   }
-  const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: input.phone, receipt });
+  if (order.customer_phone !== phone) {
+    // The order's CRM trigger announces the change, so the relay reads the new number.
+    await ctx.db.updateTable("orders").set({ customer_phone: phone }).where("id", "=", order.id).execute();
+  }
+  const shown = input.orderPhone ? maskPhone(phone) : phone;
+  const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: shown, receipt });
   if (gate === "whatsapp_off") return answer("unavailable");
   // Said as what it is, not as a problem with the guest's number (review 5599866030).
   if (gate === "table_bill") return answer("table_bill");
 
-  const dedupeKey = receiptDedupeKey(order.id, input.phone);
+  const dedupeKey = receiptDedupeKey(order.id, phone);
   const message = () => ctx.db.selectFrom("crm_messages").select(["id", "status"]).where("merchant_id", "=", merchantId).where("dedupe_key", "=", dedupeKey);
   // Locked: the sender or a delivery receipt cannot move it between this read and the step below.
   const earlier = await message().forUpdate().executeTakeFirst();
@@ -95,7 +103,7 @@ export async function sendReceiptAtCounter(
       store_id: ctx.device.storeId,
       order_id: order.id,
       token: newReceiptToken(),
-      phone: input.phone,
+      phone,
       requested_by: ctx.actor.membershipId,
       created_at: ctx.now,
     })

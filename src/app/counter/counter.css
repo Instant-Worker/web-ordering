@@ -2852,9 +2852,145 @@ select.c-input {
   gap: 8px;
 }
 
+/* The number already on the order, masked, then Kirim and Nomor lain (#606). */
+.c-wa-receipt-row:has(.c-wa-receipt-phone) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.c-success p.c-wa-receipt-label,
+.c-wa-receipt-phone {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 .c-success p.c-wa-receipt-note,
 .c-wa-receipt-note {
   min-height: 1.4em;
   font-size: 13px;
   color: var(--c-ink-2);
+}
+
+/* ------------------------------------------------------------------ Pelanggan on the pay sheet (#403) */
+
+.c-member {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  box-shadow: inset 0 0 0 1.5px var(--c-line);
+}
+
+.c-member-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.c-member-label {
+  grid-column: 1 / -1;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--c-ink-2);
+}
+
+.c-member-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.c-member-row > .c-member-note,
+.c-member-row > .c-member-camera {
+  grid-column: 1 / -1;
+}
+
+.c-member-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.c-member-hint,
+.c-member-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--c-ink-2);
+}
+
+.c-member-note:empty {
+  display: none;
+}
+
+.c-member-card {
+  display: grid;
+  gap: 8px;
+}
+
+.c-member-who {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.c-member-who span {
+  color: var(--c-ink-2);
+  font-size: 14px;
+}
+
+.c-member-balance {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.c-member-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.c-member-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+}
+
+.c-member-item > span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.c-member-item small {
+  color: var(--c-ink-2);
+  font-size: 13px;
+}
+
+.c-member-applied {
+  background: var(--c-ok-bg);
+}
+
+.c-member-camera {
+  width: 100%;
+  max-height: 220px;
+  border-radius: var(--radius-sm);
+  background: var(--c-ink);
+  object-fit: cover;
+}
+
+.c-member .c-field-error:empty {
+  display: none;
 }

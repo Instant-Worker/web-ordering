@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { MEMBER_REDEEM_REPEAT_AT, memberRedeemCount } from "@/lib/anomaly/rules";
 import { cashierNumbers, isOwner, shiftAnomalyDetail, shortDate } from "@/server/anomaly/shifts";
 import { hasPermission } from "@/server/auth/policy";
 import { isUuid } from "@/server/menu/validation";
@@ -242,6 +243,47 @@ export default async function ShiftAnomalyPage({
                     </span>
                   </td>
                   <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {shift.memberRedeems.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="member-redeems">
+          {/* The same count as the reason above it: uses, with removals named apart (QA M4 on #607). */}
+          <h2 id="member-redeems">Voucher pelanggan berulang ({memberRedeemCount(shift.memberRedeems)})</h2>
+          <p className="admin-muted">
+            Voucher pelanggan yang dipakai di kasir untuk nomor yang sama, {MEMBER_REDEEM_REPEAT_AT} kali atau lebih dalam shift ini. Voucher yang dihapus lalu dipakai lagi tetap dihitung setiap kali dipakai. Nomornya disamarkan.
+          </p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Nomor</th>
+                <th scope="col">Tindakan</th>
+                <th scope="col" className="crm-num">
+                  Potongan
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.memberRedeems.map((d, i) => (
+                <tr key={`${d.orderId}-${d.action}-${i}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link> · {d.name}
+                      </strong>
+                      {d.appliedBy ? <small>Oleh {d.appliedBy}</small> : null}
+                    </span>
+                  </td>
+                  <td>
+                    Tamu {d.guest} · {d.phone}
+                  </td>
+                  <td>{d.action === "removed" ? "Dihapus" : "Dipakai"}</td>
+                  <td className="crm-num">{d.action === "removed" ? `−${formatIdr(d.amount)}` : formatIdr(d.amount)}</td>
                 </tr>
               ))}
             </tbody>

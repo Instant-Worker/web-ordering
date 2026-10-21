@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { receiptField, receiptFieldStart } from "@/lib/counter/receipt";
+import { orderPhoneReceipt, receiptField, receiptFieldStart } from "@/lib/counter/receipt";
 
 /*
  * "Kirim struk ke WA (no. HP)" on the Lunas screen (#402): one field for the receipt and the points,
@@ -54,4 +54,17 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     // A corrected number has no answer yet: Kirim is on again.
     expect(receiptField({ typed: "081234567891", available: true, online: true }).disabled).toBe(false);
   });
+
+  // #606: paid from Pesanan, the number already on the order, which the till has only masked.
+  const masked = "+62 812-****-7860";
+  const orderRows: { row: string; input: Parameters<typeof orderPhoneReceipt>[0]; expected: ReturnType<typeof orderPhoneReceipt> }[] = [
+    { row: "one tap to the order's number", input: { masked, available: true, online: true }, expected: { note: null, disabled: false } },
+    { row: "nothing to send without WhatsApp: the number is already on the order", input: { masked, available: false, online: true }, expected: { note: null, disabled: true } },
+    { row: "offline says so", input: { masked, available: true, online: false }, expected: { note: "Perlu internet untuk kirim struk.", disabled: true } },
+    { row: "queued names the masked number and turns Kirim off", input: { masked, available: true, online: true, outcome: "queued" }, expected: { note: `Struk masuk antrean ke ${masked}.`, disabled: true } },
+    { row: "failed keeps Kirim on for another try", input: { masked, available: true, online: true, outcome: "failed" }, expected: { note: "Struk belum bisa dikirim, coba lagi. Nomor tetap dicatat untuk poin.", disabled: false } },
+  ];
+  for (const r of orderRows) {
+    it(`#606 ${r.row}`, () => expect(orderPhoneReceipt(r.input)).toEqual(r.expected));
+  }
 });

@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 
 /*
  * A guest's points, tier, vouchers and rewards reach Servana Order only through `loyaltyView`
- * (src/server/order/loyalty.ts), which answers them only to a number verified by WhatsApp code (#365).
+ * (src/server/order/loyalty.ts), which answers them only to a number verified by WhatsApp code (#365),
+ * and reach the cashier only behind Counter's proof for the order (src/server/counter/member.ts, #403).
  * A new route or server action that read the account itself (CRM's `guestLoyalty`, or the member behind
  * a phone through `getCustomer` or `memberIdForPhone`) would skip that gate. Outside CRM and Studio's
  * signed-in pages (`src/app/admin/(app)`; the reset and invite pages next to it open without a session,
@@ -33,6 +34,10 @@ describe("the account of a guest number has one gate (#365)", () => {
       [path.join(root, "server/order/loyalty.ts"), "loyaltyView and redeemGuestReward check the session first"],
       // Vouchers at checkout: voucherContext refuses an unverified session before memberIdForPhone.
       [path.join(root, "server/order/place.ts"), "voucherContext checks the session first"],
+      // Counter (#403, ADR-077): the masked lookup reads no account; memberView and the vouchers need a
+      // live proof (WhatsApp code or member QR) for the order, and tests/counter-member.test.ts guards
+      // the answers (no full number, no history, no ledger).
+      [path.join(root, "server/counter/member.ts"), "memberView and the redeem commands check the order's proof first"],
     ]);
     const offenders: string[] = [];
     const users: string[] = [];

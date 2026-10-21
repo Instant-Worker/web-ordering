@@ -9,6 +9,9 @@ import { listEdcTerminals } from "@/server/payments/edc-terminals";
 import { listCounterPaymentMethods } from "./payments";
 import { counterQrisAvailability } from "./qris";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
+import { otpSendingAvailable } from "@/server/crm/providers";
+import { crmDb } from "@/server/crm/db";
+import { readSavedProgram } from "@/server/crm/program";
 import { currentShift } from "./shifts";
 import { getStoreConfig, listPrinters } from "./store-config";
 import { listTables } from "./tables";
@@ -34,6 +37,7 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
   );
 
   const catalog = await loadCatalog(db, device.merchantId, device.storeId);
+  const program = await readSavedProgram(crmDb(db), device.merchantId);
   const brand = await getStoreBrand(db, device.merchantId, device.storeId);
   const pricing = Object.fromEntries(
     await Promise.all(channels.map(async (channel) => [channel, await loadStorePricing(db, device.merchantId, device.storeId, channel)] as const)),
@@ -119,6 +123,10 @@ export async function buildSnapshot(db: Kysely<DB>, device: CounterDevice, actor
     counterQris: { available: qris !== null, minAmount: qris?.range.min ?? null, maxAmount: qris?.range.max ?? null },
     // "Kirim struk ke WA" on the Lunas screen (#402); without it the field only saves the number for points.
     whatsappReceipt: { available: whatsAppReceiptsAvailable() },
+    // "Pelanggan" on the pay sheet (#403): the points programme on, and whether a WhatsApp code can be sent
+    // (without it, only the guest's member QR proves the number).
+    // `mode` words the panel in stempel for a stamp card (QA M2 on #607).
+    memberLookup: { available: program?.isActive === true, codeAvailable: program?.isActive === true && otpSendingAvailable(), mode: program?.mode === "stamps" ? "stamps" : "points" },
     printers,
     tableList: tables.map((t) => ({ id: t.id, code: t.code, area: t.area, capacity: t.capacity })),
   };

@@ -1,10 +1,11 @@
-import { keptAmount } from "@/server/payments/settlement";
+import { endPaymentForCounter, keptAmount } from "@/server/payments/settlement";
 import { sql, type Kysely } from "kysely";
 
 import type { DB, Json } from "@/server/db/types";
 import { firstDishOverLimit } from "@/lib/ordering/dish-limit";
 import { readFormAnswers } from "@/lib/ordering/forms";
 import { takeOrderIngredients } from "@/server/costing/deduction";
+import { maskPhone } from "@/server/crm/contact";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { deleteTestOrder, recomputeTableSession } from "@/server/order/test-orders";
@@ -23,8 +24,9 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
+import { recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
-import { refuseWhileCounterQrisOpen, refuseWhilePayingOnline } from "./online-payment";
+import { blockError, counterQrisBlock, payingOnlineBlock, refuseWhileCounterQrisOpen, type ChangeBlock } from "./online-payment";
 import { recordSaleStock } from "./stock";
 import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { releaseIfNothingDue } from "./nothing-due";
@@ -726,7 +728,7 @@ export async function repriceOrder(db: Kysely<DB>, orderId: string): Promise<voi
     .execute();
 }
 
-async function lockOrder(ctx: CounterContext, orderId: string) {
+export async function lockOrder(ctx: CounterContext, orderId: string) {
   // A bill has one lock order, and it starts at the session: the payment path takes
   // `session:<id>` (payments.ts:75) and only then writes the bill's order rows (payments.ts:156),
   // so this path must take `session:<id>` before it locks an order row or the two deadlock (#71).
@@ -757,31 +759,57 @@ async function lockOrder(ctx: CounterContext, orderId: string) {
  * whether money was already taken for it (or its bill). Only a void or cancel may change a paid order,
  * and it gives the difference back (refunds.ts); a discount on a paid order is refused.
  */
-async function assertChangeable(
+export async function assertChangeable(
   ctx: CounterContext,
-  order: { id: string; status: string; table_session_id: string | null; is_test: boolean },
+  order: ChangeableOrder,
   change: "void" | "discount",
 ): Promise<boolean> {
+  const { block, paid, overdueId } = await changeBlock(ctx, order, change);
+  if (block) throw blockError(block);
+  // An open gateway payment past its time and grace is ended here, in the command's transaction, and
+  // the counter goes ahead (refuseWhilePayingOnline, ADR-034).
+  if (overdueId) await endPaymentForCounter(ctx.db, overdueId, "counter_after_expiry", ctx.now);
+  return paid;
+}
+
+type ChangeableOrder = { id: string; status: string; table_session_id: string | null; is_test: boolean };
+
+/**
+ * What `assertChangeable` decides, read only and in the same order, so a view can answer "can this
+ * change now" with the command's own answer (Hermes on #607: the member view's `removable`). `lock`
+ * false for a read outside the command, which takes no row locks.
+ */
+export async function changeBlock(
+  ctx: Pick<CounterContext, "db" | "device" | "now">,
+  order: ChangeableOrder,
+  change: "void" | "discount",
+  lock = true,
+): Promise<{ block: ChangeBlock | null; paid: boolean; overdueId?: string }> {
+  const refuse = (message: string, details: Record<string, unknown>) => ({ block: { code: "invalid_state" as const, message, details }, paid: false });
   // A test order is deleted, not voided, cancelled or discounted (ADR-058); Counter hides those buttons,
   // and this refuses an older shell or an offline replay that still sends them.
-  if (order.is_test) throw new CounterError("invalid_state", TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
+  if (order.is_test) return refuse(TEST_ORDER_UNCHANGEABLE, { reason: "test_order" });
   if (order.status === "cancelled" || order.status === "refunded" || order.status === "expired") {
-    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+    return refuse("Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
   // A void, discount or cancel would change the total the guest is paying online right now.
-  await refuseWhilePayingOnline(ctx, order.id);
+  const online = await payingOnlineBlock(ctx, order.id);
+  if (online.block) return { block: online.block, paid: false };
   // A QRIS shown for the whole table bill is for the bill's total: changing one of its orders would
   // change that total under a code the guest may be paying (review of #194).
-  if (order.table_session_id) await refuseWhileCounterQrisOpen(ctx, "table_session_id", order.table_session_id);
-  const paid = await isPaid(ctx, order);
+  if (order.table_session_id) {
+    const qris = await counterQrisBlock(ctx, "table_session_id", order.table_session_id);
+    if (qris) return { block: qris, paid: false };
+  }
+  const paid = await isPaid(ctx, order, lock);
   // A completed order was paid and served; only giving money back can still change it.
   if (order.status === "completed" && !(paid && change === "void")) {
-    throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
+    return refuse("Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
   if (paid && change === "discount") {
-    throw new CounterError("invalid_state", "Pesanan ini sudah dibayar sebagian atau penuh; diskon tidak bisa ditambah atau dihapus.", { reason: "has_payments" });
+    return refuse("Pesanan ini sudah dibayar sebagian atau penuh; diskon tidak bisa ditambah atau dihapus.", { reason: "has_payments" });
   }
-  return paid;
+  return { block: null, paid, overdueId: online.overdueId };
 }
 
 export interface VoidInput {
@@ -954,25 +982,80 @@ export async function removeDiscount(ctx: CounterContext, input: { orderId: stri
   const discount = await ctx.db
     .selectFrom("order_discounts as d")
     .leftJoin("manager_approvals as a", (join) => join.onRef("a.id", "=", "d.approval_id").on("a.merchant_id", "=", ctx.device.merchantId))
-    .select(["d.id", "d.crm_voucher_redemption_id", "a.requested_by as approvalRequestedBy"])
+    .select(["d.id", "d.name", "d.amount", "d.crm_voucher_redemption_id", "d.applied_by", "a.requested_by as approvalRequestedBy"])
     .where("d.id", "=", input.discountId)
     .where("d.order_id", "=", order.id)
     .executeTakeFirst();
   // A discount a manager approved can be taken off again by the cashier who asked for it, without a
   // second PIN: removing it only raises what the guest pays (ADR-057). Anyone else, and any other
   // discount, needs the permission, so one cashier cannot undo another's approved discount.
-  if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId) {
-    // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it.
+  // A member voucher the cashier put on at the till (#403) is theirs to take off again, like an approved discount.
+  const ownMemberVoucher = Boolean(discount?.crm_voucher_redemption_id) && discount?.applied_by === ctx.actor.membershipId;
+  if (!ctx.actor.permissions.has("order.discount") && discount?.approvalRequestedBy !== ctx.actor.membershipId && !ownMemberVoucher) {
+    // Say what to do next (review of #213): the cashier who asked, or a manager, can remove it. A member
+    // voucher names the cashier who used it, who may take it off too (M5 on #607).
+    const usedBy =
+      discount?.crm_voucher_redemption_id && discount.applied_by
+        ? await ctx.db
+            .selectFrom("memberships as m")
+            .innerJoin("users as u", "u.id", "m.user_id")
+            .select("u.full_name")
+            .where("m.id", "=", discount.applied_by)
+            .where("m.merchant_id", "=", ctx.device.merchantId)
+            .executeTakeFirst()
+        : undefined;
     throw new CounterError(
       "forbidden",
-      discount?.approvalRequestedBy
-        ? "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya."
-        : "Menghapus diskon perlu izin manajer. Minta manajer menghapus diskon ini.",
+      usedBy
+        ? `Voucher pelanggan ini dipakai oleh kasir ${usedBy.full_name}. Minta ${usedBy.full_name} menghapusnya, atau minta manajer.`
+        : discount?.approvalRequestedBy
+          ? "Diskon ini disetujui untuk kasir lain. Minta kasir itu atau manajer menghapusnya."
+          : "Menghapus diskon perlu izin manajer. Minta manajer menghapus diskon ini.",
       { permission: "order.discount", reason: "manager_required" },
     );
   }
   if (discount?.crm_voucher_redemption_id) {
-    throw new CounterError("invalid_state", "Diskon voucher pelanggan tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.");
+    // Only a voucher used at the till (applied_by set) and still held: assertChangeable above already
+    // refused an order with a payment, so nothing was paid with this discount. The hold is given back
+    // in this transaction and the voucher returns to the guest (ADR-077, amending ADR-035). A guest's
+    // own voucher from Servana Order, or one already used, stays as it was.
+    // A hold already given back (its expiry, or a shift or day close with the order open; Hermes on
+    // #607) has nothing left to release: the discount still comes off, so the bill stops showing it.
+    const released = discount.applied_by
+      ? ((await ctx.db
+          .updateTable("crm_voucher_redemptions")
+          .set({ status: "released", hold_expires_at: null })
+          .where("id", "=", discount.crm_voucher_redemption_id)
+          .where("merchant_id", "=", ctx.device.merchantId)
+          .where("source_order_id", "=", order.id)
+          .where("status", "=", "held")
+          .returning("customer_id")
+          .executeTakeFirst()) ??
+        (await ctx.db
+          .selectFrom("crm_voucher_redemptions")
+          .select("customer_id")
+          .where("id", "=", discount.crm_voucher_redemption_id)
+          .where("merchant_id", "=", ctx.device.merchantId)
+          .where("source_order_id", "=", order.id)
+          .where("status", "=", "released")
+          .executeTakeFirst()))
+      : undefined;
+    if (!released) {
+      throw new CounterError("invalid_state", "Voucher pelanggan ini tidak bisa dihapus dari kasir. Batalkan pesanan jika voucher tidak jadi dipakai.", { reason: "member_voucher_locked" });
+    }
+    // Every removal is audited, in this transaction (PM condition (a) on #607). A hold put on at the
+    // till always has the member (holdOnOrder).
+    await recordMemberVoucherEvent(ctx, {
+      action: "removed",
+      orderId: order.id,
+      orderShiftId: order.shift_id,
+      customerId: released.customer_id!,
+      phoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : "****",
+      discountId: discount.id,
+      redemptionId: discount.crm_voucher_redemption_id,
+      voucherName: discount.name,
+      amount: Number(discount.amount),
+    });
   }
   await ctx.db.deleteFrom("order_discounts").where("id", "=", input.discountId).where("order_id", "=", order.id).execute();
   await repriceOrder(ctx.db, order.id);
@@ -1162,6 +1245,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.table_session_id",
       sql<string>`o.business_date::text`.as("business_date"),
       "o.customer_name",
+      "o.customer_phone",
       "o.notes",
       "o.order_mode_name",
       "o.form_answers",
@@ -1285,6 +1369,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     /** The server's time of this read, so Counter counts `pinFree.until` down without trusting its own clock (#363). */
     serverNow: now,
     customerName: order.customer_name,
+    // Masked: the till never gets a guest's full number back (#403). Paying from Pesanan names it (#606).
+    customerPhoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : null,
     notes: order.notes,
     /** The store's order mode the guest ordered through (ADR-038), and their answers to its form. */
     modeName: order.order_mode_name,
@@ -1332,6 +1418,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       reason: d.reason,
       // Typed in at the till (#413): the order sheet offers "Hapus"; a promo or a voucher it does not.
       manual: d.applied_by !== null && d.promotion_id === null && d.crm_voucher_redemption_id === null,
+      // A member voucher used at the till (#403): removable before any payment, which gives it back.
+      memberVoucher: d.applied_by !== null && d.crm_voucher_redemption_id !== null,
     })),
     payments: payments.map((p) => ({
       id: p.id,

@@ -17,7 +17,33 @@ import { CounterError } from "./errors";
  * looks at one order. Callers hold that order's row lock, which opening an online payment takes too.
  */
 export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: string) {
-  await refuseWhileCounterQrisOpen(ctx, "order_id", orderId);
+  const { block, overdueId } = await payingOnlineBlock(ctx, orderId);
+  if (block) throw blockError(block);
+  if (overdueId) await endPaymentForCounter(ctx.db, overdueId, "counter_after_expiry", ctx.now);
+}
+
+/** Why the counter may not take money for or change a bill now, as `CounterError` would carry it. */
+export interface ChangeBlock {
+  code: "invalid_state";
+  message: string;
+  details: Record<string, unknown>;
+}
+
+export function blockError(block: ChangeBlock): CounterError {
+  return new CounterError(block.code, block.message, block.details);
+}
+
+/**
+ * What `refuseWhilePayingOnline` decides, read only: the refusal, or the overdue gateway payment it
+ * would end before going ahead. The member view answers `removable` with this (Hermes on #607), so it
+ * never promises what the command refuses.
+ */
+export async function payingOnlineBlock(
+  ctx: Pick<CounterContext, "db" | "device" | "now">,
+  orderId: string,
+): Promise<{ block: ChangeBlock | null; overdueId?: string }> {
+  const qris = await counterQrisBlock(ctx, "order_id", orderId);
+  if (qris) return { block: qris };
   const payments = await ctx.db
     .selectFrom("payments as p")
     .innerJoin("orders as o", "o.id", "p.order_id")
@@ -31,22 +57,30 @@ export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: stri
     .where(notFullyRefunded("p"))
     .execute();
   if (payments.some((p) => p.status === "paid")) {
-    throw new CounterError("invalid_state", "Pesanan ini sudah dibayar online, jadi tidak perlu dibayar atau diubah di kasir.", { reason: "online_payment_paid" });
+    return {
+      block: {
+        code: "invalid_state",
+        message: "Pesanan ini sudah dibayar online, jadi tidak perlu dibayar atau diubah di kasir.",
+        details: { reason: "online_payment_paid" },
+      },
+    };
   }
   const open = payments.find((p) => p.status === "pending");
-  if (!open) return;
+  if (!open) return { block: null };
   const overdue =
     open.expires_at !== null &&
     ctx.now.getTime() >= new Date(open.expires_at).getTime() + EXPIRY_GRACE_MS &&
     open.provider_fraud_status !== "challenge";
   if (!overdue) {
-    throw new CounterError(
-      "invalid_state",
-      "Tamu sedang membayar pesanan ini secara online. Tunggu sampai pembayarannya selesai atau kedaluwarsa, lalu coba lagi.",
-      { reason: "online_payment_open", expiresAt: open.expires_at },
-    );
+    return {
+      block: {
+        code: "invalid_state",
+        message: "Tamu sedang membayar pesanan ini secara online. Tunggu sampai pembayarannya selesai atau kedaluwarsa, lalu coba lagi.",
+        details: { reason: "online_payment_open", expiresAt: open.expires_at },
+      },
+    };
   }
-  await endPaymentForCounter(ctx.db, open.id, "counter_after_expiry", ctx.now);
+  return { block: null, overdueId: open.id };
 }
 
 /**
@@ -55,6 +89,12 @@ export async function refuseWhilePayingOnline(ctx: CounterContext, orderId: stri
  * gateway may still take the guest's money for its amount.
  */
 export async function refuseWhileCounterQrisOpen(ctx: CounterContext, column: "order_id" | "table_session_id", id: string) {
+  const block = await counterQrisBlock(ctx, column, id);
+  if (block) throw blockError(block);
+}
+
+/** What `refuseWhileCounterQrisOpen` decides, read only. */
+export async function counterQrisBlock(ctx: Pick<CounterContext, "db">, column: "order_id" | "table_session_id", id: string): Promise<ChangeBlock | null> {
   const open = await ctx.db
     .selectFrom("payments")
     .select(["id", "expires_at"])
@@ -63,11 +103,10 @@ export async function refuseWhileCounterQrisOpen(ctx: CounterContext, column: "o
     .where("integration_id", "is not", null)
     .where("device_id", "is not", null)
     .executeTakeFirst();
-  if (open) {
-    throw new CounterError("invalid_state", "QRIS untuk tagihan ini masih menunggu dibayar. Cek status atau batalkan QRIS-nya dulu.", {
-      reason: "counter_qris_open",
-      paymentId: open.id,
-      expiresAt: open.expires_at,
-    });
-  }
+  if (!open) return null;
+  return {
+    code: "invalid_state",
+    message: "QRIS untuk tagihan ini masih menunggu dibayar. Cek status atau batalkan QRIS-nya dulu.",
+    details: { reason: "counter_qris_open", paymentId: open.id, expiresAt: open.expires_at },
+  };
 }

@@ -27,6 +27,10 @@ import { consumeRate } from "@/server/limits";
 import { captureServerError, trackServer } from "@/server/telemetry/posthog";
 import { counterActor, deviceProps } from "@/server/telemetry/counter";
 import { takeawayPickupSlots } from "@/server/order/schedule";
+import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
+import type { MessageSender } from "@/server/crm/sender";
+import { liveWhatsAppGuard, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
+import { lookupCustomer, memberView, sendMemberCode, verifyMember } from "./member";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -51,6 +55,8 @@ interface Env {
   now: Date;
   orderBaseUrl: string | null;
   paymentDeps: CounterQrisDeps;
+  /** The WhatsApp sender for member codes, read when a code is sent. */
+  otp: () => { sender: MessageSender | null; guard: WhatsAppGuard | null };
 }
 
 type Handler = (env: Env, params: string[], auth: Auth) => Promise<Response>;
@@ -224,6 +230,28 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
   const approval = await requestApproval(env.db, device, actor, { managerId: body.managerId, pin: body.pin, orderId: body.orderId, newOrder: body.newOrder === true, subtotal: body.subtotal, reason: body.reason, request }, env.now);
   return ok(approval);
 });
+// The guest at the till (#403, ADR-077). Lookup and verification are routes, not commands: a wrong
+// code's try must be stored even though the answer is a refusal (as approvals above). Using a voucher
+// or a reward is a command, so the same Idempotency-Key never uses it twice.
+route("GET", "customers/lookup", async (env, _params, { device, actor }) =>
+  ok(await lookupCustomer(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
+);
+route("POST", "orders/:id/member/code", async (env, [id], { device, actor }) => {
+  const body = parse(object({ phone: string({ min: 1, max: 20 }) }), await readBody(env.request));
+  const { sender, guard } = env.otp();
+  return ok(await sendMemberCode(env.db, device, actor, { orderId: parse(uuid, id), phone: body.phone }, sender, guard, env.now));
+});
+route("POST", "orders/:id/member/verify", async (env, [id], { device, actor }) => {
+  const body = parse(
+    object({ phone: optional(string({ min: 1, max: 20 })), code: optional(string({ min: 1, max: 12 })), memberToken: optional(string({ min: 1, max: 80 })) }),
+    await readBody(env.request),
+  );
+  if (!body.memberToken && (!body.phone || !body.code)) throw new CounterError("invalid_input", "Isi nomor HP dan kode, atau pindai QR member.");
+  return ok(await verifyMember(env.db, device, actor, { orderId: parse(uuid, id), ...body }, env.now));
+});
+route("GET", "orders/:id/member", async (env, [id], { device, actor }) => ok(await memberView(env.db, device, actor, parse(uuid, id), env.now)));
+route("POST", "orders/:id/member-voucher", command("order.member_voucher", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "orders/:id/member-reward", command("order.member_reward", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/receipt", command("order.send_receipt", (body, [id]) => ({ ...body, orderId: id })));
 
@@ -322,11 +350,22 @@ export interface CounterHttpOptions {
   orderBaseUrl?: string | null;
   /** Tests pass a fake gateway here. */
   paymentDeps?: CounterQrisDeps;
+  /** Tests pass a fake WhatsApp sender for member codes; by default the configured one (#403). */
+  otpSender?: MessageSender | null;
+  otpGuard?: WhatsAppGuard | null;
+}
+
+function otpFrom(options: CounterHttpOptions) {
+  return () => {
+    if (options.otpSender !== undefined) return { sender: options.otpSender, guard: options.otpGuard ?? null };
+    const available = otpSendingAvailable();
+    return { sender: available ? configuredSender() : null, guard: available ? liveWhatsAppGuard(process.env) : null };
+  };
 }
 
 export async function handleCounterRequest(db: Kysely<DB>, request: Request, path: string[], options: CounterHttpOptions = {}): Promise<Response> {
   const now = options.now ?? new Date();
-  const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null, paymentDeps: options.paymentDeps ?? {} };
+  const env: Env = { db, request, url: new URL(request.url), now, orderBaseUrl: options.orderBaseUrl ?? null, paymentDeps: options.paymentDeps ?? {}, otp: otpFrom(options) };
   const key = path.join("/");
   try {
     if (key === "devices/pair" && request.method === "POST") {

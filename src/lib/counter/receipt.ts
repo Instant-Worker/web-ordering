@@ -15,8 +15,8 @@ export const receiptFieldStart = (phone: string | null) => (phone ? nationalPhon
  * What the server's answer means, said honestly (review of #592): `queued` is in the WhatsApp queue,
  * not delivered yet; `unavailable` with WhatsApp connected means CRM will not message this number.
  */
-const OUTCOME_NOTE: Record<ReceiptOutcome, (phone: string, available: boolean) => string> = {
-  queued: (phone) => `Struk masuk antrean ke ${nationalPhone(phone)}.`,
+const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) => string> = {
+  queued: (shown) => `Struk masuk antrean ke ${shown}.`,
   already_sent: () => "Struk ke nomor ini sudah diminta tadi, tidak dikirim lagi.",
   unavailable: (_phone, available) =>
     available ? "Struk tidak bisa dikirim ke nomor ini. Nomor tetap dicatat untuk poin." : "Nomor dicatat untuk poin. Struk WA belum aktif.",
@@ -36,11 +36,20 @@ export function receiptField(input: { typed: string; available: boolean; online:
   const phone = input.typed.trim() ? normalizePhone(input.typed) : null;
   const invalid = input.typed.trim() !== "" && phone === null;
   const note = input.outcome && phone
-    ? OUTCOME_NOTE[input.outcome](phone, input.available)
+    ? OUTCOME_NOTE[input.outcome](nationalPhone(phone), input.available)
     : !input.online
       ? "Perlu internet untuk kirim struk."
       : input.available
         ? null
         : "Struk WA belum aktif. Nomor tetap dicatat untuk poin.";
   return { phone, invalid, button: input.available ? "Kirim" : "Simpan no. HP", note, disabled: phone === null || !input.online || (input.outcome !== undefined && input.outcome !== "failed") };
+}
+
+/**
+ * The same field for the number already on the order, which the till has only masked (#606): one tap
+ * sends to it. Without WhatsApp there is nothing to do, since the number is already on the order.
+ */
+export function orderPhoneReceipt(input: { masked: string; available: boolean; online: boolean; outcome?: ReceiptOutcome }) {
+  const note = input.outcome ? OUTCOME_NOTE[input.outcome](input.masked, input.available) : !input.online ? "Perlu internet untuk kirim struk." : null;
+  return { note, disabled: !input.available || !input.online || (input.outcome !== undefined && input.outcome !== "failed") };
 }

@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { loyaltySettled } from "@/lib/ordering/loyalty-settled";
 import { ORDER_SOURCES, type OrderSnapshot } from "./contracts";
 import { identifyCustomer, refreshCustomerTotals, resolveCustomerId } from "./customers";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
@@ -17,8 +18,6 @@ import { onOrderApplied } from "./messaging";
 import { queueReceipts } from "./receipts";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
-/** Payment states in which the order's money is settled or promised, so held points and vouchers become final. */
-const SETTLED_PAYMENT = new Set(["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded", "refunded"]);
 const NOT_YET_REAL = new Set(["pending_payment", "expired"]);
 const UNDONE = new Set(["cancelled", "refunded"]);
 
@@ -73,8 +72,9 @@ export async function applyOrderSnapshot(
       .forUpdate()
       .executeTakeFirst();
 
-    // Holds follow payment, whatever else happens to the order.
-    if (SETTLED_PAYMENT.has(snapshot.paymentStatus) && !NOT_YET_REAL.has(snapshot.status)) {
+    // Holds follow payment, whatever else happens to the order: final only once it is paid in full or
+    // owes nothing. `pay_at_counter` and `on_bill` are where the guest pays, not a payment (QA C1 on #607).
+    if (loyaltySettled(snapshot) && !NOT_YET_REAL.has(snapshot.status)) {
       await settlePointHolds(trx, merchantId, orderId, "commit", now, existing?.id);
       await settleVoucherHolds(trx, merchantId, orderId, "commit", now);
     } else if (snapshot.status === "expired" || snapshot.status === "cancelled") {

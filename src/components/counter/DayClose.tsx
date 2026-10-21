@@ -2,6 +2,7 @@
 
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
 import { Fragment, useRef, useState } from "react";
+import { releasedHoldsNote } from "@/lib/counter/member-copy";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { useBusy } from "./useBusy";
@@ -159,7 +160,7 @@ function DayCloseSheet({ onClose }: { onClose: () => void }) {
     if (done === undefined) return;
     key.current = client.newId();
     setClosed(done);
-    notify("success", "Hari ditutup. Laporannya terkunci; tutup lagi nanti kalau ada pesanan terlambat.");
+    notify("success", `Hari ditutup. Laporannya terkunci; tutup lagi nanti kalau ada pesanan terlambat.${releasedHoldsNote((done as { releasedVoucherHolds?: number }).releasedVoucherHolds)}`);
     reload();
   }
 

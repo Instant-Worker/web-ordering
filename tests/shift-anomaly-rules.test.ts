@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   APPROVED_DISCOUNT_WEIGHT_PERCENT,
+  EVENT_SIGNALS,
+  MEMBER_REDEEM_REPEAT_AT,
+  memberRedeemCount,
   DEFAULT_THRESHOLDS,
   FLAG_AT,
   POINTS,
@@ -326,11 +329,72 @@ describe("a member voucher used twice (#145, PM decision 18 Oct 2026)", () => {
     const result = scoreShift(both, others);
     expect(result.reasons.map((r) => r.signal).sort()).toEqual(["void_in_window", "voucher_double_use"]);
     expect(result).toMatchObject({ score: FLAG_AT + POINTS.inWindow, flagged: true });
-    expect(RULES_VERSION).toBe(5);
+    // 6 added member vouchers repeated to one number (#403).
+    expect(RULES_VERSION).toBe(6);
   });
 
   it("is not a threshold the owner sets", () => {
     expect(SIGNALS).not.toContain("voucher_double_use");
     expect(THRESHOLD_SIGNALS).not.toContain("voucher_double_use");
+  });
+});
+
+describe("member vouchers used at the till for one number (#403, ADR-077)", () => {
+  const none: Baselines = { void_after_print: { store: [], cashier: [] }, manual_discount: { store: [], cashier: [] }, cash_difference: { store: [], cashier: [] }, void_in_window: { store: [], cashier: [] } };
+  const cases: { name: string; repeats: ShiftMetrics["memberRedeemRepeats"]; flagged: boolean; text?: string }[] = [
+    { name: "rows scored before rules 6", repeats: undefined, flagged: false },
+    { name: "no member vouchers", repeats: [], flagged: false },
+    { name: "two to one number: under the line", repeats: [{ phone: "+62 812-****-7890", count: 2, amount: 20_000 }], flagged: false },
+    {
+      name: "three to one number",
+      repeats: [{ phone: "+62 812-****-7890", count: 3, amount: 30_000 }],
+      flagged: true,
+      text: "Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: 3 kali ke +62 812-****-7890, total potongan Rp30.000.",
+    },
+    {
+      name: "use, remove, use, use: three uses with one removed still flags",
+      repeats: [{ phone: "+62 812-****-7890", count: 3, removed: 1, amount: 20_000 }],
+      flagged: true,
+      text: "Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: 3 kali ke +62 812-****-7890 (1 dihapus lagi), total potongan Rp20.000.",
+    },
+    { name: "use, remove, use: two uses stay under the line", repeats: [{ phone: "+62 812-****-7890", count: 2, removed: 1, amount: 10_000 }], flagged: false },
+    {
+      name: "two numbers over the line, one under",
+      repeats: [
+        { phone: "+62 812-****-7890", count: 4, amount: 40_000 },
+        { phone: "+62 813-****-1111", count: 3, amount: 15_000 },
+        { phone: "+62 814-****-2222", count: 1, amount: 5_000 },
+      ],
+      flagged: true,
+      text: "Voucher pelanggan dipakai di kasir berulang ke nomor yang sama: 4 kali ke +62 812-****-7890, 3 kali ke +62 813-****-1111, total potongan Rp55.000.",
+    },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      const result = scoreShift({ ...quiet, memberRedeemRepeats: c.repeats }, none);
+      const reason = result.reasons.find((r) => r.signal === "member_redeem_repeat");
+      expect(result.flagged).toBe(c.flagged);
+      if (!c.text) return expect(reason).toBeUndefined();
+      expect(reason).toMatchObject({ points: FLAG_AT });
+      expect(reason!.text).toBe(c.text);
+    });
+  }
+
+  // M4 on #607: the shift page's title counts what the reason counts (uses), with removals said apart.
+  const titles: { rows: ("applied" | "removed")[]; title: string }[] = [
+    { rows: ["applied", "applied", "applied"], title: "3 kali dipakai" },
+    { rows: ["applied", "removed", "applied", "applied", "removed", "applied"], title: "4 kali dipakai, 2 dihapus lagi" },
+  ];
+  for (const t of titles) {
+    it(`titles ${t.rows.join(", ")} as "${t.title}"`, () => {
+      expect(memberRedeemCount(t.rows.map((action) => ({ action })))).toBe(t.title);
+    });
+  }
+
+  it("is an event signal at 3, not a threshold the owner sets", () => {
+    expect(MEMBER_REDEEM_REPEAT_AT).toBe(3);
+    expect(EVENT_SIGNALS).toContain("member_redeem_repeat");
+    expect(SIGNALS).not.toContain("member_redeem_repeat");
+    expect(THRESHOLD_SIGNALS).not.toContain("member_redeem_repeat");
   });
 });

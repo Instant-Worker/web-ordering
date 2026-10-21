@@ -32,6 +32,10 @@ export type RateKind =
   | "table_service_read_ip"
   | "table_service_read_table"
   | "manager_pin_device"
+  | "counter_lookup_device"
+  | "counter_otp_device"
+  | "counter_verify_device"
+  | "member_qr_phone"
   | "style_test_user";
 
 export interface RateRule {
@@ -112,6 +116,16 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // locked tries count (approvals, no PIN set, not a manager do not), and the ceiling is soft
   // (src/server/counter/approvals.ts).
   if (kind === "manager_pin_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // The guest at the till (#403). Looking up numbers on one Counter device: a busy till serves one guest
+  // a minute at most, so this only stops a device walking through a list of numbers.
+  if (kind === "counter_lookup_device") return { limit: 60, windowMs: 15 * 60 * 1000 };
+  // WhatsApp codes sent from one device. Each number also keeps the guest's own limit (otp_send_phone).
+  if (kind === "counter_otp_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // Codes and member QRs tried on one device. Each code also stops after 5 wrong tries.
+  if (kind === "counter_verify_device") return { limit: 30, windowMs: 15 * 60 * 1000 };
+  // "QR untuk kasir" in Poin saya: a new token every 60 seconds while it is open, so 15 in 15 minutes
+  // for a guest who keeps it open; per number, not per address, so a cafe's shared Wi-Fi is not used up.
+  if (kind === "member_qr_phone") return { limit: 20, windowMs: 15 * 60 * 1000 };
   // "Kirim tes" in Isi pesan (#539) reaches the staff member's own inbox or phone and costs a send:
   // enough to try every style, not a way to send in bulk (subject: merchant and user).
   if (kind === "style_test_user") return { limit: 10, windowMs: HOUR };

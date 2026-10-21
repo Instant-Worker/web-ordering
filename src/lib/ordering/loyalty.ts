@@ -105,6 +105,15 @@ export function redeemMemberReward(slug: string, programId: string, idempotencyK
   );
 }
 
+/** A one-time member QR for the cashier (#403): verified sessions only; a new one every `refreshInSeconds`. */
+export function fetchMemberQr(slug: string) {
+  return call<{ token: string; expiresAt: string; refreshInSeconds: number }>(`${base(slug)}/member-qr`, { method: "POST", body: "{}" }, (json) => ({
+    token: String(json.token),
+    expiresAt: String(json.expiresAt),
+    refreshInSeconds: Number(json.refreshInSeconds),
+  }));
+}
+
 export function signOutMember(slug: string) {
   return call<true>(base(slug), { method: "DELETE" }, () => true);
 }

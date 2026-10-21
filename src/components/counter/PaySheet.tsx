@@ -7,6 +7,7 @@ import { CounterApiError } from "@/lib/counter/api";
 import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
+import { MemberPanel } from "./MemberPanel";
 import { useCounter } from "./CounterProvider";
 import { Sheet } from "./Sheet";
 import { IconCheck } from "./icons";
@@ -83,6 +84,7 @@ export function PaySheet({
   prepare,
   warning = null,
   receiptPhone = null,
+  orderPhone = null,
   onClose,
 }: {
   title: string;
@@ -94,6 +96,11 @@ export function PaySheet({
   prepare?: () => Promise<{ target: PayTarget; due: number } | null>;
   /** The cart's "No. HP pelanggan (poin)", offered for the WhatsApp receipt once paid (#402). */
   receiptPhone?: string | null;
+  /**
+   * The number already on the order, masked, when it is paid from Pesanan (#606): the receipt goes to
+   * it in one tap, and "Pelanggan" opens on it (M3 on #607). The till never has the full number.
+   */
+  orderPhone?: string | null;
   onClose: (result: { paid: boolean; target: PayTarget | null }) => void;
 }) {
   const { snapshot, client, notify, syncPrints, setOnline, online } = useCounter();
@@ -206,6 +213,14 @@ export function PaySheet({
     }
     return made.target;
   }
+
+  /** The order for "Pelanggan" (#403): vouchers go on one order, never on a table's bill. */
+  async function memberOrder(): Promise<string | null> {
+    const payFor = await payTarget();
+    return payFor && "orderId" in payFor ? payFor.orderId : null;
+  }
+  const memberLookup = snapshot?.memberLookup;
+  const memberOffered = Boolean(memberLookup?.available) && (target ? "orderId" in target : Boolean(prepare));
 
   async function pay() {
     if (!method || !ready) return;
@@ -378,7 +393,7 @@ export function PaySheet({
             recheck={finished.qris?.printPending ? () => client.get<QrisAnswer>(`payments/${finished.qris!.id}`) : undefined}
           />
           {/* One order: its receipt by WhatsApp. A table bill (several orders) is not offered yet (D4 of the #402 plan). */}
-          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} /> : null}
+          {target && "orderId" in target ? <WhatsAppReceipt orderId={target.orderId} initialPhone={receiptPhone} orderPhone={receiptPhone ? null : orderPhone} /> : null}
         </div>
       </Sheet>
     );
@@ -467,6 +482,19 @@ export function PaySheet({
               ) : null}
             </button>
           </div>
+          {memberOffered ? (
+            <MemberPanel
+              api={client}
+              online={online}
+              codeAvailable={memberLookup?.codeAvailable ?? false}
+              initialPhone={receiptPhone}
+              mode={memberLookup?.mode}
+              orderId={initialTarget && "orderId" in initialTarget ? initialTarget.orderId : null}
+              locked={paid.length > 0 || retrying || Boolean(qris)}
+              ensureOrder={memberOrder}
+              onOrder={(order) => setOutstanding(order.outstanding)}
+            />
+          ) : null}
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}
           {rangeProblem ? <p className="c-error">{rangeProblem}</p> : null}
           <label className="c-switch">

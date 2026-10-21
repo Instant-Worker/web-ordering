@@ -7,7 +7,8 @@ import { inTransaction, type CrmConn } from "./db";
  * is tied to that customer without anyone typing a phone number on a shared screen. Only the hash
  * of the token is stored, and each token works once.
  */
-export const MEMBER_TOKEN_TTL_SECONDS = 120;
+/** 90 seconds: "Poin saya" draws a new one every 60 (#403), so a photo of the screen is soon useless. */
+export const MEMBER_TOKEN_TTL_SECONDS = 90;
 
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 

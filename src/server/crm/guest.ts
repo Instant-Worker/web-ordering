@@ -37,10 +37,11 @@ export function generateOtpCode(): string {
  */
 export async function createOtp(
   db: CrmConn,
-  input: { merchantId: string; phone: string; now: Date; code?: string },
+  input: { merchantId: string; phone: string; now: Date; code?: string; ttlSeconds?: number },
 ): Promise<{ id: string; code: string; expiresAt: Date }> {
   const code = input.code ?? generateOtpCode();
-  const expiresAt = new Date(input.now.getTime() + OTP_TTL_SECONDS * 1000);
+  // The guest page's code lasts OTP_TTL_SECONDS; Counter's lasts as long as its message says (#607).
+  const expiresAt = new Date(input.now.getTime() + (input.ttlSeconds ?? OTP_TTL_SECONDS) * 1000);
   return inTransaction(db, async (trx) => {
     await trx
       .updateTable("crm_phone_otps")

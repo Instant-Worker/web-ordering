@@ -147,6 +147,21 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(crmOrder.customer_id).not.toBeNull();
     });
 
+    it("#606: paid from Pesanan, sends to the number already on the order and names it only masked", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const id = await counterOrder();
+      await db.updateTable("orders").set({ customer_phone: "+6281234567860" }).where("id", "=", id).execute();
+      const answer = await call("POST", `orders/${id}/receipt`, { orderPhone: true });
+      expect(answer).toEqual({ orderId: id, phone: "+62 812-****-7860", receipt: "queued" });
+      expect(JSON.stringify(answer)).not.toContain("81234567860");
+      expect((await rows(id)).map((r) => r.phone)).toEqual(["+6281234567860"]);
+      const bare = await counterOrder();
+      for (const body of [{ orderPhone: true }, {}]) {
+        const refused = await request("POST", `orders/${bare}/receipt`, body);
+        expect(`${refused.status}:${refused.json.error.code}`).toBe("400:invalid_input");
+      }
+    });
+
     it("sends nothing more for a second tap with the same number, and one more for a corrected number", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = await counterOrder();

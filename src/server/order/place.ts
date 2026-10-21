@@ -44,6 +44,8 @@ import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
 import { nothingDue } from "@/lib/ordering/nothing-due";
+import { loyaltySettled } from "@/lib/ordering/loyalty-settled";
+import { tillHoldUntil } from "@/server/crm-bridge/holds";
 import { findTestPass, recomputeTableSession, testOrderColumns } from "./test-orders";
 
 /*
@@ -1169,9 +1171,6 @@ async function priceVoucher(
   return { ok: true, voucher: { code: input.code.trim().toUpperCase(), name: check.name, discount: check.discount } };
 }
 
-/** Payment states in which a voucher held for the order is final at once (ADR-019 treats them as settled). */
-const SETTLED_ON_PLACE = new Set(["pay_at_counter", "on_bill"]);
-
 /** The server's total for a cart, with the same checks as placing it. Saves nothing. */
 export async function quoteGuestOrder(
   db: Kysely<DB>,
@@ -1226,6 +1225,8 @@ async function redeemVoucherOnOrder(
     paymentStatus: string;
     /** Minutes the order's payment runs, for an order paid online first; the voucher is held that long (ADR-062). */
     expiryMinutes: number;
+    /** The order's total, with the voucher: an order that owes nothing is paid in full at once. */
+    grandTotal: number;
     now: Date;
   },
 ): Promise<void> {
@@ -1237,8 +1238,17 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now, stampRewardOnSale(trx, input.merchantId, input.storeId));
-  // Paid online first: held as long as the payment runs. Otherwise it is committed below, in this transaction.
-  const holdUntil = input.paymentStatus === "pending" ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000)) : null;
+  // Paid online first: held as long as the payment runs. Paid at the till or on the table bill: held
+  // until Counter takes the money, for the store's payment timeout plus a business day at most (QA C1
+  // on #607; it was committed here before, as if `pay_at_counter` were a payment). Nothing to pay:
+  // paid in full now, committed below in this transaction.
+  const settledNow = loyaltySettled({ paymentStatus: input.paymentStatus, grandTotal: input.grandTotal });
+  const holdUntil =
+    input.paymentStatus === "pending"
+      ? voucherHoldUntil(new Date(input.now.getTime() + input.expiryMinutes * 60_000))
+      : settledNow
+        ? null
+        : await tillHoldUntil(trx, input.storeId, input.now);
   const hold = await holdVoucherForOrder(crm, { ...context.ctx, customerId, orderId: input.orderId, holdUntil, now: input.now });
   if (!hold.ok) throw new GuestOrderError("voucher_unavailable", hold.reason, { reason: hold.code });
   if (hold.discount !== input.discount) {
@@ -1256,7 +1266,7 @@ async function redeemVoucherOnOrder(
     })
     .execute();
   // `trx` is a transaction, narrowed to the CRM tables like crmDb does.
-  if (SETTLED_ON_PLACE.has(input.paymentStatus)) await settleVoucherHolds(trx as unknown as CrmTx, input.merchantId, input.orderId, "commit", input.now);
+  if (settledNow) await settleVoucherHolds(trx as unknown as CrmTx, input.merchantId, input.orderId, "commit", input.now);
 }
 
 /**
@@ -1519,6 +1529,7 @@ async function placeNewGuestOrder(
           discount: voucher.discount,
           paymentStatus,
           expiryMinutes,
+          grandTotal: totals.grandTotal,
           now,
         });
       }
