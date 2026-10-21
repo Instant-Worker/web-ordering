@@ -333,6 +333,9 @@ const id = {
     network: "Koneksi terputus. Pesanan belum pasti terkirim. Tekan kirim lagi, pesanan tidak akan dobel.",
     other: "Pesanan belum terkirim. Coba lagi.",
   },
+  // The Counter receipt page behind a WhatsApp receipt link (#402).
+  receiptTitle: "Struk digital",
+  receiptSentTo: (phone: string) => `Struk ini dikirim ke WhatsApp ${phone}.`,
   orderReceived: "Pesanan diterima",
   orderReceivedCounter: "Tunjukkan nomor ini dan bayar di kasir.",
   // A Rp0 order has nothing to pay, so it does not send the guest to the cashier (#524).
@@ -892,6 +895,8 @@ const en: OrderingCopy = {
     network: "The connection dropped, so we can't tell if the order went through. Tap send again; it won't be ordered twice.",
     other: "The order wasn't sent. Please try again.",
   },
+  receiptTitle: "Digital receipt",
+  receiptSentTo: (phone: string) => `This receipt was sent to WhatsApp ${phone}.`,
   orderReceived: "Order received",
   orderReceivedCounter: "Show this number and pay at the cashier.",
   orderNothingDue: "Nothing to pay.",
