@@ -41,6 +41,10 @@ export const TEMPLATE_VARIABLES = [
   // Message styles (#400, ADR-069): who the message is from, and the reward as one sentence.
   { key: "cabang", label: "Nama pengirim: cabang, merchant, atau brand", example: "Nostro Cafe" },
   { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
+  // WhatsApp receipts (#402): the order, its total and the page that shows it.
+  { key: "no_pesanan", label: "Nomor pesanan", example: "A-012" },
+  { key: "total", label: "Total pesanan", example: "Rp40.000" },
+  { key: "link", label: "Link ke struk", example: "https://order.example.com/order/nostro-cafe/struk/…" },
 ] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
 const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));
