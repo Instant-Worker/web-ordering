@@ -20,6 +20,10 @@ describe("rate rules", () => {
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "250" }).limit).toBe(250);
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);
   });
+
+  it("holds one unsubscribe link posted over and over, not a mail provider's shared address (#562)", () => {
+    expect(rateRule("unsubscribe_token")).toEqual({ limit: 30, windowMs: 10 * 60 * 1000 });
+  });
 });
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test

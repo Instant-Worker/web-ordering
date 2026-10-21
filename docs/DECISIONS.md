@@ -619,17 +619,17 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 
 - **Unsubscribe link.** Every promo email carries `List-Unsubscribe: <https://…/api/crm/email/unsubscribe/<token>>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058), which Gmail and Yahoo ask of bulk senders. Its footer links the page `/admin/email/berhenti/<token>`.
   - The token is `v1.<payload>.<HMAC-SHA256>` over merchant, customer and channel, signed with `CRM_UNSUBSCRIBE_SECRET` (at least 32 characters). It does not expire, because an unsubscribe link must work as long as the email sits in an inbox.
-  - A POST to the link withdraws consent: no cookie, no login, no redirect.
+  - A POST to the link withdraws consent: no cookie, no login, no redirect. It is limited per token (a SHA-256 of it, 30 in 10 minutes), never per address: Gmail and Yahoo post every recipient's one-click from their own shared addresses (#562).
   - A GET only redirects to the page, because link scanners open every link and must not unsubscribe anyone.
   - The page confirms with a button and offers undo. Undo only reverses an unsubscribe, so a link never grants consent that was not given.
   - No undo while one of the customer's email addresses is suppressed: after a complaint or a hard bounce promos stay off whatever consent says, and the page says so instead of offering "Batalkan" (QA of #546).
   - There is no `mailto:` address: nothing reads mail sent to us.
 - **Records.** Consent stays in `crm_consents` (source `unsubscribe`). It moves only when the state changes, under a lock on the customer, so repeats and double posts write one row. `crm_unsubscribe_log` records every request, changed or not, with its action and where it came from (`one_click`, `page`, `complaint`). No token or address is kept.
 - **Checked at send, not only at queueing.** Consent and suppression are checked again just before a message leaves. A promo whose consent was withdrawn after it was queued, WhatsApp included, is suppressed (`no_consent`), as is an email to a suppressed address (`email_bounced`, `email_complained`).
-  - Without the secret or an https `SITE_URL`/`ORDER_BASE_URL`, the live email sender keeps promos queued (`ProviderNotConfigured`): a promo never leaves without its unsubscribe. Account email still goes.
+  - The links use the first https value of `STUDIO_BASE_URL`, `SITE_URL`, `ORDER_BASE_URL` (the page is a Studio page); a malformed or plain-http one is skipped (#562). Without the secret or one such address, the live email sender keeps promos queued (`ProviderNotConfigured`): a promo never leaves without its unsubscribe. Account email still goes.
 - **Footer and From.** Every email ends with the sender's name and the address and phone of the store the customer last ordered at (else the oldest active store). Then comes why it arrived: for a promo, the consent given and the unsubscribe link; for an account email, that the reader is the merchant's customer.
   - From keeps `CRM_EMAIL_FROM`'s address and borrows the merchant's name, quoted and stripped of quotes, angle brackets and line breaks. A `CRM_EMAIL_FROM` or `CRM_EMAIL_REPLY_TO` that is not one valid address keeps email off.
-  - A line break in the subject or a header fails the message for good.
+  - A line break in a header fails the message for good; in the subject it is replaced by a space when the message is sent.
   - Email is plain text. The HTML layout (#539) reuses `footerParts`, `unsubscribeHeaders` and `unsubscribeLinks` (`src/server/crm/email-envelope.ts`) and must escape what it shows.
 - **Resend webhook** at `/api/crm/email/resend`, closed without `RESEND_WEBHOOK_SECRET`.
   - **Signature.** Calls are verified with Resend's Svix signature (`svix-id`, `svix-timestamp`, `svix-signature`; HMAC-SHA256 with the `whsec_` key, five minutes either side). An unsigned call is answered 401 and stored nowhere.

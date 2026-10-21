@@ -85,6 +85,8 @@ export const SUPPRESSED_REASONS: Record<string, string> = {
   voucher_unavailable: "voucher tidak aktif",
   campaign_cancelled: "promo dibatalkan",
   promo_cap: "sudah menerima promo minggu ini",
+  email_bounced: "alamat email menolak pesan",
+  email_complained: "alamat email menandai kami spam",
 };
 
 const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
