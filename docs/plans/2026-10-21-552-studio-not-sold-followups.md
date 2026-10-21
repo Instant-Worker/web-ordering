@@ -64,8 +64,8 @@ The owner notices these in Studio (Stok, item editor, Salin dari), and guests no
    - Tests: DB expectations in `tests/store-duplicate.test.ts` and `tests/store-copy-push.test.ts`, plus a `diffRows` unit test.
 3. **#552.2, a failed POS push is told.**
    - `sellDishAtStore` returns `{ changed, menuPush }`.
-   - `run()` accepts `{ notice }` from a change.
-   - `sellAtStoreAction` returns the notice "Item sudah dijual di cabang ini, tetapi menu POS belum terkirim. Kirim ulang dari halaman cabang." when `menuPush` is `"failed"`.
+   - When `menuPush` is `"failed"`, `sellAtStoreAction` redirects to the item editor with `?pos=belum-terkirim`. The editor shows "Item sudah dijual di cabang ini, tetapi menu POS belum terkirim. Kirim ulang dari halaman cabang." at the top of the per-branch section.
+   - Built differently from the first draft: the plan had the action return an `ActionState.notice`. But the button's form sits in the not-sold row, and that row is gone once the save revalidates the page, so a notice on that form would never be seen.
    - Tests: an action test with mocked session and service (`tests/menu-sell-action.test.ts`), and the DB return values in `tests/pos-runner.test.ts`.
 4. **#543, no empty optional group on the guest menu.**
    - `buildModifierTree` drops an empty group with `min_select === 0` at every level. A required empty group stays (#449).

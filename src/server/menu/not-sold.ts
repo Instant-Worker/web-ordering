@@ -86,7 +86,12 @@ export async function canChangeWhereSold(db: Kysely<DB> | Transaction<DB>, actor
  * in the same transaction, so the item does not come back as Habis (Hermes on #533). The branch's POS
  * menu now holds the item, so a menu push is queued for it (none without a POS).
  */
-export async function sellDishAtStore(db: Kysely<DB>, actor: Actor, dishId: string, storeId: string): Promise<void> {
+export async function sellDishAtStore(
+  db: Kysely<DB>,
+  actor: Actor,
+  dishId: string,
+  storeId: string,
+): Promise<{ changed: boolean; menuPush: "queued" | "none" | "failed" | null }> {
   if (!(await canChangeWhereSold(db, actor))) throw new MenuError("Akun Anda tidak punya izin mengubah cabang yang menjual item ini.");
   const changed = await db.transaction().execute(async (trx) => {
     const dish = await trx
@@ -123,7 +128,8 @@ export async function sellDishAtStore(db: Kysely<DB>, actor: Actor, dishId: stri
     return true;
   });
   // After the commit, so the push job reads the menu with the item in it.
-  if (changed) await queueMenuPushAfterSale(db, actor, storeId);
+  // Returned so the action can say when the push could not be queued (#552); null when nothing changed.
+  return { changed, menuPush: changed ? await queueMenuPushAfterSale(db, actor, storeId) : null };
 }
 
 /**
