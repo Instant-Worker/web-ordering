@@ -3,7 +3,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
-import { inHoldout, runDueCampaigns, saveTemplate } from "@/server/crm/messaging";
+import { runDueCampaigns, saveTemplate } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { birthdayDays, parseSegmentRules } from "@/server/crm/segments";
 import {
@@ -167,8 +167,8 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
     const [lapsed] = await listSuggestions(c, menu.merchantId, at(40));
     expect(lapsed.kind).toBe("lapsed_loyal");
     // Only the four with three orders; the two who came yesterday are not in it.
-    // Only the four with three orders, less the control group drawn with the suggestion's own seed.
-    expect(lapsed.audience).toBe(customers.slice(0, 4).filter((id) => !inHoldout(lapsed.holdoutSeed, id, 10)).length);
+    // All four: a group under 20 people has no comparison group (#587 item 5).
+    expect(lapsed.audience).toBe(4);
     // Fewer than 30 orders: the fallback reward.
     expect(lapsed.reward).toEqual({ amount: 10_000, minSpend: 30_000, validDays: 14 });
     expect(customers).toHaveLength(6);
@@ -209,7 +209,8 @@ describe.skipIf(!testDatabaseUrl)("ready suggestions against PostgreSQL (#400 un
     await refreshSuggestions(c, menu.merchantId, at(40));
     const list = await listSuggestions(c, menu.merchantId, at(40));
     expect(list.map((s) => s.kind)).toEqual(["birthday_week"]);
-    expect(list[0].audience).toBe(week.filter((id) => !inHoldout(list[0].holdoutSeed, id, 10)).length);
+    // All five: under 20 people there is no comparison group (#587 item 5).
+    expect(list[0].audience).toBe(5);
     // Consent withdrawn later the same day: recounted to nobody, the card goes.
     for (const id of week) await recordConsent(c, menu.merchantId, id, "whatsapp", false, "checkout", null, at(40));
     await refreshSuggestions(c, menu.merchantId, new Date(at(40).getTime() + 60_000));

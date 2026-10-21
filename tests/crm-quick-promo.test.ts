@@ -15,7 +15,6 @@ import {
   dispatchDueMessages,
   expireStalePromos,
   getCampaign,
-  inHoldout,
   runDueCampaigns,
   runScheduledAutomations,
   saveAutomation,
