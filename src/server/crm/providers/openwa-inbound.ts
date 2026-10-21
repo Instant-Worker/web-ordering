@@ -14,8 +14,9 @@ type Env = Record<string, string | undefined>;
  * - Every delivery is a JSON POST signed with `X-OpenWA-Signature: sha256=<hex>`, the HMAC-SHA256 of
  *   the raw body with the webhook's secret (`OPENWA_WEBHOOK_SECRET`).
  * - Body: { event, timestamp, sessionId, idempotencyKey, deliveryId, data }. For `message.received`,
- *   `data` holds { id, waMessageId, chatId, from, to, body, type, direction: "incoming", timestamp, ... }
- *   and `from` is "<digits>@c.us". `idempotencyKey` is stable per event across retries.
+ *   `data` holds { id, chatId, from, fromMe, to, body, type, isLidSender, timestamp, ... } and `from` is
+ *   "<digits>@c.us". There is no `direction` field (seen on every production delivery, #596); our own
+ *   sends carry `fromMe: true`. `idempotencyKey` is stable per event across retries.
  * - The webhook also carries `message.ack` and `session.status`; those are acknowledged and not read.
  * - A sender WhatsApp addresses by LID arrives as `from: "<digits>@lid"` (`isLidSender: true`); the
  *   owner's first real reply did (#563). OpenWA resolves it with
@@ -116,8 +117,9 @@ export function parseOpenWaInbound(body: unknown, lidPhone: string | null = null
     fromPhone,
     text: messageText,
     channelId: sessionId,
-    // Only an explicit incoming message counts; our own sends, echoed back, never read as consent.
-    fromCustomer: data.direction === "incoming" && data.fromMe !== true,
+    // Our own sends, echoed back, never read as consent. OpenWA marks them `fromMe`; it sends no
+    // `direction`, so that field can only veto (#596).
+    fromCustomer: data.fromMe !== true && data.direction !== "outgoing",
   };
 }
 
