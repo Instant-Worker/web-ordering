@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { STYLE_TEXT_MAX, STYLE_VARIABLES, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
+import { STYLE_TEXT_MAX, STYLE_VARIABLES, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 
@@ -189,7 +189,17 @@ export function StyleTextEditor({
   const subject = draft?.subject ?? kept?.subject ?? current?.subject ?? "";
   const body = draft?.body ?? kept?.body ?? current?.body ?? "";
   const shownState: SaveState = kept ? { kind: "failed", message: kept.message } : state;
-  const variables = STYLE_VARIABLES[styleVariableSet(key)];
+  const kind = styleVariableSet(key);
+  const variables = STYLE_VARIABLES[kind];
+  const isReceipt = kind === "receipt";
+  // A struk text saved before the rule that breaks it: the server sends the default instead (Q-2).
+  const savedRefused = isReceipt && current !== undefined && receiptTextError(channel === "email" ? current.subject : null, current.body) !== null;
+  // Which field a refusal is about, so only that one is marked (Q-3): each is checked with the other
+  // field at its default.
+  const refused = state.kind === "invalid";
+  const subjectInvalid =
+    refused && channel === "email" && styleTextError({ channel, subject, body: current?.defaultBody ?? body }, variables, kind) !== null;
+  const bodyInvalid = refused && (channel !== "email" || styleTextError({ channel, subject: current?.defaultSubject ?? subject, body }, variables, kind) !== null || !subjectInvalid);
   const editable = canEdit && current !== undefined;
   const system = systemTexts.find((s) => s.id === systemId) ?? null;
 
@@ -359,7 +369,7 @@ export function StyleTextEditor({
     setUndo(null);
     if (timer.current) clearTimeout(timer.current);
     pending.current = null;
-    const message = styleTextError({ channel, subject: next.subject, body: next.body }, variables);
+    const message = styleTextError({ channel, subject: next.subject, body: next.body }, variables, styleVariableSet(key));
     if (message) return setState({ kind: "invalid", message });
     setState({ kind: "idle" });
     const target = { key, channel, subject: channel === "email" ? next.subject : null, body: next.body };
@@ -558,6 +568,7 @@ export function StyleTextEditor({
           <>
             <div className="crm-texts-edit">
               <h3 className="crm-texts-title">{item.title}</h3>
+              {isReceipt && <p className="admin-muted">Struk hanya untuk info pesanan, jangan isi promo.</p>}
               <div className="crm-texts-row">
                 <div className="crm-seg" role="group" aria-label="Saluran">
                   {(["whatsapp", "email"] as const).map((c) => (
@@ -576,6 +587,13 @@ export function StyleTextEditor({
               </div>
 
               {!canEdit && <p className="admin-muted">Akun Anda hanya bisa melihat isi pesan.</p>}
+
+              {savedRefused && (
+                <div className="crm-texts-lock" role="note">
+                  <strong>Teks ini tidak dikirim karena berisi promo atau link.</strong>{" "}
+                  <span>Struk memakai teks awal sampai teks ini diperbaiki.</span>
+                </div>
+              )}
 
               {conflict && canEdit && (
                 <div className="crm-texts-lock crm-texts-conflict" role="note">
@@ -605,7 +623,14 @@ export function StyleTextEditor({
                   {channel === "email" && (
                     <div className="crm-texts-field">
                       <label htmlFor={ids.subject}>Subjek</label>
-                      <input id={ids.subject} value={subject} maxLength={150} onChange={(e) => change({ subject: e.target.value, body })} />
+                      <input
+                        id={ids.subject}
+                        value={subject}
+                        maxLength={150}
+                        aria-invalid={subjectInvalid || undefined}
+                        aria-describedby={ids.status}
+                        onChange={(e) => change({ subject: e.target.value, body })}
+                      />
                     </div>
                   )}
                   <div className="crm-texts-field">
@@ -620,7 +645,7 @@ export function StyleTextEditor({
                       id={ids.body}
                       rows={6}
                       value={body}
-                      aria-invalid={state.kind === "invalid" || undefined}
+                      aria-invalid={bodyInvalid || undefined}
                       aria-describedby={`${ids.count} ${ids.status}`}
                       onChange={(e) => change({ subject, body: e.target.value })}
                     />

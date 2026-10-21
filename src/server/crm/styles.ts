@@ -403,7 +403,7 @@ export async function saveStyleText(
 ): Promise<StyleText> {
   const style = styleOrThrow(input.key);
   if (input.channel !== "whatsapp" && input.channel !== "email") throw new CrmError("Pilih WhatsApp atau email.");
-  const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)]);
+  const error = styleTextError(input, STYLE_VARIABLES[styleVariableSet(style.key)], styleVariableSet(style.key));
   if (error) throw new CrmError(error);
   const row = await styleTextRow(db, merchantId, style.key, input.channel);
   const now = options.now ?? new Date();

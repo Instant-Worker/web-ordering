@@ -55,19 +55,49 @@ export interface StyleTextInput {
 
 /** Voucher variables: the named ones, and any other with "voucher" in its name. */
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
-/** A link written into the text, not the struk's own {{link}}. */
-const WRITTEN_LINK = /https?:\/\/|www\.|wa\.me/i;
-
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
+
+/** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
+const LINK_TLDS = [
+  "com", "id", "net", "org", "io", "ly", "me", "link", "xyz", "app", "site", "shop", "store", "info", "biz",
+  "gl", "cc", "to", "co", "ai", "page", "online", "example", "tv", "us", "uk", "sg", "my", "asia", "club",
+  "top", "dev", "live", "tk", "ml", "ga", "cf", "gq", "website", "web", "space", "fun", "click",
+  "shopping", "promo", "sale", "deals", "menu", "cafe", "coffee", "restaurant", "pizza", "delivery",
+];
+const TLD = LINK_TLDS.join("|");
+/** A domain written as word.tld, with more labels or a path or not; not after a letter or digit. */
+const BARE_DOMAIN = new RegExp(`(?<![\\p{L}\\p{N}])[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)*\\.(?:${TLD})(?![\\p{L}\\p{N}])`, "iu");
+/** The same, only with a path after it, for text whose spaces around dots were closed. */
+const BARE_DOMAIN_PATH = new RegExp(`${BARE_DOMAIN.source}/`, "iu");
+const LINK_START = /https?:\/\/|www\.|wa\.me/i;
+/** Zero-width and other invisible format characters. */
+const INVISIBLE = /[\p{Cf}\u00AD\u180E\u200B-\u200F\u2060-\u2064\uFEFF]/gu;
+
+/**
+ * Whether the text carries a link, however it is written (QA Q-1 on #592): full-width or zero-width
+ * characters, spaces around ".", ":" and "/", or letters spaced out ("h t t p s"). Two readings:
+ * - `tight`, after NFKC and dropping invisible characters, catches a bare domain ("bit.ly/promo10");
+ * - `compact` also closes spaces around ".", ":" and "/" and joins spaced-out letters. It catches
+ *   "https ://", "www .x", "wa. me", and a domain with a path ("bit. ly/x"). A bare word after a full
+ *   stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
+ */
+export function hasWrittenLink(text: string): boolean {
+  const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ");
+  const compact = tight
+    .replace(/(?<![\p{L}\p{N}])(?:\p{L}[ \t]+){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[ \t]+/g, ""))
+    .replace(/\s*([.:/])\s*/g, "$1");
+  return LINK_START.test(compact) || BARE_DOMAIN.test(tight) || BARE_DOMAIN_PATH.test(compact);
+}
 
 /**
  * Why a struk text carries what a struk may not: a voucher variable or a written link (PM ordering on
- * #592, P-3). Null when it is clean. Checked on save and again when a struk is sent.
+ * #592, P-3). Null when it is clean. Checked on save and again when a struk is sent. Promo words with
+ * neither may be saved (PM, Q-4); Studio asks for none on the struk's card.
  */
 export function receiptTextError(subject: string | null, body: string): string | null {
   const text = `${subject ?? ""} ${body}`;
   const voucher = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
-  return voucher || WRITTEN_LINK.test(text) ? RECEIPT_TEXT_REFUSED : null;
+  return voucher || hasWrittenLink(text) ? RECEIPT_TEXT_REFUSED : null;
 }
 
 /**
@@ -76,10 +106,11 @@ export function receiptTextError(subject: string | null, body: string): string |
  * {{ }}, an empty text, more than 1,024 characters, and an email without a subject. A text may end with
  * a variable or a link; the defaults start and end with words as a writing style, not a rule.
  */
-export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[]): string | null {
+export function styleTextError(input: StyleTextInput, variables: readonly StyleVariable[], kind?: StyleVariableSet): string | null {
   const body = input.body.trim();
-  // The struk's own rule first, so a voucher variable reads as what it is, not as an unknown chip.
-  if (variables === STYLE_VARIABLES.receipt) {
+  // The struk's own rule first, so a voucher variable reads as what it is, not as an unknown chip. The
+  // kind comes from the style key (`styleVariableSet`), not from which list was passed (review of #592).
+  if (kind === "receipt") {
     const refused = receiptTextError(input.channel === "email" ? input.subject : null, body);
     if (refused) return refused;
   }

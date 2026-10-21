@@ -280,6 +280,17 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(warned).toEqual([[expect.stringContaining("struk"), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ style_key: KEY }) })]]);
     });
 
+    it("sends the default struk for a saved bare domain too, as QA's A032 carried (Q-1)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      warned.length = 0;
+      await setBody("Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya. Promo di bit.ly/promo10");
+      const id = await counterOrder();
+      await call("POST", `orders/${id}/receipt`, { phone: "081234567852" });
+      const [row] = await rows(id);
+      expect((await receipts(id)).map((m) => m.body)).toEqual([DEFAULT(await orderNo(id), row.token)]);
+      expect(warned).toHaveLength(1);
+    });
+
     it("sends the owner's clean edit as written, with no warning", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       warned.length = 0;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
-import { STYLE_VARIABLES, styleTextError } from "@/lib/crm/style-text";
+import { STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
 import {
   RECEIPT_TOKEN_LENGTH,
   counterReceiptLink,
@@ -108,21 +108,67 @@ describe("the owner's struk text: no promo, no link (PM ordering on #592, P-3)",
       "Chat kami di wa.me/6281234567890 ya.",
       "Chat kami di WA.ME/6281234567890 ya.",
     ]) {
-      expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${extra}` }, RECEIPT), extra).toBe(REFUSED);
-      expect(styleTextError({ channel: "email", subject: `Struk ${extra}`, body: ok }, RECEIPT), extra).toBe(REFUSED);
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${extra}` }, RECEIPT, "receipt"), extra).toBe(REFUSED);
+      expect(styleTextError({ channel: "email", subject: `Struk ${extra}`, body: ok }, RECEIPT, "receipt"), extra).toBe(REFUSED);
     }
   });
 
   it("accepts the default texts, a text with its own chips, and leaves promo texts free to carry both", () => {
     for (const key of [receiptStyleKey("santai"), receiptStyleKey("formal")]) {
       const style = findStyle(key)!;
-      expect(styleTextError({ channel: "whatsapp", subject: null, body: style.body }, RECEIPT)).toBeNull();
-      expect(styleTextError({ channel: "email", subject: style.subject, body: style.body }, RECEIPT)).toBeNull();
+      expect(styleTextError({ channel: "whatsapp", subject: null, body: style.body }, RECEIPT, "receipt")).toBeNull();
+      expect(styleTextError({ channel: "email", subject: style.subject, body: style.body }, RECEIPT, "receipt")).toBeNull();
     }
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Sampai jumpa lagi.` }, RECEIPT)).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Sampai jumpa lagi.` }, RECEIPT, "receipt")).toBeNull();
     // Words that only look like the rule's: "www" without a dot, "wa me", "http" without "://".
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Kopi www enak, wa me senang, http itu protokol.` }, RECEIPT)).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} Kopi www enak, wa me senang, http itu protokol.` }, RECEIPT, "receipt")).toBeNull();
     // A promo may carry a voucher and a link: the rule is the struk's alone.
-    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kak {{nama}}, pakai {{kode_voucher}} di https://contoh.id ya." }, STYLE_VARIABLES.promo)).toBeNull();
+    expect(styleTextError({ channel: "whatsapp", subject: null, body: "Kak {{nama}}, pakai {{kode_voucher}} di https://contoh.id ya." }, STYLE_VARIABLES.promo, "promo")).toBeNull();
+  });
+});
+
+describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () => {
+  const ok = "Makasih sudah mampir ke {{cabang}}! Struk pesanan {{no_pesanan}} ({{total}}) bisa dilihat di {{link}} ya.";
+  const refused = (extra: string) => receiptTextError(null, `${ok} ${extra}`);
+
+  it("refuses every way QA wrote a link: bare domains, spaced, split letters, zero-width and full-width", () => {
+    for (const extra of [
+      "Promo di bit.ly/promo10 ya.",
+      "Cek bit.ly ya.",
+      "Lihat contoh.example/promo ya.",
+      "Mampir ke www .x ya.",
+      "Buka https ://x ya.",
+      "Buka h t t p s://x ya.",
+      "Chat wa. me/6281234567890 ya.",
+      "Mampir ke w\u200Bww.x ya.",
+      "Mampir ke ｗｗｗ．x ya.",
+      "Belanja di tokokopi.co.id ya.",
+      "Belanja di kopi.my.id/menu ya.",
+      "Lihat promo.shop ya.",
+      "Kunjungi Kopi.COM ya.",
+      "Lihat bit. ly/promo10 ya.",
+      "Kirim ke promo@kopi.com ya.",
+    ]) {
+      expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+    // The subject is read the same way.
+    expect(receiptTextError("Struk di bit.ly/x", ok)).toBe("Struk tidak boleh berisi promo atau link.");
+  });
+
+  it("leaves ordinary abbreviations, amounts and sentences alone", () => {
+    for (const extra of [
+      "Alamat Jl.Sudirman No.5.",
+      "Total Rp40.000 sudah lunas.",
+      "Transfer a.n. Kopi Senja.",
+      "Kopi, teh, dll. tersedia.",
+      "Kasir: Budi S.Kom.",
+      "Terima kasih. Info lebih lanjut di kasir.",
+      "Sampai jumpa. Online juga bisa pesan.",
+      "Makasih ya. Me time dulu.",
+      "Buka 08.00 s.d. 22.00 WIB.",
+      "Promo akhir pekan untuk semua menu.",
+    ]) {
+      expect(refused(extra), extra).toBeNull();
+    }
   });
 });
