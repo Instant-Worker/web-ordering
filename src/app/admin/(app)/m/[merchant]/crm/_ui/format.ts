@@ -143,9 +143,10 @@ function change(current: number, previous: number, show: (n: number) => string, 
 /**
  * The four numbers of Ringkasan, each with one sentence and last month beside it (#400 unit 9, spec
  * §6): new customers, customers who came back, their spend, and points not yet used in rupiah. The
- * points card is left out before a programme is saved.
+ * points card is left out before a programme is saved, and for a stamp card, whose stamps have no
+ * rupiah value (#588).
  */
-export function monthCards(numbers: MonthNumbers): MonthCard[] {
+export function monthCards(numbers: MonthNumbers, mode: string = "points"): MonthCard[] {
   const { current, previous } = numbers;
   const against = periodLabel(numbers.periods.previous);
   const rate = (f: MonthNumbers["current"]) => (f.buyers ? Math.round((f.returning / f.buyers) * 100) : 0);
@@ -181,7 +182,7 @@ export function monthCards(numbers: MonthNumbers): MonthCard[] {
       sentence: "Dari pesanan selesai pelanggan terdaftar, setelah refund.",
     },
   ];
-  if (current.pointsValue !== null && previous.pointsValue !== null) {
+  if (mode !== "stamps" && current.pointsValue !== null && previous.pointsValue !== null) {
     cards.push({
       key: "points",
       label: "poin beredar",
