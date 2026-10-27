@@ -386,7 +386,7 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
 | 069 sampai 077 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan                                              |
 
-Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat catatan di ADR-062). Jumlah ADR di `docs/DECISIONS.md`: 72.
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 72.
 
 ## 11. Progres saat ini (27 Okt 2026)
 
