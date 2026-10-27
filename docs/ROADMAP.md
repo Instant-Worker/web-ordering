@@ -42,7 +42,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
   - CRM sederhana, struk WA, dan kasir yang bisa mencari pelanggan;
   - hampir semua Fase 1 PRD "uang terlihat".
 
-  Sudah 272 PR di-merge ke main.
+  Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
 
 - **Sedang berhenti:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. PR #609 dan #610 menunggu owner bilang lanjut.
 - **Urutan berikutnya:**
@@ -166,7 +166,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Selesaikan sisa 2A: #598, #603, #595.
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang. Ini satu-satunya target klik yang masih gagal di uji ulang 21 Okt.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
-5. Tahap 5: promo email, lalu uji email di prod setelah kuota Resend pulih.
+5. Tahap 5: promo email, lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC).
 6. Uji persona CRM berikutnya di prod untuk tahap 2 dan 3, plus QA T-STU-16b-39 (penyamaran data untuk Manajer).
 7. #612 kolom HP staf.
 8. Tahap 4 (#406) dan tahap 6 bersama Fase 2.
@@ -386,6 +386,8 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
 | 069 sampai 077 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan                                              |
 
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat catatan di ADR-062). Jumlah ADR di `docs/DECISIONS.md`: 72.
+
 ## 11. Progres saat ini (27 Okt 2026)
 
 ### Penghentian sementara
@@ -401,10 +403,10 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
-| Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                             |
-| ----------------------------------- | ----- | ---------- | ------------------------------------------------------------------------------------------------------------------- |
-| `claude/prd-phase-1-pun4sw-wip-610` | #610  | `08f6b82d` | 25 file (+874/-116) dan migrasi baru `0099_order_phone_origin.sql`. Uji guard lulus, suite lengkap belum dijalankan |
-| `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | 12 file (+94/-31). Suite belum dijalankan                                                                           |
+| Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                              |
+| ----------------------------------- | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| `claude/prd-phase-1-pun4sw-wip-610` | #610  | `08f6b82d` | 27 file (+1089/-116) dan migrasi baru `0099_order_phone_origin.sql`. Uji guard lulus, suite lengkap belum dijalankan |
+| `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | 12 file (+94/-31). Suite belum dijalankan                                                                            |
 
 Cara melanjutkan:
 
@@ -413,6 +415,18 @@ Cara melanjutkan:
 3. Merge cabang WIP ke cabang PR-nya, lalu push.
 4. Balas setiap temuan Hermes, lalu kirim envelope minta review ulang.
 5. Hapus cabang WIP setelah isinya masuk.
+
+### Status integrasi pihak ketiga (thread INTEGRASI)
+
+| Layanan                                                   | Status                                                                                                                                               |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenWA (satu-satunya penyedia WhatsApp, juga untuk promo) | Hidup. Nomor pengirim Servana +62 878-9774-7283. Webhook masuk menolak panggilan tanpa tanda tangan. Kode Qontak dan Meta sudah dihapus (#581, #591) |
+| Midtrans Snap                                             | Kode siap; setiap merchant memakai akun PG sendiri. Refund dan cancel otomatis (#489) perlu uji sandbox sebelum prod                                 |
+| Resend (email)                                            | Domain jamalullail.id. Kuota bulanan sempat habis dan dijadwalkan pulih 24 Okt 2026 09:39 UTC; uji email tidak lagi terblokir kuota                  |
+| AI (Kenari, model Anthropic)                              | Hidup. Kuncinya perlu dirotasi (bagian 12)                                                                                                           |
+| ESB POS                                                   | Masih fake. Butuh dokumen API OMS asli (#62)                                                                                                         |
+| Sentry, PostHog                                           | Hidup. Kunci PostHog untuk build prod: #258                                                                                                          |
+| Xendit, Cashlez (kartu)                                   | Belum mulai, setelah Midtrans                                                                                                                        |
 
 ### Merge terakhir
 
@@ -424,7 +438,7 @@ Cara melanjutkan:
 ### Harus beres sebelum peluncuran Nostro
 
 1. Selesaikan dan merge #610 (#608) dan #609 (#601).
-2. Jalankan QA putaran 3 untuk kasus yang terblokir di putaran 2 (341 kasus), termasuk cek Counter untuk #533 yang dilewati.
+2. Jalankan QA putaran 3 untuk kasus yang terblokir di putaran 2 (341 kasus), termasuk cek Counter untuk PR #533 yang dilewati.
 3. Jalankan uji persona putaran 2 (#156).
 4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
    - #417: checkout di tab lain pindah cabang.
@@ -442,7 +456,7 @@ Cara melanjutkan:
    - Owner menambahkan nomor ujinya sebagai penerima ringkasan di satu merchant.
    - Owner mengirim `AKTIFKAN RINGKASAN` ke nomor pengirim Servana.
    - Setelah lulus, tutup #563.
-8. Uji email di prod (#546, #555, #565, #594) setelah kuota Resend pulih.
+8. Uji email di prod (#546, #555, #565, #594). Kuota Resend dijadwalkan pulih 24 Okt 2026 09:39 UTC, jadi uji ini tidak lagi terblokir kuota. Cek sisa kuota di dasbor Resend sebelum mulai.
 9. Uji sandbox refund dan cancel otomatis Midtrans (#489) sebelum dipakai di prod.
 10. Rotasi kunci yang pernah tertempel di chat: kunci AI (Kenari), `SENTRY_AUTH_TOKEN`, kunci admin OpenWA, dan password DB-nya. Owner melakukannya di Coolify atau lewat Hermes. Jangan menulis nilainya di mana pun.
 11. Buat login Studio untuk owner: Hermes menjalankan `npm run admin:create-user` di server.
@@ -487,7 +501,7 @@ Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------ |
 | 1       | Selesaikan #610 dan #609 dari cabang WIP-nya, lalu review Hermes, uji cepat QA, dan merge                                             | Engineering                   | Keduanya merged dan lulus uji prod               |
 | 2       | Nyatakan Fase 1 selesai ke QA dan PM. Jalankan QA putaran 3 dan uji persona putaran 2                                                 | QA, PM ordering, engineering  | Laporan QA dan persona ada di folder bersama     |
-| 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan langkahnya di bagian 12 nomor 7, 10, dan 11                                     | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
+| 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan bagian 12 nomor 7 dan 10; Hermes melakukan nomor 11                             | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
 | 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan jadi paling banyak 5 PR per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
 | 5       | Tutup issue yang kodenya sudah di main (#158, #159, #402, #405, #442)                                                                 | Engineering                   | Issue tertutup dengan komentar                   |
 | 6       | Persiapan peluncuran Nostro: reset data (dengan izin owner), ESB API asli bila dokumen ada, uji sandbox Midtrans                      | Owner, INTEGRASI, engineering | Satu cabang Nostro melayani tamu sungguhan       |
@@ -521,14 +535,16 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 - Setelah perbaikan, balas setiap temuan lalu kirim envelope ke Hermes:
   `scripts/channel/post.sh pr N --from claude --to hermes --kind ask --ref '#N' --turn hermes --need action --body-file F`
 - Setelah setiap merge, sapu konflik semua PR terbuka (`git merge-tree --write-tree origin/main origin/<cabang>`). Selesaikan dengan merge main, tanpa rebase.
-- Jangan menulis "@codex review".
+- Jangan menulis "@codex review". Perbaiki atau jawab temuan Codex.
 - Deploy menolak berjalan bila ada PR yang sudah di-merge dengan `review:changes-requested` atau `do-not-merge`.
 
 ### Aturan produk yang sering terlupa
 
 - Uang dalam rupiah bulat (integer).
 - Status bayar hanya dari notifikasi Midtrans yang terautentikasi atau cek server. Server Key Midtrans tidak pernah sampai ke browser.
-- Pesanan ke ESB hanya setelah lunas.
+- Pesanan ke ESB hanya setelah lunas, termasuk pesanan tamu yang dibayar di kasir atau di bill meja (#442).
+- Pembayaran gagal tidak pernah dihidupkan lagi. Pembayaran telat untuk pesanan yang sudah dibuat ulang direfund atau dibatalkan otomatis lewat API PG (#489 opsi B).
+- Uji WA sungguhan hanya ke nomor uji owner.
 - WhatsApp hanya lewat OpenWA.
 - Nama tamu tidak pernah tampil lengkap pada pencarian yang belum terbukti.
 - Setiap query milik merchant dibatasi `merchant_id`, dan `store_id` bila relevan.
