@@ -336,7 +336,6 @@ export const STAMP_MODE_REFUSAL = "Program ini memakai kartu stempel: voucher ke
  * A voucher or reward refusal in the cashier's words (M5 on #607). CRM's own sentences are written for
  * the guest ("ke keranjang", "Masuk dengan nomor HP"); the till names what to do at the till.
  */
-
 export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number }): string {
   switch (code) {
     case "not_owner":

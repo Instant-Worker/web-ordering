@@ -93,3 +93,10 @@ Found on the way and fixed with it: `drawCampaignHoldout` drew an email campaign
 3. **Minor, doc comment.** `STAMP_MODE_REFUSAL` moved above `cashierRefusal`'s doc block.
 4. **Nit, report page.** The programme, store names and export permission are read together, then the levels and the report.
 - Advice on `consumeRateOnce`: its doc comment now says the provider's idempotency key is what stops a repeat going out twice.
+
+## Hermes's re-review of 23960056 (5607059010)
+
+1. **Major, short forms after a spaced dot.** `SPACE_BEFORE_DOT` and `SPACED_DOMAIN` now share one reading, `SPACED_ENDING`: a never-word anywhere, a short form only where its clause ends. Both are case-insensitive. "Terima kasih . id pesanan" and "Terima kasih . ID pesanan" save. "kopi . com ya" now passes like "kopi. com ya", which is the PM-approved option 1 edge. The hand-picked rows gave way to a generated table: every curated ending × 4 spacings × 2 cases × (1 sentence + 5 link forms) = 336 rows, read through `receiptTextError`, after a struk's words, and through `styleTextError`. On the same table, main misreads 160 rows, 23960056 misreads 91, and this head none.
+2. **Minor, toast count channel.** `channel` is now required in `AudienceOptions` and `EligibleOptions`; every caller names it.
+3. **Nit.** `cashierRefusal`'s doc block touches its function.
+4. **Nit.** Seven short-form sentences added to `tests/fixtures/struk-sentences.ts`.

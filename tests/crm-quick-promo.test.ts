@@ -403,7 +403,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     // Six openings of the screen, each with its own seed, as loadPromoScreen makes: one number.
     const counts = new Set<string>();
     for (const seed of ["s1", "s2", "s3", "s4", "s5", "s6"]) {
-      const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed });
+      const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 10, seed });
       counts.add(`${n.audience}/${n.heldOut}`);
     }
     expect([...counts]).toEqual(["23/2"]);
@@ -428,7 +428,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
   it("sends to everyone in a group under 20 people, with Ukur hasilnya on (#587 item 5, reverse case)", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-kecil", 3, "08137900");
-    const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed: "any" });
+    const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 10, seed: "any" });
     expect(n).toEqual({ audience: 3, heldOut: 0 });
     const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "small-00000001", templateId: promoTemplate, holdoutPercent: 50 }), known, null, at(1));
     await runDueCampaigns(c, at(1, 1));
@@ -714,7 +714,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
     // Ten days on, the screen's count (with the source's options) is what the send queues.
     const options = await sendAgainOptions(c, menu.merchantId, first.campaignId, at(10));
-    const shown = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(10), { purpose: "marketing", capDays: 7, holdoutPercent: 20, seed: "screen-seed", ...options });
+    const shown = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(10), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 20, seed: "screen-seed", ...options });
     const again = await createQuickPromo(c, menu.merchantId, base({ creationKey: "screen-again-001", templateId: promoTemplate, holdoutPercent: 20, sourceCampaignId: first.campaignId }), known, null, at(10));
     const row = await c.selectFrom("crm_campaigns").select("source_campaign_id").where("id", "=", again.campaignId).executeTakeFirstOrThrow();
     expect(row.source_campaign_id).toBe(first.campaignId);
@@ -869,7 +869,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(found).toEqual({ ok: true, source: { campaignId: made.campaignId, name: made.name, rules: made.rules, kind: made.kind, style: made.style } });
     // Merchant scope: another merchant's id is missing, never its promo.
     expect(await lookUpSendAgain(c, "00000000-0000-4000-8000-000000000000", made.campaignId, t2)).toEqual({ ok: false, reason: "missing" });
-    const shown = await promoAudience(c, menu.merchantId, made.rules, t2, { purpose: "marketing", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...(await sendAgainOptions(c, menu.merchantId, made.campaignId, t2)) });
+    const shown = await promoAudience(c, menu.merchantId, made.rules, t2, { purpose: "marketing", channel: "whatsapp", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...(await sendAgainOptions(c, menu.merchantId, made.campaignId, t2)) });
     expect(shown.audience).toBeGreaterThan(0);
 
     // The send, with the wrong chip's rules ({} is "Semua"): the source's group goes out.

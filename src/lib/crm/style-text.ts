@@ -94,7 +94,7 @@ const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})${ENDS}`, "g
  * - `SHORT_FORMS` are web endings a sentence can still start with as a short form ("cc bagian keuangan",
  *   "tk pertiwi", "com kami", "id pesanan", "co pemilik").
  */
-const SPACED_ENDINGS = {
+export const SPACED_ENDINGS = {
   NEVER_WORDS: ["ly", "io", "gl", "gd", "xyz", "cf", "gq"],
   SHORT_FORMS: ["com", "net", "org", "co", "cc", "tk", "id"],
 } as const;
@@ -102,19 +102,21 @@ const NEVER_WORDS = SPACED_ENDINGS.NEVER_WORDS.join("|");
 const SHORT_FORMS = SPACED_ENDINGS.SHORT_FORMS.join("|");
 /** Where a short form stands as an ending, not a word: the text, the line or the clause ends, or a digit or "/" follows. */
 const CLAUSE_ENDS = "(?=[ \\t]*(?:$|[\\r\\n,.;:!?)/\\d]))";
+/** One reading of an ending after a spaced dot, for every spaced rule: a never-word anywhere, a short form only where its clause ends. */
+const SPACED_ENDING = `(?:(?:${NEVER_WORDS})${ENDS}|(?:${SHORT_FORMS})${CLAUSE_ENDS})`;
 /**
- * A domain written with a space or a line break after its dot only ("bit. ly"), as a sentence ends. Only
- * lowercase endings: a capital after a full stop starts a sentence. A never-word ending is a link wherever
- * it stands; a short form only where its clause ends (Hermes on dc3c95e3): "kopi. com", "kopi. id.",
- * "kopi. net, ya", while "Cek kopi. com ya." reads as a sentence (known edge, PM-approved option 1).
+ * A domain written with a space or a line break after its dot only ("bit. ly", "kopi. com"). Any case,
+ * as `SPACE_BEFORE_DOT`: "kopi. COM" is a link, and "Terima kasih. ID pesanan" a sentence. "Cek kopi. com
+ * ya." reads as a sentence (known edge, PM-approved option 1).
  */
-const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.\\s+(?:(?:${NEVER_WORDS})${ENDS}|(?:${SHORT_FORMS})${CLAUSE_ENDS})`, "u");
+const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.\\s+${SPACED_ENDING}`, "iu");
 /**
- * A space before the dot, with or without one after it ("kopi . id", "kopi .COM", "bit .ly"): no sentence
- * puts a space before its full stop and then starts on a web ending, so the whole curated set, any case,
- * wherever it stands. Endings outside the set ("Terima kasih . info menu") read as the sentence they are.
+ * A space before the dot, with or without one after it ("kopi . id", "kopi .COM", "bit .ly"), read the same
+ * way (Hermes on #609, re-review): "Terima kasih . id pesanan" and "Terima kasih . ID pesanan" are
+ * sentences, "kopi . id" and "kopi .net/menu" links. Endings outside the set ("Terima kasih . info menu")
+ * are never read here.
  */
-const SPACE_BEFORE_DOT = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\s+\\.\\s*(?:${NEVER_WORDS}|${SHORT_FORMS})${ENDS}`, "iu");
+const SPACE_BEFORE_DOT = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\s+\\.\\s*${SPACED_ENDING}`, "iu");
 /** A punycode ending ("kopi.xn--p1ai"): the ASCII form of a non-Latin one, never a word. */
 const PUNYCODE_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.xn--[a-z0-9-]+`, "iu");
 /** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */

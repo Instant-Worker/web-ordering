@@ -80,6 +80,8 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const sendTime = promoSendTime(input.sendAt, now);
     const counted = await promoAudience(crm, merchantId, rules, sendTime, {
       purpose: "marketing",
+      // createQuickPromo sends by WhatsApp; named, so the toast cannot count another channel (Hermes on #609).
+      channel: "whatsapp",
       capDays: await promoCapDays(crm, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed,

@@ -30,4 +30,12 @@ export const STRUK_SENTENCES: readonly string[] = [
   "Terima kasih . Info promo di kasir.",
   "Terima kasih .Menu baru minggu depan.",
   "Sampai jumpa lagi . sale hari ini 10%",
+  // Short forms a sentence starts with, after a spaced full stop (Hermes on #609, re-review).
+  "Terima kasih . id pesanan Anda 1042",
+  "Terima kasih . ID pesanan Anda 1042",
+  "Silakan hubungi kasir . cc bagian keuangan",
+  "Terima kasih . co pemilik kedai",
+  "Terima kasih . tk pertiwi sudah buka",
+  "Terima kasih . net hari ini bersih",
+  "Terima kasih . org kami juga hadir",
 ];

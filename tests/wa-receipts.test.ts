@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
-import { STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
+import { SPACED_ENDINGS, STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
 import { STRUK_SENTENCES } from "./fixtures/struk-sentences";
 import {
   RECEIPT_TOKEN_LENGTH,
@@ -222,7 +222,7 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
   });
 
   it("refuses a listed domain with a space around its dot, and a non-Latin ending (Hermes on ea307c5e)", () => {
-    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
+    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com.", "Cek kopi .COM.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
       expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
     }
     // A hyphenated word, and sentences whose next word only looks like an ending.
@@ -248,8 +248,8 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       ["Cek bit.\nly", true],
       ["Cek bit.\nly ya.", true],
       ["Mampir ke kopi . id", true],
-      ["Mampir ke kopi . id ya.", true],
-      ["Mampir ke kopi . com ya.", true],
+      ["Mampir ke kopi . id.", true],
+      ["Mampir ke kopi . com/menu ya.", true],
       ["Cek kopi. com", true],
       ["Cek kopi. com.", true],
       ["Cek kopi. id, ya.", true],
@@ -261,8 +261,12 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       ["Sampai jumpa. com kami tutup jam 9.", false],
       ["Makasih. id pesanan ada di atas.", false],
       ["Makasih. co pemilik titip salam.", false],
-      // Known edge, written in DECISIONS: a short form with a word after it is read as a sentence.
+      // Known edge, written in DECISIONS: a short form with a word after it is read as a sentence, with a
+      // space after the dot, before it or both (PM-approved option 1; Hermes on #609, re-review).
       ["Cek kopi. com ya.", false],
+      ["Mampir ke kopi . com ya.", false],
+      ["Mampir ke kopi . id ya.", false],
+      ["Cek kopi .COM ya.", false],
     ];
     for (const [extra, link] of rows) expect(refused(extra), extra).toBe(link ? "Struk tidak boleh berisi promo atau link." : null);
   });
@@ -276,9 +280,48 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
       expect(receiptTextError(null, sentence), sentence).toBeNull();
     }
     // The links the spaced rules were written for still read as links.
-    for (const link of ["Mampir ke kopi . id", "Mampir ke kopi . com ya.", "Cek kopi .COM ya.", "Cek bit .ly ya.", "Cek bit . ly", "Cek kopi .net/menu"]) {
+    for (const link of ["Mampir ke kopi . id", "Mampir ke kopi . com.", "Cek kopi .COM", "Cek bit .ly ya.", "Cek bit . ly", "Cek kopi .net/menu"]) {
       expect(refused(link), link).toBe("Struk tidak boleh berisi promo atau link.");
     }
+  });
+
+  describe("every curated ending, every spacing, both cases: a generated table (Hermes on #609, re-review)", () => {
+    const LINK = "Struk tidak boleh berisi promo atau link.";
+    // Where the dot sits between the word before and the ending: written whole, a space before, after, or both.
+    const spacings = { none: ".", before: " .", after: ". ", both: " . " } as const;
+    const cases = { lower: (e: string) => e, upper: (e: string) => e.toUpperCase() } as const;
+    type Row = { text: string; link: boolean; why: string };
+    const rows: Row[] = [];
+    for (const [kind, endings] of Object.entries(SPACED_ENDINGS)) {
+      for (const ending of endings) {
+        for (const [spacing, dot] of Object.entries(spacings)) {
+          for (const [casing, as] of Object.entries(cases)) {
+            const e = as(ending);
+            const at = `${kind} ${ending}, ${spacing}, ${casing}`;
+            // The sentence form: a full stop, then a word that is the ending, then more words. A short form
+            // after a spaced dot is a sentence; a never-word is a link wherever it stands; written whole
+            // ("kasih.id"), any ending is an address.
+            rows.push({ text: `Terima kasih${dot}${e} pesanan Anda ada di atas`, link: spacing === "none" || kind === "NEVER_WORDS", why: `sentence: ${at}` });
+            // The link forms: the ending closes the text or its clause, or a path or a digit follows.
+            for (const tail of ["", ".", ", ya.", "/menu", " 1042"]) {
+              rows.push({ text: `Mampir ke kopi${dot}${e}${tail}`, link: true, why: `link "${tail}": ${at}` });
+            }
+          }
+        }
+      }
+    }
+
+    it("reads each row through every rule, on save and at send", () => {
+      expect(rows).toHaveLength((SPACED_ENDINGS.NEVER_WORDS.length + SPACED_ENDINGS.SHORT_FORMS.length) * 4 * 2 * 6);
+      for (const row of rows) {
+        const expected = row.link ? LINK : null;
+        // receiptTextError ORs every link rule in style-text.ts, so a sentence that passes passes all of them.
+        expect(receiptTextError(null, row.text), row.why).toBe(expected);
+        // After a struk's own words, where a saved text puts it, and through the editor's save check.
+        expect(refused(row.text), row.why).toBe(expected);
+        expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${row.text}` }, STYLE_VARIABLES.receipt, "receipt"), row.why).toBe(expected);
+      }
+    });
   });
 
   it("leaves addresses, amounts and abbreviations with a slash alone", () => {

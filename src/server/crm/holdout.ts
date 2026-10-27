@@ -45,8 +45,8 @@ export function drawHoldout(seed: string, eligible: readonly string[], percent: 
 
 export interface EligibleOptions {
   purpose: "marketing" | "transactional";
-  /** The channel the send goes by: a number and WhatsApp consent, or an email address and email consent. WhatsApp when left out. */
-  channel?: "whatsapp" | "email";
+  /** The channel the send goes by: a number and WhatsApp consent, or an email address and email consent. Always named. */
+  channel: "whatsapp" | "email";
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   /** Left out before the comparison group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
@@ -61,7 +61,7 @@ export interface EligibleOptions {
  */
 export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<string[]> {
   const marketing = options.purpose === "marketing";
-  const channel = options.channel ?? "whatsapp";
+  const channel = options.channel;
   const since = new Date(now.getTime() - Math.max(0, options.capDays) * 86_400_000);
   const rows = await db
     .selectFrom("crm_customers as c")
