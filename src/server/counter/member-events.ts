@@ -23,7 +23,7 @@ export interface MemberVoucherEvent {
 }
 
 /** The shift the event counts for: the one open on this device (the cashier acting), else the order's own. */
-async function eventShift(ctx: CounterContext, orderShiftId: string | null): Promise<string | null> {
+async function eventShift(ctx: Pick<CounterContext, "db" | "device">, orderShiftId: string | null): Promise<string | null> {
   const open = await ctx.db
     .selectFrom("cashier_shifts")
     .select("id")
@@ -72,16 +72,27 @@ export async function recordMemberVoucherEvent(ctx: CounterContext, event: Membe
     .execute();
 }
 
+/** Numbers the guest proved, on Servana Order or at the till: replaced only by another proof (QA M1 on #610). */
+export const PROVEN_ORIGINS: ReadonlySet<string> = new Set(["guest_proven", "counter_proven"]);
+
+/** What writing a number event needs: Counter's context, or the verify route's parts of it. */
+export type NumberEventContext = Pick<CounterContext, "db" | "device" | "actor" | "now">;
+
+export type NumberEventSource = "order_create" | "lookup" | "receipt" | "proof";
+
 /**
- * A number the cashier put on an order at the till (#608, ADR-077, PM on #610): typed in the cart
- * (`order_create`) or kept by "Cari" in Pelanggan (`lookup`). The shift anomaly counts the completed
- * orders per number from these rows; the number itself is read from the order, never stored here.
- * A cart's number counts for the order's own shift; "Cari" for the shift open on this device.
+ * A number put on an order at the till (#608, ADR-077, PM on #610): typed in the cart (`order_create`),
+ * kept by "Cari" in Pelanggan (`lookup`), "Nomor lain" for the struk (`receipt`), or proved by the guest
+ * (`proof`). The shift anomaly counts the completed orders per number from the cashier's rows, never
+ * from `proof`; the number itself is read from the order. A replacement (QA M1 on #610) also keeps both
+ * numbers masked and writes an audit row, so the owner sees it on the shift page.
+ * A cart's number counts for the order's own shift; the others for the shift open on this device.
  */
 export async function recordCustomerNumberEvent(
-  ctx: CounterContext,
-  event: { orderId: string; source: "order_create" | "lookup"; orderShiftId: string | null },
+  ctx: NumberEventContext,
+  event: { orderId: string; source: NumberEventSource; orderShiftId: string | null; phoneMasked: string; previousPhoneMasked?: string | null },
 ): Promise<void> {
+  const previous = event.previousPhoneMasked ?? null;
   await ctx.db
     .insertInto("counter_customer_number_events")
     .values({
@@ -90,8 +101,26 @@ export async function recordCustomerNumberEvent(
       order_id: event.orderId,
       shift_id: event.source === "order_create" ? event.orderShiftId : await eventShift(ctx, event.orderShiftId),
       source: event.source,
+      phone_masked: event.phoneMasked,
+      previous_phone_masked: previous,
       membership_id: ctx.actor.membershipId,
       device_id: ctx.device.id,
+      created_at: ctx.now,
+    })
+    .execute();
+  if (previous === null) return;
+  await ctx.db
+    .insertInto("settings_audit_log")
+    .values({
+      merchant_id: ctx.device.merchantId,
+      store_id: ctx.device.storeId,
+      table_name: "orders",
+      record_id: event.orderId,
+      changed_by: ctx.actor.membershipId,
+      changed_via: "console",
+      device_id: ctx.device.id,
+      old_value: JSON.stringify({ customerPhone: previous }) as unknown as Json,
+      new_value: JSON.stringify({ customerPhone: event.phoneMasked, reason: "customer_phone_replaced", via: event.source }) as unknown as Json,
       created_at: ctx.now,
     })
     .execute();

@@ -295,7 +295,7 @@ export default async function ShiftAnomalyPage({
         <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="number-earnings">
           <h2 id="number-earnings">Poin ke nomor yang diisi kasir ({shift.numberEarnings.length} pesanan)</h2>
           <p className="admin-muted">
-            Pesanan selesai yang dapat poin atau stempel ke nomor yang diisi kasir, untuk nomor yang dapat dari {NUMBER_EARN_REPEAT_AT} pesanan atau lebih dalam shift ini, atau nomor HP staf atau nomor cabang. Nomornya disamarkan.
+            Pesanan selesai yang dapat poin atau stempel ke nomor yang diisi kasir, untuk nomor yang dapat dari {NUMBER_EARN_REPEAT_AT} pesanan atau lebih dalam shift ini, atau nomor HP staf atau nomor cabang. Pesanan dihitung di shift yang mengisi nomornya dan di shift yang menerima pembayarannya. Nomornya disamarkan.
           </p>
           <table className="crm-table">
             <thead>
@@ -323,8 +323,47 @@ export default async function ShiftAnomalyPage({
                     Tamu {d.guest} · {d.phone}
                     {d.staff ? " · nomor staf atau cabang" : ""}
                   </td>
-                  <td>{d.source === "lookup" ? "Cari di Pelanggan" : "Keranjang"}</td>
+                  <td>
+                    {d.source === "lookup" ? "Cari di Pelanggan" : d.source === "receipt" ? "Nomor lain (struk)" : "Keranjang"}
+                    {d.given ? "" : " · di shift lain, dibayar di shift ini"}
+                  </td>
                   <td className="crm-num">{formatIdr(d.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
+
+      {shift.numberReplacements.length > 0 && (
+        <section className="crm-card crm-section crm-rise" style={{ "--i": 5 } as CSSProperties} aria-labelledby="number-replacements">
+          <h2 id="number-replacements">Nomor pesanan diganti ({shift.numberReplacements.length})</h2>
+          <p className="admin-muted">
+            Nomor pelanggan yang diganti di pesanan selama shift ini. Penggantian oleh kasir menandai shift; penggantian karena tamu membuktikan nomor barunya hanya dicatat. Nomornya disamarkan.
+          </p>
+          <table className="crm-table">
+            <thead>
+              <tr>
+                <th scope="col">Order</th>
+                <th scope="col">Dari</th>
+                <th scope="col">Menjadi</th>
+                <th scope="col">Lewat</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shift.numberReplacements.map((d, i) => (
+                <tr key={`${d.orderId}-${i}`}>
+                  <td>
+                    <span className="reports-order">
+                      <strong>
+                        <Link href={`/admin/m/${slug}/orders/${d.orderId}`}>{d.orderNo}</Link>
+                      </strong>
+                      {d.by ? <small>Oleh {d.by}</small> : null}
+                    </span>
+                  </td>
+                  <td>{d.from}</td>
+                  <td>{d.to}</td>
+                  <td>{d.source === "lookup" ? "Cari di Pelanggan" : d.source === "receipt" ? "Nomor lain (struk)" : "Bukti tamu"}</td>
                 </tr>
               ))}
             </tbody>

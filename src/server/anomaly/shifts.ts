@@ -332,8 +332,10 @@ export interface NumberEarning {
   guest: number;
   /** The number is a staff member's or the store's own. */
   staff: boolean;
-  /** Typed in the cart, or kept by "Cari" in Pelanggan. */
-  source: "order_create" | "lookup";
+  /** This shift gave the number; false: another shift did, and this one completed the order. */
+  given: boolean;
+  /** Typed in the cart, kept by "Cari" in Pelanggan, or "Nomor lain" for the struk. */
+  source: "order_create" | "lookup" | "receipt";
   attachedBy: string | null;
 }
 
@@ -375,23 +377,41 @@ async function numberEarnings(db: Kysely<DB>, shifts: readonly Pick<ShiftRow, "i
   if (shifts.length === 0) return [];
   const ids = shifts.map((s) => s.id);
   const rows = (
-    await sql<{ shift_id: string; order_id: string; order_no: string; grand_total: string; customer_phone: string; source: "order_create" | "lookup"; full_name: string | null }>`
+    await sql<{ shift_id: string; order_id: string; order_no: string; grand_total: string; customer_phone: string; source: "order_create" | "lookup" | "receipt"; full_name: string | null; given: boolean }>`
       WITH latest AS (
         SELECT DISTINCT ON (e.order_id) e.order_id, e.shift_id, e.merchant_id, e.store_id, e.source, e.membership_id, e.created_at, e.seq
         FROM counter_customer_number_events e
-        WHERE e.order_id IN (SELECT x.order_id FROM counter_customer_number_events x WHERE x.shift_id = ANY(${ids}::uuid[]))
+        WHERE e.order_id IN (
+          SELECT x.order_id FROM counter_customer_number_events x WHERE x.shift_id = ANY(${ids}::uuid[])
+          UNION
+          SELECT y.order_id FROM payments y WHERE y.shift_id = ANY(${ids}::uuid[]) AND y.order_id IS NOT NULL
+        )
         ORDER BY e.order_id, e.created_at DESC, e.seq DESC
+      ),
+      earned AS (
+        SELECT l.*, o.id AS oid, o.order_no, o.grand_total, o.customer_phone,
+               -- The shift that took the payment completing the order: where it earned (Hermes delta 1).
+               (SELECT pay.shift_id FROM payments pay
+                 WHERE pay.order_id = o.id AND pay.status = 'paid' AND pay.shift_id IS NOT NULL
+                 ORDER BY pay.paid_at DESC NULLS LAST, pay.id DESC LIMIT 1) AS paid_shift
+        FROM latest l
+        JOIN orders o ON o.id = l.order_id AND o.merchant_id = l.merchant_id AND o.store_id = l.store_id
+        JOIN crm_programs p ON p.merchant_id = o.merchant_id AND p.is_active
+        -- A number the guest proved at the till is the guest's own, not one the cashier gave (QA M1 on #610).
+        WHERE l.source <> 'proof'
+          AND o.status = 'completed'
+          AND o.customer_phone IS NOT NULL
+          AND ${realOrder("o")}
       )
-      SELECT l.shift_id, o.id AS order_id, o.order_no, o.grand_total::text AS grand_total, o.customer_phone, l.source, u.full_name
-      FROM latest l
-      JOIN orders o ON o.id = l.order_id AND o.merchant_id = l.merchant_id AND o.store_id = l.store_id
-      JOIN crm_programs p ON p.merchant_id = o.merchant_id AND p.is_active
+      -- Both shifts own it (ADR-077): the one that gave the number and the one that completed the order,
+      -- so giving numbers in one shift and completing in the next stays visible in each.
+      SELECT x.shift_id, l.oid AS order_id, l.order_no, l.grand_total::text AS grand_total, l.customer_phone, l.source, u.full_name,
+             (x.shift_id = l.shift_id) AS given
+      FROM earned l
+      CROSS JOIN LATERAL (SELECT DISTINCT s AS shift_id FROM unnest(ARRAY[l.shift_id, l.paid_shift]) AS s WHERE s IS NOT NULL) x
       LEFT JOIN memberships m ON m.id = l.membership_id AND m.merchant_id = l.merchant_id
       LEFT JOIN users u ON u.id = m.user_id
-      WHERE l.shift_id = ANY(${ids}::uuid[])
-        AND o.status = 'completed'
-        AND o.customer_phone IS NOT NULL
-        AND ${realOrder("o")}
+      WHERE x.shift_id = ANY(${ids}::uuid[])
       ORDER BY l.created_at, l.seq`.execute(db)
   ).rows;
   const staffOf = new Map<string, Set<string>>();
@@ -419,9 +439,53 @@ async function numberEarnings(db: Kysely<DB>, shifts: readonly Pick<ShiftRow, "i
       guest: guestOf(r),
       staff,
       source: r.source,
+      given: r.given,
       attachedBy: r.full_name,
     }];
   });
+}
+
+export interface NumberReplacement {
+  shiftId: string;
+  orderId: string;
+  orderNo: string;
+  /** Both masked, as the event keeps them. */
+  from: string;
+  to: string;
+  /** "Cari", "Nomor lain" for the struk, or the guest's proof of the new number. */
+  source: "lookup" | "receipt" | "proof";
+  by: string | null;
+  at: Date;
+}
+
+/**
+ * Numbers replaced on an order at the till in the shift (QA M1 on #610): every one is listed on the
+ * shift page; the cashier's (not a guest's proof) flag the shift, `number_replaced`.
+ */
+async function numberReplacements(db: Kysely<DB>, shiftIds: readonly string[]): Promise<NumberReplacement[]> {
+  if (shiftIds.length === 0) return [];
+  const rows = await db
+    .selectFrom("counter_customer_number_events as e")
+    .innerJoin("orders as o", (join) => join.onRef("o.id", "=", "e.order_id").onRef("o.merchant_id", "=", "e.merchant_id"))
+    .leftJoin("memberships as m", (join) => join.onRef("m.id", "=", "e.membership_id").onRef("m.merchant_id", "=", "e.merchant_id"))
+    .leftJoin("users as u", "u.id", "m.user_id")
+    .select(["e.shift_id", "e.order_id", "o.order_no", "e.previous_phone_masked", "e.phone_masked", "e.source", "u.full_name", "e.created_at"])
+    .where("e.shift_id", "in", [...shiftIds])
+    .where("e.previous_phone_masked", "is not", null)
+    .where(realOrder("o"))
+    .orderBy("e.created_at")
+    .orderBy("e.seq")
+    .execute();
+  return rows.map((r) => ({
+    shiftId: r.shift_id!,
+    orderId: r.order_id,
+    orderNo: r.order_no,
+    from: r.previous_phone_masked!,
+    to: r.phone_masked ?? "****",
+    source: r.source as NumberReplacement["source"],
+    by: r.full_name,
+    at: r.created_at,
+  }));
 }
 
 /** Orders per number, as the score reads them. */
@@ -455,7 +519,7 @@ function repeatsOf(rows: readonly MemberRedeem[]): NonNullable<ShiftMetrics["mem
 
 async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promise<Map<string, ShiftMetrics>> {
   const ids = shifts.map((s) => s.id);
-  const [sales, voids, discounts, doubleUsed, redeems, earnings] = await Promise.all([
+  const [sales, voids, discounts, doubleUsed, redeems, earnings, replacements] = await Promise.all([
     sql<{ shift_id: string; rung_up: string; subtotal: string }>`
       SELECT o.shift_id,
              coalesce((SELECT sum(oi.line_total) FROM order_items oi JOIN orders x ON x.id = oi.order_id WHERE x.shift_id = o.shift_id), 0)::text AS rung_up,
@@ -466,6 +530,7 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
     doubleUsedVouchers(db, ids),
     memberRedeems(db, ids),
     numberEarnings(db, shifts),
+    numberReplacements(db, ids),
   ]);
   const bySales = new Map(sales.rows.map((r) => [r.shift_id, r]));
   const out = new Map<string, ShiftMetrics>();
@@ -492,6 +557,9 @@ async function shiftMetrics(db: Kysely<DB>, shifts: readonly ShiftRow[]): Promis
       voucherDoubleUseValue: doubleUsed.filter((row) => row.shiftId === shift.id).reduce((sum, row) => sum + row.amount, 0),
       memberRedeemRepeats: repeatsOf(redeems.filter((row) => row.shiftId === shift.id)),
       numberEarnings: earningsOf(earnings.filter((row) => row.shiftId === shift.id)),
+      numberReplacements: replacements
+        .filter((row) => row.shiftId === shift.id && row.source !== "proof")
+        .map((row) => ({ orderNo: row.orderNo, from: row.from, to: row.to })),
     });
   }
   return out;
@@ -806,12 +874,13 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     .where(sql<boolean>`${storeLimit("a.store_id", scope.storeIds)}`)
     .executeTakeFirst();
   if (!row) return null;
-  const [voids, discounts, doubleUsed, redeems, earnings, movements] = await Promise.all([
+  const [voids, discounts, doubleUsed, redeems, earnings, replacements, movements] = await Promise.all([
     voidedItems(db, [shiftId]),
     manualDiscounts(db, [shiftId]),
     doubleUsedVouchers(db, [shiftId]),
     memberRedeems(db, [shiftId]),
     numberEarnings(db, [{ id: shiftId, store_id: row.store_id, merchant_id: scope.merchantId }]),
+    numberReplacements(db, [shiftId]),
     db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
@@ -850,6 +919,8 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     memberRedeems: redeems,
     /** Orders a number the cashier gave earned on, for a number with several or a staff number (#608). */
     numberEarnings: earnings,
+    /** Numbers replaced on an order at the till in this shift, by the cashier or a guest's proof (QA M1 on #610). */
+    numberReplacements: replacements,
     movements: movements.map((m) => ({ type: m.type, amount: Number(m.amount), reason: m.reason, createdAt: m.created_at })),
   };
 }

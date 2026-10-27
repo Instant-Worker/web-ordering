@@ -1,4 +1,4 @@
-import { normalizePhone } from "@/lib/contact";
+import { normalizeMobilePhone } from "@/lib/contact";
 
 export type ReceiptOutcome = "queued" | "already_sent" | "unavailable" | "table_bill" | "failed";
 
@@ -33,7 +33,7 @@ const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) =
  * Kirim stays on, so the cashier can try again.
  */
 export function receiptField(input: { typed: string; available: boolean; online: boolean; outcome?: ReceiptOutcome }) {
-  const phone = input.typed.trim() ? normalizePhone(input.typed) : null;
+  const phone = input.typed.trim() ? normalizeMobilePhone(input.typed) : null;
   const invalid = input.typed.trim() !== "" && phone === null;
   const note = input.outcome && phone
     ? OUTCOME_NOTE[input.outcome](nationalPhone(phone), input.available)

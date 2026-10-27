@@ -25,7 +25,7 @@ export type ThresholdSignal = (typeof THRESHOLD_SIGNALS)[number];
  * given to one (#608, PM on #610). Not in
  * `SIGNALS`, so the threshold panel and the owner's labels never see them.
  */
-export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat", "number_earn_repeat", "staff_number_earn"] as const;
+export const EVENT_SIGNALS = ["voucher_double_use", "member_redeem_repeat", "number_earn_repeat", "staff_number_earn", "number_replaced"] as const;
 
 /**
  * Uses of member vouchers at the till for the same number in one shift that flag it (#403, ADR-077).
@@ -90,6 +90,12 @@ export interface ShiftMetrics {
    * store's own (`staff`). `amount` is the orders' grand total. Absent on rows written before rules 7.
    */
   numberEarnings?: { phone: string; count: number; amount: number; staff: boolean }[];
+  /**
+   * Orders whose number the cashier replaced in the shift (QA M1 on #610), masked: one is enough to
+   * flag, so the owner sees every replacement. A guest's proof of a new number is not counted. Absent
+   * on rows written before rules 8.
+   */
+  numberReplacements?: { orderNo: string; from: string; to: string }[];
 }
 
 /**
@@ -143,8 +149,10 @@ export const FLAG_AT = 30;
  * `member_redeem_repeat` (#403, ADR-077).
  * 7: a number the cashier gave to 3 or more earning orders in a shift flags it (`number_earn_repeat`),
  * and so does a staff or store number on one (`staff_number_earn`) (#608, PM on #610).
+ * 8: a number the cashier replaced on an order flags the shift (`number_replaced`), and a number the
+ * guest proved at the till no longer counts as one the cashier gave (QA M1 on #610).
  */
-export const RULES_VERSION = 7;
+export const RULES_VERSION = 8;
 /** A manual discount a manager approved counts for this share of its rupiah. */
 export const APPROVED_DISCOUNT_WEIGHT_PERCENT = 50;
 
@@ -371,6 +379,22 @@ export function scoreShift(
     (list) => `Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir: ${list}.`,
     (list) => `poin ke nomor staf ${list}`,
   );
+  // Replacing a guest's number moves the order's points and its struk: every one is worth a look (QA M1).
+  const replaced = metrics.numberReplacements ?? [];
+  if (replaced.length > 0) {
+    const list = replaced.map((r) => `${r.orderNo} (${r.from} → ${r.to})`).join(", ");
+    reasons.push({
+      signal: "number_replaced",
+      points: FLAG_AT,
+      value: replaced.length,
+      amount: 0,
+      count: replaced.length,
+      storeMedian: null,
+      cashierMedian: null,
+      text: `Nomor pelanggan di pesanan diganti kasir pada ${replaced.length} pesanan: ${list}.`,
+      short: `nomor pesanan diganti ${replaced.length} kali`,
+    });
+  }
   const score = Math.min(100, reasons.reduce((sum, r) => sum + r.points, 0));
   return { score, flagged: score >= FLAG_AT, reasons };
 }

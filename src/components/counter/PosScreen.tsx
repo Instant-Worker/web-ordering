@@ -2,7 +2,8 @@
 
 import { ServingSpinner } from "@/components/motion/ServingLoader";
 import { useMemo, useRef, useState } from "react";
-import { normalizePhone } from "@/lib/contact";
+import { normalizeMobilePhone } from "@/lib/contact";
+import { nationalPhone } from "@/lib/counter/receipt";
 import { CounterApiError, staleCartMessage } from "@/lib/counter/api";
 import { buttonColors } from "@/lib/counter/button-color";
 import {
@@ -65,10 +66,13 @@ export function PosScreen() {
   const [cartOpen, setCartOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const checkout = useRef<Checkout | null>(null);
+  // The cart's own number before "Cari" in Pelanggan replaced it, to give back when the cashier takes
+  // the looked-up number back (#608, Hermes 5606931757). Undefined: "Cari" has not touched the cart.
+  const beforeLookup = useRef<string | undefined>(undefined);
   const approval = useApproval();
 
   // A member's number, so CRM credits the points; stored as E.164, and a typo blocks the order instead of losing them.
-  const phone = customerPhone.trim() ? normalizePhone(customerPhone) : null;
+  const phone = customerPhone.trim() ? normalizeMobilePhone(customerPhone) : null;
   const phoneInvalid = customerPhone.trim() !== "" && phone === null;
 
   const totals = useMemo(
@@ -142,6 +146,7 @@ export function PosScreen() {
     setDiscount(null);
     setCustomerName("");
     setCustomerPhone("");
+    beforeLookup.current = undefined;
     setTableId("");
     checkout.current = null;
     setCartOpen(false);
@@ -517,6 +522,16 @@ export function PosScreen() {
           due={totals.grandTotal}
           target={null}
           receiptPhone={phone}
+          onCartNumber={(looked) => {
+            // Kept in the cart's field, which every way to an order reads: pay, save, send to the table.
+            if (looked) {
+              if (beforeLookup.current === undefined) beforeLookup.current = customerPhone;
+              setCustomerPhone(nationalPhone(looked));
+            } else if (beforeLookup.current !== undefined) {
+              setCustomerPhone(beforeLookup.current);
+              beforeLookup.current = undefined;
+            }
+          }}
           prepare={async (customerPhone) => {
             const order = await placeOrder(customerPhone);
             return order ? { target: { orderId: order.id } as PayTarget, due: order.outstanding } : null;

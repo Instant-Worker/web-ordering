@@ -1,4 +1,4 @@
-import { normalizePhone } from "@/lib/contact";
+import { normalizeMobilePhone, normalizePhone } from "@/lib/contact";
 import { CounterError } from "./errors";
 
 /*
@@ -34,6 +34,16 @@ export function string(opts: { min?: number; max?: number } = {}): Parser<string
 export const phone: Parser<string> = (value, path) => {
   if (typeof value !== "string" || value.length > 20) return fail(path, "harus nomor HP");
   return normalizePhone(value) ?? fail(path, "nomor HP tidak valid");
+};
+
+/**
+ * A guest's Indonesian mobile number (QA m2 on #610), for what the till does with a number on its own:
+ * "Cari", the member code, the struk. `order.create` keeps `phone`, so an order queued offline by an
+ * older Counter is never refused at sync; the till's own cart field checks this rule before sending.
+ */
+export const mobilePhone: Parser<string> = (value, path) => {
+  if (typeof value !== "string" || value.length > 20) return fail(path, "harus nomor HP");
+  return normalizeMobilePhone(value) ?? fail(path, "nomor HP belum benar, misalnya 0812 3456 7890");
 };
 
 export const uuid: Parser<string> = (value, path) =>
