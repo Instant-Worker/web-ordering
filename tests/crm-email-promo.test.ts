@@ -468,8 +468,22 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       await dispatchDueMessages(c, sender, later(60_000), 100, { env });
       expect(sender.sent.find((m) => m.to === g.email)!.subject).toBe("Kabar dari kami");
       const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
-      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis" }]);
+      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", bySender: false }]);
       expect(subjectReplacedNotes(campaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar dari kami' karena menyebut 'gratis'."]);
+
+      // A clean subject that a sender name with a word turns into the plain one blames the name, not the subject.
+      const named = await seedMerchant(db, "subjek-hasil-nama");
+      const nt = await templates(named);
+      const gn = await guest(named);
+      await c.updateTable("crm_message_templates").set({ subject: "Kabar dari Toko Diskon Jaya", body_edited_at: NOW }).where("id", "=", nt.email.id).execute();
+      const byName = await createQuickPromo(c, named.merchantId, quick(nt.email.id), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      const cap = new Capture();
+      await dispatchDueMessages(c, cap, later(60_000), 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
+      expect(cap.sent.find((m) => m.to === gn.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
+      const byNameCampaign = (await getCampaign(c, named.merchantId, byName.campaignId))!;
+      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true }]);
+      expect(subjectReplacedNotes(byNameCampaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
 
       // A promo whose subject went out as written says nothing (the reverse case).
       const clean = await seedMerchant(db, "subjek-hasil-bersih");

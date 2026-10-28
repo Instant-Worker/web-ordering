@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
-import { outgoingPromoSubject, promoSubjectError, promoSubjectWord } from "@/lib/crm/style-text";
+import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
@@ -554,7 +554,7 @@ export interface CampaignSummary extends CampaignInput {
    * caused it, so the result can say "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'."
    * Empty when every subject went out as written.
    */
-  subjectReplaced: { subject: string; word: string }[];
+  subjectReplaced: { subject: string; word: string; bySender: boolean }[];
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -711,8 +711,11 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
       subjectReplaced: replaced
         .filter((r) => r.campaign_id === row.id)
-        .map((r) => ({ subject: r.subject ?? "", word: promoSubjectWord(r.subject_replaced_from) ?? "" }))
-        .filter((r, at, all) => r.subject && r.word && all.findIndex((o) => o.subject === r.subject && o.word === r.word) === at),
+        .flatMap((r) => {
+          const why = replacedSubjectReason(r.subject_replaced_from ?? "");
+          return r.subject && why ? [{ subject: r.subject, ...why }] : [];
+        })
+        .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.word === r.word && o.bySender === r.bySender) === at),
     };
   });
 }
@@ -1945,7 +1948,7 @@ export async function dispatchDueMessages(
         // A sender name with one of the words gets the plain one; the row keeps what went out and what it
         // was queued with, so the promo's result can say the subject was replaced (Hermes on #675, #676).
         const out = outgoingPromoSubject(subject, identity.senderName);
-        if (out.word !== null) replacedFrom = subject;
+        replacedFrom = out.from;
         subject = out.subject;
       }
       if (purpose === "marketing" && !links) {

@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
 import { withoutMissingVoucher } from "@/lib/crm/fill-message";
-import { outgoingPromoSubject } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject } from "@/lib/crm/style-text";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
@@ -414,7 +414,7 @@ export function QuickPromo({
               {subject && outgoing && (
                 <p>
                   <strong>
-                    Subjek: {outgoing.word === null ? <Filled parts={subject} /> : outgoing.subject}
+                    Subjek: <Filled parts={outgoing.word === null ? subject : outgoing.subject === NEUTRAL_PROMO_SUBJECT ? [{ text: NEUTRAL_PROMO_SUBJECT, filled: false }] : pieces("Kabar dari {{cabang}}", vars)} />
                   </strong>
                 </p>
               )}
@@ -431,7 +431,7 @@ export function QuickPromo({
         </div>
         {email && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
-            Subjek tersimpan menyebut &apos;{outgoing.word}&apos;, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti kata itu di Isi pesan.
+            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut &apos;{outgoing.word}&apos;, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti kata itu di Isi pesan.
           </p>
         )}
         <p id={ids.style} className="admin-muted">

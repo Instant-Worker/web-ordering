@@ -132,6 +132,8 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     await click(radio("kanal", "email"));
     expect(host.textContent).toContain("Subjek: Kabar dari Nostro Cafe");
     expect(host.textContent).not.toContain("Gratis kopi");
+    // The branch name is marked as a filled variable, as in a clean subject (Hermes on #680).
+    expect(host.querySelector("strong mark")?.textContent).toBe("Nostro Cafe");
     const note = host.querySelector('[role="note"]');
     expect(note?.textContent).toContain("Subjek tersimpan menyebut 'gratis'");
     // The branch in the name is the sample's: each guest's own last branch is used at send.
@@ -142,7 +144,7 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     const { host, radio, click } = await mount(withSubject("Kabar dari {{cabang}}", "Toko Diskon Jaya"));
     await click(radio("kanal", "email"));
     expect(host.textContent).toContain("Subjek: Kabar terbaru untuk Anda");
-    expect(host.textContent).toContain("menyebut 'diskon'");
+    expect(host.textContent).toContain("Nama pengirim menyebut 'diskon'");
   });
 
   it("shows a clean subject as it is, without a note, and WhatsApp has no subject", async () => {

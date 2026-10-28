@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, outgoingPromoSubject, placeholders, promoSubjectError, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, outgoingPromoSubject, placeholders, replacedSubjectReason, promoSubjectError, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
 import { subjectReplacedNotes } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { getTemplate, listTemplates } from "@/server/crm/messaging";
@@ -86,10 +86,29 @@ describe("the subject an email promo goes out with (#676)", () => {
   });
 
   it("goes out as written, as 'Kabar dari <pengirim>', or as the plain subject when the name names a reward too", () => {
-    expect(outgoingPromoSubject("Menu baru minggu ini", "Nostro Cafe")).toEqual({ subject: "Menu baru minggu ini", word: null });
-    expect(outgoingPromoSubject(null, "Nostro Cafe")).toEqual({ subject: null, word: null });
-    expect(outgoingPromoSubject("Gratis kopi buat Rani", "Nostro Cafe")).toEqual({ subject: "Kabar dari Nostro Cafe", word: "gratis" });
-    expect(outgoingPromoSubject("Kabar dari Toko Diskon Jaya", "Toko Diskon Jaya")).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon" });
+    expect(outgoingPromoSubject("Menu baru minggu ini", "Nostro Cafe")).toEqual({ subject: "Menu baru minggu ini", word: null, bySender: false, from: null });
+    expect(outgoingPromoSubject(null, "Nostro Cafe")).toEqual({ subject: null, word: null, bySender: false, from: null });
+    expect(outgoingPromoSubject("Gratis kopi buat Rani", "Nostro Cafe")).toEqual({ subject: "Kabar dari Nostro Cafe", word: "gratis", bySender: false, from: "Gratis kopi buat Rani" });
+  });
+
+  it("blames the sender's name only when the subject itself is clean", () => {
+    // A clean subject, a sender name with a word: the name is why the subject is replaced.
+    const byName = outgoingPromoSubject("Kabar dari Toko Diskon Jaya", "Toko Diskon Jaya");
+    expect(byName).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true, from: "pengirim: Toko Diskon Jaya" });
+    expect(replacedSubjectReason(byName.from!)).toEqual({ word: "diskon", bySender: true });
+    // The subject names a reward itself, and so does the sender: the subject's word is named.
+    const both = outgoingPromoSubject("Gratis kopi di Toko Diskon Jaya", "Toko Diskon Jaya");
+    expect(both).toMatchObject({ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", bySender: false });
+    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", bySender: false });
+    expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", bySender: false });
+  });
+
+  it("names the first word in the subject, not the first in the rule's list", () => {
+    expect(promoSubjectError("Diskon dan gratis kopi")).toBe("Subjek menyebut 'diskon'. Ganti kata itu.");
+    expect(promoSubjectError("Kopi gratis, diskon")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Free kopi, diskon")).toBe("Subjek menyebut 'free'. Ganti kata itu.");
+    expect(promoSubjectError("Gratis {{hadiah}}")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}'. Ganti kata itu.");
   });
 });
 
@@ -97,6 +116,7 @@ describe("the note under a promo's result when its subject was replaced (#676)",
   it("says the new subject and the word, one line each, and counts the rest", () => {
     expect(subjectReplacedNotes([])).toEqual([]);
     expect(subjectReplacedNotes([{ subject: "Kabar dari Nostro Cafe", word: "gratis" }])).toEqual(["Subjek diganti jadi 'Kabar dari Nostro Cafe' karena menyebut 'gratis'."]);
+    expect(subjectReplacedNotes([{ subject: "Kabar terbaru untuk Anda", word: "diskon", bySender: true }])).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
     const many = ["A", "B", "C", "D", "E"].map((n) => ({ subject: `Kabar dari ${n}`, word: "diskon" }));
     expect(subjectReplacedNotes(many)).toHaveLength(4);
     expect(subjectReplacedNotes(many).at(-1)).toBe("2 subjek lain juga diganti.");
