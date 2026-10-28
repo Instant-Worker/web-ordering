@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState } from "react";
+import { EMAIL_CONFIRM_HOURS } from "@/lib/crm/email-optin-text";
 import { confirmEmail, type ConfirmFormState } from "./actions";
 
 /** The page's sentence for each state of the link; `ready` is the one with the button. */
@@ -17,7 +18,7 @@ export function confirmLine(link: NonNullable<ConfirmFormState["link"]>, merchan
         ? `Email terkonfirmasi. Promo dan kabar dari ${merchantName} akan dikirim ke email ini. Setiap email promo punya tautan untuk berhenti.`
         : `Email terkonfirmasi dan terhubung ke poin kamu di ${merchantName}.`;
     case "expired":
-      return "Tautan ini sudah kedaluwarsa. Buka Poin saya dan isi email lagi untuk mendapat tautan baru.";
+      return `Tautan sudah lewat ${EMAIL_CONFIRM_HOURS} jam. Buka Poin saya untuk minta tautan baru.`;
     case "replaced":
       return "Ada tautan yang lebih baru untuk email ini. Buka tautan di email konfirmasi terbaru.";
     case "address_taken":

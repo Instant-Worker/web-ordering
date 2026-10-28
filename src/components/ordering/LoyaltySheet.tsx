@@ -534,10 +534,12 @@ const EMAIL_SHAPE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
  * default; nothing is linked until the guest opens the link in the confirmation email. The answer never
  * says whether the address belongs to someone else.
  */
-function MemberEmail({ email }: { email: LoyaltyEmail }) {
+/** The optional email in Poin saya (#630, ADR-080). Exported for its DOM test. */
+export function MemberEmail({ email }: { email: LoyaltyEmail }) {
   const { tenant, copy, locale, setLoyalty, showToast } = useOrder();
   const text = copy.loyalty.email;
-  const [editing, setEditing] = useState(false);
+  // "reactivate": "Aktifkan lagi" after promos stopped; the same form, the box empty again (ADR-080).
+  const [editing, setEditing] = useState<false | "edit" | "reactivate">(false);
   const [address, setAddress] = useState("");
   const [promo, setPromo] = useState(false);
   const [busy, setBusy] = useState<"send" | "stop" | null>(null);
@@ -600,7 +602,7 @@ function MemberEmail({ email }: { email: LoyaltyEmail }) {
 
       {showForm ? (
         <form className="loyalty-form" onSubmit={(event) => void submit(event)} noValidate>
-          <p className="loyalty-sheet__note">{text.intro}</p>
+          <p className="loyalty-sheet__note">{editing === "reactivate" ? text.reactivateIntro : text.intro}</p>
           <label className="text-field">
             <span>{text.label}</span>
             <input
@@ -629,7 +631,15 @@ function MemberEmail({ email }: { email: LoyaltyEmail }) {
           </button>
           {editing ? (
             <div className="loyalty-form__links">
-              <button className="text-button" type="button" onClick={() => setEditing(false)}>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => {
+                  setEditing(false);
+                  setPromo(false);
+                  setError(null);
+                }}
+              >
                 {text.cancel}
               </button>
             </div>
@@ -637,9 +647,22 @@ function MemberEmail({ email }: { email: LoyaltyEmail }) {
         </form>
       ) : (
         <div className="loyalty-form__links">
-          <button className="text-button" type="button" onClick={() => setEditing(true)} disabled={Boolean(busy)}>
+          <button className="text-button" type="button" onClick={() => setEditing("edit")} disabled={Boolean(busy)}>
             {email.status === "pending" ? text.change : text.changeEmail}
           </button>
+          {email.status === "no_promo" ? (
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                setPromo(false);
+                setEditing("reactivate");
+              }}
+              disabled={Boolean(busy)}
+            >
+              {text.reactivate}
+            </button>
+          ) : null}
           {email.status === "promo" ? (
             <button className="text-button" type="button" onClick={() => void stop()} disabled={Boolean(busy)} aria-busy={busy === "stop"}>
               {text.stop}

@@ -10,7 +10,7 @@ import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
 import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { contactFor, maskStaffEmail } from "@/server/crm/contact";
-import { CONSENT_SOURCE_LABELS, emailOptInStatus, emailStatusKind, OPTIN_SKIP_LABELS, type OptInSkip } from "@/server/crm/email-optin";
+import { EMAIL_STATUS_LABELS, emailOptInStatus, emailStatusKind, emailStatusNote } from "@/server/crm/email-optin";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
 import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
@@ -115,33 +115,12 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const hasChannel = (kind: "phone" | "email") => customer.identities.some((i) => i.kind === kind);
   // Email promo status (#630, ADR-080): belum dikonfirmasi / aktif / berhenti, from the double opt-in.
   const emailKind = emailStatusKind(email);
-  const shownEmail = (address: string | null) => (address ? (view === "full" ? address : maskStaffEmail(address)) : null);
-  const emailState = {
-    active: { label: "Aktif", tone: "good" },
-    pending: { label: "Belum dikonfirmasi", tone: "warn" },
-    stopped: { label: "Berhenti", tone: "bad" },
-    none: { label: "Belum ada izin", tone: "" },
-  }[emailKind];
-  const emailNote =
-    emailKind === "pending" && email.pending
-      ? [
-          shownEmail(email.pending.address),
-          email.pending.expired ? `tautan kedaluwarsa ${formatDateTime(email.pending.expiresAt)}` : `tautan berlaku sampai ${formatDateTime(email.pending.expiresAt)}`,
-          email.pending.skippedReason ? `email konfirmasi tidak dikirim: ${OPTIN_SKIP_LABELS[email.pending.skippedReason as OptInSkip] ?? email.pending.skippedReason}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : email.consent
-        ? [
-            shownEmail(email.address),
-            `${email.consent.granted ? "setuju" : "berhenti"} ${formatDate(email.consent.recordedAt)} lewat ${CONSENT_SOURCE_LABELS[email.consent.source] ?? email.consent.source}`,
-            emailKind === "stopped" && email.consent.granted ? "alamat menolak email atau menandai spam" : null,
-          ]
-            .filter(Boolean)
-            .join(" · ")
-        : emailKind === "stopped"
-          ? "alamat menolak email atau menandai spam"
-          : "Tamu bisa mengisi email dan memilih mau terima promo di Poin saya";
+  const emailState = EMAIL_STATUS_LABELS[emailKind];
+  const emailNote = emailStatusNote(email, {
+    show: (address) => (view === "full" ? address : maskStaffEmail(address)),
+    date: formatDate,
+    dateTime: formatDateTime,
+  });
   // The store of the last visit is named only when the latest completed order shown is that visit.
   const lastCompleted = orders.find((o) => o.status === "completed");
   const lastStoreName =

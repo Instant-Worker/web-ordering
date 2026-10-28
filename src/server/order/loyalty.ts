@@ -3,8 +3,9 @@ import type { Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { maskEmail, maskPhone, normalizeEmail } from "@/server/crm/contact";
-import { emailOptInStatus, requestEmailOptIn, stopEmailPromo } from "@/server/crm/email-optin";
+import { dispatchEmailOptIns, emailOptInStatus, requestEmailOptIn, stopEmailPromo } from "@/server/crm/email-optin";
 import { emailPublicBaseUrl } from "@/server/crm/email-envelope";
+import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
 import { crmDb } from "@/server/crm/db";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { CrmError } from "@/server/crm/errors";
@@ -125,7 +126,7 @@ export interface GuestEmail {
 
 /** Whether a confirmation email can go: an email sender (live, or the development fake) and an https page for its link. */
 export function emailOptInAvailable(sender: MessageSender | null, env: Record<string, string | undefined> = process.env): boolean {
-  return Boolean(sender?.channels.includes("email") && emailPublicBaseUrl(env));
+  return Boolean(sender?.channels.includes("email") && emailPublicBaseUrl(env) && unsubscribeSecret(env));
 }
 
 async function place(db: Kysely<DB>, merchantSlug: string, entryRequest: EntryRequest) {
@@ -222,15 +223,23 @@ export async function requestGuestEmail(
   const session = await requireSession(crm, merchantId, token, now);
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
   if (!customerId) throw new GuestLoyaltyError("not_found", "Email bisa ditambahkan setelah pesanan pertama dengan nomor ini.");
-  const baseUrl = emailPublicBaseUrl(env);
-  if (!sender || !baseUrl || !emailOptInAvailable(sender, env)) throw new GuestLoyaltyError("email_unavailable", "Email belum bisa ditambahkan di sini.");
+  const secret = unsubscribeSecret(env);
+  if (!secret || !emailOptInAvailable(sender, env)) throw new GuestLoyaltyError("email_unavailable", "Email belum bisa ditambahkan di sini.");
   await limit(db, "email_optin_phone", `${merchantId}:${session.phone}`, now, "Tautan konfirmasi sudah diminta beberapa kali. Coba lagi satu jam lagi.");
   const result = await requestEmailOptIn(
     crm,
     { merchantId, customerId, address, wantsPromo: input.promo, now },
-    { sender, baseUrl, emailSender: await loadEmailSender(db, merchantId, env), testList: () => loadTestList(db, merchantId) },
+    { secret, testList: () => loadTestList(db, merchantId) },
   );
   return { address: maskEmail(address), expiresAt: result.expiresAt };
+}
+
+/**
+ * Sends the confirmation emails that are due. The email route calls it after its answer has gone (so the
+ * answer never waits on the provider), and the CRM tick calls it every minute as the fallback.
+ */
+export function sendDueEmailConfirmations(db: Kysely<DB>, sender: MessageSender | null, now: Date = new Date(), env: Record<string, string | undefined> = process.env) {
+  return dispatchEmailOptIns(crmDb(db), { sender, emailSender: (merchantId) => loadEmailSender(db, merchantId, env), baseUrl: emailPublicBaseUrl(env), secret: unsubscribeSecret(env) }, now);
 }
 
 /** "Berhenti terima promo email" in Poin saya: the verified member withdraws email promo consent. */

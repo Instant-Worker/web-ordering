@@ -102,7 +102,7 @@ export async function applyConsentRequest(
   if (change) {
     await trx
       .insertInto("crm_consents")
-      .values({ merchant_id: merchantId, customer_id: customerId, channel, purpose: "marketing", granted: action === "undo", source: "unsubscribe", recorded_at: now })
+      .values({ merchant_id: merchantId, customer_id: customerId, channel, purpose: "marketing", granted: action === "undo", source: via === "poin_saya" ? "poin_saya" : "unsubscribe", recorded_at: now })
       .execute();
   }
   await trx.insertInto("crm_unsubscribe_log").values({ merchant_id: merchantId, customer_id: customerId, channel, action, via, changed: change, created_at: now }).execute();

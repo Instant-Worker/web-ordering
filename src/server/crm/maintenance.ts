@@ -2,7 +2,9 @@ import { sql } from "kysely";
 import type { CrmConn } from "./db";
 import { purgeGuestSessions, purgeOtps } from "./guest";
 import { purgeMemberTokens } from "./members";
-import { purgeEmailOptIns } from "./email-optin";
+import { dispatchEmailOptIns, purgeEmailOptIns } from "./email-optin";
+import { emailPublicBaseUrl } from "./email-envelope";
+import { unsubscribeSecret } from "./unsubscribe-token";
 import { pruneEmailEvents } from "./email-events";
 import type { EmailSenderLookup, SenderNamesLookup, TestListLookup } from "./contracts";
 import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, type MessageSender } from "./messaging";
@@ -68,6 +70,10 @@ export async function runCrmMaintenance(
   const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now, senderNames));
   const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now, senderNames));
   const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now, 100, { sender: emailSender, whatsAppGuard, testList }));
+  // Confirmation emails from Poin saya (#630, ADR-080): queued by the request, sent here.
+  const optIns = emailSender
+    ? await step("email_optins", { sent: 0, failed: 0 }, () => dispatchEmailOptIns(db, { sender, emailSender, baseUrl: emailPublicBaseUrl(), secret: unsubscribeSecret() }, now))
+    : { sent: 0, failed: 0 };
   const nightlyMerchants = await step("nightly", 0, () => runNightly(db, now));
   await step("purge_member_tokens", undefined, () => purgeMemberTokens(db, now).then(() => undefined));
   await step("purge_guest_codes", undefined, () => purgeOtps(db, now).then(() => undefined));
@@ -83,8 +89,8 @@ export async function runCrmMaintenance(
     campaignsRun: campaigns.campaigns,
     campaignMessages: campaigns.queued,
     automationMessages,
-    sent: delivery.sent,
-    failed: delivery.failed,
+    sent: delivery.sent + optIns.sent,
+    failed: delivery.failed + optIns.failed,
     waiting: delivery.waiting,
     nightlyMerchants,
     errors,

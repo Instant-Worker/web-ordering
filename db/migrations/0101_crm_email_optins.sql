@@ -21,6 +21,10 @@ CREATE TABLE crm_email_optins (
   expires_at     timestamptz NOT NULL,
   -- Why no email went, for support; the guest's answer is the same either way.
   skipped_reason text CHECK (skipped_reason IN ('address_taken','email_bounced','test_customer','address_limit','send_failed')),
+  -- The row is also the send job: the CRM tick sends it after the guest's answer, so every request
+  -- answers alike whether an email goes or not. send_after is the claim's lease and the retry time.
+  send_after     timestamptz NOT NULL DEFAULT now(),
+  attempts       integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
   sent_at        timestamptz,
   provider_message_id text CHECK (length(provider_message_id) <= 200),
   confirmed_at   timestamptz,
@@ -29,13 +33,21 @@ CREATE TABLE crm_email_optins (
 );
 CREATE INDEX crm_email_optins_customer ON crm_email_optins (merchant_id, customer_id, requested_at DESC);
 CREATE INDEX crm_email_optins_address ON crm_email_optins (merchant_id, address, requested_at DESC);
+CREATE INDEX crm_email_optins_due ON crm_email_optins (send_after)
+  WHERE sent_at IS NULL AND skipped_reason IS NULL AND confirmed_at IS NULL AND replaced_at IS NULL;
+-- Resend's events name the email by its provider id (#546 suppression).
+CREATE INDEX crm_email_optins_provider ON crm_email_optins (provider_message_id) WHERE provider_message_id IS NOT NULL;
 
--- The consent a confirmed link records.
+-- Two new consent sources: the confirmed link (email_confirm) and "Berhenti terima promo email" in Poin
+-- saya (poin_saya), kept apart from an unsubscribe link so Studio and reports name it right.
+-- The wider checks are added NOT VALID, as in 0047 and 0073: no scan of these tables while the ACCESS
+-- EXCLUSIVE lock of this migration's transaction is held. 0102 validates them in a transaction of its own,
+-- under the weaker lock VALIDATE takes. The new lists hold every old value, so every existing row passes.
 ALTER TABLE crm_consents DROP CONSTRAINT crm_consents_source_check;
 ALTER TABLE crm_consents ADD CONSTRAINT crm_consents_source_check
-  CHECK (source IN ('checkout','kiosk','counter','studio','unsubscribe','import','email_confirm'));
+  CHECK (source IN ('checkout','kiosk','counter','studio','unsubscribe','import','email_confirm','poin_saya')) NOT VALID;
 
--- "Berhenti terima promo email" in Poin saya, logged like the other ways to unsubscribe.
+-- The same stop, logged like the other ways to unsubscribe.
 ALTER TABLE crm_unsubscribe_log DROP CONSTRAINT crm_unsubscribe_log_via_check;
 ALTER TABLE crm_unsubscribe_log ADD CONSTRAINT crm_unsubscribe_log_via_check
-  CHECK (via IN ('one_click','page','complaint','poin_saya'));
+  CHECK (via IN ('one_click','page','complaint','poin_saya')) NOT VALID;

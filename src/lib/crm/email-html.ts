@@ -53,7 +53,8 @@ export interface EmailHtmlInput {
   body: string;
   reward?: EmailReward | null;
   /** The one main action. */
-  button?: { label: string; url: string; note?: string | null } | null;
+  /** `fallback`: a small text link to the same url under the button, for mail apps that do not draw it; the url itself never shows. */
+  button?: { label: string; url: string; note?: string | null; fallback?: string | null } | null;
   footer: EmailFooterParts;
   purpose: "marketing" | "transactional";
   /** Owner emails are sent as Servana Studio, without the merchant's socials. */
@@ -209,6 +210,10 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 </td></tr></table>${
           input.button.note?.trim()
             ? `<div class="em-muted" style="padding-top:8px;font-size:13px;color:${LIGHT.muted}">${escapeHtml(input.button.note.trim())}</div>`
+            : ""
+        }${
+          input.button.fallback?.trim()
+            ? `<div style="padding-top:10px;font-size:13px;${WRAP}"><a href="${escapeHtml(url)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline;${WRAP}">${escapeHtml(input.button.fallback.trim())}</a></div>`
             : ""
         }</td></tr>`
       : "";

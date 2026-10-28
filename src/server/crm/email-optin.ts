@@ -1,48 +1,54 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { sql } from "kysely";
 import { EMAIL_CONFIRM_HOURS, EMAIL_PROMO_TEXT_VERSION } from "@/lib/crm/email-optin-text";
-import type { EmailSender, TestList } from "./contracts";
+import type { EmailBrand } from "@/lib/crm/email-html";
+import type { EmailSenderLookup, TestList } from "./contracts";
 import { recordConsent, resolveCustomerId } from "./customers";
 import { inTransaction, type CrmConn } from "./db";
-import { composeEmail } from "./email-envelope";
+import { composeEmail, type EmailIdentity } from "./email-envelope";
 import { emailSuppressions } from "./email-suppression";
 import { emailIdentity } from "./messaging";
-import type { MessageSender } from "./sender";
+import { ProviderError, type MessageSender } from "./sender";
 import { onTestList } from "./test-customers";
 import { applyConsentRequest } from "./unsubscribe";
 
 /*
  * Optional email in "Poin saya" with double opt-in (#630 part a, ADR-080). A guest whose number is
- * verified types an email and may tick the promo box. Nothing is attached then: one confirmation email
- * goes out with a link that works once, for EMAIL_CONFIRM_HOURS. Opening the link's page changes
+ * verified types an email and may tick the promo box. Nothing is attached then: the request is queued and
+ * the send job mails one confirmation with a link that works once, for EMAIL_CONFIRM_HOURS. Opening the link's page changes
  * nothing; its button attaches the address as a verified identity and records the promo choice as
  * consent (source email_confirm). Without that press there is no email identity and no email consent.
  *
- * The guest's answer never says whether the address belongs to someone else: the request answers the
- * same whether the email went or was skipped (another customer's address, a hard bounce, a test
+ * The guest's answer never says whether the address belongs to someone else: the request runs the same
+ * queries, sends nothing and answers the same whether the email will go or is held back (another customer's address, a hard bounce, a test
  * customer's address off the owner's test list, too many requests for the address). Only a SHA-256 of
  * the token is stored. Suppression is never touched here: a confirmed address that complained or
  * bounced still gets no promo.
  */
 
-/** A repeat of the same request inside this window sends nothing new (a double tap, a lost answer). */
+/** A repeat of the same request inside this window queues nothing new (a double tap, a lost answer). */
 export const EMAIL_OPTIN_REPEAT_SECONDS = 60;
 /** Confirmation emails one address gets in an hour, whoever asks: stops one inbox being flooded. */
 export const EMAIL_OPTIN_ADDRESS_PER_HOUR = 3;
+/** Send attempts before a confirmation email is given up (`send_failed`); the guest can ask again. */
+export const EMAIL_OPTIN_MAX_ATTEMPTS = 3;
+/** Unconfirmed requests are kept this long after the link expired, so the page can still say it expired. */
+export const EMAIL_OPTIN_KEEP_DAYS = 30;
+/** How long a claimed request stays with one sender before another run may take it. */
+const SEND_LEASE_MS = 2 * 60_000;
 
 const TOKEN = /^seo_[A-Za-z0-9_-]{43}$/;
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
 export type OptInSkip = "address_taken" | "email_bounced" | "test_customer" | "address_limit" | "send_failed";
 
-/** What the confirmation email needs from outside CRM; the route builds it. */
-export interface OptInMail {
-  sender: MessageSender;
-  /** https origin of the confirmation page (emailPublicBaseUrl). */
-  baseUrl: string;
-  emailSender: EmailSender;
-  /** The owner's test list, read only for a test customer (ADR-079). */
-  testList: () => Promise<TestList>;
+/**
+ * The link's token for one request, derived from the request id with the CRM signing secret, so the send
+ * job can rebuild it while the database keeps only its SHA-256. The label keeps it apart from the
+ * unsubscribe tokens signed with the same secret.
+ */
+export function optInToken(secret: string, requestId: string): string {
+  return `seo_${createHmac("sha256", secret).update(`email-optin.v1.${requestId}`).digest("base64url")}`;
 }
 
 export function confirmLink(baseUrl: string, token: string): string {
@@ -51,17 +57,18 @@ export function confirmLink(baseUrl: string, token: string): string {
 
 /**
  * Starts a double opt-in for `address` (already normalised). Earlier open requests of the customer stop
- * working. Returns when the link expires; the caller tells the guest to check the inbox in every case.
+ * working. It never sends: the request row is the send job (`dispatchEmailOptIns`), so a request whose
+ * email will go and one held back run the same queries and answer alike. Returns when the link expires;
+ * the caller tells the guest to check the inbox in every case.
  */
 export async function requestEmailOptIn(
   db: CrmConn,
   input: { merchantId: string; customerId: string; address: string; wantsPromo: boolean; now: Date },
-  mail: OptInMail,
+  check: { secret: string; testList: () => Promise<TestList> },
 ): Promise<{ expiresAt: Date; repeat: boolean }> {
   const { merchantId, customerId, address, wantsPromo, now } = input;
-  const token = `seo_${randomBytes(32).toString("base64url")}`;
-  const planned = await inTransaction(db, async (trx) => {
-    // One request at a time per customer, so a double tap cannot send two emails.
+  return inTransaction(db, async (trx) => {
+    // One request at a time per customer, so a double tap cannot queue two emails.
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:optin:${customerId}`}, 0))`.execute(trx);
     const customer = await trx
       .selectFrom("crm_customers")
@@ -81,7 +88,7 @@ export async function requestEmailOptIn(
       .limit(1)
       .executeTakeFirst();
     if (open && open.address === address && open.wants_promo === wantsPromo && now.getTime() - open.requested_at.getTime() < EMAIL_OPTIN_REPEAT_SECONDS * 1000) {
-      return { repeat: true as const, expiresAt: open.expires_at };
+      return { repeat: true, expiresAt: open.expires_at };
     }
     await trx
       .updateTable("crm_email_optins")
@@ -92,7 +99,7 @@ export async function requestEmailOptIn(
       .where("replaced_at", "is", null)
       .execute();
 
-    let skipped: OptInSkip | null = null;
+    // Every check is read whatever the others say, so no outcome answers sooner than another.
     const holder = await trx
       .selectFrom("crm_identities")
       .select("customer_id")
@@ -100,7 +107,8 @@ export async function requestEmailOptIn(
       .where("kind", "=", "email")
       .where("value", "=", address)
       .executeTakeFirst();
-    const holderId = holder ? await resolveCustomerId(trx, merchantId, holder.customer_id) : null;
+    // Resolved whether or not someone holds it (the guest's own id stands in), so a free address costs the same read.
+    const holderId = await resolveCustomerId(trx, merchantId, holder?.customer_id ?? customerId);
     const recent = await trx
       .selectFrom("crm_email_optins")
       .select((eb) => eb.fn.countAll<string>().as("n"))
@@ -109,10 +117,18 @@ export async function requestEmailOptIn(
       .where("skipped_reason", "is", null)
       .where("requested_at", ">", new Date(now.getTime() - 3_600_000))
       .executeTakeFirstOrThrow();
-    if (holderId && holderId !== customerId) skipped = "address_taken";
-    else if ((await emailSuppressions(trx, merchantId, address)).hardBounce) skipped = "email_bounced";
-    else if (customer.is_test && !onTestList(await mail.testList(), "email", address)) skipped = "test_customer";
-    else if (Number(recent.n) >= EMAIL_OPTIN_ADDRESS_PER_HOUR) skipped = "address_limit";
+    const suppressed = await emailSuppressions(trx, merchantId, address);
+    const testList = await check.testList();
+    const skipped: OptInSkip | null =
+      holder && holderId && holderId !== customerId
+        ? "address_taken"
+        : suppressed.hardBounce
+          ? "email_bounced"
+          : customer.is_test && !onTestList(testList, "email", address)
+            ? "test_customer"
+            : Number(recent.n) >= EMAIL_OPTIN_ADDRESS_PER_HOUR
+              ? "address_limit"
+              : null;
 
     const id = randomUUID();
     const expiresAt = new Date(now.getTime() + EMAIL_CONFIRM_HOURS * 3_600_000);
@@ -126,56 +142,122 @@ export async function requestEmailOptIn(
         wants_promo: wantsPromo,
         text_version: EMAIL_PROMO_TEXT_VERSION,
         source: "poin_saya",
-        token_hash: sha256(token),
+        token_hash: sha256(optInToken(check.secret, id)),
         requested_at: now,
         expires_at: expiresAt,
+        send_after: now,
         skipped_reason: skipped,
       })
       .execute();
-    return { repeat: false as const, id, expiresAt, skipped };
+    return { repeat: false, expiresAt };
   });
-  if (planned.repeat) return { expiresAt: planned.expiresAt, repeat: true };
-  if (!planned.skipped) {
-    // Sent after the commit, so a slow provider holds no lock; the row id is the provider's idempotency key.
-    const identity = await emailIdentity(db, mail.emailSender, merchantId, customerId);
-    const name = identity.senderName;
-    const link = confirmLink(mail.baseUrl, token);
-    const subject = `Konfirmasi email kamu untuk ${name}`;
-    const body = [
-      `Kamu menambahkan email ini di Poin saya ${name}. Tekan tombol di bawah untuk mengonfirmasinya.`,
-      wantsPromo ? `Setelah dikonfirmasi, kamu menerima promo dan kabar dari ${name} lewat email. Kamu bisa berhenti kapan saja.` : null,
-      `Tautan berlaku ${EMAIL_CONFIRM_HOURS} jam: ${link}`,
-      "Kalau kamu tidak merasa menambahkan email ini, abaikan saja. Email ini tidak akan terhubung ke akun mana pun.",
-    ]
-      .filter(Boolean)
-      .join("\n\n");
-    const built = composeEmail({
-      purpose: "transactional",
-      subject,
-      body,
-      identity,
-      unsubscribe: null,
-      brand: mail.emailSender.brand,
-      button: { label: "Konfirmasi email", url: link },
-    });
+}
+
+/** What the send job needs from outside CRM; the tick and the request route build it. */
+export interface OptInDispatch {
+  sender: MessageSender | null;
+  emailSender: EmailSenderLookup;
+  /** https origin of the confirmation page (emailPublicBaseUrl). */
+  baseUrl: string | null;
+  /** CRM_UNSUBSCRIBE_SECRET (unsubscribeSecret). */
+  secret: string | null;
+}
+
+/** The confirmation email for one request. The HTML shows the button, never the long link; the text part needs it. */
+export function optInEmail(input: { name: string; wantsPromo: boolean; link: string; identity: EmailIdentity; brand: EmailBrand | null | undefined }) {
+  const { name } = input;
+  const subject = `Konfirmasi email kamu untuk ${name}`;
+  const body = [
+    `Kamu menambahkan email ini di Poin saya ${name}. Tekan tombol di bawah untuk mengonfirmasinya.`,
+    input.wantsPromo ? `Setelah dikonfirmasi, kamu menerima promo dan kabar dari ${name} lewat email. Kamu bisa berhenti kapan saja.` : null,
+    `Tautan berlaku ${EMAIL_CONFIRM_HOURS} jam.`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  const built = composeEmail({
+    purpose: "transactional",
+    subject,
+    body,
+    identity: input.identity,
+    unsubscribe: null,
+    brand: input.brand,
+    button: { label: "Konfirmasi email", url: input.link, fallback: "Tombol tidak bisa ditekan? Buka tautan konfirmasi" },
+    reason: `Email ini dikirim karena alamat ini ditambahkan di Poin saya ${name}. Kalau bukan kamu yang minta, abaikan email ini. Tidak ada yang berubah.`,
+  });
+  return { subject, ...built };
+}
+
+/**
+ * Sends the confirmation emails that are due: not held back, not sent, still open and unexpired. Rows are
+ * claimed with SKIP LOCKED and a lease, so the tick and the request's after-response nudge never take one
+ * together; the request id is also the provider's idempotency key. A failed send is retried with backoff
+ * and marked `send_failed` after EMAIL_OPTIN_MAX_ATTEMPTS.
+ */
+export async function dispatchEmailOptIns(db: CrmConn, deps: OptInDispatch, now: Date, limit = 50): Promise<{ sent: number; failed: number }> {
+  const { sender, baseUrl, secret } = deps;
+  if (!sender?.channels.includes("email") || !baseUrl || !secret) return { sent: 0, failed: 0 };
+  const due = await inTransaction(db, async (trx) => {
+    const rows = await trx
+      .selectFrom("crm_email_optins")
+      .select(["id", "merchant_id", "customer_id", "address", "wants_promo", "attempts"])
+      .where("sent_at", "is", null)
+      .where("skipped_reason", "is", null)
+      .where("confirmed_at", "is", null)
+      .where("replaced_at", "is", null)
+      .where("expires_at", ">", now)
+      .where("send_after", "<=", now)
+      .orderBy("send_after")
+      .limit(limit)
+      .forUpdate()
+      .skipLocked()
+      .execute();
+    if (rows.length) {
+      await trx
+        .updateTable("crm_email_optins")
+        .set({ send_after: new Date(now.getTime() + SEND_LEASE_MS) })
+        .where("id", "in", rows.map((r) => r.id))
+        .execute();
+    }
+    return rows;
+  });
+  let sent = 0;
+  let failed = 0;
+  for (const row of due) {
     try {
-      const sent = await mail.sender.send({
-        id: planned.id,
+      const info = await deps.emailSender(row.merchant_id);
+      const identity = await emailIdentity(db, info, row.merchant_id, row.customer_id);
+      const email = optInEmail({ name: identity.senderName, wantsPromo: row.wants_promo, link: confirmLink(baseUrl, optInToken(secret, row.id)), identity, brand: info.brand });
+      const result = await sender.send({
+        id: row.id,
         channel: "email",
-        to: address,
-        subject,
-        body: built.text,
+        to: row.address,
+        subject: email.subject,
+        body: email.text,
         purpose: "transactional",
-        email: { fromName: name, headers: built.headers, html: built.html },
+        email: { fromName: identity.senderName, headers: email.headers, html: email.html },
       });
-      await db.updateTable("crm_email_optins").set({ sent_at: new Date(), provider_message_id: sent.providerMessageId.slice(0, 200) }).where("id", "=", planned.id).execute();
+      await db
+        .updateTable("crm_email_optins")
+        .set({ sent_at: now, attempts: row.attempts + 1, provider_message_id: result.providerMessageId.slice(0, 200) })
+        .where("id", "=", row.id)
+        .execute();
+      sent++;
     } catch (error) {
-      // The guest is told the same as on success and can ask again; the provider log, which holds the link, is not kept.
-      await db.updateTable("crm_email_optins").set({ skipped_reason: "send_failed" }).where("id", "=", planned.id).execute();
-      console.error(`email confirmation for merchant ${merchantId} was not sent`, error instanceof Error ? error.message : "send failed");
+      // The provider log holds the link, so it is not kept; only the attempt and the outcome are.
+      const attempts = row.attempts + 1;
+      const giveUp = attempts >= EMAIL_OPTIN_MAX_ATTEMPTS || (error instanceof ProviderError && !error.retryable);
+      await db
+        .updateTable("crm_email_optins")
+        .set({ attempts, send_after: new Date(now.getTime() + 2 ** attempts * 60_000), ...(giveUp ? { skipped_reason: "send_failed" as const } : {}) })
+        .where("id", "=", row.id)
+        .execute();
+      if (giveUp) {
+        failed++;
+        console.error(`email confirmation for merchant ${row.merchant_id} was not sent`, error instanceof Error ? error.message : "send failed");
+      }
     }
   }
-  return { expiresAt: planned.expiresAt, repeat: false };
+  return { sent, failed };
 }
 
 export type OptInLinkState = "ready" | "confirmed" | "expired" | "replaced" | "invalid" | "address_taken";
@@ -278,7 +360,7 @@ export interface EmailOptInStatus {
   /** Where an email promo goes: the customer's verified email first, then the newest. */
   address: string | null;
   /** The latest request still waiting for its link, newer than the latest consent change. */
-  pending: { address: string; wantsPromo: boolean; requestedAt: Date; expiresAt: Date; expired: boolean; skippedReason: string | null } | null;
+  pending: { address: string; wantsPromo: boolean; requestedAt: Date; expiresAt: Date; expired: boolean; skippedReason: string | null; sentAt: Date | null } | null;
   /** The latest email consent row. */
   consent: { granted: boolean; source: string; recordedAt: Date } | null;
 }
@@ -305,7 +387,7 @@ export async function emailOptInStatus(db: CrmConn, merchantId: string, customer
       .executeTakeFirst(),
     db
       .selectFrom("crm_email_optins")
-      .select(["address", "wants_promo", "requested_at", "expires_at", "skipped_reason"])
+      .select(["address", "wants_promo", "requested_at", "expires_at", "skipped_reason", "sent_at"])
       .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("confirmed_at", "is", null)
@@ -327,6 +409,7 @@ export async function emailOptInStatus(db: CrmConn, merchantId: string, customer
           expiresAt: request.expires_at,
           expired: request.expires_at <= now,
           skippedReason: request.skipped_reason,
+          sentAt: request.sent_at,
         }
       : null;
   return {
@@ -337,11 +420,60 @@ export async function emailOptInStatus(db: CrmConn, merchantId: string, customer
   };
 }
 
-/** Studio's three states (and none yet): a pending request shows until it is confirmed or promos are on. */
-export function emailStatusKind(status: EmailOptInStatus): "active" | "pending" | "stopped" | "none" {
+export type EmailStatusKind = "active" | "pending" | "stopped" | "linked" | "none";
+
+/**
+ * Studio's states: Aktif, Belum dikonfirmasi, Berhenti, and "Email terhubung" for an address confirmed
+ * without the promo box (never asked for promos, so nothing stopped). A pending request shows until it is
+ * confirmed or promos are on.
+ */
+export function emailStatusKind(status: EmailOptInStatus): EmailStatusKind {
   if (status.promo === "active") return "active";
   if (status.pending) return "pending";
-  return status.promo;
+  if (status.promo === "stopped") return "stopped";
+  return status.address ? "linked" : "none";
+}
+
+export const EMAIL_STATUS_LABELS: Record<EmailStatusKind, { label: string; tone: "good" | "warn" | "bad" | "" }> = {
+  active: { label: "Aktif", tone: "good" },
+  pending: { label: "Belum dikonfirmasi", tone: "warn" },
+  stopped: { label: "Berhenti", tone: "bad" },
+  linked: { label: "Email terhubung", tone: "" },
+  none: { label: "Belum ada izin", tone: "" },
+};
+
+/** The line under Studio's email chip. `show` masks the address for staff who may not see it in full. */
+export function emailStatusNote(
+  status: EmailOptInStatus,
+  fmt: { show: (address: string) => string; date: (at: Date) => string; dateTime: (at: Date) => string },
+): string {
+  const kind = emailStatusKind(status);
+  const { pending, consent } = status;
+  if (kind === "pending" && pending) {
+    return [
+      fmt.show(pending.address),
+      pending.expired ? `tautan kedaluwarsa ${fmt.dateTime(pending.expiresAt)}` : `tautan berlaku sampai ${fmt.dateTime(pending.expiresAt)}`,
+      pending.skippedReason
+        ? `email konfirmasi tidak dikirim: ${OPTIN_SKIP_LABELS[pending.skippedReason as OptInSkip] ?? pending.skippedReason}`
+        : pending.sentAt
+          ? null
+          : "email konfirmasi menunggu dikirim",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  const blockedLine = kind === "stopped" && (!consent || consent.granted) ? "alamat menolak email atau menandai spam" : null;
+  if (consent) {
+    return [
+      status.address ? fmt.show(status.address) : null,
+      `${consent.granted ? "setuju" : "berhenti"} ${fmt.date(consent.recordedAt)} lewat ${CONSENT_SOURCE_LABELS[consent.source] ?? consent.source}`,
+      blockedLine,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (kind === "linked" && status.address) return `${fmt.show(status.address)} · email terhubung, promo email tidak dipilih`;
+  return blockedLine ?? "Tamu bisa mengisi email dan memilih mau terima promo di Poin saya";
 }
 
 /** Studio's words for why a confirmation email did not go (staff may see this; the guest never does). */
@@ -357,6 +489,7 @@ export const OPTIN_SKIP_LABELS: Record<OptInSkip, string> = {
 export const CONSENT_SOURCE_LABELS: Record<string, string> = {
   email_confirm: "konfirmasi email dari Poin saya",
   unsubscribe: "berhenti langganan",
+  poin_saya: "berhenti dari Poin saya",
   studio: "Studio",
   checkout: "checkout",
   kiosk: "kiosk",
@@ -364,12 +497,12 @@ export const CONSENT_SOURCE_LABELS: Record<string, string> = {
   import: "impor",
 };
 
-/** Deletes requests nobody confirmed a day after their link expired; a confirmed one stays as the consent record. */
+/** Deletes requests nobody confirmed EMAIL_OPTIN_KEEP_DAYS after their link expired; a confirmed one stays as the consent record. */
 export async function purgeEmailOptIns(db: CrmConn, now: Date): Promise<number> {
   const result = await db
     .deleteFrom("crm_email_optins")
     .where("confirmed_at", "is", null)
-    .where("expires_at", "<", new Date(now.getTime() - 86_400_000))
+    .where("expires_at", "<", new Date(now.getTime() - EMAIL_OPTIN_KEEP_DAYS * 86_400_000))
     .executeTakeFirst();
   return Number(result.numDeletedRows);
 }

@@ -204,7 +204,7 @@ export async function refreshCustomerTotals(db: CrmConn, customerId: string): Pr
 }
 
 export type ConsentChannel = "whatsapp" | "email";
-export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import" | "email_confirm";
+export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import" | "email_confirm" | "poin_saya";
 
 export async function recordConsent(
   db: CrmConn,

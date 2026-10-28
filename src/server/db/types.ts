@@ -306,6 +306,7 @@ export interface CrmEmailEvents {
 
 export interface CrmEmailOptins {
   address: string;
+  attempts: Generated<number>;
   confirmed_at: Timestamp | null;
   customer_id: string;
   expires_at: Timestamp;
@@ -314,6 +315,7 @@ export interface CrmEmailOptins {
   provider_message_id: string | null;
   replaced_at: Timestamp | null;
   requested_at: Generated<Timestamp>;
+  send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
   skipped_reason: string | null;
   source: string;

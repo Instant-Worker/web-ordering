@@ -55,7 +55,7 @@ function pauseNextSessionRead() {
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { runCrmTick } = await import("@/server/crm-bridge");
-const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, requestGuestEmail, stopGuestEmailPromo, verifyGuest } = await import("@/server/order/loyalty");
+const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, requestGuestEmail, sendDueEmailConfirmations, stopGuestEmailPromo, verifyGuest } = await import("@/server/order/loyalty");
 const { confirmEmailOptIn } = await import("@/server/crm/email-optin");
 const { MEMBER_TOKEN_TTL_SECONDS, redeemMemberToken } = await import("@/server/crm/members");
 const { loadSenderNames } = await import("@/server/crm-bridge");
@@ -867,11 +867,15 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
   });
 
   describe("the optional email in Poin saya (#630, ADR-080)", () => {
-    const env = { SITE_URL: "https://servana.example.id" };
+    const env = { SITE_URL: "https://servana.example.id", CRM_UNSUBSCRIBE_SECRET: "uji-rahasia-tanda-tangan-crm-630-panjangnya-cukup" };
     const mailbox = new FakeMessageSender({ channels: ["email"] });
     const linkOf = () => /(seo_[A-Za-z0-9_-]{43})/.exec(mailbox.sent.at(-1)!.body)![1];
-    const ask = (token: string, email: unknown, promo: unknown, now = NOON, sender: MessageSender | null = mailbox, envFor = env) =>
-      requestGuestEmail(db, SLUG, TAKEAWAY, token, { email, promo, ip: nextIp() }, sender, now, envFor);
+    /** The request, then the send job the route runs after its answer (ADR-080). */
+    const ask = async (token: string, email: unknown, promo: unknown, now = NOON, sender: MessageSender | null = mailbox, envFor: Record<string, string> = env) => {
+      const answer = await requestGuestEmail(db, SLUG, TAKEAWAY, token, { email, promo, ip: nextIp() }, sender, now, envFor);
+      await sendDueEmailConfirmations(db, sender, now, envFor);
+      return answer;
+    };
     const view = (token: string, now = NOON) => loyaltyView(db, SLUG, TAKEAWAY, token, true, now, true);
 
     it("is offered only to a verified member, and only where a confirmation email can go", async () => {
@@ -893,7 +897,9 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(await loyaltyError(ask(unverified.token, "rani@contoh.id", true))).toMatchObject({ code: "verification_required" });
       // No email sender, or no https page for the link.
       expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, whatsapp))).toMatchObject({ code: "email_unavailable" });
-      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, mailbox, { SITE_URL: "http://servana.example.id" }))).toMatchObject({ code: "email_unavailable" });
+      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, mailbox, { ...env, SITE_URL: "http://servana.example.id" }))).toMatchObject({ code: "email_unavailable" });
+      // Nor without the secret the link's token is signed with.
+      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, mailbox, { SITE_URL: env.SITE_URL }))).toMatchObject({ code: "email_unavailable" });
     });
 
     it("validates the email and the promo box at the boundary", async () => {
@@ -913,14 +919,24 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const customerId = await member(phone);
       await recordConsent(crm, MERCHANT, customerId, "whatsapp", false, "checkout", null, NOON);
       const token = await signIn(phone);
-      const answer = await ask(token, "  Rani.Putri@Contoh.ID ", true);
+      // The answer never waits on the provider: nothing is sent until the job runs after it.
+      const sentBefore = mailbox.sent.length;
+      const answer = await requestGuestEmail(db, SLUG, TAKEAWAY, token, { email: "  Rani.Putri@Contoh.ID ", promo: true, ip: nextIp() }, mailbox, NOON, env);
+      expect(mailbox.sent).toHaveLength(sentBefore);
       expect(answer.address).toBe("ra***@contoh.id");
+      await sendDueEmailConfirmations(db, mailbox, NOON, env);
       expect(mailbox.sent.at(-1)!.to).toBe("rani.putri@contoh.id");
       expect((await view(token)).email).toEqual({ status: "pending", address: "ra***@contoh.id" });
       expect(await confirmEmailOptIn(crm, linkOf(), minutes(5))).toMatchObject({ state: "confirmed" });
       expect((await view(token, minutes(6))).email).toEqual({ status: "promo", address: "ra***@contoh.id" });
       await stopGuestEmailPromo(db, SLUG, TAKEAWAY, token, nextIp(), minutes(7));
       expect((await view(token, minutes(8))).email).toEqual({ status: "no_promo", address: "ra***@contoh.id" });
+      // The stop is recorded as Poin saya's, not as an unsubscribe link (Hermes on #649).
+      const emailConsent = await db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).where("channel", "=", "email").orderBy("id").execute();
+      expect(emailConsent).toEqual([
+        { granted: true, source: "email_confirm" },
+        { granted: false, source: "poin_saya" },
+      ]);
       const whatsappConsent = await db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).where("channel", "=", "whatsapp").execute();
       expect(whatsappConsent).toEqual([{ granted: false, source: "checkout" }]);
     });
