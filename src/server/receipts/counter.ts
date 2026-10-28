@@ -33,7 +33,7 @@ export async function sendReceiptAtCounter(
   ctx: CounterContext,
   input: { orderId: string; phone?: string; orderPhone?: boolean },
   env: Record<string, string | undefined> = process.env,
-): Promise<{ orderId: string; phone: string; receipt: CounterReceiptOutcome }> {
+): Promise<{ orderId: string; phone: string; receipt: CounterReceiptOutcome; numberKept?: boolean }> {
   requirePermission(ctx.actor, "order.create");
   const merchantId = ctx.device.merchantId;
   const order = await ctx.db
@@ -59,11 +59,15 @@ export async function sendReceiptAtCounter(
   if (!phone) {
     throw new CounterError("invalid_input", input.orderPhone ? "Pesanan ini belum punya nomor HP. Ketik nomornya." : "Isi nomor HP dulu.", { field: "phone" });
   }
-  // A number the guest proved stays the order's (QA M1 on #610): the struk still goes to the number
-  // typed, but the points stay with the proven one. Any other change is the cashier's, an event, and a
-  // replacement an audit row too.
+  // A number the guest proved stays the order's (QA M1 on #610), and so does one on an order that is
+  // completed already (its points are earned): the struk still goes to the number typed, the points stay
+  // where they are, and the answer says so (`numberKept`). Giving an order with no number its first one,
+  // or replacing an unproven one before completion, is the cashier's: an event, and a replacement an
+  // audit row too.
   const proven = order.customer_phone_origin !== null && PROVEN_ORIGINS.has(order.customer_phone_origin);
-  if (order.customer_phone !== phone && !(proven && order.customer_phone)) {
+  const locked = Boolean(order.customer_phone) && (proven || order.status === "completed");
+  const numberKept = order.customer_phone !== phone && locked;
+  if (order.customer_phone !== phone && !locked) {
     // The order's CRM trigger announces the change, so the relay reads the new number.
     await ctx.db.updateTable("orders").set({ customer_phone: phone, customer_phone_origin: "cashier" }).where("id", "=", order.id).execute();
     await recordCustomerNumberEvent(ctx, {
@@ -75,7 +79,7 @@ export async function sendReceiptAtCounter(
     });
   }
   const shown = input.orderPhone ? maskPhone(phone) : phone;
-  const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: shown, receipt });
+  const answer = (receipt: CounterReceiptOutcome) => ({ orderId: order.id, phone: shown, receipt, ...(numberKept ? { numberKept: true as const } : {}) });
   if (gate === "whatsapp_off") return answer("unavailable");
   // Said as what it is, not as a problem with the guest's number (review 5599866030).
   if (gate === "table_bill") return answer("table_bill");

@@ -1457,7 +1457,8 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         const typedFirst = nextPhone();
         const typed = await cartOrder(typedFirst);
         await serveAndPay(proven, Number((await order(proven)).grand_total));
-        await serveAndPay(typed, 40_000);
+        // Paid but still in the kitchen: not completed, so its typed number is not locked yet.
+        await payCash(typed, 40_000);
         const other = nextPhone();
         for (const id of [proven, typed]) await call("POST", `orders/${id}/receipt`, { phone: localForm(other) });
         expect(await originOf(proven)).toEqual({ customer_phone: guest, customer_phone_origin: "guest_proven" });
@@ -1465,6 +1466,29 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         expect(await originOf(typed)).toEqual({ customer_phone: other, customer_phone_origin: "cashier" });
         expect((await numberEvents(typed)).at(-1)).toEqual({ source: "receipt", phone_masked: maskPhone(other), previous_phone_masked: maskPhone(typedFirst) });
         expect(await audits(typed)).toHaveLength(1);
+      },
+    },
+    {
+      row: "Q4c \"Nomor lain\" on a completed order: its number stays (points earned) and the answer says so; an order with no number still takes its first",
+      run: async () => {
+        const first = nextPhone();
+        const earned = await member(first);
+        const done = await cartOrder(first);
+        await serveAndPay(done, 40_000);
+        const other = nextPhone();
+        const kept = await call("POST", `orders/${done}/receipt`, { phone: localForm(other) });
+        expect(kept).toMatchObject({ phone: other, numberKept: true });
+        expect((await order(done)).customer_phone).toBe(first);
+        expect(await audits(done)).toEqual([]);
+        await runCrmTick(db, clock);
+        expect(await pointsOf(earned)).toBe(4);
+        // No number yet: the first one is the cashier's to give, as the Lunas field always did.
+        const bare = await newOrder();
+        await serveAndPay(bare, 40_000);
+        const answer = await call("POST", `orders/${bare}/receipt`, { phone: localForm(other) });
+        expect(answer.numberKept).toBeUndefined();
+        expect((await order(bare)).customer_phone).toBe(other);
+        expect((await numberEvents(bare)).at(-1)).toEqual({ source: "receipt", phone_masked: maskPhone(other), previous_phone_masked: null });
       },
     },
     {

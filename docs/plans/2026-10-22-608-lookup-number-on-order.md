@@ -52,3 +52,18 @@ PM approved the rule: earning and the receipt need no proof, seeing points and u
 | E4 | Two given and one number no cashier gave (a guest's own) | nothing |
 | E5 | Two paid and one open | nothing |
 | DOM N8–N8c | Typed 0812…, +62…, unfinished | full number tied to the field before Cari, nothing sent; nothing for an unfinished number |
+
+## QA M1 and Hermes review (same PR)
+
+Rules: a proven number is replaced only by proof of the new number; an unproven one only after the confirm (`replace: true`); every replacement writes an event and an audit row; the earning WhatsApp goes only to a proven number; the Indonesian mobile format is Counter-only. Origin lives in `orders.customer_phone_origin` (migration 0099). PosScreen holds the panel number so save-without-paying and send-to-table carry it. An order counts for the earning flag in the shift that gave the number and in the shift of its payment.
+
+| Row | Case | Expected |
+|---|---|---|
+| Q1 | Proven number, Cari with another | `409 proven_number`, nothing changed |
+| Q2 | Unproven number, no `replace` / with `replace` | `409 replace_confirm` / replaced, event and audit |
+| Q3 | Replacement by proof of the new number | replaced, origin `counter_proven` |
+| Q4, Q4b, Q4c | Earning WhatsApp; "Nomor lain" on proven, typed and completed orders | thank-you only for proven; completed keeps its number |
+| Q5, Q6 | Guest voucher refusal text; foreign or short number at Counter | cashier sentence; `400` |
+| R1, R2 | Number given in one shift, paid in the next | flagged in both |
+| DOM Q1–Q5, P1–P5 | Panel confirm and kept number; PosScreen save, send to table, pay | number sent each time |
+

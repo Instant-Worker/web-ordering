@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { AUTOMATION_SWITCHES, listAutomationSwitches, switchAutomation } from "@/server/crm/automation-switches";
-import { identifyCustomer } from "@/server/crm/customers";
+import { identifyCustomer, markVerified } from "@/server/crm/customers";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { AUTOMATION_TRIGGERS, onOrderApplied } from "@/server/crm/messaging";
 import { STARTER_PRESETS } from "@/server/crm/starter";
@@ -85,6 +85,8 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
     const shop = await seedMerchant(db, "kedai-tanpa-wa");
     await switchAutomation(crm, shop.merchantId, "first_order", true);
     const customer = (await identifyCustomer(crm, shop.merchantId, { phone: "0812-7000-0001", name: "Sari" }, NOW))!.customerId;
+    // The first-order thank-you is an earning message: it goes only to a number proven at some point (#610).
+    await markVerified(crm, shop.merchantId, customer, "phone", NOW, async () => true);
     const fire = () => inTransaction(crm, (trx) => onOrderApplied(trx, { merchantId: shop.merchantId, customerId: customer, firstOrder: true, upgradedToTierIds: [], now: NOW }));
     const messages = () => crm.selectFrom("crm_messages").select("status").where("merchant_id", "=", shop.merchantId).execute();
 

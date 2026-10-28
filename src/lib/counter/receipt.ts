@@ -26,17 +26,24 @@ const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) =
 };
 
 /**
+ * The struk went to a number typed, but the order kept its own (proved by the guest, or completed with its
+ * points earned; QA M1 on #610): "dicatat untuk poin" would not be true, so it says where the points are.
+ */
+export const KEPT_NOTE = "Poin tetap di nomor pesanan.";
+const keptNote = (note: string, kept: boolean | undefined) => (kept ? `${note.replace(/ ?Nomor (tetap )?dicatat untuk poin\./, "").trim()} ${KEPT_NOTE}`.trim() : note);
+
+/**
  * "Kirim struk ke WA (no. HP)" on the Lunas screen (#402): one field for the receipt and the points.
  * `available` is the snapshot's `whatsappReceipt.available`; without it the button only saves the
  * number. `outcome` is the server's answer for the number in the field: once there is one, Kirim is off
  * until the number changes, so a second tap cannot look like a second receipt (#595). After `failed`
  * Kirim stays on, so the cashier can try again.
  */
-export function receiptField(input: { typed: string; available: boolean; online: boolean; outcome?: ReceiptOutcome }) {
+export function receiptField(input: { typed: string; available: boolean; online: boolean; outcome?: ReceiptOutcome; numberKept?: boolean }) {
   const phone = input.typed.trim() ? normalizeMobilePhone(input.typed) : null;
   const invalid = input.typed.trim() !== "" && phone === null;
   const note = input.outcome && phone
-    ? OUTCOME_NOTE[input.outcome](nationalPhone(phone), input.available)
+    ? keptNote(OUTCOME_NOTE[input.outcome](nationalPhone(phone), input.available), input.numberKept)
     : !input.online
       ? "Perlu internet untuk kirim struk."
       : input.available
