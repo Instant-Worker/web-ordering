@@ -1,6 +1,17 @@
-import { describe, expect, it } from "vitest";
-import { shortRequiredGroups } from "@/server/menu/choice-availability";
+import { describe, expect, it, vi } from "vitest";
+import { choicesShortAt, shortRequiredGroups } from "@/server/menu/choice-availability";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
 import type { TreeOptionRow, TreeRows } from "@/server/order/menu-tree";
+
+// Every branch's required group is empty, so the only thing left to decide is which branches are asked.
+vi.mock("@/server/order/modifier-rows", () => ({
+  loadModifierRows: async () => ({
+    groupsByDish: new Map([["nasi", [{ id: "pedas", parent_dish_id: "nasi", name: "Level pedas", name_en: null, min_select: 1, max_select: 1 }]]]),
+    optionsByGroup: new Map([["pedas", []]]),
+    maxDepth: 1,
+  }),
+}));
 
 const option = (id: string, group: string, available: boolean | null = null): TreeOptionRow => ({
   id,
@@ -36,5 +47,22 @@ describe("shortRequiredGroups", () => {
 
   it("says nothing while one option of each required group is left", () => {
     expect(shortRequiredGroups("nasi", rows([false, true, false], [false]), 1)).toEqual([]);
+  });
+});
+
+// #567: a branch that does not sell the item is not named in its "required group is empty" warning.
+describe("choicesShortAt", () => {
+  const db = {} as Kysely<DB>;
+  const stores = [
+    { storeId: "kemang", storeName: "Kemang", channel: "dine_in" },
+    { storeId: "tebet", storeName: "Tebet", channel: "dine_in" },
+  ];
+
+  it("names every branch asked", async () => {
+    expect((await choicesShortAt(db, "m", "nasi", stores)).map((s) => s.storeName)).toEqual(["Kemang", "Tebet"]);
+  });
+
+  it("leaves out a branch that does not sell the item", async () => {
+    expect((await choicesShortAt(db, "m", "nasi", stores, new Set(["tebet"]))).map((s) => s.storeName)).toEqual(["Kemang"]);
   });
 });
