@@ -327,7 +327,7 @@ export async function runCrmTick(
  * off would never get one. Idempotent: a session with a receipt row on any order, or with no valid
  * carrier, is left alone, and a repeat is deduped by CRM. Returns how many bills it applied.
  */
-export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: Record<string, string | undefined> = process.env): Promise<number> {
+export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: Record<string, string | undefined> = process.env, limit = 200): Promise<number> {
   if (!whatsAppReceiptsAvailable(env) || !webReceiptsFollowSetting()) return 0;
   const since = new Date(now.getTime() - 24 * 3600_000);
   const sessions = await db
@@ -353,10 +353,10 @@ export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: R
         ),
       ),
     )
-    // Newest payment first: if more than the limit wait, the ones nearest the end of their day go first.
-    .orderBy(sql`(select max(po.paid_at) from orders po where po.table_session_id = t.id)`, "desc")
+    // Oldest payment first: if more than the limit wait, the ones nearest the end of their day go first.
+    .orderBy(sql`(select max(po.paid_at) from orders po where po.table_session_id = t.id)`, "asc")
     .orderBy("t.id")
-    .limit(200)
+    .limit(limit)
     .execute();
   let applied = 0;
   for (const session of sessions) {

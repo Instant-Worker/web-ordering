@@ -7,6 +7,8 @@ import { orderReceiptGate } from "./state";
 export interface DueReceipt {
   phone: string;
   link: string;
+  /** A table bill's struk: how the message names the bill, and the bill's total (not the carrier order's). */
+  bill?: { label: string; total: number };
 }
 
 const GUEST_SOURCES = ["web", "qr_table"];
@@ -99,13 +101,34 @@ export async function dueReceipts(
     .where("created_at", ">", since)
     .orderBy("created_at")
     .execute();
-  const due: DueReceipt[] = asked.map((row) => ({ phone: row.phone, link: counterReceiptLink(base, merchant.slug, row.token) }));
+  const bill = gate === "table_bill" && order.tableSessionId ? await billLabel(db, order.storeId, order.tableSessionId) : undefined;
+  const due: DueReceipt[] = asked.map((row) => ({ phone: row.phone, link: counterReceiptLink(base, merchant.slug, row.token), ...(bill ? { bill } : {}) }));
   if (gate === "due" && !due.some((r) => r.phone === order.phone) && (await guestsOwn())) {
     due.push({ phone: order.phone!, link: statusPageLink(base, merchant.slug, order.id) });
   }
   return due;
 }
 
+
+/** "bill Meja 1, 3 pesanan" and the bill's total, as the WhatsApp text names the bill (orders that went ahead, no test order). */
+async function billLabel(db: Kysely<DB>, storeId: string, sessionId: string): Promise<{ label: string; total: number } | undefined> {
+  const session = await db
+    .selectFrom("table_sessions as t")
+    .innerJoin("dining_tables as d", "d.id", "t.table_id")
+    .select(["d.code", "t.grand_total"])
+    .where("t.id", "=", sessionId)
+    .where("t.store_id", "=", storeId)
+    .executeTakeFirst();
+  if (!session) return undefined;
+  const count = await db
+    .selectFrom("orders")
+    .select((eb) => eb.fn.countAll<string>().as("n"))
+    .where("table_session_id", "=", sessionId)
+    .where("is_test", "=", false)
+    .where("status", "<>", "cancelled")
+    .executeTakeFirstOrThrow();
+  return { label: `bill Meja ${session.code}, ${Number(count.n)} pesanan`, total: Number(session.grand_total) };
+}
 
 /**
  * The order that carries a table bill's struk, or null: the bill is paid in full (settled at the
