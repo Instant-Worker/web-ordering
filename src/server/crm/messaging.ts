@@ -19,7 +19,7 @@ import { ProviderError, ProviderNotConfigured, type MessageChannel, type Message
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
 import { withStopLine } from "./wa-guard";
-import { promoTurnAllowed, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 import { notTestCustomer, onTestList } from "./test-customers";
@@ -1751,6 +1751,9 @@ export async function dispatchDueMessages(
       if ((blocked === "promo_expired" || blocked === "test_customer") && message.voucher_id) {
         await db.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", message.merchant_id).where("id", "=", message.voucher_id).where("status", "=", "active").execute();
       }
+      // A guarded WhatsApp promo only comes here through the number's turn. A test copy held for an
+      // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
+      if (blocked === "test_customer" && guard && message.channel === "whatsapp" && message.purpose === "marketing") await returnPromoTurn(db, guard, now);
       continue;
     }
     let body = message.body ?? "";

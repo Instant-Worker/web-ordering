@@ -30,9 +30,19 @@ export function promoSendBlock(state: {
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 
-/** The owner's test customers a promo also goes to, apart from the guests' count (ADR-079). */
-export function promoTestNote(tests: number): string {
+/**
+ * The owner's test customers a promo also goes to, apart from the guests' count (ADR-079). With no
+ * guest in the group it says so plainly instead of "Tidak ada penerima" over a send that still goes.
+ */
+export function promoTestNote(tests: number, audience: number): string {
+  if (audience === 0) return `Belum ada tamu yang cocok. Salinan uji tetap dikirim ke ${count(tests)} pelanggan uji, hanya ke alamat di daftar uji.`;
   return `Juga dikirim ke ${count(tests)} pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.`;
+}
+
+/** The send button for a send now: guests, or the test copies alone when no guest matches (ADR-079). */
+export function promoSendNowLabel(audience: number, tests: number): string {
+  if (audience === 0 && tests > 0) return `Kirim salinan uji ke ${count(tests)} pelanggan uji`;
+  return `Kirim sekarang ke ${count(audience)} orang`;
 }
 
 /**

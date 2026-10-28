@@ -23,7 +23,7 @@ import { campaignReport, dispatchDueMessages, enqueueMessage, getTemplate, listC
 import { promoSendState } from "@/server/crm/quick-promo";
 import { reachRefusal, scheduleCampaign } from "@/server/crm/send-reach";
 import { waGuardConfig } from "@/server/crm/wa-guard";
-import { promoTestNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { promoSendNowLabel, promoTestNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
@@ -87,8 +87,15 @@ describe("the promo screen counts guests, and says the test customers apart (QA 
     const sheet = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
     expect(sheet).toMatch(/const audience = measure \? group\.audience : group\.audience \+ group\.heldOut;/);
     expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ group\.tests,/);
-    expect(sheet).toMatch(/\{group\.tests > 0 && <p[^>]*>\{promoTestNote\(group\.tests\)\}<\/p>\}/);
-    expect(promoTestNote(2)).toBe("Juga dikirim ke 2 pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.");
+    expect(sheet).toMatch(/\{group\.tests > 0 && <p[^>]*>\{promoTestNote\(group\.tests, audience\)\}<\/p>\}/);
+    expect(promoTestNote(2, 5)).toBe("Juga dikirim ke 2 pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.");
+    // No guest matches: plain words for a send that still goes, never "Tidak ada penerima" over "ke 0 orang" (#640).
+    expect(promoTestNote(2, 0)).toBe("Belum ada tamu yang cocok. Salinan uji tetap dikirim ke 2 pelanggan uji, hanya ke alamat di daftar uji.");
+    expect(sheet).toMatch(/\{!\(group\.tests > 0 && audience === 0 && !sendAt\) && \(/);
+    expect(sheet).toMatch(/: promoSendNowLabel\(audience, group\.tests\)\}/);
+    expect(promoSendNowLabel(0, 2)).toBe("Kirim salinan uji ke 2 pelanggan uji");
+    expect(promoSendNowLabel(3, 2)).toBe("Kirim sekarang ke 3 orang");
+    expect(promoSendNowLabel(0, 0)).toBe("Kirim sekarang ke 0 orang");
   });
 });
 
@@ -365,7 +372,7 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       expect((await crm.selectFrom("crm_vouchers").select("status").where("id", "=", row.voucher_id!).executeTakeFirstOrThrow()).status).toBe("void");
     });
 
-    it("a WhatsApp test copy keeps the number's hours, its daily limit and its pacing, and spends the day's slot", async () => {
+    it("a WhatsApp test copy keeps the number's hours, its daily limit and its pacing; a held one gives its slot back", async () => {
       const waPromo = await saveTemplate(crm, shop.merchantId, null, { name: "Kabar WA", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
       // Only the listed test customer agrees to WhatsApp promos now, so the turn order is known.
       await recordConsent(crm, shop.merchantId, unlisted, "whatsapp", false, "studio", null, at(30));
@@ -397,7 +404,20 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       await send(new Date(morning.getTime() + 10 * 60_000));
       expect(sender.sent).toHaveLength(1);
       expect((await crm.selectFrom("crm_messages").select("status").where("dedupe_key", "=", "wa-tamu").executeTakeFirstOrThrow()).status).toBe("queued");
-      await crm.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "cancelled" }).where("dedupe_key", "=", "wa-tamu").execute();
+
+      // The next day a test copy to an address off the list takes the turn first, is held, and gives
+      // the day's only slot back, so the guest's promo still goes that day.
+      const nextDay = new Date("2026-10-22T03:00:00Z");
+      await recordConsent(crm, shop.merchantId, unlisted, "whatsapp", true, "studio", null, nextDay);
+      await inTransaction(crm, (trx) =>
+        enqueueMessage(trx, { merchantId: shop.merchantId, customerId: unlisted, template, dedupeKey: "wa-uji-lain", now: nextDay, sendAfter: new Date(morning.getTime() - 1), skipPromoCap: true }),
+      );
+      await send(nextDay);
+      expect((await crm.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("dedupe_key", "=", "wa-uji-lain").executeTakeFirstOrThrow()).suppressed_reason).toBe("test_customer");
+      expect((await crm.selectFrom("crm_whatsapp_senders").select("promo_count").where("sender_key", "=", senderKey).executeTakeFirstOrThrow()).promo_count).toBe(0);
+      await send(new Date(nextDay.getTime() + 60_000));
+      expect((await crm.selectFrom("crm_messages").select("status").where("dedupe_key", "=", "wa-tamu").executeTakeFirstOrThrow()).status).toBe("sent");
+      expect(sender.sent.map((m) => m.to)).not.toContain("+6281299990002");
     });
 
     it("an account message (a struk, an automation) to a test customer goes only to a listed address, read at send", async () => {
