@@ -1,6 +1,6 @@
 # Roadmap Servana: semua fase, keputusan, progres, dan rencana berikutnya
 
-Status per **28 Oktober 2026** (main sesudah merge #629; #609 sudah digabung, #610 menunggu CI hijau dan do-not-merge dicabut). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
+Status per **28 Oktober 2026** (main sesudah merge #610; #609 dan #610 sudah digabung, menunggu uji prod #610). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
 
 - setiap fase dan isinya;
 - semua keputusan yang sudah diambil owner, PM, dan tim, lengkap dengan sumbernya;
@@ -44,9 +44,9 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
   Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
 
-- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan bilang lanjut pada 28 Okt 2026 09:10 UTC. #609 sudah digabung (28 Okt 2026). #610 selesai dikerjakan, sudah disetujui Hermes dan lulus cek ulang QA, tinggal CI di head terakhir dan pencabutan do-not-merge.
+- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan bilang lanjut pada 28 Okt 2026 09:10 UTC. #609 sudah digabung (28 Okt 2026). #610 digabung 28 Okt 2026 (Hermes APPROVED, regresi QA lulus); uji prod QA menunggu deploy dan kode pasang Counter baru dari owner.
 - **Urutan berikutnya:**
-  1. Merge #610 setelah CI hijau dan do-not-merge dicabut (#609 sudah digabung).
+  1. Uji prod #610 oleh QA (#609 dan #610 sudah digabung).
   2. Jalankan QA putaran 3, uji persona putaran 2, dan uji email.
   3. Bereskan daftar sebelum peluncuran.
   4. Lewati gerbang G1, yaitu wawancara owner sungguhan.
@@ -135,7 +135,7 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------- |
 | 1        | #400                   | CRM sederhana: 5 tab (Ringkasan, Daftar pelanggan, Poin & hadiah, Kirim pesan, Penilaian tamu), setiap tugas paling banyak 5 klik | Selesai; lulus uji persona ulang di prod, kecuali target hadiah kopi di mode poin (#558, 11 ketukan, target 3) | 069             |
 | 2A       | #402                   | Struk digital WhatsApp di Order dan Counter                                                                                       | Selesai lewat #592. Sisa: #598, #603, #595                                                                     | 071 (amandemen) |
-| 2B       | #403                   | Kasir mencari pelanggan dan menukar poin atau voucher lewat kode WA atau QR member                                                | Selesai lewat #607. Lanjutan #608 di PR #610                                                                   | 077             |
+| 2B       | #403                   | Kasir mencari pelanggan dan menukar poin atau voucher lewat kode WA atau QR member                                                | Selesai lewat #607. Lanjutan #608 digabung lewat #610 (28 Okt 2026)                                                                   | 077             |
 | 3        | #405                   | Kartu stempel digital (beli X gratis 1) sebagai mode program poin                                                                 | Selesai lewat #557, issue belum ditutup                                                                        | 075             |
 | 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
 | Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
@@ -162,7 +162,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 
 **Urutan kerja CRM setelah owner bilang lanjut (PM CRM):**
 
-1. Merge #610 (lanjutan 2B, disetujui Hermes). #609 (minor CRM) sudah digabung 28 Okt 2026.
+1. #610 (lanjutan 2B) dan #609 (minor CRM) sudah digabung 28 Okt 2026; tinggal uji prod #610.
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Selesaikan sisa 2A: #598, #603, #595.
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang. Ini satu-satunya target klik yang masih gagal di uji ulang 21 Okt.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
@@ -392,20 +392,20 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 ### Penghentian sementara (dicabut 28 Okt 2026)
 
-Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan. #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
+Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan dan keduanya sudah digabung (28 Okt 2026). #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
 
-### PR yang masih terbuka
+### PR terbaru (digabung, menunggu uji prod)
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | lihat PR | do-not-merge sampai uji cepat QA lulus | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Menunggu review ulang Hermes dan uji cepat QA |
+| #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | digabung 28 Okt 2026 | merged | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Hermes APPROVED di `e5f012f5`, regresi QA lulus. Tinggal uji prod QA. Gap diketahui: pesanan sebelum 0099 yang diverifikasi kode di kasir tetap NULL (ADR-077) |
 | #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #627, #628 |
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
 | Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                              |
 | ----------------------------------- | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
-| `claude/prd-phase-1-pun4sw-wip-610` | #610  | digabung ke cabang PR | Isinya sudah masuk #610; cabang ini boleh dihapus setelah #610 merge |
+| `claude/prd-phase-1-pun4sw-wip-610` | #610  | digabung ke cabang PR | Isinya sudah masuk #610; cabang ini boleh dihapus (#610 sudah merge) |
 | `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | Sudah digabung ke `claude/601-minors` dan diselesaikan (28 Okt)                                                                             |
 
 Cara melanjutkan:
@@ -437,7 +437,7 @@ Cara melanjutkan:
 
 ### Harus beres sebelum peluncuran Nostro
 
-1. Selesaikan dan merge #610 (#608). #609 (#601) sudah merged 28 Okt 2026.
+1. #610 (#608) dan #609 (#601) sudah merged 28 Okt 2026; tinggal uji prod.
 2. Jalankan QA putaran 3 untuk kasus yang terblokir di putaran 2 (341 kasus), termasuk cek Counter untuk PR #533 yang dilewati.
 3. Jalankan uji persona putaran 2 (#156).
 4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
@@ -499,7 +499,7 @@ Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/
 
 | Langkah | Isi                                                                                                                                   | Pemilik                       | Selesai bila                                     |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------ |
-| 1       | Selesaikan #610 dari cabang WIP-nya, lalu review Hermes, uji cepat QA, dan merge                                             | Engineering                   | #610 merged dan lulus uji prod               |
+| 1       | Uji prod #610 oleh QA (sudah merge 28 Okt 2026)                                             | Engineering                   | #610 merged dan lulus uji prod               |
 | 2       | Nyatakan Fase 1 selesai ke QA dan PM. Jalankan QA putaran 3 dan uji persona putaran 2                                                 | QA, PM ordering, engineering  | Laporan QA dan persona ada di folder bersama     |
 | 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan bagian 12 nomor 7 dan 10; Hermes melakukan nomor 11                             | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
 | 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan jadi paling banyak 5 PR per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
@@ -552,8 +552,7 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 
 ### Penomoran
 
-- Main: migrasi sampai `0097`, ADR sampai `ADR-077`.
-- #610 memakai `0098` dan `0099`.
+- Main: migrasi sampai `0099` (0098 dan 0099 dari #610), ADR sampai `ADR-077`.
 - Berikutnya `0100` dan `ADR-078`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 
