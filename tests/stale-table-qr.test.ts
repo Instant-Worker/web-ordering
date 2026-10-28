@@ -57,6 +57,25 @@ describe("the guest pages on a dead table QR (#647)", () => {
     expect(typeOf(await StoresPage({ ...params, searchParams: Promise.resolve({}) }))).toBe(StaleTableQr);
   });
 
+  it("stop on the notice at the table bill too, and leave a live entry on the bill (#662)", async () => {
+    const { TableBillExperience } = await import("@/components/ordering/TableService");
+    const { default: BillPage } = await import("@/app/order/[tenantSlug]/bill/page");
+    page.current = { ...dead, entry: {} };
+    expect(typeOf(await BillPage(params))).toBe(StaleTableQr);
+    page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
+    expect(typeOf(await BillPage(params))).toBe(TableBillExperience);
+  });
+
+  it("say one sentence everywhere: the server refusals, the pages and the table service errors", async () => {
+    const { TABLE_UNAVAILABLE_MESSAGE } = await import("@/server/order/menu");
+    const { getOrderingCopy } = await import("@/lib/ordering/copy");
+    for (const locale of ["id", "en"] as const) {
+      const copy = getOrderingCopy(locale);
+      expect(copy.tableService.error.table_unavailable).toBe(copy.orderError.table_unavailable);
+    }
+    expect(getOrderingCopy("id").orderError.table_unavailable).toBe(TABLE_UNAVAILABLE_MESSAGE);
+  });
+
   it("leave a live entry on the cart and checkout", async () => {
     page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
     expect(typeOf(await CartPage(params))).toBe(CartExperience);
@@ -94,6 +113,10 @@ describe("the guest pages on a dead table QR (#647)", () => {
       expect(host.querySelector('[role="alert"]')?.textContent).toBe(SENTENCE);
       expect(host.querySelector("a[href]")).toBeNull();
       expect(host.querySelector("h1")?.textContent).toBe(tenant.name);
+      // The language button reads "ID EN", not "IDEN", and its name holds that text (axe label-content-name-mismatch, #668).
+      const toggle = host.querySelector("button.language-toggle")!;
+      expect(toggle.textContent).toBe("ID EN");
+      expect(toggle.getAttribute("aria-label")).toContain(toggle.textContent);
     });
   });
 });

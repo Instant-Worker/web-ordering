@@ -984,9 +984,13 @@ button.service-chip:active .service-chip__swap {
   justify-content: center;
 }
 
-.dish-row--sold-out .dish-row__copy,
+/* Only the photo dims: dimmed text fell to 2.8:1 (#661). */
 .dish-row--sold-out .preview-artwork {
   opacity: 0.55;
+}
+
+.dish-row--sold-out .dish-row__copy > strong {
+  color: var(--tenant-muted-ink);
 }
 
 .dish-row--sold-out .preview-artwork > img {

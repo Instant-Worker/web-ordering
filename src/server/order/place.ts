@@ -39,7 +39,7 @@ import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
-import { contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
+import { TABLE_UNAVAILABLE_MESSAGE, contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
 import { pickupSlots } from "./schedule";
@@ -677,7 +677,7 @@ export async function findEntry(db: Kysely<DB>, merchantId: string, entryRequest
   // A table QR that was rotated or switched off falls back to the plain menu link, which must not silently
   // drop the table. At a counter dine-in store it is dropped on purpose: the page opened as the store link (#139).
   if (entryRequest.kind === "table" && !entry.table && !entry.tableQrAtCounter) {
-    throw new GuestOrderError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
+    throw new GuestOrderError("table_unavailable", TABLE_UNAVAILABLE_MESSAGE);
   }
   // The same for an order mode: ordering without it would drop the room number the kitchen needs.
   if (entryRequest.kind === "mode" && !entry.mode) {

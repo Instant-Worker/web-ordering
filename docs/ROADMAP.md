@@ -452,7 +452,8 @@ Cara melanjutkan:
 4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
    - #417: checkout di tab lain pindah cabang.
    - #409: link bawa pulang lama membuka cabang lain. Link toko atau mode yang basi kembali ke pilihan cabang (#644, #645).
-   - #647: QR meja yang tidak berlaku jangan jadi pesanan tanpa meja. Sejak #645 tamu dialihkan ke link polos dan bisa memesan bawa pulang sambil duduk di meja. Sekarang halaman menu, keranjang, checkout dan pilihan cabang berhenti di kalimat "QR meja ini sudah tidak aktif. Minta QR baru ke kasir."; QR meja yang rusak (token terpotong) diperlakukan sama.
+   - #647: **selesai, merged lewat #650** (28 Okt 2026). Sejak #645 QR meja yang tidak berlaku dialihkan ke link polos dan tamu bisa memesan bawa pulang sambil duduk di meja. Sekarang halaman menu, keranjang, checkout dan pilihan cabang berhenti di kalimat "QR meja ini sudah tidak aktif. Minta QR baru ke kasir."; QR meja yang rusak (token terpotong) diperlakukan sama. Tinggal QA: cek di 390 px.
+   - #661, #662 dan #668: temuan minor QA di halaman tamu (kontras deskripsi menu habis, nama tombol bahasa, dan `/bill` dengan QR mati kini memakai kalimat QR tidak aktif; bill dari link struk WA #634 tidak berubah). Diperbaiki di satu PR kecil.
    - #390: dua tab di meja yang sama saling menimpa.
    - #376: ketuk dua kali menambah item dua kali.
    - #487: ganti cara pesan di tab lain.

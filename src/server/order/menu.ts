@@ -177,6 +177,9 @@ export function guestColors(brand: Brand | null, baseTheme: TenantTheme): { pale
   return { palette, theme };
 }
 
+/** The refusal and the page sentence for a table QR that does not resolve (#647); the guest copy repeats it in `copy.ts`. */
+export const TABLE_UNAVAILABLE_MESSAGE = "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.";
+
 export interface ResolvedEntry extends OrderEntry {
   storeName: string;
   channels: GuestChannel[];

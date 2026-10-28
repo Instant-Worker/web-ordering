@@ -67,6 +67,7 @@ export function LanguageToggle() {
       aria-label={copy.switchLanguage}
     >
       <span className={locale === "id" ? "language-toggle__active" : undefined}>ID</span>
+      {" "}
       <span className={locale === "en" ? "language-toggle__active" : undefined}>EN</span>
     </button>
   );
