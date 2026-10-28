@@ -57,7 +57,7 @@ export default async function ProgramPage({
   // layout creates it too, but Next.js renders this page beside the layout, so on a first visit the page
   // would find no row and draw points for a cafe (#575). Created first, so the tiers below exist.
   const program = await ensureMerchantProgram(getDb(), access.merchantId);
-  const [saved, tiers, winCampaigns, starter, rewardCard, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
+  const [saved, tiers, winCampaigns, starter, pointsReward, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readSavedProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
@@ -134,7 +134,7 @@ export default async function ProgramPage({
       </header>
 
       <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
-      <PointsReward slug={slug} card={rewardCard} vouchersHref={`${base}/vouchers`} />
+      <PointsReward slug={slug} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useId, useState, useTransition } from "react";
+import { canAddReward, initialRewardForm } from "../_lib/reward-form";
 import { addReward } from "../reward-actions";
 import { formatIdr, formatNumber } from "./format";
 
@@ -24,11 +25,12 @@ export interface RewardCard {
  * another chip is two, and "Item lain…" with its list is three. The component stays mounted after the
  * page refreshes without the card, so the confirmation stays on screen.
  */
-export function PointsReward({ slug, card, vouchersHref }: { slug: string; card: RewardCard | null; vouchersHref: string }) {
+export function PointsReward({ slug, card, scheduledFrom, vouchersHref }: { slug: string; card: RewardCard | null; /** The start date of a points reward that is saved but not started yet. */ scheduledFrom?: string | null; vouchersHref: string }) {
   const headingId = useId();
-  const [dishId, setDishId] = useState(card?.choices[0]?.id ?? "");
+  const initial = initialRewardForm(card);
+  const [dishId, setDishId] = useState(initial.dishId);
   const [other, setOther] = useState(false);
-  const [points, setPoints] = useState(String(card?.pointsCost ?? ""));
+  const [points, setPoints] = useState(initial.points);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -46,6 +48,12 @@ export function PointsReward({ slug, card, vouchersHref }: { slug: string; card:
       <section className="crm-card crm-rise" aria-label="Hadiah poin">
         <p role="status">
           {done} <Link href={vouchersHref}>Ubah di Voucher</Link>
+        </p>
+      </section>
+    ) : scheduledFrom ? (
+      <section className="crm-card crm-rise" aria-label="Hadiah poin">
+        <p>
+          Hadiah poin dijadwalkan mulai {scheduledFrom}. <Link href={vouchersHref}>Lihat di Voucher</Link>
         </p>
       </section>
     ) : null;
@@ -106,7 +114,7 @@ export function PointsReward({ slug, card, vouchersHref }: { slug: string; card:
           {error}
         </p>
       )}
-      <button type="button" className="admin-button crm-starter-apply" onClick={add} disabled={pending || !dishId}>
+      <button type="button" className="admin-button crm-starter-apply" onClick={add} disabled={!canAddReward(dishId, pending)}>
         {pending ? "Menyimpan…" : "Tambah hadiah"}
       </button>
     </section>

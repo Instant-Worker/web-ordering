@@ -12,13 +12,14 @@ const POINTS_COST_MAX = 1_000_000;
 
 /**
  * The merchant's catalogue reward guests can buy with points now: saved in the catalogue (not one made
- * for a single promo), switched on and not past its end date. Counter and the guest page list the same
+ * for a single promo), switched on and not past its end date. One that starts later still counts, so the
+ * card does not offer a second reward that would overlap it (`startsAt` lets the page say so). Counter and the guest page list the same
  * rows (`guest.ts`), so one reward here shows in both.
  */
-export async function activePointsReward(db: CrmConn, merchantId: string, now = new Date()): Promise<{ id: string; freeDishId: string | null; pointsCost: number } | null> {
+export async function activePointsReward(db: CrmConn, merchantId: string, now = new Date()): Promise<{ id: string; name: string; freeDishId: string | null; pointsCost: number; startsAt: Date | null } | null> {
   const row = await db
     .selectFrom("crm_voucher_programs")
-    .select(["id", "free_dish_id", "points_cost"])
+    .select(["id", "name", "free_dish_id", "points_cost", "starts_at"])
     .where("merchant_id", "=", merchantId)
     .where("points_cost", "is not", null)
     .where("is_active", "=", true)
@@ -27,7 +28,7 @@ export async function activePointsReward(db: CrmConn, merchantId: string, now = 
     .orderBy("created_at")
     .limit(1)
     .executeTakeFirst();
-  return row ? { id: row.id, freeDishId: row.free_dish_id, pointsCost: row.points_cost! } : null;
+  return row ? { id: row.id, name: row.name, freeDishId: row.free_dish_id, pointsCost: row.points_cost!, startsAt: row.starts_at } : null;
 }
 
 export interface PointsRewardResult {
@@ -41,7 +42,7 @@ export interface PointsRewardResult {
 /**
  * "Tambah hadiah" on Poin & hadiah (#558): a free dish for points, with the Paket awal reward's
  * validity, for a merchant whose points programme is saved and has no points reward yet. Another tap
- * for the same dish returns the first reward. The dish must be on this merchant's menu.
+ * for the same dish returns the first reward as it is saved. The dish must be on this merchant's menu.
  */
 export async function addPointsReward(
   db: CrmConn,
@@ -64,7 +65,7 @@ export async function addPointsReward(
     const name = `Gratis ${dishName}`.slice(0, 80);
     const existing = await activePointsReward(trx, merchantId, now);
     if (existing) {
-      if (existing.freeDishId === input.dishId && existing.pointsCost === input.pointsCost) return { id: existing.id, name, pointsCost: existing.pointsCost, duplicate: true };
+      if (existing.freeDishId === input.dishId && existing.pointsCost === input.pointsCost) return { id: existing.id, name: existing.name, pointsCost: existing.pointsCost, duplicate: true };
       throw new CrmError("Sudah ada hadiah poin. Ubah atau tambah hadiah lain di Voucher.");
     }
     const id = await saveVoucherProgram(trx, merchantId, null, {

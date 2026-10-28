@@ -7,6 +7,7 @@ import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, markVerified } from "@/server/crm/customers";
 import { guestLoyalty } from "@/server/crm/guest";
 import { creditPoints } from "@/server/crm/points";
+import { canAddReward, initialRewardForm } from "@/app/admin/(app)/m/[merchant]/crm/_lib/reward-form";
 import { PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
 import { POINTS_REWARD_DEFAULT, activePointsReward, addPointsReward } from "@/server/crm/reward";
 import { STARTER_PRESETS } from "@/server/crm/starter";
@@ -24,19 +25,23 @@ describe("the points reward card (#558)", () => {
     expect(POINTS_REWARD_DEFAULT).toEqual({ pointsCost: 50, validDays: 30 });
   });
 
-  it("fits three taps: the first most ordered dish and the points are already filled in, and one button saves", () => {
+  it("starts with the first most ordered dish and the Paket awal points, so one tap saves", () => {
+    const card = { choices: [{ id: "kopi" }, { id: "teh" }, { id: "roti" }], pointsCost: POINTS_REWARD_DEFAULT.pointsCost! };
+    const form = initialRewardForm(card);
+    expect(form).toEqual({ dishId: "kopi", points: "50" });
+    expect(canAddReward(form.dishId, false)).toBe(true);
+    // Saving, or no item to pick (an empty list), keeps the button off.
+    expect(canAddReward(form.dishId, true)).toBe(false);
+    expect(canAddReward(initialRewardForm({ choices: [], pointsCost: 50 }).dishId, false)).toBe(false);
+  });
+
+  it("wires the card to that start and to the programme rules", () => {
     const card = read(`${CRM_UI}/_ui/PointsReward.tsx`);
-    expect(card).toContain("useState(card?.choices[0]?.id");
-    expect(card).toContain("useState(String(card?.pointsCost");
-    expect(card.match(/<button/g)).toHaveLength(1);
-    expect(card).toContain("Tambah hadiah");
-    // "Item lain…" with its list is the longest way: that radio, the pick, the button.
-    expect(card).toContain("Item lain…");
+    expect(card).toContain("initialRewardForm(card)");
+    expect(card).toContain("canAddReward(dishId, pending)");
     const loader = read(`${CRM_UI}/_lib/reward.ts`);
     expect(loader).toContain("POINTS_REWARD_DEFAULT.pointsCost");
     expect(loader).toContain('program.mode !== "points"');
-    expect(loader).toContain("activePointsReward");
-    // Poin & hadiah shows the card, and the action refuses staff who cannot save the programme.
     expect(read(`${CRM_UI}/program/page.tsx`)).toContain("<PointsReward");
     expect(read(`${CRM_UI}/reward-actions.ts`)).toMatch(/hasPermission\(access, "crm.write"\)/);
   });
@@ -128,6 +133,27 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     // A reward that is on ends the offer.
     await saveVoucherProgram(crm, menu.merchantId, null, base);
     expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ pointsCost: 50 });
+  });
+
+  it("answers a double tap with the name the reward has now, not the name worked out again", async () => {
+    const menu = await saved("hadiah-i");
+    const input = { dishId: menu.dishes.Croissant.id, pointsCost: 50 };
+    const first = await addPointsReward(crm, menu.merchantId, input, names(menu), NOW);
+    await crm.updateTable("crm_voucher_programs").set({ name: "Croissant gratis, spesial" }).where("id", "=", first.id).execute();
+    expect(await addPointsReward(crm, menu.merchantId, input, names(menu), NOW)).toMatchObject({ id: first.id, name: "Croissant gratis, spesial", duplicate: true });
+  });
+
+  it("counts a reward that starts later as on, and says when it starts, so a second one cannot overlap it", async () => {
+    const menu = await saved("hadiah-j");
+    const starts = new Date(NOW.getTime() + 7 * 86_400_000);
+    const id = await saveVoucherProgram(crm, menu.merchantId, null, {
+      name: "Gratis Americano", discountType: "free_dish", value: 0, maxDiscount: null, minSpend: 0, freeDishId: menu.dishes.Americano.id, storeIds: null, channels: null,
+      sharedCode: null, validDays: 30, startsAt: starts, endsAt: null, usageLimit: null, perCustomerLimit: 1, pointsCost: 50, minTierRank: 0, isActive: true,
+    });
+    expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id, startsAt: starts });
+    await expect(addPointsReward(crm, menu.merchantId, { dishId: menu.dishes.Croissant.id, pointsCost: 50 }, names(menu), NOW)).rejects.toThrow(/Sudah ada hadiah poin/);
+    expect(read(`${CRM_UI}/_lib/reward.ts`)).toContain("scheduledFrom");
+    expect(read(`${CRM_UI}/_ui/PointsReward.tsx`)).toContain("dijadwalkan mulai");
   });
 
   it("is a reward a guest sees at the store and a member can redeem with points, as at the till", async () => {
