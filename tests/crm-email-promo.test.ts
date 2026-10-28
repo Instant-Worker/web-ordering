@@ -392,12 +392,14 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     });
 
     it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
-      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!", "Potongan 20%", "Potongan Rp10.000 hari ini", "Potongan Rp 10.000", "Potongan: 15 rb", "potongan 50 ribu", "Potongan 25k", "Potongan 1 juta", "potongan-harga minggu ini", "Potongan, harga spesial"]) {
+      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!", "Potongan 20%", "Potongan Rp10.000 hari ini", "Potongan Rp 10.000", "Potongan: 15 rb", "potongan 50 ribu", "Potongan 25k", "Potongan 1 juta", "potongan-harga minggu ini", "Potongan, harga spesial", "Potongan 10.000", "potongan 1.500.000 hari ini"]) {
         expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
       }
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
       // "potongan" alone and "free" inside a name are not the reward (Hermes on #675).
       for (const subject of ["Potongan ayam kampung", "Kabar dari Freeport", "Menu baru: freezer pop", "Potongan 10 potong ayam", "Potongan 2 kue untuk berdua"]) expect(promoSubjectError(subject), subject).toBeNull();
+      // Known limit: the amount must come right after "potongan", so a word in between lets it through.
+      expect(promoSubjectError("Potongan untuk 20%")).toBeNull();
       const promo = (subject: string) => styleTextError({ channel: "email", subject, body: "Halo {{nama}}, {{hadiah}}." }, STYLE_VARIABLES.promo, "promo");
       expect(promo("Diskon buat {{nama}}")).toBe(PROMO_SUBJECT_REFUSED);
       expect(promo("Kabar buat {{nama}}")).toBeNull();

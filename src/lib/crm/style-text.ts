@@ -62,7 +62,7 @@ export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan harga, atau gratis. Sebut hadiahnya di isi pesan.";
 
 /** An amount of money or a percent at the start of a text: "20%", "10rb", "50 ribu", "1 juta", "25k", "Rp 10.000", "rp10.000". */
-const AMOUNT_START = /^(?:rp\.?\s?\d|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
+const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
 
 /** What follows each place `word` stands as a whole word in `text`. */
 function wordsFollowedBy(text: string, word: string): string[] {
@@ -87,7 +87,9 @@ export function promoSubjectError(subject: string | null): string | null {
   const joined = words.join(" ");
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
   // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
-  // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent (Hermes on #675).
+  // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
+  // with thousands dots ("Potongan 10.000"). The amount must come right after "potongan":
+  // "Potongan untuk 20%" passes, a known limit (Hermes on #675).
   const spaced = text.toLowerCase().replace(/\s+/g, " ");
   const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => AMOUNT_START.test(rest.replace(/^[^\p{L}\p{N}]+/u, ""))));
   const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
