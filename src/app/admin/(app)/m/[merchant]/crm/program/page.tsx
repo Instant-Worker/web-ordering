@@ -134,7 +134,7 @@ export default async function ProgramPage({
       </header>
 
       <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
-      <PointsReward slug={slug} canWrite={canWrite} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
+      <PointsReward slug={slug} canWrite={canWrite} card={pointsReward.card} existing={pointsReward.existing} vouchersHref={`${base}/vouchers`} />
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
@@ -214,7 +214,10 @@ export default async function ProgramPage({
             <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
             <label className="admin-check">
               <input type="checkbox" name="redeemRequiresVerified" defaultChecked={program.redeemRequiresVerified} aria-describedby="redeem-verified-help" />{" "}
-              Wajib kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;
+              {/* One text item: the label is a flex row, and loose pieces around the button name each got the gap (#638 item 4). */}
+              <span>
+                Wajib kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;
+              </span>
             </label>
             <p id="redeem-verified-help" className="admin-muted">
               Nyala: tamu memasukkan kode WhatsApp untuk masuk ke &ldquo;{guestButton}&rdquo;. Selama belum ada pengirim WhatsApp, tombol

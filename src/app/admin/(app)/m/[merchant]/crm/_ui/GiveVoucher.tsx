@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, useTransition } from "react";
+import { ResultMessage } from "./ResultMessage";
 import { cancelGivenVoucher, giveVoucherNow } from "../voucher-actions";
 
 const UNDO_MS = 6_000;
@@ -117,9 +118,9 @@ export function GiveVoucher({
         </div>
       )}
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
       {toast && (
         <div className="crm-starter-toast" role="status" aria-live="polite">

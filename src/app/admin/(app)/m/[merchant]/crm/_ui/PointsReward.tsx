@@ -1,10 +1,21 @@
 "use client";
 
 import Link from "next/link";
+import { ResultMessage, useBringIntoView, useBringIntoViewOnRise } from "./ResultMessage";
 import { useId, useState, useTransition } from "react";
 import { canAddReward, initialRewardForm } from "../_lib/reward-form";
 import { addReward } from "../reward-actions";
 import { formatIdr, formatNumber } from "./format";
+
+/** The points reward that is on: its name and cost, and the date it starts when that is still ahead. */
+export interface ExistingReward {
+  name: string;
+  pointsCost: number;
+  startsOn: string | null;
+}
+
+/** What the voucher the card makes allows (`perCustomerLimit: 1`, `validDays`), said the same way in the card and the toast. */
+export const validity = (days: number) => `Berlaku ${days} hari setelah ditukar, satu kali per pelanggan`;
 
 /** The card as the server reads it (`_lib/reward.ts`). */
 export interface RewardCard {
@@ -25,7 +36,21 @@ export interface RewardCard {
  * another chip is two, and "Item lain…" with its list is three. The component stays mounted after the
  * page refreshes without the card, so the confirmation stays on screen.
  */
-export function PointsReward({ slug, card, scheduledFrom, vouchersHref, canWrite = false }: { slug: string; /** Adding needs crm.write at every store; the server action refuses anyone else. */ canWrite?: boolean; card: RewardCard | null; /** The start date of a points reward that is saved but not started yet. */ scheduledFrom?: string | null; vouchersHref: string }) {
+export function PointsReward({
+  slug,
+  card,
+  existing = null,
+  vouchersHref,
+  canWrite = false,
+}: {
+  slug: string;
+  /** Adding needs crm.write at every store; the server action refuses anyone else. */
+  canWrite?: boolean;
+  card: RewardCard | null;
+  /** The points reward that is on already (or saved to start later), for anyone who may read the page. */
+  existing?: ExistingReward | null;
+  vouchersHref: string;
+}) {
   const headingId = useId();
   const [dishId, setDishId] = useState(() => initialRewardForm(card).dishId);
   const [other, setOther] = useState(false);
@@ -33,31 +58,42 @@ export function PointsReward({ slug, card, scheduledFrom, vouchersHref, canWrite
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // The card gives way to the confirmation once the page refreshes; keep it in view where the card was,
+  // and again when its rise animation ends (#638 item 3, #646).
+  const doneView = useBringIntoView<HTMLElement>(done);
+  const onRise = useBringIntoViewOnRise(doneView);
 
   const add = () =>
     start(async () => {
+      if (!card) return;
       setError(null);
       const result = await addReward(slug, { dishId, pointsCost: points });
-      if (result.ok) setDone(`Hadiah tersimpan: ${result.name} untuk ${formatNumber(result.pointsCost)} poin.`);
+      if (result.ok) setDone(`Hadiah tersimpan: ${result.name} untuk ${formatNumber(result.pointsCost)} poin. ${validity(card.validDays)}.`);
       else setError(result.error);
     });
 
-  // Someone who can only read gets no form to fill in: the rewards are listed in Voucher.
+  // Someone who can only read gets no form to fill in, only the reward that is on.
   if (card && !canWrite) return null;
-  if (!card) {
-    return done ? (
-      <section className="crm-card crm-rise" aria-label="Hadiah poin">
+  // Shown at once and kept after the refresh takes the card away, in the same place (#638 item 3).
+  if (done) {
+    return (
+      <section ref={doneView} className="crm-card crm-rise" aria-label="Hadiah poin" onAnimationEnd={onRise}>
         <p role="status">
           {done} <Link href={vouchersHref}>Ubah di Voucher</Link>
         </p>
       </section>
-    ) : scheduledFrom ? (
+    );
+  }
+  if (!card) {
+    if (!existing) return null;
+    return (
       <section className="crm-card crm-rise" aria-label="Hadiah poin">
         <p>
-          Hadiah poin dijadwalkan mulai {scheduledFrom}. <Link href={vouchersHref}>Lihat di Voucher</Link>
+          Hadiah poin: {existing.name} untuk {formatNumber(existing.pointsCost)} poin{existing.startsOn ? `, dijadwalkan mulai ${existing.startsOn}` : ""}.{" "}
+          <Link href={vouchersHref}>{canWrite ? "Ubah di Voucher" : "Lihat di Voucher"}</Link>
         </p>
       </section>
-    ) : null;
+    );
   }
 
   const spend = Number(points) > 0 ? Number(points) * card.spendPerPoint : 0;
@@ -108,12 +144,12 @@ export function PointsReward({ slug, card, scheduledFrom, vouchersHref, canWrite
         <input name="pointsCost" inputMode="numeric" value={points} onChange={(event) => setPoints(event.target.value)} aria-describedby={`${headingId}-help`} />
       </label>
       <p id={`${headingId}-help`} className="admin-muted crm-starter-note">
-        {spend > 0 ? `Dengan aturan sekarang, ${formatNumber(Number(points))} poin kira-kira dari belanja ${formatIdr(spend)}. ` : ""}Berlaku {card.validDays} hari setelah ditukar.
+        {spend > 0 ? `Dengan aturan sekarang, ${formatNumber(Number(points))} poin kira-kira dari belanja ${formatIdr(spend)}. ` : ""}{validity(card.validDays)}.
       </p>
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
       <button type="button" className="admin-button crm-starter-apply" onClick={add} disabled={!canAddReward(dishId, pending)}>
         {pending ? "Menyimpan…" : "Tambah hadiah"}

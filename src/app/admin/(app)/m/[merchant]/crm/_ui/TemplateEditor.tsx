@@ -1,5 +1,6 @@
 "use client";
 
+import { useBringIntoView } from "./ResultMessage";
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 
 interface Variable {
@@ -42,6 +43,8 @@ export function TemplateEditor({
   const preview = body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, key: string) => examples.get(key) ?? match);
   const [draft, runDraft, drafting] = useActionState<DraftState, FormData>(draftAction ?? (async (state) => state), {});
   const briefId = useId();
+  const draftStatus = draft.error ?? (draft.body ? "Draf dari AI. Periksa isinya, ubah bila perlu, lalu simpan." : "");
+  const draftView = useBringIntoView<HTMLParagraphElement>(draftStatus);
 
   useEffect(() => {
     if (!draft.body) return;
@@ -98,8 +101,8 @@ export function TemplateEditor({
             >
               {drafting ? "AI sedang menulis…" : "Tulis draf dengan AI"}
             </button>
-            <p role="status" aria-live="polite" className={draft.error ? "admin-error" : "admin-muted"} style={{ margin: 0 }}>
-              {draft.error ?? (draft.body ? "Draf dari AI. Periksa isinya, ubah bila perlu, lalu simpan." : "")}
+            <p ref={draftView} role="status" aria-live="polite" className={draft.error ? "admin-error" : "admin-muted"} style={{ margin: 0 }}>
+              {draftStatus}
             </p>
           </div>
         )}
