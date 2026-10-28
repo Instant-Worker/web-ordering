@@ -259,6 +259,8 @@ export async function applyOrderSnapshot(
     }
     // After the tier too: a message an earlier round of the bill queued names the balance and level
     // before this round counted (QA #664, Hermes on #666).
+    // A level moves on spend, which can cross a level without moving the points (Hermes on #669).
+    if (snapshot.billId) for (const change of tierChanges) if (!rebalanced.includes(change.customerId)) rebalanced.push(change.customerId);
     for (const id of rebalanced) await refreshQueuedAccount(trx, merchantId, id);
 
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
