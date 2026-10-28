@@ -348,10 +348,14 @@ describe.skipIf(!testDatabaseUrl)("staff invites, members and roles against Post
     await expect(staff.setMemberActive(db, manager, owner.membershipId!, false)).rejects.toThrow(/izin yang tidak Anda punya/);
     const rina = (await membershipOf("rina@nostro.test"))!;
     await expect(staff.setMemberActive(db, manager, rina.id, false)).rejects.toThrow(/toko yang tidak Anda pegang/);
-    // Cannot edit their own role, nor create a role stronger than theirs.
+    // A role applies in every store, so a store-limited manager edits or deletes none (#399).
+    await expect(
+      staff.updateRole(db, manager, role.Kasir, parseRoleInput({ name: "Kasir", permissions: ["menu.read"] })),
+    ).rejects.toThrow(/semua cabang/);
+    await expect(staff.deleteRole(db, manager, role.Kasir)).rejects.toThrow(/semua cabang/);
     await expect(
       staff.updateRole(db, manager, role["Manajer toko"], parseRoleInput({ name: "Manajer toko", permissions: ["menu.read"] })),
-    ).rejects.toThrow(/peran yang Anda pegang/);
+    ).rejects.toThrow(/semua cabang/);
     await expect(staff.createRole(db, manager, parseRoleInput({ name: "Kuat", permissions: ["payment.config"] }))).rejects.toThrow(
       /izin yang tidak Anda punya/,
     );
