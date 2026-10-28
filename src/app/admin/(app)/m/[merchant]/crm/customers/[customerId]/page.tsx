@@ -141,7 +141,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             .join(" · ")
         : emailKind === "stopped"
           ? "alamat menolak email atau menandai spam"
-          : "Tamu bisa mengisi email dan izin promo di Poin saya";
+          : "Tamu bisa mengisi email dan memilih mau terima promo di Poin saya";
   // The store of the last visit is named only when the latest completed order shown is that visit.
   const lastCompleted = orders.find((o) => o.status === "completed");
   const lastStoreName =
