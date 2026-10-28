@@ -4,7 +4,7 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { ROLE_LIMITED_MESSAGE, listPermissionGroups, listRoles, type PermissionGroup, type StaffRole } from "@/server/staff/staff";
+import { ROLE_LIMITED_MESSAGE, isLimitedToSomeStores, listPermissionGroups, listRoles, type PermissionGroup, type StaffRole } from "@/server/staff/staff";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { createRoleAction, deleteRoleAction, updateRoleAction } from "../actions";
 
@@ -106,7 +106,7 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
     listPermissionGroups(db),
     accessibleStoreIds(db, access.merchantId, access.membershipId),
   ]);
-  const storeLimited = reach !== null;
+  const storeLimited = await isLimitedToSomeStores(db, access.merchantId, reach);
   const holds = (code: string) => hasPermission(access, code);
   const ownRole = access.roleName;
 
@@ -123,24 +123,28 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
         </div>
       </header>
 
-      <details className="studio-add-sheet">
-        <summary className="admin-button">
-          <Plus size={16} aria-hidden="true" /> Peran baru
-        </summary>
-        <div className="admin-panel">
-          <ActionForm
-            action={createRoleAction.bind(null, slug)}
-            className="admin-form studio-role-form"
-            resetOnSave
-            aria-label="Peran baru"
-          >
-            <RoleFields role={null} groups={groups} holds={holds} disabled={false} />
-            <div className="studio-form-actions">
-              <SubmitButton>Tambah peran</SubmitButton>
-            </div>
-          </ActionForm>
-        </div>
-      </details>
+      {storeLimited ? (
+        <p className="studio-notice">{ROLE_LIMITED_MESSAGE}</p>
+      ) : (
+        <details className="studio-add-sheet">
+          <summary className="admin-button">
+            <Plus size={16} aria-hidden="true" /> Peran baru
+          </summary>
+          <div className="admin-panel">
+            <ActionForm
+              action={createRoleAction.bind(null, slug)}
+              className="admin-form studio-role-form"
+              resetOnSave
+              aria-label="Peran baru"
+            >
+              <RoleFields role={null} groups={groups} holds={holds} disabled={false} />
+              <div className="studio-form-actions">
+                <SubmitButton>Tambah peran</SubmitButton>
+              </div>
+            </ActionForm>
+          </div>
+        </details>
+      )}
 
       <ul className="studio-role-list">
         {roles.map((role) => {
