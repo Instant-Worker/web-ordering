@@ -185,6 +185,15 @@ export interface ResolvedEntry extends OrderEntry {
 }
 
 /**
+ * A store or mode link whose store, channel or mode is no longer orderable (code renamed, channel off or
+ * cashier-only) is not swapped for the first other store: the guest is sent back to choose (#409).
+ */
+async function staleLink(db: Kysely<DB>, merchantId: string) {
+  const entry = await resolveEntry(db, merchantId, { kind: "none" });
+  return entry && { ...entry, staleChoice: true };
+}
+
+/**
  * Turns the link into a store and the channels a guest may order on. A table QR means dine in at that
  * table, unless the store takes dine in on the counter QR, where it opens the store's link. A takeaway link means takeaway at that store. A store picked on the merchant's link
  * opens that store with the channels that need no table. The plain link (or a QR that was rotated or
@@ -239,7 +248,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
     if (store) {
       return { storeId: store.id, storeCode: store.code, storeName: store.name, table: null, channels: [request.channel], canSwitchStore: false, mode: null };
     }
-    return resolveEntry(db, merchantId, { kind: "none" });
+    return staleLink(db, merchantId);
   }
 
   if (request.kind === "mode") {
@@ -265,7 +274,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         mode: { id: mode.modeId, name: mode.modeName, formTemplateId: mode.form_template_id },
       };
     }
-    return resolveEntry(db, merchantId, { kind: "none" });
+    return staleLink(db, merchantId);
   }
 
   const rows = await stores

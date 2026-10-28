@@ -4,7 +4,8 @@ import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { listPermissionGroups, listRoles, type PermissionGroup, type StaffRole } from "@/server/staff/staff";
+import { ROLE_LIMITED_MESSAGE, listPermissionGroups, listRoles, type PermissionGroup, type StaffRole } from "@/server/staff/staff";
+import { accessibleStoreIds } from "@/server/stores/access";
 import { createRoleAction, deleteRoleAction, updateRoleAction } from "../actions";
 
 export const metadata = { title: "Peran & izin · Servana Studio" };
@@ -100,7 +101,12 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
     return <p className="admin-error">Akun Anda tidak punya izin mengatur peran {access.merchantName}.</p>;
   }
   const db = getDb();
-  const [roles, groups] = await Promise.all([listRoles(db, access.merchantId), listPermissionGroups(db)]);
+  const [roles, groups, reach] = await Promise.all([
+    listRoles(db, access.merchantId),
+    listPermissionGroups(db),
+    accessibleStoreIds(db, access.merchantId, access.membershipId),
+  ]);
+  const storeLimited = reach !== null;
   const holds = (code: string) => hasPermission(access, code);
   const ownRole = access.roleName;
 
@@ -138,14 +144,16 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
 
       <ul className="studio-role-list">
         {roles.map((role) => {
-          const locked = role.isSystem || role.name === ownRole || !role.permissions.every(holds);
+          const locked = role.isSystem || storeLimited || role.name === ownRole || !role.permissions.every(holds);
           const reason = role.isSystem
             ? "Owner selalu punya semua izin."
-            : role.name === ownRole
-              ? "Ini peran Anda sendiri, jadi diubah oleh pemilik lain."
-              : !role.permissions.every(holds)
-                ? "Peran ini punya izin yang tidak Anda punya."
-                : null;
+            : storeLimited
+              ? ROLE_LIMITED_MESSAGE
+              : role.name === ownRole
+                ? "Ini peran Anda sendiri, jadi diubah oleh pemilik lain."
+                : !role.permissions.every(holds)
+                  ? "Peran ini punya izin yang tidak Anda punya."
+                  : null;
           const people = role.members + role.invites;
           return (
             <li key={role.id}>

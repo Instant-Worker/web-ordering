@@ -543,6 +543,12 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
   it("accepts a takeaway link only where takeaway is on", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "B2", channel: "takeaway" });
     expect(page?.entry.storeCode).toBe("A1");
+    // The fallback is not the guest's pick: the page sends them back to choose (#409).
+    expect(page?.staleChoice).toBe(true);
+    const renamed = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "GONE", channel: "takeaway" });
+    expect(renamed?.staleChoice).toBe(true);
+    const ok = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
+    expect(ok?.staleChoice).toBe(false);
   });
 
   it("takes payment methods from the store when it has its own", async () => {
