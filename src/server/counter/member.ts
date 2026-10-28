@@ -235,7 +235,8 @@ function billFit(bill: Bill): FitOrder {
 async function targetAtStore(db: Kysely<DB>, device: CounterDevice, target: MemberTarget, forChange: boolean) {
   if ("tableSessionId" in target) {
     const bill = await billAtStore(db, device, target.tableSessionId, forChange);
-    return { bill, order: null, phone: bill.customer_phone, origin: bill.customer_phone_origin, orderIds: bill.orders.map((o) => o.id) };
+    // `orderIds`: the orders whose number the bill's is, for the voucher that owns a number.
+    return { bill, order: null, phone: bill.customer_phone, origin: bill.customer_phone_origin, orderIds: onBillNumber(bill).map((o) => o.id) };
   }
   const order = await orderAtStore(db, device, target.orderId);
   if (forChange) refuseOnBill(order);
@@ -387,7 +388,8 @@ export async function attachBillNumber(
   const bill = await billAtStore(ctx.db, ctx.device, input.tableSessionId, true);
   const phone = phoneOf(input.phone);
   if (bill.customer_phone === phone) return { tableSessionId: bill.id, phone: maskPhone(phone) };
-  const voucher = await voucherOwnsNumber(ctx.db, ctx.device, bill.orders.map((o) => o.id), ctx.now);
+  // Only a voucher on an order taking the bill's number owns it; a round's own voucher stays with its own number.
+  const voucher = await voucherOwnsNumber(ctx.db, ctx.device, onBillNumber(bill).map((o) => o.id), ctx.now);
   if (voucher) throw voucher;
   const previous = bill.customer_phone ? maskPhone(bill.customer_phone) : null;
   if (bill.customer_phone_origin === "counter_proven") {
@@ -658,7 +660,8 @@ export async function memberView(db: Kysely<DB>, device: CounterDevice, actor: C
   const proof = await liveProof(db, device, target, now);
   const member = proof ? await activeMember(db, device.merchantId, proof.customer_id) : undefined;
   const phone = member ? await memberPhone(db, device.merchantId, member.id) : null;
-  const applied = await memberDiscount(db, on.orderIds);
+  // Any member voucher on the bill shows: there is one per payment, whichever order it sits on.
+  const applied = await memberDiscount(db, on.bill ? on.bill.orders.map((o) => o.id) : on.orderIds);
   const appliedView = applied
     ? { discountId: applied.id, orderId: applied.order_id!, name: applied.name, amount: Number(applied.amount), removable: await discountRemovable(db, device, applied, now) }
     : null;
@@ -724,7 +727,7 @@ type FitOrder = {
  */
 async function fitsOrder(db: Kysely<DB>, device: CounterDevice, order: FitOrder) {
   const { lines, dishPrice } = await orderCart(db, order.orderIds);
-  const second = order.id ? await secondVoucherRefusal(db, order.orderIds) : billWithoutCarrier(order.empty === true);
+  const second = order.id ? await secondVoucherRefusal(db, order.orderIds, order.cap !== undefined) : billWithoutCarrier(order.empty === true);
   const subtotal = Number(order.subtotal);
   return { order, lines, dishPrice, subtotal, discountBase: Math.max(0, subtotal - Number(order.discount_total)), second, db, device };
 }
@@ -897,6 +900,9 @@ function billWithoutCarrier(empty: boolean): Refusal {
 /** Why a second member voucher is refused, wherever the till asks. */
 export const ONE_VOUCHER_REFUSAL = "Pesanan ini sudah memakai voucher pelanggan. Satu voucher per pesanan.";
 
+/** The same on a table bill: one voucher per payment (#611, PM rule 4). */
+export const ONE_BILL_VOUCHER_REFUSAL = "Bill meja ini sudah memakai voucher pelanggan. Satu voucher per bill.";
+
 /** Why a member voucher waits while the order carries a bill promo (ADR-035). Quoted in docs/COUNTER_API.md. */
 export const BILL_PROMO_REFUSAL = "Pesanan ini sudah memakai promo. Voucher pelanggan tidak bisa digabung dengan promo.";
 
@@ -904,11 +910,11 @@ export const BILL_PROMO_REFUSAL = "Pesanan ini sudah memakai promo. Voucher pela
 export const pointsShortRefusal = (cost: number) => `Poin kurang: perlu ${cost.toLocaleString("id-ID")} poin.`;
 
 /** One bill-level discount per order: a member's voucher or a bill promo, never both (ADR-035). */
-async function secondVoucherRefusal(db: Kysely<DB>, orderIds: string[]): Promise<Refusal | null> {
+async function secondVoucherRefusal(db: Kysely<DB>, orderIds: string[], bill: boolean): Promise<Refusal | null> {
   if (await memberDiscount(db, orderIds)) {
     // No "Hapus dulu" here: the voucher on the order may be one the till cannot remove (the guest's own,
     // or the guest is paying online). The panel says so only beside a Hapus it shows (QA N1 on #607).
-    return { reason: "one_voucher", why: ONE_VOUCHER_REFUSAL };
+    return { reason: "one_voucher", why: bill ? ONE_BILL_VOUCHER_REFUSAL : ONE_VOUCHER_REFUSAL };
   }
   // A guest's QR order paid at the counter can carry a bill promo from Servana Order; it stays, and the voucher waits.
   const billPromo = await db

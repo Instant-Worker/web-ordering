@@ -228,6 +228,9 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `table_session.move` | `counter.table_moved` |
 | `table_session.request_bill` | `counter.bill_requested` |
 | `table_session.close` | `counter.table_closed` |
+| `table_session.customer_phone` | `counter.bill_number_attached` (no number; "Cari" on a table bill, #611) |
+| `table_session.member_voucher` | `counter.bill_member_voucher_used` (no number, no voucher code; #611) |
+| `table_session.member_reward` | `counter.bill_member_reward_redeemed` (no number; #611) |
 | `reservation.mark` | `counter.reservation_marked` |
 | `service_request.resolve` | `counter.service_request_resolved` |
 | `kitchen.update` | `counter.kitchen_status_changed` |

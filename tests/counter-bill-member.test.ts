@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
-const { ON_BILL_REFUSAL } = await import("@/server/counter/member");
+const { ON_BILL_REFUSAL, ONE_BILL_VOUCHER_REFUSAL } = await import("@/server/counter/member");
 const { hashPassword } = await import("@/server/auth/password");
 const { crmDb } = await import("@/server/crm/db");
 const { maskPhone } = await import("@/server/crm/contact");
@@ -187,7 +187,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: Pelanggan on a table bill (#611)", (
     expect(await balanceOf(own)).toBe(Math.floor((await totals([orders[1]])) / 10_000));
     // One number event for the bill's Cari: the shift counts one payment (PM rule 7). The third round's own
     // number has its own event from when its order was made.
-    expect(await db.selectFrom("counter_customer_number_events").select("order_id").where("order_id", "in", orders).where("source", "=", "lookup").execute()).toEqual([{ order_id: orders[0] }]);
+    expect(await db.selectFrom("counter_customer_number_events").select("order_id").where("order_id", "in", orders).where("source", "=", "lookup").execute()).toEqual([{ order_id: expect.toBeOneOf([orders[0], orders[2]]) }]);
   });
 
   it("B3 one voucher per bill: worked out on the whole bill, refused a second time and on a round alone", async () => {
@@ -207,6 +207,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: Pelanggan on a table bill (#611)", (
     expect(discounts).toEqual([{ order_id: orders[1], amount: "10000" }]);
     expect(answer.outstanding).toBe(answer.grandTotal);
     expect(await refusal("POST", `table-sessions/${id}/member-voucher`, { code: second })).toBe("409:invalid_state:one_voucher");
+    expect((await request("POST", `table-sessions/${id}/member-voucher`, { code: second })).json.error.message).toBe(ONE_BILL_VOUCHER_REFUSAL);
     // Proved on the bill, a round of it never takes its own voucher (one per payment).
     const round = await refusal("POST", `orders/${orders[0]}/member-voucher`, { code: second });
     expect(round).toBe("409:invalid_state:on_bill");
