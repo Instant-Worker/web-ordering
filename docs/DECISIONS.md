@@ -748,6 +748,18 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **Android.** The Counter app needs these endpoints too (see `docs/COUNTER_API.md`); the web Counter in this repository uses them from the pay sheet.
 - **Numbering.** Main was at migration 0095 and ADR-076. The runner applies any unapplied file, but on a fresh database a lower number would run before files it never saw, so this takes 0096 and ADR-077.
 
+### ADR-078: Every agent writes the smallest complete change, by ponytail
+
+**Status:** accepted (2026-10-28, issue #614; owner: "saya mau itu semua aktif di semua agent", thread "Dependency ponytail"). Adds `docs/principles/ponytail.md` and `.claude/settings.json`.
+
+- **What.** [ponytail](https://github.com/DietrichGebert/ponytail) v5.3.2 (MIT) is a ruleset for AI agents: solve the whole task with the least new code, reuse what exists, add no abstraction nobody asked for, and say at the end what was skipped. It is the same ruleset in every host.
+- **Claude Code.** `.claude/settings.json` registers the marketplace pinned to the tag `v5.3.2` and enables `ponytail@ponytail`. A pinned tag means an upstream change reaches us only through a PR that moves the pin.
+- **Codex, Hermes and other agents.** They read `AGENTS.md`, which now points at `docs/principles/ponytail.md`: an unchanged copy of the upstream `AGENTS.md` at v5.3.2 under a short header. The copy is a file in this repository, so nothing is fetched at run time. Hermes can also install the plugin on its server (`hermes plugins install DietrichGebert/ponytail --enable`); that is a server action the owner or Hermes takes, not something this repository does.
+- **Where it yields.** `CLAUDE.md` and the other files in `docs/principles/` win wherever they ask for more. Ponytail's "smallest change" never means a partial fix, never drops a test that `CLAUDE.md` or `testing.md` requires, and does not shorten a comprehensive fix of a review finding (owner, 2026-10-21).
+- **Cost of the plugin.** It adds its rules to each session's context, writes `~/.claude/.ponytail-active` and `~/.config/ponytail/config.json` and may offer a statusLine in `~/.claude/settings.json`. Anyone can switch it off for themselves with `/ponytail off`.
+- **The devDependency stays.** `@dietrichgebert/ponytail` 5.3.2 (#615) is the same version, kept so its uninstall script is at `node_modules/@dietrichgebert/ponytail/scripts/uninstall.js`. Moving the pin means moving the tag, the devDependency and the copy together.
+- **Review.** The owner decides whether to keep it after a few weeks of real use. If it makes agents under-deliver (fewer tests, partial fixes), remove the file, the settings and the pointer in `AGENTS.md`, and mark this ADR superseded.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

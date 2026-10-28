@@ -14,6 +14,7 @@ Read `process.md` first, then only the area files your change touches:
 | [`data-security.md`](data-security.md) | Money, payments, auth, migrations, merchant data, secrets, ESB. |
 | [`frontend.md`](frontend.md) | Guest, Studio, Counter or marketing UI and copy. |
 | [`git.md`](git.md) | Branches, commits, PRs, issues. |
+| [`ponytail.md`](ponytail.md) | Always, when you write or change code. The smallest complete change (ADR-078). |
 
 Each principle is numbered, gives a one-line why, and names what enforces it. "Review only" means nothing automated does yet.
 
