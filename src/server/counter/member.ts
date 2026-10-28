@@ -204,9 +204,14 @@ type Bill = Awaited<ReturnType<typeof billAtStore>>;
 const onBillNumber = (bill: Pick<Bill, "orders" | "customer_phone">) => bill.orders.filter((o) => !o.customer_phone || o.customer_phone === bill.customer_phone);
 
 /** What the bill's number earns on, for the cashier's sentence (PM rule 8 on #611). */
-function billNote(bill: Bill): BillNote {
+function billNote(bill: Bill, program: { mode: LoyaltyMode; stampMinSpend: number } | null): BillNote {
   const takers = onBillNumber(bill);
-  return { amount: takers.reduce((sum, o) => sum + Number(o.grand_total), 0), ownNumber: bill.orders.length - takers.length };
+  return {
+    amount: takers.reduce((sum, o) => sum + Number(o.grand_total), 0),
+    ownNumber: bill.orders.length - takers.length,
+    // A stamp card gives one stamp only from the minimum (ADR-075), so the panel never promises one below it (QA #655).
+    ...(program?.mode === "stamps" ? { stampMinSpend: program.stampMinSpend } : {}),
+  };
 }
 
 /** Where a change of the bill's number is written for the shift's anomaly: its first order taking the number. */
@@ -228,6 +233,7 @@ function billFit(bill: Bill): FitOrder {
     orderIds: bill.orders.map((o) => o.id),
     cap: carrier ? left(carrier) : 0,
     empty: bill.orders.length === 0,
+    bill: true,
   };
 }
 
@@ -513,7 +519,7 @@ export async function verifyMember(
       .execute();
   });
   // Verified, but no member to show (V8): the order collects points; nothing to use, so no proof.
-  if (!member) return { verified: true, phone: maskPhone(phone), member: null, ...(target.bill ? { bill: billNote({ ...target.bill, customer_phone: phone }) } : {}) };
+  if (!member) return { verified: true, phone: maskPhone(phone), member: null, ...(target.bill ? { bill: billNote({ ...target.bill, customer_phone: phone }, await liveProgram(db, device.merchantId)) } : {}) };
   return memberView(db, device, actor, input.target, now);
 }
 
@@ -532,7 +538,7 @@ export type AppliedVoucher = { discountId: string; orderId: string; name: string
  * On a table bill (#611, PM rule 8): what the bill's number earns on, the bill's orders with no number of
  * their own, and how many orders keep a number of their own.
  */
-export type BillNote = { amount: number; ownNumber: number };
+export type BillNote = { amount: number; ownNumber: number; stampMinSpend?: number };
 
 export type MemberView = (
   | {
@@ -572,27 +578,30 @@ export const STAMP_MODE_REFUSAL = "Program ini memakai kartu stempel: voucher ke
  * A voucher or reward refusal in the cashier's words (M5 on #607). CRM's own sentences are written for
  * the guest ("ke keranjang", "Masuk dengan nomor HP"); the till names what to do at the till.
  */
-export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number }): string {
+export function cashierRefusal(code: string, fallback: string, order: { subtotal: number; minSpend?: number; bill?: boolean }): string {
+  // On a table bill the voucher is worked out on the whole bill (#611, QA #656), so the till says "bill".
+  const here = order.bill ? "bill ini" : "pesanan ini";
+  const where = order.bill ? "bill" : "pesanan";
   switch (code) {
     case "not_owner":
-      return "Voucher ini milik pelanggan lain, bukan nomor yang terverifikasi di pesanan ini.";
+      return `Voucher ini milik pelanggan lain, bukan nomor yang terverifikasi di ${here}.`;
     case "identify":
     case "verification_required":
       return "Verifikasi pelanggan dulu (kode WhatsApp atau QR member).";
     case "per_customer":
       return "Pelanggan ini sudah memakai voucher ini.";
     case "free_dish_missing":
-      return "Menu yang digratiskan voucher ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu.";
+      return `Menu yang digratiskan voucher ini belum ada di ${where}. Tambahkan menunya ke pesanan dulu.`;
     case "zero":
-      return "Voucher ini tidak memberi potongan untuk pesanan ini.";
+      return `Voucher ini tidak memberi potongan untuk ${here}.`;
     case "tier":
     case "tier_too_low":
       return "Voucher ini untuk level pelanggan yang lebih tinggi.";
     case "stamp_mode":
       return STAMP_MODE_REFUSAL;
     case "min_spend":
-      // CRM's sentence names the minimum ("Minimal belanja Rp50.000 untuk voucher ini."); the till adds the order's.
-      return `${order.minSpend ? `Minimal belanja ${rp(order.minSpend)} untuk voucher ini.` : fallback} Pesanan ini ${rp(order.subtotal)}.`;
+      // CRM's sentence names the minimum ("Minimal belanja Rp50.000 untuk voucher ini."); the till adds the order's, or the bill's.
+      return `${order.minSpend ? `Minimal belanja ${rp(order.minSpend)} untuk voucher ini.` : fallback} ${order.bill ? "Bill ini" : "Pesanan ini"} ${rp(order.subtotal)}.`;
     default:
       return fallback;
   }
@@ -656,7 +665,7 @@ async function redemptionOpen(db: Kysely<DB>, merchantId: string, redemptionId: 
 export async function memberView(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, target: MemberTarget, now: Date): Promise<MemberView> {
   requirePermission(actor, "order.create");
   const on = await targetAtStore(db, device, target, false);
-  const extra = on.bill ? { bill: billNote(on.bill) } : {};
+  const extra = on.bill ? { bill: billNote(on.bill, await liveProgram(db, device.merchantId)) } : {};
   const proof = await liveProof(db, device, target, now);
   const member = proof ? await activeMember(db, device.merchantId, proof.customer_id) : undefined;
   const phone = member ? await memberPhone(db, device.merchantId, member.id) : null;
@@ -716,6 +725,8 @@ type FitOrder = {
   /** The most the carrying order can take, for a bill (#611). */
   cap?: number;
   empty?: boolean;
+  /** A table bill: the till speaks of the bill, not one order (#611, QA #656). */
+  bill?: boolean;
 };
 
 /**
@@ -760,18 +771,18 @@ async function whatWouldRefuse(
       orderId: order.id,
       discountCap: order.cap,
     });
-    return check.ok ? null : { reason: check.code, why: cashierRefusal(check.code, check.reason, { subtotal }) };
+    return check.ok ? null : { reason: check.code, why: cashierRefusal(check.code, check.reason, { subtotal, bill: order.bill }) };
   }
   const r = what.reward;
   if (!r.affordable) return { reason: "points", why: pointsShortRefusal(r.pointsCost) };
   // The voucher a reward buys does not exist yet, so its programme is checked against the order.
   const program = await getVoucherProgram(c, device.merchantId, r.programId);
   if (!program) return { reason: "not_found", why: "Hadiah ini sedang tidak tersedia." };
-  if (program.minTierRank > (member.tier_rank ?? 0)) return { reason: "tier_too_low", why: cashierRefusal("tier_too_low", "", { subtotal }) };
+  if (program.minTierRank > (member.tier_rank ?? 0)) return { reason: "tier_too_low", why: cashierRefusal("tier_too_low", "", { subtotal, bill: order.bill }) };
   if (program.channels && !program.channels.includes(order.channel)) return { reason: "channel", why: "Hadiah ini tidak berlaku untuk jenis pesanan ini." };
-  if (subtotal < program.minSpend) return { reason: "min_spend", why: cashierRefusal("min_spend", "", { subtotal, minSpend: program.minSpend }) };
+  if (subtotal < program.minSpend) return { reason: "min_spend", why: cashierRefusal("min_spend", "", { subtotal, minSpend: program.minSpend, bill: order.bill }) };
   if (computeDiscount(program, discountBase, lines, dishPrice) === null) {
-    return { reason: "free_dish_missing", why: "Menu yang digratiskan hadiah ini belum ada di pesanan. Tambahkan menunya ke pesanan dulu." };
+    return { reason: "free_dish_missing", why: `Menu yang digratiskan hadiah ini belum ada di ${order.bill ? "bill" : "pesanan"}. Tambahkan menunya ke pesanan dulu.` };
   }
   return null;
 }
@@ -965,7 +976,7 @@ async function holdOnOrder(
     if ((error as { code?: string }).code === "23505") throw new CounterError("unprocessable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     throw error;
   }
-  if (!hold.ok) throw new CounterError("unprocessable", cashierRefusal(hold.code, hold.reason, { subtotal }), { reason: hold.code });
+  if (!hold.ok) throw new CounterError("unprocessable", cashierRefusal(hold.code, hold.reason, { subtotal, bill: fit.order.bill }), { reason: hold.code });
   const discount = await ctx.db
     .insertInto("order_discounts")
     .values({
@@ -1052,7 +1063,7 @@ async function buyReward(
       now: ctx.now,
     });
   } catch (error) {
-    if (error instanceof CrmError) throw new CounterError("unprocessable", cashierRefusal(error.code, error.message, { subtotal: fit.subtotal }), { reason: error.code });
+    if (error instanceof CrmError) throw new CounterError("unprocessable", cashierRefusal(error.code, error.message, { subtotal: fit.subtotal, bill: fit.order.bill }), { reason: error.code });
     throw error;
   }
   await holdOnOrder(ctx, order!, member, bought.code, fit);

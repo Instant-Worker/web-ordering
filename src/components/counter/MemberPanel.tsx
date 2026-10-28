@@ -55,6 +55,8 @@ export interface AppliedVoucher {
 export interface BillNote {
   amount: number;
   ownNumber: number;
+  /** Stamp mode: the bill earns one stamp only from this amount (QA #655). */
+  stampMinSpend?: number;
 }
 
 export type MemberView = (
@@ -179,6 +181,12 @@ export function MemberPanel({
   const [view, setView] = useState<MemberView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The answer sits under the panel; on a bill its sentence pushes it below the sheet's fold (QA #654), so
+  // an error scrolls into view where the cashier can read it.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
   const [camera, setCamera] = useState(false);
   /**
    * QA M1 on #610: the order carries another number already. `confirm`: an unproven one, replaced only
@@ -392,7 +400,8 @@ export function MemberPanel({
   const shownApplied = member?.applied ?? onOrderOnly?.applied ?? null;
   const proving = !view || Boolean(onOrderOnly);
   /** What the bill's number earns on (PM rule 8 on #611), once the server said. */
-  const earns = view?.bill ? text.billEarns(rupiah(view.bill.amount), view.bill.ownNumber) : null;
+  const short = view?.bill?.stampMinSpend !== undefined && view.bill.amount < view.bill.stampMinSpend ? rupiah(view.bill.stampMinSpend) : undefined;
+  const earns = view?.bill ? text.billEarns(rupiah(view.bill.amount), view.bill.ownNumber, short) : null;
 
   const appliedRow = shownApplied ? (
     <div id={ids.applied} tabIndex={-1} className="c-member-item c-member-applied">
@@ -665,7 +674,7 @@ export function MemberPanel({
       ) : null}
 
       {!online ? <p className="c-member-note">{text.offline}</p> : null}
-      <p className="c-field-error" role="alert">
+      <p ref={errorRef} className="c-field-error" role="alert">
         {error ?? ""}
       </p>
     </section>

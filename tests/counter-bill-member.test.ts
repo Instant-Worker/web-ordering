@@ -200,6 +200,11 @@ describe.skipIf(!testDatabaseUrl)("Counter: Pelanggan on a table bill (#611)", (
     const proved = await proveBill(id, phone);
     expect(proved).toMatchObject({ verified: true, member: { name: "Ran***" }, bill: { ownNumber: 0 } });
     expect(proved.member.vouchers.find((v: Loose) => v.name === "Bill 10%")).toMatchObject({ usable: true });
+    // Over the bill's Rp100.000: the till names the bill's amount, not one order's (QA #656).
+    const tooBig = await voucherFor(customerId, { name: "Bill besar", minSpend: 200_000 });
+    const big = (await call("GET", `table-sessions/${id}/member`)).member.vouchers.find((v: Loose) => v.code === tooBig);
+    expect(big).toMatchObject({ usable: false });
+    expect(big.why).toMatch(/^Minimal belanja Rp\s?200\.000 untuk voucher ini\. Bill ini Rp\s?100\.000\.$/);
 
     const answer = await call("POST", `table-sessions/${id}/member-voucher`, { code });
     // 10% of the bill's Rp100.000, on the round with the most left (the second).
@@ -258,6 +263,8 @@ describe.skipIf(!testDatabaseUrl)("Counter: Pelanggan on a table bill (#611)", (
     expect(each).toBeLessThan(50_000);
     expect(await totals(orders)).toBeGreaterThanOrEqual(50_000);
     await call("POST", `table-sessions/${id}/customer-phone`, { phone });
+    // The panel learns the minimum, so it never promises a stamp under it (QA #655).
+    expect((await call("GET", `table-sessions/${id}/member`)).bill).toMatchObject({ stampMinSpend: 50_000 });
     await serveAndPay(id, orders);
     expect(await balanceOf(phone)).toBe(1);
   });

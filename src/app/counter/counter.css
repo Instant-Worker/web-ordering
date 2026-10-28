@@ -1224,7 +1224,8 @@
 }
 
 .c-due span {
-  color: var(--c-ink-2);
+  /* On the dark box: ink-2 gave 2.34:1 (QA #657); white at 78% keeps it quieter than the amount, over 10:1. */
+  color: rgb(255 255 255 / 0.78);
   font-weight: 600;
 }
 

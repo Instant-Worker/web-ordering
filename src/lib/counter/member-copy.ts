@@ -35,9 +35,11 @@ const points = {
   onePer: "Satu voucher per pesanan.",
   /**
    * On a table bill (#611, PM rule 8): what the bill's number earns on, the bill's orders with no number of
-   * their own, and the orders that keep their own. `amount` comes formatted.
+   * their own, and the orders that keep their own. `amount` comes formatted; `short`, the stamp minimum the
+   * bill has not reached (stamp mode only).
    */
-  billEarns: (amount: string, ownNumber: number) =>
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- `short` is stamp mode only
+  billEarns: (amount: string, ownNumber: number, short?: string) =>
     `Poin dari ${amount} untuk semua pesanan di meja ini yang belum punya nomor.${ownNumber ? ` ${ownNumber} pesanan sudah punya nomor sendiri; poinnya tetap ke nomor itu.` : ""}`,
 };
 
@@ -52,8 +54,9 @@ const stamps: Partial<MemberPanelText> = {
   verifiedNoMember: (phone: string) => `Nomor ${phone} terverifikasi. Belum ada stempel atau voucher; stempel pesanan ini masuk ke nomor ini.`,
   offline: "Perlu internet untuk memakai stempel dan voucher.",
   orderPhone: (phone: string) => `Nomor di pesanan: ${phone}. Minta tamu membuktikan nomornya untuk melihat stempel dan memakai voucher.`,
-  billEarns: (amount: string, ownNumber: number) =>
-    `Stempel dari ${amount} untuk semua pesanan di meja ini yang belum punya nomor, satu stempel per bill.${ownNumber ? ` ${ownNumber} pesanan sudah punya nomor sendiri; stempelnya tetap ke nomor itu.` : ""}`,
+  // Below the minimum the bill earns no stamp (ADR-075), so the panel says so instead of promising one (QA #655).
+  billEarns: (amount: string, ownNumber: number, short?: string) =>
+    `${short ? `Belum dapat stempel: bill ini ${amount}, minimal ${short} untuk satu stempel.` : `Stempel dari ${amount} untuk semua pesanan di meja ini yang belum punya nomor, satu stempel per bill.`}${ownNumber ? ` ${ownNumber} pesanan sudah punya nomor sendiri; stempelnya tetap ke nomor itu.` : ""}`,
 };
 
 /**

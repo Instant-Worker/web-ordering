@@ -212,8 +212,12 @@ describe("Pelanggan on the pay sheet", () => {
     await tap("Cari");
     await tap("Kirim kode WA");
     type("Kode dari WhatsApp tamu", "000000");
+    const scrolled = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
     await tap("Cek kode");
     expect(host.querySelector("[role=alert]")?.textContent).toBe("Kodenya belum cocok. Sisa 4 kali coba.");
+    // On a bill the panel is longer than the sheet's fold; the answer scrolls to where the cashier reads it (QA #654).
+    expect(scrolled.mock.contexts).toContain(host.querySelector("[role=alert]"));
+    scrolled.mockRestore();
 
     act(() => root!.unmount());
     root = createRoot(host);
@@ -721,6 +725,28 @@ describe("Pelanggan on the pay sheet", () => {
       `table-sessions/${BILL}/member/verify`,
       `table-sessions/${BILL}/member-voucher`,
     ]);
+  });
+
+  it("B-DOM3 stamp mode: a bill under the stamp minimum is told it earns no stamp yet, not promised one (QA #655)", async () => {
+    const lookup = () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "stamps" });
+    for (const [amount, said, unsaid] of [
+      [10_000, `Belum dapat stempel: bill ini ${rupiah(10_000)}, minimal ${rupiah(15_000)} untuk satu stempel.`, "satu stempel per bill"],
+      [15_000, `Stempel dari ${rupiah(15_000)} untuk semua pesanan di meja ini yang belum punya nomor, satu stempel per bill.`, "Belum dapat stempel"],
+    ] as const) {
+      const note = { amount, ownNumber: 0, stampMinSpend: 15_000 };
+      const { api } = fakeApi({
+        "GET customers/lookup": lookup,
+        [`POST table-sessions/${BILL}/customer-phone`]: () => ({ tableSessionId: BILL, phone: "+62 812-****-7890" }),
+        [`GET table-sessions/${BILL}/member`]: () => ({ verified: false, phone: null, applied: null, bill: note }),
+      });
+      render(api, { billId: BILL, mode: "stamps" });
+      await act(async () => undefined);
+      await tap("Cari");
+      expect(host.textContent).toContain(said);
+      expect(host.textContent).not.toContain(unsaid);
+      act(() => root!.unmount());
+      root = createRoot(host);
+    }
   });
 
   it("B-DOM2 Hapus on a bill takes the voucher off the round it sits on, and the amount due is the bill's", async () => {
