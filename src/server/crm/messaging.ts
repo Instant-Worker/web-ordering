@@ -1336,9 +1336,7 @@ export async function refreshQueuedAccount(trx: CrmTx, merchantId: string, custo
     .selectFrom("crm_messages as m")
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "m.template_id").onRef("t.merchant_id", "=", "m.merchant_id"))
     .leftJoin("crm_automations as a", (join) => join.onRef("a.id", "=", "m.automation_id").onRef("a.merchant_id", "=", "m.merchant_id"))
-    // A level-up message names the level it was queued for; a later level queues its own (Hermes on #669).
-    .where((eb) => eb.or([eb("a.trigger", "is", null), eb("a.trigger", "!=", "tier_upgraded")]))
-    .select(["m.id", "m.body", "m.subject", "m.variables", "t.style_key", "t.channel", "t.subject as template_subject", "t.body as template_body", "t.body_edited_at", "t.provider_template_name"])
+    .select(["a.trigger", "m.id", "m.body", "m.subject", "m.variables", "t.style_key", "t.channel", "t.subject as template_subject", "t.body as template_body", "t.body_edited_at", "t.provider_template_name"])
     .where("m.merchant_id", "=", merchantId)
     .where("m.customer_id", "=", customerId)
     .where("m.status", "=", "queued")
@@ -1350,7 +1348,10 @@ export async function refreshQueuedAccount(trx: CrmTx, merchantId: string, custo
   for (const row of rows) {
     const vars = storedVariables(row.variables);
     if (!vars) continue;
-    const changed = (Object.keys(account) as (keyof typeof account)[]).filter((key) => vars[key] !== undefined && vars[key] !== account[key]);
+    // A level-up message names the level it was queued for, and a later level queues its own, so only
+    // its balance moves (Hermes on #669 and #671).
+    const kept = row.trigger === "tier_upgraded" ? ["tier"] : [];
+    const changed = (Object.keys(account) as (keyof typeof account)[]).filter((key) => !kept.includes(key) && vars[key] !== undefined && vars[key] !== account[key]);
     if (!changed.length) continue;
     const now = { ...vars, ...Object.fromEntries(changed.map((key) => [key, account[key]])) };
     const text = effectiveStyleText({ ...row, subject: row.template_subject, body: row.template_body });
