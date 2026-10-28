@@ -79,7 +79,7 @@ export function PointsReward({
   // Shown at once and kept after the refresh takes the card away, in the same place (#638 item 3).
   if (done) {
     return (
-      <section ref={statusRef} className="crm-card" aria-label="Hadiah poin">
+      <section ref={statusRef} className="crm-card crm-rise" aria-label="Hadiah poin">
         <p role="status">
           {done} <Link href={vouchersHref}>Ubah di Voucher</Link>
         </p>
