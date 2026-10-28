@@ -552,7 +552,9 @@ export interface CampaignSummary extends CampaignInput {
   /**
    * The subjects an email promo went out with instead of its own (#676): each one with the word that
    * caused it, so the result can say "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'."
-   * Empty when every subject went out as written.
+   * Read from `subject_replaced_from`, which holds the queued subject, or "pengirim: <nama>" when the
+   * sender's name carried the word and forced the neutral subject (`bySender`; the 0104 comment says
+   * only the first). Empty when every subject went out as written.
    */
   subjectReplaced: { subject: string; word: string; bySender: boolean }[];
 }
@@ -1932,7 +1934,8 @@ export async function dispatchDueMessages(
     // Queued since #539 PR 2: the subject rendered at enqueue. Older rows read the template's, as before.
     let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
-    // The subject as it was queued, when it named a reward and went out replaced (#676).
+    // What `subject_replaced_from` gets when the subject went out replaced (#676): the subject as it was
+    // queued, or "pengirim: <nama>" when the sender's name named the reward.
     let replacedFrom: string | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
@@ -1945,8 +1948,9 @@ export async function dispatchDueMessages(
       // The last guard of the rule of 20 Oct, on the subject as written out (a text saved or queued before
       // the rule, or a value that brought a word in): the neutral subject goes instead (PM CRM on #673).
       if (purpose === "marketing") {
-        // A sender name with one of the words gets the plain one; the row keeps what went out and what it
-        // was queued with, so the promo's result can say the subject was replaced (Hermes on #675, #676).
+        // A sender name with one of the words gets the plain one; the row keeps what went out and why: the
+        // queued subject, or "pengirim: <nama>" when the sender's name was the cause, so the promo's result
+        // can say the subject was replaced (Hermes on #675, #676, #680).
         const out = outgoingPromoSubject(subject, identity.senderName);
         replacedFrom = out.from;
         subject = out.subject;

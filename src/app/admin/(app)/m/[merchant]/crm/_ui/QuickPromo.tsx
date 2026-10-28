@@ -45,6 +45,17 @@ function pieces(body: string, vars: Record<string, string>) {
   return parts;
 }
 
+/** The preview's parts for the subject that will go out (`outgoingPromoSubject`): as written, the neutral one, or "Kabar dari <cabang>". */
+function outgoingParts(
+  subject: { text: string; filled: boolean }[],
+  outgoing: { subject: string | null; word: string | null },
+  vars: Record<string, string>,
+) {
+  if (outgoing.word === null) return subject;
+  if (outgoing.subject === NEUTRAL_PROMO_SUBJECT) return [{ text: NEUTRAL_PROMO_SUBJECT, filled: false }];
+  return pieces("Kabar dari {{cabang}}", vars);
+}
+
 /** An email preview's filled text: plain words, what a variable filled marked (WhatsApp's *bold* does not apply). */
 function Filled({ parts }: { parts: readonly { text: string; filled: boolean }[] }) {
   return (
@@ -414,7 +425,7 @@ export function QuickPromo({
               {subject && outgoing && (
                 <p>
                   <strong>
-                    Subjek: <Filled parts={outgoing.word === null ? subject : outgoing.subject === NEUTRAL_PROMO_SUBJECT ? [{ text: NEUTRAL_PROMO_SUBJECT, filled: false }] : pieces("Kabar dari {{cabang}}", vars)} />
+                    Subjek: <Filled parts={outgoingParts(subject, outgoing, vars)} />
                   </strong>
                 </p>
               )}
