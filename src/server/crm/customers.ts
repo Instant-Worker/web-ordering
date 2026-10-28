@@ -204,7 +204,7 @@ export async function refreshCustomerTotals(db: CrmConn, customerId: string): Pr
 }
 
 export type ConsentChannel = "whatsapp" | "email";
-export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import";
+export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import" | "email_confirm";
 
 export async function recordConsent(
   db: CrmConn,
@@ -632,6 +632,8 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
     if (!row || row.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
+    // Email requests from Poin saya hold the address typed (#630); the consent rows stay as the record.
+    await trx.deleteFrom("crm_email_optins").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_customer_affinities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_segment_members").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     for (const channel of ["whatsapp", "email"] as const) {

@@ -125,6 +125,8 @@ export function composeEmail(input: {
    * staff, so the unsubscribe words show without a link and without the one-click headers.
    */
   sample?: boolean;
+  /** An account email's own button, such as the link that confirms an address (#630). */
+  button?: { label: string; url: string; note?: string | null } | null;
 }): ComposedEmail {
   const purpose = input.purpose === "marketing" ? "marketing" : "transactional";
   // The text part shows *x* as plain words; only the HTML can make them bold (#599 S4).
@@ -144,7 +146,7 @@ export function composeEmail(input: {
     subject: input.subject,
     body: input.body,
     reward: input.reward ?? null,
-    button: purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null,
+    button: input.button ?? (purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null),
     footer,
     purpose,
     sample: input.sample,

@@ -36,6 +36,7 @@ export type RateKind =
   | "counter_otp_device"
   | "counter_verify_device"
   | "member_qr_phone"
+  | "email_optin_phone"
   | "style_test_user";
 
 export interface RateRule {
@@ -126,6 +127,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // "QR untuk kasir" in Poin saya: a new token every 60 seconds while it is open, so 15 in 15 minutes
   // for a guest who keeps it open; per number, not per address, so a cafe's shared Wi-Fi is not used up.
   if (kind === "member_qr_phone") return { limit: 20, windowMs: 15 * 60 * 1000 };
+  // Confirmation links asked for from one verified number in Poin saya (#630): a typo and a resend fit;
+  // each address also gets at most 3 emails an hour whoever asks (EMAIL_OPTIN_ADDRESS_PER_HOUR).
+  if (kind === "email_optin_phone") return { limit: 5, windowMs: HOUR };
   // "Kirim tes" in Isi pesan (#539) reaches the staff member's own inbox or phone and costs a send:
   // enough to try every style, not a way to send in bulk (subject: merchant and user).
   if (kind === "style_test_user") return { limit: 10, windowMs: HOUR };

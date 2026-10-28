@@ -120,6 +120,8 @@ export class FakeMessageSender implements MessageSender {
     this.sent.push(message);
     // In development there is no phone to receive the code, so the fake prints it for the developer.
     if (message.otp && this.logCodes) console.info(`[fake whatsapp] verification code for ${message.to}: ${message.otp.code}`);
+    // The same for an email, such as the link that confirms an address in Poin saya (#630).
+    if (message.channel === "email" && this.logCodes) console.info(`[fake email] to ${message.to}: ${message.subject}\n${message.body}`);
     return { providerMessageId: `fake-${message.id}`, cost: message.channel === "whatsapp" ? 350 : 0 };
   }
 }
