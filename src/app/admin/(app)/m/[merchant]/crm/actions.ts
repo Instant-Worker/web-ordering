@@ -357,10 +357,12 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
 
 /** "Tambah pelanggan uji" (ADR-079): the merchant's Owner only, for QA on production. */
 export async function addTestCustomerAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("test_customer_added", slug, "crm.write", async ({ crm, merchantId, access }) => {
+  return run("test_customer_added", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
     if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) {
       throw new InputError("Hanya owner yang bisa menambah pelanggan uji.");
     }
+    // A test customer is the whole merchant's (ADR-079): an Owner limited to some stores may not add one.
+    if (storeScope) throw new InputError("Pelanggan uji berlaku untuk semua cabang, jadi hanya owner yang mengelola semua cabang yang bisa menambahnya.");
     await addTestCustomer(
       crm,
       merchantId,

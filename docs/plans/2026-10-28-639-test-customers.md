@@ -21,7 +21,7 @@ QA cannot try email promos, unsubscribe or promos on production: no screen creat
 
 1. **Marker and form.** Migration 0100 (`is_test`, keep-marker trigger), `addTestCustomer` and `listTestCustomers` (`src/server/crm/test-customers.ts`), `addTestCustomerAction` (Owner only), the "Pelanggan uji" section on Daftar pelanggan and a "Pelanggan uji" chip on the customer's page.
 2. **Left out of figures.** `is_test = false` in `segmentCondition`, `listCustomers`, the member and points reports; `notTestCustomer` for orders, points and vouchers in Ringkasan, the month numbers, voucher programmes and `campaignReport`; suggestions count with `testCustomers: false`; no merge across test and real in `identifyCustomer`.
-3. **Promos reach them, delivery holds them.** `runDueCampaigns` queues matching test customers after the group (never in the comparison group); `promoAudience` counts them; `dispatchDueMessages` suppresses a test customer's message (`test_customer`) unless the address is on the list from `loadTestList` (bridge), passed through `runCrmMaintenance`.
+3. **Promos reach them, delivery holds them.** `runDueCampaigns` queues matching test customers with the first batch, due just ahead of it, outside the comparison group and the cap; `promoAudience` returns them apart (`tests`); campaign counts, the toast and automation counts leave them out and Studio says "Salinan uji terkirim ke N alamat uji"; `dispatchDueMessages` suppresses a test customer's message (`test_customer`, voucher voided) unless the address is on the list from `loadTestList` (bridge), passed through `runCrmMaintenance`.
 4. **Docs.** ADR-079, ROADMAP, TELEMETRY (`crm.test_customer_added`).
 
 ## Definition of Done
@@ -47,5 +47,6 @@ QA cannot try email promos, unsubscribe or promos on production: no screen creat
 
 ## Plan review
 
-- The task brief says test customers are left out of mass campaigns; the PM decision says they receive nothing unless on the test list, and the purpose is testing campaigns. Resolved as: out of every group, count and result; a send still queues the matching test customers, and delivery writes only to listed addresses. Flagged in the PR for the owner.
-- A campaign's delivery status (Terkirim) counts a test customer's copy, because it was sent; its result (`campaignReport`) does not.
+- The task brief says test customers are left out of mass campaigns; the PM decision says they receive nothing unless on the test list, and the purpose is testing campaigns. PM CRM settled it on #640: test copies are sent, the same text with no label, but never counted in Terkirim, the reach, the cap, the comparison group, the result or the reports. Studio says them apart ("Salinan uji terkirim ke N alamat uji"). They are queued with the first batch, due just ahead of it, and a WhatsApp copy keeps the number's hours, daily limit and gap.
+- Hermes on #640: checkout identifies real customers only, so a guest who types a test customer's number keeps the sale and the test profile is untouched; reach reads guests and test customers in one query; a held test copy voids its voucher.
+- QA on #640: the promo screen's numbers are guests only, with the test customers on their own line; an Owner limited to some stores cannot add a test customer.

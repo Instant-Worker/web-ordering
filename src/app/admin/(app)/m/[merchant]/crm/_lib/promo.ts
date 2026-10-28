@@ -46,6 +46,8 @@ export interface PromoScreenGroup {
   audience: number;
   /** Kept back by "Ukur hasilnya"; reached too when it is off. */
   heldOut: number;
+  /** The owner's test customers it also goes to (ADR-079): never in `audience`, said on their own line. */
+  tests: number;
   /** In the group with a number, but never agreed to receive promos: not counted (#544 point 10). */
   noConsent: number;
   /** A first name from this group for the preview, or null when it has nobody named (#587 item 8). */
@@ -126,6 +128,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       note: group.note,
       audience: counted.audience,
       heldOut: counted.heldOut,
+      tests: counted.tests,
       noConsent: await withoutPromoConsent(crm, merchantId, rules, now),
       sampleName: await previewName(crm, merchantId, rules, now),
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {

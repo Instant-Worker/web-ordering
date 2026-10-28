@@ -23,6 +23,7 @@ import { campaignReport, dispatchDueMessages, enqueueMessage, getTemplate, listC
 import { promoSendState } from "@/server/crm/quick-promo";
 import { reachRefusal, scheduleCampaign } from "@/server/crm/send-reach";
 import { waGuardConfig } from "@/server/crm/wa-guard";
+import { promoTestNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
@@ -67,10 +68,27 @@ describe("Tambah pelanggan uji is the Owner's only (source guard)", () => {
   it("checks the Owner role in the action and shows the form to the Owner only", () => {
     const actions = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
     const action = actions.slice(actions.indexOf("export async function addTestCustomerAction"));
-    expect(action.slice(0, action.indexOf("\n}\n"))).toMatch(/isOwner\(getDb\(\), merchantId, access\.membershipId\)/);
+    const body = action.slice(0, action.indexOf("\n}\n"));
+    expect(body).toMatch(/isOwner\(getDb\(\), merchantId, access\.membershipId\)/);
+    // An Owner limited to some stores may not add one: a test customer is the whole merchant's (QA T3 on #640).
+    expect(body).toMatch(/async \(\{ crm, merchantId, access, storeScope \}\)/);
+    expect(body).toMatch(/if \(storeScope\) throw new InputError\(/);
     const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/page.tsx", "utf8");
-    expect(page).toMatch(/const tests = owner \?/);
+    expect(page).toMatch(/const tests = owner && !storeScope \?/);
     expect(page).toMatch(/\{tests && <TestCustomers /);
+  });
+});
+
+describe("the promo screen counts guests, and says the test customers apart (QA T2 on #640)", () => {
+  it("keeps the chip and the button on guests, sends to test customers alone, and names them on their own line", () => {
+    const screen = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8");
+    expect(screen).toMatch(/audience: counted\.audience,/);
+    expect(screen).toMatch(/tests: counted\.tests,/);
+    const sheet = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
+    expect(sheet).toMatch(/const audience = measure \? group\.audience : group\.audience \+ group\.heldOut;/);
+    expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ group\.tests,/);
+    expect(sheet).toMatch(/\{group\.tests > 0 && <p[^>]*>\{promoTestNote\(group\.tests\)\}<\/p>\}/);
+    expect(promoTestNote(2)).toBe("Juga dikirim ke 2 pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.");
   });
 });
 

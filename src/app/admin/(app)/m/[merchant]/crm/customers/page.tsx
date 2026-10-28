@@ -65,8 +65,8 @@ export default async function CustomersPage({
     panelId ? getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view) : Promise.resolve(null),
     access.membershipId ? isOwner(getDb(), access.merchantId, access.membershipId) : Promise.resolve(false),
   ]);
-  // Test customers (ADR-079) are the Owner's: nobody else sees the form or the list.
-  const tests = owner ? await Promise.all([listTestCustomers(crm, access.merchantId), loadTestList(getDb(), access.merchantId)]) : null;
+  // Test customers (ADR-079) are the whole merchant's, so the Owner's of every store: nobody else sees the form or the list.
+  const tests = owner && !storeScope ? await Promise.all([listTestCustomers(crm, access.merchantId), loadTestList(getDb(), access.merchantId)]) : null;
   const panel = panelCustomer && panelCustomer.status !== "merged" ? panelCustomer : null;
   const live = stampMode
     ? await liveStampCounts(crm, access.merchantId, [...result.items.map((c) => c.id), ...(panel ? [panel.id] : [])], new Date())

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoTestNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -103,7 +103,8 @@ export function QuickPromo({
   // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
   const spread = screen.sendWindow
     ? {
-        recipients: audience,
+        // Test copies take the number's daily slots too (ADR-079).
+        recipients: audience + group.tests,
         backlog: screen.sendWindow.backlog,
         capacity: screen.sendWindow.capacity,
         promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
@@ -113,7 +114,8 @@ export function QuickPromo({
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
     styleReady: style.ready,
-    audience,
+    // Only test customers is QA's own test, not a send to nobody (the server's `reachRefusal` agrees).
+    audience: audience + group.tests,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
     again: Boolean(again),
@@ -371,6 +373,8 @@ export function QuickPromo({
       <p className="admin-muted crm-sheet-note">
         {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
       </p>
+      {/* Guests only above; the owner's test customers on their own line (ADR-079). */}
+      {group.tests > 0 && <p className="admin-muted crm-sheet-note">{promoTestNote(group.tests)}</p>}
       {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
       {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
       {spread &&

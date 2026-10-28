@@ -30,6 +30,11 @@ export function promoSendBlock(state: {
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 
+/** The owner's test customers a promo also goes to, apart from the guests' count (ADR-079). */
+export function promoTestNote(tests: number): string {
+  return `Juga dikirim ke ${count(tests)} pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.`;
+}
+
 /**
  * The sentence under "Kirim". For a send now it gives the screen's count. With a date picked that
  * count is today's, not the send's, so it says the count is taken again at the send time instead of
