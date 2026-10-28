@@ -1,0 +1,600 @@
+# Roadmap Servana: semua fase, keputusan, progres, dan rencana berikutnya
+
+Status per **27 Oktober 2026** (main sesudah merge #617). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
+
+- setiap fase dan isinya;
+- semua keputusan yang sudah diambil owner, PM, dan tim, lengkap dengan sumbernya;
+- progres saat ini dan apa yang masih kurang;
+- rencana kerja berikutnya, berurutan;
+- cara agent lain (Claude, Codex, Hermes) melanjutkan tanpa bertanya ulang.
+
+Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau rencana berubah. Keputusan arsitektur tetap ditulis lebih dulu di `docs/DECISIONS.md`. Dokumen ini merangkum dan menunjuk ke sana.
+
+## Daftar isi
+
+1. Ringkasan satu menit
+2. Sumber
+3. Peta semua fase
+4. Fase 0: fondasi
+5. Fase 1: uang terlihat
+6. CRM: tahap 1 sampai 8
+7. Fase 2: semua kanal
+8. Fase 3: jaringan besar
+9. Backlog dan yang tidak dikerjakan
+10. Semua keputusan
+11. Progres saat ini
+12. Yang masih kurang
+13. Rencana berikutnya
+14. Cara agent melanjutkan
+15. Metrik sukses dan risiko
+
+## 1. Ringkasan satu menit
+
+- **Produk:** Servana punya tiga layanan.
+  - Servana Order: tamu memesan lewat QR meja, QR bawa pulang, atau e-menu.
+  - Servana Studio: merchant mengatur menu, cabang, uang, dan CRM.
+  - Servana Counter: aplikasi kasir Android.
+- **Merchant pertama:** Nostro Cafe, yang memakai ESB POS.
+- **Belum diluncurkan.** Belum ada cabang aktif yang melayani tamu sungguhan. Production ada di https://servana.jamalullail.id (Coolify, app `servana`).
+- **Sudah selesai:**
+  - fondasi Order, Studio, dan Counter;
+  - pembayaran Midtrans Snap;
+  - CRM sederhana, struk WA, dan kasir yang bisa mencari pelanggan;
+  - hampir semua Fase 1 PRD "uang terlihat".
+
+  Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
+
+- **Sedang berhenti:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. PR #609 dan #610 menunggu owner bilang lanjut.
+- **Urutan berikutnya:**
+  1. Selesaikan #609 dan #610.
+  2. Jalankan QA putaran 3, uji persona putaran 2, dan uji email.
+  3. Bereskan daftar sebelum peluncuran.
+  4. Lewati gerbang G1, yaitu wawancara owner sungguhan.
+  5. Masuk Fase 2.
+  6. Lewati gerbang G2, lalu masuk Fase 3.
+
+## 2. Sumber
+
+| Apa                                                         | Di mana                                                                                                             |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| PRD (riset 1000 persona, **simulasi**, bukan survei nyata)  | https://claude.ai/code/artifact/347eae1f-61ac-4e04-ac27-7f79ec796a56, file di `/mnt/project-files/servana-prd/`     |
+| Katalog 87 fitur dengan ID (O, P, C, B, A, U) dan statusnya | `/mnt/project-files/servana-prd/katalog-fitur.csv`                                                                  |
+| Keputusan roadmap PRD                                       | `/mnt/project-files/servana-prd/keputusan-roadmap.md`                                                               |
+| Peta layanan end-to-end                                     | https://claude.ai/artifact/HpiUAULP8zJa6Myn7x3oW1                                                                   |
+| Rencana skema data                                          | https://claude.ai/artifact/AKz8FURUXvSTzN5Px1m6KK                                                                   |
+| Rencana CRM dan loyalitas                                   | https://claude.ai/artifact/Sqrs6HHQztuPkTR8QM8aPg, file `/mnt/project-files/servana-crm/01` sampai `05`             |
+| Riset pembayaran kartu, NFC, dan QRIS                       | https://claude.ai/artifact/WDka29jVeQKsZbCXsFfUgb                                                                   |
+| Desain UI/UX                                                | Canvas https://claude.ai/artifact/GxmRSsp7kX9PsuTe5gauYR, spesifikasi `/mnt/project-files/servana-design/README.md` |
+| Flow dan kasus uji QA                                       | `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`, laporan di `/mnt/project-files/servana-qa/laporan/`         |
+| Pihak ketiga (tanpa nilai rahasia)                          | `/mnt/project-files/servana-integrasi/01-daftar-pihak-ketiga.md`                                                    |
+| CI dan deploy                                               | `/mnt/project-files/servana-ci/rencana.md`                                                                          |
+| Keputusan arsitektur (ADR-001 sampai ADR-077)               | `docs/DECISIONS.md`                                                                                                 |
+| Rencana per issue                                           | `docs/plans/`                                                                                                       |
+| Standar kerja tim                                           | `docs/principles/` (ADR-037), skill `.claude/skills/`                                                               |
+| Istilah                                                     | `docs/GLOSSARY.md`                                                                                                  |
+
+## 3. Peta semua fase
+
+Fase PRD tidak memakai tanggal. Urutannya mengikuti ketergantungan antarfitur. Status: **Selesai**, **Hampir selesai**, **Berjalan**, **Belum mulai**.
+
+| Fase                   | Tujuan                                                                        | Untuk siapa          | Status                    | Gerbang masuk                                  |
+| ---------------------- | ----------------------------------------------------------------------------- | -------------------- | ------------------------- | ---------------------------------------------- |
+| Fase 0: fondasi        | Order, Studio, Counter, pembayaran, CRM dasar, integrasi lewat adapter        | Semua merchant       | Selesai                   | -                                              |
+| Fase 1: uang terlihat  | Owner melihat uang dan kecurangan tanpa ke outlet                             | 1 sampai 100 outlet  | Hampir selesai            | -                                              |
+| CRM tahap 1 sampai 3   | CRM yang bisa dipakai orang awam, struk WA, pelanggan di kasir, kartu stempel | Kafe dan resto kecil | Selesai, tinggal lanjutan | -                                              |
+| Peluncuran Nostro      | Cabang pertama melayani tamu sungguhan                                        | Nostro Cafe          | Belum mulai               | Daftar "harus beres" di bagian 12              |
+| Fase 2: semua kanal    | Order WhatsApp dengan agen AI, rekonsiliasi, ulasan, edit massal, tema, PB1   | 1 sampai 100 outlet  | Belum mulai               | **G1:** 20 sampai 40 wawancara owner sungguhan |
+| CRM tahap 4 sampai 7   | Ulasan Google, promo email, CRM lewat WhatsApp, satu profil lintas kanal      | Semua                | Belum mulai               | Ikut Fase 2                                    |
+| Fase 3: jaringan besar | Produksi, dapur pusat, ERP, API/SSO, persetujuan menu, waralaba, KDS, kiosk   | 100+ outlet          | Belum mulai               | **G2:** Fase 2 terbukti dipakai                |
+| Backlog                | Ojol satu layar, fitur berminat rendah                                        | -                    | Ditunda                   | Keputusan owner                                |
+
+## 4. Fase 0: fondasi (September sampai pertengahan Oktober 2026)
+
+Status: **selesai**. ADR yang mengatur tiap bagian ada di kolom terakhir.
+
+| Bagian          | Isi                                                                                                                                                     | ADR                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Platform        | Multi-merchant tanpa fork, modular monolith, Postgres dengan migrasi SQL dan Kysely                                                                     | 001, 005, 008, 009, 011                |
+| Menu            | Menu milik platform, diatur per cabang di Studio, dikirim ke ESB dalam bentuk datar. Ada kustomisasi bertingkat, grup pilihan bersama, dan nama menu EN | 007, 015, 042, 056                     |
+| Servana Order   | Menu tamu, keranjang, checkout, status live, panggil pelayan, feedback, reservasi, pre-order terjadwal, banner, mode pesan khusus                       | 015, 028, 038, 039, 040, 041, 043, 046 |
+| Servana Studio  | Konfigurasi toko, metode bayar, pajak dan service charge yang bisa diatur, staf lewat undangan, brand, struk, printer                                   | 018, 020, 023, 024, 026, 061           |
+| Servana Counter | Next.js dalam cangkang Android, offline lalu sinkron, status dapur per item, tutup harian, printer, WebSocket                                           | 014, 017, 022, 025, 027                |
+| Pembayaran      | Midtrans Snap dengan akun PG milik tiap merchant; status bayar hanya dari notifikasi atau cek server                                                    | 003, 004, 034                          |
+| ESB POS         | ESB tetap otoritas POS; push dari tick per menit lewat adapter; saat ini memakai fake                                                                   | 002, 036                               |
+| CRM dasar       | Modul terpisah di app yang sama; member, poin, voucher, segmen, kampanye, kartu gosok                                                                   | 019, 035, 044, 048                     |
+| Multi-brand     | Satu merchant bisa punya beberapa brand                                                                                                                 | 049                                    |
+| Admin platform  | Satu konsol untuk semua merchant                                                                                                                        | 033                                    |
+| Daftar sendiri  | Merchant mendaftar sendiri dan langsung dapat toko siap pakai                                                                                           | 012, 016                               |
+| Infrastruktur   | CI di runner sendiri, deploy otomatis saat merge, migrasi saat start, Sentry dan PostHog, foto di bucket S3                                             | 006, 013, 029, 031, 032                |
+| Cara kerja tim  | Standar tertulis dan rutinitas plan, work, ship, babysit; PR dari terbuka sampai merge tanpa orang                                                      | 037, 060                               |
+
+## 5. Fase 1: uang terlihat (epic #149)
+
+Status: **hampir selesai**. Semua fitur sudah di main. Sisanya uji persona putaran 2 dan dua PR lanjutan.
+
+| ID PRD | Issue | Isi                                                                           | Status                                    | ADR             |
+| ------ | ----- | ----------------------------------------------------------------------------- | ----------------------------------------- | --------------- |
+| P8     | #150  | Resep (BOM), stok bahan, food cost otomatis                                   | Selesai                                   | 051             |
+| B7     | #151  | Laba rugi per cabang                                                          | Selesai                                   | 052             |
+| A7     | #152  | Deteksi anomali kasir (void, diskon, refund, laci, selisih kas)               | Selesai                                   | 053             |
+| A13    | #153  | Ringkasan harian ke WhatsApp owner                                            | Selesai di kode; uji akhir menunggu owner | 054             |
+| P12    | #154  | Satu alur bayar di kasir: tunai, EDC per terminal, QRIS                       | Selesai                                   | 055             |
+| U3, U7 | #155  | Tambah dish dari HP kurang dari satu menit, dengan pratinjau tamu             | Selesai                                   | -               |
+| -      | #158  | PIN manajer untuk void, batal, diskon; void setelah bayar dengan refund       | Selesai, issue belum ditutup              | 057, 070        |
+| B11    | #159  | Onboarding terpandu ("Ceritakan usaha") dan pesanan uji                       | Selesai, issue belum ditutup              | 058, 066        |
+| B3     | #160  | Tambah cabang satu layar, meja dan QR, salin ke banyak cabang dengan undo     | Selesai                                   | 059             |
+| -      | #156  | Uji persona alur inti                                                         | Putaran 1 selesai, **putaran 2 belum**    | -               |
+| -      | #442  | Pesanan tamu yang dibayar di kasir masuk dapur, stok, dan ESB setelah lunas   | Selesai, issue belum ditutup              | 028 (amandemen) |
+| -      | #489  | Pembayaran telat untuk pesanan yang sudah diganti: refund atau batal otomatis | Selesai; perlu uji sandbox Midtrans       | 074             |
+
+## 6. CRM: tahap 1 sampai 8
+
+Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-riset.md`, dan `04-openwa-saja.md`. Bagian CRM versi PM CRM ada di `servana-crm/05-roadmap-crm.md` (27 Okt 2026) dan sudah digabung ke dokumen ini. Kalau isinya berbeda dengan dokumen ini, ikuti file PM CRM, lalu perbarui dokumen ini.
+
+| Tahap    | Issue                  | Isi                                                                                                                               | Status                                                                                                         | ADR             |
+| -------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------- |
+| 1        | #400                   | CRM sederhana: 5 tab (Ringkasan, Daftar pelanggan, Poin & hadiah, Kirim pesan, Penilaian tamu), setiap tugas paling banyak 5 klik | Selesai; lulus uji persona ulang di prod, kecuali target hadiah kopi di mode poin (#558, 11 ketukan, target 3) | 069             |
+| 2A       | #402                   | Struk digital WhatsApp di Order dan Counter                                                                                       | Selesai lewat #592. Sisa: #598, #603, #595                                                                     | 071 (amandemen) |
+| 2B       | #403                   | Kasir mencari pelanggan dan menukar poin atau voucher lewat kode WA atau QR member                                                | Selesai lewat #607. Lanjutan #608 di PR #610                                                                   | 077             |
+| 3        | #405                   | Kartu stempel digital (beli X gratis 1) sebagai mode program poin                                                                 | Selesai lewat #557, issue belum ditutup                                                                        | 075             |
+| 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
+| Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
+| WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
+
+**Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
+
+- **Langkah 1, tanpa Google API:** tamu yang memberi nilai 4 sampai 5 menerima pesan WA "Boleh bantu ulas di Google Maps?" berisi link ulasan merchant. Pesan ini butuh izin promo. Nilai 1 sampai 3 langsung masuk "Perlu ditindak".
+- **Langkah 2, butuh akses Google Business Profile milik merchant:** ulasan Google tampil dan bisa dibalas dari tab Penilaian tamu. AI menyiapkan draf balasan, dan owner selalu meninjaunya dulu.
+- **Asumsi yang belum dicek:** API, kuota, dan syarat verifikasi Google Business Profile. Perlu riset sebelum direncanakan.
+
+Syarat tahap 2 sekarang adalah OpenWA dan pengaman anti-blokir #576. Syarat lama "Qontak tersambung, template disetujui" tidak berlaku lagi.
+
+**Tahap sesudah tahap 4 (PM CRM, 27 Okt 2026, `servana-crm/05-roadmap-crm.md`):**
+
+| Tahap | Isi                                                                                                                             | Kapan                                 | Syarat                            |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------- |
+| 5     | Promo lewat email (#605, #540), dengan uji guard batas lintas kanal dan grup pembanding 19 vs 20 penerima                       | Sebelum Fase 2                        | Kuota Resend cukup                |
+| 6     | CRM lewat WhatsApp: cek poin dan stempel, tukar hadiah, izin promo "Balas YA" dari struk. Pesan masuk dari nomor itu setara OTP | Bersama order WA dan agen AI (Fase 2) | Pesan masuk OpenWA stabil         |
+| 7     | Satu profil semua kanal (C9): pesanan dari ESB atau POS lain masuk CRM                                                          | Fase 2, setelah ESB asli (#62)        | Dokumen API ESB                   |
+| 8     | Kiosk menukar poin lewat QR member atau kode; keputusan berbagi poin antar brand atau waralaba; API CRM untuk sistem luar       | Fase 3                                | Keputusan owner soal berbagi poin |
+
+Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilaku tamu (rencana 26 Sep), dan balasan "1" di WA owner untuk mengirim promo ikut tahap 6 dengan versi aman (dijawab link Studio yang sudah terisi).
+
+**Urutan kerja CRM setelah owner bilang lanjut (PM CRM):**
+
+1. Selesaikan #610 (lanjutan 2B) dan #609 (minor CRM).
+2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Selesaikan sisa 2A: #598, #603, #595.
+3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang. Ini satu-satunya target klik yang masih gagal di uji ulang 21 Okt.
+4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
+5. Tahap 5: promo email, lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC).
+6. Uji persona CRM berikutnya di prod untuk tahap 2 dan 3, plus QA T-STU-16b-39 (penyamaran data untuk Manajer).
+7. #612 kolom HP staf.
+8. Tahap 4 (#406) dan tahap 6 bersama Fase 2.
+
+## 7. Fase 2: semua kanal (belum mulai)
+
+**Tujuan:** menyatukan kanal WhatsApp dan merapikan uang. Ojol dikeluarkan dari fase ini pada 18 Okt 2026.
+
+**Gerbang G1 sebelum mulai:** 20 sampai 40 wawancara owner sungguhan memakai `servana-prd/kuesioner.md`. Semua angka riset sekarang hasil simulasi. Hasil wawancara bisa mengubah urutan di bawah.
+
+| ID PRD      | Fitur                                                                                          | Prioritas PRD | Yang sudah ada                                                        | Ketergantungan                                    | Keputusan yang sudah diambil                                                                                                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------- | ------------- | --------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| O5 + A5     | Order lewat WhatsApp dengan agen AI: terima order, jawab tamu, tawarkan menu, kirim link bayar | P1 + P0       | Pesan masuk OpenWA, menu dan aturan kustomisasi di database, Midtrans | OpenWA masuk (sudah), aturan siapa boleh mengirim | Pesan masuk dari sebuah nomor setara OTP, jadi lewat WA tamu boleh melihat saldo dan memakai poin (PM ordering dan PM CRM, 19 Okt). Agen tidak pernah mengarang harga, menu, atau alergi. Agen menyerahkan ke manusia saat diminta, ada keluhan, atau keyakinan rendah. Order agen masuk antrean Counter yang sama |
+| A12         | Rekonsiliasi otomatis                                                                          | P0            | Notifikasi Midtrans tersimpan                                         | Unggah CSV mutasi bank dulu, API menyusul         | QRIS dan bank dulu. Settlement ojol lewat unggah file bila ada. G2 tidak menuntut API ojol                                                                                                                                                                                                                         |
+| A13 baris 2 | Ringkasan harian ditambah baris settlement yang belum cocok                                    | P0            | Ringkasan harian (#153)                                               | A12                                               | Dari PRD                                                                                                                                                                                                                                                                                                           |
+| C5 + A8     | Ulasan (CRM tahap 4, #406)                                                                     | P1            | Feedback tamu, link ulasan                                            | Akses Google Business Profile                     | Lihat bagian 6                                                                                                                                                                                                                                                                                                     |
+| U1          | Edit menu massal seperti spreadsheet                                                           | P1            | Impor menu                                                            | -                                                 | Dua mode editor untuk data yang sama: kartu atau form untuk HP, tabel untuk jaringan. Perubahan AI selalu jadi draf                                                                                                                                                                                                |
+| U14         | Template tema per jenis usaha                                                                  | P1            | Brand per merchant lewat `--brand-*`                                  | -                                                 | Branding bertingkat: logo dan 2 warna, lalu font dan cover, lalu tema, lalu white-label                                                                                                                                                                                                                            |
+| B10         | Laporan pajak PB1                                                                              | P1            | Pajak dihitung per aturan                                             | -                                                 | Perlu dipastikan dasar pajak setelah diskon voucher                                                                                                                                                                                                                                                                |
+
+CRM tahap 6 (CRM lewat WhatsApp) dan tahap 7 (satu profil lintas kanal) ikut Fase 2. Lihat bagian 6.
+
+**Kandidat Fase 2 yang belum diputuskan** (P1 di PRD, belum masuk daftar resmi; perlu keputusan owner atau PM):
+
+- U2: seret-lepas urutan menu.
+- U19: pesan ulang dengan satu ketukan.
+- U21: tombol kasir besar per kategori.
+- O4: pesan antar sendiri dengan kurir.
+- A1: tanya-jawab data bisnis.
+- A3: menu engineering.
+- A4: foto menu jadi menu digital penuh.
+- Midtrans refund otomatis di prod.
+- Xendit sebagai PG kedua.
+- Cashlez untuk kartu.
+
+**Usulan urutan kerja Fase 2:**
+
+1. Rekonsiliasi QRIS dan bank, karena datanya sudah ada.
+2. Order WhatsApp dengan agen AI.
+3. Ulasan.
+4. Edit massal.
+5. PB1.
+6. Template tema.
+
+Setiap item mulai dengan `/team-plan` dan issue sendiri.
+
+## 8. Fase 3: jaringan besar (belum mulai)
+
+**Tujuan:** membuka pasar 100+ outlet. **Gerbang G2:** Fase 2 terbukti dipakai, misalnya order WA masuk Counter tanpa diketik ulang dan settlement tercocokkan.
+
+| ID PRD | Fitur                                                       | Prioritas PRD   | Ketergantungan                                            |
+| ------ | ----------------------------------------------------------- | --------------- | --------------------------------------------------------- |
+| A2     | Prediksi penjualan per jam dan saran produksi/belanja bahan | P0              | Resep/BOM (sudah, #150)                                   |
+| P10    | Dapur pusat: rencana produksi, transfer antar outlet        | P2              | A2, P8                                                    |
+| P9     | PO ke supplier dan penerimaan barang                        | P2              | P8                                                        |
+| B8     | Sinkron akuntansi (Jurnal, Accurate, SAP)                   | P1              | Adapter integrasi                                         |
+| B9     | API terbuka, SSO, audit log, SLA                            | P1              | -                                                         |
+| U10    | Persetujuan menu (draf, disetujui pusat, tayang)            | P2              | -                                                         |
+| B6     | Manajemen waralaba: royalti, audit SOP, laporan mitra       | P2              | Keputusan apakah member dan poin dibagi antar brand/mitra |
+| P3     | Layar dapur (KDS) dengan timer                              | P2              | -                                                         |
+| O8     | Kiosk self-order                                            | P2              | QR member berganti tiap 60 detik (sudah ada dari #403)    |
+| U13    | Domain sendiri tanpa "powered by"                           | P2              | -                                                         |
+| C9     | Satu profil pelanggan lintas kanal                          | P2              | Ingest pesanan ESB/POS ke CRM                             |
+| A10    | Kamera dan AI untuk antrean dan SOP                         | P2 (enterprise) | -                                                         |
+
+Dari peta layanan, ada juga yang termasuk Fase 3: device management, aplikasi pelanggan white-label, dan data warehouse.
+
+## 9. Backlog dan yang tidak dikerjakan
+
+| Item                                                                                                                                                                         | Alasan                                                              | Sumber                              |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------- |
+| O3: semua order ojol di satu layar                                                                                                                                           | Owner: "Pesanan ojol ignore dulu aja"                               | Owner, 18 Okt 2026                  |
+| Kartu gosok baru, referral (C8), membership berbayar (C6), gift card (C7), saldo                                                                                             | Minat di bawah 10 sampai 16% di riset simulasi; saldo butuh izin BI | PM CRM, disetujui owner 19 Okt 2026 |
+| Harga dinamis (A16), order suara (A6), menu personal (A15)                                                                                                                   | Minat rendah                                                        | PRD                                 |
+| P11 absensi, P14 waste, A11 jadwal staf, A14 lokasi, A17 konten promo, A18 SOP, U8 jadwal menu, U12, U17, U20, U22, O7 DP reservasi, O9 katering korporat, O12 layar antrean | P2 sampai P3 di PRD, belum masuk fase                               | PRD                                 |
+
+## 10. Semua keputusan
+
+Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat keputusan produk dari owner dan PM yang membentuk roadmap. Bila ada keputusan baru, tambahkan di sini dengan tanggal dan sumbernya.
+
+### Produk dan platform
+
+| Tanggal | Keputusan                                                                                                                                    | Dari               |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| 26 Sep  | Platform hanya agregator; setiap merchant memakai akun PG sendiri, platform tidak pernah memegang dana                                       | Owner              |
+| 26 Sep  | Toko kecil tanpa POS termasuk target fase 1, dilayani Servana Counter                                                                        | Owner              |
+| 26 Sep  | Pajak dan service charge bisa diatur per merchant dan cabang (urutan, dasar, tarif, pembulatan); tidak ada yang di-hardcode                  | Owner              |
+| 26 Sep  | Timeout bayar online 15 menit                                                                                                                | Owner              |
+| 26 Sep  | QR dine-in mendukung open bill dan bayar per pesanan, dipilih per cabang dan kanal                                                           | Owner              |
+| 26 Sep  | Integrasi harus bisa dengan apa saja (agregator, PG, CRM luar, POS lain) lewat adapter, tanpa kolom khusus vendor                            | Owner              |
+| 26 Sep  | Core Studio harus production-grade dan diuji pada data realistis                                                                             | Owner              |
+| 26 Sep  | Onboarding sesedikit mungkin langkah, dibantu AI. AI hanya membuat draf yang diperiksa owner, tidak menebak harga, dan tidak mengarang klaim | Owner              |
+| 26 Sep  | Foto asli milik merchant saja; AI boleh merapikan, tidak boleh membuat foto makanan                                                          | Owner              |
+| 26 Sep  | Semua layar menarik dengan animasi yang informatif; hormati reduced motion                                                                   | Owner              |
+| -       | Nama dan brand: Servana Order, Servana Studio, Servana Counter                                                                               | Owner (ADR-011)    |
+| -       | UI tamu bahasa Indonesia bawaan dengan pilihan EN; brand per merchant lewat `--brand-*`                                                      | Owner              |
+| -       | Staf masuk dengan email dan password; Counter dipasangkan lewat kode                                                                         | Owner (ADR-010)    |
+| 17 Okt  | PRD dari riset 1000 persona (simulasi) jadi dasar roadmap; Fase 1, 2, 3                                                                      | Owner, PM ordering |
+| 18 Okt  | Ojol keluar dari Fase 2 ke backlog                                                                                                           | Owner              |
+| 19 Okt  | Belum ada cabang aktif, jadi PR tidak ditahan demi melindungi toko prod                                                                      | Owner              |
+| 19 Okt  | Nilai bawaan pengaturan yang diubah hanya berlaku untuk merchant baru                                                                        | PM                 |
+| 19 Okt  | Uji boleh memakai data prod; reset DB nanti butuh persetujuan owner                                                                          | Owner              |
+
+### Order tamu, Counter, dan uang
+
+| Tanggal | Keputusan                                                                                                                                                                                         | Dari                                 |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| 17 Okt  | Void dan batal di Counter butuh PIN manajer; diskon di atas 20% butuh PIN; batal setelah dapur butuh alasan                                                                                       | PM ordering                          |
+| 17 Okt  | Refund QRIS manual lewat "Refund menunggu" di Studio                                                                                                                                              | PM ordering (ADR-034)                |
+| 18 Okt  | Cabang baru bawaan "bayar di kasir" sampai PG tersambung                                                                                                                                          | PM ordering                          |
+| 18 Okt  | Pesanan uji tidak masuk laporan, laba rugi, CRM, stok, dan ESB                                                                                                                                    | PM ordering (ADR-058)                |
+| 18 Okt  | Menu disalin dari satu cabang ke banyak cabang, bisa dibatalkan                                                                                                                                   | PM ordering (ADR-059)                |
+| 19 Okt  | Struk tidak memuat promo; tombol navigasi boleh                                                                                                                                                   | PM ordering                          |
+| 19 Okt  | Navigasi Studio: Hari ini, Menu, Cabang, Uang, Lainnya                                                                                                                                            | PM ordering, desainer                |
+| 19 Okt  | Laba rugi: diskon voucher dan poin jadi satu baris potongan "Diskon voucher dan poin", bukan biaya operasional                                                                                    | PM ordering, PM CRM                  |
+| 20 Okt  | Pembayaran gagal tidak pernah dihidupkan lagi. Pembayaran telat untuk pesanan yang sudah dibuat ulang direfund atau dibatalkan otomatis lewat API PG (#489 opsi B)                                | Owner                                |
+| 20 Okt  | Pesanan ke ESB hanya setelah lunas, termasuk yang dibayar di kasir atau di bill meja; pesanan Rp0 dianggap lunas                                                                                  | Owner (CLAUDE.md, ADR-028)           |
+| 21 Okt  | Kasir boleh mencari pelanggan; melihat saldo dan menukar butuh bukti nomor (kode WA atau QR member)                                                                                               | PM ordering (ADR-077)                |
+| 21 Okt  | Voucher yang ditukar di kasir baru dianggap terpakai saat pesanan lunas atau Rp0; ditahan sampai batas bayar + 1 hari kerja                                                                       | Engineering, disetujui review (#607) |
+| 21 Okt  | Nomor yang sudah terbukti tidak bisa diganti lewat Cari tanpa bukti dari nomor baru; nomor tanpa bukti butuh konfirmasi "Ganti nomor di pesanan ini?"                                             | PM ordering (#610)                   |
+| 21 Okt  | WA "Kamu dapat poin" hanya ke nomor yang pernah terbukti; nomor yang dihapus mulai dari nol                                                                                                       | PM ordering (#610)                   |
+| 21 Okt  | Nomor staf untuk anomali diambil dari nomor toko dan penerima ringkasan; kolom HP staf opsional jadi #612                                                                                         | PM ordering                          |
+| 27 Okt  | Penukaran ke-3 atau lebih pada nomor yang sama dalam satu shift ditandai di skor anomali dan ringkasan owner. Tidak diblokir dan tidak butuh PIN. Ambang ditinjau lagi setelah 30 hari data nyata | PM CRM                               |
+| 27 Okt  | Kolom HP staf (#612) prioritas rendah, dikerjakan setelah #558 dan #605                                                                                                                           | PM CRM                               |
+| -       | Pembayaran: agregator, akun PG milik merchant. Midtrans Snap QRIS dulu, Xendit berikutnya, kartu lewat Cashlez                                                                                    | Owner                                |
+
+### CRM dan pesan
+
+| Tanggal | Keputusan                                                                                                                                           | Dari             |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| 26 Sep  | Rekomendasi AI memakai pesanan dan perilaku tamu; perekaman sejak hari pertama                                                                      | Owner            |
+| 19 Okt  | CRM harus bisa dipakai orang yang tidak paham CRM; setiap tugas paling banyak 5 klik                                                                | Owner            |
+| 19 Okt  | 5 tab CRM berbasis tujuan; desain v44 disetujui                                                                                                     | PM CRM           |
+| 19 Okt  | Paling banyak 1 promo per pelanggan per 7 hari, lintas kanal                                                                                        | PM CRM           |
+| 19 Okt  | Satu promo dibuat dalam satu transaksi dengan kunci anti-ketukan ganda; masa batal sampai pesan diambil sistem                                      | PM CRM           |
+| 19 Okt  | Hadiah paket awal: item yang tampil di menu merchant sendiri                                                                                        | PM CRM           |
+| 19 Okt  | Usulan riset CRM disetujui: struk WA, pelanggan di kasir, kartu stempel, ulasan Google                                                              | Owner            |
+| 19 Okt  | Refund di mode stempel: refund penuh menarik stempel; refund sebagian menarik stempel bila sisa di bawah nilai minimal; saldo tidak pernah minus    | PM CRM           |
+| 19 Okt  | Halaman struk Counter: token acak panjang, nomor HP disamarkan, tanpa saldo poin, tampilan sama dengan status pesanan web                           | PM ordering      |
+| 19 Okt  | Ganti mode poin ke stempel hanya selama belum ada pelanggan yang memegang saldo                                                                     | PM CRM           |
+| 20 Okt  | Email profesional: unsubscribe satu klik, suppression dari Resend, footer pengirim, layout bermerek                                                 | Owner (ADR-076)  |
+| 21 Okt  | WhatsApp hanya lewat OpenWA, termasuk promo; kode Qontak dan Meta dihapus                                                                           | Owner            |
+| 21 Okt  | Promo WA anti-blokir: kirim bertahap, maksimal 200 per hari, 09.00 sampai 20.00, berhenti sendiri bila banyak gagal, balasan BERHENTI mencabut izin | PM CRM (ADR-071) |
+| 21 Okt  | Uji WA sungguhan hanya ke nomor uji owner                                                                                                           | Owner            |
+| -       | Template pesan modern dan bisa diedit per merchant                                                                                                  | Owner            |
+
+### Keputusan PM CRM secara rinci
+
+Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
+
+**Bentuk dan cara kerja CRM**
+
+| Tanggal   | Keputusan                                                                                                                                                                                                |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 19-20 Okt | Batas promo 1 per pelanggan per 7 hari. Owner boleh mengubahnya ke 7 sampai 90 hari; tidak ada pilihan tanpa batas. Ucapan ulang tahun dikecualikan. Sejak 21 Okt dihitung lintas WA dan email, dua arah |
+| 19-20 Okt | "Lama tidak datang" berarti pernah pesan, tidak datang 30 hari, dan kunjungan terakhir dalam 180 hari. Definisi yang sama dipakai di chip daftar, ekspor, dan kelompok promo                             |
+| 19-20 Okt | Tamu yang dilewati selalu diberi alasan. Perbandingan bulan menyebut tanggalnya                                                                                                                          |
+| 20 Okt    | Status jujur: tidak pernah "Terkirim" kalau 0 pesan terkirim                                                                                                                                             |
+| 20 Okt    | Level pertama merchant baru bernama "Pelanggan"; merchant lama tetap "Member"                                                                                                                            |
+| 21 Okt    | Grup pembanding diundi sekali saat kirim, hanya bila penerima 20 orang atau lebih; berlaku juga untuk email                                                                                              |
+| 21 Okt    | "Kirim lagi" selalu membuka layar promo dulu, tidak langsung mengirim                                                                                                                                    |
+| 21 Okt    | Mode program menentukan kata di layar ("Stempel & hadiah" atau "Poin & hadiah"); URL tetap sama                                                                                                          |
+
+**Peran dan privasi (#550)**
+
+| Tanggal | Keputusan                                                                                                                                                                           |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 20 Okt  | Manajer toko bawaan mendapat `crm.read` saja, hanya untuk cabangnya, dan hanya di merchant baru                                                                                     |
+| 20 Okt  | Untuk peran yang hanya punya `crm.read`, server menyamarkan HP dan email (UU PDP). Mencari dengan nomor lengkap tetap bisa, hasilnya disamarkan. Ekspor pelanggan hanya untuk owner |
+| 20 Okt  | Kontak "Minta dihubungi" tampil utuh hanya untuk penilaian dari cabang manajer sendiri                                                                                              |
+| 20 Okt  | Menu "Pelanggan" ada di grup Hari ini dan hanya tampil untuk peran dengan `crm.read`; kasir tidak melihatnya                                                                        |
+
+**Pesan WA dan email**
+
+| Tanggal | Keputusan                                                                                                                                                                                                                                                                                                                        |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 20 Okt  | Pesan tidak menjanjikan hadiah yang tidak ada. Pesan tanpa hadiah ditutup "Kunjungi kami kapan saja"; pesan dengan hadiah memakai "Gunakan kode _X_". Emoji hanya untuk gaya Santai. Promo, pesan otomatis, struk, dan reservasi bisa diedit; teks lain dikunci                                                                  |
+| 20 Okt  | Subjek email promo tidak menyebut hadiah, diskon, atau "gratis"                                                                                                                                                                                                                                                                  |
+| 21 Okt  | Pengaman anti-blokir: jeda acak 30 sampai 90 detik; 200 per hari per nomor dengan pemanasan 30, 100, lalu 200; jam 09.00 sampai 20.00 waktu cabang; OTP, struk, dan pesan akun didahulukan dan tidak dihitung. Promo dijeda 60 menit bila gagal di atas 5% atau sesi putus; dijeda dua kali sehari berarti berhenti sampai besok |
+| 21 Okt  | Setiap promo WA diakhiri "Balas BERHENTI kalau tidak mau terima promo lagi." Balasan BERHENTI atau STOP mencabut izin promo dan dibalas sekali                                                                                                                                                                                   |
+| 21 Okt  | Promo yang tertahan karena WA mati lebih dari 24 jam menjadi "Kedaluwarsa, tidak dikirim". Promo yang tertahan karena batas harian tetap jalan sampai voucher habis, atau paling lama 7 hari bila tanpa voucher                                                                                                                  |
+| 21 Okt  | Promo email (#605) dibangun sebagai kanal di Kirim promo, memakai izin email, gaya email #539, dan unsubscribe #546                                                                                                                                                                                                              |
+
+**Kartu stempel (#405)**
+
+| Tanggal   | Keputusan                                                                                                                                                                                                     |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 20 Okt    | Mode stempel bawaan untuk kafe, minuman, dan bakery. Jumlah stempel 3 sampai 20 (bawaan 9), minimal belanja Rp0 sampai Rp10.000.000 (bawaan Rp15.000)                                                         |
+| 20 Okt    | Kartu penuh di nomor yang belum terverifikasi menunggu verifikasi. Ajakan verifikasi tidak menyebut jumlah stempel                                                                                            |
+| 20-21 Okt | Mode dikunci di server begitu ada pelanggan memegang poin atau stempel, walaupun program belum disimpan. Item yang habis atau tidak dijual tidak bisa jadi hadiah. Bila hadiah habis, stempel tidak berkurang |
+| 21 Okt    | Teks kedaluwarsa memakai bentuk "2 stempel hangus 15 Des", hanya bila tanggalnya 30 hari lagi atau kurang                                                                                                     |
+
+### Cara kerja tim
+
+| Tanggal | Keputusan                                                                                                                                          | Dari  |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| 17 Okt  | Alur: desainer, lalu PM, lalu engineering, lalu QA; thread terpisah per peran                                                                      | Owner |
+| 19 Okt  | PR besar per tujuan, paling banyak 5 PR terbuka; uji cepat QA sebelum merge, uji prod sesudahnya; uji guard untuk setiap bug yang sampai ke review | Owner |
+| 19 Okt  | Sapu konflik semua PR terbuka setelah setiap merge                                                                                                 | Owner |
+| 19 Okt  | QA penuh: PM dan QA menulis semua flow dan kasus uji                                                                                               | Owner |
+| 21 Okt  | Gerbang merge: CI hijau dan review Hermes terbaru APPROVED pada head yang sama; uji cepat saja tidak cukup                                         | Owner |
+| 21 Okt  | Perbaikan menyeluruh: periksa seluruh jalur fitur dan perbaiki semua yang terkait dalam satu push                                                  | Owner |
+| -       | Setiap PR ke main, siap (bukan draft), "Closes #N", assign jamalbaharun-umk                                                                        | Owner |
+| -       | Jangan menulis "@codex review"                                                                                                                     | Owner |
+| -       | Rahasia tidak pernah ditulis di GitHub atau issue; owner mengisinya di Coolify atau lewat Hermes                                                   | Owner |
+
+### Indeks ADR
+
+| ADR            | Topik singkat                                                                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 001 sampai 011 | Platform multi-merchant, ESB sebagai otoritas POS, Midtrans, verifikasi bayar sebelum POS, modular monolith, CI, menu milik platform, Postgres dan Kysely, nama skema, login staf, nama produk |
+| 012 sampai 018 | Daftar sendiri, foto di S3, Counter offline, Order membaca menu dari DB, batas daftar dan AI, kontrak API Counter, konfigurasi toko                                                            |
+| 019 sampai 027 | CRM sebagai modul, metode bayar dan pajak, sorotan menu, Counter di Android, satu brand, undangan staf, printer, desain struk, WebSocket Counter                                               |
+| 028 sampai 037 | Pesanan tamu di server, Sentry dan PostHog, loader SVG, migrasi saat start, deploy otomatis, konsol admin, akun Midtrans per merchant, loyalitas tamu, push POS per menit, standar kerja       |
+| 038 sampai 050 | Mode pesan khusus, banner, panggil pelayan, feedback, nama EN, pre-order, promo, reservasi, kartu gosok, multi-brand, `effective_store_settings`                                               |
+| 051 sampai 059 | Resep, laba rugi, anomali, ringkasan WA, EDC, grup pilihan bersama, PIN manajer, pesanan uji, cabang satu layar                                                                                |
+| 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
+| 069 sampai 077 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan                                              |
+
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 72.
+
+## 11. Progres saat ini (27 Okt 2026)
+
+### Penghentian sementara
+
+Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. **Jangan lanjutkan #609 dan #610 sebelum owner bilang lanjut.**
+
+### PR yang masih terbuka
+
+| PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 | `15baafd3` | review:changes-requested, do-not-merge | QA M1: nomor yang sudah terbukti tidak boleh diganti tanpa bukti. Temuan mayor Hermes: `PosScreen` memegang `panelNumber` supaya "Simpan, bayar nanti" dan "Kirim ke meja" ikut membawanya. Minor Hermes: shift pemilik tanda perolehan, `ONLINE_PAYMENT_CHECK` |
+| #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter)                                                                                                                                  | `23960056` | review:changes-requested, do-not-merge | Review Hermes 5607208183: `SPACE_BEFORE_DOT` di `src/lib/crm/style-text.ts` memakai `[ \t]`, bukan `\s`, dan `SHORT_FORMS` diberi lookahead `CLAUSE_ENDS`. Juga: tabel uji akhiran kali spasi, tepi di DECISIONS, minor kanal di `promo-actions.ts`             |
+
+Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
+
+| Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                              |
+| ----------------------------------- | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
+| `claude/prd-phase-1-pun4sw-wip-610` | #610  | `08f6b82d` | 27 file (+1089/-116) dan migrasi baru `0099_order_phone_origin.sql`. Uji guard lulus, suite lengkap belum dijalankan |
+| `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | 12 file (+94/-31). Suite belum dijalankan                                                                            |
+
+Cara melanjutkan:
+
+1. Checkout cabang WIP dan selesaikan sisanya.
+2. Jalankan suite lengkap.
+3. Merge cabang WIP ke cabang PR-nya, lalu push.
+4. Balas setiap temuan Hermes, lalu kirim envelope minta review ulang.
+5. Hapus cabang WIP setelah isinya masuk.
+
+### Status integrasi pihak ketiga (thread INTEGRASI)
+
+| Layanan                                                   | Status                                                                                                                                               |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenWA (satu-satunya penyedia WhatsApp, juga untuk promo) | Hidup. Nomor pengirim Servana +62 878-9774-7283. Webhook masuk menolak panggilan tanpa tanda tangan. Kode Qontak dan Meta sudah dihapus (#581, #591) |
+| Midtrans Snap                                             | Kode siap; setiap merchant memakai akun PG sendiri. Refund dan cancel otomatis (#489) perlu uji sandbox sebelum prod                                 |
+| Resend (email)                                            | Domain jamalullail.id. Kuota bulanan sempat habis dan dijadwalkan pulih 24 Okt 2026 09:39 UTC; uji email tidak lagi terblokir kuota                  |
+| AI (Kenari, model Anthropic)                              | Hidup. Kuncinya perlu dirotasi (bagian 12)                                                                                                           |
+| ESB POS                                                   | Masih fake. Butuh dokumen API OMS asli (#62)                                                                                                         |
+| Sentry, PostHog                                           | Hidup. Kunci PostHog untuk build prod: #258                                                                                                          |
+| Xendit, Cashlez (kartu)                                   | Belum mulai, setelah Midtrans                                                                                                                        |
+
+### Merge terakhir
+
+- **19 sampai 22 Okt:** #591, #592, #593, #594, #597, #600, #604, #607. Semuanya lulus uji QA di prod.
+- **Sesudah itu:** #615 dan #616 (alat dev ponytail), lalu #617 (dokumen ini).
+
+## 12. Yang masih kurang
+
+### Harus beres sebelum peluncuran Nostro
+
+1. Selesaikan dan merge #610 (#608) dan #609 (#601).
+2. Jalankan QA putaran 3 untuk kasus yang terblokir di putaran 2 (341 kasus), termasuk cek Counter untuk PR #533 yang dilewati.
+3. Jalankan uji persona putaran 2 (#156).
+4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
+   - #417: checkout di tab lain pindah cabang.
+   - #409: link bawa pulang lama membuka cabang lain.
+   - #390: dua tab di meja yang sama saling menimpa.
+   - #376: ketuk dua kali menambah item dua kali.
+   - #487: ganti cara pesan di tab lain.
+   - #520: harga lama di keranjang.
+   - #547: keranjang Rp0 di bayar online.
+5. Perbaiki izin:
+   - #399: manajer satu cabang bisa mengubah peran semua cabang.
+   - #415: aksi tanpa izin jadi jalan buntu.
+6. Perbaiki masukan harga: #418 ("25.000,5" tersimpan Rp250.005).
+7. Uji akhir ringkasan harian WA (#563, #582, #596):
+   - Owner menambahkan nomor ujinya sebagai penerima ringkasan di satu merchant.
+   - Owner mengirim `AKTIFKAN RINGKASAN` ke nomor pengirim Servana.
+   - Setelah lulus, tutup #563.
+8. Uji email di prod (#546, #555, #565, #594). Kuota Resend dijadwalkan pulih 24 Okt 2026 09:39 UTC, jadi uji ini tidak lagi terblokir kuota. Cek sisa kuota di dasbor Resend sebelum mulai.
+9. Uji sandbox refund dan cancel otomatis Midtrans (#489) sebelum dipakai di prod.
+10. Rotasi kunci yang pernah tertempel di chat: kunci AI (Kenari), `SENTRY_AUTH_TOKEN`, kunci admin OpenWA, dan password DB-nya. Owner melakukannya di Coolify atau lewat Hermes. Jangan menulis nilainya di mana pun.
+11. Buat login Studio untuk owner: Hermes menjalankan `npm run admin:create-user` di server.
+12. ESB API asli (#62) butuh dokumen OMS dari ESB. Sampai ada, pakai fake. Jangan menebak endpoint.
+13. Reset data Nostro di prod butuh persetujuan owner.
+14. Kunci PostHog untuk build prod (#258).
+
+### Lanjutan kecil yang sudah tercatat
+
+Gabungkan per tujuan, maksimal 5 PR terbuka.
+
+- **Counter:** #611 (panel Pelanggan saat bayar bill meja), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
+- **CRM:**
+  - #612 (prioritas rendah, setelah #558 dan #605);
+  - #605 dan #540 (promo email). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima;
+  - #577, #578, #580 (cek ulang dulu, sebagian sudah tertangani di #576 dan #593), #558, #562, #504, #484, #394.
+- **Struk:** #598, #595.
+- **Studio:** #567, #572, #526, #447, #421, #422, #416, #507, #410, #262, #522.
+- **Order tamu:** #514, #488, #139.
+- **Platform dan CI:** #541, #532, #304, #88, #89, #90.
+- **Issue yang kodenya sudah di main:** #158, #159, #402, #405, #442. Cocokkan dengan kriteria penerimaannya, lalu tutup dengan komentar.
+
+### Keputusan yang masih menunggu
+
+| Pertanyaan                                                                        | Siapa yang memutuskan          |
+| --------------------------------------------------------------------------------- | ------------------------------ |
+| #541: menyamakan gerbang deploy dan gerbang merge soal label basi                 | Owner, thread CI               |
+| Nilai poin yang masih beredar tampil di laba rugi sesudah Fase 1 atau tidak       | Owner, PM CRM                  |
+| Dua nomor WA, satu untuk OTP dan struk, satu untuk promo (saran, tidak memblokir) | Owner                          |
+| Siapa owner sungguhan yang diwawancarai untuk G1, dan dari segmen mana            | Owner                          |
+| Batas biaya AI per merchant                                                       | Owner                          |
+| Resep/BOM disimpan Servana atau dibaca dari ESB untuk merchant ESB                | Owner, PM ordering             |
+| Member dan poin dibagi antar brand atau mitra waralaba, atau terpisah             | Owner, PM CRM (sebelum Fase 3) |
+| Kandidat Fase 2 yang belum resmi (bagian 7)                                       | Owner, PM ordering             |
+| Apakah pesaing sudah punya ringkasan WA, deteksi kecurangan, dan rekonsiliasi     | PM ordering (perlu dicek)      |
+
+## 13. Rencana berikutnya
+
+Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/team-plan` bila belum punya rencana di `docs/plans/`.
+
+| Langkah | Isi                                                                                                                                   | Pemilik                       | Selesai bila                                     |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------ |
+| 1       | Selesaikan #610 dan #609 dari cabang WIP-nya, lalu review Hermes, uji cepat QA, dan merge                                             | Engineering                   | Keduanya merged dan lulus uji prod               |
+| 2       | Nyatakan Fase 1 selesai ke QA dan PM. Jalankan QA putaran 3 dan uji persona putaran 2                                                 | QA, PM ordering, engineering  | Laporan QA dan persona ada di folder bersama     |
+| 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan bagian 12 nomor 7 dan 10; Hermes melakukan nomor 11                             | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
+| 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan jadi paling banyak 5 PR per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
+| 5       | Tutup issue yang kodenya sudah di main (#158, #159, #402, #405, #442)                                                                 | Engineering                   | Issue tertutup dengan komentar                   |
+| 6       | Persiapan peluncuran Nostro: reset data (dengan izin owner), ESB API asli bila dokumen ada, uji sandbox Midtrans                      | Owner, INTEGRASI, engineering | Satu cabang Nostro melayani tamu sungguhan       |
+| 7       | Gerbang G1: 20 sampai 40 wawancara owner sungguhan, lalu PM menyesuaikan urutan Fase 2                                                | Owner, PM ordering            | Hasil wawancara dan urutan Fase 2 final tertulis |
+| 8       | Fase 2 sesuai urutan bagian 7, CRM tahap 4, 6, dan 7 ikut di sini                                                                     | Semua thread                  | Metrik Fase 2 di bagian 15 terukur               |
+| 9       | Gerbang G2, lalu Fase 3                                                                                                               | Semua thread                  | -                                                |
+
+## 14. Cara agent melanjutkan
+
+### Siapa mengerjakan apa
+
+| Thread                                      | Peran                         | Session                                                      |
+| ------------------------------------------- | ----------------------------- | ------------------------------------------------------------ |
+| Implementasi PRD dan uji persona            | Engineering utama             | thread `cmsg_01NnghSHg4GZxktvpdYYD9SEB2iSiyeUAb6uqRAkhvehsb` |
+| Riset persona owner restoran dan PRD        | PM ordering                   | `session_019RNgm3p5tVErfeFV3UMEfx`                           |
+| PM CRM Servana                              | PM CRM (semua permintaan CRM) | `session_016nz7fsV9mr89gE4zi5uN6Q`                           |
+| Desain UI/UX Servana dari PRD               | Desainer                      | `session_01JWj6FFiGua4oyjSj2iZfAW`                           |
+| QA uji fitur Servana                        | QA                            | `session_01XKeBS8JgbyaeV4juJpaD6Y`                           |
+| Daftar layanan pihak ketiga Servana         | INTEGRASI                     | `session_01QFpd7nxUDBFwKCUCxxubkQ`                           |
+| Percepat dan sederhanakan CI dan deployment | CI dan deploy                 | lihat `servana-ci/rencana.md`                                |
+
+Coordinator project mengarahkan permintaan baru ke thread yang tepat.
+
+### Aturan PR dan merge
+
+- Semua PR ke `main` (tidak bertumpuk). Statusnya siap (bukan draft), memakai "Closes #N" ke sebuah issue, dan di-assign ke `jamalbaharun-umk`.
+- Paling banyak 5 PR terbuka di seluruh repo. Satu PR untuk satu tujuan, paling banyak 5 bagian, sekitar 2.500 baris.
+- Pasang `do-not-merge` sampai uji cepat QA lulus. Jangan memasang label review sendiri.
+- Merge hanya lewat auto-merge (ADR-060). Syaratnya: `review:approved` dari Hermes pada head terbaru, CI hijau, tidak ada konflik, dan tidak ada `do-not-merge`. Jangan merge manual. Agent tidak menyetujui PR-nya sendiri.
+- Saat ada temuan review: periksa seluruh jalur fitur dan perbaiki semua yang terkait dalam satu push. Setiap bug yang sampai ke review mendapat uji guard.
+- Setelah perbaikan, balas setiap temuan lalu kirim envelope ke Hermes:
+  `scripts/channel/post.sh pr N --from claude --to hermes --kind ask --ref '#N' --turn hermes --need action --body-file F`
+- Setelah setiap merge, sapu konflik semua PR terbuka (`git merge-tree --write-tree origin/main origin/<cabang>`). Selesaikan dengan merge main, tanpa rebase.
+- Jangan menulis "@codex review". Perbaiki atau jawab temuan Codex.
+- Deploy menolak berjalan bila ada PR yang sudah di-merge dengan `review:changes-requested` atau `do-not-merge`.
+
+### Aturan produk yang sering terlupa
+
+- Uang dalam rupiah bulat (integer).
+- Status bayar hanya dari notifikasi Midtrans yang terautentikasi atau cek server. Server Key Midtrans tidak pernah sampai ke browser.
+- Pesanan ke ESB hanya setelah lunas, termasuk pesanan tamu yang dibayar di kasir atau di bill meja (#442).
+- Pembayaran gagal tidak pernah dihidupkan lagi. Pembayaran telat untuk pesanan yang sudah dibuat ulang direfund atau dibatalkan otomatis lewat API PG (#489 opsi B).
+- Uji WA sungguhan hanya ke nomor uji owner.
+- WhatsApp hanya lewat OpenWA.
+- Nama tamu tidak pernah tampil lengkap pada pencarian yang belum terbukti.
+- Setiap query milik merchant dibatasi `merchant_id`, dan `store_id` bila relevan.
+- Nilai bawaan baru hanya berlaku untuk merchant baru.
+
+### Penomoran
+
+- Main: migrasi sampai `0097`, ADR sampai `ADR-077`.
+- #610 memakai `0098`, dan cabang WIP-nya menambah `0099`.
+- Berikutnya `0100` dan `ADR-078`. Cek main dan PR terbuka sebelum mengambil nomor.
+- Jangan mengubah migrasi yang sudah diterapkan.
+
+### Menyiapkan worker engineering
+
+- Satu worktree per pekerjaan di `/home/user/wo-<slug>`, dengan cabang `claude/prd-phase-1-pun4sw-<slug>` atau cabang PR yang sudah ada.
+- Setiap worker memakai database Postgres lokal sendiri.
+  - Setelah container restart, jalankan `service postgresql start`.
+  - Jalankan suite DB satu per satu (`--maxWorkers=1`).
+  - Jangan restart Postgres bersama.
+- Worker tidak pernah menyentuh DB prod, Coolify, data Nostro, pembayaran, atau ESB. Akses server lewat Hermes atau owner.
+- Untuk rahasia baru, tulis nama variabelnya di langkah manual PR, tanpa nilai.
+
+## 15. Metrik sukses dan risiko
+
+### Metrik per fase (dari PRD)
+
+| Fase | Metrik                                                                          | Cara ukur                      |
+| ---- | ------------------------------------------------------------------------------- | ------------------------------ |
+| 1    | Owner membuka ringkasan WhatsApp minimal 5 dari 7 hari                          | Status baca WhatsApp           |
+| 1    | Selisih kas per shift turun dibanding 4 minggu sebelum deteksi kecurangan aktif | Data shift Counter             |
+| 1    | Persentase dish dengan resep lengkap di merchant pilot                          | Studio                         |
+| 1    | Waktu tambah satu dish lengkap dari HP                                          | Telemetri Studio (ADR-029)     |
+| 2    | Order WhatsApp yang masuk Counter tanpa diketik ulang                           | Sumber order di tabel `orders` |
+| 2    | Hari sampai settlement tercocokkan                                              | Laporan rekonsiliasi           |
+| 3    | Merchant 100+ outlet yang lolos audit keamanan                                  | Daftar periksa audit           |
+
+### Risiko
+
+| Risiko                                              | Mitigasi                                                                      |
+| --------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Hasil simulasi dianggap fakta                       | Gerbang G1: wawancara nyata sebelum Fase 2                                    |
+| AI salah menuduh kasir                              | Bahasa netral, owner memberi label, tidak ada tindakan otomatis ke staf       |
+| Biaya AI melebihi harga paket kecil                 | Hitung biaya per merchant sejak awal, batasi frekuensi di paket dasar         |
+| Nomor WA diblokir karena promo (OpenWA tidak resmi) | Pengaman anti-blokir ADR-071; saran dua nomor                                 |
+| API ojol tidak tersedia                             | Ojol di backlog; rekonsiliasi mulai dari unggah file                          |
+| Fitur enterprise menarik fokus dari UMKM            | 484 dari 1000 persona punya 1 sampai 5 outlet; Fase 1 dan 2 untuk mereka dulu |
+
+### Aturan untuk semua fitur AI
+
+- AI menyarankan. Keputusan uang (refund, ubah harga, hapus dish) tetap butuh persetujuan manusia.
+- Setiap jawaban AI menyebut angka sumbernya.
+- Data merchant tidak dipakai untuk merchant lain.
+- Biaya model AI dihitung per merchant.
