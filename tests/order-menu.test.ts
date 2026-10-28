@@ -28,9 +28,18 @@ describe("guest entry links", () => {
   });
 
   it("treats anything else as the plain menu link", () => {
-    for (const query of ["", "t=", "t=a:b", "store=", "store=UTAMA&channel=delivery", "store=a%3Ab&channel=takeaway", "store=a%3Ab"]) {
+    for (const query of ["", "store=", "store=UTAMA&channel=delivery", "store=a%3Ab&channel=takeaway", "store=a%3Ab"]) {
       expect(parseEntryRequest(new URLSearchParams(query))).toEqual({ kind: "none" });
     }
+  });
+
+  it("keeps a malformed table QR a table QR that matches nothing, never the plain link (#647)", () => {
+    for (const query of ["t=", "t=a:b", `t=${"x".repeat(65)}`, "t=a%20b"]) {
+      expect(parseEntryRequest(new URLSearchParams(query))).toEqual({ kind: "table", qrToken: "-" });
+    }
+    // The entry cookie carries it as written, so the next page still knows it was a table QR.
+    const dead = parseEntryRequest(new URLSearchParams("t="));
+    expect(decodeEntryRequest(encodeEntryRequest(dead)!)).toEqual(dead);
   });
 
   it("reads a store the guest picked on the merchant's link", () => {
@@ -265,9 +274,25 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     await db?.destroy();
   });
 
-  it("sends a guest with a table QR that no longer works back to choose a store (#409)", async () => {
-    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "no-such-table" });
-    expect(page?.staleChoice).toBe(true);
+  // #647: the first version of #409 sent this guest to the plain link, where the order carried no table.
+  it("marks a table QR that no longer works as dead, for the guest to ask for a new one", async () => {
+    for (const qrToken of ["no-such-table", "table-8-off", "other-merchant", "-"]) {
+      const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken });
+      expect(page).toMatchObject({ staleChoice: true, staleTable: true });
+      await expect(findEntry(db, merchantId, { kind: "table", qrToken })).rejects.toMatchObject({ code: "table_unavailable" });
+    }
+    const live = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    expect(live).toMatchObject({ staleChoice: false, staleTable: false });
+  });
+
+  it("marks a table QR dead when its store takes no guest dine in orders", async () => {
+    await db.updateTable("store_channels").set({ guest_ordering: false }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+    try {
+      expect(await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" })).toMatchObject({ staleChoice: true, staleTable: true });
+      await expect(findEntry(db, merchantId, { kind: "table", qrToken: "table-7" })).rejects.toMatchObject({ code: "table_unavailable" });
+    } finally {
+      await db.updateTable("store_channels").set({ guest_ordering: true }).where("store_id", "=", storeId).where("channel", "=", "dine_in").execute();
+    }
   });
 
   it("opens a table QR as dine in at that table with the dine-in menu", async () => {
@@ -390,6 +415,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.updateTable("store_order_modes").set({ is_enabled: false }).where("id", "=", mode.id).execute();
       const off = await loadOrderPage(db, "kopi-senja", { kind: "mode", storeCode: "A1", modeId: mode.id });
       expect(off!.entry.modeName).toBeUndefined();
+      // A mode link that stopped working is a stale link, not a dead table QR (#409, #647).
+      expect(off).toMatchObject({ staleChoice: true, staleTable: false });
     } finally {
       await db.updateTable("store_channels").set({ form_template_id: null }).where("store_id", "=", storeId).execute();
       await db.deleteFrom("store_order_modes").where("id", "=", mode.id).execute();
@@ -497,7 +524,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     // A code the merchant does not have, or a store that was turned off since, is not swapped for another
     // branch: the page sends the guest back to choose, and an order on that pick is refused.
     const unknown = await loadOrderPage(db, "warung-b", { kind: "chosen", storeCode: "B2" });
-    expect(unknown?.staleChoice).toBe(true);
+    expect(unknown).toMatchObject({ staleChoice: true, staleTable: false });
     await db.updateTable("stores").set({ is_active: false }).where("id", "=", otherStoreId).execute();
     try {
       const closed = await loadOrderPage(db, "kopi-senja", { kind: "chosen", storeCode: "B2" });
@@ -549,9 +576,9 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "B2", channel: "takeaway" });
     expect(page?.entry.storeCode).toBe("A1");
     // The fallback is not the guest's pick: the page sends them back to choose (#409).
-    expect(page?.staleChoice).toBe(true);
+    expect(page).toMatchObject({ staleChoice: true, staleTable: false });
     const renamed = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "GONE", channel: "takeaway" });
-    expect(renamed?.staleChoice).toBe(true);
+    expect(renamed).toMatchObject({ staleChoice: true, staleTable: false });
     const ok = await loadOrderPage(db, "kopi-senja", { kind: "store", storeCode: "A1", channel: "takeaway" });
     expect(ok?.staleChoice).toBe(false);
   });
