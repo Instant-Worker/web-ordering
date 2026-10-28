@@ -12,7 +12,7 @@ import {
   settlePointHolds,
 } from "./points";
 import { fillStampCards, type RewardOnSale } from "./stamps";
-import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type TierChange } from "./program";
+import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type Program, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { normalizePhone } from "./contact";
 import { onOrderApplied } from "./messaging";
@@ -65,6 +65,9 @@ export async function applyOrderSnapshot(
   const { merchantId, orderId } = snapshot;
   return inTransaction(db, async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:order:${orderId}`}, 0))`.execute(trx);
+    // The rounds of one table bill earn together (#611), so applying one rewrites the others' rows:
+    // the bill's lock comes before this order's row lock, so two rounds queue here instead of crossing.
+    if (snapshot.billId) await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:bill:${snapshot.billId}`}, 0))`.execute(trx);
     const existing = await trx
       .selectFrom("crm_orders")
       .selectAll()
@@ -174,7 +177,8 @@ export async function applyOrderSnapshot(
     }
 
     const counted = countedSpend(snapshot);
-    if (customerId && sameMode) {
+    // A table bill's orders earn once, in `rebalanceBill` below (#611).
+    if (customerId && sameMode && !snapshot.billId) {
       // A stamp is one per order, with no level multiplier.
       if (multiplier === null) multiplier = program.mode === "stamps" ? 1 : await currentMultiplier(trx, customerId);
       let target = program.mode === "stamps" ? stampsForOrder(counted, program.stampMinSpend) : pointsForSpend(counted, program.spendPerPoint, multiplier);
@@ -233,6 +237,12 @@ export async function applyOrderSnapshot(
       .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
       .where("id", "=", order.id)
       .execute();
+    if (snapshot.billId && sameMode) {
+      for (const id of new Set([previousCustomer, customerId].filter(Boolean) as string[])) {
+        const delta = await rebalanceBill(trx, { merchantId, billRef: snapshot.billId, customerId: id, program, now });
+        if (id === customerId) pointsDelta += delta;
+      }
+    }
     if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now, options.rewardOnSale);
 
     let firstOrder = false;
@@ -280,6 +290,7 @@ function orderState(snapshot: OrderSnapshot, existingIdentifiedBy: string | null
   return {
     store_id: snapshot.storeId,
     order_no: snapshot.orderNo,
+    bill_ref: snapshot.billId ?? null,
     source: snapshot.source,
     channel: snapshot.channel,
     device_id: snapshot.deviceId,
@@ -304,6 +315,84 @@ async function currentMultiplier(trx: CrmTx, customerId: string): Promise<number
     .where("c.id", "=", customerId)
     .executeTakeFirst();
   return row?.earn_multiplier ? Number(row.earn_multiplier) : 1;
+}
+
+/**
+ * One table bill's orders of one customer earn once, on their summed counted spend (#611, ADR-081): one
+ * stamp per payment, and points that do not round down per round. The earning sits on the group's lead,
+ * its earliest order that still counts; the others hold none. Run on every apply of a round, so a refund
+ * or a round applied late moves the earning instead of adding to it. Returns the change in the
+ * customer's balance. Caller holds the bill's lock.
+ */
+async function rebalanceBill(trx: CrmTx, input: { merchantId: string; billRef: string; customerId: string; program: Program; now: Date }): Promise<number> {
+  const { merchantId, customerId, program, now } = input;
+  const unit = program.mode === "stamps" ? "stempel" : "poin";
+  const rows = (
+    await trx
+      .selectFrom("crm_orders")
+      .select(["id", "source_order_id", "counted_spend", "points_earned", "earn_multiplier", "earned_in"])
+      .where("merchant_id", "=", merchantId)
+      .where("bill_ref", "=", input.billRef)
+      .where("customer_id", "=", customerId)
+      .orderBy("ordered_at")
+      .orderBy("id")
+      .forUpdate()
+      .execute()
+  ).filter((row) => (row.earned_in ?? "points") === program.mode);
+  const total = rows.reduce((sum, row) => sum + toInt(row.counted_spend), 0);
+  const lead = rows.find((row) => toInt(row.counted_spend) > 0);
+  let delta = 0;
+  for (const row of rows) {
+    const earned = toInt(row.points_earned);
+    let multiplier = row.earn_multiplier === null ? null : Number(row.earn_multiplier);
+    let target = 0;
+    if (row === lead) {
+      if (multiplier === null) multiplier = program.mode === "stamps" ? 1 : await currentMultiplier(trx, customerId);
+      target = program.mode === "stamps" ? stampsForOrder(total, program.stampMinSpend) : pointsForSpend(total, program.spendPerPoint, multiplier);
+    }
+    // A paused programme stops new points but still takes back points of refunded orders.
+    if (!program.isActive) target = Math.min(target, earned);
+    if (target === earned && (row !== lead || row.earn_multiplier !== null)) continue;
+    const sequence = await nextSequence(trx, merchantId, row.id);
+    const key = `order:${row.source_order_id}:${sequence}`;
+    if (target > earned) {
+      await creditPoints(trx, {
+        merchantId,
+        customerId,
+        kind: "earn",
+        points: target - earned,
+        idempotencyKey: key,
+        crmOrderId: row.id,
+        reference: row.source_order_id,
+        now,
+        expiresAt: addMonths(now, program.pointsExpiryMonths),
+      });
+      delta += target - earned;
+    } else if (target < earned) {
+      const firstEarn = await trx.selectFrom("crm_point_transactions").select("id").where("crm_order_id", "=", row.id).where("kind", "=", "earn").orderBy("created_at").executeTakeFirst();
+      const reversal = await debitPoints(trx, {
+        merchantId,
+        customerId,
+        kind: "reverse",
+        points: earned - target,
+        allowPartial: true,
+        preferLotTransactionId: firstEarn?.id ?? null,
+        idempotencyKey: key,
+        crmOrderId: row.id,
+        reference: row.source_order_id,
+        note: toInt(row.counted_spend) === 0 ? "Pesanan dibatalkan atau di-refund." : "Sebagian bill meja di-refund.",
+        unit,
+        now,
+      });
+      delta -= reversal.taken;
+    }
+    await trx
+      .updateTable("crm_orders")
+      .set({ points_earned: target, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
+      .where("id", "=", row.id)
+      .execute();
+  }
+  return delta;
 }
 
 async function nextSequence(trx: CrmTx, merchantId: string, crmOrderId: string): Promise<number> {
