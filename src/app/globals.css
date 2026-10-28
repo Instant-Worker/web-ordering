@@ -4371,6 +4371,46 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   font-weight: 800;
 }
 
+/* The optional email in Poin saya (#630): its own block under the vouchers, set apart by a rule. */
+.loyalty-email {
+  margin-top: 22px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.loyalty-email .loyalty-summary__heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* The promo box: a whole-row target well over 44px tall, the box itself 22px like the option rows. */
+.loyalty-email__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.loyalty-email__consent input {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--tenant-primary);
+}
+
+.loyalty-email__consent:has(input:focus-visible) {
+  border-color: var(--tenant-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tenant-primary) 22%, transparent);
+}
+
 .loyalty-list {
   margin: 10px 0 0;
   padding: 0;

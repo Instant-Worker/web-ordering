@@ -2,7 +2,9 @@ import "server-only";
 import type { Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
-import { maskPhone } from "@/server/crm/contact";
+import { maskEmail, maskPhone, normalizeEmail } from "@/server/crm/contact";
+import { emailOptInStatus, requestEmailOptIn, stopEmailPromo } from "@/server/crm/email-optin";
+import { emailPublicBaseUrl } from "@/server/crm/email-envelope";
 import { crmDb } from "@/server/crm/db";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { CrmError } from "@/server/crm/errors";
@@ -22,7 +24,7 @@ import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { redeemReward } from "@/server/crm/vouchers";
 import { issueMemberToken } from "@/server/crm/members";
-import { loadSenderNames, stampRewardOnSale } from "@/server/crm-bridge";
+import { loadEmailSender, loadSenderNames, loadTestList, stampRewardOnSale } from "@/server/crm-bridge";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { consumeRate } from "@/server/limits";
 import type { EntryRequest } from "./menu";
@@ -49,6 +51,7 @@ export type GuestLoyaltyErrorCode =
   | "code_too_many"
   | "send_failed"
   | "reward_refused"
+  | "email_unavailable"
   | "rate_limited";
 
 const STATUS: Record<GuestLoyaltyErrorCode, number> = {
@@ -63,6 +66,7 @@ const STATUS: Record<GuestLoyaltyErrorCode, number> = {
   code_too_many: 429,
   send_failed: 502,
   reward_refused: 409,
+  email_unavailable: 409,
   rate_limited: 429,
 };
 
@@ -107,6 +111,21 @@ export interface GuestLoyaltyView {
   /** Stamp mode (#405) shows a card of `stampsPerCard` circles and says stempel. */
   mode: GuestLoyalty["mode"];
   stampsPerCard: number;
+  /**
+   * The optional email of a verified member (#630, ADR-080), masked; null when the sheet offers none
+   * (no verified member, or email cannot be sent here). `pending` waits for the confirmation link.
+   */
+  email: GuestEmail | null;
+}
+
+export interface GuestEmail {
+  status: "none" | "pending" | "promo" | "no_promo";
+  address: string | null;
+}
+
+/** Whether a confirmation email can go: an email sender (live, or the development fake) and an https page for its link. */
+export function emailOptInAvailable(sender: MessageSender | null, env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(sender?.channels.includes("email") && emailPublicBaseUrl(env));
 }
 
 async function place(db: Kysely<DB>, merchantSlug: string, entryRequest: EntryRequest) {
@@ -143,6 +162,8 @@ export async function loyaltyView(
   token: string | null | undefined,
   verificationAvailable: boolean,
   now: Date = new Date(),
+  /** Whether the sheet offers the email field (`emailOptInAvailable`). */
+  emailAvailable = false,
 ): Promise<GuestLoyaltyView> {
   const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
@@ -159,13 +180,68 @@ export async function loyaltyView(
     mode: program?.mode ?? PROGRAM_DEFAULTS.mode,
     stampsPerCard: program?.stampsPerCard ?? PROGRAM_DEFAULTS.stampsPerCard,
   };
-  if (!available) return { ...base, session: null, member: null };
+  if (!available) return { ...base, session: null, member: null, email: null };
   const session = await readGuestSession(crm, merchantId, token, now);
-  if (!session) return { ...base, session: null, member: null };
+  if (!session) return { ...base, session: null, member: null, email: null };
   const view = { phone: maskPhone(session.phone), verified: session.verified };
-  if (!session.verified) return { ...base, session: view, member: null };
+  if (!session.verified) return { ...base, session: view, member: null, email: null };
   const loyalty = await guestLoyalty(crm, { merchantId, storeId, phone: session.phone, now, rewardOnSale: stampRewardOnSale(db, merchantId, storeId) });
-  return { ...base, canSpend: true, session: view, member: loyalty.member };
+  const customerId = emailAvailable && loyalty.member ? await memberIdForPhone(crm, merchantId, session.phone) : null;
+  return { ...base, canSpend: true, session: view, member: loyalty.member, email: customerId ? await guestEmail(crm, merchantId, customerId, now) : null };
+}
+
+/** The member's email as Poin saya shows it: a link still to open wins, then promos on, then an address without promos. */
+async function guestEmail(crm: ReturnType<typeof crmDb>, merchantId: string, customerId: string, now: Date): Promise<GuestEmail> {
+  const status = await emailOptInStatus(crm, merchantId, customerId, now);
+  if (status.pending && !status.pending.expired) return { status: "pending", address: maskEmail(status.pending.address) };
+  if (status.promo === "active") return { status: "promo", address: status.address && maskEmail(status.address) };
+  return status.address ? { status: "no_promo", address: maskEmail(status.address) } : { status: "none", address: null };
+}
+
+/**
+ * The email field in Poin saya (#630, ADR-080): a verified member asks for a confirmation link to an
+ * address, with the promo box ticked or not. The answer is the same whether the email went or was held
+ * back, so it never tells whether the address belongs to someone else.
+ */
+export async function requestGuestEmail(
+  db: Kysely<DB>,
+  merchantSlug: string,
+  entryRequest: EntryRequest,
+  token: string | null | undefined,
+  input: { email: unknown; promo: unknown; ip: string },
+  sender: MessageSender | null,
+  now: Date = new Date(),
+  env: Record<string, string | undefined> = process.env,
+): Promise<{ address: string; expiresAt: Date }> {
+  const address = typeof input.email === "string" && input.email.length <= 254 ? normalizeEmail(input.email) : null;
+  if (!address) throw new GuestLoyaltyError("invalid_input", "Alamat email belum benar.", { field: "email" });
+  if (typeof input.promo !== "boolean") throw new GuestLoyaltyError("invalid_input", "Pilihan promo email tidak valid.", { field: "promo" });
+  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
+  const crm = crmDb(db);
+  const session = await requireSession(crm, merchantId, token, now);
+  const customerId = await memberIdForPhone(crm, merchantId, session.phone);
+  if (!customerId) throw new GuestLoyaltyError("not_found", "Email bisa ditambahkan setelah pesanan pertama dengan nomor ini.");
+  const baseUrl = emailPublicBaseUrl(env);
+  if (!sender || !baseUrl || !emailOptInAvailable(sender, env)) throw new GuestLoyaltyError("email_unavailable", "Email belum bisa ditambahkan di sini.");
+  await limit(db, "email_optin_phone", `${merchantId}:${session.phone}`, now, "Tautan konfirmasi sudah diminta beberapa kali. Coba lagi satu jam lagi.");
+  const result = await requestEmailOptIn(
+    crm,
+    { merchantId, customerId, address, wantsPromo: input.promo, now },
+    { sender, baseUrl, emailSender: await loadEmailSender(db, merchantId, env), testList: () => loadTestList(db, merchantId) },
+  );
+  return { address: maskEmail(address), expiresAt: result.expiresAt };
+}
+
+/** "Berhenti terima promo email" in Poin saya: the verified member withdraws email promo consent. */
+export async function stopGuestEmailPromo(db: Kysely<DB>, merchantSlug: string, entryRequest: EntryRequest, token: string | null | undefined, ip: string, now: Date = new Date()): Promise<void> {
+  const { merchantId } = await place(db, merchantSlug, entryRequest);
+  await limit(db, "loyalty_ip", ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
+  const crm = crmDb(db);
+  const session = await requireSession(crm, merchantId, token, now);
+  const customerId = await memberIdForPhone(crm, merchantId, session.phone);
+  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  await stopEmailPromo(crm, merchantId, customerId, now);
 }
 
 export type IdentifyResult = { state: "code_sent"; phone: string; expiresAt: Date } | { state: "signed_in"; token: string; expiresAt: Date };

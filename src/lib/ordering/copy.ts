@@ -1,3 +1,4 @@
+import { EMAIL_PROMO_CONSENT } from "@/lib/crm/email-optin-text";
 import type { WinErrorCode } from "@/lib/ordering/win-campaign";
 import type { PaymentChannel, ServiceMode } from "@/types/ordering";
 
@@ -603,6 +604,26 @@ const id = {
     myVouchers: "Pilih dari voucher saya",
     phoneFromSession: (phone: string) => `Poin dari pesanan ini masuk ke ${phone}.`,
     voucherInvalid: "Kode voucher hanya huruf, angka dan tanda hubung.",
+    /** The optional email (#630, ADR-080): a confirmation link first, promos only with the separate box. */
+    email: {
+      heading: "Email (opsional)",
+      intro: "Isi kalau mau. Kami kirim tautan konfirmasi ke email ini, dan email baru terhubung setelah tautannya dibuka.",
+      label: "Email",
+      placeholder: "nama@contoh.com",
+      promo: EMAIL_PROMO_CONSENT.id,
+      submit: "Kirim tautan konfirmasi",
+      invalid: "Alamat email belum benar.",
+      pending: (address: string, hours: number) => `Tautan konfirmasi dikirim ke ${address}. Buka emailnya dan tekan Konfirmasi email dalam ${hours} jam. Cek juga folder spam.`,
+      pendingPromo: "Promo lewat email baru aktif setelah email dikonfirmasi.",
+      promoOn: (address: string) => `Promo dan kabar dikirim ke ${address}.`,
+      noPromo: (address: string) => `Email ${address} sudah terhubung. Promo lewat email tidak aktif.`,
+      change: "Ganti atau kirim ulang",
+      changeEmail: "Ganti email",
+      cancel: "Batal",
+      stop: "Berhenti terima promo email",
+      stopped: "Promo lewat email dihentikan.",
+      unavailable: "Email belum bisa ditambahkan di sini.",
+    },
     /** Stamp mode (#405): the same sheet, in stempel. */
     stamps: {
       open: (stamps: string) => `${stamps} stempel`,
@@ -1171,6 +1192,25 @@ const en: OrderingCopy = {
     myVouchers: "Choose from my vouchers",
     phoneFromSession: (phone: string) => `Points from this order go to ${phone}.`,
     voucherInvalid: "Voucher codes use only letters, numbers and dashes.",
+    email: {
+      heading: "Email (optional)",
+      intro: "Add one if you like. We send a confirmation link to this email first, and it is linked only after you open it.",
+      label: "Email",
+      placeholder: "name@example.com",
+      promo: EMAIL_PROMO_CONSENT.en,
+      submit: "Send confirmation link",
+      invalid: "That email address isn't right.",
+      pending: (address: string, hours: number) => `We sent a confirmation link to ${address}. Open the email and press Konfirmasi email within ${hours} hours. Check your spam folder too.`,
+      pendingPromo: "Email promos start only after the email is confirmed.",
+      promoOn: (address: string) => `Promos and news go to ${address}.`,
+      noPromo: (address: string) => `${address} is linked. Email promos are off.`,
+      change: "Change or resend",
+      changeEmail: "Change email",
+      cancel: "Cancel",
+      stop: "Stop email promos",
+      stopped: "Email promos are stopped.",
+      unavailable: "An email can't be added here yet.",
+    },
     stamps: {
       open: (stamps: string) => `${stamps} stamps`,
       card: "Stamp card",
