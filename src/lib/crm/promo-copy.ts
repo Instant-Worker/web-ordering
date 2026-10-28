@@ -30,3 +30,12 @@ export const PROMO_MAX_VALID_DAYS = 90;
  * counts them in these words and the promo's result names them the same way (PM CRM on #673).
  */
 export const EMAIL_UNCONFIRMED_SKIP = "punya email tapi belum dikonfirmasi, tidak dikirimi";
+/** The same reason as a row of the promo's result, with its own capital (Hermes on #675). */
+export const EMAIL_UNCONFIRMED_ROW = "Punya email tapi belum dikonfirmasi, tidak dikirimi";
+
+/**
+ * Words an email promo's subject may not carry (PM CRM, 20 Oct): any way of naming the reward, in
+ * Indonesian or English (Hermes on #675). Matched in any case and inside a longer word, so a sender
+ * name with one of them ("Toko Diskon Jaya") is refused there too; the reward belongs in the text.
+ */
+export const PROMO_SUBJECT_WORDS = ["hadiah", "diskon", "gratis", "voucher", "cashback", "potongan", "discount", "free"] as const;

@@ -11,7 +11,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, saveTemplate, type Template } from "@/server/crm/messaging";
+import { NEUTRAL_PROMO_SUBJECT, dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, saveTemplate, type Template } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, ensureStyleTemplate, promoStyleKey, saveStyleText } from "@/server/crm/styles";
 import { PROMO_SUBJECT_REFUSED, STYLE_VARIABLES, promoSubjectError, styleTextError } from "@/lib/crm/style-text";
 import { waGuardConfig } from "@/server/crm/wa-guard";
@@ -132,6 +132,9 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const noEmail = await guest(menu, { email: false });
       await c.deleteFrom("crm_identities").where("customer_id", "=", noEmail.id).where("kind", "=", "email").execute();
       expect(await withoutPromoConsent(c, menu.merchantId, {}, NOW, "email")).toBe(1);
+      // The owner's test customer with an unconfirmed address is not left out for it (ADR-079), so neither count names them (Hermes on #675).
+      const testId = await addTestCustomer(c, menu.merchantId, { name: "Uji", phone: "", email: "uji.siapa@contoh.test", whatsappConsent: false, emailConsent: true }, null, NOW);
+      await c.updateTable("crm_identities").set({ verified_at: null }).where("customer_id", "=", testId).where("kind", "=", "email").execute();
       expect(await withUnconfirmedEmail(c, menu.merchantId, {}, NOW)).toBe(1);
       expect(await withoutPromoConsent(c, menu.merchantId, {}, NOW, "whatsapp")).toBe(0);
 
@@ -386,7 +389,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     });
 
     it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
-      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis"]) {
+      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan spesial"]) {
         expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
       }
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
@@ -421,6 +424,15 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const sent = sender.sent.filter((m) => m.to === g.email);
       expect(sent).toHaveLength(1);
       expect(sent[0]!.subject).toBe("Kabar dari kami");
+      // What went out is what the row says (Hermes on #675).
+      expect((await c.selectFrom("crm_messages").select("subject").where("dedupe_key", "=", "subjek-lama").executeTakeFirstOrThrow()).subject).toBe("Kabar dari kami");
+
+      // A sender name with one of the words gets the plain subject: the rule holds for the whole line.
+      const g2 = await guest(menu);
+      await inTransaction(c, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId: g2.id, template, dedupeKey: "subjek-nama", now: NOW }));
+      const named = new Capture();
+      await dispatchDueMessages(c, named, NOW, 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
+      expect(named.sent.find((m) => m.to === g2.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
     });
   });
 

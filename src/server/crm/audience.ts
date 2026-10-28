@@ -93,7 +93,9 @@ export async function withoutPromoConsent(db: CrmConn, merchantId: string, rules
 /**
  * Guests of `rules` with an email address but none confirmed: an email promo leaves them out
  * (`email_unconfirmed`, ADR-082), and the promo screen and the promo's result say so in the same words
- * (PM CRM on #673). Nobody is emailed to confirm: the guest confirms in Poin saya.
+ * (PM CRM on #673). Nobody is emailed to confirm: the guest confirms in Poin saya. `segmentCondition`
+ * reads guests only, so the owner's test customers, held to the test list instead (ADR-079), are never
+ * counted here or in `withoutPromoConsent` (Hermes on #675; a guard test holds it).
  */
 export async function withUnconfirmedEmail(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date): Promise<number> {
   const email = (eb: ExpressionBuilder<DB & { c: DB["crm_customers"] }, "c">, confirmed: boolean) =>

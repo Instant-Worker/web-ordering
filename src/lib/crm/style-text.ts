@@ -1,4 +1,5 @@
 import { emptyWithoutVoucher } from "./fill-message";
+import { PROMO_SUBJECT_WORDS } from "./promo-copy";
 
 /**
  * Rules for a message text the owner edits in Studio › Kirim pesan › Isi pesan (#539, ADR-069 as
@@ -57,9 +58,9 @@ export interface StyleTextInput {
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
-/** The PM's rule of 20 Oct: an email promo's subject names no reward, discount or "gratis" (spam filters read it, and the reward belongs in the text). */
-export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiah, diskon, atau gratis. Sebut hadiahnya di isi pesan.";
-const PROMO_SUBJECT_WORDS = /hadiah|diskon|gratis/i;
+/** The PM's rule of 20 Oct: an email promo's subject names no reward (`PROMO_SUBJECT_WORDS`; spam filters read it, and the reward belongs in the text). */
+export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan, atau gratis. Sebut hadiahnya di isi pesan.";
+const PROMO_SUBJECT_PATTERN = new RegExp(PROMO_SUBJECT_WORDS.join("|"), "i");
 
 /**
  * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
@@ -69,7 +70,7 @@ const PROMO_SUBJECT_WORDS = /hadiah|diskon|gratis/i;
 export function promoSubjectError(subject: string | null): string | null {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
-  return reward || PROMO_SUBJECT_WORDS.test(text) ? PROMO_SUBJECT_REFUSED : null;
+  return reward || PROMO_SUBJECT_PATTERN.test(text) ? PROMO_SUBJECT_REFUSED : null;
 }
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */

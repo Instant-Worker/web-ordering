@@ -1541,6 +1541,9 @@ const SEND_LEASE_MS = 10 * 60_000;
 /** How long a message waiting for staff set-up (ProviderNotConfigured) waits before it is tried again. */
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
+/** An email promo's subject when its own names the reward and the sender's name does too (PM CRM, 20 Oct). */
+export const NEUTRAL_PROMO_SUBJECT = "Kabar terbaru untuk Anda";
+
 /** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
 export function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
   if (subject === null) return null;
@@ -1828,7 +1831,8 @@ export async function dispatchDueMessages(
           // A test customer's message passes the test list first (ADR-079).
           sql<boolean | null>`(SELECT c.is_test FROM crm_customers c WHERE c.merchant_id = m.merchant_id AND c.id = m.customer_id)`.as("customer_is_test"),
           // The guest's branch, for an email promo's send hours (ADR-082) and an email's footer, read here and not once per message (Hermes on #673).
-          sql<string | null>`(SELECT o.store_id FROM crm_orders o WHERE o.merchant_id = m.merchant_id AND o.customer_id = m.customer_id ORDER BY o.ordered_at DESC LIMIT 1)`.as("last_store_id"),
+          // Email only: a WhatsApp row never reads it (Hermes on #675).
+          sql<string | null>`CASE WHEN m.channel = 'email' THEN (SELECT o.store_id FROM crm_orders o WHERE o.merchant_id = m.merchant_id AND o.customer_id = m.customer_id ORDER BY o.ordered_at DESC LIMIT 1) END`.as("last_store_id"),
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1912,7 +1916,11 @@ export async function dispatchDueMessages(
       const purpose = message.purpose === "marketing" ? "marketing" : "transactional";
       // The last guard of the rule of 20 Oct, on the subject as written out (a text saved or queued before
       // the rule, or a value that brought a word in): the neutral subject goes instead (PM CRM on #673).
-      if (purpose === "marketing" && promoSubjectError(subject)) subject = `Kabar dari ${identity.senderName}`;
+      if (purpose === "marketing" && promoSubjectError(subject)) {
+        // A sender name with one of the words gets the plain one; the row keeps what went out (Hermes on #675).
+        subject = promoSubjectError(`Kabar dari ${identity.senderName}`) ? NEUTRAL_PROMO_SUBJECT : `Kabar dari ${identity.senderName}`;
+        await db.updateTable("crm_messages").set({ subject }).where("id", "=", message.id).execute();
+      }
       if (purpose === "marketing" && !links) {
         // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
         envelope = { fromName: identity.senderName, headers: {} };

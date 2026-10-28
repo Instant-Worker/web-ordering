@@ -1,4 +1,4 @@
-import { EMAIL_UNCONFIRMED_SKIP } from "@/lib/crm/promo-copy";
+import { EMAIL_UNCONFIRMED_ROW } from "@/lib/crm/promo-copy";
 import type { EmailHoursView, PromoGate } from "@/server/crm/wa-sender-state";
 
 /**
@@ -95,7 +95,7 @@ export type CampaignMeterKey = "queued" | "sent" | "delivered" | "read" | "faile
  * sent, delivered and read. Email reports only that the service took it and that the guest's mail
  * server accepted it: nothing says it was opened, so an email promo has no "Dibaca" row, and a "Sampai"
  * there would claim the inbox. A guest left out for an unconfirmed address is said apart, in the promo
- * screen's words (`EMAIL_UNCONFIRMED_SKIP`).
+ * screen's words (`EMAIL_UNCONFIRMED_ROW`, as `EMAIL_UNCONFIRMED_SKIP`).
  */
 export function campaignMeterRows(
   channel: string,
@@ -113,7 +113,7 @@ export function campaignMeterRows(
     { key: "expired", label: "Kedaluwarsa, tidak dikirim", value: c.expired },
     // Kept apart from refusals: the weekly limit protecting guests from too many promos.
     { key: "capped", label: "Sudah dapat promo minggu ini", value: c.capped },
-    ...(email || c.unconfirmed > 0 ? [{ key: "unconfirmed" as const, label: `P${EMAIL_UNCONFIRMED_SKIP.slice(1)}`, value: c.unconfirmed }] : []),
+    ...(email || c.unconfirmed > 0 ? [{ key: "unconfirmed" as const, label: EMAIL_UNCONFIRMED_ROW, value: c.unconfirmed }] : []),
     { key: "holdout", label: "Sengaja tidak dikirimi", value: c.holdout },
   ];
   return rows;
