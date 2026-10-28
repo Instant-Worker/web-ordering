@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { TEMPLATE_VARIABLES, renderTemplate, validateTemplate } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, findStyle, receiptStyleKey } from "@/server/crm/styles";
-import { STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
+import { LINK_TLDS, SPACED_ENDINGS, STYLE_VARIABLES, receiptTextError, styleTextError } from "@/lib/crm/style-text";
+import { STRUK_SENTENCES } from "./fixtures/struk-sentences";
 import {
   RECEIPT_TOKEN_LENGTH,
   counterReceiptLink,
@@ -221,7 +222,7 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
   });
 
   it("refuses a listed domain with a space around its dot, and a non-Latin ending (Hermes on ea307c5e)", () => {
-    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com ya.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com ya.", "Cek kopi .COM ya.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
+    for (const extra of ["Cek linktr.ee ya.", "Tonton youtu.be ya.", "Buka rb.gy ya.", "Buka msha.ke ya.", "Lihat linkr.bio ya.", "Mampir ke kopi . com.", "Mampir ke Kopi.Id ya.", "Cek bit .ly ya.", "Cek bit. ly ya.", "Cek kopi. com.", "Cek kopi .COM.", "Mampir ke kopi.рф ya.", "Mampir ke кофе.рф ya.", "Mampir ke 咖啡.公司 ya."]) {
       expect(refused(extra), extra).toBe("Struk tidak boleh berisi promo atau link.");
     }
     // A hyphenated word, and sentences whose next word only looks like an ending.
@@ -237,6 +238,122 @@ describe("the struk's link check cannot be talked around (QA Q-1 on #592)", () =
     ]) {
       expect(refused(extra), extra).toBeNull();
     }
+  });
+
+  it("reads QA's and Hermes's last cases on #592: punycode, a line break, a dot spaced both sides, sentences that start with a short form", () => {
+    const rows: [string, boolean][] = [
+      // Links (QA S4 on dc3c95e3).
+      ["Mampir ke kopi.xn--p1ai ya.", true],
+      ["Mampir ke KOPI.XN--P1AI ya.", true],
+      ["Cek bit.\nly", true],
+      ["Cek bit.\nly ya.", true],
+      ["Mampir ke kopi . id", true],
+      ["Mampir ke kopi . id.", true],
+      ["Mampir ke kopi . com/menu ya.", true],
+      ["Cek kopi. com", true],
+      ["Cek kopi. com.", true],
+      ["Cek kopi. id, ya.", true],
+      ["Cek kopi. net/menu ya.", true],
+      ["Cek bit. ly ya.", true],
+      // Sentences (Hermes on dc3c95e3).
+      ["Terima kasih. cc bagian keuangan.", false],
+      ["Terima kasih. tk pertiwi ya.", false],
+      ["Sampai jumpa. com kami tutup jam 9.", false],
+      ["Makasih. id pesanan ada di atas.", false],
+      ["Makasih. co pemilik titip salam.", false],
+      // Known edge, written in DECISIONS: a short form with a word after it is read as a sentence, with a
+      // space after the dot, before it or both (PM-approved option 1; Hermes on #609, re-review).
+      ["Cek kopi. com ya.", false],
+      ["Mampir ke kopi . com ya.", false],
+      ["Mampir ke kopi . id ya.", false],
+      ["Cek kopi .COM ya.", false],
+    ];
+    for (const [extra, link] of rows) expect(refused(extra), extra).toBe(link ? "Struk tidak boleh berisi promo atau link." : null);
+  });
+
+  it("reads ordinary struk sentences as sentences, whatever spaces sit around their full stops (Hermes on #609)", () => {
+    // Before this, a dot spaced on both sides read the whole LINK_TLDS list, so "Terima kasih . info
+    // menu" was refused and a saved struk text fell back to the default at send. Every spaced rule now
+    // reads the curated SPACED_ENDINGS only.
+    for (const sentence of STRUK_SENTENCES) {
+      expect(refused(sentence), sentence).toBeNull();
+      expect(receiptTextError(null, sentence), sentence).toBeNull();
+    }
+    // The links the spaced rules were written for still read as links.
+    for (const link of ["Mampir ke kopi . id", "Mampir ke kopi . com.", "Cek kopi .COM", "Cek bit .ly ya.", "Cek bit . ly", "Cek kopi .net/menu"]) {
+      expect(refused(link), link).toBe("Struk tidak boleh berisi promo atau link.");
+    }
+  });
+
+  describe("a generated table: every ending, every spacing, both cases, one line and several (Hermes on #609)", () => {
+    const LINK = "Struk tidak boleh berisi promo atau link.";
+    // Where the dot sits between the word before and the ending: written whole, a space before, after or
+    // both, and a line break after the dot (alone, or after a spaced dot).
+    const spacings = { none: ".", before: " .", after: ". ", both: " . ", breakAfter: ".\n", breakAfterSpaced: " .\n" } as const;
+    type Spacing = keyof typeof spacings;
+    const cases = { lower: (e: string) => e, upper: (e: string) => e.toUpperCase() } as const;
+    type Row = { text: string; link: boolean; why: string };
+    const tails = ["", ".", ", ya.", "/menu", " 1042", "\nlanjut"];
+
+    /**
+     * Whether a curated ending after `spacing` is a link in the sentence form ("Terima kasih<dot><ending>
+     * pesanan Anda") and in the link forms. Written whole, or with a space after the dot only, any listed
+     * ending is an address; a never-word is a link after a line break too. A short form is a sentence after a
+     * space and a link where the clause ends. A space before the dot followed by a line break ends the
+     * sentence, so only a path after it is read (known edge in DECISIONS).
+     */
+    const sentenceIsLink = (kind: string, spacing: Spacing) =>
+      spacing === "none" ? true : spacing === "breakAfterSpaced" ? false : kind === "NEVER_WORDS";
+    const linkFormIsLink = (spacing: Spacing, tail: string) => spacing !== "breakAfterSpaced" || tail.startsWith("/");
+
+    const rows: Row[] = [];
+    for (const [kind, endings] of Object.entries(SPACED_ENDINGS)) {
+      for (const ending of endings) {
+        for (const [spacing, dot] of Object.entries(spacings) as [Spacing, string][]) {
+          for (const [casing, as] of Object.entries(cases)) {
+            const e = as(ending);
+            const at = `${kind} ${ending}, ${spacing}, ${casing}`;
+            rows.push({ text: `Terima kasih${dot}${e} pesanan Anda ada di atas`, link: sentenceIsLink(kind, spacing), why: `sentence: ${at}` });
+            for (const tail of tails) rows.push({ text: `Mampir ke kopi${dot}${e}${tail}`, link: linkFormIsLink(spacing, tail), why: `link ${JSON.stringify(tail)}: ${at}` });
+          }
+        }
+      }
+    }
+
+    it("reads each curated row through every rule, on save and at send", () => {
+      expect(rows).toHaveLength((SPACED_ENDINGS.NEVER_WORDS.length + SPACED_ENDINGS.SHORT_FORMS.length) * 6 * 2 * (1 + tails.length));
+      for (const row of rows) {
+        const expected = row.link ? LINK : null;
+        // receiptTextError ORs every link rule in style-text.ts, so a sentence that passes passes all of them.
+        expect(receiptTextError(null, row.text), row.why).toBe(expected);
+        // After a struk's own words, where a saved text puts it, and through the editor's save check.
+        expect(refused(row.text), row.why).toBe(expected);
+        expect(styleTextError({ channel: "whatsapp", subject: null, body: `${ok} ${row.text}` }, STYLE_VARIABLES.receipt, "receipt"), row.why).toBe(expected);
+      }
+    });
+
+    it("keeps a link's line break inside the rule it belongs to: only a never-word or a clause end is read across it", () => {
+      // The multi-line probes from the review of 23960056 (5607208183), one per short form, in both cases.
+      for (const ending of SPACED_ENDINGS.SHORT_FORMS) {
+        for (const e of [ending, ending[0]!.toUpperCase() + ending.slice(1), ending.toUpperCase()]) {
+          for (const dot of [" .\n", ".\n", " . \n"]) expect(refused(`Terima kasih${dot}${e} pesanan 123`), JSON.stringify(dot + e)).toBeNull();
+        }
+      }
+      for (const ending of SPACED_ENDINGS.NEVER_WORDS) expect(refused(`Mampir ke kopi.\n${ending}`), ending).toBe(LINK);
+    });
+
+    it("reads every other listed ending as a sentence after a space, and as an address written whole", () => {
+      const curated = new Set<string>([...SPACED_ENDINGS.NEVER_WORDS, ...SPACED_ENDINGS.SHORT_FORMS]);
+      for (const ending of LINK_TLDS.filter((e) => !curated.has(e))) {
+        for (const as of Object.values(cases)) {
+          const e = as(ending);
+          // "info", "menu", "shop" and the rest are struk words: a space next to the dot makes a sentence.
+          for (const dot of [" .", ". ", " . ", " .\n", ".\n"]) expect(refused(`Terima kasih${dot}${e} pesanan Anda ada di atas`), `${dot}${e}`).toBeNull();
+          // Written whole in lower case it is an address.
+          if (as === cases.lower) expect(refused(`Mampir ke kopi.${e} ya.`), `kopi.${e}`).toBe(LINK);
+        }
+      }
+    });
   });
 
   it("leaves addresses, amounts and abbreviations with a slash alone", () => {
@@ -271,6 +388,12 @@ describe("the struk's resolver (one for the relay and the cashier)", async () =>
     expect(orderReceiptGate({ ...order, status: "cancelled" }, true)).toBe("cancelled");
     expect(orderReceiptGate({ ...order, status: "expired" }, true)).toBe("expired");
     expect(orderReceiptGate({ ...order, status: "pending_payment" }, true)).toBe("not_paid");
+    // Closed, paid or not: a cancelled or expired order that was never paid is not "setelah pesanan lunas" (Hermes on #592).
+    for (const paymentStatus of ["unpaid", "pending", "pay_at_counter", "on_bill", "expired", "paid"]) {
+      expect(orderReceiptGate({ ...order, status: "cancelled", paymentStatus }, true), paymentStatus).toBe("cancelled");
+      expect(orderReceiptGate({ ...order, status: "expired", paymentStatus }, true), paymentStatus).toBe("expired");
+    }
+    expect(orderReceiptGate({ ...order, status: "cancelled", paymentStatus: "refunded" }, true)).toBe("refunded");
     expect(orderReceiptGate(order, false)).toBe("whatsapp_off");
     expect(orderReceiptGate({ ...order, tableSessionId: "t" }, true)).toBe("table_bill");
     // A refusal comes before WhatsApp's state, which comes before the bill.

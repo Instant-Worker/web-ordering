@@ -1,10 +1,10 @@
-import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { isVerified } from "./customers";
 import { CrmError } from "./errors";
 import { debitPoints } from "./points";
 import { programForEarning, readProgram, type Program } from "./program";
 import { localDate } from "./time";
+import { liveStampsOf } from "./live-stamps";
 import { issueVoucher } from "./vouchers";
 
 /** The ledger note on the stamps a full card spends (ADR-075). */
@@ -83,28 +83,19 @@ export async function fillStampCards(trx: CrmTx, merchantId: string, customerId:
  * cached balance can count it for a while. The full-card check and the guest card both read this.
  */
 export async function openStamps(db: CrmConn, merchantId: string, customerId: string, now: Date): Promise<number> {
-  const open = await db
-    .selectFrom("crm_point_lots")
-    .select((eb) => eb.fn.coalesce(eb.fn.sum<string>("points_remaining"), sql<string>`0`).as("stamps"))
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "=", customerId)
-    .where("expires_at", ">", now)
-    .executeTakeFirstOrThrow();
-  return toInt(open.stamps);
+  return (await liveStampCounts(db, merchantId, [customerId], now)).get(customerId) ?? 0;
 }
 
-/** Live stamps per customer of this merchant, for Studio's customer list and panel (#574). Missing ids count 0. */
+/** Live stamps per customer of this merchant (`liveStampsOf`), for Studio's customer list and panel (#574). Missing ids count 0. */
 export async function liveStampCounts(db: CrmConn, merchantId: string, customerIds: readonly string[], now: Date): Promise<Map<string, number>> {
   if (!customerIds.length) return new Map();
   const rows = await db
-    .selectFrom("crm_point_lots")
-    .select(["customer_id", (eb) => eb.fn.sum<string>("points_remaining").as("stamps")])
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "in", [...customerIds])
-    .where("expires_at", ">", now)
-    .groupBy("customer_id")
+    .selectFrom("crm_customers as c")
+    .select(["c.id", liveStampsOf(now).as("stamps")])
+    .where("c.merchant_id", "=", merchantId)
+    .where("c.id", "in", [...customerIds])
     .execute();
-  return new Map(rows.map((row) => [row.customer_id, toInt(row.stamps)]));
+  return new Map(rows.map((row) => [row.id, toInt(row.stamps)]));
 }
 
 /** The guest's expiry line shows only this close to the date (PM CRM on #557 QA S4 item 5). */

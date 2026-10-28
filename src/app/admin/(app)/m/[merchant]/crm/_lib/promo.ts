@@ -112,7 +112,8 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     orderValueStats(crm, merchantId, now),
     styleBodies(crm, merchantId),
   ]);
-  const counting = { purpose: "marketing" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };
+  // The promo screen sends by WhatsApp only.
+  const counting = { purpose: "marketing" as const, channel: "whatsapp" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };
   const screenGroup = async (
     group: { key: PromoKind; label: string; note: string },
     rules: SegmentRules,

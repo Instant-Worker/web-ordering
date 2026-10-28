@@ -1,4 +1,7 @@
 import { HOLDOUT_MIN_GROUP, NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
+import { lifeDays, promoNoneBeforeEnd, promoSendDays, type SpreadState } from "@/lib/crm/promo-spread";
+
+export { NONE_BEFORE_END_NO_VOUCHER, NONE_BEFORE_END_VOUCHER, promoNoneBeforeEnd, promoSendDays } from "@/lib/crm/promo-spread";
 
 /**
  * Why "Kirim" on the promo screen is off, or null when it is on. The count on the screen is taken
@@ -38,6 +41,8 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
     const held = state.measure ? " Sebagian sengaja tidak dikirimi untuk mengukur hasil." : "";
     return `Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor${cap}.${held}`;
   }
+  // Nobody left: no count and no comparison group to explain (#622: "4 orang lagi sengaja tidak dikirimi" under a Kirim lagi of 0).
+  if (state.audience === 0) return "Tidak ada penerima.";
   const cap = state.capDays > 0 ? `, belum dapat promo ${state.capDays} hari terakhir` : "";
   const held =
     state.measure && state.heldOut > 0
@@ -50,56 +55,12 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
 }
 
 /**
- * The days a send of `recipients` spreads over, behind `backlog` promos already waiting, given each
- * day's capacity from today (`promoCapacity`). `first` and `last` are day indexes from today; null
- * when it does not fit the horizon. Today counts only when it still has slots.
- */
-export function promoSendDays(recipients: number, backlog: number, capacity: readonly { slots: number }[]): { first: number; last: number; days: number } | null {
-  if (recipients <= 0) return null;
-  let ahead = Math.max(0, backlog);
-  let left = recipients;
-  let first = -1;
-  for (let k = 0; k < capacity.length; k++) {
-    let slots = capacity[k].slots;
-    const used = Math.min(ahead, slots);
-    ahead -= used;
-    slots -= used;
-    if (slots <= 0) continue;
-    if (first < 0) first = k;
-    left -= slots;
-    if (left <= 0) return { first, last: k, days: k - first + 1 };
-  }
-  return null;
-}
-
-/**
  * The note under a send again's fixed group (QA on #604): who it leaves out, and how many still wait
  * for the first message behind the daily limit, so "· 0" while they wait is explained.
  */
 export function sendAgainNote(waiting: number): string {
   const base = "penerima promo ini, tanpa yang sudah datang lagi, masih memegang vouchernya, atau masih menunggu pesannya";
   return waiting > 0 ? `${base}. ${count(waiting)} tamu masih menunggu pesan promo ini karena batas harian WhatsApp, jadi belum dihitung` : base;
-}
-
-/** Nobody can be reached before the promo ends: Kirim is off (QA on #604). */
-export const NONE_BEFORE_END_VOUCHER = "Tidak ada tamu yang bisa dikirimi sebelum promo berakhir. Perpanjang masa berlaku atau kecilkan kelompok.";
-// PM CRM's wording for a promo without a voucher, whose life is fixed at 7 days (b11eb09b).
-export const NONE_BEFORE_END_NO_VOUCHER = `Belum bisa dikirim: jatah WhatsApp ${PROMO_NO_VOUCHER_DAYS} hari ke depan sudah terpakai promo lain. Coba lagi besok.`;
-
-type SpreadState = { recipients: number; backlog: number; capacity: readonly { slots: number; endsAt: string }[]; promoEndsAt: Date; voucher: boolean };
-
-/** The send days the promo has: those whose send hours end before it does. */
-const lifeDays = (state: SpreadState) => state.capacity.filter((day) => new Date(day.endsAt) <= state.promoEndsAt);
-
-/**
- * Why Kirim is off because not one guest would get the promo before it ends (QA on #604): the
- * WhatsApp queue fills its whole life, or its voucher ends before today's sending does. Null when at
- * least one guest is reached; the spread note then says how many days and that some are not.
- */
-export function promoNoneBeforeEnd(state: SpreadState): string | null {
-  if (state.recipients <= 0) return null;
-  if (promoSendDays(1, state.backlog, lifeDays(state))) return null;
-  return state.voucher ? NONE_BEFORE_END_VOUCHER : NONE_BEFORE_END_NO_VOUCHER;
 }
 
 /** What the screen says when part of a promo would outlive itself (#593 review 5600790556). */

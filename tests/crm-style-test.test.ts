@@ -77,6 +77,8 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sent.body).toContain("Kamu menerima email ini karena setuju menerima promo dari Nostro Cafe lewat email.");
     expect(sent.email?.html).toContain('href="https://pesan.servana.example.id/order/nostro"');
     expect(sent.email?.html).not.toMatch(/<a [^>]*>Berhenti terima promo/);
+    // Not a link, so not drawn as one (QA on #600).
+    expect(sent.email?.html).toMatch(/<span class="em-muted" style="color:#[0-9a-fA-F]{6}">Berhenti terima promo<\/span>/);
   });
 
   it("gives a test of an automatic message the account footer, without a button", async () => {
@@ -120,7 +122,7 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
   });
 
   it("spends the hourly count only when a send is attempted (Hermes on #594)", async () => {
-    const spend = vi.fn(async () => true);
+    const spend = vi.fn(async () => ({ allowed: true }));
     await expect(sendStyleTest(crm, null, { ...input(), spend })).rejects.toThrow("belum tersambung");
     await expect(sendStyleTest(crm, new FakeMessageSender(), { ...input({ key: "promo.nope.santai" }), spend })).rejects.toThrow("tidak dikenal");
     expect(spend).not.toHaveBeenCalled();
@@ -130,8 +132,39 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sender.sent).toHaveLength(1);
     // Over the limit: refused, nothing sent.
     const over = new FakeMessageSender();
-    await expect(sendStyleTest(crm, over, { ...input(), spend: async () => false })).rejects.toThrow("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+    await expect(sendStyleTest(crm, over, { ...input(), spend: async () => ({ allowed: false }) })).rejects.toThrow("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
     expect(over.sent).toHaveLength(0);
+  });
+
+  it("counts a test once per nonce and gives it back when the provider refuses it (QA and Hermes on #600)", async () => {
+    const { consumeRateOnce, rateAvailable } = await import("@/server/limits");
+    const subject = `${menu.merchantId}:user-once`;
+    const rule = { limit: 2, windowMs: 3_600_000 };
+    const counted = async () => Number((await db.selectFrom("rate_events").select((eb) => eb.fn.countAll<string>().as("n")).where("kind", "=", "style_test_user").where("subject", "=", subject).executeTakeFirstOrThrow()).n);
+    const spend = (nonce: string) => () => consumeRateOnce(db, "style_test_user", subject, nonce, rule, T0);
+    const refusing: MessageSender = {
+      channels: ["email"],
+      send: async () => {
+        throw new ProviderError("refused", false);
+      },
+    };
+    const sender = new FakeMessageSender();
+    const rows: { case: string; run: () => Promise<unknown>; count: number; sent: number }[] = [
+      { case: "a first test counts one", run: () => sendStyleTest(crm, sender, { ...input({ nonce: "once-aaaaaaaaaaaaaaaa" }), spend: spend("once-aaaaaaaaaaaaaaaa") }), count: 1, sent: 1 },
+      { case: "a retry of the same nonce counts nothing more", run: () => sendStyleTest(crm, sender, { ...input({ nonce: "once-aaaaaaaaaaaaaaaa" }), spend: spend("once-aaaaaaaaaaaaaaaa") }), count: 1, sent: 2 },
+      { case: "a provider refusal is given back", run: () => sendStyleTest(crm, refusing, { ...input({ nonce: "once-bbbbbbbbbbbbbbbb" }), spend: spend("once-bbbbbbbbbbbbbbbb") }).catch(() => undefined), count: 1, sent: 2 },
+      { case: "a new nonce counts again", run: () => sendStyleTest(crm, sender, { ...input({ nonce: "once-cccccccccccccccc" }), spend: spend("once-cccccccccccccccc") }), count: 2, sent: 3 },
+    ];
+    for (const row of rows) {
+      await row.run();
+      expect(await counted(), row.case).toBe(row.count);
+      expect(sender.sent, row.case).toHaveLength(row.sent);
+    }
+    // At the limit a new nonce is refused, and a retry of a counted one still goes through.
+    await expect(sendStyleTest(crm, sender, { ...input({ nonce: "once-dddddddddddddddd" }), spend: spend("once-dddddddddddddddd") })).rejects.toThrow("Sudah 10 tes");
+    await sendStyleTest(crm, sender, { ...input({ nonce: "once-cccccccccccccccc" }), spend: spend("once-cccccccccccccccc") });
+    expect(await counted()).toBe(2);
+    expect(await rateAvailable(db, "style_test_user", subject, rule, T0)).toBe(false);
   });
 
   it("turns a provider refusal into a sentence, without the provider's words", async () => {
@@ -161,7 +194,7 @@ describe("Kirim tes guards (source)", async () => {
     expect(at('hasPermission(context.access, "crm.campaign")')).toBeLessThan(at("requireAllStores("));
     expect(at("requireAllStores(")).toBeLessThan(at("await sendStyleTest("));
     // The count is spent inside the send, after its own checks and right before the provider (Hermes on #594).
-    expect(action).toMatch(/spend: \(\) => consumeRate\(db, "style_test_user", `\$\{merchantId\}:\$\{context\.user\.userId\}`\)/);
+    expect(action).toContain('spend: () => consumeRateOnce(db, "style_test_user", `${merchantId}:${context.user.userId}`, nonce),');
     const send = readFileSync("src/server/crm/style-test.ts", "utf8");
     expect(send.indexOf("belum tersambung")).toBeLessThan(send.indexOf("input.spend()"));
     expect(send.indexOf("input.spend()")).toBeLessThan(send.indexOf("await sender.send("));

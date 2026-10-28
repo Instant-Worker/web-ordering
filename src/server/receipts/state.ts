@@ -31,11 +31,13 @@ export function orderReceiptGate(
   // A test order sends nothing (ADR-058).
   if (order.isTest) return "test_order";
   if (order.paymentStatus === "refunded" || order.status === "refunded") return "refunded";
-  // Still waiting for its payment, whatever a payment row says.
-  if (!PAID.has(order.paymentStatus) || order.status === "pending_payment") return "not_paid";
-  // An order that did not go ahead gets no struk, even paid: it waits for its refund (QA W-5: each said as what it is).
+  // An order that did not go ahead gets no struk, paid or not: a paid one waits for its refund, and an
+  // unpaid one will never be paid, so "setelah pesanan lunas" would send the cashier looking for a
+  // payment (QA W-5; Hermes on dc3c95e3). Closed is checked before paid.
   if (order.status === "cancelled") return "cancelled";
   if (order.status === "expired") return "expired";
+  // Still waiting for its payment, whatever a payment row says.
+  if (!PAID.has(order.paymentStatus) || order.status === "pending_payment") return "not_paid";
   if (!whatsApp) return "whatsapp_off";
   // A struk that shows one order of a table's bill would mislead about what was paid (#598).
   if (order.tableSessionId) return "table_bill";

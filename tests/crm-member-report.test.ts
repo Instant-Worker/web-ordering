@@ -7,6 +7,7 @@ import { maskEmail, reportContact } from "@/server/crm/contact";
 import { CSV_BOM, csvCell, csvLine, toCsv } from "@/server/crm/csv";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import {
+  DEFAULT_MEMBER_SORT,
   LEDGER_KINDS,
   exportIsCapped,
   REPORT_EXPORT_LIMIT,
@@ -102,6 +103,36 @@ describe("report filters from the URL", () => {
     expect(filters).toMatchObject({ kind: "adjust", customerId: member, search: "rani" });
     expect(parsePointsFilters({ kind: "steal", member: "1 OR 1=1" }, NOW)).toMatchObject({ kind: undefined, customerId: undefined });
     expect(parsePointsFilters(pointsFilterParams(filters), NOW)).toEqual(filters);
+  });
+});
+
+describe("a stamp card's filters from the URL (Hermes on #604)", () => {
+  it("ignores a level, the Level tertinggi chip and the level sort, as the screen hides them", () => {
+    const tier = "8f1c9a52-6a3e-4c1b-9d55-0e7a3b2f1c40";
+    const rows: { case: string; params: Record<string, string>; points: Partial<MemberFilters>; stamps: Partial<MemberFilters> }[] = [
+      { case: "level sort", params: { sort: "tier", dir: "asc" }, points: { sort: "tier", dir: "asc" }, stamps: { sort: DEFAULT_MEMBER_SORT.sort, dir: DEFAULT_MEMBER_SORT.dir } },
+      { case: "level filter", params: { tier }, points: { tierId: tier }, stamps: { tierId: undefined } },
+      { case: "Level tertinggi chip", params: { filter: "top_level" }, points: { filter: "top_level" }, stamps: { filter: undefined } },
+      { case: "other sorts and chips stay", params: { sort: "points", dir: "asc", filter: "lapsed" }, points: { sort: "points", dir: "asc", filter: "lapsed" }, stamps: { sort: "points", dir: "asc", filter: "lapsed" } },
+    ];
+    for (const row of rows) {
+      expect(parseMemberFilters(row.params), `${row.case} (points)`).toMatchObject(row.points);
+      expect(parseMemberFilters(row.params, "points"), `${row.case} (points, named)`).toMatchObject(row.points);
+      expect(parseMemberFilters(row.params, "stamps"), `${row.case} (stamps)`).toMatchObject(row.stamps);
+    }
+  });
+
+  it("is what the report, its export and Daftar pelanggan read", async () => {
+    const { readFileSync } = await import("node:fs");
+    const crmUi = "src/app/admin/(app)/m/[merchant]/crm";
+    expect(readFileSync(`${crmUi}/reports/page.tsx`, "utf8")).toContain("parseMemberFilters(query, program.mode)");
+    expect(readFileSync(`${crmUi}/reports/export/route.ts`, "utf8")).toContain("parseMemberFilters(search, program.mode)");
+    const list = readFileSync(`${crmUi}/customers/page.tsx`, "utf8");
+    expect(list).toContain("const tierId = !stampMode && tiers.some((t) => t.id === query.tier) ? query.tier : undefined;");
+    expect(list).toContain("const filters = customerFiltersFor(program.mode);");
+    const { customerFiltersFor } = await import("@/server/crm/customers");
+    expect(customerFiltersFor("stamps").map((f) => f.key)).toEqual(["all", "new", "lapsed", "birthday"]);
+    expect(customerFiltersFor("points").map((f) => f.key)).toEqual(["all", "new", "lapsed", "top_level", "birthday"]);
   });
 });
 
@@ -470,5 +501,9 @@ describe.skipIf(!testDatabaseUrl)("CRM member and points reports against Postgre
     // A stamp card's ledger names its balance column Stempel, through the same helper as the route.
     const stampLedger = await pointLedgerCsv(crm, menu.merchantId, march({ customerId: rani }), { scope: null, fullContact: false, storeName, ...loyaltyExportColumns("stamps") });
     expect(stampLedger.csv.split("\r\n")[0]).toBe(`${CSV_BOM}Waktu,Nama,Kontak,Jenis,Stempel,No. pesanan,Cabang,Catatan`);
+    // And names an earn in stamps (Hermes on #604); the kinds without a unit read the same in both modes.
+    const stampLines = stampLedger.csv.split("\r\n");
+    expect(stampLines[3]).toMatch(/^2026-03-12 11:00,Ran\*\*\*,0812\*\*\*\*0001,Dapat stempel dari pesanan,\d+,T-\d+,Blok M,$/);
+    expect(stampLines[1]).toBe("2026-03-17 11:00,Ran***,0812****0001,Ditukar,-30,,,");
   });
 });

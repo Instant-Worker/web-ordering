@@ -7,7 +7,7 @@ import { crmDb, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { deleteSegment, getSegment, listSegments, saveSegment, type SegmentRules } from "@/server/crm/segments";
-import { listVoucherPrograms } from "@/server/crm/vouchers";
+import { listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import {
   FakeMessageSender,
   ProviderError,
@@ -23,7 +23,6 @@ import {
   runDueCampaigns,
   runScheduledAutomations,
   saveCampaign,
-  scheduleCampaign,
   sendAgainSkips,
   saveAutomation,
   saveTemplate,
@@ -33,6 +32,7 @@ import {
 } from "@/server/crm/messaging";
 import { SEND_GRACE_MS, createQuickPromo, oneOffName, promoSendState, validateQuickPromo, type QuickPromoInput } from "@/server/crm/quick-promo";
 import { NO_AUDIENCE, SEND_AGAIN_REFUSALS } from "@/lib/crm/promo-copy";
+import { NONE_BEFORE_END_VOUCHER } from "@/lib/crm/promo-spread";
 import { PROMO_GROUPS, findPromoGroup, promoGroupForRules } from "@/server/crm/promo-groups";
 import { lookUpSendAgain, promoKindForRules, sendAgainName } from "@/server/crm/send-again-source";
 import { SUGGESTION_PROMO_KIND, SUGGESTION_RULES } from "@/server/crm/suggestions";
@@ -42,6 +42,7 @@ import { HOLDOUT_MIN_GROUP, drawHoldout, holdoutSize } from "@/server/crm/holdou
 import { promoAudience, sendAgainOptions } from "@/server/crm/audience";
 import { PROMO_EXPIRED, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl } from "./crm-fixtures";
+import { scheduleCampaign } from "@/server/crm/send-reach";
 
 vi.mock("server-only", () => ({}));
 
@@ -402,7 +403,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     // Six openings of the screen, each with its own seed, as loadPromoScreen makes: one number.
     const counts = new Set<string>();
     for (const seed of ["s1", "s2", "s3", "s4", "s5", "s6"]) {
-      const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed });
+      const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 10, seed });
       counts.add(`${n.audience}/${n.heldOut}`);
     }
     expect([...counts]).toEqual(["23/2"]);
@@ -427,7 +428,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
   it("sends to everyone in a group under 20 people, with Ukur hasilnya on (#587 item 5, reverse case)", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-kecil", 3, "08137900");
-    const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", capDays: 7, holdoutPercent: 10, seed: "any" });
+    const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 10, seed: "any" });
     expect(n).toEqual({ audience: 3, heldOut: 0 });
     const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "small-00000001", templateId: promoTemplate, holdoutPercent: 50 }), known, null, at(1));
     await runDueCampaigns(c, at(1, 1));
@@ -453,6 +454,120 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     });
     afterEach(async () => {
       await c.deleteFrom("crm_whatsapp_offline_periods").execute();
+    });
+
+    it("refuses on the server, in the screen's words, a send now that nobody gets before it ends (QA on #604)", async () => {
+      const { menu, promoTemplate, known } = await merchantWith("promo-tak-sampai", 3, "08137610");
+      const now = at(1);
+      await spendToday(now);
+      const campaigns = async () => (await c.selectFrom("crm_campaigns").select("id").where("merchant_id", "=", menu.merchantId).execute()).length;
+      const rows: { case: string; input: Partial<QuickPromoInput>; guard: WhatsAppGuard | null; refused: string | null }[] = [
+        // Today's promo quota is spent and a one-day voucher ends before tomorrow's sending.
+        { case: "send now, nobody before the voucher ends", input: { creationKey: "tak-sampai-0001", rewardValidDays: 1 }, guard: cappedGuard(), refused: NONE_BEFORE_END_VOUCHER },
+        // Reverse cases: a scheduled send is counted at its time; a number with room today, more than the
+        // queue other tests left behind; no live guard, no capacity to read.
+        { case: "scheduled", input: { creationKey: "tak-sampai-0002", rewardValidDays: 1, sendAt: at(1, 120) }, guard: cappedGuard(), refused: null },
+        { case: "a number with room today", input: { creationKey: "tak-sampai-0003", rewardValidDays: 1 }, guard: { config: { ...waGuardConfig({}), dailyLimit: 100_000, warmup: [100_000] }, senderKey: "uji-sisa-hari-ini" }, refused: null },
+        { case: "WhatsApp not live", input: { creationKey: "tak-sampai-0004", rewardValidDays: 1 }, guard: null, refused: null },
+      ];
+      for (const row of rows) {
+        const before = await campaigns();
+        const run = createQuickPromo(c, menu.merchantId, base({ templateId: promoTemplate, holdoutPercent: 0, ...row.input }), known, null, now, row.guard);
+        if (row.refused) {
+          await expect(run, row.case).rejects.toThrow(row.refused);
+          // Rolled back: no promo, group or voucher programme is left behind.
+          expect(await campaigns(), row.case).toBe(before);
+        } else {
+          await expect(run, row.case).resolves.toMatchObject({ created: true });
+        }
+      }
+      // The server's sentence is the screen's.
+      const { promoNoneBeforeEnd } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block");
+      expect(promoNoneBeforeEnd).toBe((await import("@/lib/crm/promo-spread")).promoNoneBeforeEnd);
+    });
+
+    it("refuses the campaign form's send the same way, on the server, by the same rule (#601 follow-up)", async () => {
+      const { menu, promoTemplate } = await merchantWith("form-tak-sampai", 3, "08137620");
+      const now = at(1);
+      await spendToday(now);
+      // Email customers of their own merchant: an email send is counted on email addresses and email consent.
+      const mail = await seedMerchant(db, "form-email");
+      for (let i = 0; i < 2; i++) {
+        const r = await applyOrderSnapshot(c, orderSnapshot(mail, { email: `tamu${i}@contoh.test`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
+        await recordConsent(c, mail.merchantId, r.customerId!, "email", true, "checkout", null, at(0));
+      }
+      const emailTemplate = (merchantId: string) =>
+        saveTemplate(c, merchantId, null, { name: "Kabar", channel: "email", purpose: "marketing", subject: "Kabar untuk {{nama}}", body: "Halo {{nama}}", providerTemplateName: null });
+      const voucher = (merchantId: string, validDays: number) =>
+        saveVoucherProgram(c, merchantId, null, {
+          name: `Promo ${validDays} hari`, discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0, freeDishId: null, storeIds: null, channels: null,
+          sharedCode: null, validDays, startsAt: null, endsAt: null, usageLimit: null, perCustomerLimit: 1, pointsCost: null, minTierRank: 0, isActive: true,
+        });
+      const roomy: WhatsAppGuard = { config: { ...waGuardConfig({}), dailyLimit: 100_000, warmup: [100_000] }, senderKey: "uji-sisa-hari-ini" };
+      const rows: { case: string; merchantId: string; rules: SegmentRules; template: () => Promise<string>; validDays: number | null; at: Date; guard: WhatsAppGuard | null; refused: string | null }[] = [
+        // Today's quota is spent and a one-day voucher ends before tomorrow's sending: the quick promo's sentence.
+        { case: "send now, nobody before the voucher ends", merchantId: menu.merchantId, rules: { minOrders: 1 }, template: async () => promoTemplate, validDays: 1, at: now, guard: cappedGuard(), refused: NONE_BEFORE_END_VOUCHER },
+        { case: "nobody in the group", merchantId: menu.merchantId, rules: { minOrders: 50 }, template: async () => promoTemplate, validDays: 1, at: now, guard: null, refused: NO_AUDIENCE },
+        { case: "nobody in a scheduled group", merchantId: menu.merchantId, rules: { minOrders: 50 }, template: async () => promoTemplate, validDays: null, at: at(2), guard: null, refused: NO_AUDIENCE },
+        // Email to WhatsApp-only customers: none of them has an address to send to.
+        { case: "email to a group without email", merchantId: menu.merchantId, rules: { minOrders: 1 }, template: () => emailTemplate(menu.merchantId), validDays: null, at: now, guard: cappedGuard(), refused: NO_AUDIENCE },
+        // Reverse cases: a schedule is not held to today's quota; a number with room; WhatsApp not live;
+        // email has no daily quota.
+        { case: "scheduled", merchantId: menu.merchantId, rules: { minOrders: 1 }, template: async () => promoTemplate, validDays: 1, at: at(1, 120), guard: cappedGuard(), refused: null },
+        { case: "a number with room today", merchantId: menu.merchantId, rules: { minOrders: 1 }, template: async () => promoTemplate, validDays: 1, at: now, guard: roomy, refused: null },
+        { case: "WhatsApp not live", merchantId: menu.merchantId, rules: { minOrders: 1 }, template: async () => promoTemplate, validDays: 1, at: now, guard: null, refused: null },
+        { case: "email to email customers", merchantId: mail.merchantId, rules: { minOrders: 1 }, template: () => emailTemplate(mail.merchantId), validDays: 1, at: now, guard: cappedGuard(), refused: null },
+      ];
+      for (const [i, row] of rows.entries()) {
+        const segmentId = await saveSegment(c, row.merchantId, null, { name: `Kelompok ${i}`, description: null, rules: row.rules }, now);
+        const voucherProgramId = row.validDays === null ? null : await voucher(row.merchantId, row.validDays);
+        const campaignId = await saveCampaign(c, row.merchantId, null, { name: `Form ${i}`, segmentId, templateId: await row.template(), voucherProgramId, holdoutPercent: 0, attributionDays: 7 });
+        const run = scheduleCampaign(c, row.merchantId, campaignId, row.at, now, row.guard);
+        const status = async () => (await c.selectFrom("crm_campaigns").select("status").where("id", "=", campaignId).executeTakeFirstOrThrow()).status;
+        if (row.refused) {
+          await expect(run, row.case).rejects.toThrow(row.refused);
+          // Nothing changed: the draft stays a draft, to fix and send again.
+          expect(await status(), row.case).toBe("draft");
+        } else {
+          await expect(run, row.case).resolves.toBeUndefined();
+          expect(await status(), row.case).toBe("scheduled");
+        }
+      }
+    });
+
+    it("draws an email promo's comparison group from the people email reaches (#601 follow-up)", async () => {
+      const mail = await seedMerchant(db, "form-email-pembanding");
+      for (let i = 0; i < 25; i++) {
+        const r = await applyOrderSnapshot(c, orderSnapshot(mail, { email: `banding${i}@contoh.test`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
+        await recordConsent(c, mail.merchantId, r.customerId!, "email", true, "checkout", null, at(0));
+      }
+      const segmentId = await saveSegment(c, mail.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(1));
+      const templateId = await saveTemplate(c, mail.merchantId, null, { name: "Kabar", channel: "email", purpose: "marketing", subject: "Kabar untuk {{nama}}", body: "Halo {{nama}}", providerTemplateName: null });
+      const campaignId = await saveCampaign(c, mail.merchantId, null, { name: "Email", segmentId, templateId, voucherProgramId: null, holdoutPercent: 10, attributionDays: 7 });
+      // The count the form is checked on, and the draw at send, are the same people.
+      const counted = await promoAudience(c, mail.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "email", capDays: 7, holdoutPercent: 10, seed: campaignId });
+      expect(counted).toEqual({ audience: 23, heldOut: 2 });
+      await scheduleCampaign(c, mail.merchantId, campaignId, at(1), at(1), null);
+      await runDueCampaigns(c, at(1, 1));
+      const rows = await messagesOf(campaignId);
+      expect(rows.filter((m) => m.status === "holdout")).toHaveLength(2);
+      expect(rows.filter((m) => m.status !== "holdout")).toHaveLength(23);
+    });
+
+    it("sends every promo start through the one reach rule (#601 follow-up, source guard)", async () => {
+      const { readFileSync } = await import("node:fs");
+      const read = (path: string) => readFileSync(path, "utf8");
+      const actions = read("src/app/admin/(app)/m/[merchant]/crm/actions.ts");
+      expect(actions).toMatch(/import \{[^}]*\bscheduleCampaign\b[^}]*\} from "@\/server\/crm\/send-reach"/);
+      // The unchecked write is not reachable by its old name: a screen cannot schedule around the rule.
+      expect(await import("@/server/crm/messaging")).not.toHaveProperty("scheduleCampaign");
+      expect(read("src/server/crm/quick-promo.ts")).toMatch(/reachRefusal\(trx, merchantId,/);
+      // A walk over src/, no shell: the guard holds on any box (Hermes on #609).
+      const { readdirSync } = await import("node:fs");
+      const callers = (readdirSync("src", { recursive: true }) as string[])
+        .map((file) => `src/${String(file).split("\\").join("/")}`)
+        .filter((file) => /\.tsx?$/.test(file) && read(file).includes("markCampaignScheduled"));
+      expect(callers.sort()).toEqual(["src/server/crm/messaging.ts", "src/server/crm/send-reach.ts"]);
     });
 
     it("expires after 24 hours of WhatsApp off, not before: Kedaluwarsa, tidak dikirim, not Gagal", async () => {
@@ -602,7 +717,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
     // Ten days on, the screen's count (with the source's options) is what the send queues.
     const options = await sendAgainOptions(c, menu.merchantId, first.campaignId, at(10));
-    const shown = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(10), { purpose: "marketing", capDays: 7, holdoutPercent: 20, seed: "screen-seed", ...options });
+    const shown = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(10), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 20, seed: "screen-seed", ...options });
     const again = await createQuickPromo(c, menu.merchantId, base({ creationKey: "screen-again-001", templateId: promoTemplate, holdoutPercent: 20, sourceCampaignId: first.campaignId }), known, null, at(10));
     const row = await c.selectFrom("crm_campaigns").select("source_campaign_id").where("id", "=", again.campaignId).executeTakeFirstOrThrow();
     expect(row.source_campaign_id).toBe(first.campaignId);
@@ -757,7 +872,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(found).toEqual({ ok: true, source: { campaignId: made.campaignId, name: made.name, rules: made.rules, kind: made.kind, style: made.style } });
     // Merchant scope: another merchant's id is missing, never its promo.
     expect(await lookUpSendAgain(c, "00000000-0000-4000-8000-000000000000", made.campaignId, t2)).toEqual({ ok: false, reason: "missing" });
-    const shown = await promoAudience(c, menu.merchantId, made.rules, t2, { purpose: "marketing", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...(await sendAgainOptions(c, menu.merchantId, made.campaignId, t2)) });
+    const shown = await promoAudience(c, menu.merchantId, made.rules, t2, { purpose: "marketing", channel: "whatsapp", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...(await sendAgainOptions(c, menu.merchantId, made.campaignId, t2)) });
     expect(shown.audience).toBeGreaterThan(0);
 
     // The send, with the wrong chip's rules ({} is "Semua"): the source's group goes out.

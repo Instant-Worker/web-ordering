@@ -1,5 +1,6 @@
 import { sql, type SqlBool } from "kysely";
 import { toInt, type CrmConn } from "./db";
+import { liveStampsOf } from "./live-stamps";
 import { listTiers, readProgram } from "./program";
 import type { StoreScope } from "./scope";
 
@@ -77,12 +78,13 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .where("created_at", "<", to)
       .where(memberInScope("crm_point_transactions.customer_id"))
       .executeTakeFirstOrThrow(),
+    // A stamp card's outstanding is its live stamps (one definition, live-stamps.ts); points keep the cached balance.
     db
-      .selectFrom("crm_customers")
-      .select(sql<string>`coalesce(sum(points_balance), 0)`.as("points"))
-      .where("merchant_id", "=", merchantId)
-      .where("status", "=", "active")
-      .where(memberInScope("crm_customers.id"))
+      .selectFrom("crm_customers as c")
+      .select(sql<string>`coalesce(sum(${program?.mode === "stamps" ? liveStampsOf(to) : sql.ref("c.points_balance")}), 0)`.as("points"))
+      .where("c.merchant_id", "=", merchantId)
+      .where("c.status", "=", "active")
+      .where(memberInScope("c.id"))
       .executeTakeFirstOrThrow(),
     listTiers(db, merchantId),
     db
@@ -148,7 +150,8 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       redeemed: Math.max(0, toInt(points.redeemed)),
       expired: toInt(points.expired),
       outstanding: outstandingPoints,
-      outstandingValue: program ? outstandingPoints * program.pointValue : null,
+      // A stamp has no rupiah value (ADR-075): the type says so, not each caller (Hermes on #609).
+      outstandingValue: program && program.mode !== "stamps" ? outstandingPoints * program.pointValue : null,
     },
     tiers: tiers.map((t) => ({
       id: t.id,

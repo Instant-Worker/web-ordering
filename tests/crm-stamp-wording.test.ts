@@ -67,7 +67,7 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
 describe("customer list and detail in stamp mode (#579 item 2)", () => {
   it("drops the Level tertinggi chip and names the history link in stempel", () => {
     const list = read(`${CRM_UI}/customers/page.tsx`);
-    expect(list).toContain('CUSTOMER_FILTERS.filter((f) => !(stampMode && f.key === "top_level"))');
+    expect(list).toContain("const filters = customerFiltersFor(program.mode);");
     expect(list).toContain("mode={program.mode}");
     expect(read(`${CRM_UI}/_ui/TabPages.tsx`)).toContain("crmTabs(crmBase, mode)");
   });
@@ -132,8 +132,13 @@ describe("no points words for a stamp card anywhere in Studio's CRM (#602, #601 
     // through the same helper for both modes (Hermes on #604).
     expect(route).toContain("...loyaltyExportColumns(program.mode) };");
     const { loyaltyExportColumns } = await import("@/server/crm/member-report");
-    expect(loyaltyExportColumns("stamps")).toEqual({ unitTitle: "Stempel", levels: false });
-    expect(loyaltyExportColumns("points")).toEqual({ unitTitle: "Poin", levels: true });
+    expect(loyaltyExportColumns("stamps")).toMatchObject({ unitTitle: "Stempel", levels: false });
+    expect(loyaltyExportColumns("points")).toMatchObject({ unitTitle: "Poin", levels: true });
+    // The ledger's kinds in the programme's words (Hermes on #604).
+    expect(loyaltyExportColumns("stamps").kindLabels.earn).toBe("Dapat stempel dari pesanan");
+    expect(loyaltyExportColumns("points").kindLabels.earn).toBe("Dapat dari pesanan");
+    expect(read(`${CRM_UI}/reports/points/page.tsx`)).toContain('const kindLabel = ledgerLabels(program?.mode ?? "points");');
+    expect(read(`${CRM_UI}/customers/[customerId]/page.tsx`)).toContain("{ledgerLabels(mode)[entry.kind] ?? entry.kind}");
   });
 
   it("offers no points-only triggers or variables in Kirim pesan for a stamp card", () => {

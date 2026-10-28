@@ -10,7 +10,7 @@ import { withoutMissingVoucher } from "@/lib/crm/fill-message";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
-import { whatsAppSegments } from "@/lib/crm/whatsapp-text";
+import { WhatsAppFilled } from "./WhatsAppText";
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
@@ -343,10 +343,7 @@ export function QuickPromo({
           ) : (
             // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
             <p className="crm-sheet-bubble">
-              {whatsAppSegments(preview).map((p, i) => {
-                const text = p.bold ? <strong>{p.text}</strong> : p.text;
-                return p.filled ? <mark key={i}>{text}</mark> : <span key={i}>{text}</span>;
-              })}
+              <WhatsAppFilled parts={preview} />
             </p>
           )}
         </div>

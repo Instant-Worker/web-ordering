@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
-import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_MAX_VALID_DAYS } from "@/lib/crm/promo-copy";
-import { promoAudience, sendAgainOptions } from "./audience";
+import { PROMO_MAX_VALID_DAYS } from "@/lib/crm/promo-copy";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import { getTemplate, promoCapDays, validateCampaign } from "./messaging";
+import { getTemplate, validateCampaign } from "./messaging";
 import { checkSegmentIds, parseSegmentRules, saveSegment, type KnownSegmentIds, type SegmentRules } from "./segments";
 import { saveVoucherProgram } from "./vouchers";
+import { liveWhatsAppGuard, type WhatsAppGuard } from "./wa-sender-state";
+import { SEND_GRACE_MS, reachRefusal } from "./send-reach";
 
 /**
  * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
@@ -17,7 +18,7 @@ import { saveVoucherProgram } from "./vouchers";
  */
 
 /** "Kirim" schedules this far ahead; the undo toast lasts until the dispatcher claims a message. */
-export const SEND_GRACE_MS = 10_000;
+export { SEND_GRACE_MS };
 
 export type PromoReward =
   | { kind: "none" }
@@ -157,6 +158,8 @@ export async function createQuickPromo(
   known: QuickPromoKnown,
   createdBy: string | null,
   now = new Date(),
+  /** The live WhatsApp guard, whose daily promo limit decides who is reached before the promo ends. */
+  whatsApp: WhatsAppGuard | null = liveWhatsAppGuard(),
 ): Promise<{ campaignId: string; created: boolean }> {
   validateQuickPromo(input);
   const sourceId = input.sourceCampaignId ?? null;
@@ -203,17 +206,23 @@ export async function createQuickPromo(
       })
       .returning("id")
       .executeTakeFirstOrThrow();
-    // Counted as the send counts (`promoAudience`), at the time it will go out: a promo booked past
-    // the weekly cap reaches people who are capped today (review 5588323952). The throw rolls back
-    // the group, the voucher programme and the promo.
-    const counted = await promoAudience(trx, merchantId, rules, sendAt, {
+    // Counted as the send counts, at the time it will go out: a promo booked past the weekly cap reaches
+    // people who are capped today (review 5588323952). A send now that nobody gets before it ends is
+    // refused too, in the screen's words (QA on #604): `reachRefusal`, the rule every promo send asks.
+    // The throw rolls back the group, the voucher programme and the promo.
+    const refused = await reachRefusal(trx, merchantId, {
+      rules,
+      channel: "whatsapp",
       purpose: "marketing",
-      capDays: await promoCapDays(trx, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed ?? row.id,
-      ...(sourceId ? await sendAgainOptions(trx, merchantId, sourceId, sendAt) : {}),
+      sourceCampaignId: sourceId,
+      voucherDays: voucherProgramId ? input.rewardValidDays : null,
+      sendAt,
+      now,
+      whatsApp,
     });
-    if (counted.audience === 0) throw new CrmError(sourceId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE);
+    if (refused) throw new CrmError(refused);
     return { campaignId: row.id, created: true };
   });
 }

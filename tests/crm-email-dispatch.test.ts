@@ -309,6 +309,23 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
       expect(findStyle(key)!.body).toContain("{{hadiah}}");
     });
 
+    it("sends a text the owner wrote without letters as written, and the default only for one that renders empty (Hermes on #600)", async () => {
+      const key = "auto.first_order.santai";
+      const row = await ensureStyleTemplate(crm, menu.merchantId, key, "email");
+      const rows: { case: string; body: string; sent: (body: string) => boolean }[] = [
+        { case: "emoji only, no voucher variable", body: "🎉🎉🎉", sent: (b) => b.startsWith("🎉🎉🎉") },
+        { case: "a variable with no value", body: "{{poin_hangus}}", sent: (b) => b !== "" && !b.includes("{{") && b !== "{{poin_hangus}}" },
+      ];
+      for (const [i, r] of rows.entries()) {
+        const { customerId } = await customer();
+        await db.updateTable("crm_message_templates").set({ body: r.body, body_edited_at: T0, approval_status: "approved" }).where("id", "=", row.id).execute();
+        const template = (await getTemplate(crm, menu.merchantId, row.id))!;
+        await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `emoji:${i}:${customerId}`, now: at(16), skipPromoCap: true }));
+        const queued = await db.selectFrom("crm_messages").select("body").where("dedupe_key", "=", `emoji:${i}:${customerId}`).executeTakeFirstOrThrow();
+        expect(r.sent(queued.body ?? ""), `${r.case}: ${queued.body}`).toBe(true);
+      }
+    });
+
     it("reads the main brand and the https ordering page from the merchant", async () => {
       await db.insertInto("merchant_brand").values({ merchant_id: menu.merchantId, brand_name: "Nostro Coffee" }).onConflict((oc) => oc.column("merchant_id").doUpdateSet({ brand_name: "Nostro Coffee" })).execute();
       const info = await loadEmailSender(db, menu.merchantId, { ORDER_BASE_URL: "https://pesan.servana.example.id/" });

@@ -11,7 +11,7 @@ vi.mock("server-only", () => ({}));
 
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
-const { COUNTER_CODE_MINUTES, PROOF_MINUTES } = await import("@/server/counter/member");
+const { COUNTER_CODE_MINUTES, ONE_VOUCHER_REFUSAL, PROOF_MINUTES, STAMP_MODE_REFUSAL } = await import("@/server/counter/member");
 const { hashPassword } = await import("@/server/auth/password");
 const { crmDb } = await import("@/server/crm/db");
 const { maskPhone } = await import("@/server/crm/contact");
@@ -729,6 +729,30 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
       },
     },
     {
+      row: "R9b a reward tapped on a stamp card is refused with the stamp card's sentence, not 'Poin kurang', and spends nothing",
+      run: async () => {
+        const phone = nextPhone();
+        const customerId = await member(phone, 0);
+        const reward = await saveVoucherProgram(crm, MERCHANT, null, { ...base, name: "Tukar 100 poin", pointsCost: 100, perCustomerLimit: 5 });
+        const id = await newOrder();
+        await proveByCode(id, phone);
+        // An older shell can still send the tap after the programme turned into a stamp card (Hermes on #607).
+        await crm.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", MERCHANT).execute();
+        let answer;
+        try {
+          answer = await request("POST", `orders/${id}/member-reward`, { id: randomUUID(), programId: reward });
+        } finally {
+          // Back to points as stored, so the next rows start where they expect (a mode switch is locked once anyone holds stamps).
+          await crm.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", MERCHANT).execute();
+        }
+        expect(answer.status).toBe(422);
+        expect(answer.json.error).toMatchObject({ message: STAMP_MODE_REFUSAL, details: { reason: "stamp_mode" } });
+        expect(answer.json.error.message).not.toMatch(/Poin kurang/);
+        expect(await pointsOf(customerId)).toBe(0);
+        expect(await redemptions(id)).toEqual([]);
+      },
+    },
+    {
       row: "R10 offline: both commands need a connection",
       run: async () => {
         const id = await newOrder();
@@ -964,7 +988,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         await proveByCode(id, phone);
         await call("POST", `orders/${id}/member-voucher`, { code: first.code });
         const view = await call("GET", `orders/${id}/member`);
-        const why = "Pesanan ini sudah memakai voucher pelanggan. Hapus dulu untuk ganti voucher.";
+        const why = ONE_VOUCHER_REFUSAL;
         expect(view.member.vouchers.find((v: Loose) => v.code === second.code)).toMatchObject({ usable: false, why });
         expect(view.member.rewards.find((r: Loose) => r.programId === reward)).toMatchObject({ affordable: true, usable: false, why });
         for (const [route, body] of [

@@ -191,3 +191,66 @@ export async function consumeRate(
     return true;
   });
 }
+
+/** What `consumeRateOnce` answers: allowed or not, and a way to give the action back. */
+export interface RateSpend {
+  allowed: boolean;
+  /** Gives the action back, as if it never ran: the provider refused it, so nothing was sent. */
+  release: () => Promise<void>;
+}
+
+/**
+ * `consumeRate` for an action the client may repeat under one key (a retry after a lost answer):
+ * the first call with `once` counts, a repeat in the same window is allowed without counting again
+ * (QA on #600: the same nonce counted twice). The key is kept beside the count, under the same lock.
+ * `release` gives the action and its key back, so a send the provider refused costs nothing (Hermes
+ * on #600). A repeat under the same key is not counted, so what stops it going out twice is the
+ * provider's idempotency key made from the same nonce (`styleTestId`, sent to OpenWA and Resend): a
+ * change to how either key is made changes what the hourly cap promises (Hermes on #609).
+ */
+export async function consumeRateOnce(
+  db: Kysely<DB>,
+  kind: RateKind,
+  subject: string,
+  once: string,
+  rule: RateRule = rateRule(kind),
+  now: Date = new Date(),
+): Promise<RateSpend> {
+  const keyKind = `${kind}#once`;
+  const keySubject = `${subject}#${once}`;
+  const nothing = async () => undefined;
+  return db.transaction().execute(async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`${kind}:${subject}`}, 0))`.execute(trx);
+    const since = new Date(now.getTime() - rule.windowMs);
+    const seen = await trx
+      .selectFrom("rate_events")
+      .select("id")
+      .where("kind", "=", keyKind)
+      .where("subject", "=", keySubject)
+      .where("occurred_at", ">", since)
+      .executeTakeFirst();
+    if (seen) return { allowed: true, release: nothing };
+    const row = await trx
+      .selectFrom("rate_events")
+      .select((eb) => eb.fn.countAll<string>().as("count"))
+      .where("kind", "=", kind)
+      .where("subject", "=", subject)
+      .where("occurred_at", ">", since)
+      .executeTakeFirstOrThrow();
+    if (Number(row.count) >= rule.limit) return { allowed: false, release: nothing };
+    const written = await trx
+      .insertInto("rate_events")
+      .values([
+        { kind, subject, occurred_at: now },
+        { kind: keyKind, subject: keySubject, occurred_at: now },
+      ])
+      .returning("id")
+      .execute();
+    // Old rows only slow the count down; keep the table small.
+    const old = new Date(now.getTime() - 24 * HOUR);
+    await trx.deleteFrom("rate_events").where("kind", "=", kind).where("subject", "=", subject).where("occurred_at", "<", old).execute();
+    await trx.deleteFrom("rate_events").where("kind", "=", keyKind).where("occurred_at", "<", old).execute();
+    const ids = written.map((w) => w.id);
+    return { allowed: true, release: async () => void (await db.deleteFrom("rate_events").where("id", "in", ids).execute()) };
+  });
+}

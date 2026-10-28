@@ -21,7 +21,6 @@ import {
   saveAutomation,
   saveCampaign,
   saveTemplate,
-  scheduleCampaign,
   validateTemplate,
 } from "@/server/crm/messaging";
 import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule } from "@/server/crm/recommendations";
@@ -29,6 +28,7 @@ import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
 import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
 import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { scheduleCampaign } from "@/server/crm/send-reach";
 
 vi.mock("server-only", () => ({}));
 

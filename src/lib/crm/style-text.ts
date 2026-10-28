@@ -58,7 +58,7 @@ const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai",
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
-const LINK_TLDS = [
+export const LINK_TLDS = [
   "com", "id", "net", "org", "io", "ly", "me", "link", "xyz", "app", "site", "shop", "store", "info", "biz",
   "gl", "cc", "to", "co", "ai", "page", "online", "example", "tv", "us", "uk", "sg", "my", "asia", "club",
   "top", "dev", "live", "tk", "ml", "ga", "cf", "gq", "website", "web", "space", "fun", "click",
@@ -85,11 +85,42 @@ const ENDS = "(?![\\p{L}\\p{N}-])";
 /** A domain from the list, written as word.tld, with more labels or a path or not; not after a letter or digit. */
 const LISTED_DOMAIN = new RegExp(`${NOT_AFTER}(${LABELS})\\.(${TLD})${ENDS}`, "giu");
 /**
- * A domain written with a space after its dot and no path ("bit. ly"). A space after a full stop is
- * also how a sentence ends, so only endings that are no word a struk would start a sentence with,
- * in lowercase: not "info", "me" or "online", nor "ga" (Indonesian for "no") or "ml".
+ * The endings a struk reads as a link when a space stands next to the dot: the one curated set every
+ * spaced rule below draws from (Hermes on #609). A space around a dot is how a sentence is typed ("Terima
+ * kasih . info menu ada di papan" on a phone keyboard), so the long `LINK_TLDS` list, full of struk words
+ * (info, menu, promo, cafe, shop, top, web, live, sale, app, my, to), applies only to an address written
+ * whole ("kopi.info"). This set holds only endings that are no word a struk uses:
+ * - `NEVER_WORDS` are never a word in Indonesian or English;
+ * - `SHORT_FORMS` are web endings a sentence can still start with as a short form ("cc bagian keuangan",
+ *   "tk pertiwi", "com kami", "id pesanan", "co pemilik").
  */
-const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.[ \\t]+(?:com|net|org|ly|io|gl|gd|co|cc|xyz|tk|cf|gq)${ENDS}`, "u");
+export const SPACED_ENDINGS = {
+  NEVER_WORDS: ["ly", "io", "gl", "gd", "xyz", "cf", "gq"],
+  SHORT_FORMS: ["com", "net", "org", "co", "cc", "tk", "id"],
+} as const;
+const NEVER_WORDS = SPACED_ENDINGS.NEVER_WORDS.join("|");
+const SHORT_FORMS = SPACED_ENDINGS.SHORT_FORMS.join("|");
+/** Where a short form stands as an ending, not a word: the text, the line or the clause ends, or a digit or "/" follows. */
+const CLAUSE_ENDS = "(?=[ \\t]*(?:$|[\\r\\n,.;:!?)/\\d]))";
+/** One reading of an ending after a spaced dot, for every spaced rule: a never-word anywhere, a short form only where its clause ends. */
+const SPACED_ENDING = `(?:(?:${NEVER_WORDS})${ENDS}|(?:${SHORT_FORMS})${CLAUSE_ENDS})`;
+/**
+ * A domain written with a space or a line break after its dot only ("bit. ly", "kopi. com"). Any case,
+ * as `SPACE_BEFORE_DOT`: "kopi. COM" is a link, and "Terima kasih. ID pesanan" a sentence. "Cek kopi. com
+ * ya." reads as a sentence (known edge, PM-approved option 1).
+ */
+const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.\\s+${SPACED_ENDING}`, "iu");
+/**
+ * A space before the dot, with or without one after it ("kopi . id", "kopi .COM", "bit .ly"), read the same
+ * way (Hermes on #609, re-review): "Terima kasih . id pesanan" and "Terima kasih . ID pesanan" are
+ * sentences, "kopi . id" and "kopi .net/menu" links. Endings outside the set ("Terima kasih . info menu")
+ * are never read here. Spaces and tabs only, never a line break: a body is written in lines, and a line that
+ * ends on a spaced full stop before a line starting "ID pesanan" or "Com kami" is a sentence (Hermes on #609,
+ * 5607208183). `SPACED_DOMAIN` keeps `\s` on purpose, since "bit." then "ly" on the next line is a link.
+ */
+const SPACE_BEFORE_DOT = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+[ \\t]+\\.[ \\t]*${SPACED_ENDING}`, "iu");
+/** A punycode ending ("kopi.xn--p1ai"): the ASCII form of a non-Latin one, never a word. */
+const PUNYCODE_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.xn--[a-z0-9-]+`, "iu");
 /** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */
 const NON_LATIN_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.(?:(?!\\p{Script=Latin})\\p{L}){2,}${ENDS}`, "u");
 /** The same, only with a path after it, for text whose spaces around dots were closed. */
@@ -125,19 +156,23 @@ function hasListedDomain(text: string): boolean {
 /**
  * Whether the text carries a link, however it is written (QA Q-1, V-1, V-3 on #592): full-width or
  * zero-width characters, a dot written as [.] or "dot" or "titik", spaces around ".", ":" and "/", or
- * letters spaced out ("h t t p s"). Three readings:
+ * letters spaced out ("h t t p s"). Four readings:
  * - `tight`, after NFKC, dropping invisible characters and reading written dots as ".";
- * - `near` also closes spaces before "." and around "/" and ":". It catches a domain from the list
- *   ("bit.ly", "bit .ly", "kopi.com"), one with a space after its dot and an ending no sentence starts
- *   with ("bit. ly"), one with a non-Latin ending ("kopi.рф"), and any domain with a path
- *   ("linktr .ee/x"). Otherwise a space after a full stop is kept, so "dll. dan/atau" stays a sentence;
+ * - `near` also closes spaces around "/" and ":". It catches a domain written whole from `LINK_TLDS`
+ *   ("bit.ly", "kopi.com", "kopi.info"), and, from the curated `SPACED_ENDINGS` only, one with a space
+ *   or line break after its dot ("bit. ly", "kopi. com" at the end) or a space before it ("kopi . id",
+ *   "bit .ly"). A space after a full stop is otherwise kept, so "dll. dan/atau" and "Terima kasih . info
+ *   menu" stay sentences;
+ * - `closed` also closes spaces before "." for what is never a word: a non-Latin or punycode ending
+ *   ("kopi.рф", "kopi.xn--p1ai") and any domain with a path ("linktr .ee/x");
  * - `compact` closes every space around ".", ":" and "/" and joins spaced-out letters. It catches
  *   "https ://", "www .x", "wa. me", and a listed domain with a path ("bit. ly/x"). A bare word after
  *   a full stop is not read as a domain there, so "Terima kasih. Info …" stays a sentence.
  */
 export function hasWrittenLink(text: string): boolean {
   const tight = text.normalize("NFKC").replace(INVISIBLE, "").replace(ANY_PLACEHOLDER, " ").replace(WRITTEN_DOT, ".");
-  const near = tight.replace(/\s+\./g, ".").replace(/\s*([:/])\s*/g, "$1");
+  const near = tight.replace(/\s*([:/])\s*/g, "$1");
+  const closed = near.replace(/\s+\./g, ".");
   const compact = tight
     .replace(/(?<![\p{L}\p{N}])(?:\p{L}[ \t]+){2,}\p{L}(?![\p{L}\p{N}])/gu, (m) => m.replace(/[ \t]+/g, ""))
     .replace(/\s*([.:/])\s*/g, "$1");
@@ -145,8 +180,10 @@ export function hasWrittenLink(text: string): boolean {
     LINK_START.test(compact) ||
     hasListedDomain(near) ||
     SPACED_DOMAIN.test(near) ||
-    NON_LATIN_DOMAIN.test(near) ||
-    ANY_DOMAIN_PATH.test(near) ||
+    SPACE_BEFORE_DOT.test(near) ||
+    PUNYCODE_DOMAIN.test(closed) ||
+    NON_LATIN_DOMAIN.test(closed) ||
+    ANY_DOMAIN_PATH.test(closed) ||
     LISTED_DOMAIN_PATH.test(compact)
   );
 }

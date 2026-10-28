@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex } from "@/server/crm-bridge";
+import { voucherDeniedNote } from "@/lib/crm/group-name";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { GIVE_CHOICES, giveVoucher, type GiveChoice } from "@/server/crm/give-voucher";
@@ -14,7 +15,6 @@ import { crmStoreScope } from "./_lib/access";
 import type { ReadyResult } from "./suggestion-actions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DENIED = "Memberi voucher butuh izin voucher. Minta owner atau manajer.";
 
 /**
  * "Beri voucher" on the customer page (#400 unit 9, design crm-3): three taps, a one-off voucher made
@@ -30,7 +30,7 @@ export async function giveVoucherNow(
   const merchantId = access.merchantId;
   if (!hasPermission(access, "crm.write")) {
     trackStaffActionDenied("voucher_issued", context);
-    return { ok: false, error: DENIED };
+    return { ok: false, error: voucherDeniedNote(access.roleName) };
   }
   if (!UUID.test(String(customerId ?? ""))) return { ok: false, error: "Pelanggan tidak ditemukan." };
   const choice = String(input?.choice ?? "") as GiveChoice;
@@ -66,7 +66,7 @@ export async function cancelGivenVoucher(slug: string, customerId: string, vouch
   const merchantId = access.merchantId;
   if (!hasPermission(access, "crm.write")) {
     trackStaffActionDenied("voucher_voided", context);
-    return { ok: false, error: DENIED };
+    return { ok: false, error: voucherDeniedNote(access.roleName) };
   }
   if (!UUID.test(String(voucherId ?? "")) || !UUID.test(String(customerId ?? ""))) return { ok: false, error: "Voucher tidak ditemukan." };
   try {

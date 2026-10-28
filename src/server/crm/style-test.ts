@@ -49,9 +49,11 @@ export interface StyleTestInput {
   emailSender: EmailSender | null;
   /**
    * Spends one of the person's tests, called once every check has passed and right before the
-   * provider: a refusal here (not connected, unknown text) costs nothing. False means over the limit.
+   * provider: a refusal here (not connected, unknown text) costs nothing. Not allowed means over the
+   * limit. A retry of the same nonce is not counted again (QA on #600), and `release` gives the test
+   * back when the provider refuses it, since nothing was sent (Hermes on #600).
    */
-  spend?: () => Promise<boolean>;
+  spend?: () => Promise<{ allowed: boolean; release?: () => Promise<void> }>;
 }
 
 /** Sends the test, or throws a CrmError the editor shows as written. */
@@ -84,8 +86,12 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   };
   let body = fillMessage(text.body, vars);
   const id = styleTestId(input.merchantId, input.nonce);
+  let release: (() => Promise<void>) | undefined;
   const spend = async () => {
-    if (input.spend && !(await input.spend())) throw new CrmError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+    if (!input.spend) return;
+    const spent = await input.spend();
+    if (!spent.allowed) throw new CrmError("Sudah 10 tes dalam satu jam. Coba lagi nanti.");
+    release = spent.release;
   };
 
   try {
@@ -122,6 +128,8 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
       email: { fromName: senderName, headers: built.headers, html: built.html },
     });
   } catch (error) {
+    // Nothing went out: the test is given back.
+    if (error instanceof ProviderNotConfigured || error instanceof ProviderError) await release?.();
     if (error instanceof ProviderNotConfigured) throw new CrmError(`${channelName} belum siap mengirim: ${error.message}`);
     if (error instanceof ProviderError) throw new CrmError(`Tes belum terkirim: ${channelName} menolak pesannya. Coba lagi nanti.`);
     throw error;

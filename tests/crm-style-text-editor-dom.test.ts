@@ -297,6 +297,50 @@ describe("Isi pesan editor (#539)", () => {
         expect(localStorage.getItem("crm-texts:kedai")).toBeNull();
       });
 
+      it("drops a draft whose words are already saved, old format or new, without asking (QA on #600)", async () => {
+        for (const base of [undefined, SAVED_AT]) {
+          localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: NEWER, ...(base ? { base } : {}) } }));
+          const save = saving();
+          await render([newer()], save, vi.fn(), true, "crm-texts:kedai");
+          await wait(0);
+          expect(save, String(base)).not.toHaveBeenCalled();
+          expect(host.querySelector(".crm-texts-conflict"), String(base)).toBeNull();
+          expect(localStorage.getItem("crm-texts:kedai"), String(base)).toBeNull();
+          await act(async () => root?.unmount());
+          root = null;
+          host.remove();
+        }
+      });
+
+      it("marks a waiting draft in the list, the picker and the channel, and shows an email draft's subject (QA on #600)", async () => {
+        localStorage.setItem(
+          "crm-texts:kedai",
+          JSON.stringify({ "email:promo.birthday.santai": { key: "promo.birthday.santai", channel: "email", subject: "Subjek dari browser ini", body: MINE, base: SAVED_AT } }),
+        );
+        const save = saving();
+        const email = text({ channel: "email", subject: "Subjek tersimpan", body: NEWER, edited: true, updatedAt: "2026-10-21T11:00:00.000Z" });
+        await render([text(), email], save, vi.fn(), true, "crm-texts:kedai");
+        await wait(0);
+        // The WhatsApp text is open: no question here, but the list, the picker and "Email" say a draft waits.
+        expect(host.querySelector(".crm-texts-conflict")).toBeNull();
+        const item = [...host.querySelectorAll(".crm-texts-item")].find((b) => b.getAttribute("aria-current") === "true")!;
+        expect(item.textContent).toContain("draf menunggu");
+        expect([...host.querySelectorAll("option")].some((o) => o.textContent?.includes("(draf menunggu)"))).toBe(true);
+        const emailButton = [...host.querySelectorAll<HTMLButtonElement>(".crm-seg button")].find((b) => b.textContent?.startsWith("Email"))!;
+        // A space before the mark: the button's name reads "Email draf", not "Emaildraf" (Hermes on #609).
+        expect(emailButton.textContent).toBe("Email draf");
+        expect(item.textContent).toMatch(/ draf menunggu$/);
+        expect([...host.querySelectorAll<HTMLButtonElement>(".crm-seg button")].find((b) => b.textContent?.startsWith("WhatsApp"))!.textContent).toBe("WhatsApp");
+        await act(async () => emailButton.click());
+        const box = host.querySelector(".crm-texts-conflict")!;
+        expect(box.textContent).toContain("Subjek: Subjek dari browser ini");
+        expect(box.textContent).toContain("Tim kami ikut senang");
+        // Answered, the marks go.
+        await act(async () => button("Pakai teks tersimpan")!.click());
+        expect(host.textContent).not.toContain("draf menunggu");
+        expect(save).not.toHaveBeenCalled();
+      });
+
       it("treats a draft from before this check, with no saved version, as a question too", async () => {
         localStorage.setItem("crm-texts:kedai", JSON.stringify({ "whatsapp:promo.birthday.santai": { key: "promo.birthday.santai", channel: "whatsapp", subject: null, body: MINE } }));
         const save = saving();

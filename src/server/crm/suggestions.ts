@@ -174,6 +174,8 @@ export async function refreshSuggestions(db: CrmConn, merchantId: string, now: D
         ? { audience: 0, heldOut: 0 }
         : await promoAudience(db, merchantId, SUGGESTION_RULES[kind], now, {
             purpose: promo ? "marketing" : "transactional",
+            // Suggestions go out as WhatsApp promos (createQuickPromo).
+            channel: "whatsapp",
             capDays,
             holdoutPercent: promo ? SUGGESTION_HOLDOUT_PERCENT : 0,
             seed,

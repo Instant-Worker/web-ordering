@@ -35,9 +35,9 @@ describe("WhatsApp bold in a preview", () => {
   it("is what the promo screen, the suggestion sheet and the editor render, with the WhatsApp reward", () => {
     const quick = read(`${CRM}/_ui/QuickPromo.tsx`);
     expect(quick).toMatch(/voucherVariables\([^;]*\{ bold: true \}\)/);
-    expect(quick).toContain("whatsAppSegments(");
+    expect(quick).toContain("<WhatsAppFilled parts={preview} />");
     expect(read(`${CRM}/_lib/suggestions.ts`)).toMatch(/voucherVariables\([^;]*\{ bold: true \},?\s*\)/);
-    expect(read(`${CRM}/_ui/ReadySuggestions.tsx`)).toContain("<WhatsAppText");
+    expect(read(`${CRM}/_ui/ReadySuggestions.tsx`)).toContain("<WhatsAppFilled parts={chosen.parts} />");
     expect(read(`${CRM}/_ui/StyleTextEditor.tsx`)).toContain("whatsAppRuns");
   });
 });
@@ -67,9 +67,23 @@ describe("Kirim promo's preview: bold across a filled code, lines kept (#599 S4)
     expect(whatsAppSegments([{ text: "*a\nb*", filled: false }])).toEqual([{ text: "*a\nb*", bold: false, filled: false }]);
   });
 
+  it("renders a starred code bold, with no star left, on every filled preview (Hermes on #600)", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { WhatsAppFilled } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/WhatsAppText");
+    const parts = [
+      { text: "Pakai kode *", filled: false },
+      { text: "••••••", filled: true },
+      { text: "* ya.", filled: false },
+    ];
+    const html = renderToStaticMarkup(createElement(WhatsAppFilled, { parts }));
+    expect(html).toBe("<span>Pakai kode </span><mark><strong>••••••</strong></mark><span> ya.</span>");
+    expect(html).not.toContain("*");
+  });
+
   it("is what the preview renders, with its lines kept", () => {
     const quick = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(quick).toContain("whatsAppSegments(");
+    expect(quick).toContain("<WhatsAppFilled parts={preview} />");
     const css = readFileSync("src/app/admin/(app)/m/[merchant]/crm/crm.css", "utf8");
     expect(css).toMatch(/\.crm-sheet-bubble \{[^}]*white-space: pre-line/);
   });
