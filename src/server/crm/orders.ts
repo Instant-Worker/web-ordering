@@ -237,13 +237,13 @@ export async function applyOrderSnapshot(
       .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
       .where("id", "=", order.id)
       .execute();
-    // The customers whose account a bill rebalance moved, for the messages earlier rounds queued.
-    const rebalanced: string[] = [];
+    // The customers whose account a bill round moved, for the messages earlier rounds queued.
+    const toRefresh: string[] = [];
     if (snapshot.billId && sameMode) {
       for (const id of new Set([previousCustomer, customerId].filter(Boolean) as string[])) {
         const delta = await rebalanceBill(trx, { merchantId, billRef: snapshot.billId, customerId: id, program, now });
         if (id === customerId) pointsDelta += delta;
-        if (delta) rebalanced.push(id);
+        if (delta) toRefresh.push(id);
       }
     }
     if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now, options.rewardOnSale);
@@ -260,8 +260,12 @@ export async function applyOrderSnapshot(
     // After the tier too: a message an earlier round of the bill queued names the balance and level
     // before this round counted (QA #664, Hermes on #666).
     // A level moves on spend, which can cross a level without moving the points (Hermes on #669).
-    if (snapshot.billId) for (const change of tierChanges) if (!rebalanced.includes(change.customerId)) rebalanced.push(change.customerId);
-    for (const id of rebalanced) await refreshQueuedAccount(trx, merchantId, id);
+    if (snapshot.billId) {
+      for (const change of tierChanges) {
+        if (!toRefresh.includes(change.customerId)) toRefresh.push(change.customerId);
+      }
+    }
+    for (const id of toRefresh) await refreshQueuedAccount(trx, merchantId, id);
 
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
       await markPurchasedImpressions(trx, merchantId, customerId, snapshot);

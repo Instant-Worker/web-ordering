@@ -202,12 +202,14 @@ describe.skipIf(!testDatabaseUrl)("table bill earns once per payment (#611)", ()
     const menu = await seedMerchant(db, "bill-pesan-naik-level");
     await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
     // Round 1 (Rp20.000) reaches the second level, the bill (Rp60.000) the third.
-    const { templateId, level } = await account(menu, (rank) => [0, 15_000, 50_000, 5_000_000][rank] ?? 9_000_000 * rank, "Sekarang level {{tier}}.", "tier_upgraded");
+    const { templateId, level } = await account(menu, (rank) => [0, 15_000, 50_000, 5_000_000][rank] ?? 9_000_000 * rank, "Sekarang level {{tier}}, saldo {{poin}} poin.", "tier_upgraded");
     const phone = nextPhone();
     const bill = randomUUID();
     for (const minute of [0, 5, 10]) await apply(proven(menu, bill, phone, minute), at(30));
     const sent = await crm.selectFrom("crm_messages").select("body").where("template_id", "=", templateId).orderBy("created_at").orderBy("body").execute();
-    expect(sent.map((m) => m.body).sort()).toEqual([`Sekarang level ${level(1)}.`, `Sekarang level ${level(2)}.`].sort());
+    // Each keeps its level; the balance is the bill's, in both (Hermes on #671).
+    const points = await balance(menu, phone);
+    expect(sent.map((m) => m.body).sort()).toEqual([`Sekarang level ${level(1)}, saldo ${points} poin.`, `Sekarang level ${level(2)}, saldo ${points} poin.`].sort());
   });
 
   it("B5 guard: a message the sender already claimed keeps the text it is being sent with", async () => {
