@@ -90,7 +90,7 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
         ))}
       </ul>
       {error && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
       )}
@@ -199,7 +199,7 @@ function PreviewSheet({
         </div>
         <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>
         {(error || blocked) && (
-          <ResultMessage className="admin-error" role="alert">
+          <ResultMessage reveal={Boolean(error)} className="admin-error" role="alert">
             {error ?? blocked}
           </ResultMessage>
         )}

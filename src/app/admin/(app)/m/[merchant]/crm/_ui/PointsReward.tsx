@@ -147,7 +147,7 @@ export function PointsReward({
         {spend > 0 ? `Dengan aturan sekarang, ${formatNumber(Number(points))} poin kira-kira dari belanja ${formatIdr(spend)}. ` : ""}{validity(card.validDays)}.
       </p>
       {error && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
       )}

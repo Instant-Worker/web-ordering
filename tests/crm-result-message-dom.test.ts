@@ -48,7 +48,7 @@ const animationEnd = (target: Element, animationName: string) =>
 
 describe("ResultMessage", () => {
   it("brings a failure into view as it appears, at the nearest edge", async () => {
-    const { host } = await mount(createElement(ResultMessage, { className: "admin-error", role: "alert" }, "Gagal menyimpan."));
+    const { host } = await mount(createElement(ResultMessage, { reveal: true, className: "admin-error", role: "alert" }, "Gagal menyimpan."));
     expect(host.querySelector("p")?.getAttribute("role")).toBe("alert");
     expect(scrolled).toHaveBeenCalledTimes(1);
     expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
@@ -81,5 +81,39 @@ describe("useBringIntoViewOnRise", () => {
     expect(scrolled.mock.calls.length).toBe(calls);
     await animationEnd(host.querySelector("section")!, "crm-rise");
     expect(scrolled.mock.calls.length).toBe(calls + 1);
+  });
+});
+
+/*
+ * #651: a page opens at the top. A message that is there from the first render is page content (for
+ * example "no one in this group can be sent to yet"), and must not scroll the page to itself.
+ */
+describe("a page that opens with messages on it", () => {
+  it("does not scroll for a message that is there from the first render", async () => {
+    await mount(createElement(ResultMessage, { reveal: false, className: "admin-error", role: "alert" }, "Belum ada pelanggan di kelompok ini yang bisa dikirimi."));
+    expect(scrolled).not.toHaveBeenCalled();
+  });
+
+  it("scrolls for a message that answers an action, mounted after the page", async () => {
+    function Form({ error }: { error: string | null }) {
+      return createElement("div", null, error ? createElement(ResultMessage, { reveal: Boolean(error), role: "alert" }, error) : null);
+    }
+    const { rerender } = await mount(createElement(Form, { error: null }));
+    expect(scrolled).not.toHaveBeenCalled();
+    await rerender(createElement(Form, { error: "Gagal." }));
+    expect(scrolled).toHaveBeenCalledTimes(1);
+  });
+
+  it("every form that uses ResultMessage says whether its message answers an action", async () => {
+    const { readdirSync, readFileSync } = await import("node:fs");
+    const dir = "src/app/admin/(app)/m/[merchant]/crm/_ui";
+    const uses = readdirSync(dir)
+      .filter((f) => f.endsWith(".tsx") && f !== "ResultMessage.tsx")
+      .flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/<ResultMessage([^>]*)>/g)].map((m) => ({ f, props: m[1]! })));
+    expect(uses.length).toBeGreaterThanOrEqual(8);
+    for (const { f, props } of uses) {
+      // Either always an answer to an action (the error held in state), or only when that error is set.
+      expect(props, f).toMatch(/\breveal(?:=\{Boolean\(error\)\})?\s/);
+    }
   });
 });

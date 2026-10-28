@@ -40,9 +40,14 @@ export function useBringIntoViewOnRise<T extends HTMLElement>(ref: RefObject<T |
   );
 }
 
-/** A failure or confirmation shown only when there is one: brought into view as it appears. */
-export function ResultMessage({ children, ...props }: ComponentPropsWithoutRef<"p">) {
-  const ref = useBringIntoView<HTMLParagraphElement>(true, { onMount: true });
+/**
+ * A failure or confirmation shown only when there is one. `reveal` is true when the message is the
+ * answer to something the person just did (an action's error held in state): then it is brought into
+ * view as it appears. A message that is there from the first render, such as "no one can be sent to
+ * yet", is page content, and the page must open at the top (#651); it passes `reveal={false}`.
+ */
+export function ResultMessage({ children, reveal, ...props }: ComponentPropsWithoutRef<"p"> & { reveal: boolean }) {
+  const ref = useBringIntoView<HTMLParagraphElement>(reveal, { onMount: true });
   return (
     <p ref={ref} {...props}>
       {children}

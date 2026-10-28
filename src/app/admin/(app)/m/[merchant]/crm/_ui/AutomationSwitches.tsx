@@ -76,7 +76,7 @@ export function AutomationSwitches({
         ))}
       </ul>
       {error && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
       )}

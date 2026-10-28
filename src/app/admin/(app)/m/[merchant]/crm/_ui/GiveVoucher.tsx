@@ -118,7 +118,7 @@ export function GiveVoucher({
         </div>
       )}
       {error && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
       )}

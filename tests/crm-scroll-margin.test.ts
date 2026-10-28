@@ -23,4 +23,10 @@ describe("scroll margin under the sticky bars", () => {
     expect(rule, "the shared scroll-margin rule").not.toBeNull();
     expect(Number(rule![1])).toBeGreaterThanOrEqual(bars);
   });
+
+  it("keeps clear of the fixed Studio tab bar below, by the height the bar sets (#651)", () => {
+    expect(css).toMatch(/\.crm \[role="alert"\] \{[^}]*scroll-margin-bottom: calc\(var\(--studio-tabbar-h, 0px\) \+ 16px\);/);
+    const studio = readFileSync("src/app/admin/studio.css", "utf8");
+    expect(studio).toMatch(/--studio-tabbar-h: calc\(65px/);
+  });
 });

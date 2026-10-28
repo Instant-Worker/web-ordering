@@ -382,7 +382,7 @@ export function QuickPromo({
           </p>
         ))}
       {(error || (!sent && blocked)) && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal={Boolean(error)} className="admin-error" role="alert">
           {error ?? blocked}
         </ResultMessage>
       )}

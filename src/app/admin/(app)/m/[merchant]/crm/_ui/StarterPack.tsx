@@ -134,7 +134,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
             )}
           </ul>
           {error && (
-            <ResultMessage className="admin-error" role="alert">
+            <ResultMessage reveal className="admin-error" role="alert">
               {error}
             </ResultMessage>
           )}
@@ -219,7 +219,7 @@ export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory
         {done}
       </p>
       {error && (
-        <ResultMessage className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
       )}
