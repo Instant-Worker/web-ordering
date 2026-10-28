@@ -455,6 +455,22 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(stale.code).toBe("table_unavailable");
   });
 
+  // #647: a table QR that does not resolve must not leave the guest able to order without a table, on any
+  // channel the store has open (takeaway is the one a walk-in order would use), quote or order.
+  it("leaves no order without a table behind a dead table QR", async () => {
+    const before = await db.selectFrom("orders").select(({ fn }) => fn.countAll<string>().as("n")).executeTakeFirstOrThrow();
+    for (const qrToken of ["rotated-token", "-"]) {
+      const request = { kind: "table", qrToken } as const;
+      for (const channel of ["takeaway", "dine_in"] as const) {
+        const cart = { channel, items: [plainItem("Ice Americano")] };
+        expect((await errorOf(quoteGuestOrder(db, "nostro-cafe", request, cart, NOON))).code).toBe("table_unavailable");
+        expect((await errorOf(placeGuestOrder(db, "nostro-cafe", request, order(cart.items, 0, { channel }), NOON))).code).toBe("table_unavailable");
+      }
+    }
+    const after = await db.selectFrom("orders").select(({ fn }) => fn.countAll<string>().as("n")).executeTakeFirstOrThrow();
+    expect(after.n).toBe(before.n);
+  });
+
   // Review 5567146154 of #361: a table QR at a counter dine-in store opens the store link (#139), but the
   // guest still scanned a QR in the store. The table exemption from contact details (ADR-018) holds, and
   // the order is a QR order without a table, not a web order.

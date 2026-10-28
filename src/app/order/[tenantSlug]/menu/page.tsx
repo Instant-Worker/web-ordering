@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { StaleTableQr } from "@/components/ordering/StaleTableQr";
 import { MenuExperience } from "@/components/ordering/MenuExperience";
 import { getDb } from "@/server/db/client";
 import { getGuestBanners, getOrderPage } from "@/server/order/page-data";
@@ -8,6 +9,8 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   const { tenantSlug } = await params;
   const page = await getOrderPage(tenantSlug);
   const base = `/order/${encodeURIComponent(tenantSlug)}`;
+  // A table QR that no longer works says so; the plain link would let the guest order without a table (#647).
+  if (page?.staleTable) return <StaleTableQr />;
   // The store the guest picked has closed: the plain link clears the pick and lets them choose again.
   if (page?.staleChoice) redirect(base);
   // The merchant's own link at a merchant with several stores: the guest picks a store first.
