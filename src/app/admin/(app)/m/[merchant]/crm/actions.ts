@@ -49,6 +49,7 @@ import { AI_LIMIT_MESSAGE } from "@/server/ai/menu-assistant";
 import { consumeRate, consumeRateOnce } from "@/server/limits";
 import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
+import { promoSenderOffText, senderOffMessage } from "./_lib/campaign-status";
 
 class InputError extends Error {}
 
@@ -600,9 +601,7 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
     if (when === "now" || when === "later") {
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
-      if (template && senderModes()[template.channel] === "off") {
-        throw new InputError(`${template.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung. Pilih Simpan draf, lalu kirim setelah tersambung.`);
-      }
+      if (template && senderOffMessage(template.channel, senderModes())) throw new InputError(promoSenderOffText(template.channel));
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
@@ -632,7 +631,7 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
-    if (campaign && senderModes()[campaign.channel] === "off") throw new InputError(`${campaign.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung.`);
+    if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
