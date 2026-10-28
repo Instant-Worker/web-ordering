@@ -61,6 +61,9 @@ function refusals(db: CrmConn, from: Date, only: string[] | null) {
       sql<string>`count(*) filter (where e.event_type = 'email.bounced' and e.outcome = 'suppressed')`.as("bounces"),
     ])
     .where("e.received_at", ">=", from)
+    // The send must be inside the window too: a bounce on a promo sent before it would count above a
+    // denominator that never counted that send (Hermes on #678).
+    .where("m.sent_at", ">=", from)
     .where("e.event_type", "in", ["email.complained", "email.bounced"])
     .where("m.purpose", "=", "marketing")
     .groupBy("e.merchant_id");

@@ -50,7 +50,7 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
   });
 
   /** `n` emails that already left an hour ago, by purpose; returns their ids. */
-  const left = async (n: number, purpose: "marketing" | "transactional") =>
+  const left = async (n: number, purpose: "marketing" | "transactional", at = AN_HOUR_AGO) =>
     (
       await db
         .insertInto("crm_messages")
@@ -65,8 +65,8 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
             to_address: `lama${i}@contoh.test`,
             body: "Halo",
             status: "sent",
-            sent_at: AN_HOUR_AGO,
-            send_after: AN_HOUR_AGO,
+            sent_at: at,
+            send_after: at,
           })),
         )
         .returning("id")
@@ -184,6 +184,15 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
         received_at: AN_HOUR_AGO,
       })
       .execute();
+    expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
+  });
+
+  it("ignores a refusal that arrives today on a promo sent before the window", async () => {
+    await reset();
+    // A batch sent 25 hours ago: its bounces land now, but those sends are outside the denominator.
+    const old = await left(3_000, "marketing", new Date(NOW.getTime() - 25 * HOUR));
+    await event("email.bounced", 20, old);
+    await left(60, "marketing");
     expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
   });
 
