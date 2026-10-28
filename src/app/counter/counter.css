@@ -1252,8 +1252,13 @@
 
 .c-quick {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* Four buttons wrap to a second row at 390 px instead of widening the sheet (#613). */
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
   gap: 8px;
+}
+
+.c-quick > * {
+  min-width: 0;
 }
 
 .c-keypad {

@@ -265,6 +265,11 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     await db?.destroy();
   });
 
+  it("sends a guest with a table QR that no longer works back to choose a store (#409)", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "no-such-table" });
+    expect(page?.staleChoice).toBe(true);
+  });
+
   it("opens a table QR as dine in at that table with the dine-in menu", async () => {
     const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
     expect(page?.entry).toEqual({

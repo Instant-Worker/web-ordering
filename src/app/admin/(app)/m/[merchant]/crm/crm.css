@@ -1324,11 +1324,17 @@
   display: grid;
   gap: 4px;
   max-width: 360px;
+  min-width: 0;
   margin-top: 8px;
 }
 
 .crm-starter-other select {
   min-height: 48px;
+  /* A long menu name is cut in the closed select, never widens the card (#636). */
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .crm-starter-wait {

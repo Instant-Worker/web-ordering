@@ -726,6 +726,7 @@ export async function createRole(db: Kysely<DB>, actor: Actor, input: RoleInput)
   try {
     return await db.transaction().execute(async (trx) => {
       const r = await reach(trx, actor);
+      if (await isLimitedToSomeStores(trx, actor.merchantId, r.stores)) throw new StaffError(ROLE_LIMITED_MESSAGE);
       await checkPermissionCodes(trx, r, input.permissions);
       const role = await trx
         .insertInto("roles")
@@ -744,14 +745,22 @@ export async function createRole(db: Kysely<DB>, actor: Actor, input: RoleInput)
   }
 }
 
-export const ROLE_LIMITED_MESSAGE = "Peran berlaku untuk semua cabang, jadi hanya akun yang memegang semua cabang yang bisa mengubah atau menghapusnya.";
+export const ROLE_LIMITED_MESSAGE =
+  "Peran berlaku untuk semua cabang, jadi hanya akun yang memegang semua cabang yang bisa mengubah, menambah, atau menghapusnya.";
+
+/** Whether the stores a membership holds leave out a store of the merchant (rows that cover every store do not). */
+export async function isLimitedToSomeStores(db: Kysely<DB> | Transaction<DB>, merchantId: string, stores: ReadonlySet<string> | null): Promise<boolean> {
+  if (!stores) return false;
+  const all = await db.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).where("deleted_at", "is", null).execute();
+  return all.some((row) => !stores.has(row.id));
+}
 
 /** The Owner role is fixed, and nobody edits the role they hold themselves. A role applies in every store, so a store-limited actor cannot edit it. */
 export async function updateRole(db: Kysely<DB>, actor: Actor, roleId: string, input: RoleInput): Promise<void> {
   try {
     await db.transaction().execute(async (trx) => {
       const r = await reach(trx, actor);
-      if (r.stores) throw new StaffError(ROLE_LIMITED_MESSAGE);
+      if (await isLimitedToSomeStores(trx, actor.merchantId, r.stores)) throw new StaffError(ROLE_LIMITED_MESSAGE);
       const role = await lockRole(trx, actor, roleId);
       if (role.is_system) throw new StaffError("Peran Owner selalu punya semua izin dan tidak bisa diubah.");
       await assertNotOwnRole(trx, actor, role.id);
@@ -788,7 +797,7 @@ async function assertNotOwnRole(trx: Transaction<DB>, actor: Actor, roleId: stri
 export async function deleteRole(db: Kysely<DB>, actor: Actor, roleId: string): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const r = await reach(trx, actor);
-    if (r.stores) throw new StaffError(ROLE_LIMITED_MESSAGE);
+    if (await isLimitedToSomeStores(trx, actor.merchantId, r.stores)) throw new StaffError(ROLE_LIMITED_MESSAGE);
     const role = await lockRole(trx, actor, roleId);
     if (role.is_system) throw new StaffError("Peran Owner tidak bisa dihapus.");
     const before = await rolePermissions(trx, role.id);

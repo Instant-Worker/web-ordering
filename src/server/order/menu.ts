@@ -233,7 +233,7 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         mode: null,
       };
     }
-    return resolveEntry(db, merchantId, { kind: "none" });
+    return staleLink(db, merchantId);
   }
 
   if (request.kind === "store") {
