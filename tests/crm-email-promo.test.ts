@@ -482,7 +482,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       await dispatchDueMessages(c, cap, later(60_000), 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
       expect(cap.sent.find((m) => m.to === gn.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
       // The row keeps the sender's name behind the mark, not the queued subject (Hermes on #680).
-      const stored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("merchant_id", "=", named.merchantId).where("channel", "=", "email").executeTakeFirstOrThrow();
+      const stored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("campaign_id", "=", byName.campaignId).where("customer_id", "=", gn.id).executeTakeFirstOrThrow();
       expect(stored.subject_replaced_from).toBe("pengirim: Toko Diskon Jaya");
       const byNameCampaign = (await getCampaign(c, named.merchantId, byName.campaignId))!;
       expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true }]);
