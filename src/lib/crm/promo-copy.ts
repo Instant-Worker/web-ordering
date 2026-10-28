@@ -20,6 +20,13 @@ export const SEND_AGAIN_REFUSALS = {
 /** The server's refusal when the promo sent again went away between opening and sending. */
 export const SEND_AGAIN_REFUSED = "Promo ini tidak bisa dikirim lagi ke kelompok yang sama. Muat ulang halaman.";
 
+/**
+ * Email promos wait while the last day refused too much (#674, ADR-083): said where the owner sends,
+ * with how it ends, so a paused merchant is not left guessing.
+ */
+export const EMAIL_PROMO_PAUSED =
+  "Promo email sedang dijeda karena banyak alamat menolak atau menandai kami spam. Pesan yang belum terkirim tidak hilang: promo email lanjut sendiri begitu penolakan dalam 24 jam terakhir mereda. Struk dan email akun tetap dikirim.";
+
 /** A queued promo without a voucher stops this many days after it was queued (#593, PM CRM). */
 export const PROMO_NO_VOUCHER_DAYS = 7;
 /** The longest a promo voucher can last; the spread note looks this far ahead. */
