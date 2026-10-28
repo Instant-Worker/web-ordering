@@ -1,7 +1,8 @@
-import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
+import { NO_AUDIENCE, NO_AUDIENCE_AGAIN, EMAIL_PROMO_PAUSED, PROMO_MAX_VALID_DAYS, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { promoNoneBeforeEnd } from "@/lib/crm/promo-spread";
 import { promoAudience, sendAgainOptions } from "./audience";
 import { inTransaction, type CrmConn } from "./db";
+import { emailPromoPaused } from "./email-pause";
 import { CrmError } from "./errors";
 import { getTemplate, markCampaignScheduled, promoCapDays } from "./messaging";
 import { getSegment, type SegmentRules } from "./segments";
@@ -50,6 +51,9 @@ export interface ReachInput {
 
 /** Why this send reaches nobody, in the promo screen's words, or null when it reaches someone. */
 export async function reachRefusal(db: CrmConn, merchantId: string, input: ReachInput): Promise<string | null> {
+  // A paused merchant's email promos reach nobody until the day's refusals clear (#674, ADR-083), and
+  // that is the reason to say, before counting the group.
+  if (input.channel === "email" && input.purpose === "marketing" && (await emailPromoPaused(db, merchantId, input.now))) return EMAIL_PROMO_PAUSED;
   const counted = await promoAudience(db, merchantId, input.rules, input.sendAt, {
     purpose: input.purpose,
     channel: input.channel,

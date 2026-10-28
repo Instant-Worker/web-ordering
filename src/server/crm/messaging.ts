@@ -9,6 +9,7 @@ import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, Te
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
 import { emailBlockedReason } from "./email-suppression";
+import { pausedEmailPromoMerchants } from "./email-pause";
 import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
@@ -1826,6 +1827,9 @@ export async function dispatchDueMessages(
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
   const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
+  // A merchant whose day of promo email refused too much sends none now (#674, ADR-083). Its promos
+  // wait unclaimed: still queued, not failed, and only their own expiry can end them.
+  const pausedEmail = await pausedEmailPromoMerchants(db, now);
   const due = await inTransaction(db, async (trx) => {
     const claimable = () =>
       trx
@@ -1863,6 +1867,10 @@ export async function dispatchDueMessages(
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
     if (guard) batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "whatsapp"), eb("m.purpose", "=", "marketing")])));
+    // A paused merchant's email promos wait, as the WhatsApp ones do (#674, ADR-083).
+    if (pausedEmail.length) {
+      batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "email"), eb("m.purpose", "=", "marketing"), eb("m.merchant_id", "in", pausedEmail)])));
+    }
     const rows = await batch
       // Receipts, codes and account messages first: a promo never delays them (ADR-071).
       .orderBy(sql`m.purpose = 'marketing'`)
