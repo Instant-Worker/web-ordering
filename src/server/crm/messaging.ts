@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
-import { promoSubjectError } from "@/lib/crm/style-text";
+import { outgoingPromoSubject, promoSubjectError, promoSubjectWord } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
@@ -549,6 +549,12 @@ export interface CampaignSummary extends CampaignInput {
    * the reasons without a row of their own (not the cap, expiry or an unconfirmed email), most first.
    */
   refusedBy: { reason: string; n: number }[];
+  /**
+   * The subjects an email promo went out with instead of its own (#676): each one with the word that
+   * caused it, so the result can say "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'."
+   * Empty when every subject went out as written.
+   */
+  subjectReplaced: { subject: string; word: string }[];
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -652,6 +658,22 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .groupBy(["campaign_id", "suppressed_reason"])
         .execute()
     : [];
+  const replaced = rows.length
+    ? await db
+        .selectFrom("crm_messages")
+        .select(["campaign_id", "subject", "subject_replaced_from"])
+        .distinct()
+        .where("merchant_id", "=", merchantId)
+        .where(
+          "campaign_id",
+          "in",
+          rows.map((r) => r.id),
+        )
+        .where("subject_replaced_from", "is not", null)
+        .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .orderBy("subject")
+        .execute()
+    : [];
   return rows.map((row) => {
     const own = { ...EMPTY_COUNTS };
     for (const c of counts) {
@@ -687,6 +709,10 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .filter((r) => r.campaign_id === row.id)
         .map((r) => ({ reason: r.suppressed_reason ?? "", n: toInt(r.n) }))
         .sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
+      subjectReplaced: replaced
+        .filter((r) => r.campaign_id === row.id)
+        .map((r) => ({ subject: r.subject ?? "", word: promoSubjectWord(r.subject_replaced_from) ?? "" }))
+        .filter((r, at, all) => r.subject && r.word && all.findIndex((o) => o.subject === r.subject && o.word === r.word) === at),
     };
   });
 }
@@ -1541,9 +1567,6 @@ const SEND_LEASE_MS = 10 * 60_000;
 /** How long a message waiting for staff set-up (ProviderNotConfigured) waits before it is tried again. */
 const NOT_CONFIGURED_RETRY_MS = 60 * 60_000;
 
-/** An email promo's subject when its own names the reward and the sender's name does too (PM CRM, 20 Oct). */
-export const NEUTRAL_PROMO_SUBJECT = "Kabar terbaru untuk Anda";
-
 /** The subject as sent: {{variables}} filled in, and any line break or control character a value brought made a space. */
 export function sentSubject(subject: string | null, variables: Record<string, string> | null): string | null {
   if (subject === null) return null;
@@ -1906,7 +1929,8 @@ export async function dispatchDueMessages(
     // Queued since #539 PR 2: the subject rendered at enqueue. Older rows read the template's, as before.
     let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
-    let neutralSubject = false;
+    // The subject as it was queued, when it named a reward and went out replaced (#676).
+    let replacedFrom: string | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
       const info = await senders.get(message.merchant_id)!;
@@ -1917,10 +1941,12 @@ export async function dispatchDueMessages(
       const purpose = message.purpose === "marketing" ? "marketing" : "transactional";
       // The last guard of the rule of 20 Oct, on the subject as written out (a text saved or queued before
       // the rule, or a value that brought a word in): the neutral subject goes instead (PM CRM on #673).
-      if (purpose === "marketing" && promoSubjectError(subject)) {
-        // A sender name with one of the words gets the plain one; the row keeps what went out (Hermes on #675).
-        subject = promoSubjectError(`Kabar dari ${identity.senderName}`) ? NEUTRAL_PROMO_SUBJECT : `Kabar dari ${identity.senderName}`;
-        neutralSubject = true;
+      if (purpose === "marketing") {
+        // A sender name with one of the words gets the plain one; the row keeps what went out and what it
+        // was queued with, so the promo's result can say the subject was replaced (Hermes on #675, #676).
+        const out = outgoingPromoSubject(subject, identity.senderName);
+        if (out.word !== null) replacedFrom = subject;
+        subject = out.subject;
       }
       if (purpose === "marketing" && !links) {
         // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
@@ -2000,8 +2026,8 @@ export async function dispatchDueMessages(
       provider_log: logJson(result.log),
       // The history shows the promo as it went, stop line included.
       ...(whatsAppPromo ? { body } : {}),
-      // The row says the subject that went out, written with the send itself (Hermes on #675).
-      ...(neutralSubject ? { subject } : {}),
+      // The row says the subject that went out and the one it replaced, written with the send itself (Hermes on #675, #676).
+      ...(replacedFrom !== null ? { subject, subject_replaced_from: replacedFrom } : {}),
     } as const;
     try {
       await db

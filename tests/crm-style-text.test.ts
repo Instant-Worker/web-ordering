@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { STYLE_VARIABLES, placeholders, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, outgoingPromoSubject, placeholders, promoSubjectError, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
+import { subjectReplacedNotes } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { getTemplate, listTemplates } from "@/server/crm/messaging";
 import {
@@ -72,6 +73,33 @@ describe("an owner's message text: what may be saved (#539)", () => {
     // "Nilai voucher" as in "+ Isi pesan baru", which fillMessage fills (#599 S4).
     expect(PROMO.map((v) => v.label)).toEqual(["Nama tamu", "Nama pengirim", "Hadiah", "Kode voucher", "Nilai voucher", "Berlaku sampai"]);
     expect(styleTextError({ channel: "whatsapp", subject: null, body: "Hemat {{nilai_voucher}} untuk Kak {{nama}}." }, PROMO)).toBeNull();
+  });
+});
+
+describe("the subject an email promo goes out with (#676)", () => {
+  it("names the word in the refusal, for the editor, the form and the server alike", () => {
+    expect(promoSubjectError("Kopi gratis hari ini")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Diskonnya nunggu")).toBe("Subjek menyebut 'diskon'. Ganti kata itu.");
+    expect(promoSubjectError("Kabar baru")).toBeNull();
+    const promo = styleTextError({ channel: "email", subject: "Voucher buat {{nama}}", body: "Halo {{nama}}, {{hadiah}}." }, PROMO, "promo");
+    expect(promo).toBe("Subjek menyebut 'voucher'. Ganti kata itu.");
+  });
+
+  it("goes out as written, as 'Kabar dari <pengirim>', or as the plain subject when the name names a reward too", () => {
+    expect(outgoingPromoSubject("Menu baru minggu ini", "Nostro Cafe")).toEqual({ subject: "Menu baru minggu ini", word: null });
+    expect(outgoingPromoSubject(null, "Nostro Cafe")).toEqual({ subject: null, word: null });
+    expect(outgoingPromoSubject("Gratis kopi buat Rani", "Nostro Cafe")).toEqual({ subject: "Kabar dari Nostro Cafe", word: "gratis" });
+    expect(outgoingPromoSubject("Kabar dari Toko Diskon Jaya", "Toko Diskon Jaya")).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon" });
+  });
+});
+
+describe("the note under a promo's result when its subject was replaced (#676)", () => {
+  it("says the new subject and the word, one line each, and counts the rest", () => {
+    expect(subjectReplacedNotes([])).toEqual([]);
+    expect(subjectReplacedNotes([{ subject: "Kabar dari Nostro Cafe", word: "gratis" }])).toEqual(["Subjek diganti jadi 'Kabar dari Nostro Cafe' karena menyebut 'gratis'."]);
+    const many = ["A", "B", "C", "D", "E"].map((n) => ({ subject: `Kabar dari ${n}`, word: "diskon" }));
+    expect(subjectReplacedNotes(many)).toHaveLength(4);
+    expect(subjectReplacedNotes(many).at(-1)).toBe("2 subjek lain juga diganti.");
   });
 });
 

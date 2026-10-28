@@ -58,16 +58,13 @@ export interface StyleTextInput {
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
-/** The PM's rule of 20 Oct: an email promo's subject names no reward (`PROMO_SUBJECT_WORDS`; spam filters read it, and the reward belongs in the text). */
-export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan harga, atau gratis. Sebut hadiahnya di isi pesan.";
-
 /** An amount of money or a percent at the start of a text: "20%", "10rb", "50 ribu", "1 juta", "25k", "Rp 10.000", "rp10.000". */
 const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
 
-/** What follows each place `word` stands as a whole word in `text`. */
 /** One linking word that may stand between "potongan" and its amount: "Potongan untuk 20%". */
 const AMOUNT_LINK = /^(?:untuk|sebesar|hingga|sampai)(?![\p{L}\p{N}])[^\p{L}\p{N}]*/u;
 
+/** What follows each place `word` stands as a whole word in `text`. */
 function wordsFollowedBy(text: string, word: string): string[] {
   const after: string[] = [];
   const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
@@ -78,28 +75,60 @@ function wordsFollowedBy(text: string, word: string): string[] {
 }
 
 /**
- * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
- * any case and inside a longer word ("Diskonnya", "berhadiah"), or a variable that writes the reward or
- * voucher in. Checked when the owner saves a text and again on the subject as it is sent.
+ * The word that breaks the rule of 20 Oct (PM CRM: an email promo's subject names no reward; spam filters
+ * read it, and the reward belongs in the text), or null when the subject keeps it. The word is the rule's
+ * own, in any case and inside a longer word ("Diskonnya" gives "diskon"), or a variable that writes the
+ * reward or voucher in ("{{hadiah}}").
  */
-export function promoSubjectError(subject: string | null): string | null {
+export function promoSubjectWord(subject: string | null): string | null {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
   // Split into words first and joined by one space, so "potongan-harga" and "potongan,  harga" read as
   // "potongan harga" (Hermes on #675); a word is letters and digits.
   const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const joined = words.join(" ");
-  const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  const variable = placeholders(text).find((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  if (variable !== undefined) return `{{${variable}}}`;
+  const named = PROMO_SUBJECT_WORDS.find((word) => joined.includes(word)) ?? PROMO_SUBJECT_WHOLE_WORDS.find((word) => words.includes(word));
+  if (named !== undefined) return named;
   // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
   // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
   // with thousands dots ("Potongan 10.000"). One linking word may stand before the amount
   // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
   const spaced = text.toLowerCase().replace(/\s+/g, " ");
-  const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => {
-    const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
-    return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
-  }));
-  const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
-  return reward || named ? PROMO_SUBJECT_REFUSED : null;
+  return (
+    PROMO_SUBJECT_BEFORE_AMOUNT.find((word) =>
+      wordsFollowedBy(spaced, word).some((rest) => {
+        const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
+        return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
+      }),
+    ) ?? null
+  );
+}
+
+/** What the owner reads when a subject names `word`: the word, so the fix is one word (#676). */
+export function promoSubjectRefusal(word: string): string {
+  return `Subjek menyebut '${word}'. Ganti kata itu.`;
+}
+
+/** Why an email promo's subject breaks the rule of 20 Oct, in the owner's words, or null when it keeps it. Checked when the owner saves a text and again on the subject as it is sent. */
+export function promoSubjectError(subject: string | null): string | null {
+  const word = promoSubjectWord(subject);
+  return word === null ? null : promoSubjectRefusal(word);
+}
+
+/** An email promo's subject when its own names the reward and the sender's name does too (PM CRM, 20 Oct). */
+export const NEUTRAL_PROMO_SUBJECT = "Kabar terbaru untuk Anda";
+
+/**
+ * The subject an email promo goes out with (#676), one rule for the send and the screen's preview: the
+ * subject as it is, or "Kabar dari <sender>" when it names a reward, or the plain one when the sender's
+ * name does too. `word` is what was named, null when the subject goes out as written.
+ */
+export function outgoingPromoSubject(subject: string | null, senderName: string): { subject: string | null; word: string | null } {
+  const word = promoSubjectWord(subject);
+  if (word === null) return { subject, word };
+  const named = `Kabar dari ${senderName}`;
+  return { subject: promoSubjectWord(named) === null ? named : NEUTRAL_PROMO_SUBJECT, word };
 }
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */

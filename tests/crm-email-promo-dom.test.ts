@@ -117,3 +117,37 @@ describe("Kirim promo's channel (#605)", () => {
     expect(sendQuickPromo.mock.calls[0][1]).toMatchObject({ channel: "email", sourceCampaignId: again.campaignId });
   });
 });
+
+describe("Kirim promo's email preview shows the subject that goes out (#676)", () => {
+  const withSubject = (subject: string, cabang = "Nostro Cafe") =>
+    screen({
+      sample: { nama: "Rani", cabang },
+      groups: [
+        { key: "everyone", label: "Semua", note: "", sampleName: "Rani", ...reach(9), styles: wa, email: { ...reach(4), styles: [{ ...mail[0], subject }] } },
+      ],
+    });
+
+  it("shows the replacement and says why, when the saved subject names a reward", async () => {
+    const { host, radio, click } = await mount(withSubject("Gratis kopi buat {{nama}}"));
+    await click(radio("kanal", "email"));
+    expect(host.textContent).toContain("Subjek: Kabar dari Nostro Cafe");
+    expect(host.textContent).not.toContain("Gratis kopi");
+    const note = host.querySelector('[role="note"]');
+    expect(note?.textContent).toContain("Subjek tersimpan menyebut 'gratis'");
+  });
+
+  it("shows the plain subject when the sender's name names a reward too", async () => {
+    const { host, radio, click } = await mount(withSubject("Kabar dari {{cabang}}", "Toko Diskon Jaya"));
+    await click(radio("kanal", "email"));
+    expect(host.textContent).toContain("Subjek: Kabar terbaru untuk Anda");
+    expect(host.textContent).toContain("menyebut 'diskon'");
+  });
+
+  it("shows a clean subject as it is, without a note, and WhatsApp has no subject", async () => {
+    const { host, radio, click } = await mount(withSubject("Kabar dari {{cabang}}"));
+    expect(host.textContent).not.toContain("Subjek");
+    await click(radio("kanal", "email"));
+    expect(host.textContent).toContain("Subjek: Kabar dari Nostro Cafe");
+    expect(host.textContent).not.toContain("Subjek tersimpan menyebut");
+  });
+});

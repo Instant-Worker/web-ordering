@@ -2,7 +2,7 @@
 
 import { useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { STYLE_TEXT_MAX, STYLE_VARIABLES, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
+import { STYLE_TEXT_MAX, STYLE_VARIABLES, outgoingPromoSubject, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 import { draftReplay } from "@/lib/crm/style-draft";
@@ -427,6 +427,9 @@ export function StyleTextEditor({
 
   const values = { ...sample.values, hadiah: channel === "whatsapp" ? sample.rewardWhatsApp : sample.rewardEmail };
   const filledBody = fill(body, values);
+  // A promo subject saved before the rule of 20 Oct is replaced when it is sent: said on opening, not only on typing (#676).
+  const savedOut =
+    kind === "promo" && channel === "email" && !draft && !kept && current ? outgoingPromoSubject(fill(current.subject ?? "", values), sample.values.cabang) : null;
   const purpose = key.startsWith("promo.") ? "marketing" : "transactional";
   const emailHtml =
     channel === "email" && !system
@@ -609,6 +612,13 @@ export function StyleTextEditor({
                 <div className="crm-texts-lock" role="note">
                   <strong>Teks ini tidak dikirim karena berisi promo atau link.</strong>{" "}
                   <span>Struk memakai teks awal sampai teks ini diperbaiki.</span>
+                </div>
+              )}
+
+              {savedOut?.word != null && (
+                <div className="crm-texts-lock" role="note">
+                  <strong>Subjek ini diganti saat dikirim karena menyebut &apos;{savedOut.word}&apos;.</strong>{" "}
+                  <span>Email promo keluar dengan subjek &apos;{savedOut.subject}&apos; sampai kata itu diganti.</span>
                 </div>
               )}
 
