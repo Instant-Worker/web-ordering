@@ -1198,7 +1198,7 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
   if (!AUTOMATION_TRIGGERS.some((t) => t.key === input.trigger)) throw new CrmError("Pilihan “dikirim saat” tidak dikenal.");
   if (!Number.isInteger(input.days) || input.days < 0 || input.days > 365) throw new CrmError("Jumlah hari 0 sampai 365.");
   if ((input.trigger === "inactive" || input.trigger === "points_expiring") && input.days < 1) {
-    throw new CrmError("Isi jumlah hari untuk pesan otomatis ini.");
+    throw new CrmError("Untuk pesan otomatis ini, isi 1 sampai 365 hari.");
   }
   if (!Number.isInteger(input.cooldownDays) || input.cooldownDays < 0 || input.cooldownDays > 365) {
     throw new CrmError("Jeda antar pesan 0 sampai 365 hari.");
