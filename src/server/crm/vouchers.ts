@@ -380,6 +380,11 @@ export interface VoucherContext {
   now?: Date;
   /** An order whose own hold should not count against the limits (re-checking at payment). */
   orderId?: string | null;
+  /**
+   * The most the order carrying the discount can take, when the voucher is worked out on more than that
+   * order: a table bill's voucher sits on one of its orders (#611).
+   */
+  discountCap?: number;
 }
 
 export type VoucherCheck =
@@ -502,7 +507,8 @@ export async function checkVoucher(db: CrmConn, ctx: VoucherContext): Promise<Vo
       return { ok: false, reason: "Isi nomor HP dulu untuk memakai voucher ini.", code: "identify" };
     }
   }
-  const discount = computeDiscount(program, Math.min(ctx.discountBase ?? ctx.subtotal, ctx.subtotal), ctx.lines, ctx.dishPrice);
+  const computed = computeDiscount(program, Math.min(ctx.discountBase ?? ctx.subtotal, ctx.subtotal), ctx.lines, ctx.dishPrice);
+  const discount = computed === null || ctx.discountCap === undefined ? computed : Math.min(computed, ctx.discountCap);
   if (discount === null) {
     return { ok: false, reason: "Tambahkan menu yang digratiskan ke keranjang untuk memakai voucher ini.", code: "free_dish_missing" };
   }

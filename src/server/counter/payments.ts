@@ -270,6 +270,23 @@ export async function paidAmount(ctx: CounterContext, column: "order_id" | "tabl
 
 /** Fully paid: the order (or every order on the bill) becomes paid, completes if everything was served, and may go to the POS. */
 export async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
+  if (target.kind === "session") {
+    // The bill's number goes on its live orders with no number of their own, before they complete and earn
+    // (#611, ADR-081), with its origin: a number the cashier gave the bill stays the cashier's, so a QR
+    // round gets no automatic web struk from it; one the guest proved stays proven (Hermes on #652).
+    await ctx.db
+      .updateTable("orders")
+      .set({
+        customer_phone: sql<string>`(SELECT customer_phone FROM table_sessions WHERE id = ${target.id})`,
+        customer_phone_origin: sql<string>`(SELECT customer_phone_origin FROM table_sessions WHERE id = ${target.id})`,
+      })
+      .where("table_session_id", "=", target.id)
+      .where("customer_phone", "is", null)
+      .where("is_test", "=", false)
+      .where("status", "not in", ["cancelled", "expired"])
+      .where(sql<boolean>`EXISTS (SELECT 1 FROM table_sessions WHERE id = ${target.id} AND customer_phone IS NOT NULL)`)
+      .execute();
+  }
   const orders = await ctx.db
     .selectFrom("orders")
     .select(["id", "status"])
