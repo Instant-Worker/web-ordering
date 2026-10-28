@@ -52,7 +52,7 @@ import { resolveServiceRequest } from "./service-requests";
 import { closeTableSession, moveTableSession, openTableSession, requestBill } from "./tables";
 import { markReservation } from "@/server/reservations/counter";
 import { sendReceiptAtCounter } from "@/server/receipts/counter";
-import { applyMemberVoucher, attachOrderNumber, redeemMemberReward } from "./member";
+import { applyBillVoucher, applyMemberVoucher, attachBillNumber, attachOrderNumber, redeemBillReward, redeemMemberReward } from "./member";
 
 /*
  * Every write on Counter is a command with a device-generated id (ADR-017). Online, the endpoint turns
@@ -282,6 +282,25 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     table: "order_discounts",
     recordId: (i) => i.orderId,
     run: (ctx, input) => redeemMemberReward(ctx, { orderId: input.orderId, programId: input.programId, idempotencyKey: `counter:${input.id}` }),
+  }),
+  // The same three on a table bill (#611, ADR-080): one number, one voucher per payment.
+  "table_session.customer_phone": define(object({ tableSessionId: uuid, phone: mobilePhone, replace: optional(boolean) }), {
+    onlineOnly: true,
+    table: "table_sessions",
+    recordId: (i) => i.tableSessionId,
+    run: attachBillNumber,
+  }),
+  "table_session.member_voucher": define(object({ tableSessionId: uuid, code: string({ min: 1, max: 40 }) }), {
+    onlineOnly: true,
+    table: "order_discounts",
+    recordId: (i) => i.tableSessionId,
+    run: applyBillVoucher,
+  }),
+  "table_session.member_reward": define(object({ tableSessionId: uuid, id: uuid, programId: uuid }), {
+    onlineOnly: true,
+    table: "order_discounts",
+    recordId: (i) => i.tableSessionId,
+    run: (ctx, input) => redeemBillReward(ctx, { tableSessionId: input.tableSessionId, programId: input.programId, idempotencyKey: `counter:${input.id}` }),
   }),
   "payment.create": define(object({
       id: uuid,
