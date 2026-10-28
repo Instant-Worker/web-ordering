@@ -5,6 +5,7 @@ import type { DB } from "@/server/db/types";
 import type { OrderSnapshot } from "@/server/crm/contracts";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer } from "@/server/crm/customers";
+import { saveAutomation, saveTemplate } from "@/server/crm/messaging";
 import { applyOrderSnapshot } from "@/server/crm/orders";
 import { PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
 import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
@@ -40,10 +41,12 @@ describe.skipIf(!testDatabaseUrl)("table bill earns once per payment (#611)", ()
     return Number((await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow()).points_balance);
   };
   /** One round of a bill: one Es Teh Lemon (Rp20.000) or the given lines. */
-  const round = (menu: Menu, billId: string | null, phone: string, minute: number, lines = [{ dish: "Es Teh Lemon", qty: 1 }]) => ({
-    ...orderSnapshot(menu, { phone, lines, at: at(minute) }),
+  const round = (menu: Menu, billId: string | null, phone: string, minute: number, lines = [{ dish: "Es Teh Lemon", qty: 1 }], identifiedBy?: "phone_otp") => ({
+    ...orderSnapshot(menu, { phone, lines, at: at(minute), identifiedBy }),
     billId,
   });
+  /** A proven number: an earning message goes only to one (#610). */
+  const proven = (menu: Menu, billId: string, phone: string, minute: number) => round(menu, billId, phone, minute, undefined, "phone_otp");
 
   it("B1 points: three rounds of Rp20.000 at Rp15.000 a point earn 4 on the bill, not 1 per round", async () => {
     const menu = await seedMerchant(db, "bill-poin");
@@ -114,6 +117,48 @@ describe.skipIf(!testDatabaseUrl)("table bill earns once per payment (#611)", ()
     await apply({ ...rounds[1], refundedAmount: 15_000 }, at(40));
     expect(await balance(menu, phone)).toBe(0);
     expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+  });
+
+  it("B5 the first-order WhatsApp names the bill's final balance, not the first round's (QA #664)", async () => {
+    const menu = await seedMerchant(db, "bill-pesan-saldo");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
+    const templateId = await saveTemplate(crm, menu.merchantId, null, {
+      name: "Terima kasih",
+      channel: "whatsapp",
+      purpose: "transactional",
+      subject: null,
+      body: "Terima kasih {{nama}}! Saldo sekarang {{poin}} poin.",
+      providerTemplateName: null,
+    });
+    await saveAutomation(crm, menu.merchantId, null, { name: "Terima kasih", trigger: "first_order", days: 0, templateId, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    const phone = nextPhone();
+    const bill = randomUUID();
+    for (const minute of [0, 5, 10]) await apply(proven(menu, bill, phone, minute), at(30));
+    expect(await balance(menu, phone)).toBe(6);
+    const sent = await crm.selectFrom("crm_messages").select(["body", "variables"]).where("merchant_id", "=", menu.merchantId).where("template_id", "=", templateId).execute();
+    expect(sent).toHaveLength(1);
+    expect(sent[0].body).toMatch(/Saldo sekarang 6 poin\.$/);
+  });
+
+  it("B5 guard: a message the sender already claimed keeps the text it is being sent with", async () => {
+    const menu = await seedMerchant(db, "bill-pesan-terkirim");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
+    const templateId = await saveTemplate(crm, menu.merchantId, null, {
+      name: "Terima kasih",
+      channel: "whatsapp",
+      purpose: "transactional",
+      subject: null,
+      body: "Saldo sekarang {{poin}} poin.",
+      providerTemplateName: null,
+    });
+    await saveAutomation(crm, menu.merchantId, null, { name: "Terima kasih", trigger: "first_order", days: 0, templateId, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    const phone = nextPhone();
+    const bill = randomUUID();
+    await apply(proven(menu, bill, phone, 0), at(30));
+    await crm.updateTable("crm_messages").set({ claimed_at: at(31) }).where("template_id", "=", templateId).execute();
+    await apply(proven(menu, bill, phone, 5), at(32));
+    const sent = await crm.selectFrom("crm_messages").select("body").where("template_id", "=", templateId).executeTakeFirstOrThrow();
+    expect(sent.body).toBe("Saldo sekarang 2 poin.");
   });
 
   it("B4 points: a full refund of the lead round moves the earning to what is left, and the balance never goes below zero", async () => {

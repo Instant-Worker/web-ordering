@@ -478,7 +478,7 @@ Cara melanjutkan:
 
 Gabungkan per tujuan, maksimal 5 PR terbuka.
 
-- **Counter:** #611 (panel Pelanggan saat bayar bill meja; dikerjakan, ADR-081), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
+- **Counter:** #611 (panel Pelanggan saat bayar bill meja; selesai di #652, ADR-081), #664 (WA pesanan pertama menyebut saldo poin sementara pada bill; dikerjakan), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
   - #612 (prioritas rendah, setelah #605);
   - #605 dan #540 (promo email). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima;
