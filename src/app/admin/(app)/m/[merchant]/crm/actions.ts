@@ -9,6 +9,8 @@ import { getDb } from "@/server/db/client";
 import { loadEmailSender, loadMenuIndex, loadOwnWhatsAppNumber, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
 import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
+import { addTestCustomer } from "@/server/crm/test-customers";
+import { isOwner } from "@/server/anomaly/shifts";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
@@ -350,6 +352,27 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
     if (text(formData, "confirm").toUpperCase() !== "HAPUS") throw new InputError('Ketik HAPUS untuk mengonfirmasi.');
     await eraseCustomer(crm, merchantId, customerId, access.membershipId);
     return `/admin/m/${slug}/crm/customers`;
+  });
+}
+
+/** "Tambah pelanggan uji" (ADR-079): the merchant's Owner only, for QA on production. */
+export async function addTestCustomerAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("test_customer_added", slug, "crm.write", async ({ crm, merchantId, access }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) {
+      throw new InputError("Hanya owner yang bisa menambah pelanggan uji.");
+    }
+    await addTestCustomer(
+      crm,
+      merchantId,
+      {
+        name: text(formData, "name"),
+        phone: text(formData, "phone"),
+        email: text(formData, "email"),
+        whatsappConsent: checked(formData, "whatsappConsent"),
+        emailConsent: checked(formData, "emailConsent"),
+      },
+      access.membershipId,
+    );
   });
 }
 

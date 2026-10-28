@@ -51,13 +51,16 @@ export interface EligibleOptions {
   capDays: number;
   /** Left out before the comparison group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
   exclude?: ReadonlySet<string>;
+  /** The owner's test customers who match instead of real ones (ADR-079); never drawn into a comparison group. */
+  tests?: boolean;
 }
 
 /**
  * The customers a send to `rules` can reach: the filters `enqueueMessage` applies. An active customer
  * with an address on the channel (a number for WhatsApp, an email for email), that channel's marketing
  * consent for a promo, and no promo within the cap. An email address blocked after a bounce is not
- * read here, so an email count can be a little high, never low.
+ * read here, so an email count can be a little high, never low; so can a test customer's, whose
+ * address the test list is checked against only at delivery.
  */
 export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<string[]> {
   const marketing = options.purpose === "marketing";
@@ -66,7 +69,7 @@ export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules
   const rows = await db
     .selectFrom("crm_customers as c")
     .select("c.id")
-    .where(segmentCondition(rules, merchantId, now))
+    .where(segmentCondition(rules, merchantId, now, null, options.tests ?? false))
     .where((eb) =>
       eb.exists(
         eb

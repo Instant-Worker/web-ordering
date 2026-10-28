@@ -2,6 +2,7 @@ import { sql, type SqlBool } from "kysely";
 import { toInt, type CrmConn } from "./db";
 import { readSavedProgram } from "./program";
 import type { StoreScope } from "./scope";
+import { notTestCustomer } from "./test-customers";
 import { monthStart } from "./time";
 
 /**
@@ -39,10 +40,12 @@ export interface MonthNumbers {
 
 async function figures(db: CrmConn, merchantId: string, from: Date, to: Date, scope: StoreScope, pointValue: number | null): Promise<MonthFigures> {
   const stores = scope ? [...scope] : null;
+  // A test customer is in none of these numbers (ADR-079); their orders count as a guest's who gave no number.
+  const real = (column: string) => notTestCustomer(merchantId, column);
   const memberInScope = (column: string) =>
     stores
-      ? sql<SqlBool>`EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = ${merchantId} AND so.customer_id = ${sql.ref(column)} AND so.store_id = ANY(${stores}::uuid[]))`
-      : sql<SqlBool>`true`;
+      ? sql<SqlBool>`${real(column)} AND EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = ${merchantId} AND so.customer_id = ${sql.ref(column)} AND so.store_id = ANY(${stores}::uuid[]))`
+      : real(column);
   const storeInScope = stores ? sql<SqlBool>`o.store_id = ANY(${stores}::uuid[])` : sql<SqlBool>`true`;
   const [members, visits, revenue, points] = await Promise.all([
     db
@@ -65,11 +68,11 @@ async function figures(db: CrmConn, merchantId: string, from: Date, to: Date, sc
       SELECT count(*)::text AS buyers,
              count(*) FILTER (WHERE per.n >= 2 OR c.first_order_at < per.first_in)::text AS returning
         FROM per
-        JOIN crm_customers c ON c.id = per.customer_id AND c.merchant_id = ${merchantId} AND c.status = 'active'`.execute(db),
+        JOIN crm_customers c ON c.id = per.customer_id AND c.merchant_id = ${merchantId} AND c.status = 'active' AND NOT c.is_test`.execute(db),
     sql<{ revenue: string }>`
       SELECT coalesce(sum(o.counted_spend), 0)::text AS revenue
         FROM crm_orders o
-       WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL
+       WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND ${real("o.customer_id")}
          AND o.ordered_at >= ${from} AND o.ordered_at < ${to} AND ${storeInScope}`.execute(db),
     pointValue === null
       ? null

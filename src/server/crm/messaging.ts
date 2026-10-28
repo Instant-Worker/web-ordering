@@ -4,7 +4,7 @@ import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } fro
 import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, findStyle } from "./styles";
-import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup } from "./contracts";
+import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
 import { emailBlockedReason } from "./email-suppression";
@@ -22,6 +22,7 @@ import { withStopLine } from "./wa-guard";
 import { promoTurnAllowed, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
+import { notTestCustomer, onTestList } from "./test-customers";
 
 /**
  * WhatsApp and email for CRM: templates, one-off campaigns to a segment, and automations that fire
@@ -846,6 +847,43 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
       after = members[members.length - 1].customer_id;
     }
     if (!complete) continue;
+    // The owner's test customers who match the group (ADR-079): never in the group's snapshot or its
+    // comparison group, but they get the promo, so QA sees what a guest gets. Delivery still writes
+    // only to an address on the test list.
+    const segment = await getSegment(db, merchantId, campaign.segment_id);
+    const tests = segment
+      ? await eligibleCustomerIds(db, merchantId, segment.rules, now, {
+          purpose: template.purpose === "marketing" ? "marketing" : "transactional",
+          channel: template.channel,
+          capDays,
+          exclude: skip,
+          tests: true,
+        })
+      : [];
+    if (tests.length) {
+      const claimed = await inTransaction(db, async (trx) => {
+        if (!(await claimMerchantMessaging(trx, merchantId))) return false;
+        const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
+        if (current?.status !== "sending") return false;
+        for (const customerId of tests) {
+          const outcome = await enqueueMessage(trx, {
+            merchantId,
+            customerId,
+            template,
+            dedupeKey: `campaign:${id}:${customerId}`,
+            now,
+            campaignId: id,
+            voucherProgramId: campaign.voucher_program_id,
+            voucherReason: "campaign",
+            promoCapDays: capDays,
+            sender,
+          });
+          if (outcome === "queued") queued++;
+        }
+        return true;
+      });
+      if (!claimed) continue;
+    }
     const finished = await db.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", id).where("status", "=", "sending").returning("id").executeTakeFirst();
     if (finished) campaigns++;
   }
@@ -1041,6 +1079,8 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
     .where("m.merchant_id", "=", merchantId)
     .where("m.campaign_id", "=", campaignId)
     .where("m.status", "not in", ["suppressed"])
+    // The result measures guests: a test customer's copy is left out (ADR-079).
+    .where(notTestCustomer(merchantId, "m.customer_id"))
     .groupBy(sql`1`)
     .execute();
   const group = (name: string): CampaignGroupResult => {
@@ -1058,6 +1098,7 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
     .select([(eb) => eb.fn.countAll<string>().as("issued"), sql<string>`count(*) filter (where v.status = 'used')`.as("used")])
     .where("m.merchant_id", "=", merchantId)
     .where("m.campaign_id", "=", campaignId)
+    .where(notTestCustomer(merchantId, "m.customer_id"))
     .executeTakeFirstOrThrow();
   return {
     treated,
@@ -1440,6 +1481,11 @@ export interface EmailDispatch {
    * without them (the development fake) promos are not paced.
    */
   whatsAppGuard?: WhatsAppGuard | null;
+  /**
+   * The owner's test lists (ADR-079). A test customer's message goes only to an address on its
+   * merchant's list; without this lookup no test customer is written to at all.
+   */
+  testList?: TestListLookup;
 }
 
 /**
@@ -1458,9 +1504,16 @@ async function sendBlockedReason(
     voucher_id?: string | null;
     campaign_id?: string | null;
     created_at?: Date;
+    customer_is_test?: boolean | null;
   },
   now: Date,
+  testList?: TestListLookup,
 ): Promise<SuppressedReason | null> {
+  // A test customer is written to only at an address on the owner's test list, read now: the list can
+  // change after the message was queued (ADR-079).
+  if (message.customer_is_test && !onTestList(testList ? await testList(message.merchant_id) : null, message.channel, message.to_address)) {
+    return "test_customer";
+  }
   if (message.campaign_id && message.purpose === "marketing" && message.id && (await promoExpiredNow(db, message.id, now))) return "promo_expired";
   // The queue spans days once the anti-ban guards throttle promos (ADR-071), so a voucher that was live
   // when the row was queued can be dead when it finally goes: the guest would show a dead code at the
@@ -1636,6 +1689,8 @@ export async function dispatchDueMessages(
           // An expired promo does not go out at all (#593, `promoExpiredCondition`).
           "m.campaign_id",
           "m.created_at",
+          // A test customer's message passes the test list first (ADR-079).
+          sql<boolean | null>`(SELECT c.is_test FROM crm_customers c WHERE c.merchant_id = m.merchant_id AND c.id = m.customer_id)`.as("customer_is_test"),
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1670,7 +1725,7 @@ export async function dispatchDueMessages(
   const env = email.env ?? process.env;
   const senders = new Map<string, Promise<EmailSender | null>>();
   for (const message of due) {
-    const blocked = await sendBlockedReason(db, message, now);
+    const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
       // An expired promo's voucher is withdrawn with it, as cancelling does.

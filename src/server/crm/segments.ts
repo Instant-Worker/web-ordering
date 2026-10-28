@@ -154,12 +154,13 @@ export function checkSegmentIds(rules: SegmentRules, known: KnownSegmentIds): vo
 
 /**
  * The WHERE clause for a segment over `crm_customers as c`. A `scope` further limits it to customers
- * who ordered at one of those stores, for staff who manage only some stores.
+ * who ordered at one of those stores, for staff who manage only some stores. A segment holds real
+ * customers only; `tests` asks for the owner's test customers who match instead (ADR-079).
  */
-export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date, scope: StoreScope = null) {
+export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date, scope: StoreScope = null, tests = false) {
   return (eb: Eb): Expression<SqlBool> => {
     const days = (n: number) => new Date(now.getTime() - n * 86_400_000);
-    const parts: Expression<SqlBool>[] = [eb("c.merchant_id", "=", merchantId), eb("c.status", "=", "active")];
+    const parts: Expression<SqlBool>[] = [eb("c.merchant_id", "=", merchantId), eb("c.status", "=", "active"), eb("c.is_test", "=", tests)];
     if (scope) parts.push(customerInScope(scope)(eb));
     if (rules.orderedWithinDays !== undefined) parts.push(eb("c.last_order_at", ">=", days(rules.orderedWithinDays)));
     if (rules.inactiveForDays !== undefined) {

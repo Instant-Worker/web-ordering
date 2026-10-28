@@ -3,6 +3,7 @@ import { toInt, type CrmConn } from "./db";
 import { liveStampsOf } from "./live-stamps";
 import { listTiers, readProgram } from "./program";
 import type { StoreScope } from "./scope";
+import { notTestCustomer } from "./test-customers";
 
 export interface CrmOverview {
   members: number;
@@ -32,11 +33,13 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
   // Read-only: a merchant whose CRM has not started yet has no programme row, and this page does not create one.
   const program = await readProgram(db, merchantId);
   const stores = scope ? [...scope] : null;
-  /** The customer in `column` ordered at a store in scope. */
+  /** The customer in `column` is not a test customer (ADR-079): their orders count as a guest's who gave no number. */
+  const real = (column: string) => notTestCustomer(merchantId, column);
+  /** The customer in `column` is a real one who ordered at a store in scope. */
   const memberInScope = (column: string) =>
     stores
-      ? sql<SqlBool>`EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = ${merchantId} AND so.customer_id = ${sql.ref(column)} AND so.store_id = ANY(${stores}::uuid[]))`
-      : sql<SqlBool>`true`;
+      ? sql<SqlBool>`${real(column)} AND EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = ${merchantId} AND so.customer_id = ${sql.ref(column)} AND so.store_id = ANY(${stores}::uuid[]))`
+      : real(column);
   /** The order's store, in `column`, is in scope. */
   const storeInScope = (column: string) => (stores ? sql<SqlBool>`${sql.ref(column)} = ANY(${stores}::uuid[])` : sql<SqlBool>`true`);
   const [customers, orders, points, outstanding, tiers, tierCounts, identification, daily] = await Promise.all([
@@ -55,9 +58,9 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
     db
       .selectFrom("crm_orders")
       .select([
-        sql<string>`coalesce(sum(counted_spend), 0)`.as("member_revenue"),
-        sql<string>`count(*) filter (where customer_id is not null and counted_spend > 0)`.as("member_orders"),
-        sql<string>`count(distinct customer_id) filter (where counted_spend > 0)`.as("active"),
+        sql<string>`coalesce(sum(counted_spend) filter (where ${real("crm_orders.customer_id")}), 0)`.as("member_revenue"),
+        sql<string>`count(*) filter (where customer_id is not null and counted_spend > 0 and ${real("crm_orders.customer_id")})`.as("member_orders"),
+        sql<string>`count(distinct customer_id) filter (where counted_spend > 0 and ${real("crm_orders.customer_id")})`.as("active"),
         sql<string>`coalesce(sum(grand_total - refunded_amount) filter (where status = 'completed'), 0)`.as("all_revenue"),
       ])
       .where("merchant_id", "=", merchantId)
@@ -97,7 +100,7 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       .execute(),
     db
       .selectFrom("crm_orders")
-      .select(["source", (eb) => eb.fn.countAll<string>().as("orders"), sql<string>`count(customer_id)`.as("identified")])
+      .select(["source", (eb) => eb.fn.countAll<string>().as("orders"), sql<string>`count(customer_id) filter (where ${real("crm_orders.customer_id")})`.as("identified")])
       .where("merchant_id", "=", merchantId)
       .where("ordered_at", ">=", from)
       .where("ordered_at", "<", to)
@@ -120,12 +123,12 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
                  AND (c.created_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
                  AND ${memberInScope("c.id")})::text AS new_members,
              (SELECT count(*) FROM crm_orders o
-               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND o.counted_spend > 0
+               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND o.counted_spend > 0 AND ${real("o.customer_id")}
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
                  AND ${storeInScope("o.store_id")})::text AS member_orders,
              (SELECT coalesce(sum(o.counted_spend), 0) FROM crm_orders o
-               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL
+               WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND ${real("o.customer_id")}
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') >= d.day
                  AND (o.ordered_at AT TIME ZONE 'Asia/Jakarta') < d.day + interval '1 day'
                  AND ${storeInScope("o.store_id")})::text AS member_revenue
