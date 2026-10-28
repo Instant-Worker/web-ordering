@@ -4,7 +4,7 @@ import { Gift, LogOut, Mail, QrCode, Sparkles, Ticket, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
-import { normalizePhone } from "@/lib/contact";
+import { isEmailAddress, normalizePhone } from "@/lib/contact";
 import { EMAIL_CONFIRM_HOURS } from "@/lib/crm/email-optin-text";
 import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderingCopy } from "@/lib/ordering/copy";
@@ -527,8 +527,6 @@ export function LoyaltySummary({
   );
 }
 
-const EMAIL_SHAPE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-
 /**
  * The optional email in Poin saya (#630, ADR-080). The promo box is separate from WhatsApp and empty by
  * default; nothing is linked until the guest opens the link in the confirmation email. The answer never
@@ -551,7 +549,7 @@ export function MemberEmail({ email }: { email: LoyaltyEmail }) {
     event.preventDefault();
     if (busy) return;
     const typed = address.trim();
-    if (!EMAIL_SHAPE.test(typed)) {
+    if (!isEmailAddress(typed)) {
       setError(text.invalid);
       return;
     }

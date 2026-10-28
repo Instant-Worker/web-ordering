@@ -29,7 +29,18 @@ export function confirmLine(link: NonNullable<ConfirmFormState["link"]>, merchan
 }
 
 /** Opening the page changes nothing (link scanners open every link); the button confirms. */
-export function ConfirmEmailForm({ token, merchantName, initial }: { token: string; merchantName: string; initial: NonNullable<ConfirmFormState["link"]> }) {
+export function ConfirmEmailForm({
+  token,
+  merchantName,
+  orderHref = null,
+  initial,
+}: {
+  token: string;
+  merchantName: string;
+  /** The merchant's ordering page, where Poin saya is (#660); shown once there is nothing to press here. */
+  orderHref?: string | null;
+  initial: NonNullable<ConfirmFormState["link"]>;
+}) {
   const [state, action, pending] = useActionState(confirmEmail.bind(null, token), { link: initial });
   const link = state.link ?? initial;
   return (
@@ -41,6 +52,11 @@ export function ConfirmEmailForm({ token, merchantName, initial }: { token: stri
         <button type="submit" className="admin-button" disabled={pending}>
           Konfirmasi email
         </button>
+      )}
+      {link.state !== "ready" && orderHref && (
+        <a className="admin-button" href={orderHref} style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", textAlign: "center", padding: "10px 18px", textDecoration: "none" }}>
+          Buka Poin saya di {merchantName}
+        </a>
       )}
       {state.error && (
         <p className="admin-error" role="alert">

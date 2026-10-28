@@ -1,4 +1,4 @@
-import { loadSenderNames } from "@/server/crm-bridge";
+import { emailOrderUrl, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { emailOptInLink } from "@/server/crm/email-optin";
 import { getDb } from "@/server/db/client";
@@ -18,6 +18,9 @@ export default async function EmailConfirmPage({ params }: { params: Promise<{ t
   const db = getDb();
   const link = await emailOptInLink(crmDb(db), token, new Date());
   const merchantName = link.merchantId ? (await loadSenderNames(db, link.merchantId)).fallback || "toko ini" : null;
+  // The way out (#660): the merchant's ordering page, where Poin saya is. A broken token names no merchant, so it has none.
+  const slug = link.merchantId ? (await db.selectFrom("merchants").select("slug").where("id", "=", link.merchantId).executeTakeFirst())?.slug : null;
+  const orderHref = slug ? (emailOrderUrl(slug) ?? `/order/${encodeURIComponent(slug)}`) : null;
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="confirm-email-title">
@@ -30,7 +33,7 @@ export default async function EmailConfirmPage({ params }: { params: Promise<{ t
           <>
             <p className="studio-eyebrow">Email di Poin saya</p>
             <h1 id="confirm-email-title">Konfirmasi email untuk {merchantName}</h1>
-            <ConfirmEmailForm token={token} merchantName={merchantName} initial={{ state: link.state, wantsPromo: link.wantsPromo, blocked: link.blocked }} />
+            <ConfirmEmailForm token={token} merchantName={merchantName} orderHref={orderHref} initial={{ state: link.state, wantsPromo: link.wantsPromo, blocked: link.blocked }} />
           </>
         )}
       </section>

@@ -3,6 +3,29 @@
  * found by this value, so the same number typed as 0812…, 62812… or +62 812-… must become one value.
  */
 
+const EMAIL_LOCAL = /^[a-z0-9_%+'-]+(?:\.[a-z0-9_%+'-]+)*$/;
+const EMAIL_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const EMAIL_TLD = /^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$/;
+
+/**
+ * Whether a guest's email can be stored and mailed (QA of #649). The browser and the server ask the same
+ * function. Stricter than RFC 5321 on purpose, because the address is shown in Studio and mailed:
+ * - the local part is letters, digits and `. _ % + ' -`, with no dot at either end or two in a row;
+ * - the domain is two or more labels of letters, digits and inner hyphens, ending in a letters-only
+ *   top-level label (or punycode).
+ * So `x@y..id` and `<b>x</b>@b.id` are refused.
+ */
+export function isEmailAddress(raw: string | null | undefined): boolean {
+  const value = (raw ?? "").trim().toLowerCase();
+  if (!value || value.length > 254) return false;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return false;
+  const local = value.slice(0, at);
+  const labels = value.slice(at + 1).split(".");
+  if (local.length > 64 || !EMAIL_LOCAL.test(local)) return false;
+  return labels.length >= 2 && labels.every((label) => EMAIL_LABEL.test(label)) && EMAIL_TLD.test(labels.at(-1)!);
+}
+
 /** E.164 for a phone number, defaulting to Indonesia (+62). Null when it cannot be a phone number. */
 export function normalizePhone(raw: string | null | undefined): string | null {
   if (!raw) return null;

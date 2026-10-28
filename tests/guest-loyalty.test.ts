@@ -906,7 +906,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       const phone = nextPhone();
       await member(phone);
       const token = await signIn(phone);
-      for (const email of ["", "bukan-email", "a@b", 42, null, `${"a".repeat(250)}@contoh.id`]) {
+      for (const email of ["", "bukan-email", "a@b", "x@y..id", "<b>x</b>@b.id", 42, null, `${"a".repeat(250)}@contoh.id`]) {
         expect(await loyaltyError(ask(token, email, false))).toMatchObject({ code: "invalid_input", details: { field: "email" } });
       }
       for (const promo of ["true", 1, null, undefined]) {
