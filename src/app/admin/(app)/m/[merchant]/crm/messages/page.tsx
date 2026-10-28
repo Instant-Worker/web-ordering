@@ -51,7 +51,7 @@ import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/autom
 import { campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
-import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine } from "../_ui/format";
+import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine, subjectReplacedNotes } from "../_ui/format";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
 
 const STAMP_HIDDEN_TEXTS = /^auto\.(points_expiring|tier_upgraded)\./;
@@ -89,6 +89,7 @@ function TemplateForm({ slug, template, aiDraft, stamps }: { slug: string; templ
         defaultBody={template?.body ?? "Halo {{nama}}, "}
         defaultChannel={template?.channel ?? "whatsapp"}
         defaultSubject={template?.subject ?? ""}
+        defaultPurpose={template?.purpose ?? "marketing"}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
       <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>
@@ -204,6 +205,7 @@ function CampaignRow({
           <Meters rows={campaignMeterRows(campaign.channel, c).map((row) => ({ label: row.label, value: row.value, display: formatNumber(row.value), color: METER_COLOR[row.key] }))} />
         )}
         {showResults && campaign.status !== "draft" && refusedLine(campaign.refusedBy) && <p className="admin-muted">{refusedLine(campaign.refusedBy)}</p>}
+        {showResults && campaign.status !== "draft" && subjectReplacedNotes(campaign.subjectReplaced).map((note) => <p key={note} className="admin-muted">{note}</p>)}
         {showResults && campaign.status !== "draft" && campaign.channel === "email" && <p className="admin-muted">Email tidak mencatat siapa yang membuka pesan.</p>}
         {/* Test copies are not guests: kept out of every number above and said apart (ADR-079). */}
         {campaign.testAddressesSent > 0 && <p className="admin-muted">Salinan uji terkirim ke {formatNumber(campaign.testAddressesSent)} alamat uji</p>}

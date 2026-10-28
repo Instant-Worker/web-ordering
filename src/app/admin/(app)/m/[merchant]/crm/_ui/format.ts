@@ -106,6 +106,20 @@ export function refusedLine(refusedBy: readonly { reason: string; n: number }[])
   return parts.length ? `Tidak dikirim: ${parts.join(" · ")}.` : null;
 }
 
+/** The most replaced subjects a promo's result lists; the rest are counted in one line. */
+const SUBJECT_NOTES_MAX = 3;
+
+/**
+ * What an email promo's result says when its subject went out replaced (#676), one line per subject:
+ * "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'." Not a toast: the owner reads it with the
+ * numbers. Empty when every subject went out as written.
+ */
+export function subjectReplacedNotes(replaced: readonly { subject: string; word: string; bySender?: boolean }[]): string[] {
+  const notes = replaced.slice(0, SUBJECT_NOTES_MAX).map((r) => `Subjek diganti jadi '${r.subject}' karena ${r.bySender ? "nama pengirim " : ""}menyebut '${r.word}'.`);
+  const more = replaced.length - SUBJECT_NOTES_MAX;
+  return more > 0 ? [...notes, `${new Intl.NumberFormat("id-ID").format(more)} subjek lain juga diganti.`] : notes;
+}
+
 const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });
 
 /**

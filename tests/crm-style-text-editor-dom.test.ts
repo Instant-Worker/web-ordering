@@ -395,6 +395,56 @@ describe("Isi pesan editor (#539)", () => {
   });
 });
 
+describe("a promo subject that names a reward (#676)", () => {
+  const email = (subject: string, over: Partial<EditorText> = {}) => text({ channel: "email", subject, defaultSubject: "Kabar dari {{cabang}}", ...over });
+  const subjectInput = () => host.querySelector<HTMLInputElement>("input")!;
+  async function typeSubject(value: string) {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(subjectInput(), value);
+      subjectInput().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  const lock = () => host.querySelector(".crm-texts-lock")?.textContent ?? "";
+
+  it("warns while the owner types it, names the word, and does not save", async () => {
+    const save = vi.fn(async (input: { subject: string | null; body: string }): Promise<EditorResult> => ({ text: email(input.subject ?? "", { body: input.body, edited: true }) }));
+    await render([text(), email("Kabar dari {{cabang}}")], save);
+    await act(async () => button("Email")!.click());
+    await typeSubject("Gratis kopi buat {{nama}}");
+    await wait(30);
+    expect(save).not.toHaveBeenCalled();
+    expect(subjectInput().getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector('[role="status"]')!.textContent).toContain("Subjek menyebut 'gratis'. Ganti kata itu.");
+    // Fixing it clears the warning and saves.
+    await typeSubject("Kabar untuk {{nama}}");
+    await wait(30);
+    expect(subjectInput().getAttribute("aria-invalid")).toBeNull();
+    expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "email", subject: "Kabar untuk {{nama}}", body: DEFAULT });
+  });
+
+  it("says on opening that a subject saved before the rule is replaced when it is sent", async () => {
+    await render([text(), email("Diskon buat {{nama}}")]);
+    await act(async () => button("Email")!.click());
+    expect(lock()).toContain("Subjek ini diganti saat dikirim karena menyebut 'diskon'.");
+    expect(lock()).toContain("subjek seperti 'Kabar dari Nostro Cafe'");
+    expect(lock()).toContain("mengikuti cabang terakhir pelanggan");
+    expect(subjectInput().getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("says nothing about a clean subject, or about an account email that may say it", async () => {
+    await render([
+      text(),
+      email("Kabar dari {{cabang}}"),
+      text({ key: "auto.tier_upgraded.santai", channel: "email", subject: "Hadiah level baru, {{nama}}", defaultSubject: "Hadiah level baru, {{nama}}", body: "Halo {{nama}}." }),
+    ]);
+    await act(async () => button("Email")!.click());
+    expect(lock()).toBe("");
+    const item = [...host.querySelectorAll(".crm-texts-item")].find((b) => b.textContent?.includes("naik level") || b.textContent?.includes("level"));
+    if (item) await act(async () => (item as HTMLButtonElement).click());
+    expect(lock()).toBe("");
+  });
+});
+
 describe("Kirim pesan wires the browser copy per merchant (#583)", () => {
   it("passes a draft key with the merchant's slug", async () => {
     const { readFileSync } = await import("node:fs");

@@ -564,7 +564,8 @@ describe("print spooler", () => {
 
     expect(saved.length).toBeGreaterThanOrEqual(4);
     for (const json of saved) {
-      expect(json).not.toMatch(/Rina|0812|Telepon|Tanpa gula|Kopi Susu/);
+      // Random ids are left out: a UUID can hold "0812" by chance (CI flake on #680).
+      expect(json.replace(/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/g, "")).not.toMatch(/Rina|0812|Telepon|Tanpa gula|Kopi Susu/);
       expect(JSON.parse(json).job.document).toBeNull();
     }
   });

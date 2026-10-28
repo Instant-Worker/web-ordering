@@ -409,6 +409,7 @@ export interface CrmMessages {
   status_checked_at: Timestamp | null;
   status_checks: Generated<number>;
   subject: string | null;
+  subject_replaced_from: string | null;
   suppressed_reason: string | null;
   template_id: string;
   to_address: string | null;

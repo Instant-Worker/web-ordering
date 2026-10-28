@@ -1,5 +1,6 @@
 "use client";
 
+import { promoSubjectError } from "@/lib/crm/style-text";
 import { useBringIntoView } from "./ResultMessage";
 import { startTransition, useActionState, useEffect, useId, useRef, useState } from "react";
 
@@ -27,18 +28,25 @@ export function TemplateEditor({
   defaultBody,
   defaultChannel,
   defaultSubject = "",
+  defaultPurpose = "marketing",
   draftAction,
 }: {
   variables: readonly Variable[];
   defaultBody: string;
   defaultChannel: "whatsapp" | "email";
   defaultSubject?: string;
+  /** The form's "Tujuan" at first render, so the first paint (and the server's) already knows whether this is a promo. */
+  defaultPurpose?: "marketing" | "transactional";
   draftAction?: (state: DraftState, formData: FormData) => Promise<DraftState>;
 }) {
   const [body, setBody] = useState(defaultBody);
   const [subject, setSubject] = useState(defaultSubject);
   const [channel, setChannel] = useState(defaultChannel);
+  // The form's own "Tujuan" select decides whether the subject is a promo's; read from the form, not copied (#676).
+  const [promo, setPromo] = useState(defaultPurpose === "marketing");
+  const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const subjectId = useId();
   const examples = new Map(variables.map((v) => [v.key, v.example]));
   const preview = body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (match, key: string) => examples.get(key) ?? match);
   const [draft, runDraft, drafting] = useActionState<DraftState, FormData>(draftAction ?? (async (state) => state), {});
@@ -57,6 +65,18 @@ export function TemplateEditor({
     return () => cancelAnimationFrame(frame);
   }, [draft.at, draft.body, draft.subject]);
 
+  useEffect(() => {
+    const form = root.current?.closest("form");
+    const select = form?.elements.namedItem("purpose");
+    if (!form || !(select instanceof HTMLSelectElement)) return;
+    const read = () => setPromo(select.value === "marketing");
+    read();
+    select.addEventListener("change", read);
+    return () => select.removeEventListener("change", read);
+  }, []);
+  // The server refuses a promo subject that names a reward; said while typing, with the same words.
+  const subjectError = channel === "email" && promo ? promoSubjectError(subject) : null;
+
   const insert = (key: string) => {
     const el = area.current;
     const token = `{{${key}}}`;
@@ -72,7 +92,7 @@ export function TemplateEditor({
   };
 
   return (
-    <div className="crm-two crm-grid">
+    <div ref={root} className="crm-two crm-grid">
       <div className="crm-grid" style={{ gap: 8 }}>
         <label style={{ display: "grid", gap: 4 }}>
           <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>Saluran</span>
@@ -109,7 +129,20 @@ export function TemplateEditor({
         {channel === "email" && (
           <label style={{ display: "grid", gap: 4 }}>
             <span style={{ fontWeight: 600, fontSize: "0.88rem" }}>Subjek email</span>
-            <input name="subject" maxLength={120} required value={subject} onChange={(e) => setSubject(e.target.value)} />
+            <input
+              name="subject"
+              maxLength={120}
+              required
+              value={subject}
+              aria-invalid={subjectError ? true : undefined}
+              aria-describedby={subjectError ? subjectId : undefined}
+              onChange={(e) => setSubject(e.target.value)}
+            />
+            {subjectError && (
+              <small id={subjectId} role="alert" className="admin-error">
+                {subjectError}
+              </small>
+            )}
           </label>
         )}
         <label style={{ display: "grid", gap: 4 }}>

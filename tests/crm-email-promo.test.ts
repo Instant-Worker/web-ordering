@@ -11,9 +11,9 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { NEUTRAL_PROMO_SUBJECT, dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, saveTemplate, type Template } from "@/server/crm/messaging";
+import { dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, saveTemplate, type Template } from "@/server/crm/messaging";
 import { MESSAGE_STYLES, ensureStyleTemplate, promoStyleKey, saveStyleText } from "@/server/crm/styles";
-import { PROMO_SUBJECT_REFUSED, STYLE_VARIABLES, promoSubjectError, styleTextError } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, promoSubjectError, promoSubjectRefusal, promoSubjectWord, styleTextError } from "@/lib/crm/style-text";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import { emailSendHours, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { createQuickPromo, promoChannelOff, type QuickPromoInput } from "@/server/crm/quick-promo";
@@ -28,7 +28,7 @@ import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { campaignMeterRows, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { EMAIL_UNCONFIRMED_ROW, EMAIL_UNCONFIRMED_SKIP } from "@/lib/crm/promo-copy";
 import { promoUnconfirmedNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
-import { SUPPRESSED_REASONS, refusedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
+import { SUPPRESSED_REASONS, refusedLine, subjectReplacedNotes } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -392,17 +392,27 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     });
 
     it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
-      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!", "Potongan 20%", "Potongan Rp10.000 hari ini", "Potongan Rp 10.000", "Potongan: 15 rb", "potongan 50 ribu", "Potongan 25k", "Potongan 1 juta", "potongan-harga minggu ini", "Potongan, harga spesial", "Potongan 10.000", "potongan 1.500.000 hari ini"]) {
-        expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
+      // Each refusal names the word that was hit, as the rule writes it (#676).
+      const named: [string, string][] = [
+        ["Diskon 10rb buat {{nama}}", "diskon"], ["Kopi GRATIS hari ini", "gratis"], ["Ada yang berhadiah", "hadiah"], ["Diskonnya nunggu", "diskon"],
+        ["Kak {{nama}}, {{hadiah}}", "{{hadiah}}"], ["Pakai {{kode_voucher}}", "{{kode_voucher}}"], ["gra\u200btis", "gratis"], ["Voucher 50rb buat {{nama}}", "voucher"],
+        ["Cashback 20%", "cashback"], ["Discount akhir pekan", "discount"], ["Free coffee", "free"], ["Potongan harga 20%", "potongan harga"],
+        ["Ada potongan  harga", "potongan harga"], ["FREE!", "free"], ["potongan-harga minggu ini", "potongan harga"], ["Potongan, harga spesial", "potongan harga"],
+        ["Potongan 20%", "potongan"], ["Potongan Rp10.000 hari ini", "potongan"], ["Potongan Rp 10.000", "potongan"], ["Potongan: 15 rb", "potongan"],
+        ["potongan 50 ribu", "potongan"], ["Potongan 25k", "potongan"], ["Potongan 1 juta", "potongan"], ["Potongan 10.000", "potongan"], ["potongan 1.500.000 hari ini", "potongan"],
+      ];
+      for (const [subject, word] of named) {
+        expect(promoSubjectWord(subject), subject).toBe(word);
+        expect(promoSubjectError(subject), subject).toBe(`Subjek menyebut '${word}'. Ganti kata itu.`);
       }
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
       // "potongan" alone and "free" inside a name are not the reward (Hermes on #675).
       for (const subject of ["Potongan ayam kampung", "Kabar dari Freeport", "Menu baru: freezer pop", "Potongan 10 potong ayam", "Potongan 2 kue untuk berdua"]) expect(promoSubjectError(subject), subject).toBeNull();
       // One linking word before the amount still names the reward (Hermes on #675).
-      for (const subject of ["Potongan untuk 20%", "Potongan sebesar Rp 10.000", "potongan hingga 50rb", "Potongan sampai 1 juta"]) expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
+      for (const subject of ["Potongan untuk 20%", "Potongan sebesar Rp 10.000", "potongan hingga 50rb", "Potongan sampai 1 juta"]) expect(promoSubjectError(subject), subject).toBe(promoSubjectRefusal("potongan"));
       expect(promoSubjectError("Potongan untuk 2 orang")).toBeNull();
       const promo = (subject: string) => styleTextError({ channel: "email", subject, body: "Halo {{nama}}, {{hadiah}}." }, STYLE_VARIABLES.promo, "promo");
-      expect(promo("Diskon buat {{nama}}")).toBe(PROMO_SUBJECT_REFUSED);
+      expect(promo("Diskon buat {{nama}}")).toBe("Subjek menyebut 'diskon'. Ganti kata itu.");
       expect(promo("Kabar buat {{nama}}")).toBeNull();
       // Account messages are not promos: the rule is the promo subject's.
       expect(styleTextError({ channel: "email", subject: "Hadiah level baru", body: "Halo {{nama}}." }, STYLE_VARIABLES.tier_upgraded, "tier_upgraded")).toBeNull();
@@ -411,10 +421,10 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     it("is refused when an owner saves it, in Isi pesan and in the campaign form's text", async () => {
       const menu = await seedMerchant(db, "subjek-simpan");
       const key = promoStyleKey("everyone", "santai");
-      await expect(saveStyleText(c, menu.merchantId, { key, channel: "email", subject: "Gratis kopi, {{nama}}", body: "Halo {{nama}}, {{hadiah}}." }, { provider: "openwa", now: NOW })).rejects.toThrow(PROMO_SUBJECT_REFUSED);
+      await expect(saveStyleText(c, menu.merchantId, { key, channel: "email", subject: "Gratis kopi, {{nama}}", body: "Halo {{nama}}, {{hadiah}}." }, { provider: "openwa", now: NOW })).rejects.toThrow("Subjek menyebut 'gratis'. Ganti kata itu.");
       await expect(
         saveTemplate(c, menu.merchantId, null, { name: "Promo", channel: "email", purpose: "marketing", subject: "Diskon akhir pekan", body: "Halo {{nama}}.", providerTemplateName: null }),
-      ).rejects.toThrow(PROMO_SUBJECT_REFUSED);
+      ).rejects.toThrow("Subjek menyebut 'diskon'. Ganti kata itu.");
       // An account email may say it.
       await expect(saveTemplate(c, menu.merchantId, null, { name: "Akun", channel: "email", purpose: "transactional", subject: "Hadiah level baru", body: "Halo {{nama}}.", providerTemplateName: null })).resolves.toBeTruthy();
     });
@@ -433,7 +443,8 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       expect(sent).toHaveLength(1);
       expect(sent[0]!.subject).toBe("Kabar dari kami");
       // What went out is what the row says (Hermes on #675).
-      expect((await c.selectFrom("crm_messages").select("subject").where("dedupe_key", "=", "subjek-lama").executeTakeFirstOrThrow()).subject).toBe("Kabar dari kami");
+      const row = (key: string) => c.selectFrom("crm_messages").select(["subject", "subject_replaced_from"]).where("dedupe_key", "=", key).executeTakeFirstOrThrow();
+      expect(await row("subjek-lama")).toEqual({ subject: "Kabar dari kami", subject_replaced_from: expect.stringContaining("Gratis kopi buat") });
 
       // A sender name with one of the words gets the plain subject: the rule holds for the whole line.
       const g2 = await guest(menu);
@@ -441,7 +452,48 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const named = new Capture();
       await dispatchDueMessages(c, named, NOW, 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
       expect(named.sent.find((m) => m.to === g2.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
-      expect((await c.selectFrom("crm_messages").select("subject").where("dedupe_key", "=", "subjek-nama").executeTakeFirstOrThrow()).subject).toBe(NEUTRAL_PROMO_SUBJECT);
+      expect(await row("subjek-nama")).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, subject_replaced_from: expect.stringContaining("Gratis kopi buat") });
+    });
+
+    it("says in the promo's result that the subject was replaced, and by which word (#676)", async () => {
+      const menu = await seedMerchant(db, "subjek-hasil");
+      const t = await templates(menu);
+      const g = await guest(menu);
+      await c.updateTable("crm_message_templates").set({ subject: "Gratis kopi buat {{nama}}", body_edited_at: NOW }).where("id", "=", t.email.id).execute();
+      const made = await createQuickPromo(c, menu.merchantId, quick(t.email.id), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      // Nothing is said before the send: the subject has not been replaced yet.
+      expect((await getCampaign(c, menu.merchantId, made.campaignId))!.subjectReplaced).toEqual([]);
+      const sender = new Capture();
+      await dispatchDueMessages(c, sender, later(60_000), 100, { env });
+      expect(sender.sent.find((m) => m.to === g.email)!.subject).toBe("Kabar dari kami");
+      const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
+      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", bySender: false }]);
+      expect(subjectReplacedNotes(campaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar dari kami' karena menyebut 'gratis'."]);
+
+      // A clean subject that a sender name with a word turns into the plain one blames the name, not the subject.
+      const named = await seedMerchant(db, "subjek-hasil-nama");
+      const nt = await templates(named);
+      const gn = await guest(named);
+      await c.updateTable("crm_message_templates").set({ subject: "Kabar dari Toko Diskon Jaya", body_edited_at: NOW }).where("id", "=", nt.email.id).execute();
+      const byName = await createQuickPromo(c, named.merchantId, quick(nt.email.id), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      const cap = new Capture();
+      await dispatchDueMessages(c, cap, later(60_000), 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
+      expect(cap.sent.find((m) => m.to === gn.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
+      const byNameCampaign = (await getCampaign(c, named.merchantId, byName.campaignId))!;
+      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true }]);
+      expect(subjectReplacedNotes(byNameCampaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
+
+      // A promo whose subject went out as written says nothing (the reverse case).
+      const clean = await seedMerchant(db, "subjek-hasil-bersih");
+      const ct = await templates(clean);
+      await guest(clean);
+      const own = await createQuickPromo(c, clean.merchantId, quick(ct.email.id), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      await dispatchDueMessages(c, new Capture(), later(60_000), 100, { env });
+      expect((await getCampaign(c, clean.merchantId, own.campaignId))!.subjectReplaced).toEqual([]);
+      expect(await c.selectFrom("crm_messages").select("id").where("campaign_id", "=", own.campaignId).where("subject_replaced_from", "is not", null).execute()).toHaveLength(0);
     });
   });
 

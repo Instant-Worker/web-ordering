@@ -8,6 +8,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
 import { withoutMissingVoucher } from "@/lib/crm/fill-message";
+import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject } from "@/lib/crm/style-text";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
@@ -121,6 +122,8 @@ export function QuickPromo({
   const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: !email }) };
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
   const subject = email && style.subject ? pieces(style.subject, vars) : null;
+  // The subject that goes out, not the one saved: a saved subject that names a reward is replaced at send (#676).
+  const outgoing = subject ? outgoingPromoSubject(subject.map((p) => p.text).join(""), screen.sample.cabang) : null;
 
   // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
   // Only WhatsApp has a daily limit; email keeps the hours alone (ADR-082).
@@ -408,10 +411,10 @@ export function QuickPromo({
           ) : email ? (
             // The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076).
             <div className="crm-sheet-bubble">
-              {subject && (
+              {subject && outgoing && (
                 <p>
                   <strong>
-                    Subjek: <Filled parts={subject} />
+                    Subjek: <Filled parts={outgoing.word === null ? subject : outgoing.subject === NEUTRAL_PROMO_SUBJECT ? [{ text: NEUTRAL_PROMO_SUBJECT, filled: false }] : pieces("Kabar dari {{cabang}}", vars)} />
                   </strong>
                 </p>
               )}
@@ -426,6 +429,11 @@ export function QuickPromo({
             </p>
           )}
         </div>
+        {email && outgoing?.word != null && (
+          <p className="admin-warning crm-sheet-note" role="note">
+            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut &apos;{outgoing.word}&apos;, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti kata itu di Isi pesan.
+          </p>
+        )}
         <p id={ids.style} className="admin-muted">
           Nama, cabang, hadiah, dan tanggal terisi otomatis. Kata-katanya bisa diubah di Isi pesan.
         </p>
