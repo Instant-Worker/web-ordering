@@ -487,6 +487,12 @@ export async function verifyMember(
   // The order, or the bill's first order taking its number, that a change of number is written for.
   const eventOrder = target.order ?? (target.bill ? billEventOrder(target.bill) : null);
   await db.transaction().execute(async (trx) => {
+    // The bill's lock, as "Cari" and a payment take it: a proof cannot land after settle copied the number (Hermes on #652).
+    // Then read again: a bill paid while the guest typed the code takes no number now.
+    if (target.bill) {
+      await lockKey(trx, `session:${target.bill.id}`);
+      await billAtStore(trx, device, target.bill.id, true);
+    }
     // The order collects the points of the number the guest proved, as the receipt field does (#402);
     // a bill keeps it for its orders with no number of their own (#611).
     // Proved: only another proof replaces it (QA M1 on #610). A replacement is an event and an audit row.
@@ -886,6 +892,11 @@ async function billRedeemable(ctx: CounterContext, sessionId: string) {
   if (order) await assertChangeable(ctx, order, "discount");
   const fit = await fitsOrder(ctx.db, ctx.device, target);
   const { member, program } = await provenMember(ctx, { tableSessionId: sessionId });
+  // No order on the bill's number: nothing can carry the voucher, so the tap stops here (Hermes on #652).
+  if (!order) {
+    const why = billWithoutCarrier(target.empty === true);
+    throw new CounterError("unprocessable", why.why, { reason: why.reason });
+  }
   return { order, fit, member, program };
 }
 
@@ -1023,7 +1034,7 @@ export async function applyMemberVoucher(ctx: CounterContext, input: { orderId: 
 export async function applyBillVoucher(ctx: CounterContext, input: { tableSessionId: string; code: string }) {
   const { order, fit, member } = await billRedeemable(ctx, input.tableSessionId);
   refuse(await whatWouldRefuse(fit, member, { voucher: input.code }));
-  await holdOnOrder(ctx, order!, member, input.code, fit);
+  await holdOnOrder(ctx, order, member, input.code, fit);
   return getTableSession(ctx.db, ctx.device.storeId, input.tableSessionId, ctx.now);
 }
 
@@ -1046,7 +1057,7 @@ export async function redeemBillReward(ctx: CounterContext, input: { tableSessio
 
 async function buyReward(
   ctx: CounterContext,
-  { order, fit, member, program }: { order: Awaited<ReturnType<typeof lockOrder>> | null; fit: Fit; member: { id: string; tier_rank: number | null }; program: { mode: LoyaltyMode } },
+  { order, fit, member, program }: { order: Awaited<ReturnType<typeof lockOrder>>; fit: Fit; member: { id: string; tier_rank: number | null }; program: { mode: LoyaltyMode } },
   input: { programId: string; idempotencyKey: string },
 ): Promise<number> {
   // Before the points are read: a stamp card has no points to fall short of (Hermes on #607).
@@ -1066,6 +1077,6 @@ async function buyReward(
     if (error instanceof CrmError) throw new CounterError("unprocessable", cashierRefusal(error.code, error.message, { subtotal: fit.subtotal, bill: fit.order.bill }), { reason: error.code });
     throw error;
   }
-  await holdOnOrder(ctx, order!, member, bought.code, fit);
+  await holdOnOrder(ctx, order, member, bought.code, fit);
   return bought.pointsSpent;
 }

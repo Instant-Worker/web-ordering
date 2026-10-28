@@ -240,6 +240,22 @@ describe.skipIf(!testDatabaseUrl)("Counter: Pelanggan on a table bill (#611)", (
     expect(row).toEqual({ customer_phone: third, customer_phone_origin: "counter_proven" });
   });
 
+  it("B7 a proven bill stays proven on its orders after payment, and a cancelled round takes no number (Hermes on #652)", async () => {
+    const phone = nextPhone();
+    await member(phone);
+    const { id, orders } = await bill([{ qty: 1 }, { qty: 1 }, { qty: 1 }]);
+    await call("POST", `orders/${orders[2]}/cancel`, { reason: "Tamu batal", wasted: false });
+    await proveBill(id, phone);
+    await serveAndPay(id, orders.slice(0, 2));
+    const rows = await db.selectFrom("orders").select(["id", "customer_phone", "customer_phone_origin"]).where("id", "in", orders).execute();
+    const of = (orderId: string) => rows.find((r) => r.id === orderId);
+    // Proven by the guest's own code: the receipt and CRM read it as proven, not as one the cashier typed.
+    expect(of(orders[0])).toMatchObject({ customer_phone: phone, customer_phone_origin: "counter_proven" });
+    expect(of(orders[1])).toMatchObject({ customer_phone: phone, customer_phone_origin: "counter_proven" });
+    expect(of(orders[2])).toMatchObject({ customer_phone: null, customer_phone_origin: null });
+    expect(await balanceOf(phone)).toBeGreaterThan(0);
+  });
+
   it("B6 refusals: every round numbered, an empty bill, a closed bill, another store's bill; no full number in any answer", async () => {
     const own = nextPhone();
     const numbered = await bill([{ qty: 1, own }]);
