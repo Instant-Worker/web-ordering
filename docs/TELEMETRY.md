@@ -185,6 +185,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
+- `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)
 - `suggestion_sent`, `points_reminder_switched_on` (ready suggestions on the CRM Ringkasan, #400 unit 6)
 
 Downloads from the CRM "Laporan" tab:
