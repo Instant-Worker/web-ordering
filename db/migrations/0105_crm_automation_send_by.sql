@@ -14,9 +14,9 @@ UPDATE crm_automations a
 
 -- The channel a merchant's new automations start with. Only merchants created after this migration
 -- get "WhatsApp dulu, lalu email" (PM CRM on #540); every merchant that exists now keeps WhatsApp. A
--- merchant with no row here is a new one.
+-- merchant with no row here is a new one, so the row lives and dies with its merchant (Hermes on #685).
 CREATE TABLE crm_automation_defaults (
-  merchant_id uuid PRIMARY KEY,
+  merchant_id uuid PRIMARY KEY REFERENCES merchants(id) ON DELETE CASCADE,
   send_by     text NOT NULL CHECK (send_by IN ('whatsapp', 'email', 'whatsapp_then_email'))
 );
 

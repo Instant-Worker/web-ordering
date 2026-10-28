@@ -6,8 +6,9 @@
  * subject rule and the email pause (#678).
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
@@ -128,7 +129,7 @@ describe.skipIf(!testDatabaseUrl)("pesan otomatis by email (#540, ADR-084)", () 
     it("starts a new merchant on WhatsApp then email, and keeps a merchant from before #540 on WhatsApp", async () => {
       const fresh = await seedMerchant(db, "otomatis-baru");
       const old = await seedMerchant(db, "otomatis-lama");
-      // What migration 0105 writes for every merchant that existed when it ran.
+      // What migration 0105 writes for every merchant that existed when it ran (replayed on real rows below).
       await c.insertInto("crm_automation_defaults").values({ merchant_id: old.merchantId, send_by: "whatsapp" }).execute();
       expect((await listAutomationSwitches(c, fresh.merchantId)).every((s) => s.sendBy === "whatsapp_then_email")).toBe(true);
       expect((await listAutomationSwitches(c, old.merchantId)).every((s) => s.sendBy === "whatsapp")).toBe(true);
@@ -136,6 +137,37 @@ describe.skipIf(!testDatabaseUrl)("pesan otomatis by email (#540, ADR-084)", () 
       await switchAutomation(c, old.merchantId, "birthday", true);
       expect((await listAutomations(c, fresh.merchantId)).map((a) => a.sendBy)).toEqual(["whatsapp_then_email"]);
       expect((await listAutomations(c, old.merchantId)).map((a) => a.sendBy)).toEqual(["whatsapp"]);
+    });
+
+    it("migration 0105 moves an email-text automation to email and keeps a merchant from before it on WhatsApp (Hermes on #685)", async () => {
+      // The migration's two data statements, as written, on a merchant and an automation that exist first.
+      const statements = readFileSync("db/migrations/0105_crm_automation_send_by.sql", "utf8")
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("--"))
+        .join("\n")
+        .split(";")
+        .map((s) => s.trim())
+        .filter((s) => /^(UPDATE|INSERT)\b/.test(s));
+      expect(statements).toHaveLength(2);
+      const menu = await seedMerchant(db, "otomatis-migrasi");
+      const own = await saveTemplate(c, menu.merchantId, null, { name: "Kabar", channel: "email", purpose: "transactional", subject: "Kabar poin", body: "Halo {{nama}}." });
+      const automation = await saveAutomation(c, menu.merchantId, null, { name: "Kabar", trigger: "tier_upgraded", days: 0, templateId: own, voucherProgramId: null, cooldownDays: 0, isActive: true });
+      const rollback = new Error("rollback");
+      await expect(
+        db.transaction().execute(async (trx) => {
+          // As the row was before 0105: every automation on WhatsApp, and no defaults yet.
+          await trx.updateTable("crm_automations").set({ send_by: "whatsapp" }).where("id", "=", automation).execute();
+          await trx.deleteFrom("crm_automation_defaults").execute();
+          for (const statement of statements) await sql.raw(statement).execute(trx);
+          const row = await trx.selectFrom("crm_automations").select("send_by").where("id", "=", automation).executeTakeFirstOrThrow();
+          expect(row.send_by).toBe("email");
+          const defaults = await trx.selectFrom("crm_automation_defaults").select("send_by").where("merchant_id", "=", menu.merchantId).executeTakeFirst();
+          expect(defaults?.send_by).toBe("whatsapp");
+          throw rollback;
+        }),
+      ).rejects.toBe(rollback);
+      // The defaults row belongs to a real merchant: one for no merchant is refused.
+      await expect(db.insertInto("crm_automation_defaults").values({ merchant_id: randomUUID(), send_by: "whatsapp" }).execute()).rejects.toThrow(/foreign key/);
     });
 
     it("keeps a pick made before the switch is on, and changes every automation of that kind in one tap", async () => {

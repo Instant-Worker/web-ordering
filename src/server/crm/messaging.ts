@@ -1400,7 +1400,7 @@ const voucherReasonOf = (trigger: AutomationTrigger): VoucherReason =>
   trigger === "birthday" ? "birthday" : trigger === "inactive" ? "winback" : trigger === "first_order" ? "welcome" : "automation";
 
 /** Why WhatsApp could not take an automation's message, so its email may go instead (#540). */
-const WHATSAPP_UNREACHABLE: ReadonlySet<string> = new Set<SuppressedReason>(["no_address", "no_consent"]);
+const WHATSAPP_UNREACHABLE: ReadonlySet<SuppressedReason> = new Set<SuppressedReason>(["no_address", "no_consent"]);
 
 /** The dedupe key of an automation's email sent because WhatsApp could not reach the customer. */
 const emailFallbackKey = (key: string) => `${key}:email`;
@@ -1487,7 +1487,7 @@ export async function fire(
   if (outcome === "suppressed" && whatsapp) {
     const row = await trx.selectFrom("crm_messages").select("suppressed_reason").where("merchant_id", "=", merchantId).where("dedupe_key", "=", dedupeKey).executeTakeFirst();
     // Held by the cap, a dead voucher or an inactive guest: email would be held the same way.
-    if (!row?.suppressed_reason || !WHATSAPP_UNREACHABLE.has(row.suppressed_reason)) return outcome;
+    if (!row?.suppressed_reason || !WHATSAPP_UNREACHABLE.has(row.suppressed_reason as SuppressedReason)) return outcome;
   }
   const email = await tryEmail(emailFallbackKey(dedupeKey));
   // Neither channel could take it: say why WhatsApp could not, as before email was offered.
