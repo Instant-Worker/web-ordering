@@ -150,7 +150,8 @@ export async function crmOverview(db: CrmConn, merchantId: string, from: Date, t
       redeemed: Math.max(0, toInt(points.redeemed)),
       expired: toInt(points.expired),
       outstanding: outstandingPoints,
-      outstandingValue: program ? outstandingPoints * program.pointValue : null,
+      // A stamp has no rupiah value (ADR-075): the type says so, not each caller (Hermes on #609).
+      outstandingValue: program && program.mode !== "stamps" ? outstandingPoints * program.pointValue : null,
     },
     tiers: tiers.map((t) => ({
       id: t.id,

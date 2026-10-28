@@ -68,9 +68,9 @@ describe.skipIf(!testDatabaseUrl)("one live stamp count on every screen and file
   });
 
   const rows = [
-    { mode: "stamps" as const, balance: { Basi: 0, Segar: 2, Campur: 1 }, order: ["Segar", "Campur", "Basi"], atLeastOne: ["Segar", "Campur"] },
+    { mode: "stamps" as const, valued: false, balance: { Basi: 0, Segar: 2, Campur: 1 }, order: ["Segar", "Campur", "Basi"], atLeastOne: ["Segar", "Campur"] },
     // Reverse case: points keep the cached balance, as Daftar pelanggan does in points mode.
-    { mode: "points" as const, balance: { Basi: 3, Segar: 2, Campur: 4 }, order: ["Campur", "Basi", "Segar"], atLeastOne: ["Campur", "Basi", "Segar"] },
+    { mode: "points" as const, valued: true, balance: { Basi: 3, Segar: 2, Campur: 4 }, order: ["Campur", "Basi", "Segar"], atLeastOne: ["Campur", "Basi", "Segar"] },
   ];
 
   for (const row of rows) {
@@ -108,6 +108,10 @@ describe.skipIf(!testDatabaseUrl)("one live stamp count on every screen and file
       expect(summary.membersWithPoints).toBe(row.atLeastOne.length);
       const overview = await crmOverview(crm, menu.merchantId, days(-30), NOW);
       expect(overview.points.outstanding).toBe(total);
+      // A stamp has no rupiah value; points are worth the programme's point value (Hermes on #609).
+      const pointValue = (await crm.selectFrom("crm_programs").select("point_value").where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow()).point_value;
+      expect(overview.points.outstandingValue).toBe(row.valued ? total * Number(pointValue) : null);
+      expect(summary.outstandingValue).toBe(row.valued ? total * Number(pointValue) : null);
     });
   }
 });

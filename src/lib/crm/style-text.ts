@@ -58,7 +58,7 @@ const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai",
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
-const LINK_TLDS = [
+export const LINK_TLDS = [
   "com", "id", "net", "org", "io", "ly", "me", "link", "xyz", "app", "site", "shop", "store", "info", "biz",
   "gl", "cc", "to", "co", "ai", "page", "online", "example", "tv", "us", "uk", "sg", "my", "asia", "club",
   "top", "dev", "live", "tk", "ml", "ga", "cf", "gq", "website", "web", "space", "fun", "click",
@@ -114,9 +114,11 @@ const SPACED_DOMAIN = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\.\\s+${SPACED_EN
  * A space before the dot, with or without one after it ("kopi . id", "kopi .COM", "bit .ly"), read the same
  * way (Hermes on #609, re-review): "Terima kasih . id pesanan" and "Terima kasih . ID pesanan" are
  * sentences, "kopi . id" and "kopi .net/menu" links. Endings outside the set ("Terima kasih . info menu")
- * are never read here.
+ * are never read here. Spaces and tabs only, never a line break: a body is written in lines, and a line that
+ * ends on a spaced full stop before a line starting "ID pesanan" or "Com kami" is a sentence (Hermes on #609,
+ * 5607208183). `SPACED_DOMAIN` keeps `\s` on purpose, since "bit." then "ly" on the next line is a link.
  */
-const SPACE_BEFORE_DOT = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+\\s+\\.\\s*${SPACED_ENDING}`, "iu");
+const SPACE_BEFORE_DOT = new RegExp(`${NOT_AFTER}[\\p{L}\\p{N}-]+[ \\t]+\\.[ \\t]*${SPACED_ENDING}`, "iu");
 /** A punycode ending ("kopi.xn--p1ai"): the ASCII form of a non-Latin one, never a word. */
 const PUNYCODE_DOMAIN = new RegExp(`${NOT_AFTER}${LABELS}\\.xn--[a-z0-9-]+`, "iu");
 /** A domain whose ending is in a non-Latin script ("kopi.рф", "咖啡.公司"); a struk is written in Latin letters. */

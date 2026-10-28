@@ -414,7 +414,7 @@ export interface KindTotal {
 export interface PointsSummary {
   /** Points the matching members hold now, not at the end of the period. */
   outstanding: number;
-  /** What those points are worth in rupiah; null while the merchant has no points programme yet. */
+  /** What those points are worth in rupiah; null while the merchant has no points programme yet, and for a stamp card, whose stamp has no rupiah value (ADR-075). */
   outstandingValue: number | null;
   membersWithPoints: number;
   /** Posted transactions in the period per kind, with the ledger's filters, kind included. */
@@ -450,15 +450,18 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
     .where(members)
     .groupBy("t.kind");
   if (filters.kind) flowsQuery = flowsQuery.where("t.kind", "=", filters.kind);
-  // "Stempel beredar" counts live stamps, as every stamp screen does (`liveStampsOf`, #601).
-  const program = await readProgram(db, merchantId);
-  const balance = program?.mode === "stamps" ? liveStampsOf(now) : sql<string>`c.points_balance`;
-  const [held, flows] = await Promise.all([
+  // "Stempel beredar" counts live stamps, as every stamp screen does (`liveStampsOf`, #601). Both sums are
+  // read with the programme, in one round, and the programme's mode picks one (Hermes on #609).
+  const live = liveStampsOf(now);
+  const [program, held, flows] = await Promise.all([
+    readProgram(db, merchantId),
     db
       .selectFrom("crm_customers as c")
       .select([
-        sql<string>`coalesce(sum(${balance}), 0)`.as("points"),
-        sql<string>`count(*) filter (where ${balance} > 0)`.as("members"),
+        sql<string>`coalesce(sum(c.points_balance), 0)`.as("cached_points"),
+        sql<string>`count(*) filter (where c.points_balance > 0)`.as("cached_members"),
+        sql<string>`coalesce(sum(${live}), 0)`.as("live_points"),
+        sql<string>`count(*) filter (where ${live} > 0)`.as("live_members"),
       ])
       .where("c.merchant_id", "=", merchantId)
       .where("c.status", "=", "active")
@@ -466,17 +469,20 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
       .executeTakeFirstOrThrow(),
     flowsQuery.execute(),
   ]);
+  const stamps = program?.mode === "stamps";
+  const heldPoints = stamps ? held.live_points : held.cached_points;
+  const heldMembers = stamps ? held.live_members : held.cached_members;
   const byKind = Object.fromEntries(LEDGER_KINDS.map((kind) => [kind, { points: 0, transactions: 0 }])) as Record<LedgerKind, KindTotal>;
   for (const row of flows) {
     // The table's CHECK allows only these kinds; a new one is a schema change this report must learn.
     if (!isLedgerKind(row.kind)) throw new Error(`Unknown point transaction kind: ${row.kind}`);
     byKind[row.kind] = { points: toInt(row.points), transactions: toInt(row.n) };
   }
-  const outstanding = toInt(held.points);
+  const outstanding = toInt(heldPoints);
   return {
     outstanding,
-    outstandingValue: program ? outstanding * program.pointValue : null,
-    membersWithPoints: toInt(held.members),
+    outstandingValue: program && !stamps ? outstanding * program.pointValue : null,
+    membersWithPoints: toInt(heldMembers),
     byKind,
     earned: byKind.earn.points + byKind.bonus.points,
     // As the CRM overview counts it: never below 0, even when more came back than went out.

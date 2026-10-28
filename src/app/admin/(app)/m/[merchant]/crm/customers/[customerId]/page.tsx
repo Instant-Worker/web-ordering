@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
+import { voucherDeniedNote } from "@/lib/crm/group-name";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
@@ -370,7 +371,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                   )}
                 </>
               ) : (
-                <p className="admin-muted">Memberi voucher butuh izin voucher. Minta owner atau manajer.</p>
+                <p className="admin-muted">{voucherDeniedNote(access.roleName)}</p>
               ))}
           </section>
 

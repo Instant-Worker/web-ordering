@@ -41,6 +41,8 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
     const held = state.measure ? " Sebagian sengaja tidak dikirimi untuk mengukur hasil." : "";
     return `Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor${cap}.${held}`;
   }
+  // Nobody left: no count and no comparison group to explain (#622: "4 orang lagi sengaja tidak dikirimi" under a Kirim lagi of 0).
+  if (state.audience === 0) return "Tidak ada penerima.";
   const cap = state.capDays > 0 ? `, belum dapat promo ${state.capDays} hari terakhir` : "";
   const held =
     state.measure && state.heldOut > 0

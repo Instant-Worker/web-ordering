@@ -38,4 +38,14 @@ export const STRUK_SENTENCES: readonly string[] = [
   "Terima kasih . tk pertiwi sudah buka",
   "Terima kasih . net hari ini bersih",
   "Terima kasih . org kami juga hadir",
+  // A body in several lines: a line that ends on a spaced full stop, the next starting on a short form
+  // (Hermes on #609, 5607208183).
+  "Terima kasih .\nID pesanan 123",
+  "Terima kasih .\nCo pemilik: Budi",
+  "Terima kasih .\nTk pertiwi",
+  "Terima kasih .\nCom kami",
+  "Terima kasih .\nCc bagian keuangan",
+  "Terima kasih .\nid pesanan 123",
+  "Terima kasih .\nMenu favorit Anda menunggu",
+  "Pesanan siap .\nInfo promo di kasir",
 ];

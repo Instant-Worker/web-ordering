@@ -4,6 +4,7 @@ import { CampaignSendChoice } from "../_ui/CampaignSendChoice";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
+import { plainGroupName } from "@/lib/crm/group-name";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { crmDb } from "@/server/crm/db";
@@ -163,7 +164,7 @@ function CampaignRow({
         <span className="crm-summary-main">
           <strong>{campaign.name}</strong>
           <span className="crm-summary-meta">
-            {campaign.segmentName} · {campaign.templateName} · {campaign.channel === "whatsapp" ? "WhatsApp" : "Email"}
+            {plainGroupName(campaign.segmentName)} · {campaign.templateName} · {campaign.channel === "whatsapp" ? "WhatsApp" : "Email"}
             {campaign.scheduledAt && ` · ${formatDateTime(campaign.scheduledAt)}`}
           </span>
         </span>
@@ -345,8 +346,13 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
 
       <section className="crm-section crm-rise" style={{ "--i": 2, marginTop: 0 } as CSSProperties}>
         <header className="crm-head">
-          <h2 style={{ margin: 0 }}>Kirim promo</h2>
+          <h2 style={{ margin: 0 }}>{canSend ? "Kirim promo" : "Promo"}</h2>
         </header>
+        {!canSend && (
+          <p className="crm-hint" style={{ margin: "0 0 10px" }}>
+            Halaman ini hanya untuk dibaca. Mengirim promo butuh izin dari owner.
+          </p>
+        )}
         {canSend && (
           <p style={{ margin: "0 0 10px" }}>
             <Link href={`/admin/m/${slug}/crm/messages/promo`} className="admin-button admin-button-link">

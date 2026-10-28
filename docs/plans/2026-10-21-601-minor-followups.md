@@ -94,9 +94,15 @@ Found on the way and fixed with it: `drawCampaignHoldout` drew an email campaign
 4. **Nit, report page.** The programme, store names and export permission are read together, then the levels and the report.
 - Advice on `consumeRateOnce`: its doc comment now says the provider's idempotency key is what stops a repeat going out twice.
 
-## Hermes's re-review of 23960056 (5607059010)
+## Hermes's re-review of 23960056 (5607059010 and 5607208183)
 
-1. **Major, short forms after a spaced dot.** `SPACE_BEFORE_DOT` and `SPACED_DOMAIN` now share one reading, `SPACED_ENDING`: a never-word anywhere, a short form only where its clause ends. Both are case-insensitive. "Terima kasih . id pesanan" and "Terima kasih . ID pesanan" save. "kopi . com ya" now passes like "kopi. com ya", which is the PM-approved option 1 edge. The hand-picked rows gave way to a generated table: every curated ending × 4 spacings × 2 cases × (1 sentence + 5 link forms) = 336 rows, read through `receiptTextError`, after a struk's words, and through `styleTextError`. On the same table, main misreads 160 rows, 23960056 misreads 91, and this head none.
-2. **Minor, toast count channel.** `channel` is now required in `AudienceOptions` and `EligibleOptions`; every caller names it.
-3. **Nit.** `cashierRefusal`'s doc block touches its function.
-4. **Nit.** Seven short-form sentences added to `tests/fixtures/struk-sentences.ts`.
+1. **Major, a line break (5607208183).** `SPACE_BEFORE_DOT` read `\s`, so "Terima kasih .\nID pesanan 123" was refused. It reads `[ \t]` now; `SPACED_DOMAIN` keeps `\s`, since "bit." then "ly" on the next line is a link. Eight multi-line sentences join `tests/fixtures/struk-sentences.ts`.
+2. **Minor, short forms (5607059010).** `SPACE_BEFORE_DOT` and `SPACED_DOMAIN` share one reading, `SPACED_ENDING`: a never-word anywhere, a short form only where its clause ends, any case. "Terima kasih . ID pesanan" saves.
+3. **The class, as a generated table.** `tests/wa-receipts.test.ts` builds every ending of `SPACED_ENDINGS` × six spacings × two cases × a sentence and six link forms, and reads each through every rule, on save and at send. A second table takes every other ending of `LINK_TLDS`: a struk word after a space is a sentence, written whole it is an address. Mutation-checked: `\s` back in `SPACE_BEFORE_DOT`, and the clause condition removed, each fail the table.
+4. **Minor, toast count channel.** `channel` is required in `AudienceOptions` and `EligibleOptions`; the toast, the promo screen and the suggestion sheet name "whatsapp".
+5. **Nits.** `crmOverview` and `pointsSummary` give no rupiah value for a stamp card, with a guard in `tests/crm-live-stamps.test.ts`; `pointsSummary` reads the programme in the same round as its sums; the `markCampaignScheduled` guard walks `src/` instead of running `grep`; `cashierRefusal`'s doc block touches its function.
+
+## QA's local smoke of 28 Oct (#621, #622)
+
+- **#621 (S3).** `sendQuickPromo` called directly, with the queue full, now refuses in the screen's sentence and saves nothing. The server already carried the screen's checks through `reachRefusal`; what was missing was a guard that calls the action: `tests/crm-send-quick-promo-action.test.ts`, with rows for a full queue without and with a 1-day voucher, nobody in the group, a free item not on the menu, WhatsApp off, and the reverse rows (a schedule, the development fake). Mutation-checked.
+- **#622.** Four small notes fixed on their own paths, each with a guard (`tests/crm-622-small-notes.test.ts`). The CSV of Penilaian tamu stays open to a Manajer with `crm.read` (PM CRM): no change.

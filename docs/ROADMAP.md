@@ -44,7 +44,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
   Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
 
-- **Sedang berhenti:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. PR #609 dan #610 menunggu owner bilang lanjut.
+- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan mencabutnya pada 28 Okt 2026 09:10 UTC. #609 dikerjakan lagi dari cabang WIP-nya; #610 menyusul.
 - **Urutan berikutnya:**
   1. Selesaikan #609 dan #610.
   2. Jalankan QA putaran 3, uji persona putaran 2, dan uji email.
@@ -390,23 +390,23 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 ## 11. Progres saat ini (27 Okt 2026)
 
-### Penghentian sementara
+### Penghentian sementara (dicabut 28 Okt 2026)
 
-Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. **Jangan lanjutkan #609 dan #610 sebelum owner bilang lanjut.**
+Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan.
 
 ### PR yang masih terbuka
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 | `15baafd3` | review:changes-requested, do-not-merge | QA M1: nomor yang sudah terbukti tidak boleh diganti tanpa bukti. Temuan mayor Hermes: `PosScreen` memegang `panelNumber` supaya "Simpan, bayar nanti" dan "Kirim ke meja" ikut membawanya. Minor Hermes: shift pemilik tanda perolehan, `ONLINE_PAYMENT_CHECK` |
-| #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter)                                                                                                                                  | `23960056` | review:changes-requested, do-not-merge | Review Hermes 5607208183: `SPACE_BEFORE_DOT` di `src/lib/crm/style-text.ts` memakai `[ \t]`, bukan `\s`, dan `SHORT_FORMS` diberi lookahead `CLAUSE_ENDS`. Juga: tabel uji akhiran kali spasi, tepi di DECISIONS, minor kanal di `promo-actions.ts`             |
+| #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter)                                                                                                                                  | cabang `claude/601-minors` | review:changes-requested, do-not-merge | Temuan review Hermes 5607208183 sudah dikerjakan di cabang (`SPACE_BEFORE_DOT` satu baris, lookahead `CLAUSE_ENDS`, tabel uji yang dihasilkan, minor kanal, tiga nit). Menunggu review ulang Hermes             |
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
 | Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                              |
 | ----------------------------------- | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
 | `claude/prd-phase-1-pun4sw-wip-610` | #610  | `08f6b82d` | 27 file (+1089/-116) dan migrasi baru `0099_order_phone_origin.sql`. Uji guard lulus, suite lengkap belum dijalankan |
-| `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | 12 file (+94/-31). Suite belum dijalankan                                                                            |
+| `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | Sudah digabung ke `claude/601-minors` dan diselesaikan (28 Okt)                                                                             |
 
 Cara melanjutkan:
 

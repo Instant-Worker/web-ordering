@@ -562,8 +562,11 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       // The unchecked write is not reachable by its old name: a screen cannot schedule around the rule.
       expect(await import("@/server/crm/messaging")).not.toHaveProperty("scheduleCampaign");
       expect(read("src/server/crm/quick-promo.ts")).toMatch(/reachRefusal\(trx, merchantId,/);
-      const { execSync } = await import("node:child_process");
-      const callers = execSync('grep -rl "markCampaignScheduled" src || true', { encoding: "utf8" }).split("\n").filter(Boolean);
+      // A walk over src/, no shell: the guard holds on any box (Hermes on #609).
+      const { readdirSync } = await import("node:fs");
+      const callers = (readdirSync("src", { recursive: true }) as string[])
+        .map((file) => `src/${String(file).split("\\").join("/")}`)
+        .filter((file) => /\.tsx?$/.test(file) && read(file).includes("markCampaignScheduled"));
       expect(callers.sort()).toEqual(["src/server/crm/messaging.ts", "src/server/crm/send-reach.ts"]);
     });
 
