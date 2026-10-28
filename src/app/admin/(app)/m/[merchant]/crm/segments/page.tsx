@@ -262,10 +262,15 @@ export default async function SegmentsPage({
               <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(scopedCounts?.get(segment.id) ?? segment.memberCount)}</strong>{" "}
               {scopedCounts ? "pelanggan di cabang Anda" : "pelanggan"}
               {!scopedCounts && <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>}
-              {segment.id !== open && <Link href={`?open=${segment.id}`}>Lihat contoh</Link>}
             </span>
           </summary>
           <div className="crm-details-body">
+            {/* Outside the summary: a link inside it is a focusable descendant of the toggle (#628). */}
+            {segment.id !== open && (
+              <p>
+                <Link href={`?open=${segment.id}`}>Lihat contoh</Link>
+              </p>
+            )}
             {segment.id === open && (
               <div style={{ margin: "12px 0" }}>
                 <h3 style={{ margin: "0 0 8px" }}>Contoh anggota</h3>
