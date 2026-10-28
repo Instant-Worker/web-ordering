@@ -1,6 +1,6 @@
 import "server-only";
 import type { Kysely } from "kysely";
-import { normalizePhone } from "@/lib/contact";
+import { isEmailAddress, normalizePhone } from "@/lib/contact";
 import type { DB } from "@/server/db/types";
 import { maskEmail, maskPhone, normalizeEmail } from "@/server/crm/contact";
 import { dispatchEmailOptIns, emailOptInStatus, requestEmailOptIn, stopEmailPromo } from "@/server/crm/email-optin";
@@ -215,9 +215,11 @@ export async function requestGuestEmail(
   sender: MessageSender | null,
   now: Date = new Date(),
   env: Record<string, string | undefined> = process.env,
-): Promise<{ address: string; expiresAt: Date }> {
+): Promise<{ address: string; expiresAt: Date; merchantId: string }> {
+  // The strict check applies where an address is mailed; normalizeEmail keeps the older rule so stored
+  // identities still match (Hermes on #649, ADR-080).
   const address = typeof input.email === "string" && input.email.length <= 254 ? normalizeEmail(input.email) : null;
-  if (!address) throw new GuestLoyaltyError("invalid_input", "Alamat email belum benar.", { field: "email" });
+  if (!address || !isEmailAddress(address)) throw new GuestLoyaltyError("invalid_input", "Alamat email belum benar.", { field: "email" });
   if (typeof input.promo !== "boolean") throw new GuestLoyaltyError("invalid_input", "Pilihan promo email tidak valid.", { field: "promo" });
   const { merchantId } = await place(db, merchantSlug, entryRequest);
   await limit(db, "loyalty_ip", input.ip, now, "Terlalu banyak permintaan dari jaringan ini. Coba lagi sebentar lagi.");
@@ -233,15 +235,27 @@ export async function requestGuestEmail(
     { merchantId, customerId, address, wantsPromo: input.promo, now },
     { secret, testList: () => loadTestList(db, merchantId) },
   );
-  return { address: maskEmail(address), expiresAt: result.expiresAt };
+  return { address: maskEmail(address), expiresAt: result.expiresAt, merchantId };
 }
 
 /**
  * Sends the confirmation emails that are due. The email route calls it after its answer has gone (so the
- * answer never waits on the provider), and the CRM tick calls it every minute as the fallback.
+ * answer never waits on the provider), only for that request's merchant, and the CRM tick calls it every
+ * minute for every merchant as the fallback.
  */
-export function sendDueEmailConfirmations(db: Kysely<DB>, sender: MessageSender | null, now: Date = new Date(), env: Record<string, string | undefined> = process.env) {
-  return dispatchEmailOptIns(crmDb(db), { sender, emailSender: (merchantId) => loadEmailSender(db, merchantId, env), baseUrl: emailPublicBaseUrl(env), secret: unsubscribeSecret(env) }, now);
+export function sendDueEmailConfirmations(
+  db: Kysely<DB>,
+  sender: MessageSender | null,
+  now: Date = new Date(),
+  env: Record<string, string | undefined> = process.env,
+  merchantId?: string,
+) {
+  return dispatchEmailOptIns(
+    crmDb(db),
+    { sender, emailSender: (id) => loadEmailSender(db, id, env), baseUrl: emailPublicBaseUrl(env), secret: unsubscribeSecret(env) },
+    now,
+    { merchantId },
+  );
 }
 
 /** "Berhenti terima promo email" in Poin saya: the verified member withdraws email promo consent. */

@@ -14,9 +14,10 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   try {
     const sender = configuredSender();
     const now = new Date();
-    const sent = await requestGuestEmail(req.db, req.slug, req.entry, req.token, { email: body.email, promo: body.promo, ip: req.ip }, sender, now);
-    // The email goes after the answer, for every request alike (ADR-080); the CRM tick catches anything missed.
-    after(() => sendDueEmailConfirmations(req.db, sender).catch((error) => console.error("email confirmation send failed", error instanceof Error ? error.message : error)));
+    const { merchantId, ...sent } = await requestGuestEmail(req.db, req.slug, req.entry, req.token, { email: body.email, promo: body.promo, ip: req.ip }, sender, now);
+    // The email goes after the answer, for every request alike, and only this merchant's (ADR-080); the
+    // CRM tick catches anything missed.
+    after(() => sendDueEmailConfirmations(req.db, sender, undefined, undefined, merchantId).catch((error) => console.error("email confirmation send failed", error instanceof Error ? error.message : error)));
     return NextResponse.json({ email: sent, loyalty: await loyaltyView(req.db, req.slug, req.entry, req.token, otpSendingAvailable(), now, emailOptInAvailable(sender)) });
   } catch (error) {
     return loyaltyFailure(error, req.slug, "email");

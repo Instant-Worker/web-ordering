@@ -535,6 +535,25 @@ describe.skipIf(!testDatabaseUrl)("email double opt-in against PostgreSQL", () =
     expect(await confirmEmailOptIn(crm, tokenOf(sender.sent.at(-1)!), at(4))).toMatchObject({ state: "confirmed", merchantId: otherMerchantId });
   });
 
+  it("a guest's request nudges only its own merchant's confirmations; the tick sends the rest (Hermes on #649)", async () => {
+    await ask(await guest(), "sini@contoh.id", true, at(5));
+    await ask(await guest(otherMerchantId), "sana@contoh.id", true, at(5), otherMerchantId);
+    const before = sender.sent.length;
+    await dispatchEmailOptIns(crm, deps, at(5), { merchantId: otherMerchantId });
+    expect(sender.sent.slice(before).map((m) => m.to)).toEqual(["sana@contoh.id"]);
+    await dispatchEmailOptIns(crm, deps, at(5));
+    expect(sender.sent.slice(before).map((m) => m.to)).toEqual(["sana@contoh.id", "sini@contoh.id"]);
+  });
+
+  it("queues nothing for an address that cannot be mailed, while an older stored one still finds its customer", async () => {
+    await expect(ask(await guest(), "x@y..id", true)).rejects.toThrow("cannot be mailed");
+    // Stored before the strict check (normalizeEmail keeps the older rule): typing it again is the same customer.
+    const old = (await identifyCustomer(crm, merchantId, { phone: "+6281277709876", email: "lama@toko..id" }, at(0)))!;
+    const again = (await identifyCustomer(crm, merchantId, { email: "Lama@Toko..ID" }, at(1)))!;
+    expect(again.customerId).toBe(old.customerId);
+    expect(await emails(old.customerId)).toMatchObject([{ value: "lama@toko..id" }]);
+  });
+
   it(`erasing the customer removes the requests, and unconfirmed ones are purged ${EMAIL_OPTIN_KEEP_DAYS} days after they expire`, async () => {
     const erased = await guest();
     await request(erased, "hapus@contoh.id", true);

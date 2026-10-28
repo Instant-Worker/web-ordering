@@ -3,14 +3,14 @@
  * number typed as 0812…, 62812… or +62 812-… must become one value.
  */
 
-import { isEmailAddress } from "@/lib/contact";
-
 export { normalizePhone } from "@/lib/contact";
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 export function normalizeEmail(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const value = raw.trim().toLowerCase();
-  if (!isEmailAddress(value)) return null;
+  if (!value || value.length > 254 || !EMAIL.test(value)) return null;
   return value;
 }
 

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { sql } from "kysely";
+import { isEmailAddress } from "@/lib/contact";
 import { EMAIL_CONFIRM_HOURS, EMAIL_PROMO_TEXT_VERSION } from "@/lib/crm/email-optin-text";
 import type { EmailBrand } from "@/lib/crm/email-html";
 import type { EmailSenderLookup, TestList } from "./contracts";
@@ -67,6 +68,8 @@ export async function requestEmailOptIn(
   check: { secret: string; testList: () => Promise<TestList> },
 ): Promise<{ expiresAt: Date; repeat: boolean }> {
   const { merchantId, customerId, address, wantsPromo, now } = input;
+  // The strict check for an address that is mailed; normalizeEmail keeps the looser rule for matching.
+  if (!isEmailAddress(address)) throw new Error("email opt-in for an address that cannot be mailed");
   return inTransaction(db, async (trx) => {
     // One request at a time per customer, so a double tap cannot queue two emails.
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:optin:${customerId}`}, 0))`.execute(trx);
@@ -191,9 +194,16 @@ export function optInEmail(input: { name: string; wantsPromo: boolean; link: str
  * Sends the confirmation emails that are due: not held back, not sent, still open and unexpired. Rows are
  * claimed with SKIP LOCKED and a lease, so the tick and the request's after-response nudge never take one
  * together; the request id is also the provider's idempotency key. A failed send is retried with backoff
- * and marked `send_failed` after EMAIL_OPTIN_MAX_ATTEMPTS.
+ * and marked `send_failed` after EMAIL_OPTIN_MAX_ATTEMPTS. A guest's request nudges only its own
+ * merchant's rows (`merchantId`); the tick sends every merchant's.
  */
-export async function dispatchEmailOptIns(db: CrmConn, deps: OptInDispatch, now: Date, limit = 50): Promise<{ sent: number; failed: number }> {
+export async function dispatchEmailOptIns(
+  db: CrmConn,
+  deps: OptInDispatch,
+  now: Date,
+  scope: { merchantId?: string; limit?: number } = {},
+): Promise<{ sent: number; failed: number }> {
+  const { merchantId, limit = 50 } = scope;
   const { sender, baseUrl, secret } = deps;
   if (!sender?.channels.includes("email") || !baseUrl || !secret) return { sent: 0, failed: 0 };
   const due = await inTransaction(db, async (trx) => {
@@ -206,6 +216,7 @@ export async function dispatchEmailOptIns(db: CrmConn, deps: OptInDispatch, now:
       .where("replaced_at", "is", null)
       .where("expires_at", ">", now)
       .where("send_after", "<=", now)
+      .$if(merchantId !== undefined, (query) => query.where("merchant_id", "=", merchantId!))
       .orderBy("send_after")
       .limit(limit)
       .forUpdate()

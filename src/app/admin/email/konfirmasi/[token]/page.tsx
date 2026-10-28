@@ -18,9 +18,10 @@ export default async function EmailConfirmPage({ params }: { params: Promise<{ t
   const db = getDb();
   const link = await emailOptInLink(crmDb(db), token, new Date());
   const merchantName = link.merchantId ? (await loadSenderNames(db, link.merchantId)).fallback || "toko ini" : null;
-  // The way out (#660): the merchant's ordering page, where Poin saya is. A broken token names no merchant, so it has none.
+  // The way out (#660): the merchant's ordering page, where Poin saya is, only from ORDER_BASE_URL: Studio may
+  // be served on another host, where a relative /order/ path would be dead. A broken token names no merchant.
   const slug = link.merchantId ? (await db.selectFrom("merchants").select("slug").where("id", "=", link.merchantId).executeTakeFirst())?.slug : null;
-  const orderHref = slug ? (emailOrderUrl(slug) ?? `/order/${encodeURIComponent(slug)}`) : null;
+  const orderHref = emailOrderUrl(slug);
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="confirm-email-title">
