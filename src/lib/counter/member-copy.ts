@@ -20,6 +20,7 @@ const points = {
   /** The accessible name carries the visible text first (WCAG 2.5.3, QA M6 on #607). */
   rewardAria: (name: string, cost: number, affordable: boolean) =>
     affordable ? `Tukar ${cost.toLocaleString("id-ID")} poin untuk ${name}` : `Poin kurang untuk ${name}: perlu ${cost.toLocaleString("id-ID")} poin`,
+  heldNumber: (phone: string) => `Nomor di pesanan: ${phone}.`,
   orderPhone: (phone: string) => `Nomor di pesanan: ${phone}. Minta tamu membuktikan nomornya untuk melihat poin dan memakai voucher.`,
   /**
    * The typed number in full, before "Cari" keeps it on the order (PM on #610, R-CTR-3-26): the cashier

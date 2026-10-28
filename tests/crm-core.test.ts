@@ -594,6 +594,10 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const birthday = await saveAutomation(c, merchant.merchantId, null, { name: "Ultah", trigger: "birthday", days: 0, templateId: await template("Selamat ulang tahun {{nama}}"), voucherProgramId: null, cooldownDays: 300, isActive: true });
       const winback = await saveAutomation(c, merchant.merchantId, null, { name: "Kangen", trigger: "inactive", days: 30, templateId: await template("Kami kangen {{nama}}"), voucherProgramId: null, cooldownDays: 45, isActive: true });
       const expiring = await saveAutomation(c, merchant.merchantId, null, { name: "Poin hangus", trigger: "points_expiring", days: 14, templateId: await template("{{poin_hangus}} poin hangus {{berlaku_sampai}}", "transactional"), voucherProgramId: null, cooldownDays: 0, isActive: true });
+      // 0 days is no answer for a "days" trigger; the message names the range instead of asking again (#504).
+      await expect(
+        saveAutomation(c, merchant.merchantId, null, { name: "Nol hari", trigger: "inactive", days: 0, templateId: await template("Kami kangen {{nama}}"), voucherProgramId: null, cooldownDays: 0, isActive: true }),
+      ).rejects.toThrow("isi 1 sampai 365 hari");
       const tierUp = await saveAutomation(c, merchant.merchantId, null, { name: "Naik tier", trigger: "tier_upgraded", days: 0, templateId: await template("Selamat, kamu {{tier}}!", "transactional"), voucherProgramId: null, cooldownDays: 0, isActive: true });
 
       const phone = "081344400001";

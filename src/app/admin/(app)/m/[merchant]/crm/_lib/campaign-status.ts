@@ -87,3 +87,8 @@ export function senderOffMessage(channel: string, modes: Readonly<Record<string,
   if (modes[channel] !== "off") return null;
   return `${CHANNEL_NAME[channel] ?? channel} belum tersambung. Hubungi tim Servana untuk menyambungkannya.`;
 }
+
+/** The whole sentence a promo form shows, and the server refuses with, when its sender is off (#578). */
+export function promoSenderOffText(channel: string): string {
+  return `${CHANNEL_NAME[channel] ?? channel} belum tersambung. Hubungi tim Servana untuk menyambungkannya. Sementara itu promo bisa disimpan sebagai draf.`;
+}

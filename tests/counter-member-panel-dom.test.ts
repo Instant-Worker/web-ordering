@@ -613,7 +613,7 @@ describe("Pelanggan on the pay sheet", () => {
     {
       row: "Q2 a number the guest proved: no promise, the way to replace it (a proof), and the proof buttons",
       answers: [refused("proven_number", "Nomor di pesanan ini sudah dibuktikan tamu.", { current: ON_ORDER })],
-      shows: ["Ran***. Nomor di pesanan ini sudah dibuktikan tamu, jadi belum diganti.", "Kirim kode WA", "Pindai QR member"],
+      shows: ["Ran***. Nomor di pesanan ini sudah dibuktikan tamu, jadi belum diganti.", `Nomor di pesanan: ${ON_ORDER}`, "Kirim kode WA", "Pindai QR member"],
       hides: ["masuk ke nomor ini", "Ganti nomor"],
     },
     {

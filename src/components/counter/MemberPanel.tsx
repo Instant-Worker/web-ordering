@@ -184,7 +184,7 @@ export function MemberPanel({
    * QA M1 on #610: the order carries another number already. `confirm`: an unproven one, replaced only
    * after "Ganti nomor" (one tap); `proven`: the guest proved it, so only a proof of the new number does.
    */
-  const [held, setHeld] = useState<{ kind: "confirm"; phone: string; current: string; found: CustomerLookup } | { kind: "proven" } | null>(null);
+  const [held, setHeld] = useState<{ kind: "confirm"; phone: string; current: string; found: CustomerLookup } | { kind: "proven"; current: string } | null>(null);
   // One key per voucher or reward until the server answers, so a tap after a lost answer is the same command.
   const keys = useRef(new Map<string, { key: string; purchase: string }>());
   // Where the focus goes once the step's answer is drawn, and where it came from (B1, M1 on #607): a
@@ -296,7 +296,7 @@ export function MemberPanel({
           }
           if (reason === "proven_number") {
             // The lookup shows, so the cashier can ask the new number's owner for a proof.
-            setHeld({ kind: "proven" });
+            setHeld({ kind: "proven", current: String(e instanceof CounterApiError ? e.details?.current ?? "" : "") });
             setLookup(found);
             focusAfter(found);
             return;
@@ -476,7 +476,7 @@ export function MemberPanel({
       {lookup && !member ? (
         <p className="c-member-note" role="status">
           {held?.kind === "proven"
-            ? `${lookup.state === "member" ? `${lookup.name}. ` : ""}${text.provenHeld}`
+            ? `${lookup.state === "member" ? `${lookup.name}. ` : ""}${text.provenHeld}${held.current ? ` ${text.heldNumber(held.current)}` : ""}`
             : lookup.state === "off"
               ? text.off
               : lookup.state === "new"

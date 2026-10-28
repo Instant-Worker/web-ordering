@@ -1330,11 +1330,10 @@
 
 .crm-starter-other select {
   min-height: 48px;
-  /* A long menu name is cut in the closed select, never widens the card (#636). */
+  /* A long menu name never widens the card (#636). */
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  text-overflow: ellipsis;
 }
 
 .crm-starter-wait {
@@ -2529,4 +2528,9 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
 
 .crm-program-page {
   display: contents;
+}
+
+.crm-segment-sample-link {
+  margin: -4px 0 12px;
+  padding-left: 4px;
 }
