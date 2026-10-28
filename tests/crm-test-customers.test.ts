@@ -325,6 +325,8 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
     };
     const ownerMember = await member(shop.merchantId, OWNER_EMAIL, owner);
     await member(shop.merchantId, "kasir@kedai-uji.test", cashier);
+    // Another system role (platform support has one) is not the Owner.
+    await member(shop.merchantId, "sistem@kedai-uji.test", await role(shop.merchantId, "Dukungan", true));
     await member(shop.merchantId, "dukungan@servana.test", owner, { is_platform_support: true });
     await member(shop.merchantId, "mantan@kedai-uji.test", owner, { status: "disabled" });
     await member(other.merchantId, "pemilik@kedai-lain.test", otherOwner);
