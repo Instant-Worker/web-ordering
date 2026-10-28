@@ -113,6 +113,10 @@ describe("the guest pages on a dead table QR (#647)", () => {
       expect(host.querySelector('[role="alert"]')?.textContent).toBe(SENTENCE);
       expect(host.querySelector("a[href]")).toBeNull();
       expect(host.querySelector("h1")?.textContent).toBe(tenant.name);
+      // The language button reads "ID EN", not "IDEN", and its name holds that text (axe label-content-name-mismatch, #668).
+      const toggle = host.querySelector("button.language-toggle")!;
+      expect(toggle.textContent).toBe("ID EN");
+      expect(toggle.getAttribute("aria-label")).toContain(toggle.textContent);
     });
   });
 });

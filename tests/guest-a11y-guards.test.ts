@@ -13,7 +13,7 @@ describe("guest accessibility guards (#661)", () => {
   });
 
   it("names the language button in the page's language and with its visible text", () => {
-    expect(getOrderingCopy("id").switchLanguage).toBe("Ganti bahasa: ID / EN");
-    expect(getOrderingCopy("en").switchLanguage).toBe("Switch language: ID / EN");
+    expect(getOrderingCopy("id").switchLanguage).toBe("Ganti bahasa: ID EN");
+    expect(getOrderingCopy("en").switchLanguage).toBe("Switch language: ID EN");
   });
 });
