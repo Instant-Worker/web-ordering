@@ -11,6 +11,8 @@ export { NONE_BEFORE_END_NO_VOUCHER, NONE_BEFORE_END_VOUCHER, promoNoneBeforeEnd
  */
 export function promoSendBlock(state: {
   whatsAppReady: boolean;
+  /** Why the picked channel cannot send (`promoChannelOff`), for email (#605); wins over the rest. */
+  channelOff?: string | null;
   styleReady: boolean;
   audience: number;
   scheduled: boolean;
@@ -20,6 +22,7 @@ export function promoSendBlock(state: {
   /** A "Kirim lagi": nobody left says why, in the server's own words (#593 audit). */
   again?: boolean;
 }): string | null {
+  if (state.channelOff) return state.channelOff;
   if (!state.whatsAppReady) return "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.";
   if (!state.styleReady) return "Gaya ini belum disetujui WhatsApp. Pilih gaya lain.";
   if (state.audience === 0 && !state.scheduled) return state.again ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
@@ -55,11 +58,13 @@ export function promoRecipientsText(audience: number, tests: number): string {
  * count is today's, not the send's, so it says the count is taken again at the send time instead of
  * promising a number or a cap window it would not keep (review 5588763881).
  */
-export function promoAudienceNote(state: { audience: number; heldOut: number; capDays: number; measure: boolean; scheduled: boolean }): string {
+export function promoAudienceNote(state: { audience: number; heldOut: number; capDays: number; measure: boolean; scheduled: boolean; channel?: "whatsapp" | "email" }): string {
+  // Email counts only an address the guest confirmed (ADR-082); the cap counts promos on either channel.
+  const address = state.channel === "email" ? "punya email yang sudah dikonfirmasi" : "punya nomor";
   if (state.scheduled) {
     const cap = state.capDays > 0 ? `, dan belum dapat promo ${state.capDays} hari sebelum waktu kirim` : "";
     const held = state.measure ? " Sebagian sengaja tidak dikirimi untuk mengukur hasil." : "";
-    return `Penerima dihitung saat promo dikirim: yang setuju terima promo, punya nomor${cap}.${held}`;
+    return `Penerima dihitung saat promo dikirim: yang setuju terima promo, ${address}${cap}.${held}`;
   }
   // Nobody left: no count and no comparison group to explain (#622: "4 orang lagi sengaja tidak dikirimi" under a Kirim lagi of 0).
   if (state.audience === 0) return "Tidak ada penerima.";
@@ -71,7 +76,7 @@ export function promoAudienceNote(state: { audience: number; heldOut: number; ca
         state.measure && state.audience > 0 && state.audience < HOLDOUT_MIN_GROUP
         ? ` Di bawah ${HOLDOUT_MIN_GROUP} orang, semua dikirimi dan hasilnya tidak diukur.`
         : "";
-  return `${count(state.audience)} orang sudah disaring: setuju terima promo, punya nomor${cap}.${held}`;
+  return `${count(state.audience)} orang sudah disaring: setuju terima promo, ${address}${cap}.${held}`;
 }
 
 /**
@@ -121,6 +126,14 @@ export function promoSpreadNotes(state: SpreadState): string[] {
 export function promoSendWindowNote(window: { from: string; to: string; limitToday: number }): string {
   return `Promo keluar pukul ${window.from}–${window.to}, paling banyak ${count(window.limitToday)} pesan promo per hari dari nomor WhatsApp ini. Promo berhenti dikirim kalau WhatsApp terputus lebih dari 24 jam.`;
 }
+
+/** When email promos go out (ADR-082): the WhatsApp promo hours, with no daily limit. */
+export function promoEmailWindowNote(hours: { from: string; to: string }): string {
+  return `Promo email keluar pukul ${hours.from}–${hours.to} waktu cabang pelanggan, dengan tautan berhenti langganan di setiap email.`;
+}
+
+/** The way out of a WhatsApp promo the daily limit cannot carry (#605): the same promo by email. */
+export const EMAIL_INSTEAD = "Atau kirim lewat email.";
 
 /**
  * A group chip's text. For a send now it carries the screen's count (with the held-out guests when

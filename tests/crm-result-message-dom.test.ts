@@ -127,7 +127,8 @@ describe("a page that opens with messages on it", () => {
     vi.doMock("server-only", () => ({}));
     vi.doMock("@/app/admin/(app)/m/[merchant]/crm/promo-actions", () => ({ readPromoSentence: vi.fn(), sendQuickPromo: vi.fn() }));
     const { QuickPromo } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo");
-    const group = { key: "lapsed", label: "Lama tidak datang", note: "", audience: 0, heldOut: 0, tests: 0, noConsent: 0, sampleName: null, styles: [{ style: "santai", label: "Santai", body: "Halo {{nama}}", ready: true }] };
+    const styles = [{ style: "santai", label: "Santai", body: "Halo {{nama}}", ready: true }];
+    const group = { key: "lapsed", label: "Lama tidak datang", note: "", audience: 0, heldOut: 0, tests: 0, noConsent: 0, sampleName: null, styles, email: { audience: 0, heldOut: 0, tests: 0, noConsent: 0, styles } };
     const screen = {
       groups: [group],
       dishes: [],
@@ -138,6 +139,8 @@ describe("a page that opens with messages on it", () => {
       holdoutPercent: 10,
       sample: { nama: "Rani", cabang: "Nostro Cafe" },
       whatsAppReady: true,
+      emailOff: null,
+      emailHours: { from: "09.00", to: "20.00" },
       sendWindow: null,
       canReward: false,
       canRecordConsent: false,

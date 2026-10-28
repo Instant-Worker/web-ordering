@@ -369,8 +369,13 @@ export async function stopEmailPromo(db: CrmConn, merchantId: string, customerId
 export interface EmailOptInStatus {
   /** Email promos now: consent given and the address they go to is not suppressed. */
   promo: "active" | "stopped" | "none";
-  /** Where an email promo goes: the customer's verified email first, then the newest. */
+  /** Where an email promo goes: the customer's newest confirmed email first, then the newest. */
   address: string | null;
+  /**
+   * Email promo consent is on, but the address is one the guest never confirmed (consent recorded in
+   * Studio or at checkout before ADR-080): no promo goes until they confirm it in Poin saya (ADR-082).
+   */
+  unconfirmed: boolean;
   /** The latest request still waiting for its link, newer than the latest consent change. */
   pending: { address: string; wantsPromo: boolean; requestedAt: Date; expiresAt: Date; expired: boolean; skippedReason: string | null; sentAt: Date | null } | null;
   /** The latest email consent row. */
@@ -379,14 +384,15 @@ export interface EmailOptInStatus {
 
 /** The email status of one customer, for Poin saya (masked by the caller) and Studio. */
 export async function emailOptInStatus(db: CrmConn, merchantId: string, customerId: string, now: Date): Promise<EmailOptInStatus> {
-  const [identity, consent, request] = await Promise.all([
+  const [identity, consent, request, customer] = await Promise.all([
     db
       .selectFrom("crm_identities")
-      .select("value")
+      .select(["value", "verified_at"])
       .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .where("kind", "=", "email")
       .orderBy(sql`verified_at IS NULL`)
+      .orderBy("verified_at", "desc")
       .orderBy("created_at", "desc")
       .executeTakeFirst(),
     db
@@ -407,11 +413,14 @@ export async function emailOptInStatus(db: CrmConn, merchantId: string, customer
       .orderBy("requested_at", "desc")
       .limit(1)
       .executeTakeFirst(),
+    db.selectFrom("crm_customers").select("is_test").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst(),
   ]);
   const address = identity?.value ?? null;
   const blocked = address ? await emailSuppressions(db, merchantId, address) : null;
   const granted = consent?.granted === true;
-  const promo = granted && !blocked?.hardBounce && !blocked?.complaint ? "active" : consent || blocked?.hardBounce || blocked?.complaint ? "stopped" : "none";
+  // A test customer's address is the owner's own, held to the owner's test list at delivery (ADR-079).
+  const unconfirmed = granted && Boolean(identity) && !identity!.verified_at && !customer?.is_test;
+  const promo = granted && !unconfirmed && !blocked?.hardBounce && !blocked?.complaint ? "active" : unconfirmed ? "none" : consent || blocked?.hardBounce || blocked?.complaint ? "stopped" : "none";
   const pending =
     request && (!consent?.recorded_at || request.requested_at > consent.recorded_at)
       ? {
@@ -427,6 +436,7 @@ export async function emailOptInStatus(db: CrmConn, merchantId: string, customer
   return {
     promo,
     address,
+    unconfirmed,
     pending,
     consent: consent ? { granted: Boolean(consent.granted), source: consent.source!, recordedAt: consent.recorded_at! } : null,
   };
@@ -441,7 +451,7 @@ export type EmailStatusKind = "active" | "pending" | "stopped" | "linked" | "non
  */
 export function emailStatusKind(status: EmailOptInStatus): EmailStatusKind {
   if (status.promo === "active") return "active";
-  if (status.pending) return "pending";
+  if (status.pending || status.unconfirmed) return "pending";
   if (status.promo === "stopped") return "stopped";
   return status.address ? "linked" : "none";
 }
@@ -473,6 +483,9 @@ export function emailStatusNote(
     ]
       .filter(Boolean)
       .join(" · ");
+  }
+  if (status.unconfirmed && consent && status.address) {
+    return `${fmt.show(status.address)} · setuju ${fmt.date(consent.recordedAt)} lewat ${CONSENT_SOURCE_LABELS[consent.source] ?? consent.source} · email belum dikonfirmasi, jadi promo email belum dikirim. Tamu bisa mengonfirmasi lewat Poin saya`;
   }
   const blockedLine = kind === "stopped" && (!consent || consent.granted) ? "alamat menolak email atau menandai spam" : null;
   if (consent) {

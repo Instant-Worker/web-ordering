@@ -134,4 +134,40 @@ describe.skipIf(!testDatabaseUrl)("sendQuickPromo, called directly, applies the 
       vi.stubEnv("WA_PROMO_WARMUP", "1");
     }
   });
+
+  it("sends by email when asked (#605): its own readiness, its own count, never WhatsApp's queue", async () => {
+    // Guests with a confirmed email and email consent, beside the full WhatsApp queue of the test above.
+    const menu = await merchantWith("sk-email", 3);
+    const customers = await c.selectFrom("crm_customers").select("id").where("merchant_id", "=", menu.merchantId).execute();
+    for (const [i, { id }] of customers.entries()) {
+      await c.insertInto("crm_identities").values({ merchant_id: menu.merchantId, customer_id: id, kind: "email", value: `sk${i}@contoh.test`, verified_at: NOW, created_at: NOW }).execute();
+      await recordConsent(c, menu.merchantId, id, "email", true, "email_confirm", null, NOW);
+    }
+    state.merchantId = menu.merchantId;
+    const before = await rowsOf(menu.merchantId);
+    // No unsubscribe link can be made yet: refused before anything is saved.
+    expect(await sendQuickPromo("sk-email", form({ channel: "email" }) as never)).toEqual({ ok: false, error: "Promo email belum bisa dikirim: tautan berhenti langganan belum diatur. Hubungi tim Servana." });
+    expect(await rowsOf(menu.merchantId)).toEqual(before);
+
+    vi.stubEnv("CRM_UNSUBSCRIBE_SECRET", "f".repeat(40));
+    vi.stubEnv("SITE_URL", "https://servana.example.id");
+    // The WhatsApp queue is full for a week, which does not hold an email promo.
+    const answer = await sendQuickPromo("sk-email", form({ channel: "email" }) as never);
+    expect(answer).toMatchObject({ ok: true, audience: 3, tests: 0 });
+    const campaignId = answer.ok ? answer.campaignId : "";
+    const sent = await c.selectFrom("crm_campaigns as k").innerJoin("crm_message_templates as t", "t.id", "k.template_id").select(["t.channel", "t.style_key"]).where("k.id", "=", campaignId).executeTakeFirstOrThrow();
+    expect(sent).toEqual({ channel: "email", style_key: "promo.everyone.santai" });
+
+    // "Kirim lagi" of the email promo goes by email whatever the form says.
+    await runDueCampaigns(c, new Date(NOW.getTime() + 60_000));
+    await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", campaignId).execute();
+    vi.setSystemTime(new Date(NOW.getTime() + 8 * day));
+    const again = await sendQuickPromo("sk-email", form({ channel: "whatsapp", sourceCampaignId: campaignId }) as never);
+    expect(again).toMatchObject({ ok: true });
+    const againChannel = await c.selectFrom("crm_campaigns as k").innerJoin("crm_message_templates as t", "t.id", "k.template_id").select("t.channel").where("k.id", "=", again.ok ? again.campaignId : "").executeTakeFirstOrThrow();
+    expect(againChannel.channel).toBe("email");
+
+    // A channel the form cannot name is refused.
+    expect(await sendQuickPromo("sk-email", form({ channel: "sms" }) as never)).toEqual({ ok: false, error: "Pilih kirim lewat WhatsApp atau email." });
+  });
 });

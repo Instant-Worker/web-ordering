@@ -58,6 +58,8 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
   const customer = async (consent = true) => {
     const email = `tamu${++seq}@contoh.test`;
     const customerId = (await identifyCustomer(crm, menu.merchantId, { email }, T0))!.customerId;
+    // Confirmed, as through Poin saya: an email promo goes only to a confirmed address (ADR-082).
+    await db.updateTable("crm_identities").set({ verified_at: T0 }).where("customer_id", "=", customerId).where("kind", "=", "email").execute();
     if (consent) await recordConsent(crm, menu.merchantId, customerId, "email", true, "checkout", null, T0);
     return { customerId, email };
   };

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { sql } from "kysely";
+import { sql, type SqlBool } from "kysely";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
 import type { CrmConn } from "./db";
 import { segmentCondition, type SegmentRules } from "./segments";
@@ -59,11 +59,34 @@ export interface EligibleOptions {
 }
 
 /**
+ * SQL on `crm_customers as c`: the address `enqueueMessage` picks for an email (the newest confirmed,
+ * else the newest) exists, is confirmed for a promo unless the customer is a test customer (ADR-082),
+ * and is not suppressed: a hard bounce stops every email, a complaint stops promos (#535). The hash is
+ * `addressHash`'s, made in SQL.
+ */
+function emailReachable(merchantId: string, marketing: boolean) {
+  return sql<SqlBool>`EXISTS (
+    SELECT 1 FROM (
+      SELECT i.value, i.verified_at FROM crm_identities i
+      WHERE i.merchant_id = ${merchantId} AND i.customer_id = c.id AND i.kind = 'email'
+      ORDER BY i.verified_at IS NULL, i.verified_at DESC, i.created_at DESC
+      LIMIT 1
+    ) a
+    WHERE (a.verified_at IS NOT NULL OR c.is_test OR NOT ${marketing})
+      AND NOT EXISTS (
+        SELECT 1 FROM crm_email_suppressions s
+        WHERE s.merchant_id = ${merchantId}
+          AND s.address_hash = encode(sha256(convert_to(lower(btrim(a.value)), 'UTF8')), 'hex')
+          AND (s.reason = 'hard_bounce' OR (${marketing} AND s.reason = 'complaint'))
+      )
+  )`;
+}
+
+/**
  * The customers a send to `rules` can reach: the filters `enqueueMessage` applies. An active customer
- * with an address on the channel (a number for WhatsApp, an email for email), that channel's marketing
- * consent for a promo, and no promo within the cap. An email address blocked after a bounce is not
- * read here, so an email count can be a little high, never low; so can a test customer's, whose
- * address the test list is checked against only at delivery.
+ * with an address on the channel (a number for WhatsApp; for email the address `emailReachable` reads),
+ * that channel's marketing consent for a promo, and no promo within the cap. A test customer's count
+ * can be a little high: its address is checked against the test list only at delivery.
  */
 export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<string[]> {
   return (await eligibleRows(db, merchantId, rules, now, options)).map((r) => r.id);
@@ -83,16 +106,19 @@ async function eligibleRows(db: CrmConn, merchantId: string, rules: SegmentRules
     .selectFrom("crm_customers as c")
     .select(["c.id", "c.is_test"])
     .where(segmentCondition(rules, merchantId, now, null, options.tests === "both" ? null : (options.tests ?? false)))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("crm_identities as i")
-          .select(sql`1`.as("one"))
-          .where("i.merchant_id", "=", merchantId)
-          .whereRef("i.customer_id", "=", "c.id")
-          .where("i.kind", "=", channel === "email" ? "email" : "phone"),
+    .$if(channel === "whatsapp", (q) =>
+      q.where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("crm_identities as i")
+            .select(sql`1`.as("one"))
+            .where("i.merchant_id", "=", merchantId)
+            .whereRef("i.customer_id", "=", "c.id")
+            .where("i.kind", "=", "phone"),
+        ),
       ),
     )
+    .$if(channel === "email", (q) => q.where(emailReachable(merchantId, marketing)))
     .$if(marketing, (q) =>
       q.where((eb) =>
         eb.exists(

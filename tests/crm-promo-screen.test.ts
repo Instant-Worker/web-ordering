@@ -95,7 +95,7 @@ describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)"
   const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
 
   it("greets nobody when the group has nobody to send to", () => {
-    expect(ui).toMatch(/audience === 0 && group.tests === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
+    expect(ui).toMatch(/audience === 0 && reach.tests === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
     // The name in the preview comes from the picked group, not from any customer of the merchant.
     expect(ui).toContain("nama: group.sampleName ?? screen.sample.nama");
     expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("sampleName: await previewName(crm, merchantId, rules, now)");
@@ -112,7 +112,7 @@ describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)"
     expect(promoSendWindowNote({ from: "09.00", to: "20.00", limitToday: 100 })).toBe(
       "Promo keluar pukul 09.00–20.00, paling banyak 100 pesan promo per hari dari nomor WhatsApp ini. Promo berhenti dikirim kalau WhatsApp terputus lebih dari 24 jam.",
     );
-    expect(ui).toContain("{screen.sendWindow && <p className=\"admin-muted crm-sheet-note\">{promoSendWindowNote(screen.sendWindow)}</p>}");
+    expect(ui).toContain("screen.sendWindow && <p className=\"admin-muted crm-sheet-note\">{promoSendWindowNote(screen.sendWindow)}</p>");
   });
 });
 
@@ -192,7 +192,7 @@ describe("a promo spread over days by the daily limit (#593, PM CRM)", () => {
 
   it("shows the notes for a send now, without blocking Kirim", () => {
     const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(ui).toMatch(/spread &&\s*!sendAt &&\s*promoSpreadNotes\(spread\)/);
+    expect(ui).toContain("const spreadNotes = spread && !sendAt ? promoSpreadNotes(spread) : [];");
     expect(ui).toContain("noneBeforeEnd: spread ? promoNoneBeforeEnd(spread) : null,");
     expect(ui).toContain("promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt)");
     const block = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block.ts", "utf8");
@@ -236,9 +236,9 @@ describe("Kirim lagi and the result card after the #593 audit (#601)", () => {
     expect(promoSendBlock(state)).toBe(NO_AUDIENCE);
   });
 
-  it("shows Kirim lagi only on a WhatsApp promo, since Kirim promo sends by WhatsApp", () => {
-    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain('campaign.status === "sent" && campaign.channel === "whatsapp" && <SendAgain');
-    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/page.tsx", "utf8")).toContain('{lastPromo.channel === "whatsapp" && <SendAgain');
+  it("shows Kirim lagi on an email promo too, since Kirim promo sends by email as well (#605)", () => {
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain('{canSend && campaign.status === "sent" && <SendAgain');
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/page.tsx", "utf8")).not.toContain('lastPromo.channel === "whatsapp" && <SendAgain');
   });
 
   it("states the result as two rates, not \"50.0 poin persentase\" (QA R5)", async () => {

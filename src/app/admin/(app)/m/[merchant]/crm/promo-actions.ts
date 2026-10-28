@@ -6,13 +6,13 @@ import { requireMerchant } from "@/server/auth/session";
 import { loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
-import { createQuickPromo, promoSendTime } from "@/server/crm/quick-promo";
+import { createQuickPromo, promoChannelOff, promoSendTime } from "@/server/crm/quick-promo";
 import { ensureStyleTemplate, promoStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { SUGGESTION_ATTRIBUTION_DAYS, promoAudience } from "@/server/crm/suggestions";
 import { sendAgainOptions } from "@/server/crm/audience";
 import { sendAgainName, sendAgainSource } from "@/server/crm/send-again-source";
 import { SEND_AGAIN_REFUSED } from "@/lib/crm/promo-copy";
-import { promoCapDays, senderModes } from "@/server/crm/messaging";
+import { promoCapDays } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { CrmAssistantError, getCrmAssistant } from "@/server/ai/crm-assistant";
 import { INTENT_MAX_LENGTH, checkPromoIntent, matchPromoIntent, type PromoIntent } from "@/server/crm/promo-intent";
@@ -38,18 +38,19 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
   const now = new Date();
   let result: { campaignId: string; audience: number; tests: number };
   try {
-    const mode = senderModes().whatsapp;
-    if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
     const input = parseQuickPromoForm(form, hasPermission(access, "crm.write"), now);
-    // "Kirim lagi" (#593 review 5600304483): the source promo's own group, name and message kind,
-    // read from the campaign, whatever the form's chip says.
+    // "Kirim lagi" (#593 review 5600304483): the source promo's own group, name, message kind and
+    // channel, read from the campaign, whatever the form's chips say.
     const source = input.sourceCampaignId ? await sendAgainSource(crm, merchantId, input.sourceCampaignId, now) : null;
     if (input.sourceCampaignId && !source) throw new CrmError(SEND_AGAIN_REFUSED);
+    const channel = source ? source.channel : input.channel;
+    const off = promoChannelOff(channel);
+    if (off) throw new CrmError(off);
     const kind = source ? source.kind : input.group.key;
     const key = promoStyleKey(kind, input.style);
     const ready = await readyStyleKeys(crm, merchantId);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
-    const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
+    const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key, channel), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
     const rules = source ? source.rules : input.group.rules(now);
     const dishIds = new Set(menu.dishes.map((d) => d.id));
     const created = await createQuickPromo(
@@ -80,8 +81,8 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const sendTime = promoSendTime(input.sendAt, now);
     const counted = await promoAudience(crm, merchantId, rules, sendTime, {
       purpose: "marketing",
-      // createQuickPromo sends by WhatsApp; named, so the toast cannot count another channel (Hermes on #609).
-      channel: "whatsapp",
+      // The send's own channel, so the toast cannot count another (Hermes on #609).
+      channel,
       capDays: await promoCapDays(crm, merchantId),
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed,
