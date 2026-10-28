@@ -44,9 +44,9 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
   Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
 
-- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan mencabutnya pada 28 Okt 2026 09:10 UTC. #609 dikerjakan lagi dari cabang WIP-nya; #610 menyusul.
+- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan mencabutnya pada 28 Okt 2026 09:10 UTC. #609 sudah digabung (28 Okt 2026); #610 menyusul.
 - **Urutan berikutnya:**
-  1. Selesaikan #609 dan #610.
+  1. Selesaikan #610 (#609 sudah digabung).
   2. Jalankan QA putaran 3, uji persona putaran 2, dan uji email.
   3. Bereskan daftar sebelum peluncuran.
   4. Lewati gerbang G1, yaitu wawancara owner sungguhan.
@@ -499,7 +499,7 @@ Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/
 
 | Langkah | Isi                                                                                                                                   | Pemilik                       | Selesai bila                                     |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------------------------------------------------ |
-| 1       | Selesaikan #610 dan #609 dari cabang WIP-nya, lalu review Hermes, uji cepat QA, dan merge                                             | Engineering                   | Keduanya merged dan lulus uji prod               |
+| 1       | Selesaikan #610 dari cabang WIP-nya, lalu review Hermes, uji cepat QA, dan merge                                             | Engineering                   | #610 merged dan lulus uji prod               |
 | 2       | Nyatakan Fase 1 selesai ke QA dan PM. Jalankan QA putaran 3 dan uji persona putaran 2                                                 | QA, PM ordering, engineering  | Laporan QA dan persona ada di folder bersama     |
 | 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan bagian 12 nomor 7 dan 10; Hermes melakukan nomor 11                             | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
 | 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan jadi paling banyak 5 PR per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
