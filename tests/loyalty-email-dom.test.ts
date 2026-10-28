@@ -105,6 +105,18 @@ describe("QA of #649 in Poin saya", () => {
     expect(host.textContent).not.toContain("Tautan konfirmasi dikirim ke");
     expect(getOrderingCopy("en").loyalty.email.pending("a***@b.id", 48)).toMatch(/^If this address can be used/);
   });
+
+  it("promises promos after confirming only when the box was ticked (#665)", () => {
+    const promoLine = getOrderingCopy("id").loyalty.email.pendingPromo;
+    const render = (email: LoyaltyEmail) => act(() => root!.render(createElement(MemberEmail, { email })));
+    render({ status: "pending", address: "ra***@contoh.id", wantsPromo: true });
+    expect(host.textContent).toContain(promoLine);
+    render({ status: "pending", address: "ra***@contoh.id", wantsPromo: false });
+    expect(host.textContent).toContain("Kalau alamat ini bisa dipakai");
+    expect(host.textContent).not.toContain(promoLine);
+    render({ status: "pending", address: "ra***@contoh.id" });
+    expect(host.textContent).not.toContain(promoLine);
+  });
 });
 
 describe("the confirmation page's way out (#660)", () => {

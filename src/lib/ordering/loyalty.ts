@@ -65,6 +65,8 @@ export interface LoyaltyView {
 export interface LoyaltyEmail {
   status: "none" | "pending" | "promo" | "no_promo";
   address: string | null;
+  /** Only on `pending`: whether the promo box was ticked for the link still to open (#665). */
+  wantsPromo?: boolean;
 }
 
 export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string } | { state: "signed_in"; loyalty: LoyaltyView };

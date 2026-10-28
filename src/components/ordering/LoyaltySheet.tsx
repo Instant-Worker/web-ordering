@@ -592,7 +592,7 @@ export function MemberEmail({ email }: { email: LoyaltyEmail }) {
       {email.status === "pending" && email.address ? (
         <>
           <p className="loyalty-sheet__note">{text.pending(email.address, EMAIL_CONFIRM_HOURS)}</p>
-          <p className="loyalty-sheet__note">{text.pendingPromo}</p>
+          {email.wantsPromo ? <p className="loyalty-sheet__note">{text.pendingPromo}</p> : null}
         </>
       ) : null}
       {email.status === "promo" && email.address ? <p className="loyalty-sheet__note">{text.promoOn(email.address)}</p> : null}

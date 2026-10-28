@@ -926,7 +926,7 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       expect(answer.address).toBe("ra***@contoh.id");
       await sendDueEmailConfirmations(db, mailbox, NOON, env);
       expect(mailbox.sent.at(-1)!.to).toBe("rani.putri@contoh.id");
-      expect((await view(token)).email).toEqual({ status: "pending", address: "ra***@contoh.id" });
+      expect((await view(token)).email).toEqual({ status: "pending", address: "ra***@contoh.id", wantsPromo: true });
       expect(await confirmEmailOptIn(crm, linkOf(), minutes(5))).toMatchObject({ state: "confirmed" });
       expect((await view(token, minutes(6))).email).toEqual({ status: "promo", address: "ra***@contoh.id" });
       await stopGuestEmailPromo(db, SLUG, TAKEAWAY, token, nextIp(), minutes(7));
@@ -939,6 +939,14 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       ]);
       const whatsappConsent = await db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).where("channel", "=", "whatsapp").execute();
       expect(whatsappConsent).toEqual([{ granted: false, source: "checkout" }]);
+    });
+
+    it("says a waiting link was asked without promos, so Poin saya does not promise them (#665)", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      await ask(token, "tanpa.promo@contoh.id", false);
+      expect((await view(token)).email).toEqual({ status: "pending", address: "ta***@contoh.id", wantsPromo: false });
     });
 
     it("answers another member's address exactly like a free one", async () => {

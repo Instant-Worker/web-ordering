@@ -122,6 +122,8 @@ export interface GuestLoyaltyView {
 export interface GuestEmail {
   status: "none" | "pending" | "promo" | "no_promo";
   address: string | null;
+  /** Only on `pending`: whether the promo box was ticked for the link still to open (#665). */
+  wantsPromo?: boolean;
 }
 
 /** Whether a confirmation email can go: an email sender (live, or the development fake) and an https page for its link. */
@@ -194,7 +196,7 @@ export async function loyaltyView(
 /** The member's email as Poin saya shows it: a link still to open wins, then promos on, then an address without promos. */
 async function guestEmail(crm: ReturnType<typeof crmDb>, merchantId: string, customerId: string, now: Date): Promise<GuestEmail> {
   const status = await emailOptInStatus(crm, merchantId, customerId, now);
-  if (status.pending && !status.pending.expired) return { status: "pending", address: maskEmail(status.pending.address) };
+  if (status.pending && !status.pending.expired) return { status: "pending", address: maskEmail(status.pending.address), wantsPromo: status.pending.wantsPromo };
   if (status.promo === "active") return { status: "promo", address: status.address && maskEmail(status.address) };
   return status.address ? { status: "no_promo", address: maskEmail(status.address) } : { status: "none", address: null };
 }
