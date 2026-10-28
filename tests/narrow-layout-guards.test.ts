@@ -7,7 +7,7 @@ const crmDir = "src/app/admin/(app)/m/[merchant]/crm";
 // jsdom has no layout, so these guard the rules that keep a 390 px page from scrolling sideways.
 describe("390 px layout guards", () => {
   it("keeps the segment link out of the details summary (#628)", () => {
-    const summaries = read(`${crmDir}/segments/page.tsx`).match(/<summary>[\s\S]*?<\/summary>/g) ?? [];
+    const summaries = read(`${crmDir}/segments/page.tsx`).match(/<summary\b[\s\S]*?<\/summary>/g) ?? [];
     expect(summaries.length).toBeGreaterThan(0);
     for (const summary of summaries) expect(summary).not.toMatch(/<Link|<button|<a /);
   });
@@ -17,7 +17,7 @@ describe("390 px layout guards", () => {
   });
 
   it("keeps a long menu name inside the card (#636)", () => {
-    expect(read(`${crmDir}/crm.css`)).toMatch(/\.crm-starter-other select \{[^}]*max-width: 100%;[^}]*text-overflow: ellipsis/);
+    expect(read(`${crmDir}/crm.css`)).toMatch(/\.crm-starter-other select \{[^}]*max-width: 100%;[^}]*min-width: 0/);
   });
 
   it("wraps the quick cash buttons instead of widening the sheet (#613)", () => {

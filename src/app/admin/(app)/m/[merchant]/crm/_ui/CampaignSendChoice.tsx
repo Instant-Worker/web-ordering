@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { promoSenderOffText } from "../_lib/campaign-status";
 
 const CHANNEL_NAME: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };
 
@@ -53,7 +54,7 @@ export function CampaignSendChoice({
       </fieldset>
       {off && (
         <p id="campaign-sender-off" className="admin-muted">
-          {CHANNEL_NAME[channel] ?? channel} belum tersambung, jadi promo lewat {CHANNEL_NAME[channel] ?? channel} hanya bisa disimpan sebagai draf.
+          {promoSenderOffText(channel)}
         </p>
       )}
     </>
