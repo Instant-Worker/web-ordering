@@ -39,7 +39,8 @@ export function orderReceiptGate(
   // Still waiting for its payment, whatever a payment row says.
   if (!PAID.has(order.paymentStatus) || order.status === "pending_payment") return "not_paid";
   if (!whatsApp) return "whatsapp_off";
-  // A struk that shows one order of a table's bill would mislead about what was paid (#598).
+  // A struk of one order of a table's bill would mislead about what was paid. The bill has its own,
+  // sent by the relay once the bill is paid (`dueReceipts`, #598), never from a cashier's tap.
   if (order.tableSessionId) return "table_bill";
   return "due";
 }

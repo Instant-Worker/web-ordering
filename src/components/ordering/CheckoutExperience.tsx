@@ -217,9 +217,10 @@ function ServerCheckout({
   // Stamp mode (#405): the phone field says stempel.
   const stampMode = loyalty?.mode === "stamps";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
-  // "Struk dikirim ke WhatsApp …" only where a struk will go: WhatsApp receipts on, not a test order, and
-  // not an order on a table's bill, which gets none until a bill receipt page exists (#598).
-  const receiptHint = Boolean(entry.whatsAppReceipt) && tenant.testMode !== "on" && !(serviceMode && tenant.guestPayment?.[serviceMode] === "bill");
+  // "Struk dikirim ke WhatsApp …" only where a struk will go: WhatsApp receipts on and not a test order.
+  // An order on a table's bill is told about the bill's struk instead: one, to the first number given (#598).
+  const receiptHint = Boolean(entry.whatsAppReceipt) && tenant.testMode !== "on";
+  const onBill = Boolean(serviceMode && tenant.guestPayment?.[serviceMode] === "bill");
   const signedIn = memberReady(loyalty);
   const [voucherDraft, setVoucherDraft] = useState("");
   const [voucherDraftError, setVoucherDraftError] = useState(false);
@@ -564,7 +565,7 @@ function ServerCheckout({
           </small>
           {receiptHint ? (
             <small id="customer-phone-receipt" className="text-field__hint">
-              {copy.phoneReceiptHint}
+              {onBill ? copy.phoneReceiptHintBill : copy.phoneReceiptHint}
             </small>
           ) : null}
         </label>

@@ -280,6 +280,7 @@ const id = {
   phonePlaceholder: "Opsional, misalnya 0812…",
   phoneHint: "Poin dari pesanan ini masuk ke nomor ini.",
   phoneReceiptHint: "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.",
+  phoneReceiptHintBill: "Struk bill meja dikirim ke WhatsApp setelah bill lunas, ke nomor pertama yang diisi di meja ini.",
   phoneLabelStamps: "Nomor HP untuk stempel",
   phoneHintStamps: "Stempel dari pesanan ini masuk ke nomor ini.",
   testPhoneHint: "Pesanan uji tidak menyimpan nomor dan tidak memberi poin.",
@@ -338,6 +339,8 @@ const id = {
   // The Counter receipt page behind a WhatsApp receipt link (#402).
   receiptTitle: "Struk digital",
   receiptSentTo: (phone: string) => `Struk ini dikirim ke WhatsApp ${phone}.`,
+  billReceiptTitle: "Struk bill meja",
+  billReceiptPaidWith: (method: string) => `Dibayar dengan ${method}`,
   orderReceived: "Pesanan diterima",
   orderReceivedCounter: "Tunjukkan nomor ini dan bayar di kasir.",
   // A Rp0 order has nothing to pay, so it does not send the guest to the cashier (#524).
@@ -851,6 +854,7 @@ const en: OrderingCopy = {
   phonePlaceholder: "Optional, e.g. 0812…",
   phoneHint: "Points from this order go to this number.",
   phoneReceiptHint: "We'll send the receipt to this WhatsApp number once the order is paid.",
+  phoneReceiptHintBill: "The table bill receipt goes to WhatsApp once the bill is paid, to the first number given at this table.",
   phoneLabelStamps: "Phone number for stamps",
   phoneHintStamps: "Stamps from this order go to this number.",
   phoneInvalid: "That phone number doesn't look right. Example: 0812 3456 7890.",
@@ -908,6 +912,8 @@ const en: OrderingCopy = {
   },
   receiptTitle: "Digital receipt",
   receiptSentTo: (phone: string) => `This receipt was sent to WhatsApp ${phone}.`,
+  billReceiptTitle: "Table bill receipt",
+  billReceiptPaidWith: (method: string) => `Paid by ${method}`,
   orderReceived: "Order received",
   orderReceivedCounter: "Show this number and pay at the cashier.",
   orderNothingDue: "Nothing to pay.",
