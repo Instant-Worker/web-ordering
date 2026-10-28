@@ -61,6 +61,19 @@ export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 /** The PM's rule of 20 Oct: an email promo's subject names no reward (`PROMO_SUBJECT_WORDS`; spam filters read it, and the reward belongs in the text). */
 export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan harga, atau gratis. Sebut hadiahnya di isi pesan.";
 
+/** An amount of money or a percent at the start of a text: "20%", "10rb", "50 ribu", "1 juta", "25k", "Rp 10.000", "rp10.000". */
+const AMOUNT_START = /^(?:rp\.?\s?\d|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
+
+/** What follows each place `word` stands as a whole word in `text`. */
+function wordsFollowedBy(text: string, word: string): string[] {
+  const after: string[] = [];
+  const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push(text.slice(at + word.length));
+  }
+  return after;
+}
+
 /**
  * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
  * any case and inside a longer word ("Diskonnya", "berhadiah"), or a variable that writes the reward or
@@ -73,8 +86,10 @@ export function promoSubjectError(subject: string | null): string | null {
   const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   const joined = words.join(" ");
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
-  // "Potongan 20%" or "Potongan Rp10.000" names the reward; "Potongan ayam kampung" does not.
-  const amountAfter = words.some((word, i) => (PROMO_SUBJECT_BEFORE_AMOUNT as readonly string[]).includes(word) && /^(rp)?\d/.test(words[i + 1] ?? ""));
+  // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
+  // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent (Hermes on #675).
+  const spaced = text.toLowerCase().replace(/\s+/g, " ");
+  const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => AMOUNT_START.test(rest.replace(/^[^\p{L}\p{N}]+/u, ""))));
   const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
   return reward || named ? PROMO_SUBJECT_REFUSED : null;
 }
