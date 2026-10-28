@@ -95,7 +95,7 @@ describe("the promo screen before Kirim (#587 item 8, QA uji-574-576-581 576-1)"
   const ui = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
 
   it("greets nobody when the group has nobody to send to", () => {
-    expect(ui).toMatch(/audience === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
+    expect(ui).toMatch(/audience === 0 && group.tests === 0 && !sendAt \? \(\s*<p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima\.<\/p>/);
     // The name in the preview comes from the picked group, not from any customer of the merchant.
     expect(ui).toContain("nama: group.sampleName ?? screen.sample.nama");
     expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_lib/promo.ts", "utf8")).toContain("sampleName: await previewName(crm, merchantId, rules, now)");

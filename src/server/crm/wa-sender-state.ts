@@ -185,6 +185,21 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
   return picked;
 }
 
+/**
+ * Gives back a promo turn whose message was held without reaching WhatsApp: a test copy to an address
+ * off the owner's test list (ADR-079). The day's count goes down by one and the next promo may go now;
+ * nothing was sent, so no gap is owed. Only today's count, never below zero.
+ */
+export async function returnPromoTurn(db: CrmConn, guard: WhatsAppGuard, now: Date): Promise<void> {
+  await db
+    .updateTable("crm_whatsapp_senders")
+    .set((eb) => ({ promo_count: eb("promo_count", "-", 1), next_promo_at: now, updated_at: now }))
+    .where("sender_key", "=", guard.senderKey)
+    .where(sql<boolean>`promo_day = ${localDay(now, CRM_TIME_ZONE)}::date`)
+    .where("promo_count", ">", 0)
+    .execute();
+}
+
 export type WhatsAppOutcome = "sent" | "failed" | "session_down";
 
 /**

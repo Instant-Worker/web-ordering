@@ -1234,9 +1234,12 @@ async function redeemVoucherOnOrder(
   const context = await voucherContext(crm, input);
   if (!context.ok) throw new GuestOrderError("voucher_unavailable", context.message, { reason: context.code });
   const phone = input.member!.phone;
+  // Not `realOnly` (ADR-079): this is the member's own number, and only an unusable number finds nobody.
   const customerId =
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
-    (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))!.customerId;
+    (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))?.customerId ??
+    null;
+  if (!customerId) throw new GuestOrderError("voucher_unavailable", "Nomor HP tidak valid untuk memakai voucher.", { reason: "no_member" });
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now, stampRewardOnSale(trx, input.merchantId, input.storeId));
   // Paid online first: held as long as the payment runs. Paid at the till or on the table bill: held
   // until Counter takes the money, for the store's payment timeout plus a business day at most (QA C1

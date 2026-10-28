@@ -94,6 +94,19 @@ export interface EmailSender {
 /** The ordering side's answer to "who sends this merchant's email", asked once per merchant per run. */
 export type EmailSenderLookup = (merchantId: string) => Promise<EmailSender>;
 
+/**
+ * The owner's test list (ADR-079): the only addresses a test customer is ever written to. It is not a
+ * CRM list: the WhatsApp numbers on the daily summary that agreed to receive messages, and the email
+ * addresses of the merchant's Owner accounts. Phones in E.164, emails lowercased.
+ */
+export interface TestList {
+  phones: ReadonlySet<string>;
+  emails: ReadonlySet<string>;
+}
+
+/** The platform's answer to "where may this merchant's test customers be written to", once per merchant per run. */
+export type TestListLookup = (merchantId: string) => Promise<TestList>;
+
 /** A dish as the menu offers it at one store and channel right now, for recommendations. */
 export interface CatalogDish {
   id: string;

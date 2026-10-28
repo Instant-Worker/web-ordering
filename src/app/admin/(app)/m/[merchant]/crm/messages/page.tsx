@@ -202,6 +202,8 @@ function CampaignRow({
             ]}
           />
         )}
+        {/* Test copies are not guests: kept out of every number above and said apart (ADR-079). */}
+        {campaign.testAddressesSent > 0 && <p className="admin-muted">Salinan uji terkirim ke {formatNumber(campaign.testAddressesSent)} alamat uji</p>}
         {showResults && report && campaign.startedAt && <ReportView report={report} />}
         <p className="admin-muted">
           {campaign.holdoutPercent > 0 && (!campaign.startedAt || c.holdout > 0)

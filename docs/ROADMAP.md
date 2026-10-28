@@ -68,7 +68,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 | Flow dan kasus uji QA                                       | `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`, laporan di `/mnt/project-files/servana-qa/laporan/`         |
 | Pihak ketiga (tanpa nilai rahasia)                          | `/mnt/project-files/servana-integrasi/01-daftar-pihak-ketiga.md`                                                    |
 | CI dan deploy                                               | `/mnt/project-files/servana-ci/rencana.md`                                                                          |
-| Keputusan arsitektur (ADR-001 sampai ADR-077)               | `docs/DECISIONS.md`                                                                                                 |
+| Keputusan arsitektur (ADR-001 sampai ADR-079)               | `docs/DECISIONS.md`                                                                                                 |
 | Rencana per issue                                           | `docs/plans/`                                                                                                       |
 | Standar kerja tim                                           | `docs/principles/` (ADR-037), skill `.claude/skills/`                                                               |
 | Istilah                                                     | `docs/GLOSSARY.md`                                                                                                  |
@@ -140,6 +140,7 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
 | Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
 | WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
+| Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | PR #640: keputusan PM CRM soal salinan uji, temuan Hermes dan QA smoke sudah masuk; menunggu re-review Hermes  | 079             |
 
 **Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
 
@@ -166,7 +167,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Sisa 2A: #598 dan #595 di PR #634 (menunggu QA), #603 (Counter Android).
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang (kartu "Tambah hadiah" di Poin & hadiah). Ini satu-satunya target klik yang gagal di uji ulang 21 Okt. Digabung lewat PR #633 (28 Okt 2026, Hermes APPROVED, QA smoke lulus); tinggal uji klik ulang PM CRM dan uji prod QA.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
-5. Tahap 5: promo email, lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC).
+5. Tahap 5: pelanggan uji (#639, bagian 1 #630) dulu, lalu promo email, lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC).
 6. Uji persona CRM berikutnya di prod untuk tahap 2 dan 3, plus QA T-STU-16b-39 (penyamaran data untuk Manajer).
 7. #612 kolom HP staf.
 8. Tahap 4 (#406) dan tahap 6 bersama Fase 2.
@@ -311,6 +312,8 @@ Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat k
 | 21 Okt  | WhatsApp hanya lewat OpenWA, termasuk promo; kode Qontak dan Meta dihapus                                                                           | Owner            |
 | 21 Okt  | Promo WA anti-blokir: kirim bertahap, maksimal 200 per hari, 09.00 sampai 20.00, berhenti sendiri bila banyak gagal, balasan BERHENTI mencabut izin | PM CRM (ADR-071) |
 | 21 Okt  | Uji WA sungguhan hanya ke nomor uji owner                                                                                                           | Owner            |
+| 28 Okt  | Pelanggan uji di Studio: hanya Owner yang menambah, tidak masuk angka CRM, pesan hanya ke nomor atau email di daftar uji owner                     | PM CRM (ADR-079) |
+| 28 Okt  | Salinan promo ke pelanggan uji tetap dikirim, teks sama tanpa label; tidak dihitung di "Terkirim", jangkauan, batas promo, dan hasil; ikut batch pertama dan aturan WA | PM CRM (ADR-079) |
 | -       | Template pesan modern dan bisa diedit per merchant                                                                                                  | Owner            |
 
 ### Keputusan PM CRM secara rinci
@@ -384,9 +387,9 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 038 sampai 050 | Mode pesan khusus, banner, panggil pelayan, feedback, nama EN, pre-order, promo, reservasi, kartu gosok, multi-brand, `effective_store_settings`                                               |
 | 051 sampai 059 | Resep, laba rugi, anomali, ringkasan WA, EDC, grup pilihan bersama, PIN manajer, pesanan uji, cabang satu layar                                                                                |
 | 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
-| 069 sampai 077 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan                                              |
+| 069 sampai 079 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan, perubahan terkecil (ponytail), pelanggan uji |
 
-Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 72.
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 74.
 
 ## 11. Progres saat ini (27 Okt 2026)
 
@@ -398,6 +401,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #640 | Pelanggan uji di Studio (Closes #639, Refs #630): owner menambah pelanggan uji; tidak masuk angka CRM, kelompok, unduhan, saran, voucher, dan hasil promo; pesan hanya ke nomor atau email di daftar uji owner. Salinan promo ke pelanggan uji dikirim bersama batch pertama, tidak dihitung di "Terkirim" (baris "Salinan uji terkirim ke N alamat uji"), ikut batas harian dan jam kirim WA (keputusan PM CRM 28 Okt). Migrasi 0100, ADR-079 | lihat PR | do-not-merge | QA smoke lulus di `dd866b50`; perbaikan T2, T3 dan tiga minor Hermes di push berikutnya; tinggal re-review Hermes dan QA smoke ulang |
 | #633 | Kartu "Tambah hadiah" di Poin & hadiah: hadiah item gratis untuk poin dalam 3 ketukan atau kurang (Closes #558). Tanpa migrasi | digabung 28 Okt 2026 | merged | Hermes APPROVED di `721d3b3a`, QA smoke lulus. Tinggal uji klik ulang PM CRM dan uji prod QA |
 | #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | digabung 28 Okt 2026 | merged | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Hermes APPROVED di `e5f012f5`, regresi QA lulus. Tinggal uji prod QA. Gap diketahui: pesanan sebelum 0099 yang diverifikasi kode di kasir tetap NULL (ADR-077) |
 | #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #627 (di PR #634), #628 |
@@ -554,8 +558,9 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 
 ### Penomoran
 
-- Main: migrasi sampai `0099` (0098 dan 0099 dari #610), ADR sampai `ADR-077`.
-- Berikutnya `0100` dan `ADR-078`. Cek main dan PR terbuka sebelum mengambil nomor.
+- Main: migrasi sampai `0099` (0098 dan 0099 dari #610), ADR sampai `ADR-078` (ponytail).
+- PR #640 (pelanggan uji, #639) memakai `0100` dan `ADR-079`.
+- Berikutnya `0101` dan `ADR-080`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 
 ### Menyiapkan worker engineering

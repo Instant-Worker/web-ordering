@@ -136,6 +136,11 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
         <div>
           <h1 style={{ marginBottom: 4 }}>{erased ? "Data dihapus" : (customer.name ?? "Tanpa nama")}</h1>
           <p className="crm-summary-meta">
+            {customer.isTest && (
+              <span className="crm-chip" style={{ "--chip": "var(--crm-warm)" } as CSSProperties} title="Tidak masuk laporan. Pesan hanya ke alamat di daftar uji.">
+                Pelanggan uji
+              </span>
+            )}
             {!stampMode && customer.tier && <span className="crm-chip" style={{ "--chip": customer.tier.color } as CSSProperties}>{customer.tier.name}</span>}
             {customer.identities.map((identity) => (
               <span key={identity.id}>

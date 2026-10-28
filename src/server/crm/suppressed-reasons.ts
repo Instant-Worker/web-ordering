@@ -15,6 +15,8 @@ export const SUPPRESSED_REASON_CODES = [
   "email_bounced",
   "email_complained",
   "promo_expired",
+  // A test customer's address that is not on the owner's test list (ADR-079).
+  "test_customer",
 ] as const;
 
 export type SuppressedReason = (typeof SUPPRESSED_REASON_CODES)[number];

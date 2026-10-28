@@ -13,7 +13,10 @@ import { crmDb } from "@/server/crm/db";
 import { REPORT_EXPORT_LIMIT, exportIsCapped } from "@/server/crm/member-report";
 import { listTiers } from "@/server/crm/program";
 import { liveStampCounts } from "@/server/crm/stamps";
-import { ensureMerchantProgram } from "@/server/crm-bridge";
+import { ensureMerchantProgram, loadTestList } from "@/server/crm-bridge";
+import { isOwner } from "@/server/anomaly/shifts";
+import { listTestCustomers } from "@/server/crm/test-customers";
+import { TestCustomers } from "../_ui/TestCustomers";
 import { ListLoyaltyCells, ListLoyaltyHead, PanelLoyaltyFacts } from "../_ui/LoyaltyFacts";
 import { avatarColor, customerSummary, formatAgo, formatDate, formatIdr, formatNumber, initials } from "../_ui/format";
 
@@ -56,11 +59,14 @@ export default async function CustomersPage({
   // The programme is read first because it decides what "Poin terbanyak" means: in stamp mode the
   // column shows live stamps, so the ordering must be the live count too (#574 review).
   const listSort = stampMode && sort === "points" ? "stamps" : sort;
-  const [result, mayExport, panelCustomer] = await Promise.all([
+  const [result, mayExport, panelCustomer, owner] = await Promise.all([
     listCustomers(crm, access.merchantId, { search: query.q, tierId, sort: listSort, page, pageSize: 25, scope: storeScope, filter, contact: view }),
     customerExportAllowed(access),
     panelId ? getCustomer(crm, access.merchantId, panelId, new Date(), storeScope, view) : Promise.resolve(null),
+    access.membershipId ? isOwner(getDb(), access.merchantId, access.membershipId) : Promise.resolve(false),
   ]);
+  // Test customers (ADR-079) are the whole merchant's, so the Owner's of every store: nobody else sees the form or the list.
+  const tests = owner && !storeScope ? await Promise.all([listTestCustomers(crm, access.merchantId), loadTestList(getDb(), access.merchantId)]) : null;
   const panel = panelCustomer && panelCustomer.status !== "merged" ? panelCustomer : null;
   const live = stampMode
     ? await liveStampCounts(crm, access.merchantId, [...result.items.map((c) => c.id), ...(panel ? [panel.id] : [])], new Date())
@@ -255,6 +261,8 @@ export default async function CustomersPage({
           {page < pages ? <Link href={link(page + 1)}>Berikutnya →</Link> : <span />}
         </nav>
       )}
+
+      {tests && <TestCustomers slug={slug} customers={tests[0]} list={tests[1]} />}
     </>
   );
 }

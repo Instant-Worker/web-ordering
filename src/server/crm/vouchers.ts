@@ -7,6 +7,7 @@ import { CrmError } from "./errors";
 import { debitPoints } from "./points";
 import { ensureProgram } from "./program";
 import { assertCustomerInScope, checkKnownIds, programInScope, type StoreScope } from "./scope";
+import { notTestCustomer } from "./test-customers";
 
 export const DISCOUNT_TYPES = ["percent", "amount", "free_dish"] as const;
 export type DiscountType = (typeof DISCOUNT_TYPES)[number];
@@ -124,13 +125,16 @@ export async function listVoucherPrograms(db: CrmConn, merchantId: string, scope
   const usedAt = stores
     ? sql`AND EXISTS (SELECT 1 FROM crm_orders so WHERE so.merchant_id = r.merchant_id AND so.source_order_id = r.source_order_id AND so.store_id = ANY(${stores}::uuid[]))`
     : sql``;
+  // A test customer's vouchers are in none of the numbers (ADR-079).
+  const issuedReal = notTestCustomer(merchantId, "v.customer_id");
+  const usedReal = notTestCustomer(merchantId, "r.customer_id");
   const rows = await db
     .selectFrom("crm_voucher_programs as p")
     .selectAll("p")
     .select([
-      sql<string>`(SELECT count(*) FROM crm_vouchers v WHERE v.program_id = p.id ${issuedTo})`.as("issued"),
-      sql<string>`(SELECT count(*) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' ${usedAt})`.as("used"),
-      sql<string>`(SELECT coalesce(sum(discount_amount), 0) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' ${usedAt})`.as(
+      sql<string>`(SELECT count(*) FROM crm_vouchers v WHERE v.program_id = p.id AND ${issuedReal} ${issuedTo})`.as("issued"),
+      sql<string>`(SELECT count(*) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' AND ${usedReal} ${usedAt})`.as("used"),
+      sql<string>`(SELECT coalesce(sum(discount_amount), 0) FROM crm_voucher_redemptions r WHERE r.program_id = p.id AND r.status = 'committed' AND ${usedReal} ${usedAt})`.as(
         "discount_total",
       ),
     ])

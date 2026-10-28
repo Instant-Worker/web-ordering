@@ -279,6 +279,7 @@ export interface CrmCustomers {
   first_order_at: Timestamp | null;
   full_name: string | null;
   id: Generated<string>;
+  is_test: Generated<boolean>;
   last_order_at: Timestamp | null;
   merchant_id: string;
   merged_into_id: string | null;
