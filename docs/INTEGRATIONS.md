@@ -167,7 +167,7 @@ Email uses Resend (`POST /emails`, `Idempotency-Key` set to the CRM message ID).
 Unsubscribe, footer and suppression (ADR-076, #535):
 
 - **Headers.** A promo email is sent with `headers` holding `List-Unsubscribe` (https) and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`. `from` is the merchant's name on `CRM_EMAIL_FROM`'s address, `reply_to` is `CRM_EMAIL_REPLY_TO`, and only `text` is sent (no `html` yet).
-- **Unsubscribe secret.** `CRM_UNSUBSCRIBE_SECRET` signs the unsubscribe links. Until it is set, and one of `STUDIO_BASE_URL`, `SITE_URL` or `ORDER_BASE_URL` is https (the first https one is used), promo email waits in the queue. Rotating it ends every link already sent, so rotate it only if it leaked.
+- **Unsubscribe secret.** `CRM_UNSUBSCRIBE_SECRET` signs the unsubscribe links. Until it is set, and one of `STUDIO_BASE_URL`, `SITE_URL` or `ORDER_BASE_URL` is https (the first https one is used), promo email waits in the queue. It also signs the 48-hour email confirmation links from Poin saya (ADR-080); without it Poin saya offers no email field. Rotating it ends every link already sent, so rotate it only if it leaked.
 - **Webhook.** In Resend's dashboard, add the endpoint `https://<host>/api/crm/email/resend` for `email.delivered`, `email.bounced` and `email.complained`, and put its signing secret (`whsec_…`) in `RESEND_WEBHOOK_SECRET`. Without it the endpoint answers 503 and nothing is suppressed automatically.
 - ASSUMPTION, from Resend's documentation and not yet seen on our account:
   - Resend passes both `List-Unsubscribe` headers through unchanged;

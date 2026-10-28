@@ -478,7 +478,7 @@ Gabungkan per tujuan, maksimal 5 PR terbuka.
 - **Counter:** #611 (panel Pelanggan saat bayar bill meja), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
   - #612 (prioritas rendah, setelah #605);
-  - #605 dan #540 (promo email), setelah #630 bagian (a). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima. Catatan "belum setuju promo" di Kirim promo menyebut tombol "Catat mau terima promo"; untuk kanal email tombol itu tidak ada lagi (ADR-080), jadi teksnya perlu versi email;
+  - #605 dan #540 (promo email), setelah #630 bagian (a). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima. Catatan "belum setuju promo" untuk kanal email sudah ada (`promoConsentNote(..., "email")`, ADR-080); #605 tinggal memakainya;
   - #577, #578, #580 (cek ulang dulu, sebagian sudah tertangani di #576 dan #593), #562, #504, #484, #394.
 - **Struk:** #598, #595 (PR #634).
 - **Studio:** #567, #572, #526, #447, #421, #422, #416, #507, #410, #262, #522.
