@@ -162,7 +162,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 
 **Urutan kerja CRM setelah owner bilang lanjut (PM CRM):**
 
-1. Selesaikan #610 (lanjutan 2B) dan #609 (minor CRM).
+1. Selesaikan #610 (lanjutan 2B). #609 (minor CRM) sudah digabung 28 Okt 2026.
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Selesaikan sisa 2A: #598, #603, #595.
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang. Ini satu-satunya target klik yang masih gagal di uji ulang 21 Okt.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
@@ -399,7 +399,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 | `15baafd3` | review:changes-requested, do-not-merge | QA M1: nomor yang sudah terbukti tidak boleh diganti tanpa bukti. Temuan mayor Hermes: `PosScreen` memegang `panelNumber` supaya "Simpan, bayar nanti" dan "Kirim ke meja" ikut membawanya. Minor Hermes: shift pemilik tanda perolehan, `ONLINE_PAYMENT_CHECK` |
-| #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter)                                                                                                                                  | cabang `claude/601-minors` | review:changes-requested, do-not-merge | Temuan review Hermes 5607208183 sudah dikerjakan di cabang (`SPACE_BEFORE_DOT` satu baris, lookahead `CLAUSE_ENDS`, tabel uji yang dihasilkan, minor kanal, tiga nit). Menunggu review ulang Hermes             |
+| #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #627, #628 |
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
@@ -437,7 +437,7 @@ Cara melanjutkan:
 
 ### Harus beres sebelum peluncuran Nostro
 
-1. Selesaikan dan merge #610 (#608) dan #609 (#601).
+1. Selesaikan dan merge #610 (#608). #609 (#601) sudah merged 28 Okt 2026.
 2. Jalankan QA putaran 3 untuk kasus yang terblokir di putaran 2 (341 kasus), termasuk cek Counter untuk PR #533 yang dilewati.
 3. Jalankan uji persona putaran 2 (#156).
 4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
