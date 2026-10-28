@@ -177,6 +177,39 @@ describe.skipIf(!testDatabaseUrl)("table bill earns once per payment (#611)", ()
     expect(sent.map((m) => m.body)).toEqual([`Saldo ${Number(now.points_balance)} poin, level ${now.name}.`]);
   });
 
+  const account = async (menu: Menu, minSpend: (rank: number) => number, body: string, trigger: "first_order" | "tier_upgraded") => {
+    const tiers = await listTiers(crm, menu.merchantId);
+    await saveTiers(crm, menu.merchantId, tiers.map((t) => ({ id: t.id, name: t.name, minSpend: minSpend(t.rank), earnMultiplier: t.earnMultiplier, benefits: null, color: t.color })));
+    const templateId = await saveTemplate(crm, menu.merchantId, null, { name: trigger, channel: "whatsapp", purpose: "transactional", subject: null, body, providerTemplateName: null });
+    await saveAutomation(crm, menu.merchantId, null, { name: trigger, trigger, days: 0, templateId, voucherProgramId: null, cooldownDays: 0, isActive: true });
+    return { templateId, level: (rank: number) => tiers.find((t) => t.rank === rank)!.name };
+  };
+
+  it("B5 a level crossed on spend alone, with no point moving, is named too (Hermes on #669)", async () => {
+    const menu = await seedMerchant(db, "bill-pesan-level-belanja");
+    // Rp50.000 a point: Rp20.000 and Rp40.000 both earn 0, but Rp40.000 crosses a level at Rp30.000.
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 50_000 });
+    const { templateId, level } = await account(menu, (rank) => (rank === 0 ? 0 : 30_000 * rank ** 3), "Saldo {{poin}} poin, level {{tier}}.", "first_order");
+    const phone = nextPhone();
+    const bill = randomUUID();
+    await apply(proven(menu, bill, phone, 0), at(30));
+    await apply(proven(menu, bill, phone, 5), at(30));
+    const sent = await crm.selectFrom("crm_messages").select("body").where("template_id", "=", templateId).execute();
+    expect(sent.map((m) => m.body)).toEqual([`Saldo 0 poin, level ${level(1)}.`]);
+  });
+
+  it("B5 a level-up message keeps the level it was queued for; the next level queues its own (Hermes on #669)", async () => {
+    const menu = await seedMerchant(db, "bill-pesan-naik-level");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
+    // Round 1 (Rp20.000) reaches the second level, the bill (Rp60.000) the third.
+    const { templateId, level } = await account(menu, (rank) => [0, 15_000, 50_000, 5_000_000][rank] ?? 9_000_000 * rank, "Sekarang level {{tier}}.", "tier_upgraded");
+    const phone = nextPhone();
+    const bill = randomUUID();
+    for (const minute of [0, 5, 10]) await apply(proven(menu, bill, phone, minute), at(30));
+    const sent = await crm.selectFrom("crm_messages").select("body").where("template_id", "=", templateId).orderBy("created_at").orderBy("body").execute();
+    expect(sent.map((m) => m.body).sort()).toEqual([`Sekarang level ${level(1)}.`, `Sekarang level ${level(2)}.`].sort());
+  });
+
   it("B5 guard: a message the sender already claimed keeps the text it is being sent with", async () => {
     const menu = await seedMerchant(db, "bill-pesan-terkirim");
     await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
