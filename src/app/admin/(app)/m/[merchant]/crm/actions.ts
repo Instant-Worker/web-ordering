@@ -341,7 +341,10 @@ export async function setConsentAction(slug: string, customerId: string, _prev: 
     await assertCustomerInScope(crm, merchantId, customerId, storeScope);
     const channel = text(formData, "channel");
     if (channel !== "whatsapp" && channel !== "email") throw new InputError("Pilih WhatsApp atau email.");
-    const changed = await recordConsent(crm, merchantId, customerId, channel, text(formData, "granted") === "true", "studio", access.membershipId);
+    const granted = text(formData, "granted") === "true";
+    // Email promos need the guest's own confirmation from the link in Poin saya (#630, ADR-080); staff can only record a stop.
+    if (channel === "email" && granted) throw new InputError("Izin promo email hanya dari pelanggan sendiri: isi email di Poin saya lalu buka tautan konfirmasi.");
+    const changed = await recordConsent(crm, merchantId, customerId, channel, granted, "studio", access.membershipId);
     if (changed) await refreshReadySuggestions(crm, merchantId);
   });
 }
