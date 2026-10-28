@@ -148,7 +148,14 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
             <p className="admin-muted">Hanya pemilik atau staf yang mengelola semua cabang yang bisa menyalakannya.</p>
           )}
           <p className="crm-starter-own">
-            {card.ownLine} {card.canApply && <Link href={settingsHref}>Atur sendiri</Link>}
+            {/* Someone who can only read gets the way to the rules, not the invitation to set them. */}
+            {card.canApply ? (
+              <>
+                {card.ownLine} <Link href={settingsHref}>Atur sendiri</Link>
+              </>
+            ) : (
+              <Link href={settingsHref}>Lihat pengaturan</Link>
+            )}
           </p>
         </section>
       )}

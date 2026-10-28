@@ -791,8 +791,8 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         // The text names the bill and its total, not the carrier order's number and Rp40.000 (QA M1 on #634).
         const orderNo = (await db.selectFrom("orders").select("order_no").where("id", "=", second).executeTakeFirstOrThrow()).order_no;
         const text = (await receipts(second))[0].body as string;
-        expect(text).toContain("bill Meja");
-        expect(text).toContain("3 pesanan");
+        // The whole default sentence reads well, with no doubled noun.
+        expect(text).toMatch(/^Makasih sudah mampir ke .+! Struk pesanan Meja \S+, 3 kali pesan \(Rp120\.000\) bisa dilihat di http\S+ ya\.$/);
         expect(text).toContain("Rp120.000");
         expect(text).not.toContain("Rp40.000");
         expect(text).not.toContain(orderNo);

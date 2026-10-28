@@ -164,7 +164,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
         )}
         {levels && (
           <p className="crm-levels-line">
-            {levels} {canStartProgram && <Link href={`${base}/program`}>Atur level</Link>}
+            {levels} <Link href={`${base}/program`}>{canStartProgram ? "Atur level" : "Lihat level"}</Link>
           </p>
         )}
       </section>

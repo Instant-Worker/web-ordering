@@ -27,7 +27,7 @@ export const STYLE_VARIABLES = {
   points_expiring: [NAMA, CABANG, { key: "poin_hangus", label: "Poin hangus" }, { key: "berlaku_sampai", label: "Berlaku sampai" }, { key: "poin", label: "Saldo poin" }],
   tier_upgraded: [NAMA, CABANG, { key: "tier", label: "Level" }, { key: "poin", label: "Saldo poin" }],
   // The digital receipt (#402): no name, since the cashier often types only the number.
-  receipt: [CABANG, { key: "no_pesanan", label: "Nomor pesanan" }, { key: "total", label: "Total" }, { key: "link", label: "Link struk" }],
+  receipt: [CABANG, { key: "no_pesanan", label: "Nomor pesanan / bill meja" }, { key: "total", label: "Total" }, { key: "link", label: "Link struk" }],
 } as const satisfies Record<string, readonly StyleVariable[]>;
 
 export type StyleVariableSet = keyof typeof STYLE_VARIABLES;

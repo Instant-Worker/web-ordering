@@ -110,7 +110,7 @@ export async function dueReceipts(
 }
 
 
-/** "bill Meja 1, 3 pesanan" and the bill's total, as the WhatsApp text names the bill (orders that went ahead, no test order). */
+/** "Meja 1, 3 kali pesan" and the bill's total, as the WhatsApp text names the bill (orders that went ahead, no test order). */
 async function billLabel(db: Kysely<DB>, storeId: string, sessionId: string): Promise<{ label: string; total: number } | undefined> {
   const session = await db
     .selectFrom("table_sessions as t")
@@ -127,7 +127,7 @@ async function billLabel(db: Kysely<DB>, storeId: string, sessionId: string): Pr
     .where("is_test", "=", false)
     .where("status", "<>", "cancelled")
     .executeTakeFirstOrThrow();
-  return { label: `bill Meja ${session.code}, ${Number(count.n)} pesanan`, total: Number(session.grand_total) };
+  return { label: `Meja ${session.code}, ${Number(count.n)} kali pesan`, total: Number(session.grand_total) };
 }
 
 /**

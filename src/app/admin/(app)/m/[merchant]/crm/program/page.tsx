@@ -134,7 +134,7 @@ export default async function ProgramPage({
       </header>
 
       <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
-      <PointsReward slug={slug} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
+      <PointsReward slug={slug} canWrite={canWrite} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
@@ -286,11 +286,9 @@ export default async function ProgramPage({
       <section className="crm-card crm-section crm-rise" style={{ "--i": 2 } as CSSProperties}>
         <header>
           <h2>Voucher: potongan untuk pelanggan tertentu</h2>
-          {canWrite && (
-            <Link href={`${base}/vouchers`} className="admin-button admin-button-link">
-              Atur voucher
-            </Link>
-          )}
+          <Link href={`${base}/vouchers`} className="admin-button admin-button-link">
+            {canWrite ? "Atur voucher" : "Lihat voucher"}
+          </Link>
         </header>
         <p className="admin-muted">
           {program.mode === "stamps" ? "Voucher sambutan dan hadiah ulang tahun." : "Voucher sambutan, hadiah ulang tahun, atau hadiah yang ditukar dengan poin."}
