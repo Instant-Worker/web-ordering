@@ -1315,15 +1315,23 @@ export async function fire(
 
 /**
  * A table bill earns once, rebalanced as each of its rounds is applied (#611, ADR-081), so a message
- * queued on an earlier round can name a balance from before the rest of the bill counted (QA #664).
- * The customer's messages not yet handed to a provider that used {{poin}} are filled again with the
- * balance now. Only when the queued text is what its template gives with the stored values: a text the
- * owner edited since, or a style's fallback, stays as it was queued.
+ * queued on an earlier round can name the account as it was before the rest of the bill counted (QA
+ * #664). The customer's messages not yet handed to a provider are filled again with the account now:
+ * {{poin}} and {{tier}}, read from the customer row as enqueueMessage reads them (Hermes on #666). Only
+ * when the queued text is what its template gives with the stored values: a text the owner edited
+ * since, a style's fallback, or a style whose catalogue default changed since it was queued matches
+ * none, and stays as it was queued, stale balance included; deliberate, never a guess at the text.
  */
-export async function refreshQueuedPoints(trx: CrmTx, merchantId: string, customerId: string): Promise<number> {
-  const customer = await trx.selectFrom("crm_customers").select("points_balance").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
+export async function refreshQueuedAccount(trx: CrmTx, merchantId: string, customerId: string): Promise<number> {
+  const customer = await trx
+    .selectFrom("crm_customers as c")
+    .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
+    .select(["c.points_balance", "t.name as tier_name"])
+    .where("c.merchant_id", "=", merchantId)
+    .where("c.id", "=", customerId)
+    .executeTakeFirst();
   if (!customer) return 0;
-  const poin = new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance));
+  const account = { poin: new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance)), tier: customer.tier_name ?? "" };
   const rows = await trx
     .selectFrom("crm_messages as m")
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "m.template_id").onRef("t.merchant_id", "=", "m.merchant_id"))
@@ -1338,8 +1346,10 @@ export async function refreshQueuedPoints(trx: CrmTx, merchantId: string, custom
   let refreshed = 0;
   for (const row of rows) {
     const vars = storedVariables(row.variables);
-    if (!vars || vars.poin === undefined || vars.poin === poin) continue;
-    const now = { ...vars, poin };
+    if (!vars) continue;
+    const changed = (Object.keys(account) as (keyof typeof account)[]).filter((key) => vars[key] !== undefined && vars[key] !== account[key]);
+    if (!changed.length) continue;
+    const now = { ...vars, ...Object.fromEntries(changed.map((key) => [key, account[key]])) };
     const text = effectiveStyleText({ ...row, subject: row.template_subject, body: row.template_body });
     const fallback = row.style_key ? findStyle(row.style_key) : null;
     const source = [{ subject: row.template_subject, body: row.template_body }, text, ...(fallback ? [fallback] : [])].find((t) => renderTemplate(t.body, vars) === row.body);
