@@ -62,6 +62,8 @@ export interface OrderPage {
   look: { brand: Brand | null; baseTheme: TenantTheme };
   /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
   staleChoice: boolean;
+  /** The table QR does not resolve (rotated, switched off, malformed): the page says so and takes no order (#647). */
+  staleTable: boolean;
 }
 
 export type GuestChannel = "dine_in" | "takeaway";
@@ -94,6 +96,8 @@ export const defaultTheme: TenantTheme = {
 };
 
 const QR_TOKEN = /^[A-Za-z0-9_-]{1,64}$/;
+/** Stands for a table QR whose token is malformed. Generated tokens are 22 characters, so none can match it. */
+const DEAD_QR_TOKEN = "-";
 const STORE_CODE = /^[A-Za-z0-9_-]{1,32}$/;
 const MODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -103,7 +107,8 @@ const MODE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  */
 export function parseEntryRequest(params: URLSearchParams): EntryRequest {
   const token = params.get("t");
-  if (token !== null) return QR_TOKEN.test(token) ? { kind: "table", qrToken: token } : { kind: "none" };
+  // A `t` that is not a token (cut off, mistyped) is still a table QR that resolves to nothing, never the plain link (#647).
+  if (token !== null) return { kind: "table", qrToken: QR_TOKEN.test(token) ? token : DEAD_QR_TOKEN };
   const storeCode = params.get("store");
   if (storeCode === null || !STORE_CODE.test(storeCode)) return { kind: "none" };
   const modeId = params.get("mode");
@@ -180,6 +185,8 @@ export interface ResolvedEntry extends OrderEntry {
   mode: { id: string; name: string; formTemplateId: string } | null;
   /** The guest picked a store that is no longer open to guests; `storeId` is a fallback, not their pick. */
   staleChoice?: boolean;
+  /** With `staleChoice`: the link was a table QR. The guest is told to ask for a new QR, never moved to the plain link (#647). */
+  staleTable?: true;
   /** A table QR at a store whose dine in runs on the counter QR: the store's link, on purpose without the table. */
   tableQrAtCounter?: true;
 }
@@ -233,7 +240,8 @@ export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: 
         mode: null,
       };
     }
-    return staleLink(db, merchantId);
+    const stale = await staleLink(db, merchantId);
+    return stale && { ...stale, staleTable: true };
   }
 
   if (request.kind === "store") {
@@ -817,5 +825,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     landing: pickLanding({ request, viaPicker: false, landing: layout.landing }),
     look: { brand, baseTheme },
     staleChoice: entry.staleChoice === true,
+    staleTable: entry.staleTable === true,
   };
 }

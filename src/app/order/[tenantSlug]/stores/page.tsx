@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { BrandBackLink, BrandPicker, BrandScope } from "@/components/ordering/BrandPicker";
+import { StaleTableQr } from "@/components/ordering/StaleTableQr";
 import { StorePicker } from "@/components/ordering/StorePicker";
 import { getDb } from "@/server/db/client";
 import { brandKey, guestBrandChoice, guestBrandStyle, loadGuestBrands } from "@/server/order/brand-choice";
@@ -16,6 +17,8 @@ export default async function StoresPage({
   const { tenantSlug } = await params;
   const page = await getOrderPage(tenantSlug);
   if (!page) notFound();
+  // Picking a store here would turn a dead table QR into a walk-in order (#647).
+  if (page.staleTable) return <StaleTableQr />;
   // Only a merchant with more than one store open to guests has a store to pick (the demo menu has one);
   // with one left, say after a store closed while the guest had the menu open, the menu is the answer.
   if (!page.entry.canSwitchStore) redirect(`/order/${encodeURIComponent(tenantSlug)}/menu`);

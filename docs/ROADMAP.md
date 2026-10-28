@@ -449,7 +449,8 @@ Cara melanjutkan:
 3. Jalankan uji persona putaran 2 (#156).
 4. Perbaiki bug order tamu yang berisiko salah cabang atau hilang item:
    - #417: checkout di tab lain pindah cabang.
-   - #409: link bawa pulang lama membuka cabang lain.
+   - #409: link bawa pulang lama membuka cabang lain. Link toko atau mode yang basi kembali ke pilihan cabang (#644, #645).
+   - #647: QR meja yang tidak berlaku jangan jadi pesanan tanpa meja. Sejak #645 tamu dialihkan ke link polos dan bisa memesan bawa pulang sambil duduk di meja. Sekarang halaman menu, keranjang, checkout dan pilihan cabang berhenti di kalimat "QR meja ini sudah tidak aktif. Minta QR baru ke kasir."; QR meja yang rusak (token terpotong) diperlakukan sama.
    - #390: dua tab di meja yang sama saling menimpa.
    - #376: ketuk dua kali menambah item dua kali.
    - #487: ganti cara pesan di tab lain.
