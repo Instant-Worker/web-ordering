@@ -278,7 +278,7 @@ export async function attachOrderNumber(
     );
   }
   if (previous && input.replace !== true) {
-    throw new CounterError("invalid_state", `Pesanan ini sudah memakai nomor ${previous}. Ganti nomor di pesanan ini?`, { reason: "replace_confirm", current: previous });
+    throw new CounterError("invalid_state", `Pesanan ini sudah memakai nomor ${previous}. ${REPLACE_QUESTION}`, { reason: "replace_confirm", current: previous });
   }
   // The order's CRM trigger announces the change, so the relay credits the new number.
   await ctx.db.updateTable("orders").set({ customer_phone: phone, customer_phone_origin: "cashier" }).where("id", "=", order.id).execute();
@@ -698,6 +698,8 @@ async function redeemable(ctx: CounterContext, orderId: string) {
 }
 
 /** Why a second member voucher is refused, wherever the till asks. */
+/** The question a replace_confirm refusal ends on; docs/COUNTER_API.md quotes it. */
+export const REPLACE_QUESTION = "Ganti nomor di pesanan ini?";
 export const ONE_VOUCHER_REFUSAL = "Pesanan ini sudah memakai voucher pelanggan. Satu voucher per pesanan.";
 
 /** Why a member voucher waits while the order carries a bill promo (ADR-035). Quoted in docs/COUNTER_API.md. */

@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 describe("docs/COUNTER_API.md quotes the code's own sentences", async () => {
-  const { BILL_PROMO_REFUSAL, ONE_VOUCHER_REFUSAL, cashierRefusal, pointsShortRefusal } = await import("@/server/counter/member");
+  const { BILL_PROMO_REFUSAL, ONE_VOUCHER_REFUSAL, REPLACE_QUESTION, cashierRefusal, pointsShortRefusal } = await import("@/server/counter/member");
   const { APPROVAL_BASKET_CHANGED_MESSAGE, APPROVAL_OTHER_ACTION_MESSAGE } = await import("@/server/counter/approvals");
   const { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE } = await import("@/server/counter/refunds");
   const { releasedHoldsNote } = await import("@/lib/counter/member-copy");
@@ -21,6 +21,7 @@ describe("docs/COUNTER_API.md quotes the code's own sentences", async () => {
   const code: Record<string, string> = {
     ONE_VOUCHER_REFUSAL,
     BILL_PROMO_REFUSAL,
+    REPLACE_QUESTION,
     pointsShortRefusal: named(pointsShortRefusal(N)),
     "cashierRefusal(min_spend)": named(cashierRefusal("min_spend", "", { subtotal: 2_222, minSpend: 1_111 })),
     APPROVAL_BASKET_CHANGED_MESSAGE,
