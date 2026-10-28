@@ -83,20 +83,18 @@ function branchTimeZone(lastStoreId: string | null, zones: StoreTimeZones | null
 }
 
 /**
- * The time zone of the customer's branch, for promo send hours: their latest order's store, else the
- * merchant's first; Jakarta without the guard's zones (the development fake, or WhatsApp off).
+ * The time zone of a customer's branch, for promo send hours, from their latest order's store
+ * (`lastStoreId`, read in the caller's own query), else the merchant's first; Jakarta without the
+ * guard's zones (the development fake, or WhatsApp off). Each merchant's zones are read once per
+ * lookup made, so one dispatch tick asks once per merchant, never once per message (Hermes on #673).
  */
-export async function customerTimeZone(db: CrmConn, guard: WhatsAppGuard | null, merchantId: string, customerId: string): Promise<string> {
-  if (!guard?.timeZones) return CRM_TIME_ZONE;
-  const last = await db
-    .selectFrom("crm_orders")
-    .select("store_id")
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "=", customerId)
-    .orderBy("ordered_at", "desc")
-    .limit(1)
-    .executeTakeFirst();
-  return branchTimeZone(last?.store_id ?? null, await guard.timeZones(merchantId));
+export function branchZones(guard: WhatsAppGuard | null): (merchantId: string, lastStoreId: string | null) => Promise<string> {
+  const zones = new Map<string, Promise<StoreTimeZones | null>>();
+  return async (merchantId, lastStoreId) => {
+    if (!guard?.timeZones) return CRM_TIME_ZONE;
+    if (!zones.has(merchantId)) zones.set(merchantId, guard.timeZones(merchantId));
+    return branchTimeZone(lastStoreId, await zones.get(merchantId)!);
+  };
 }
 
 /**
@@ -359,6 +357,26 @@ export function liveWhatsAppGuard(env: Record<string, string | undefined> = proc
  * zones, promos are "in hours" while any branch is, and resume when the first one opens. No zone given
  * reads Jakarta.
  */
+/** Where email promos stand against their send hours (ADR-082), for a promo held by them. */
+export interface EmailHoursView {
+  inHours: boolean;
+  resumeTomorrow: boolean;
+  /** The hour the next window opens, as Studio writes it ("09.00"). */
+  resumeAt: string;
+}
+
+/**
+ * The email promo send hours now, read the way the dispatcher reads them (QA N1 on #673): the branch
+ * zones while WhatsApp is live (its guard carries them), Jakarta otherwise. In hours while any branch is.
+ */
+export function emailSendHours(now: Date, timeZones: string | readonly string[] = CRM_TIME_ZONE, env: Record<string, string | undefined> = process.env): EmailHoursView {
+  const config = waGuardConfig(env);
+  const zones = liveWhatsAppGuard(env) ? [...new Set(typeof timeZones === "string" ? [timeZones] : timeZones)] : [CRM_TIME_ZONE];
+  if (!zones.length) zones.push(CRM_TIME_ZONE);
+  const resume = zones.map((zone) => nextSendStart(config, now, zone)).reduce((first, next) => (next.at < first.at ? next : first));
+  return { inHours: zones.some((zone) => inSendHours(config, now, zone)), resumeTomorrow: resume.tomorrow, resumeAt: `${String(config.hours[0]).padStart(2, "0")}.00` };
+}
+
 export async function promoGate(
   db: CrmConn,
   now: Date,

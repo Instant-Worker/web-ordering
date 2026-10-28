@@ -203,7 +203,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
       orderUrl: "https://pesan.servana.example.id/order/nostro",
     });
     const rewardTemplate = async (subject: string) => {
-      const id = await saveTemplate(crm, menu.merchantId, null, { name: `Hadiah ${randomUUID().slice(0, 6)}`, channel: "email", purpose: "marketing", subject, body: "Halo {{nama}}, {{hadiah}}.", providerTemplateName: null });
+      const id = await saveTemplate(crm, menu.merchantId, null, { name: `Kabar ${randomUUID().slice(0, 6)}`, channel: "email", purpose: "marketing", subject, body: "Halo {{nama}}, {{hadiah}}.", providerTemplateName: null });
       await db.updateTable("crm_message_templates").set({ approval_status: "approved" }).where("id", "=", id).execute();
       return (await getTemplate(crm, menu.merchantId, id))!;
     };
@@ -230,19 +230,19 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
 
     it("sends the subject the message was queued with, not one edited after", async () => {
       const { customerId } = await customer();
-      const template = await rewardTemplate("Hadiah untuk {{nama}}");
+      const template = await rewardTemplate("Kabar untuk {{nama}}");
       await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `subject:${customerId}`, now: at(8), skipPromoCap: true }));
       const queued = await db.selectFrom("crm_messages").select(["id", "subject"]).where("dedupe_key", "=", `subject:${customerId}`).executeTakeFirstOrThrow();
-      expect(queued.subject).toBe("Hadiah untuk Kak");
+      expect(queued.subject).toBe("Kabar untuk Kak");
       await db.updateTable("crm_message_templates").set({ subject: "Subjek baru {{nama}}", body_edited_at: at(9) }).where("id", "=", template.id).execute();
       const sender = new Capture();
       await dispatchDueMessages(crm, sender, at(10), 100, { sender: branded(), env });
-      expect(sender.sent.find((m) => m.id === queued.id)?.subject).toBe("Hadiah untuk Kak");
+      expect(sender.sent.find((m) => m.id === queued.id)?.subject).toBe("Kabar untuk Kak");
     });
 
     it("puts the voucher on a code card, a Pesan sekarang button and the same unsubscribe page as the text", async () => {
       const { customerId } = await customer();
-      const template = await rewardTemplate("Hadiah untuk {{nama}}");
+      const template = await rewardTemplate("Kabar untuk {{nama}}");
       const programId = await program();
       await inTransaction(crm, (trx) =>
         enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `card:${customerId}`, now: at(11), skipPromoCap: true, voucherProgramId: programId }),
@@ -264,7 +264,7 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
       expect(html).toContain("Pesan sekarang");
       const page = /Berhenti terima email promo: (\S+)/.exec(sent.body)![1];
       expect(html).toContain(`href="${page}"`);
-      expect(html).toContain("<title>Hadiah untuk Kak</title>");
+      expect(html).toContain("<title>Kabar untuk Kak</title>");
     });
 
     it("gives an account email the HTML too, with no unsubscribe link and no order button", async () => {

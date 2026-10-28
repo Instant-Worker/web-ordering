@@ -92,12 +92,18 @@ export const SUPPRESSED_REASONS: Record<SuppressedReason, string> = {
   email_complained: "alamat email menandai kami spam",
   promo_expired: "kedaluwarsa, tidak dikirim",
   test_customer: "pelanggan uji, alamat tidak ada di daftar uji",
-  email_unconfirmed: "email belum dikonfirmasi pelanggan",
+  email_unconfirmed: "punya email tapi belum dikonfirmasi",
 };
 
 /** The label for a stored reason; a value from before a reason was named shows as it is. */
 export function suppressedReasonLabel(reason: string): string {
   return (SUPPRESSED_REASONS as Record<string, string | undefined>)[reason] ?? reason;
+}
+
+/** Why a promo's "Tidak dikirim" were not sent, one reason each (QA N3 on #673): "Tidak dikirim: 88 tanpa nomor atau email · 3 tidak setuju terima promo." Null when none. */
+export function refusedLine(refusedBy: readonly { reason: string; n: number }[]): string | null {
+  const parts = refusedBy.filter((r) => r.n > 0).map((r) => `${new Intl.NumberFormat("id-ID").format(r.n)} ${suppressedReasonLabel(r.reason)}`);
+  return parts.length ? `Tidak dikirim: ${parts.join(" · ")}.` : null;
 }
 
 const dayMonth = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" });

@@ -98,9 +98,9 @@ describe("the promo screen counts guests, and says the test customers apart (QA 
     expect(promoRecipientsText(0, 2)).toBe("2 pelanggan uji");
     expect(promoRecipientsText(3, 2)).toBe("3 orang");
     expect(sheet).toMatch(/Promo dijadwalkan untuk \$\{promoRecipientsText\(result\.audience, result\.tests\)\}/);
-    expect(sheet).toMatch(/toast\.sending\(result\.campaignId, result\.audience, result\.tests\)/);
+    expect(sheet).toMatch(/toast\.sending\(result\.campaignId, result\.audience, result\.tests, channel\)/);
     const toast = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/SendToast.tsx", "utf8");
-    expect(toast).toMatch(/`Terkirim ke \$\{promoRecipientsText\(result\.recipients \|\| toast\.audience \|\| 0, toast\.tests\)\}/);
+    expect(toast).toMatch(/startedText\(promoRecipientsText\(result\.recipients \|\| toast\.audience \|\| 0, toast\.tests\), toast\.channel\)/);
     expect(toast).toMatch(/`Mengirim ke \$\{promoRecipientsText\(toast\.audience, toast\.tests\)\}…`/);
     // The member-voucher path never asserts identifyCustomer's result non-null (Hermes on #640).
     expect(readFileSync("src/server/order/place.ts", "utf8")).not.toMatch(/identifyCustomer\([^;]*\)\)!/);

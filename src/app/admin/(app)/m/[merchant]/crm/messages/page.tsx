@@ -48,10 +48,10 @@ import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
-import { campaignStatus, type PromoGate } from "../_lib/campaign-status";
-import { promoGate } from "@/server/crm/wa-sender-state";
+import { campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
+import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
-import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence } from "../_ui/format";
+import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine } from "../_ui/format";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
 
 const STAMP_HIDDEN_TEXTS = /^auto\.(points_expiring|tier_upgraded)\./;
@@ -135,6 +135,19 @@ function ReportView({ report }: { report: CampaignReport }) {
   );
 }
 
+const METER_COLOR: Record<CampaignMeterKey, string> = {
+  queued: "var(--crm-warn)",
+  sent: "var(--crm-accent)",
+  delivered: "var(--crm-good)",
+  read: "var(--crm-good)",
+  failed: "var(--crm-bad)",
+  refused: "var(--crm-muted)",
+  expired: "var(--crm-muted)",
+  capped: "var(--crm-muted)",
+  unconfirmed: "var(--crm-muted)",
+  holdout: "var(--crm-warm)",
+};
+
 /** `showResults` is false for staff limited to some stores: a campaign's numbers cover every store. */
 function CampaignRow({
   slug,
@@ -144,6 +157,7 @@ function CampaignRow({
   showResults,
   senderReady,
   gate,
+  emailHours,
   index,
 }: {
   slug: string;
@@ -154,11 +168,12 @@ function CampaignRow({
   /** Whether the promo's own channel has a sender. */
   senderReady: boolean;
   gate: PromoGate | null;
+  emailHours: EmailHoursView;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, senderReady, gate);
+  const status = campaignStatus(campaign, senderReady, gate, emailHours);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -186,22 +201,10 @@ function CampaignRow({
           <p className="admin-muted">Hasil promo mencakup pelanggan semua cabang, jadi hanya tampil untuk akun yang mengelola semua cabang.</p>
         )}
         {showResults && campaign.status !== "draft" && (
-          <Meters
-            rows={[
-              { label: "Menunggu dikirim", value: c.queued, display: formatNumber(c.queued), color: "var(--crm-warn)" },
-              { label: "Terkirim", value: c.sent, display: formatNumber(c.sent), color: "var(--crm-accent)" },
-              { label: "Sampai", value: c.delivered, display: formatNumber(c.delivered), color: "var(--crm-good)" },
-              { label: "Dibaca", value: c.read, display: formatNumber(c.read), color: "var(--crm-good)" },
-              { label: "Gagal", value: c.failed, display: formatNumber(c.failed), color: "var(--crm-bad)" },
-              { label: "Tidak dikirim", value: c.suppressed - c.expired, display: formatNumber(c.suppressed - c.expired), color: "var(--crm-muted)" },
-              // Stopped trying (#593): not a failure, and not a refusal either (#599).
-              { label: "Kedaluwarsa, tidak dikirim", value: c.expired, display: formatNumber(c.expired), color: "var(--crm-muted)" },
-              // Kept apart from refusals: the weekly limit protecting guests from too many promos.
-              { label: "Sudah dapat promo minggu ini", value: c.capped, display: formatNumber(c.capped), color: "var(--crm-muted)" },
-              { label: "Sengaja tidak dikirimi", value: c.holdout, display: formatNumber(c.holdout), color: "var(--crm-warm)" },
-            ]}
-          />
+          <Meters rows={campaignMeterRows(campaign.channel, c).map((row) => ({ label: row.label, value: row.value, display: formatNumber(row.value), color: METER_COLOR[row.key] }))} />
         )}
+        {showResults && campaign.status !== "draft" && refusedLine(campaign.refusedBy) && <p className="admin-muted">{refusedLine(campaign.refusedBy)}</p>}
+        {showResults && campaign.status !== "draft" && campaign.channel === "email" && <p className="admin-muted">Email tidak mencatat siapa yang membuka pesan.</p>}
         {/* Test copies are not guests: kept out of every number above and said apart (ADR-079). */}
         {campaign.testAddressesSent > 0 && <p className="admin-muted">Salinan uji terkirim ke {formatNumber(campaign.testAddressesSent)} alamat uji</p>}
         {showResults && report && campaign.startedAt && <ReportView report={report} />}
@@ -284,7 +287,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, switches, segments, programs, gate] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs, [gate, emailHours]] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
@@ -292,7 +295,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listVoucherPrograms(crm, merchantId, storeScope),
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
     // In the branches' own time, as the dispatcher sends (Hermes on #576).
-    merchantTimeZones(getDb(), merchantId).then((zones) => promoGate(crm, new Date(), zones)),
+    merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones), emailSendHours(new Date(), zones)] as const),
   ]);
   const reports = new Map(
     storeScope
@@ -416,7 +419,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             canAct={canSend}
           />
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} index={i} />)
         )}
       </section>
 

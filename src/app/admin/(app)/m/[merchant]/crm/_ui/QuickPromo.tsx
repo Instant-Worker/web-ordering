@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ResultMessage } from "./ResultMessage";
 import { promoCapHref } from "../_lib/program-links";
-import { EMAIL_INSTEAD, promoAudienceNote, promoChipLabel, promoConsentNote, promoEmailWindowNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
+import { EMAIL_INSTEAD, promoAudienceNote, promoChipLabel, promoConsentNote, promoEmailWindowNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote, promoUnconfirmedNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -177,7 +177,7 @@ export function QuickPromo({
       setSent(true);
       // No guest matches: the toast names the test copies, never "0 orang" (ADR-079).
       if (sendAt) toast.done(`Promo dijadwalkan untuk ${promoRecipientsText(result.audience, result.tests)}. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
-      else toast.sending(result.campaignId, result.audience, result.tests);
+      else toast.sending(result.campaignId, result.audience, result.tests, channel);
     });
 
   const read = (text = sentence) =>
@@ -340,6 +340,8 @@ export function QuickPromo({
             )}
           </p>
         )}
+        {/* Said apart from consent, and in the words of the promo's result (PM CRM on #673). Nothing here emails them to confirm. */}
+        {email && promoUnconfirmedNote(reach.unconfirmed) && <p className="crm-hint">{promoUnconfirmedNote(reach.unconfirmed)}</p>}
       </fieldset>
 
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.reward}>

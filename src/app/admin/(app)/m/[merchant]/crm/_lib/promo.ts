@@ -19,7 +19,7 @@ import { STYLE_LABELS, listStyleTexts, promoStyleKey, readyStyleKeys, styleBodie
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
-import { withoutPromoConsent } from "@/server/crm/audience";
+import { withUnconfirmedEmail, withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
 import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
@@ -49,6 +49,8 @@ export interface PromoGroupReach {
   tests: number;
   /** Left out for want of the guest's own yes on this channel (#544 point 10; for email, ADR-082). */
   noConsent: number;
+  /** Email only: guests with an address but none confirmed, left out and said so (PM CRM on #673); 0 for WhatsApp. */
+  unconfirmed: number;
   /** Each style's text on this channel, variables still in; email has its subject. */
   styles: { style: PromoStyle; label: string; body: string; ready: boolean; subject?: string }[];
 }
@@ -136,6 +138,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       heldOut: counted.heldOut,
       tests: counted.tests,
       noConsent: await withoutPromoConsent(crm, merchantId, rules, now, channel),
+      unconfirmed: channel === "email" ? await withUnconfirmedEmail(crm, merchantId, rules, now) : 0,
       styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
         const key = promoStyleKey(kind, style);
         const email = emailTexts.get(key);

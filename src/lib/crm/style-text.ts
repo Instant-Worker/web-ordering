@@ -1,4 +1,5 @@
 import { emptyWithoutVoucher } from "./fill-message";
+import { PROMO_SUBJECT_BEFORE_AMOUNT, PROMO_SUBJECT_WHOLE_WORDS, PROMO_SUBJECT_WORDS } from "./promo-copy";
 
 /**
  * Rules for a message text the owner edits in Studio › Kirim pesan › Isi pesan (#539, ADR-069 as
@@ -56,6 +57,50 @@ export interface StyleTextInput {
 /** Voucher variables: the named ones, and any other with "voucher" in its name. */
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
+
+/** The PM's rule of 20 Oct: an email promo's subject names no reward (`PROMO_SUBJECT_WORDS`; spam filters read it, and the reward belongs in the text). */
+export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan harga, atau gratis. Sebut hadiahnya di isi pesan.";
+
+/** An amount of money or a percent at the start of a text: "20%", "10rb", "50 ribu", "1 juta", "25k", "Rp 10.000", "rp10.000". */
+const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
+
+/** What follows each place `word` stands as a whole word in `text`. */
+/** One linking word that may stand between "potongan" and its amount: "Potongan untuk 20%". */
+const AMOUNT_LINK = /^(?:untuk|sebesar|hingga|sampai)(?![\p{L}\p{N}])[^\p{L}\p{N}]*/u;
+
+function wordsFollowedBy(text: string, word: string): string[] {
+  const after: string[] = [];
+  const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push(text.slice(at + word.length));
+  }
+  return after;
+}
+
+/**
+ * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
+ * any case and inside a longer word ("Diskonnya", "berhadiah"), or a variable that writes the reward or
+ * voucher in. Checked when the owner saves a text and again on the subject as it is sent.
+ */
+export function promoSubjectError(subject: string | null): string | null {
+  const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
+  // Split into words first and joined by one space, so "potongan-harga" and "potongan,  harga" read as
+  // "potongan harga" (Hermes on #675); a word is letters and digits.
+  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const joined = words.join(" ");
+  const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
+  // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
+  // with thousands dots ("Potongan 10.000"). One linking word may stand before the amount
+  // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
+  const spaced = text.toLowerCase().replace(/\s+/g, " ");
+  const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => {
+    const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
+    return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
+  }));
+  const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
+  return reward || named ? PROMO_SUBJECT_REFUSED : null;
+}
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
 export const LINK_TLDS = [
@@ -228,6 +273,7 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
     const subject = input.subject?.trim() ?? "";
     if (!subject) return "Email perlu subjek.";
     if (subject.length > STYLE_SUBJECT_MAX) return `Subjek maksimal ${STYLE_SUBJECT_MAX} huruf.`;
+    if (kind === "promo") return promoSubjectError(subject);
   }
   return null;
 }

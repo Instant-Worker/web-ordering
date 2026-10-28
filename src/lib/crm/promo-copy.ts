@@ -24,3 +24,23 @@ export const SEND_AGAIN_REFUSED = "Promo ini tidak bisa dikirim lagi ke kelompok
 export const PROMO_NO_VOUCHER_DAYS = 7;
 /** The longest a promo voucher can last; the spread note looks this far ahead. */
 export const PROMO_MAX_VALID_DAYS = 90;
+
+/**
+ * Why an email promo leaves a guest out whose address was never confirmed (ADR-082): the promo screen
+ * counts them in these words and the promo's result names them the same way (PM CRM on #673).
+ */
+export const EMAIL_UNCONFIRMED_SKIP = "punya email tapi belum dikonfirmasi, tidak dikirimi";
+/** The same reason as a row of the promo's result, with its own capital (Hermes on #675). */
+export const EMAIL_UNCONFIRMED_ROW = "Punya email tapi belum dikonfirmasi, tidak dikirimi";
+
+/**
+ * Words an email promo's subject may not carry (PM CRM, 20 Oct): any way of naming the reward, in
+ * Indonesian or English (Hermes on #675). Matched in any case and inside a longer word, so a sender
+ * name with one of them ("Toko Diskon Jaya") is refused there too; the reward belongs in the text.
+ * "potongan" alone names a dish ("Potongan ayam kampung"), so only "potongan harga" counts.
+ */
+export const PROMO_SUBJECT_WORDS = ["hadiah", "diskon", "gratis", "voucher", "cashback", "discount", "potongan harga"] as const;
+/** The same, matched only as a whole word: "free" is inside names such as "Freeport" (Hermes on #675). */
+export const PROMO_SUBJECT_WHOLE_WORDS = ["free"] as const;
+/** Words that name the reward when an amount follows ("Potongan 20%", "Potongan Rp10.000"), and a dish otherwise. */
+export const PROMO_SUBJECT_BEFORE_AMOUNT = ["potongan"] as const;

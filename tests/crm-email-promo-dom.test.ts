@@ -25,11 +25,11 @@ afterEach(() => {
 
 const wa = [{ style: "santai", label: "Santai", body: "Halo {{nama}}, kabar dari {{cabang}}.", ready: true }];
 const mail = [{ style: "santai", label: "Santai", body: "Halo {{nama}}, kabar dari {{cabang}}.", subject: "Kabar dari {{cabang}}", ready: true }];
-const reach = (audience: number) => ({ audience, heldOut: 0, tests: 0, noConsent: 0 });
+const reach = (audience: number, unconfirmed = 0) => ({ audience, heldOut: 0, tests: 0, noConsent: 0, unconfirmed });
 const screen = (over: Record<string, unknown> = {}) => ({
   groups: [
     { key: "lapsed", label: "Lama tidak datang", note: "", sampleName: "Rani", ...reach(5), styles: wa, email: { ...reach(2), styles: mail } },
-    { key: "everyone", label: "Semua", note: "", sampleName: "Rani", ...reach(9), styles: wa, email: { ...reach(4), styles: mail } },
+    { key: "everyone", label: "Semua", note: "", sampleName: "Rani", ...reach(9), styles: wa, email: { ...reach(4, 12), styles: mail } },
   ],
   dishes: [],
   suggested: { amount: 10_000, minSpend: 30_000, validDays: 14, expiresAt: "2026-11-30T00:00:00.000Z" },
@@ -81,6 +81,9 @@ describe("Kirim promo's channel (#605)", () => {
     expect(host.textContent).toContain("Subjek: Kabar dari Nostro Cafe");
     expect(host.textContent).toContain("Promo email keluar pukul 09.00–20.00 waktu cabang pelanggan");
     expect(host.textContent).toContain("punya email yang sudah dikonfirmasi");
+    // Who has an email but never confirmed it is said apart, and nothing on the screen emails them to confirm (PM CRM on #673).
+    expect(host.textContent).toContain("12 pelanggan punya email tapi belum dikonfirmasi, tidak dikirimi.");
+    expect([...host.querySelectorAll("button, a")].map((el) => el.textContent ?? "").filter((text) => /konfirmasi/i.test(text))).toEqual([]);
 
     await click(button("Kirim sekarang ke 4 orang")!);
     expect(sendQuickPromo).toHaveBeenCalledTimes(1);

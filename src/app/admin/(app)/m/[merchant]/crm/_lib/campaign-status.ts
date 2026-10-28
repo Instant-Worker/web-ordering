@@ -1,4 +1,5 @@
-import type { PromoGate } from "@/server/crm/wa-sender-state";
+import { EMAIL_UNCONFIRMED_ROW } from "@/lib/crm/promo-copy";
+import type { EmailHoursView, PromoGate } from "@/server/crm/wa-sender-state";
 
 /**
  * The status a promo shows on Kirim pesan and on Ringkasan's "Promo terakhir" (#544 point 6). A promo
@@ -29,7 +30,7 @@ export interface CampaignStatusView {
   detail?: string;
 }
 
-export type { PromoGate };
+export type { EmailHoursView, PromoGate };
 
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 
@@ -42,6 +43,7 @@ export function campaignStatus(
   campaign: { status: string; channel?: string; counts: { queued: number; sent: number; delivered: number; read: number; failed?: number; expired?: number } },
   senderReady: boolean,
   gate: PromoGate | null = null,
+  emailHours: EmailHoursView | null = null,
 ): CampaignStatusView {
   const c = campaign.counts;
   const failed = c.failed ?? 0;
@@ -60,6 +62,13 @@ export function campaignStatus(
     }
     if (c.queued > 0) {
       if (!senderReady && reached === 0) return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
+      // An email promo waits only for its send hours (ADR-082), and says from when (QA N1 on #673).
+      if (campaign.channel === "email" && senderReady && emailHours && !emailHours.inHours) {
+        const from = `mulai ${emailHours.resumeTomorrow ? "besok " : ""}${emailHours.resumeAt}`;
+        if (reached === 0) return { label: "Menunggu jam kirim", tone: "warn", detail: `Menunggu jam kirim. ${from[0]!.toUpperCase()}${from.slice(1)}.` };
+        const label = `Terkirim ${count(reached)} dari ${count(reached + c.queued)}`;
+        return { label, tone: "accent", detail: `${label}. Sisanya dikirim ${from}.` };
+      }
       // Only WhatsApp promos wait for the number's guards; email has none.
       const guarded = campaign.channel !== "email" && senderReady ? gate : null;
       if (guarded?.stoppedForDay) return { label: "Dihentikan sampai besok", tone: "warn", detail: PROMO_STOPPED_TODAY };
@@ -78,6 +87,37 @@ export function campaignStatus(
 }
 
 export const CHANNEL_NAME: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };
+
+export type CampaignMeterKey = "queued" | "sent" | "delivered" | "read" | "failed" | "refused" | "expired" | "capped" | "unconfirmed" | "holdout";
+
+/**
+ * The rows of a promo's result, in the words true for its channel (PM CRM on #673). WhatsApp reports
+ * sent, delivered and read. Email reports only that the service took it and that the guest's mail
+ * server accepted it: nothing says it was opened, so an email promo has no "Dibaca" row, and a "Sampai"
+ * there would claim the inbox. A guest left out for an unconfirmed address is said apart, in the promo
+ * screen's words (`EMAIL_UNCONFIRMED_ROW`, as `EMAIL_UNCONFIRMED_SKIP`).
+ */
+export function campaignMeterRows(
+  channel: string,
+  c: { queued: number; sent: number; delivered: number; read: number; failed: number; suppressed: number; expired: number; capped: number; unconfirmed: number; holdout: number },
+): { key: CampaignMeterKey; label: string; value: number }[] {
+  const email = channel === "email";
+  const rows: { key: CampaignMeterKey; label: string; value: number }[] = [
+    { key: "queued", label: "Menunggu dikirim", value: c.queued },
+    { key: "sent", label: email ? "Terkirim, belum ada kabar diterima" : "Terkirim", value: c.sent },
+    { key: "delivered", label: email ? "Diterima server email tamu" : "Sampai", value: c.delivered },
+    ...(email ? [] : [{ key: "read" as const, label: "Dibaca", value: c.read }]),
+    { key: "failed", label: email ? "Gagal (alamat menolak atau tidak bisa dikirim)" : "Gagal", value: c.failed },
+    { key: "refused", label: "Tidak dikirim", value: c.suppressed - c.expired },
+    // Stopped trying (#593): not a failure, and not a refusal either (#599).
+    { key: "expired", label: "Kedaluwarsa, tidak dikirim", value: c.expired },
+    // Kept apart from refusals: the weekly limit protecting guests from too many promos.
+    { key: "capped", label: "Sudah dapat promo minggu ini", value: c.capped },
+    ...(email || c.unconfirmed > 0 ? [{ key: "unconfirmed" as const, label: EMAIL_UNCONFIRMED_ROW, value: c.unconfirmed }] : []),
+    { key: "holdout", label: "Sengaja tidak dikirimi", value: c.holdout },
+  ];
+  return rows;
+}
 
 /**
  * Why a promo on `channel` cannot be sent now, or null when its sender is connected. Every send path
