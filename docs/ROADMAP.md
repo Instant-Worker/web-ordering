@@ -140,7 +140,8 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
 | Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
 | WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
-| Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | PR #640: keputusan PM CRM soal salinan uji, temuan Hermes dan QA smoke sudah masuk; menunggu re-review Hermes  | 079             |
+| Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | Selesai lewat #640 (28 Okt 2026); tinggal uji prod                                                              | 079             |
+| Izin email | #630 bagian (a)      | Email opsional di Poin saya, kotak izin promo terpisah dari WhatsApp, double opt-in lewat tautan konfirmasi; status di Studio  | PR terbuka (`claude/630-email-optin`), `do-not-merge` sampai QA smoke. Syarat sebelum #605                     | 080             |
 
 **Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
 
@@ -167,7 +168,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Sisa 2A: #598 dan #595 di PR #634 (menunggu QA), #603 (Counter Android).
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang (kartu "Tambah hadiah" di Poin & hadiah). Ini satu-satunya target klik yang gagal di uji ulang 21 Okt. Digabung lewat PR #633 (28 Okt 2026, Hermes APPROVED, QA smoke lulus); tinggal uji klik ulang PM CRM dan uji prod QA.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
-5. Tahap 5: pelanggan uji (#639, bagian 1 #630) dulu, lalu promo email, lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC).
+5. Tahap 5: pelanggan uji (#639, bagian 1 #630, selesai lewat #640), lalu email opsional di Poin saya dengan double opt-in (#630 bagian a, ADR-080), lalu promo email (#605), lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC). Undangan staf lewat email (#630 bagian c) dilacak terpisah.
 6. Uji persona CRM berikutnya di prod untuk tahap 2 dan 3, plus QA T-STU-16b-39 (penyamaran data untuk Manajer).
 7. #612 kolom HP staf.
 8. Tahap 4 (#406) dan tahap 6 bersama Fase 2.
@@ -477,7 +478,7 @@ Gabungkan per tujuan, maksimal 5 PR terbuka.
 - **Counter:** #611 (panel Pelanggan saat bayar bill meja), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
   - #612 (prioritas rendah, setelah #605);
-  - #605 dan #540 (promo email). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima;
+  - #605 dan #540 (promo email), setelah #630 bagian (a). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima. Catatan "belum setuju promo" di Kirim promo menyebut tombol "Catat mau terima promo"; untuk kanal email tombol itu tidak ada lagi (ADR-080), jadi teksnya perlu versi email;
   - #577, #578, #580 (cek ulang dulu, sebagian sudah tertangani di #576 dan #593), #562, #504, #484, #394.
 - **Struk:** #598, #595 (PR #634).
 - **Studio:** #567, #572, #526, #447, #421, #422, #416, #507, #410, #262, #522.
