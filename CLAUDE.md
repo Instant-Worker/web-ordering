@@ -28,6 +28,7 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 
 - Use the installed `ui-ux-pro-max` skill for every customer-facing UI/UX task. Apply its research and design-system guidance before selecting visual patterns; keep any resulting design decisions aligned with the merchant configuration model.
 - Use the installed `no-ai-slop` skill for customer-facing copy, product prose, and project documentation. Keep the writer's voice, cut generic filler, and never invent claims or menu details. Follow `docs/CONTENT_STANDARDS.md`.
+- `@dietrichgebert/ponytail` is a devDependency for AI coding agents (an agent skill/plugin, not an app library; nothing in `src/` imports it). It does nothing until a developer enables it in their agent, for example `/plugin marketplace add DietrichGebert/ponytail` then `/plugin install ponytail@ponytail` in Claude Code. Enabling it edits your global `~/.claude/settings.json` (and `~/.cursor/hooks.json` for Cursor); `node node_modules/@dietrichgebert/ponytail/scripts/uninstall.js` undoes that.
 - Design for a one-hand mobile journey: landing/menu → dish customization → cart → checkout → live order status.
 - All interactive elements need accessible names, keyboard support, visible focus states, and sufficient contrast.
 - Use real image assets supplied or licensed by the merchant. Do not invent food claims, allergy information, menu availability, or prices.
