@@ -50,8 +50,8 @@ describe.skipIf(!testDatabaseUrl)("automatic message switches against PostgreSQL
     const switches = await listAutomationSwitches(crm, menu.merchantId);
     expect(switches.map((s) => [s.trigger, s.on])).toEqual(AUTOMATION_SWITCHES.map((s) => [s.trigger, false]));
     expect(switches.find((s) => s.trigger === "birthday")!.body).toBe(findStyle(automationStyleKey("birthday", "santai"))!.body);
-    // Each switch says which sender it waits for; a new one is made in the Santai style, on WhatsApp.
-    expect(switches.every((s) => s.channel === "whatsapp")).toBe(true);
+    // Each switch says which senders it waits for; a merchant made after #540 starts on WhatsApp then email (ADR-084).
+    expect(switches.every((s) => s.sendBy === "whatsapp_then_email" && s.canChooseChannel)).toBe(true);
   });
 
   it("leaves out Poin mau hangus and Naik level for a stamp card, unless one is on (#579 item 2)", async () => {

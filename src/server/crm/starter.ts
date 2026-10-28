@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
-import type { AutomationTrigger } from "./messaging";
+import { defaultSendBy, type AutomationTrigger } from "./messaging";
 import { DEFAULT_PROGRAM, LOYALTY_MODES, assertModeSwitchAllowed, ensureProgram, saveStampReward, type LoyaltyMode } from "./program";
 import { automationStyleKey, ensureStyleTemplate, type AutomationStyle } from "./styles";
 import { saveVoucherProgram } from "./vouchers";
@@ -273,6 +273,7 @@ export async function applyStarterPack(
           voucher_program_id: null,
           cooldown_days: auto.cooldownDays,
           is_active: true,
+          send_by: await defaultSendBy(trx, merchantId),
         })
         .returning("id")
         .executeTakeFirstOrThrow();

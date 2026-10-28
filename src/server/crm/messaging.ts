@@ -4,7 +4,7 @@ import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } fro
 import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
 import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
-import { effectiveStyleText, findStyle } from "./styles";
+import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
@@ -14,6 +14,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
+import { AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
 import { getSegment, refreshSegment } from "./segments";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
@@ -322,6 +323,16 @@ export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId
   return Boolean(recent);
 }
 
+/**
+ * Whether a message needs the guest's promo consent on its channel: every promo, and every automatic
+ * email. An automatic email goes only to a confirmed address with email promo consent, keeps the promo
+ * send hours, subject rule and pause, and carries the unsubscribe footer (#540, ADR-084). Its purpose
+ * stays as it is, so an account message by email is still not counted as a promo.
+ */
+export function needsPromoConsent(message: { channel: string; purpose: string; automation_id?: string | null }): boolean {
+  return message.purpose === "marketing" || (message.channel === "email" && Boolean(message.automation_id));
+}
+
 export type EnqueueOutcome = "queued" | "holdout" | "suppressed" | "duplicate";
 
 /**
@@ -421,18 +432,20 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
         .orderBy("created_at", "desc")
         .executeTakeFirst();
   if (!address) return suppress("no_address");
+  // An automatic email, whatever its purpose, is held to the email promo rules (#540, ADR-084).
+  const optIn = needsPromoConsent({ channel: template.channel, purpose: template.purpose, automation_id: input.automationId });
   // An email promo goes only to an address the guest confirmed (ADR-082); a test customer's address is
   // the owner's own, held at delivery unless it is on the owner's test list (ADR-079).
-  if (template.channel === "email" && template.purpose === "marketing" && !input.toAddress && !address.verified_at && !customer.is_test) {
+  if (template.channel === "email" && optIn && !input.toAddress && !address.verified_at && !customer.is_test) {
     return suppress("email_unconfirmed");
   }
   // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
   if (template.channel === "email") {
-    const blocked = await emailBlockedReason(trx, input.merchantId, address.value, template.purpose);
+    const blocked = await emailBlockedReason(trx, input.merchantId, address.value, optIn ? "marketing" : template.purpose);
     if (blocked) return suppress(blocked);
   }
 
-  if (template.purpose === "marketing") {
+  if (optIn) {
     const consent = await trx
       .selectFrom("crm_current_consents")
       .select("granted")
@@ -441,6 +454,9 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .where("purpose", "=", "marketing")
       .executeTakeFirst();
     if (!consent?.granted) return suppress("no_consent");
+  }
+  // Only a promo counts toward the cap and is held by it; an account message by email is not one.
+  if (template.purpose === "marketing") {
     if (!input.skipPromoCap) {
       const capDays = input.promoCapDays ?? (await promoCapDays(trx, input.merchantId));
       if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now)) return suppress("promo_cap");
@@ -1210,6 +1226,14 @@ export const AUTOMATION_TRIGGERS: readonly { key: AutomationTrigger; name: strin
   { key: "tier_upgraded", name: "Naik level", daysLabel: null, description: "Ucapan selamat saat pelanggan naik level." },
 ];
 
+export { AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
+
+/** The channel a merchant's new automations start with: WhatsApp for merchants from before #540, else WhatsApp then email. */
+export async function defaultSendBy(db: CrmConn, merchantId: string): Promise<AutomationSendBy> {
+  const row = await db.selectFrom("crm_automation_defaults").select("send_by").where("merchant_id", "=", merchantId).executeTakeFirst();
+  return (row?.send_by as AutomationSendBy | undefined) ?? "whatsapp_then_email";
+}
+
 export interface Automation {
   id: string;
   name: string;
@@ -1219,9 +1243,11 @@ export interface Automation {
   voucherProgramId: string | null;
   cooldownDays: number;
   isActive: boolean;
+  sendBy: AutomationSendBy;
 }
 
-export type AutomationInput = Omit<Automation, "id">;
+/** Without `sendBy`, a new automation takes the merchant's default and a saved one keeps its own. */
+export type AutomationInput = Omit<Automation, "id" | "sendBy"> & { sendBy?: AutomationSendBy };
 
 export async function listAutomations(db: CrmConn, merchantId: string, onlyActive = false) {
   const rows = await db
@@ -1236,6 +1262,7 @@ export async function listAutomations(db: CrmConn, merchantId: string, onlyActiv
       "a.voucher_program_id",
       "a.cooldown_days",
       "a.is_active",
+      "a.send_by",
       "t.name as template_name",
       "t.channel",
       (eb) =>
@@ -1260,6 +1287,7 @@ export async function listAutomations(db: CrmConn, merchantId: string, onlyActiv
     voucherProgramId: row.voucher_program_id,
     cooldownDays: row.cooldown_days,
     isActive: row.is_active,
+    sendBy: row.send_by as AutomationSendBy,
     templateName: row.template_name,
     channel: row.channel as MessageChannel,
     sentCount: toInt(row.sent_count),
@@ -1278,6 +1306,9 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
   }
   const template = await getTemplate(db, merchantId, input.templateId);
   if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
+  if (input.sendBy && !AUTOMATION_SEND_BY.includes(input.sendBy)) throw new CrmError("Pilihan kanal tidak dikenal.");
+  // A text of the owner's own exists on its one channel, so the automation goes on that channel.
+  const sendBy = template.styleKey ? input.sendBy : (template.channel as AutomationSendBy);
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
@@ -1291,6 +1322,7 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
     voucher_program_id: input.voucherProgramId,
     cooldown_days: input.cooldownDays,
     is_active: input.isActive,
+    ...(sendBy ? { send_by: sendBy } : {}),
   };
   if (id) {
     const row = await db
@@ -1303,7 +1335,13 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
     if (!row) throw new CrmError("Pesan otomatis tidak ditemukan.", "not_found");
     return row.id;
   }
-  return (await db.insertInto("crm_automations").values({ merchant_id: merchantId, ...values }).returning("id").executeTakeFirstOrThrow()).id;
+  return (
+    await db
+      .insertInto("crm_automations")
+      .values({ merchant_id: merchantId, send_by: await defaultSendBy(db, merchantId), ...values })
+      .returning("id")
+      .executeTakeFirstOrThrow()
+  ).id;
 }
 
 export async function setAutomationActive(db: CrmConn, merchantId: string, id: string, isActive: boolean) {
@@ -1350,6 +1388,55 @@ export async function hasProvenPhone(db: CrmConn, merchantId: string, customerId
   return Boolean(row);
 }
 
+/** The automation's text on one channel: its own template, or the same style's text on the other channel; null when there is none. */
+async function templateOn(trx: CrmTx, merchantId: string, own: Template, channel: MessageChannel): Promise<Template | null> {
+  if (own.channel === channel) return own;
+  return own.styleKey ? ensureStyleTemplate(trx, merchantId, own.styleKey, channel) : null;
+}
+
+const voucherReasonOf = (trigger: AutomationTrigger): VoucherReason =>
+  trigger === "birthday" ? "birthday" : trigger === "inactive" ? "winback" : trigger === "first_order" ? "welcome" : "automation";
+
+/** Why WhatsApp could not take an automation's message, so its email may go instead (#540). */
+const WHATSAPP_UNREACHABLE: ReadonlySet<string> = new Set<SuppressedReason>(["no_address", "no_consent"]);
+
+/** The dedupe key of an automation's email sent because WhatsApp could not reach the customer. */
+const emailFallbackKey = (key: string) => `${key}:email`;
+
+async function queueAutomation(
+  trx: CrmTx,
+  merchantId: string,
+  automation: Pick<AutomationRow, "id" | "trigger" | "voucherProgramId">,
+  template: Template,
+  customerId: string,
+  dedupeKey: string,
+  now: Date,
+  extraVars?: Partial<Record<TemplateVariable, string>>,
+  sender?: string | SenderNames,
+): Promise<EnqueueOutcome> {
+  return enqueueMessage(trx, {
+    merchantId,
+    customerId,
+    template,
+    dedupeKey,
+    now,
+    automationId: automation.id,
+    voucherProgramId: automation.voucherProgramId,
+    voucherReason: voucherReasonOf(automation.trigger),
+    extraVars,
+    sender,
+    // The yearly greeting is not a promo; the lapsed-customer automation is, and stays capped.
+    skipPromoCap: automation.trigger === "birthday",
+  });
+}
+
+/**
+ * One occasion of an automation for one customer: one message at most, on the automation's channel
+ * (#540, ADR-084). "WhatsApp, lalu email" tries WhatsApp first; its email goes only when WhatsApp has no
+ * sender, no number, no promo consent or (for earning) no proven number. The cap, a cooldown or a
+ * message already queued for the occasion stop both. A WhatsApp message that fails at send gets its
+ * email from the dispatcher (`queueEmailAfterWhatsApp`).
+ */
 export async function fire(
   trx: CrmTx,
   merchantId: string,
@@ -1361,28 +1448,80 @@ export async function fire(
   sender?: string | SenderNames,
 ): Promise<EnqueueOutcome | "cooldown" | "no_sender" | "unproven"> {
   if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
-  const template = await getTemplate(trx, merchantId, automation.templateId);
-  if (!template) return "suppressed";
-  if (template.channel === "whatsapp" && EARNING_TRIGGERS.has(automation.trigger) && !(await hasProvenPhone(trx, merchantId, customerId))) return "unproven";
-  // An automation may be switched on before WhatsApp is connected (#544 point 4). Until then it queues
-  // nothing: a birthday greeting held for weeks would otherwise go out late, all at once, the day the
-  // sender is set up, and a queued promo would use up the customer's weekly cap with nothing sent.
-  if (senderModes()[template.channel] === "off") return "no_sender";
-  const reason: VoucherReason =
-    automation.trigger === "birthday" ? "birthday" : automation.trigger === "inactive" ? "winback" : automation.trigger === "first_order" ? "welcome" : "automation";
-  return enqueueMessage(trx, {
-    merchantId,
-    customerId,
-    template,
-    dedupeKey: `auto:${automation.id}:${customerId}:${key}`,
-    now,
-    automationId: automation.id,
-    voucherProgramId: automation.voucherProgramId,
-    voucherReason: reason,
-    extraVars,
-    sender,
-    // The yearly greeting is not a promo; the lapsed-customer automation is, and stays capped.
-    skipPromoCap: automation.trigger === "birthday",
+  const own = await getTemplate(trx, merchantId, automation.templateId);
+  if (!own) return "suppressed";
+  const dedupeKey = `auto:${automation.id}:${customerId}:${key}`;
+  const tryEmail = async (emailKey: string) => {
+    const template = await templateOn(trx, merchantId, own, "email");
+    if (!template) return "suppressed" as const;
+    if (senderModes().email === "off") return "no_sender" as const;
+    return queueAutomation(trx, merchantId, automation, template, customerId, emailKey, now, extraVars, sender);
+  };
+  if (automation.sendBy === "email") return tryEmail(dedupeKey);
+  const fallback = automation.sendBy === "whatsapp_then_email";
+  // The occasion already went by email: WhatsApp must not send it a second time. An email that was held
+  // (no address yet) leaves the occasion to WhatsApp once it can send, as before email was offered.
+  if (fallback) {
+    const done = await trx
+      .selectFrom("crm_messages")
+      .select("id")
+      .where("merchant_id", "=", merchantId)
+      .where("dedupe_key", "=", emailFallbackKey(dedupeKey))
+      .where("status", "!=", "suppressed")
+      .executeTakeFirst();
+    if (done) return "duplicate";
+  }
+  const whatsapp = await templateOn(trx, merchantId, own, "whatsapp");
+  let outcome: EnqueueOutcome | "no_sender" | "unproven" = "suppressed";
+  if (whatsapp) {
+    if (EARNING_TRIGGERS.has(automation.trigger) && !(await hasProvenPhone(trx, merchantId, customerId))) outcome = "unproven";
+    // An automation may be switched on before WhatsApp is connected (#544 point 4). Until then it queues
+    // nothing: a birthday greeting held for weeks would otherwise go out late, all at once, the day the
+    // sender is set up, and a queued promo would use up the customer's weekly cap with nothing sent.
+    else if (senderModes().whatsapp === "off") outcome = "no_sender";
+    else outcome = await queueAutomation(trx, merchantId, automation, whatsapp, customerId, dedupeKey, now, extraVars, sender);
+  }
+  if (!fallback || outcome === "queued" || outcome === "duplicate") return outcome;
+  if (outcome === "suppressed" && whatsapp) {
+    const row = await trx.selectFrom("crm_messages").select("suppressed_reason").where("merchant_id", "=", merchantId).where("dedupe_key", "=", dedupeKey).executeTakeFirst();
+    // Held by the cap, a dead voucher or an inactive guest: email would be held the same way.
+    if (!row?.suppressed_reason || !WHATSAPP_UNREACHABLE.has(row.suppressed_reason)) return outcome;
+  }
+  const email = await tryEmail(emailFallbackKey(dedupeKey));
+  // Neither channel could take it: say why WhatsApp could not, as before email was offered.
+  return email === "queued" || email === "duplicate" ? email : outcome;
+}
+
+/**
+ * The email for an automation whose WhatsApp message failed at send or lost its promo consent while it
+ * waited (#540, ADR-084): queued once, under the occasion's email key, only for "WhatsApp, lalu email".
+ * The WhatsApp message's voucher is voided and the email issues its own. Nothing when the automation
+ * goes otherwise, email has no sender, or the email was already decided.
+ */
+export async function queueEmailAfterWhatsApp(db: CrmConn, merchantId: string, messageId: string, now: Date): Promise<EnqueueOutcome | null> {
+  if (senderModes().email === "off") return null;
+  return inTransaction(db, async (trx) => {
+    const row = await trx
+      .selectFrom("crm_messages as m")
+      .innerJoin("crm_automations as a", (join) => join.onRef("a.id", "=", "m.automation_id").onRef("a.merchant_id", "=", "m.merchant_id"))
+      .select(["m.customer_id", "m.dedupe_key", "m.variables", "m.voucher_id", "m.status", "a.id", "a.trigger", "a.template_id", "a.voucher_program_id", "a.send_by"])
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.id", "=", messageId)
+      .where("m.channel", "=", "whatsapp")
+      .executeTakeFirst();
+    if (!row || row.send_by !== "whatsapp_then_email" || (row.status !== "failed" && row.status !== "suppressed")) return null;
+    const own = await getTemplate(trx, merchantId, row.template_id);
+    const template = own ? await templateOn(trx, merchantId, own, "email") : null;
+    if (!template) return null;
+    if (row.voucher_id) {
+      await trx.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", merchantId).where("id", "=", row.voucher_id).where("status", "=", "active").execute();
+    }
+    // The occasion's own values (points about to expire, their date) and the sender it named.
+    const stored = storedVariables(row.variables) ?? {};
+    const extraVars: Partial<Record<TemplateVariable, string>> = {};
+    for (const key of ["poin_hangus", "berlaku_sampai"] as const) if (stored[key] !== undefined) extraVars[key] = stored[key];
+    const automation = { id: row.id, trigger: row.trigger as AutomationTrigger, voucherProgramId: row.voucher_program_id };
+    return queueAutomation(trx, merchantId, automation, template, row.customer_id, emailFallbackKey(row.dedupe_key), now, extraVars, stored.cabang);
   });
 }
 
@@ -1473,17 +1612,19 @@ async function withoutAlreadyMessaged<T extends { id: string; key: string }>(db:
   const keyOf = (t: T) => `auto:${automationId}:${t.id}:${t.key}`;
   const done = new Set<string>();
   for (let i = 0; i < targets.length; i += 5000) {
-    const keys = targets.slice(i, i + 5000).map(keyOf);
+    // An occasion that went by email only (WhatsApp could not take it) is done too (#540).
+    const keys = targets.slice(i, i + 5000).flatMap((t) => [keyOf(t), emailFallbackKey(keyOf(t))]);
     const rows = await db
       .selectFrom("crm_messages")
-      .select("dedupe_key")
+      .select(["dedupe_key", "status"])
       .where("merchant_id", "=", merchantId)
       .where("automation_id", "=", automationId)
       .where("dedupe_key", "in", keys)
       .execute();
-    for (const row of rows) done.add(row.dedupe_key);
+    // A held fallback email does not close the occasion: WhatsApp may still take it (`fire`).
+    for (const row of rows) if (!row.dedupe_key.endsWith(":email") || row.status !== "suppressed") done.add(row.dedupe_key);
   }
-  return targets.filter((t) => !done.has(keyOf(t)));
+  return targets.filter((t) => !done.has(keyOf(t)) && !done.has(emailFallbackKey(keyOf(t))));
 }
 
 /** Time-based automations: birthdays, lapsed customers, points about to expire. Safe to run many times a day. */
@@ -1650,12 +1791,14 @@ async function sendBlockedReason(
     to_address: string | null;
     voucher_id?: string | null;
     campaign_id?: string | null;
+    automation_id?: string | null;
     created_at?: Date;
     customer_is_test?: boolean | null;
   },
   now: Date,
   testList?: TestListLookup,
 ): Promise<SuppressedReason | null> {
+  const optIn = needsPromoConsent(message);
   // A test customer is written to only at an address on the owner's test list, read now: the list can
   // change after the message was queued (ADR-079).
   if (message.customer_is_test && !onTestList(testList ? await testList(message.merchant_id) : null, message.channel, message.to_address)) {
@@ -1674,7 +1817,7 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!voucher || voucher.status !== "active" || voucher.expires_at <= now) return "voucher_unavailable";
   }
-  if (message.purpose === "marketing") {
+  if (optIn) {
     const consent = await db
       .selectFrom("crm_current_consents")
       .select("granted")
@@ -1686,7 +1829,7 @@ async function sendBlockedReason(
     if (!consent?.granted) return "no_consent";
   }
   // Still an address the guest confirmed: an erasure or a merge can take it away while it waits (ADR-082).
-  if (message.channel === "email" && message.purpose === "marketing" && message.to_address && !message.customer_is_test) {
+  if (message.channel === "email" && optIn && message.to_address && !message.customer_is_test) {
     const confirmed = await db
       .selectFrom("crm_identities")
       .select("id")
@@ -1699,7 +1842,7 @@ async function sendBlockedReason(
     if (!confirmed) return "email_unconfirmed";
   }
   if (message.channel === "email" && message.to_address) {
-    return emailBlockedReason(db, message.merchant_id, message.to_address, message.purpose === "marketing" ? "marketing" : "transactional");
+    return emailBlockedReason(db, message.merchant_id, message.to_address, optIn ? "marketing" : "transactional");
   }
   return null;
 }
@@ -1857,6 +2000,8 @@ export async function dispatchDueMessages(
           "m.voucher_id",
           // An expired promo does not go out at all (#593, `promoExpiredCondition`).
           "m.campaign_id",
+          // An automatic email keeps the promo rules (#540, ADR-084); a failed WhatsApp one may fall back to email.
+          "m.automation_id",
           "m.created_at",
           // A test customer's message passes the test list first (ADR-079).
           sql<boolean | null>`(SELECT c.is_test FROM crm_customers c WHERE c.merchant_id = m.merchant_id AND c.id = m.customer_id)`.as("customer_is_test"),
@@ -1867,9 +2012,17 @@ export async function dispatchDueMessages(
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
     if (guard) batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "whatsapp"), eb("m.purpose", "=", "marketing")])));
-    // A paused merchant's email promos wait, as the WhatsApp ones do (#674, ADR-083).
+    // A paused merchant's email promos and automatic emails wait, as the WhatsApp ones do (#674, ADR-083, ADR-084).
     if (pausedEmail.length) {
-      batch = batch.where((eb) => eb.not(eb.and([eb("m.channel", "=", "email"), eb("m.purpose", "=", "marketing"), eb("m.merchant_id", "in", pausedEmail)])));
+      batch = batch.where((eb) =>
+        eb.not(
+          eb.and([
+            eb("m.channel", "=", "email"),
+            eb.or([eb("m.purpose", "=", "marketing"), eb("m.automation_id", "is not", null)]),
+            eb("m.merchant_id", "in", pausedEmail),
+          ]),
+        ),
+      );
     }
     const rows = await batch
       // Receipts, codes and account messages first: a promo never delays them (ADR-071).
@@ -1913,11 +2066,14 @@ export async function dispatchDueMessages(
       // A guarded WhatsApp promo only comes here through the number's turn. A test copy held for an
       // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
       if (blocked === "test_customer" && guard && message.channel === "whatsapp" && message.purpose === "marketing") await returnPromoTurn(db, guard, now);
+      // The guest withdrew WhatsApp promo consent while it waited: "WhatsApp, lalu email" tries email (#540).
+      if (blocked === "no_consent" && message.automation_id && message.channel === "whatsapp") await queueEmailAfterWhatsApp(db, message.merchant_id, message.id, now);
       continue;
     }
-    // Email promos keep the WhatsApp promo hours (09.00–20.00 in the guest's branch time, ADR-082): a
-    // promo is not mailed at night. It waits unclaimed, so "Batalkan" still withdraws it.
-    if (message.channel === "email" && message.purpose === "marketing") {
+    // Email promos and automatic emails keep the WhatsApp promo hours (09.00–20.00 in the guest's branch
+    // time, ADR-082, ADR-084): they are not mailed at night. A promo waits unclaimed, so "Batalkan" still withdraws it.
+    const optInEmail = message.channel === "email" && needsPromoConsent(message);
+    if (optInEmail) {
       const config = guard?.config ?? waGuardConfig(env);
       const zone = await zoneOf(message.merchant_id, message.last_store_id);
       if (!inSendHours(config, now, zone)) {
@@ -1949,7 +2105,8 @@ export async function dispatchDueMessages(
       const token = signUnsubscribeToken({ merchantId: message.merchant_id, customerId: message.customer_id, channel: "email" }, env);
       const base = emailPublicBaseUrl(env);
       const links = token && base ? unsubscribeLinks(base, token) : null;
-      const purpose = message.purpose === "marketing" ? "marketing" : "transactional";
+      // An automatic email goes as a promo: the subject rule, the unsubscribe footer and headers (ADR-084).
+      const purpose = optInEmail ? "marketing" : "transactional";
       // The last guard of the rule of 20 Oct, on the subject as written out (a text saved or queued before
       // the rule, or a value that brought a word in): the neutral subject goes instead (PM CRM on #673).
       if (purpose === "marketing") {
@@ -2025,6 +2182,8 @@ export async function dispatchDueMessages(
         .execute();
       // Counted after the message's own row, so a failed count never leaves a message unrecorded.
       if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
+      // A WhatsApp automation that gave up tries its email under "WhatsApp, lalu email" (#540).
+      if (giveUp && message.automation_id && message.channel === "whatsapp") await queueEmailAfterWhatsApp(db, message.merchant_id, message.id, now);
       if (giveUp) failed++;
       continue;
     }

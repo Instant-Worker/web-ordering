@@ -15,6 +15,9 @@ import type { CrmConn } from "./db";
  * denominator is promo email that actually left. A receipt that bounces is a real problem, but it is
  * not what a promo rate is about.
  *
+ * Automatic emails count as promos on both sides and wait with them: they go only with email promo
+ * consent and carry the same unsubscribe footer (#540, ADR-084).
+ *
  * Thresholds are half of Resend's own limit (bounce 4%, complaint 0.08%). A complaint *rate* is noise
  * until a thousand sends — one complaint in fifty emails is 2% — so the count decides first and each
  * rate has its own floor.
@@ -35,6 +38,9 @@ export interface EmailPromoHealth {
   complaints: number;
 }
 
+/** A promo email or an automatic one, on `crm_messages` under the given alias. */
+const promoEmail = (alias: string) => sql<boolean>`(${sql.ref(`${alias}.purpose`)} = 'marketing' OR ${sql.ref(`${alias}.automation_id`)} IS NOT NULL)`;
+
 const windowStart = (now: Date) => new Date(now.getTime() - EMAIL_PAUSE_WINDOW_HOURS * 3_600_000);
 
 /** Promo email that left in the window, per merchant. */
@@ -43,7 +49,7 @@ function sends(db: CrmConn, from: Date, only: string[] | null) {
     .selectFrom("crm_messages")
     .select(["merchant_id", sql<string>`count(*)`.as("n")])
     .where("channel", "=", "email")
-    .where("purpose", "=", "marketing")
+    .where(promoEmail("crm_messages"))
     .where("sent_at", ">=", from)
     .groupBy("merchant_id");
   if (only) q = q.where("merchant_id", "in", only);
@@ -65,7 +71,7 @@ function refusals(db: CrmConn, from: Date, only: string[] | null) {
     // denominator that never counted that send (Hermes on #678).
     .where("m.sent_at", ">=", from)
     .where("e.event_type", "in", ["email.complained", "email.bounced"])
-    .where("m.purpose", "=", "marketing")
+    .where(promoEmail("m"))
     .groupBy("e.merchant_id");
   if (only) q = q.where("e.merchant_id", "in", only);
   return q.execute();
@@ -97,7 +103,7 @@ export async function pausedEmailPromoMerchants(db: CrmConn, now: Date): Promise
     .distinct()
     .where("status", "=", "queued")
     .where("channel", "=", "email")
-    .where("purpose", "=", "marketing")
+    .where(promoEmail("crm_messages"))
     .execute();
   const merchants = queued.map((r) => r.merchant_id);
   if (!merchants.length) return [];

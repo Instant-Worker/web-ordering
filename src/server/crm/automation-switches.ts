@@ -1,7 +1,8 @@
 import { sql } from "kysely";
 import { inTransaction, type CrmConn } from "./db";
 import { CrmError } from "./errors";
-import { AUTOMATION_TRIGGERS, saveAutomation, type AutomationTrigger } from "./messaging";
+import { AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
+import { AUTOMATION_TRIGGERS, defaultSendBy, saveAutomation, type AutomationTrigger } from "./messaging";
 import { automationStyleKey, effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import { POINTS_REMINDER_DAYS } from "./suggestions";
 
@@ -37,20 +38,27 @@ export interface AutomationSwitch {
   on: boolean;
   /** The text that goes out: the merchant's own when they have one, else the Santai style. */
   body: string;
-  /** The channel of that text, which is the sender it waits for (`fire()` gates per channel). */
-  channel: string;
+  /** How it reaches a customer (#540): the merchant's choice, else the default a new one would get. */
+  sendBy: AutomationSendBy;
+  /**
+   * Whether its text exists on both channels: a style's text does; a text of the owner's own exists on
+   * its one channel, so the channel cannot be changed (`setAutomationSendBy`).
+   */
+  canChooseChannel: boolean;
 }
+
 
 /** The five switches with their state for this merchant; three in stamp mode. */
 export async function listAutomationSwitches(db: CrmConn, merchantId: string): Promise<AutomationSwitch[]> {
   const rows = await db
     .selectFrom("crm_automations as a")
     .innerJoin("crm_message_templates as t", "t.id", "a.template_id")
-    .select(["a.trigger", "a.name", "a.is_active", "t.body", "t.channel", "t.subject", "t.style_key", "t.body_edited_at", "t.provider_template_name"])
+    .select(["a.trigger", "a.name", "a.is_active", "a.send_by", "t.body", "t.channel", "t.subject", "t.style_key", "t.body_edited_at", "t.provider_template_name"])
     .where("a.merchant_id", "=", merchantId)
     .orderBy("a.created_at")
     .execute();
   const program = await db.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).executeTakeFirst();
+  const fresh = await defaultSendBy(db, merchantId);
   // A stamp card has no points to expire and no levels (ADR-075): those two switches are left out,
   // unless one is on, so the owner can still switch it off (#579 item 2).
   const shownSpecs = AUTOMATION_SWITCHES.filter(
@@ -66,8 +74,9 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
       on: own.some((r) => r.is_active),
       // The words the guest gets: a style row nobody edited reads the current default (#539).
       body: shown ? effectiveStyleText(shown).body : findStyle(automationStyleKey(spec.trigger, "santai"))!.body,
-      // A new switch is made in the Santai style, which goes out on WhatsApp.
-      channel: shown?.channel ?? "whatsapp",
+      // A new switch is made in the Santai style with the merchant's default channel.
+      sendBy: (shown?.send_by as AutomationSendBy | undefined) ?? fresh,
+      canChooseChannel: own.every((r) => r.style_key !== null),
     };
   });
 }
@@ -97,15 +106,48 @@ export async function switchAutomation(db: CrmConn, merchantId: string, trigger:
       await trx.updateTable("crm_automations").set({ is_active: true }).where("merchant_id", "=", merchantId).where("id", "=", own[0].id).execute();
       return;
     }
-    const template = await ensureStyleTemplate(trx, merchantId, automationStyleKey(spec.trigger, "santai"));
-    await saveAutomation(trx, merchantId, null, {
-      name: spec.name,
-      trigger: spec.trigger,
-      days: spec.days,
-      templateId: template.id,
-      voucherProgramId: null,
-      cooldownDays: spec.cooldownDays,
-      isActive: true,
-    });
+    await createSwitch(trx, merchantId, spec, true);
+  });
+}
+
+/** Makes the switch's automation in the Santai style, with the merchant's default channel unless one is given. */
+async function createSwitch(trx: CrmConn, merchantId: string, spec: AutomationSwitchSpec, isActive: boolean, sendBy?: AutomationSendBy) {
+  const template = await ensureStyleTemplate(trx, merchantId, automationStyleKey(spec.trigger, "santai"));
+  await saveAutomation(trx, merchantId, null, {
+    name: spec.name,
+    trigger: spec.trigger,
+    days: spec.days,
+    templateId: template.id,
+    voucherProgramId: null,
+    cooldownDays: spec.cooldownDays,
+    isActive,
+    sendBy,
+  });
+}
+
+/**
+ * One tap on "Kirim lewat" (#540): every automation of this kind goes by the chosen channel. A switch
+ * not made yet is made switched off, so the choice is kept for when the owner switches it on. A text of
+ * the owner's own exists on one channel only and is refused another.
+ */
+export async function setAutomationSendBy(db: CrmConn, merchantId: string, trigger: string, sendBy: string): Promise<void> {
+  const spec = AUTOMATION_SWITCHES.find((s) => s.trigger === trigger);
+  if (!spec) throw new CrmError("Pesan otomatis tidak dikenal.");
+  const choice = AUTOMATION_SEND_BY.find((s) => s === sendBy);
+  if (!choice) throw new CrmError("Pilihan kanal tidak dikenal.");
+  await inTransaction(db, async (trx) => {
+    await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:automation:${merchantId}:${trigger}`}, 0))`.execute(trx);
+    const own = await trx
+      .selectFrom("crm_automations as a")
+      .innerJoin("crm_message_templates as t", "t.id", "a.template_id")
+      .select(["a.id", "t.style_key", "t.channel"])
+      .where("a.merchant_id", "=", merchantId)
+      .where("a.trigger", "=", spec.trigger)
+      .execute();
+    if (!own.length) return createSwitch(trx, merchantId, spec, false, choice);
+    if (own.some((r) => r.style_key === null && r.channel !== choice)) {
+      throw new CrmError("Isi pesan ini buatan sendiri dan hanya ada untuk satu kanal, jadi kanalnya tidak bisa diganti.");
+    }
+    await trx.updateTable("crm_automations").set({ send_by: choice }).where("merchant_id", "=", merchantId).where("trigger", "=", spec.trigger).execute();
   });
 }

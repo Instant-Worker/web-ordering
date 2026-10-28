@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * as WhatsApp does, not as literal asterisks.
  */
 
-vi.mock("@/app/admin/(app)/m/[merchant]/crm/automation-actions", () => ({ switchAutomationAction: vi.fn() }));
+vi.mock("@/app/admin/(app)/m/[merchant]/crm/automation-actions", () => ({ switchAutomationAction: vi.fn(), setAutomationSendByAction: vi.fn() }));
 const { AutomationSwitches } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/AutomationSwitches");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,7 +30,7 @@ async function render(body: string) {
         slug: "kedai",
         canSend: true,
         offChannels: [],
-        switches: [{ trigger: "points_expiring", name: "Poin mau hangus", when: "7 hari sebelum poin hangus.", on: false, body, channel: "whatsapp" }],
+        switches: [{ trigger: "points_expiring", name: "Poin mau hangus", when: "7 hari sebelum poin hangus.", on: false, body, sendBy: "whatsapp", canChooseChannel: true }],
       }),
     );
   });

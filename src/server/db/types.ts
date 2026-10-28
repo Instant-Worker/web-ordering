@@ -194,6 +194,11 @@ export interface CounterSessions {
   token_hash: string;
 }
 
+export interface CrmAutomationDefaults {
+  merchant_id: string;
+  send_by: string;
+}
+
 export interface CrmAutomations {
   cooldown_days: Generated<number>;
   created_at: Generated<Timestamp>;
@@ -202,6 +207,7 @@ export interface CrmAutomations {
   is_active: Generated<boolean>;
   merchant_id: string;
   name: string;
+  send_by: Generated<string>;
   template_id: string;
   trigger: string;
   voucher_program_id: string | null;
@@ -2367,6 +2373,7 @@ export interface DB {
   counter_member_proofs: CounterMemberProofs;
   counter_member_voucher_events: CounterMemberVoucherEvents;
   counter_sessions: CounterSessions;
+  crm_automation_defaults: CrmAutomationDefaults;
   crm_automations: CrmAutomations;
   crm_behavior_events: CrmBehaviorEvents;
   crm_campaigns: CrmCampaigns;
