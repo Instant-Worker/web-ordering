@@ -83,6 +83,23 @@ function branchTimeZone(lastStoreId: string | null, zones: StoreTimeZones | null
 }
 
 /**
+ * The time zone of the customer's branch, for promo send hours: their latest order's store, else the
+ * merchant's first; Jakarta without the guard's zones (the development fake, or WhatsApp off).
+ */
+export async function customerTimeZone(db: CrmConn, guard: WhatsAppGuard | null, merchantId: string, customerId: string): Promise<string> {
+  if (!guard?.timeZones) return CRM_TIME_ZONE;
+  const last = await db
+    .selectFrom("crm_orders")
+    .select("store_id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .orderBy("ordered_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  return branchTimeZone(last?.store_id ?? null, await guard.timeZones(merchantId));
+}
+
+/**
  * Takes the number's next promo turn, inside the caller's claim transaction: returns the id of one
  * due WhatsApp promo to send now, or null. Nothing is taken while the number is paused, has used up
  * today's limit (warm-up included), or is still inside the random gap after the last promo; a promo

@@ -1,4 +1,5 @@
-import { sql } from "kysely";
+import { sql, type ExpressionBuilder } from "kysely";
+import type { DB } from "@/server/db/types";
 import type { CrmConn } from "./db";
 import { chainHoldoutIds, sendAgainSkips } from "./messaging";
 import { drawHoldout, eligibleWithTests } from "./holdout";
@@ -53,38 +54,38 @@ export async function promoAudience(
 }
 
 /**
- * Customers of `rules` with a number who never agreed to receive promos by WhatsApp: the people a
- * promo leaves out before any other filter. The promo screen names them, so "Semua · 0" is not a dead
- * end for a new merchant whose guests were never asked (#544 point 10).
+ * Customers of `rules` the promo leaves out for want of the guest's own yes, before any other filter.
+ * The promo screen names them, so "Semua · 0" is not a dead end for a new merchant whose guests were
+ * never asked (#544 point 10). WhatsApp: a number without WhatsApp promo consent. Email: no email
+ * promo consent, or consent on an address the guest never confirmed (ADR-082); both are fixed the
+ * same way, by the guest in Poin saya.
  */
-export async function withoutPromoConsent(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date): Promise<number> {
+export async function withoutPromoConsent(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, channel: "whatsapp" | "email" = "whatsapp"): Promise<number> {
+  const consented = (eb: ExpressionBuilder<DB & { c: DB["crm_customers"] }, "c">) =>
+    eb.exists(
+      eb
+        .selectFrom("crm_current_consents as cc")
+        .select(sql`1`.as("one"))
+        .whereRef("cc.customer_id", "=", "c.id")
+        .where("cc.channel", "=", channel)
+        .where("cc.purpose", "=", "marketing")
+        .where("cc.granted", "=", true),
+    );
+  const hasAddress = (eb: ExpressionBuilder<DB & { c: DB["crm_customers"] }, "c">, confirmed: boolean) =>
+    eb.exists(
+      eb
+        .selectFrom("crm_identities as i")
+        .select(sql`1`.as("one"))
+        .where("i.merchant_id", "=", merchantId)
+        .whereRef("i.customer_id", "=", "c.id")
+        .where("i.kind", "=", channel === "email" ? "email" : "phone")
+        .$if(confirmed, (q) => q.where("i.verified_at", "is not", null)),
+    );
   const row = await db
     .selectFrom("crm_customers as c")
     .select((eb) => eb.fn.countAll<string>().as("n"))
     .where(segmentCondition(rules, merchantId, now))
-    .where((eb) =>
-      eb.exists(
-        eb
-          .selectFrom("crm_identities as i")
-          .select(sql`1`.as("one"))
-          .where("i.merchant_id", "=", merchantId)
-          .whereRef("i.customer_id", "=", "c.id")
-          .where("i.kind", "=", "phone"),
-      ),
-    )
-    .where((eb) =>
-      eb.not(
-        eb.exists(
-          eb
-            .selectFrom("crm_current_consents as cc")
-            .select(sql`1`.as("one"))
-            .whereRef("cc.customer_id", "=", "c.id")
-            .where("cc.channel", "=", "whatsapp")
-            .where("cc.purpose", "=", "marketing")
-            .where("cc.granted", "=", true),
-        ),
-      ),
-    )
+    .where((eb) => (channel === "email" ? eb.not(eb.and([consented(eb), hasAddress(eb, true)])) : eb.and([hasAddress(eb, false), eb.not(consented(eb))])))
     .executeTakeFirstOrThrow();
   return Number(row.n);
 }

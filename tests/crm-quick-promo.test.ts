@@ -495,6 +495,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       for (let i = 0; i < 2; i++) {
         const r = await applyOrderSnapshot(c, orderSnapshot(mail, { email: `tamu${i}@contoh.test`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         await recordConsent(c, mail.merchantId, r.customerId!, "email", true, "checkout", null, at(0));
+        // Confirmed, as through Poin saya: a guest's email promo needs it (ADR-082).
+        await c.updateTable("crm_identities").set({ verified_at: at(0) }).where("customer_id", "=", r.customerId!).where("kind", "=", "email").execute();
       }
       const emailTemplate = (merchantId: string) =>
         saveTemplate(c, merchantId, null, { name: "Kabar", channel: "email", purpose: "marketing", subject: "Kabar untuk {{nama}}", body: "Halo {{nama}}", providerTemplateName: null });
@@ -540,6 +542,8 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       for (let i = 0; i < 25; i++) {
         const r = await applyOrderSnapshot(c, orderSnapshot(mail, { email: `banding${i}@contoh.test`, name: `Tamu ${i}`, lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
         await recordConsent(c, mail.merchantId, r.customerId!, "email", true, "checkout", null, at(0));
+        // Confirmed, as through Poin saya: a guest's email promo needs it (ADR-082).
+        await c.updateTable("crm_identities").set({ verified_at: at(0) }).where("customer_id", "=", r.customerId!).where("kind", "=", "email").execute();
       }
       const segmentId = await saveSegment(c, mail.merchantId, null, { name: "Semua", description: null, rules: { minOrders: 1 } }, at(1));
       const templateId = await saveTemplate(c, mail.merchantId, null, { name: "Kabar", channel: "email", purpose: "marketing", subject: "Kabar untuk {{nama}}", body: "Halo {{nama}}", providerTemplateName: null });
@@ -869,7 +873,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
 
     // What the screen shows: the promo's own group, name, kind and style, from the campaign.
     const found = await lookUpSendAgain(c, menu.merchantId, made.campaignId, t2);
-    expect(found).toEqual({ ok: true, source: { campaignId: made.campaignId, name: made.name, rules: made.rules, kind: made.kind, style: made.style } });
+    expect(found).toEqual({ ok: true, source: { campaignId: made.campaignId, name: made.name, rules: made.rules, kind: made.kind, style: made.style, channel: "whatsapp" } });
     // Merchant scope: another merchant's id is missing, never its promo.
     expect(await lookUpSendAgain(c, "00000000-0000-4000-8000-000000000000", made.campaignId, t2)).toEqual({ ok: false, reason: "missing" });
     const shown = await promoAudience(c, menu.merchantId, made.rules, t2, { purpose: "marketing", channel: "whatsapp", capDays: 0, holdoutPercent: 20, seed: "screen-seed", ...(await sendAgainOptions(c, menu.merchantId, made.campaignId, t2)) });
@@ -893,7 +897,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     expect(second.filter((m) => m.status === "holdout")).toHaveLength(shown.heldOut);
   });
 
-  it("refuses to send again what cannot be, and says why: email, not sent, cancelled, another merchant's (#593 audit)", async () => {
+  it("refuses to send again what cannot be, and says why: not sent, cancelled, another merchant's, another channel (#593 audit, #605)", async () => {
     const { menu, promoTemplate, known } = await merchantWith("lagi-weigert", 3, "08137750");
     const scheduled = await createQuickPromo(c, menu.merchantId, base({ creationKey: "refuse-sched-01", templateId: promoTemplate, holdoutPercent: 0, sendAt: at(5) }), known, null, at(1));
     expect(await lookUpSendAgain(c, menu.merchantId, scheduled.campaignId, at(1))).toEqual({ ok: false, reason: "not_sent" });
@@ -904,13 +908,14 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
     const segmentId = await saveSegment(c, menu.merchantId, null, { name: "Semua email", description: null, rules: {} }, at(1));
     const byEmail = await saveCampaign(c, menu.merchantId, null, { name: "Promo email", segmentId, templateId: email, voucherProgramId: null, holdoutPercent: 0, attributionDays: 14 });
     await c.updateTable("crm_campaigns").set({ status: "sent", started_at: at(1) }).where("id", "=", byEmail).execute();
-    expect(await lookUpSendAgain(c, menu.merchantId, byEmail, at(2))).toEqual({ ok: false, reason: "not_whatsapp" });
-    await expect(createQuickPromo(c, menu.merchantId, base({ creationKey: "refuse-email-01", templateId: promoTemplate, holdoutPercent: 0, sourceCampaignId: byEmail }), known, null, at(2))).rejects.toThrow(/email/);
+    // An email promo is sent again, by email only (#605, ADR-082): never by WhatsApp to the same comparison group.
+    expect(await lookUpSendAgain(c, menu.merchantId, byEmail, at(2))).toMatchObject({ ok: true, source: { channel: "email" } });
+    await expect(createQuickPromo(c, menu.merchantId, base({ creationKey: "refuse-email-01", templateId: promoTemplate, holdoutPercent: 0, sourceCampaignId: byEmail }), known, null, at(2))).rejects.toThrow("Promo ini dikirim lewat email, jadi dikirim lagi lewat email.");
     expect(await lookUpSendAgain(c, menu.merchantId, "00000000-0000-4000-8000-000000000001", at(2))).toEqual({ ok: false, reason: "missing" });
     // A promo's group cannot be deleted while a promo uses it, so "Kirim lagi" never finds it gone.
     await expect(deleteSegment(c, menu.merchantId, segmentId)).rejects.toThrow(/dipakai promo/);
     // Every reason has a sentence on the screen; none falls back silently to another group.
-    for (const reason of ["missing", "not_sent", "cancelled", "not_whatsapp"] as const) expect(SEND_AGAIN_REFUSALS[reason]).toMatch(/ini promo baru\.$/);
+    for (const reason of ["missing", "not_sent", "cancelled"] as const) expect(SEND_AGAIN_REFUSALS[reason]).toMatch(/ini promo baru\.$/);
     // Points reminders and the starter pack's automatic messages are not promos: no "Kirim lagi" to start from.
     expect(SUGGESTION_PROMO_KIND.points_expiring).toBeNull();
     expect(sendAgainName("Semua · lagi · lagi")).toBe("Semua · lagi");

@@ -106,7 +106,7 @@ describe("the confirmation email (PM CRM review of #649)", () => {
 
 describe("Studio's email status line (Hermes on #649, ADR-080)", () => {
   const fmt = { show: (a: string) => a, date: () => "28 Okt 2026", dateTime: () => "30 Okt 2026, 10.00" };
-  const status = (over: Partial<EmailOptInStatus>): EmailOptInStatus => ({ promo: "none", address: null, pending: null, consent: null, ...over });
+  const status = (over: Partial<EmailOptInStatus>): EmailOptInStatus => ({ promo: "none", address: null, unconfirmed: false, pending: null, consent: null, ...over });
 
   it("an address confirmed without the promo box reads as linked, not as an empty field", () => {
     const linked = status({ address: "rani@contoh.id" });
@@ -462,12 +462,20 @@ describe.skipIf(!testDatabaseUrl)("email double opt-in against PostgreSQL", () =
     ]);
   });
 
-  it("a consent given in Studio before ADR-080 stays and shows its source", async () => {
+  it("a consent given in Studio before ADR-080 on an address never confirmed sends no promo, and says so (ADR-082)", async () => {
     const customerId = (await identifyCustomer(crm, merchantId, { phone: "+6281277701234", email: "studio@contoh.id", name: "Pelanggan Lama" }, at(0)))!.customerId;
     await recordConsent(crm, merchantId, customerId, "email", true, "studio", null, at(0));
     const status = await emailOptInStatus(crm, merchantId, customerId, at(1));
-    expect(status).toMatchObject({ promo: "active", address: "studio@contoh.id", consent: { granted: true, source: "studio" } });
-    expect(emailStatusNote(status, { show: (a) => a, date: () => "28 Okt 2026", dateTime: String })).toBe("studio@contoh.id · setuju 28 Okt 2026 lewat Studio");
+    expect(status).toMatchObject({ promo: "none", unconfirmed: true, address: "studio@contoh.id", consent: { granted: true, source: "studio" } });
+    expect(emailStatusKind(status)).toBe("pending");
+    expect(emailStatusNote(status, { show: (a) => a, date: () => "28 Okt 2026", dateTime: String })).toBe(
+      "studio@contoh.id · setuju 28 Okt 2026 lewat Studio · email belum dikonfirmasi, jadi promo email belum dikirim. Tamu bisa mengonfirmasi lewat Poin saya",
+    );
+    // Once the address is confirmed, the same consent is Aktif.
+    await crm.updateTable("crm_identities").set({ verified_at: at(2) }).where("customer_id", "=", customerId).where("kind", "=", "email").execute();
+    const confirmed = await emailOptInStatus(crm, merchantId, customerId, at(3));
+    expect(confirmed).toMatchObject({ promo: "active", unconfirmed: false });
+    expect(emailStatusNote(confirmed, { show: (a) => a, date: () => "28 Okt 2026", dateTime: String })).toBe("studio@contoh.id · setuju 28 Okt 2026 lewat Studio");
   });
 
   it("the press keeps another customer's address with its owner", async () => {

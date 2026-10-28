@@ -85,14 +85,14 @@ describe("the promo screen counts guests, and says the test customers apart (QA 
     expect(screen).toMatch(/audience: counted\.audience,/);
     expect(screen).toMatch(/tests: counted\.tests,/);
     const sheet = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(sheet).toMatch(/const audience = measure \? group\.audience : group\.audience \+ group\.heldOut;/);
-    expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ group\.tests,/);
-    expect(sheet).toMatch(/\{group\.tests > 0 && <p[^>]*>\{promoTestNote\(group\.tests, audience\)\}<\/p>\}/);
+    expect(sheet).toMatch(/const audience = measure \? reach\.audience : reach\.audience \+ reach\.heldOut;/);
+    expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ reach\.tests,/);
+    expect(sheet).toMatch(/\{reach\.tests > 0 && <p[^>]*>\{promoTestNote\(reach\.tests, audience\)\}<\/p>\}/);
     expect(promoTestNote(2, 5)).toBe("Juga dikirim ke 2 pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.");
     // No guest matches: plain words for a send that still goes, never "Tidak ada penerima" over "ke 0 orang" (#640).
     expect(promoTestNote(2, 0)).toBe("Belum ada tamu yang cocok. Salinan uji tetap dikirim ke 2 pelanggan uji, hanya ke alamat di daftar uji.");
-    expect(sheet).toMatch(/\{!\(group\.tests > 0 && audience === 0 && !sendAt\) && \(/);
-    expect(sheet).toMatch(/: promoSendNowLabel\(audience, group\.tests\)\}/);
+    expect(sheet).toMatch(/\{!\(reach\.tests > 0 && audience === 0 && !sendAt\) && \(/);
+    expect(sheet).toMatch(/: promoSendNowLabel\(audience, reach\.tests\)\}/);
     expect(promoSendNowLabel(0, 2)).toBe("Kirim sekarang ke 2 pelanggan uji");
     // The toast after Kirim names the test copies too, never "0 orang" (Hermes on #640).
     expect(promoRecipientsText(0, 2)).toBe("2 pelanggan uji");
@@ -132,6 +132,8 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
     );
     await recordConsent(crm, menu.merchantId, r.customerId!, "whatsapp", true, "checkout", null, at(minutes));
     await recordConsent(crm, menu.merchantId, r.customerId!, "email", true, "checkout", null, at(minutes));
+    // Confirmed, as through Poin saya: a guest's email promo needs it (ADR-082).
+    await crm.updateTable("crm_identities").set({ verified_at: at(minutes) }).where("customer_id", "=", r.customerId!).where("kind", "=", "email").execute();
     return r.customerId!;
   };
 

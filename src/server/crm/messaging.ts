@@ -18,8 +18,8 @@ import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sen
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
-import { withStopLine } from "./wa-guard";
-import { promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { inSendHours, nextSendStart, waGuardConfig, withStopLine } from "./wa-guard";
+import { customerTimeZone, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 import { notTestCustomer, onTestList } from "./test-customers";
@@ -393,7 +393,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   const customer = await trx
     .selectFrom("crm_customers as c")
     .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
-    .select(["c.full_name", "c.status", "c.points_balance", "t.name as tier_name"])
+    .select(["c.full_name", "c.status", "c.points_balance", "c.is_test", "t.name as tier_name"])
     .where("c.merchant_id", "=", input.merchantId)
     .where("c.id", "=", input.customerId)
     .executeTakeFirst();
@@ -402,16 +402,23 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (template.approvalStatus !== "approved") return suppress("template_not_approved");
 
   const address = input.toAddress
-    ? { value: input.toAddress }
+    ? { value: input.toAddress, verified_at: null }
     : await trx
         .selectFrom("crm_identities")
-        .select("value")
+        .select(["value", "verified_at"])
         .where("customer_id", "=", input.customerId)
         .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
         .orderBy(sql`verified_at IS NULL`)
+        // Email goes to the newest confirmed address (ADR-080), even one first stored long before it was confirmed.
+        .$if(template.channel === "email", (q) => q.orderBy("verified_at", "desc"))
         .orderBy("created_at", "desc")
         .executeTakeFirst();
   if (!address) return suppress("no_address");
+  // An email promo goes only to an address the guest confirmed (ADR-082); a test customer's address is
+  // the owner's own, held at delivery unless it is on the owner's test list (ADR-079).
+  if (template.channel === "email" && template.purpose === "marketing" && !input.toAddress && !address.verified_at && !customer.is_test) {
+    return suppress("email_unconfirmed");
+  }
   // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
   if (template.channel === "email") {
     const blocked = await emailBlockedReason(trx, input.merchantId, address.value, template.purpose);
@@ -1612,6 +1619,19 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!consent?.granted) return "no_consent";
   }
+  // Still an address the guest confirmed: an erasure or a merge can take it away while it waits (ADR-082).
+  if (message.channel === "email" && message.purpose === "marketing" && message.to_address && !message.customer_is_test) {
+    const confirmed = await db
+      .selectFrom("crm_identities")
+      .select("id")
+      .where("merchant_id", "=", message.merchant_id)
+      .where("customer_id", "=", message.customer_id)
+      .where("kind", "=", "email")
+      .where("value", "=", message.to_address)
+      .where("verified_at", "is not", null)
+      .executeTakeFirst();
+    if (!confirmed) return "email_unconfirmed";
+  }
   if (message.channel === "email" && message.to_address) {
     return emailBlockedReason(db, message.merchant_id, message.to_address, message.purpose === "marketing" ? "marketing" : "transactional");
   }
@@ -1811,6 +1831,21 @@ export async function dispatchDueMessages(
       // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
       if (blocked === "test_customer" && guard && message.channel === "whatsapp" && message.purpose === "marketing") await returnPromoTurn(db, guard, now);
       continue;
+    }
+    // Email promos keep the WhatsApp promo hours (09.00–20.00 in the guest's branch time, ADR-082): a
+    // promo is not mailed at night. It waits unclaimed, so "Batalkan" still withdraws it.
+    if (message.channel === "email" && message.purpose === "marketing") {
+      const config = guard?.config ?? waGuardConfig(env);
+      const zone = await customerTimeZone(db, guard, message.merchant_id, message.customer_id);
+      if (!inSendHours(config, now, zone)) {
+        await db
+          .updateTable("crm_messages")
+          .set({ send_after: nextSendStart(config, now, zone).at, ...(message.attempts === 0 ? { claimed_at: null } : {}) })
+          .where("id", "=", message.id)
+          .where("status", "=", "queued")
+          .execute();
+        continue;
+      }
     }
     let body = message.body ?? "";
     const whatsAppPromo = message.channel === "whatsapp" && message.purpose === "marketing";

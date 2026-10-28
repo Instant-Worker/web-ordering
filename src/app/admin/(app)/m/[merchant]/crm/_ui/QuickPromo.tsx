@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ResultMessage } from "./ResultMessage";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
+import { EMAIL_INSTEAD, promoAudienceNote, promoChipLabel, promoConsentNote, promoEmailWindowNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -25,6 +25,11 @@ function PickedTag({ by }: { by: "ai" | "keywords" }) {
 }
 
 type RewardChoice = "none" | "amount" | "percent" | "free_dish";
+type Channel = "whatsapp" | "email";
+const CHANNELS: { key: Channel; label: string }[] = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "email", label: "Email" },
+];
 
 /** The body split so filled-in parts can be highlighted; an unknown variable stays visible. */
 function pieces(body: string, vars: Record<string, string>) {
@@ -37,6 +42,15 @@ function pieces(body: string, vars: Record<string, string>) {
   }
   if (last < body.length) parts.push({ text: body.slice(last), filled: false });
   return parts;
+}
+
+/** An email preview's filled text: plain words, what a variable filled marked (WhatsApp's *bold* does not apply). */
+function Filled({ parts }: { parts: readonly { text: string; filled: boolean }[] }) {
+  return (
+    <>
+      {parts.map((p, i) => (p.filled ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+    </>
+  );
 }
 
 /**
@@ -60,6 +74,9 @@ export function QuickPromo({
   const again = screen.again;
   const firstGroup = screen.groups.find((g) => g.audience > 0) ?? screen.groups[0];
   const [groupKey, setGroupKey] = useState(firstGroup.key);
+  // A send again goes by its source's channel (ADR-082). Switching keeps the group, reward and style (#605).
+  const [channelValue, setChannel] = useState<Channel>(again?.channel ?? (!screen.whatsAppReady && !screen.emailOff ? "email" : "whatsapp"));
+  const channel = again?.channel ?? channelValue;
   const [reward, setReward] = useState<RewardChoice>(screen.canReward ? "amount" : "none");
   const [dishId, setDishId] = useState(screen.dishes[0]?.id ?? "");
   const [styleKey, setStyleKey] = useState<string>(again?.style ?? "santai");
@@ -76,11 +93,14 @@ export function QuickPromo({
   const [sent, setSent] = useState(false);
   const [pending, start] = useTransition();
   const toast = useSendToast(slug);
-  const ids = { group: useId(), reward: useId(), style: useId(), more: useId() };
+  const ids = { group: useId(), reward: useId(), style: useId(), more: useId(), channel: useId() };
 
   const group = again ? again.group : (screen.groups.find((g) => g.key === groupKey) ?? firstGroup);
-  const style = group.styles.find((s) => s.style === styleKey) ?? group.styles[0];
-  const audience = measure ? group.audience : group.audience + group.heldOut;
+  const email = channel === "email";
+  // Who the picked group reaches on the picked channel; the group's own fields are WhatsApp's.
+  const reach = email ? group.email : group;
+  const style = reach.styles.find((s) => s.style === styleKey) ?? reach.styles[0];
+  const audience = measure ? reach.audience : reach.audience + reach.heldOut;
   const { minSpend } = screen.suggested;
   const amount = amountValue;
   const validDays = validDaysValue;
@@ -97,14 +117,17 @@ export function QuickPromo({
           : null;
   // The same variables the send fills: with "Tanpa" there is no code, value or date, so their words go (#584).
   // The name comes from the picked group (#587 item 8).
-  const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: true }) };
+  // Email shows the code in its code card, not in *bold* (#539).
+  const vars = { nama: group.sampleName ?? screen.sample.nama, cabang: screen.sample.cabang, ...voucherVariables(program, program ? { code: CODE_MASK, expiresAt: expires } : null, { bold: !email }) };
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
+  const subject = email && style.subject ? pieces(style.subject, vars) : null;
 
   // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
-  const spread = screen.sendWindow
+  // Only WhatsApp has a daily limit; email keeps the hours alone (ADR-082).
+  const spread = screen.sendWindow && !email
     ? {
         // Test copies take the number's daily slots too (ADR-079).
-        recipients: audience + group.tests,
+        recipients: audience + reach.tests,
         backlog: screen.sendWindow.backlog,
         capacity: screen.sendWindow.capacity,
         promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
@@ -112,15 +135,19 @@ export function QuickPromo({
       }
     : null;
   const blocked = promoSendBlock({
-    whatsAppReady: screen.whatsAppReady,
+    whatsAppReady: email || screen.whatsAppReady,
+    channelOff: email ? screen.emailOff : null,
     styleReady: style.ready,
     // Only test customers is QA's own test, not a send to nobody (the server's `reachRefusal` agrees).
-    audience: audience + group.tests,
+    audience: audience + reach.tests,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
     again: Boolean(again),
     noneBeforeEnd: spread ? promoNoneBeforeEnd(spread) : null,
   });
+  const spreadNotes = spread && !sendAt ? promoSpreadNotes(spread) : [];
+  // The number's daily limit cannot carry all of it: the same promo can go by email (#605).
+  const offerEmail = !email && !again && !sent && !screen.emailOff && (spreadNotes.length > 0 || (spread !== null && !sendAt && promoNoneBeforeEnd(spread) !== null));
 
   const send = () =>
     start(async () => {
@@ -144,6 +171,7 @@ export function QuickPromo({
         holdoutSeed: screen.holdoutSeed,
         // Always the source on a send again: the server reads its group from that promo (#593 review 5600304483).
         sourceCampaignId: again?.campaignId ?? null,
+        channel,
       });
       if (!result.ok) return setError(result.error);
       setSent(true);
@@ -215,7 +243,7 @@ export function QuickPromo({
 
   return (
     <div className="crm-promo">
-      {!screen.whatsAppReady && (
+      {!email && !screen.whatsAppReady && (
         <p className="crm-promo-warn" role="note">
           Pesan belum bisa terkirim: WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.
         </p>
@@ -245,6 +273,31 @@ export function QuickPromo({
         <small className="admin-muted">Pilihan yang terisi dari kalimat Anda diberi tanda. Periksa sebelum mengirim.</small>
       </form>
 
+      <fieldset className="crm-card crm-promo-step" aria-describedby={ids.channel}>
+        <legend>Kirim lewat</legend>
+        {again ? (
+          <p className="crm-promo-fixed">
+            <strong>{again.channel === "email" ? "Email" : "WhatsApp"}</strong>
+          </p>
+        ) : (
+          <div className="crm-chips">
+            {CHANNELS.map((c) => (
+              <label key={c.key} className={c.key === channel ? "is-on" : undefined}>
+                <input type="radio" name="kanal" value={c.key} checked={c.key === channel} onChange={() => setChannel(c.key)} disabled={sent} />
+                {c.label}
+              </label>
+            ))}
+          </div>
+        )}
+        <p id={ids.channel} className="admin-muted">
+          {email
+            ? "Hanya ke email yang sudah dikonfirmasi pelanggan di Poin saya. Batas promo dihitung bersama WhatsApp."
+            : again
+              ? "Promo ini dikirim lagi lewat kanal yang sama."
+              : "Ke nomor yang setuju terima promo lewat WhatsApp."}
+        </p>
+      </fieldset>
+
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.group}>
         <legend>Kepada siapa {picked.group && <PickedTag by={pickedBy} />}</legend>
         {screen.againRefusal && (
@@ -254,14 +307,14 @@ export function QuickPromo({
         )}
         {again ? (
           <p className="crm-promo-fixed">
-            <strong>{promoChipLabel(group, { measure, scheduled: Boolean(sendAt) })}</strong>
+            <strong>{promoChipLabel({ label: group.label, ...reach }, { measure, scheduled: Boolean(sendAt) })}</strong>
           </p>
         ) : (
           <div className="crm-chips">
             {screen.groups.map((g) => (
               <label key={g.key} className={g.key === group.key ? "is-on" : undefined}>
                 <input type="radio" name="kelompok" value={g.key} checked={g.key === group.key} onChange={() => setGroupKey(g.key)} disabled={sent} />
-                {promoChipLabel(g, { measure, scheduled: Boolean(sendAt) })}
+                {promoChipLabel({ label: g.label, ...(email ? g.email : g) }, { measure, scheduled: Boolean(sendAt) })}
               </label>
             ))}
           </div>
@@ -275,9 +328,16 @@ export function QuickPromo({
             </>
           )}
         </p>
-        {promoConsentNote(group.noConsent, screen.canRecordConsent) && (
+        {promoConsentNote(reach.noConsent, screen.canRecordConsent, channel) && (
           <p className="crm-hint">
-            {promoConsentNote(group.noConsent, screen.canRecordConsent)} <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
+            {promoConsentNote(reach.noConsent, screen.canRecordConsent, channel)}
+            {/* Email consent comes only from the guest (ADR-080): no Studio button to send staff to. */}
+            {!email && (
+              <>
+                {" "}
+                <Link href={`/admin/m/${slug}/crm/customers`}>Buka Daftar pelanggan</Link>
+              </>
+            )}
           </p>
         )}
       </fieldset>
@@ -331,7 +391,7 @@ export function QuickPromo({
       <fieldset className="crm-card crm-promo-step" aria-describedby={ids.style}>
         <legend>Isi pesan {picked.style && <PickedTag by={pickedBy} />}</legend>
         <div className="crm-chips">
-          {group.styles.map((s) => (
+          {reach.styles.map((s) => (
             <label key={s.style} className={s.style === style.style ? "is-on" : undefined}>
               <input type="radio" name="gaya" value={s.style} checked={s.style === style.style} onChange={() => setStyleKey(s.style)} disabled={sent} />
               {s.label}
@@ -341,8 +401,22 @@ export function QuickPromo({
         </div>
         <div className="crm-sheet-preview">
           {/* Nobody to greet: no "Halo Kak Agus" for an empty group (#587 item 8). */}
-          {audience === 0 && group.tests === 0 && !sendAt ? (
+          {audience === 0 && reach.tests === 0 && !sendAt ? (
             <p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima.</p>
+          ) : email ? (
+            // The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076).
+            <div className="crm-sheet-bubble">
+              {subject && (
+                <p>
+                  <strong>
+                    Subjek: <Filled parts={subject} />
+                  </strong>
+                </p>
+              )}
+              <p>
+                <Filled parts={preview} />
+              </p>
+            </div>
           ) : (
             // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
             <p className="crm-sheet-bubble">
@@ -372,25 +446,32 @@ export function QuickPromo({
       </details>
 
       {/* Guests only; the owner's test customers on their own line, which alone speaks when no guest matches (ADR-079). */}
-      {!(group.tests > 0 && audience === 0 && !sendAt) && (
+      {!(reach.tests > 0 && audience === 0 && !sendAt) && (
         <p className="admin-muted crm-sheet-note">
-          {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
+          {promoAudienceNote({ audience, heldOut: reach.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt), channel })}
         </p>
       )}
-      {group.tests > 0 && <p className="admin-muted crm-sheet-note">{promoTestNote(group.tests, audience)}</p>}
-      {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
+      {reach.tests > 0 && <p className="admin-muted crm-sheet-note">{promoTestNote(reach.tests, audience)}</p>}
+      {email ? (
+        <p className="admin-muted crm-sheet-note">{promoEmailWindowNote(screen.emailHours)}</p>
+      ) : (
+        screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>
+      )}
       {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
-      {spread &&
-        !sendAt &&
-        promoSpreadNotes(spread).map((note) => (
-          <p key={note} className="admin-warning crm-sheet-note">
-            {note}
-          </p>
-        ))}
+      {spreadNotes.map((note) => (
+        <p key={note} className="admin-warning crm-sheet-note">
+          {note}
+        </p>
+      ))}
       {(error || (!sent && blocked)) && (
         <ResultMessage reveal={Boolean(error)} className="admin-error" role="alert">
           {error ?? blocked}
         </ResultMessage>
+      )}
+      {offerEmail && (
+        <button type="button" className="admin-link-button crm-sheet-note" onClick={() => setChannel("email")}>
+          {EMAIL_INSTEAD}
+        </button>
       )}
       {sent ? (
         <Link href={`/admin/m/${slug}/crm/messages`} className="admin-button admin-button-link crm-sheet-send">
@@ -402,7 +483,7 @@ export function QuickPromo({
             ? "Mengirim…"
             : sendAt
               ? "Jadwalkan"
-              : promoSendNowLabel(audience, group.tests)}
+              : promoSendNowLabel(audience, reach.tests)}
         </button>
       )}
       {toast.element}
