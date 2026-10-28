@@ -1,5 +1,5 @@
 import { emptyWithoutVoucher } from "./fill-message";
-import { PROMO_SUBJECT_WORDS } from "./promo-copy";
+import { PROMO_SUBJECT_WHOLE_WORDS, PROMO_SUBJECT_WORDS } from "./promo-copy";
 
 /**
  * Rules for a message text the owner edits in Studio › Kirim pesan › Isi pesan (#539, ADR-069 as
@@ -59,8 +59,7 @@ const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai",
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
 /** The PM's rule of 20 Oct: an email promo's subject names no reward (`PROMO_SUBJECT_WORDS`; spam filters read it, and the reward belongs in the text). */
-export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan, atau gratis. Sebut hadiahnya di isi pesan.";
-const PROMO_SUBJECT_PATTERN = new RegExp(PROMO_SUBJECT_WORDS.join("|"), "i");
+export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiahnya, misalnya diskon, voucher, potongan harga, atau gratis. Sebut hadiahnya di isi pesan.";
 
 /**
  * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
@@ -69,8 +68,12 @@ const PROMO_SUBJECT_PATTERN = new RegExp(PROMO_SUBJECT_WORDS.join("|"), "i");
  */
 export function promoSubjectError(subject: string | null): string | null {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
+  // Spaces folded to one, so "potongan  harga" is caught; words split on anything but letters and digits.
+  const lower = text.toLowerCase().split(/\s+/).join(" ");
+  const words = new Set(lower.split(/[^\p{L}\p{N}]+/u));
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
-  return reward || PROMO_SUBJECT_PATTERN.test(text) ? PROMO_SUBJECT_REFUSED : null;
+  const named = PROMO_SUBJECT_WORDS.some((word) => lower.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.has(word));
+  return reward || named ? PROMO_SUBJECT_REFUSED : null;
 }
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */

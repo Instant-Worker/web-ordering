@@ -26,6 +26,7 @@ import { applyResendWebhook } from "@/server/crm/email-events";
 import { addTestCustomer } from "@/server/crm/test-customers";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { campaignMeterRows, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { EMAIL_UNCONFIRMED_ROW, EMAIL_UNCONFIRMED_SKIP } from "@/lib/crm/promo-copy";
 import { promoUnconfirmedNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { SUPPRESSED_REASONS, refusedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
@@ -151,6 +152,8 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const counts = (await getCampaign(c, menu.merchantId, made.campaignId))!.counts;
       expect(counts).toMatchObject({ queued: 1, unconfirmed: 1, suppressed: 4 });
       const rows = campaignMeterRows("email", counts);
+      // The row label is the screen's sentence with its first letter a capital, kept in step (Hermes on #675).
+      expect(EMAIL_UNCONFIRMED_ROW).toBe(EMAIL_UNCONFIRMED_SKIP.charAt(0).toUpperCase() + EMAIL_UNCONFIRMED_SKIP.slice(1));
       expect(rows.find((r) => r.key === "unconfirmed")).toEqual({ key: "unconfirmed", label: "Punya email tapi belum dikonfirmasi, tidak dikirimi", value: 1 });
       expect(promoUnconfirmedNote(1)).toBe("1 pelanggan punya email tapi belum dikonfirmasi, tidak dikirimi. Pelanggan mengonfirmasinya sendiri di Poin saya.");
       expect(SUPPRESSED_REASONS.email_unconfirmed).toBe("punya email tapi belum dikonfirmasi");
@@ -389,10 +392,12 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     });
 
     it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
-      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan spesial"]) {
+      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!"]) {
         expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
       }
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
+      // "potongan" alone and "free" inside a name are not the reward (Hermes on #675).
+      for (const subject of ["Potongan ayam kampung", "Kabar dari Freeport", "Menu baru: freezer pop"]) expect(promoSubjectError(subject), subject).toBeNull();
       const promo = (subject: string) => styleTextError({ channel: "email", subject, body: "Halo {{nama}}, {{hadiah}}." }, STYLE_VARIABLES.promo, "promo");
       expect(promo("Diskon buat {{nama}}")).toBe(PROMO_SUBJECT_REFUSED);
       expect(promo("Kabar buat {{nama}}")).toBeNull();
@@ -433,6 +438,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const named = new Capture();
       await dispatchDueMessages(c, named, NOW, 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
       expect(named.sent.find((m) => m.to === g2.email)!.subject).toBe(NEUTRAL_PROMO_SUBJECT);
+      expect((await c.selectFrom("crm_messages").select("subject").where("dedupe_key", "=", "subjek-nama").executeTakeFirstOrThrow()).subject).toBe(NEUTRAL_PROMO_SUBJECT);
     });
   });
 

@@ -37,5 +37,8 @@ export const EMAIL_UNCONFIRMED_ROW = "Punya email tapi belum dikonfirmasi, tidak
  * Words an email promo's subject may not carry (PM CRM, 20 Oct): any way of naming the reward, in
  * Indonesian or English (Hermes on #675). Matched in any case and inside a longer word, so a sender
  * name with one of them ("Toko Diskon Jaya") is refused there too; the reward belongs in the text.
+ * "potongan" alone names a dish ("Potongan ayam kampung"), so only "potongan harga" counts.
  */
-export const PROMO_SUBJECT_WORDS = ["hadiah", "diskon", "gratis", "voucher", "cashback", "potongan", "discount", "free"] as const;
+export const PROMO_SUBJECT_WORDS = ["hadiah", "diskon", "gratis", "voucher", "cashback", "discount", "potongan harga"] as const;
+/** The same, matched only as a whole word: "free" is inside names such as "Freeport" (Hermes on #675). */
+export const PROMO_SUBJECT_WHOLE_WORDS = ["free"] as const;

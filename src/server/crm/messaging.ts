@@ -1906,6 +1906,7 @@ export async function dispatchDueMessages(
     // Queued since #539 PR 2: the subject rendered at enqueue. Older rows read the template's, as before.
     let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
+    let neutralSubject = false;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
       const info = await senders.get(message.merchant_id)!;
@@ -1919,7 +1920,7 @@ export async function dispatchDueMessages(
       if (purpose === "marketing" && promoSubjectError(subject)) {
         // A sender name with one of the words gets the plain one; the row keeps what went out (Hermes on #675).
         subject = promoSubjectError(`Kabar dari ${identity.senderName}`) ? NEUTRAL_PROMO_SUBJECT : `Kabar dari ${identity.senderName}`;
-        await db.updateTable("crm_messages").set({ subject }).where("id", "=", message.id).execute();
+        neutralSubject = true;
       }
       if (purpose === "marketing" && !links) {
         // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
@@ -1999,6 +2000,8 @@ export async function dispatchDueMessages(
       provider_log: logJson(result.log),
       // The history shows the promo as it went, stop line included.
       ...(whatsAppPromo ? { body } : {}),
+      // The row says the subject that went out, written with the send itself (Hermes on #675).
+      ...(neutralSubject ? { subject } : {}),
     } as const;
     try {
       await db
