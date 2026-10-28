@@ -226,7 +226,7 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
       unsubscribe
         ? ` <a href="${escapeHtml(unsubscribe)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</a>`
         : input.sample && input.purpose === "marketing"
-          ? ` <span class="em-muted" style="color:${LIGHT.muted};text-decoration:underline">Berhenti terima promo</span>`
+          ? ` <span class="em-muted" style="color:${LIGHT.muted}">Berhenti terima promo</span>`
           : ""
     }</div>`,
     `<div style="font-size:11px">Dikirim lewat Servana</div>`,

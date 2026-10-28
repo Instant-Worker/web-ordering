@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { getDb } from "@/server/db/client";
 import { contactFor } from "@/server/crm/contact";
-import { CUSTOMER_FILTERS, getCustomer, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
+import { customerFiltersFor, getCustomer, listCustomers, type CustomerFilter, type CustomerListQuery } from "@/server/crm/customers";
 import { contactView } from "../_lib/contact";
 import { customerExportAllowed } from "../_lib/access";
 import { clearSearchHref, customerExportHref, customerListHref, panelCustomerId } from "../_lib/customer-links";
@@ -39,12 +39,12 @@ export default async function CustomersPage({
   const crm = crmDb(getDb());
   const tiers = await listTiers(crm, access.merchantId);
   const sort = SORTS.find((s) => s.value === query.sort)?.value ?? "recent";
-  const tierId = tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
   const page = Math.max(1, Number(query.page) || 1);
   const program = await ensureMerchantProgram(getDb(), access.merchantId);
   const stampMode = program.mode === "stamps";
-  // Levels are not used by a stamp card, so neither is its chip (#579 item 2).
-  const filters = CUSTOMER_FILTERS.filter((f) => !(stampMode && f.key === "top_level"));
+  // Levels are not used by a stamp card: neither its chip nor a level in the URL (#579 item 2, Hermes on #604).
+  const tierId = !stampMode && tiers.some((t) => t.id === query.tier) ? query.tier : undefined;
+  const filters = customerFiltersFor(program.mode);
   const filter: CustomerFilter = filters.find((f) => f.key === query.filter)?.key ?? "all";
   const activeNote = filters.find((f) => f.key === filter)?.note;
   // Staff who may only read CRM get phone and email masked by the query itself (#550).

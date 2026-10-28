@@ -19,7 +19,6 @@ import {
   saveAutomation,
   saveCampaign,
   saveTemplate,
-  scheduleCampaign,
   senderModes,
   setAutomationActive,
   type AutomationTrigger,
@@ -27,6 +26,7 @@ import {
   type MessagePurpose,
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
+import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
@@ -44,7 +44,7 @@ import type { CrmAction } from "@/lib/telemetry/events";
 import { CrmAssistantError, getCrmAssistant, parseMessageDraft } from "@/server/ai/crm-assistant";
 import { DRAFT_BRIEF_MAX } from "@/server/ai/crm-prompt";
 import { AI_LIMIT_MESSAGE } from "@/server/ai/menu-assistant";
-import { consumeRate } from "@/server/limits";
+import { consumeRate, consumeRateOnce } from "@/server/limits";
 import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
 
@@ -510,8 +510,9 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
       nonce,
       now: new Date(),
       emailSender: await loadEmailSender(db, merchantId),
-      // Spent only when the send is attempted: "belum tersambung" or an unknown text costs nothing.
-      spend: () => consumeRate(db, "style_test_user", `${merchantId}:${context.user.userId}`),
+      // Spent only when the send is attempted: "belum tersambung" or an unknown text costs nothing, and
+      // a retry with the same nonce counts once (QA on #600).
+      spend: () => consumeRateOnce(db, "style_test_user", `${merchantId}:${context.user.userId}`, nonce),
     });
     trackStaffAction("crm", "style_text_tested", context);
     // The development sender only records: say so instead of claiming a delivery.

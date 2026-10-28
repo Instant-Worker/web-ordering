@@ -13,7 +13,6 @@ import {
   runDueCampaigns,
   saveCampaign,
   saveTemplate,
-  scheduleCampaign,
   templateVariables,
   validateTemplate,
 } from "@/server/crm/messaging";
@@ -32,6 +31,7 @@ import { oncePerMerchant } from "@/server/crm-bridge";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
 import { PlatformError } from "@/server/platform/merchants";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { scheduleCampaign } from "@/server/crm/send-reach";
 
 vi.mock("server-only", () => ({}));
 

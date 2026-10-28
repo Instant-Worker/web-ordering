@@ -66,7 +66,7 @@ export function avatarColor(id: string): string {
 
 export { SOURCE_LABELS } from "@/lib/reports/labels";
 
-export { LEDGER_LABELS } from "@/server/crm/labels";
+export { ledgerLabels } from "@/server/crm/labels";
 
 export const MESSAGE_STATUS: Record<string, { label: string; tone: string }> = {
   queued: { label: "Menunggu dikirim", tone: "warn" },

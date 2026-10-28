@@ -37,12 +37,19 @@ export function withoutMissingVoucher(body: string, vars: Vars): string {
   return lines.map((line) => (gap(line) ? tidy(line.replace(PLACEHOLDER, (m, key: string) => (missing(key, vars) ? "" : m))) : line)).join("\n");
 }
 
+/** Whether the text uses a variable only a voucher fills. */
+export function usesVoucherVariable(body: string): boolean {
+  return [...body.matchAll(PLACEHOLDER)].some((m) => VOUCHER.has(m[1]!));
+}
+
 /**
  * Whether the text has no words left once a promo without a voucher drops the voucher variables: such
  * a text would be sent empty, which OpenWA refuses for good (Hermes on #594). Any other variable, such
- * as {{nama}} or {{hadiah}}, counts as words.
+ * as {{nama}} or {{hadiah}}, counts as words. A text with no voucher variable loses nothing, so it is
+ * never refused by this rule: "🎉🎉🎉" after a first order stays the owner's choice (Hermes on #600).
  */
 export function emptyWithoutVoucher(body: string): boolean {
+  if (!usesVoucherVariable(body)) return false;
   return !/[\p{L}\p{N}]/u.test(withoutMissingVoucher(body, {}).replace(PLACEHOLDER, "x"));
 }
 

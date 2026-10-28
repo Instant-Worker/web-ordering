@@ -299,6 +299,15 @@ function MethodTable({ shift, counted }: { shift: ShiftSummary; counted: number 
   );
 }
 
+/**
+ * What the till says after a close. The shift is closed either way, so that is a success; a report
+ * that did not print is its own error beside it, not the close's colour (QA N2 on #607).
+ */
+export function shiftClosedNotices(released: string, printError: string | null | undefined): { tone: "success" | "error"; text: string }[] {
+  const closed = { tone: "success" as const, text: `Shift ditutup.${released}` };
+  return printError ? [closed, { tone: "error", text: `Laporan tidak tercetak: ${printError}` }] : [closed];
+}
+
 function CloseShift({ shift, text, setText }: { shift: ShiftSummary; text: string; setText: (v: string) => void }) {
   const { client, attempt, notify, refresh, syncPrints, snapshot } = useCounter();
   const salesOnPaper = snapshot?.config?.printing?.shiftSalesInfo !== false;
@@ -321,7 +330,7 @@ function CloseShift({ shift, text, setText }: { shift: ShiftSummary; text: strin
     if (!done) return;
     const printError = (done as { printError?: string | null }).printError;
     const released = releasedHoldsNote((done as { shift?: ShiftSummary }).shift?.releasedVoucherHolds);
-    notify(printError ? "error" : "success", printError ? `Shift ditutup.${released} Laporan tidak tercetak: ${printError}` : `Shift ditutup.${released}`);
+    for (const notice of shiftClosedNotices(released, printError)) notify(notice.tone, notice.text);
     void syncPrints().catch(() => undefined);
     await refresh().catch(() => undefined);
   }

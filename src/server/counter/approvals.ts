@@ -305,6 +305,8 @@ export const DISCOUNT_NO_PERMISSION_MESSAGE = "Akun Anda tidak punya izin diskon
 
 /** A manager's approval for this order and cashier, but given for another action. */
 export const APPROVAL_OTHER_ACTION_MESSAGE = "Izin manajer ini untuk tindakan lain. Minta lagi.";
+/** A new order's discount PIN was given for another basket (review 5568534972 of #371). Quoted in docs/COUNTER_API.md. */
+export const APPROVAL_BASKET_CHANGED_MESSAGE = "Isi pesanan berubah. Minta PIN lagi.";
 
 /**
  * Lets a void, cancel or discount through: the cashier holds the permission, or names an unused,
@@ -360,7 +362,7 @@ export async function authorize(
   }
   // A percent of a new order is rupiah only against the basket the manager saw (review 5568534972 of #371).
   if (opts.newOrder && payload?.subtotal !== opts.newOrder.subtotal) {
-    throw new CounterError("forbidden", "Isi pesanan berubah. Minta PIN lagi.", { reason: "approval_basket_changed" });
+    throw new CounterError("forbidden", APPROVAL_BASKET_CHANGED_MESSAGE, { reason: "approval_basket_changed" });
   }
   await ctx.db.updateTable("manager_approvals").set({ used_at: ctx.now }).where("id", "=", approval.id).where("used_at", "is", null).execute();
   return { approvalId: approval.id, approvedBy: approval.approved_by };

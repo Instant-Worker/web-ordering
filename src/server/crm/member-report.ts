@@ -1,9 +1,10 @@
 import { sql } from "kysely";
 import { maskName, reportContact } from "./contact";
 import { toCsv, type CsvValue } from "./csv";
-import { CUSTOMER_FILTERS, customerFilterCondition, customerSearch, type CustomerFilter } from "./customers";
+import { customerFilterCondition, customerFiltersFor, customerSearch, type CustomerFilter } from "./customers";
 import { toInt, type CrmConn } from "./db";
-import { LEDGER_LABELS, loyaltyWords } from "./labels";
+import { ledgerLabels, loyaltyWords } from "./labels";
+import { liveStampsOf } from "./live-stamps";
 import { readProgram } from "./program";
 import { customerInScope, type CustomerEb, type StoreScope } from "./scope";
 
@@ -99,14 +100,25 @@ export interface MemberFilters {
   filter?: Exclude<CustomerFilter, "all">;
   /** The clock the chip reads; defaults to now. */
   now?: Date;
+  /**
+   * A stamp card's report (set by `parseMemberFilters` from the mode): the balance column, its sort and
+   * its min/max read live stamps (`liveStampsOf`), as Daftar pelanggan does, not the cached balance.
+   */
+  stamps?: true;
   sort: MemberSort;
   dir: SortDirection;
 }
 
 export const DEFAULT_MEMBER_SORT: Pick<MemberFilters, "sort" | "dir"> = { sort: "last_visit", dir: "desc" };
 
-export function parseMemberFilters(params: ReportParams): MemberFilters {
-  const sort = MEMBER_SORTS.find((s) => s === read(params, "sort"));
+/**
+ * The report's filters from the URL. A stamp card has no levels, so a level, the "Level tertinggi"
+ * chip and the level sort in the URL are ignored as the screen hides them (Hermes on #604): a stale
+ * link or bookmark cannot filter or order a stamp card's list by levels it does not use.
+ */
+export function parseMemberFilters(params: ReportParams, mode = "points"): MemberFilters {
+  const levels = mode !== "stamps";
+  const sort = MEMBER_SORTS.find((s) => s === read(params, "sort") && (levels || s !== "tier"));
   const dir = read(params, "dir");
   let joinedFrom = parseDay(read(params, "joined_from"));
   let joinedTo = parseDay(read(params, "joined_to"));
@@ -115,7 +127,7 @@ export function parseMemberFilters(params: ReportParams): MemberFilters {
   const [spendMin, spendMax] = orderedRange(parseAmount(read(params, "spend_min")), parseAmount(read(params, "spend_max")));
   return {
     search: parseSearch(read(params, "q")),
-    tierId: parseId(read(params, "tier")),
+    tierId: levels ? parseId(read(params, "tier")) : undefined,
     storeId: parseId(read(params, "store")),
     joinedFrom,
     joinedTo,
@@ -123,9 +135,10 @@ export function parseMemberFilters(params: ReportParams): MemberFilters {
     pointsMax,
     spendMin,
     spendMax,
-    filter: CUSTOMER_FILTERS.find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
+    filter: customerFiltersFor(mode).find((f) => f.key !== "all" && f.key === read(params, "filter"))?.key as MemberFilters["filter"],
     sort: sort ?? DEFAULT_MEMBER_SORT.sort,
     dir: sort ? (dir === "asc" ? "asc" : "desc") : DEFAULT_MEMBER_SORT.dir,
+    ...(levels ? {} : { stamps: true as const }),
   };
 }
 
@@ -172,6 +185,9 @@ const firstPhone = sql<string | null>`(SELECT i.value FROM crm_identities i
 const firstEmail = sql<string | null>`(SELECT i.value FROM crm_identities i
   WHERE i.merchant_id = c.merchant_id AND i.customer_id = c.id AND i.kind = 'email' ORDER BY i.created_at LIMIT 1)`;
 
+/** The balance a member row shows, sorts and filters by: live stamps for a stamp card, else points. */
+const memberBalance = (filters: MemberFilters) => (filters.stamps ? liveStampsOf(filters.now ?? new Date()) : sql<string>`c.points_balance`);
+
 /** Customer `c` passes every member filter. The chip is the list's own predicate (`customerFilterCondition`). */
 function memberMatches(filters: MemberFilters, merchantId: string) {
   return (eb: CustomerEb) => {
@@ -183,8 +199,8 @@ function memberMatches(filters: MemberFilters, merchantId: string) {
     if (filters.storeId) and.push(eb(firstStore, "=", filters.storeId));
     if (filters.joinedFrom) and.push(eb("c.created_at", ">=", wibDayStart(filters.joinedFrom)));
     if (filters.joinedTo) and.push(eb("c.created_at", "<", wibDayEnd(filters.joinedTo)));
-    if (filters.pointsMin !== undefined) and.push(eb("c.points_balance", ">=", String(filters.pointsMin)));
-    if (filters.pointsMax !== undefined) and.push(eb("c.points_balance", "<=", String(filters.pointsMax)));
+    if (filters.pointsMin !== undefined) and.push(eb(memberBalance(filters), ">=", String(filters.pointsMin)));
+    if (filters.pointsMax !== undefined) and.push(eb(memberBalance(filters), "<=", String(filters.pointsMax)));
     if (filters.spendMin !== undefined) and.push(eb("c.total_spent", ">=", String(filters.spendMin)));
     if (filters.spendMax !== undefined) and.push(eb("c.total_spent", "<=", String(filters.spendMax)));
     return eb.and(and);
@@ -199,7 +215,7 @@ function memberOrder(filters: MemberFilters) {
     case "tier":
       return sql`t.rank ${dir} NULLS LAST`;
     case "points":
-      return sql`c.points_balance ${dir}`;
+      return sql`${memberBalance(filters)} ${dir}`;
     case "spend":
       return sql`c.total_spent ${dir}`;
     case "visits":
@@ -227,7 +243,7 @@ async function memberRows(db: CrmConn, merchantId: string, filters: MemberFilter
     .select([
       "c.id",
       "c.full_name",
-      "c.points_balance",
+      memberBalance(filters).as("points_balance"),
       "c.order_count",
       "c.total_spent",
       "c.last_order_at",
@@ -302,6 +318,8 @@ export interface ExportOptions {
   unitTitle?: string;
   /** False for a stamp card, which has no levels: the member CSV has no Level column (QA on #604). */
   levels?: boolean;
+  /** What each ledger kind is called: "Dapat stempel dari pesanan" for a stamp card (Hermes on #604). */
+  kindLabels?: Record<string, string>;
 }
 
 /** The member report as CSV, in the order on screen, up to REPORT_EXPORT_LIMIT rows. */
@@ -310,8 +328,8 @@ export interface ExportOptions {
  * and no Level column for a stamp card, which has no levels (QA and Hermes on #604). The export route
  * and the tests both read it, so the file a merchant downloads is the one the tests check.
  */
-export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels">> {
-  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps" };
+export function loyaltyExportColumns(mode: string): Required<Pick<ExportOptions, "unitTitle" | "levels" | "kindLabels">> {
+  return { unitTitle: loyaltyWords(mode).title, levels: mode !== "stamps", kindLabels: ledgerLabels(mode) };
 }
 
 export async function memberReportCsv(db: CrmConn, merchantId: string, filters: MemberFilters, options: ExportOptions): Promise<{ csv: string; rows: number }> {
@@ -396,7 +414,7 @@ export interface KindTotal {
 export interface PointsSummary {
   /** Points the matching members hold now, not at the end of the period. */
   outstanding: number;
-  /** What those points are worth in rupiah; null while the merchant has no points programme yet. */
+  /** What those points are worth in rupiah; null while the merchant has no points programme yet, and for a stamp card, whose stamp has no rupiah value (ADR-075). */
   outstandingValue: number | null;
   membersWithPoints: number;
   /** Posted transactions in the period per kind, with the ledger's filters, kind included. */
@@ -419,7 +437,7 @@ export interface PointsSummary {
  * now, whatever the kind. Read-only: a merchant without a programme row gets no rupiah value instead
  * of a new row.
  */
-export async function pointsSummary(db: CrmConn, merchantId: string, filters: PointsFilters, scope: StoreScope): Promise<PointsSummary> {
+export async function pointsSummary(db: CrmConn, merchantId: string, filters: PointsFilters, scope: StoreScope, now = new Date()): Promise<PointsSummary> {
   const members = pointsMemberMatches(filters, scope);
   let flowsQuery = db
     .selectFrom("crm_point_transactions as t")
@@ -432,13 +450,18 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
     .where(members)
     .groupBy("t.kind");
   if (filters.kind) flowsQuery = flowsQuery.where("t.kind", "=", filters.kind);
+  // "Stempel beredar" counts live stamps, as every stamp screen does (`liveStampsOf`, #601). Both sums are
+  // read with the programme, in one round, and the programme's mode picks one (Hermes on #609).
+  const live = liveStampsOf(now);
   const [program, held, flows] = await Promise.all([
     readProgram(db, merchantId),
     db
       .selectFrom("crm_customers as c")
       .select([
-        sql<string>`coalesce(sum(c.points_balance), 0)`.as("points"),
-        sql<string>`count(*) filter (where c.points_balance > 0)`.as("members"),
+        sql<string>`coalesce(sum(c.points_balance), 0)`.as("cached_points"),
+        sql<string>`count(*) filter (where c.points_balance > 0)`.as("cached_members"),
+        sql<string>`coalesce(sum(${live}), 0)`.as("live_points"),
+        sql<string>`count(*) filter (where ${live} > 0)`.as("live_members"),
       ])
       .where("c.merchant_id", "=", merchantId)
       .where("c.status", "=", "active")
@@ -446,17 +469,20 @@ export async function pointsSummary(db: CrmConn, merchantId: string, filters: Po
       .executeTakeFirstOrThrow(),
     flowsQuery.execute(),
   ]);
+  const stamps = program?.mode === "stamps";
+  const heldPoints = stamps ? held.live_points : held.cached_points;
+  const heldMembers = stamps ? held.live_members : held.cached_members;
   const byKind = Object.fromEntries(LEDGER_KINDS.map((kind) => [kind, { points: 0, transactions: 0 }])) as Record<LedgerKind, KindTotal>;
   for (const row of flows) {
     // The table's CHECK allows only these kinds; a new one is a schema change this report must learn.
     if (!isLedgerKind(row.kind)) throw new Error(`Unknown point transaction kind: ${row.kind}`);
     byKind[row.kind] = { points: toInt(row.points), transactions: toInt(row.n) };
   }
-  const outstanding = toInt(held.points);
+  const outstanding = toInt(heldPoints);
   return {
     outstanding,
-    outstandingValue: program ? outstanding * program.pointValue : null,
-    membersWithPoints: toInt(held.members),
+    outstandingValue: program && !stamps ? outstanding * program.pointValue : null,
+    membersWithPoints: toInt(heldMembers),
     byKind,
     earned: byKind.earn.points + byKind.bonus.points,
     // As the CRM overview counts it: never below 0, even when more came back than went out.
@@ -558,7 +584,7 @@ export async function pointLedgerCsv(db: CrmConn, merchantId: string, filters: P
       wibDateTime(r.createdAt),
       exportName(r.name, options.fullContact),
       reportContact(r.phone, r.email, options.fullContact),
-      LEDGER_LABELS[r.kind] ?? r.kind,
+      (options.kindLabels ?? ledgerLabels("points"))[r.kind] ?? r.kind,
       r.points,
       r.orderNo,
       r.storeId ? options.storeName(r.storeId) : "",

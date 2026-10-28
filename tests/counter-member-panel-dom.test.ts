@@ -270,7 +270,7 @@ describe("Pelanggan on the pay sheet", () => {
     await tap("Pindai QR member");
     type("QR member dari HP tamu", `svm_${"d".repeat(32)}`);
     await enter("QR member dari HP tamu");
-    expect(host.textContent).toContain("Satu voucher per pesanan.");
+    expect(host.textContent).toContain("Satu voucher per pesanan. Hapus dulu untuk ganti.");
     expect(button("Tukar 100 poin untuk Tukar 100 poin").disabled).toBe(true);
     await tap("Hapus voucher Potongan kopi");
     expect(calls.at(-2)).toMatchObject({ method: "DELETE", path: `orders/${ORDER}/discounts/d-9` });
@@ -286,6 +286,9 @@ describe("Pelanggan on the pay sheet", () => {
     await enter("QR member dari HP tamu");
     expect(host.textContent).toContain("Voucher tamu");
     expect(() => button("Hapus voucher Voucher tamu")).toThrow();
+    // No Hapus, so no "Hapus dulu" either (QA N1 on #607).
+    expect(host.textContent).toContain("Satu voucher per pesanan.");
+    expect(host.textContent).not.toContain("Hapus dulu");
   });
 
   it("is read-only once a payment is taken, and offline", async () => {

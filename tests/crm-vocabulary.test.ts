@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it, vi } from "vitest";
-import { LEDGER_LABELS } from "@/server/crm/labels";
+import { ledgerLabels } from "@/server/crm/labels";
 import { SEGMENT_PRESETS } from "@/server/crm/segments";
 
 vi.mock("server-only", () => ({}));
@@ -166,7 +166,7 @@ describe("ready-made segment names (QA smoke of #511)", () => {
 
 describe("point transaction names (QA smoke of #511)", () => {
   it("use the owner's words: they are shown on Laporan poin, a customer's page and the CSV export", () => {
-    const hits = Object.entries(LEDGER_LABELS).flatMap(([kind, text]) =>
+    const hits = ["points", "stamps"].flatMap((mode) => Object.entries(ledgerLabels(mode))).flatMap(([kind, text]) =>
       RETIRED.filter(({ word }) => word.test(text)).map(({ use }) => `${kind}: "${text}" → ${use}`),
     );
     expect(hits).toEqual([]);

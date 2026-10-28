@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
+import { voucherDeniedNote } from "@/lib/crm/group-name";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
@@ -33,7 +34,7 @@ import { Ring } from "../../_ui/Charts";
 import { GiveVoucher } from "../../_ui/GiveVoucher";
 import { CountUp } from "../../_ui/CountUp";
 import {
-  LEDGER_LABELS,
+  ledgerLabels,
   MESSAGE_STATUS,
   SOURCE_LABELS,
   suppressedReasonLabel,
@@ -250,7 +251,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                       <li key={entry.id} style={{ "--i": i } as CSSProperties}>
                         <span className="crm-timeline-dot" style={{ "--dot": LEDGER_DOT[entry.kind] } as CSSProperties} />
                         <span>
-                          <strong>{entry.kind === "earn" ? words.earn : (LEDGER_LABELS[entry.kind] ?? entry.kind)}</strong>
+                          <strong>{ledgerLabels(mode)[entry.kind] ?? entry.kind}</strong>
                           {entry.status === "held" && (
                             <span className="crm-status crm-live" data-tone="warn" style={{ marginLeft: 6 }}>
                               ditahan
@@ -370,7 +371,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                   )}
                 </>
               ) : (
-                <p className="admin-muted">Memberi voucher butuh izin voucher. Minta owner atau manajer.</p>
+                <p className="admin-muted">{voucherDeniedNote(access.roleName)}</p>
               ))}
           </section>
 
