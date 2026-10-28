@@ -159,11 +159,17 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
   });
 
   describe("figures, lists and exports", () => {
-    // The test customer orders with its own number, as QA would: the order is a real sale, the
-    // person is not a member in any figure.
+    // A sale held by the test customer, with its points: figures must leave a test customer's orders
+    // and points out however they got there. Checkout never links one (see "checkout" below), so it is
+    // linked by hand here and the order applied again, which earns on the linked profile.
     beforeAll(async () => {
-      await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: LISTED_PHONE, lines: [{ dish: "Croissant" }], at: at(3) }), at(3), { rewardOnSale: ALWAYS_ON_SALE });
+      const snapshot = orderSnapshot(shop, { phone: LISTED_PHONE, lines: [{ dish: "Croissant" }], at: at(3) });
+      const first = await applyOrderSnapshot(crm, snapshot, at(3), { rewardOnSale: ALWAYS_ON_SALE });
+      expect(first.customerId).toBeNull();
+      await crm.updateTable("crm_orders").set({ customer_id: listed }).where("id", "=", first.crmOrderId!).execute();
+      await applyOrderSnapshot(crm, snapshot, at(3), { rewardOnSale: ALWAYS_ON_SALE });
     });
+
     it("Daftar pelanggan and its count leave them out", async () => {
       const list = await listCustomers(crm, shop.merchantId, { pageSize: 100 });
       expect(list.total).toBe(3);
@@ -325,6 +331,22 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       await crm.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "cancelled" }).where("campaign_id", "=", again).where("status", "=", "queued").execute();
     });
 
+    it("a test copy held for an address off the list takes its voucher back with it", async () => {
+      const programId = await saveVoucherProgram(crm, shop.merchantId, null, {
+        name: "Uji hadiah", discountType: "amount", value: 5_000, maxDiscount: null, minSpend: 0, freeDishId: null, storeIds: null, channels: null,
+        sharedCode: null, validDays: 7, startsAt: null, endsAt: null, usageLimit: null, perCustomerLimit: 5, pointsCost: null, minTierRank: 0, isActive: true,
+      });
+      const template = (await getTemplate(crm, shop.merchantId, emailPromo))!;
+      await inTransaction(crm, (trx) =>
+        enqueueMessage(trx, { merchantId: shop.merchantId, customerId: unlisted, template, dedupeKey: "uji-voucher", now: at(25), voucherProgramId: programId, voucherReason: "campaign", skipPromoCap: true }),
+      );
+      const row = await crm.selectFrom("crm_messages").select(["voucher_id"]).where("dedupe_key", "=", "uji-voucher").executeTakeFirstOrThrow();
+      expect(row.voucher_id).not.toBeNull();
+      await dispatchDueMessages(crm, new Capture(), at(25), 100, { env, testList: async () => list() });
+      expect(await crm.selectFrom("crm_messages").select(["status", "suppressed_reason"]).where("dedupe_key", "=", "uji-voucher").executeTakeFirstOrThrow()).toEqual({ status: "suppressed", suppressed_reason: "test_customer" });
+      expect((await crm.selectFrom("crm_vouchers").select("status").where("id", "=", row.voucher_id!).executeTakeFirstOrThrow()).status).toBe("void");
+    });
+
     it("a WhatsApp test copy keeps the number's hours, its daily limit and its pacing, and spends the day's slot", async () => {
       const waPromo = await saveTemplate(crm, shop.merchantId, null, { name: "Kabar WA", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
       // Only the listed test customer agrees to WhatsApp promos now, so the turn order is known.
@@ -383,6 +405,21 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       await dispatchDueMessages(crm, new Capture(), at(15), 100, { testList: async () => ({ phones: new Set(), emails: new Set([OWNER_EMAIL]) }) });
       expect(await status("struk-5")).toEqual({ status: "suppressed", suppressed_reason: "test_customer" });
     });
+  });
+
+  it("checkout: a guest who types a test customer's number or email keeps the sale, and the test profile is left alone", async () => {
+    const before = await crm.selectFrom("crm_identities").select(["kind", "value", "customer_id"]).where("customer_id", "=", listed).orderBy("kind").execute();
+    const balance = async () => Number((await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", listed).executeTakeFirstOrThrow()).points_balance);
+    const points = await balance();
+    // The test customer's number and a new email: the sale stays unidentified.
+    const byNumber = await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: LISTED_PHONE, email: "baru@contoh.test", lines: [{ dish: "Kopi Susu" }], at: at(40) }), at(40), { rewardOnSale: ALWAYS_ON_SALE });
+    expect(byNumber.customerId).toBeNull();
+    // A real number and the test customer's email: the sale is the real guest's.
+    const guest = (await listCustomers(crm, shop.merchantId, { search: "Tamu 1" })).items[0].id;
+    const byEmail = await applyOrderSnapshot(crm, orderSnapshot(shop, { phone: "0812 9000 0001", email: OWNER_EMAIL, lines: [{ dish: "Kopi Susu" }], at: at(41) }), at(41), { rewardOnSale: ALWAYS_ON_SALE });
+    expect(byEmail.customerId).toBe(guest);
+    expect(await crm.selectFrom("crm_identities").select(["kind", "value", "customer_id"]).where("customer_id", "=", listed).orderBy("kind").execute()).toEqual(before);
+    expect(await balance()).toBe(points);
   });
 
   it("the bridge reads the list Servana already keeps: active summary numbers and active Owner emails", async () => {

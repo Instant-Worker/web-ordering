@@ -1746,8 +1746,9 @@ export async function dispatchDueMessages(
     const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
       await db.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: blocked, error: null }).where("id", "=", message.id).where("status", "=", "queued").execute();
-      // An expired promo's voucher is withdrawn with it, as cancelling does.
-      if (blocked === "promo_expired" && message.voucher_id) {
+      // An expired promo's voucher is withdrawn with it, as cancelling does; so is a test copy's that
+      // is held for an address off the test list (ADR-079), so no live code is left on a message never sent.
+      if ((blocked === "promo_expired" || blocked === "test_customer") && message.voucher_id) {
         await db.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", message.merchant_id).where("id", "=", message.voucher_id).where("status", "=", "active").execute();
       }
       continue;

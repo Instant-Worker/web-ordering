@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import type { CrmConn } from "./db";
 import { chainHoldoutIds, sendAgainSkips } from "./messaging";
-import { drawHoldout, eligibleCustomerIds } from "./holdout";
+import { drawHoldout, eligibleWithTests } from "./holdout";
 import { segmentCondition, type SegmentRules } from "./segments";
 
 /**
@@ -46,11 +46,8 @@ export async function promoAudience(
   now: Date,
   options: AudienceOptions,
 ): Promise<{ audience: number; heldOut: number; tests: number }> {
-  const [kept, tests] = await Promise.all([
-    eligibleCustomerIds(db, merchantId, rules, now, options),
-    // The owner's test customers a send would also queue (ADR-079): never in `audience`, which is guests.
-    eligibleCustomerIds(db, merchantId, rules, now, { ...options, capDays: 0, tests: true }),
-  ]);
+  // The owner's test customers a send would also queue (ADR-079): never in `audience`, which is guests.
+  const { real: kept, tests } = await eligibleWithTests(db, merchantId, rules, now, options);
   const heldOut = drawHoldout(options.seed, kept, options.holdoutPercent, options.heldOutIds).size;
   return { audience: kept.length - heldOut, heldOut, tests: tests.length };
 }

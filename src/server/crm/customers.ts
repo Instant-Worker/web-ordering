@@ -37,6 +37,12 @@ export async function identifyCustomer(
   merchantId: string,
   contact: ContactInput,
   now: Date = new Date(),
+  /**
+   * An order's guest (`applyOrderSnapshot`): never matched to a test customer (ADR-079). A real guest
+   * who types a test customer's number or email keeps their sale in the figures: it goes to the real
+   * customer the other value names, or stays unidentified, and the test profile is left as it was.
+   */
+  options: { realOnly?: boolean } = {},
 ): Promise<IdentifyResult | null> {
   const phone = normalizePhone(contact.phone);
   const email = normalizeEmail(contact.email);
@@ -49,7 +55,7 @@ export async function identifyCustomer(
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:${key}`}, 0))`.execute(trx);
     }
     const values = [phone, email].filter(Boolean) as string[];
-    const found = await trx
+    const matched = await trx
       .selectFrom("crm_identities as i")
       .innerJoin("crm_customers as c", "c.id", "i.customer_id")
       .select(["i.kind", "i.value", "c.id", "c.created_at", "c.full_name", "c.is_test"])
@@ -57,6 +63,9 @@ export async function identifyCustomer(
       .where("i.value", "in", values)
       .where("c.status", "=", "active")
       .execute();
+    const found = options.realOnly ? matched.filter((row) => !row.is_test) : matched;
+    // The only match is a test customer's: no profile can take the value, so the order stays unidentified.
+    if (!found.length && matched.length) return null;
     const byPhone = found.find((row) => row.kind === "phone" && row.value === phone);
     const byEmail = found.find((row) => row.kind === "email" && row.value === email);
 

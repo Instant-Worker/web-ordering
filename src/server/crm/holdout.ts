@@ -51,8 +51,11 @@ export interface EligibleOptions {
   capDays: number;
   /** Left out before the comparison group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
   exclude?: ReadonlySet<string>;
-  /** The owner's test customers who match instead of real ones (ADR-079); never drawn into a comparison group. */
-  tests?: boolean;
+  /**
+   * The owner's test customers who match instead of real ones (ADR-079), or "both" for
+   * `eligibleWithTests`; never drawn into a comparison group, and never under the promo cap.
+   */
+  tests?: boolean | "both";
 }
 
 /**
@@ -63,13 +66,23 @@ export interface EligibleOptions {
  * address the test list is checked against only at delivery.
  */
 export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<string[]> {
+  return (await eligibleRows(db, merchantId, rules, now, options)).map((r) => r.id);
+}
+
+/** Guests and the owner's test customers a send reaches, read in one query and split (ADR-079). */
+export async function eligibleWithTests(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<{ real: string[]; tests: string[] }> {
+  const rows = await eligibleRows(db, merchantId, rules, now, { ...options, tests: "both" });
+  return { real: rows.filter((r) => !r.is_test).map((r) => r.id), tests: rows.filter((r) => r.is_test).map((r) => r.id) };
+}
+
+async function eligibleRows(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<{ id: string; is_test: boolean }[]> {
   const marketing = options.purpose === "marketing";
   const channel = options.channel;
   const since = new Date(now.getTime() - Math.max(0, options.capDays) * 86_400_000);
   const rows = await db
     .selectFrom("crm_customers as c")
-    .select("c.id")
-    .where(segmentCondition(rules, merchantId, now, null, options.tests ?? false))
+    .select(["c.id", "c.is_test"])
+    .where(segmentCondition(rules, merchantId, now, null, options.tests === "both" ? null : (options.tests ?? false)))
     .where((eb) =>
       eb.exists(
         eb
@@ -95,20 +108,24 @@ export async function eligibleCustomerIds(db: CrmConn, merchantId: string, rules
     )
     .$if(marketing && options.capDays > 0, (q) =>
       q.where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom("crm_messages as m")
-              .select(sql`1`.as("one"))
-              .where("m.merchant_id", "=", merchantId)
-              .whereRef("m.customer_id", "=", "c.id")
-              .where("m.purpose", "=", "marketing")
-              .where("m.status", "in", ["queued", "sent", "delivered", "read"])
-              .where("m.created_at", ">", since),
+        eb.or([
+          // The cap protects guests; a test customer gets every test promo (ADR-079).
+          eb("c.is_test", "=", true),
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom("crm_messages as m")
+                .select(sql`1`.as("one"))
+                .where("m.merchant_id", "=", merchantId)
+                .whereRef("m.customer_id", "=", "c.id")
+                .where("m.purpose", "=", "marketing")
+                .where("m.status", "in", ["queued", "sent", "delivered", "read"])
+                .where("m.created_at", ">", since),
+            ),
           ),
-        ),
+        ]),
       ),
     )
     .execute();
-  return rows.map((r) => r.id).filter((id) => !options.exclude?.has(id));
+  return rows.filter((r) => !options.exclude?.has(r.id));
 }

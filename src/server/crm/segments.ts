@@ -157,10 +157,12 @@ export function checkSegmentIds(rules: SegmentRules, known: KnownSegmentIds): vo
  * who ordered at one of those stores, for staff who manage only some stores. A segment holds real
  * customers only; `tests` asks for the owner's test customers who match instead (ADR-079).
  */
-export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date, scope: StoreScope = null, tests = false) {
+export function segmentCondition(rules: SegmentRules, merchantId: string, now: Date, scope: StoreScope = null, tests: boolean | null = false) {
   return (eb: Eb): Expression<SqlBool> => {
     const days = (n: number) => new Date(now.getTime() - n * 86_400_000);
-    const parts: Expression<SqlBool>[] = [eb("c.merchant_id", "=", merchantId), eb("c.status", "=", "active"), eb("c.is_test", "=", tests)];
+    const parts: Expression<SqlBool>[] = [eb("c.merchant_id", "=", merchantId), eb("c.status", "=", "active")];
+    // Guests only by default; the owner's test customers only, or (null) both, for a send (ADR-079).
+    if (tests !== null) parts.push(eb("c.is_test", "=", tests));
     if (scope) parts.push(customerInScope(scope)(eb));
     if (rules.orderedWithinDays !== undefined) parts.push(eb("c.last_order_at", ">=", days(rules.orderedWithinDays)));
     if (rules.inactiveForDays !== undefined) {
