@@ -814,10 +814,11 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
           kind: "bill",
           tableCode: expect.any(String),
           phoneMasked: "+62 812-****-7811",
-          payments: [
+          // Two payments taken in the same instant have no fixed order.
+          payments: expect.arrayContaining([
             { method: "Tunai", amount: 100_000 },
             { method: "Tunai", amount: 20_000 },
-          ],
+          ]),
           bill: { grandTotal: 120_000, paidTotal: 120_000, outstanding: 0, subtotal: 120_000 },
         });
         if (receipt?.kind !== "bill") throw new Error("expected a bill");
@@ -954,14 +955,14 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         await db.insertInto("payments").values({ id: randomUUID(), order_id: ids[0]!, merchant_payment_method_id: payments[0]!.merchant_payment_method_id, amount: 5_000, status: "paid", idempotency_key: `t:${randomUUID()}`, paid_at: NOON }).execute();
         const withOrder = await getReceipt(db, "nostro-cafe", row!.token);
         if (withOrder?.kind !== "bill") throw new Error("expected a bill");
-        expect(withOrder.payments.map((p) => p.amount)).toEqual([20_000, 5_000]);
+        expect(withOrder.payments.map((p) => p.amount).sort((a, b) => b - a)).toEqual([20_000, 5_000]);
         // A payment whose method is not this merchant's any more keeps its row, under a plain label.
         const stray = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "<>", MERCHANT).limit(1).executeTakeFirst();
         if (stray) {
           await db.updateTable("payments").set({ merchant_payment_method_id: stray.id }).where("id", "=", payments[0]!.id).execute();
           const orphan = await getReceipt(db, "nostro-cafe", row!.token);
           if (orphan?.kind !== "bill") throw new Error("expected a bill");
-          expect(orphan.payments[0]).toEqual({ method: "Pembayaran", amount: 20_000 });
+          expect(orphan.payments.find((p) => p.amount === 20_000)).toEqual({ method: "Pembayaran", amount: 20_000 });
         }
       });
 
