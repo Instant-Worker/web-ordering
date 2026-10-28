@@ -58,10 +58,13 @@ export async function reachRefusal(db: CrmConn, merchantId: string, input: Reach
     seed: input.seed,
     ...(input.sourceCampaignId ? await sendAgainOptions(db, merchantId, input.sourceCampaignId, input.sendAt) : {}),
   });
-  if (counted.audience === 0) return input.sourceCampaignId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
+  // A send that reaches only the owner's test customers is QA's own test (ADR-079), not a send to nobody.
+  const recipients = counted.audience + counted.tests;
+  if (recipients === 0) return input.sourceCampaignId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
   if (!input.whatsApp || input.channel !== "whatsapp" || input.purpose !== "marketing" || !isSendNow(input.sendAt, input.now)) return null;
   return promoNoneBeforeEnd({
-    recipients: counted.audience,
+    // Test copies take the number's daily slots like any promo.
+    recipients,
     backlog: await promoBacklog(db),
     capacity: await promoCapacity(db, input.whatsApp.config, input.whatsApp.senderKey, input.now, PROMO_MAX_VALID_DAYS + 1),
     promoEndsAt: new Date(input.now.getTime() + (input.voucherDays ?? PROMO_NO_VOUCHER_DAYS) * 86_400_000),

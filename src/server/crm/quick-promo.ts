@@ -9,6 +9,7 @@ import { checkSegmentIds, parseSegmentRules, saveSegment, type KnownSegmentIds, 
 import { saveVoucherProgram } from "./vouchers";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "./wa-sender-state";
 import { SEND_GRACE_MS, reachRefusal } from "./send-reach";
+import { notTestCustomer } from "./test-customers";
 
 /**
  * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
@@ -255,7 +256,8 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const counts = await db
     .selectFrom("crm_messages")
     .select([
-      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
+      // "Terkirim ke N orang" counts guests; a test copy is not one (ADR-079).
+      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read') and ${notTestCustomer(merchantId, "crm_messages.customer_id")})`.as("recipients"),
       sql<string>`count(*) filter (where claimed_at is not null)`.as("claimed"),
       sql<string>`count(*) filter (where status = 'queued' and claimed_at is null)`.as("unclaimed"),
     ])

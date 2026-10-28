@@ -179,8 +179,6 @@ export async function refreshSuggestions(db: CrmConn, merchantId: string, now: D
             capDays,
             holdoutPercent: promo ? SUGGESTION_HOLDOUT_PERCENT : 0,
             seed,
-            // A suggestion is raised by guests only (ADR-079).
-            testCustomers: false,
           });
     if (counted.audience === 0) {
       if (today) {

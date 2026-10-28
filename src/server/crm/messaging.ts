@@ -284,6 +284,8 @@ interface EnqueueInput {
    * typed for that order (#402), which may not be the customer's verified one.
    */
   toAddress?: string;
+  /** Due earlier than `now`, so it is taken ahead of the rows queued with it: a test copy (ADR-079). */
+  sendAfter?: Date;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -374,7 +376,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     purpose: template.purpose,
     dedupe_key: input.dedupeKey,
     created_at: input.now,
-    send_after: input.now,
+    send_after: input.sendAfter ?? input.now,
   };
   const insert = async (values: Record<string, unknown>): Promise<boolean> => {
     const row = await trx
@@ -525,6 +527,8 @@ export interface CampaignSummary extends CampaignInput {
    * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
    */
   counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed" | "expired", number>;
+  /** Test addresses a test copy went to (ADR-079); never in `counts`, which are the real guests. */
+  testAddressesSent: number;
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -591,7 +595,24 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           "in",
           rows.map((r) => r.id),
         )
+        .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
         .groupBy(["campaign_id", "status"])
+        .execute()
+    : [];
+  const testCopies = rows.length
+    ? await db
+        .selectFrom("crm_messages as m")
+        .innerJoin("crm_customers as c", (join) => join.onRef("c.merchant_id", "=", "m.merchant_id").onRef("c.id", "=", "m.customer_id"))
+        .select(["m.campaign_id", sql<string>`count(DISTINCT m.to_address)`.as("n")])
+        .where("m.merchant_id", "=", merchantId)
+        .where(
+          "m.campaign_id",
+          "in",
+          rows.map((r) => r.id),
+        )
+        .where("c.is_test", "=", true)
+        .where("m.status", "in", ["sent", "delivered", "read"])
+        .groupBy("m.campaign_id")
         .execute()
     : [];
   return rows.map((row) => {
@@ -622,6 +643,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       channel: row.channel as MessageChannel,
       sourceCampaignId: row.source_campaign_id,
       counts: own,
+      testAddressesSent: toInt(testCopies.find((t) => t.campaign_id === row.id)?.n ?? 0),
     };
   });
 }
@@ -800,9 +822,23 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     // queueing before the draw existed keeps the per-customer hash it started with.
     const draw = await drawCampaignHoldout(db, merchantId, id, { seed, percent: campaign.holdout_percent, sourceCampaignId: campaign.source_campaign_id, segmentId: campaign.segment_id, template, capDays, skip, sender }, now);
     if (draw === "busy") continue;
+    // The owner's test customers who match the group (ADR-079): never in the group's snapshot, its
+    // comparison group, its counts or the promo cap, but they get the same promo, queued with the first
+    // batch and due just ahead of it, so QA sees it early even when the guests' queue spans days.
+    // Delivery writes only to an address on the test list, under the number's daily limit and hours.
+    const segment = await getSegment(db, merchantId, campaign.segment_id);
+    const tests = segment
+      ? await eligibleCustomerIds(db, merchantId, segment.rules, now, {
+          purpose: template.purpose === "marketing" ? "marketing" : "transactional",
+          channel: template.channel,
+          capDays: 0,
+          exclude: skip,
+          tests: true,
+        })
+      : [];
     let after = "00000000-0000-0000-0000-000000000000";
     let complete = true;
-    for (;;) {
+    for (let first = true; ; first = false) {
       const members = await db
         .selectFrom("crm_segment_members")
         .select("customer_id")
@@ -812,12 +848,28 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
         .orderBy("customer_id")
         .limit(200)
         .execute();
-      if (!members.length) break;
+      if (!members.length && !(first && tests.length)) break;
       const claimed = await inTransaction(db, async (trx) => {
         if (!(await claimMerchantMessaging(trx, merchantId))) return false;
         // Staff may cancel while a big audience is being queued; stop at the next batch.
         const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
         if (current?.status !== "sending") return false;
+        for (const customerId of first ? tests : []) {
+          const outcome = await enqueueMessage(trx, {
+            merchantId,
+            customerId,
+            template,
+            dedupeKey: `campaign:${id}:${customerId}`,
+            now,
+            sendAfter: new Date(now.getTime() - 1),
+            campaignId: id,
+            voucherProgramId: campaign.voucher_program_id,
+            voucherReason: "campaign",
+            skipPromoCap: true,
+            sender,
+          });
+          if (outcome === "queued") queued++;
+        }
         for (const { customer_id: customerId } of members) {
           if (skip.has(customerId)) continue;
           const outcome = await enqueueMessage(trx, {
@@ -844,46 +896,10 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
         complete = false;
         break;
       }
+      if (!members.length) break;
       after = members[members.length - 1].customer_id;
     }
     if (!complete) continue;
-    // The owner's test customers who match the group (ADR-079): never in the group's snapshot or its
-    // comparison group, but they get the promo, so QA sees what a guest gets. Delivery still writes
-    // only to an address on the test list.
-    const segment = await getSegment(db, merchantId, campaign.segment_id);
-    const tests = segment
-      ? await eligibleCustomerIds(db, merchantId, segment.rules, now, {
-          purpose: template.purpose === "marketing" ? "marketing" : "transactional",
-          channel: template.channel,
-          capDays,
-          exclude: skip,
-          tests: true,
-        })
-      : [];
-    if (tests.length) {
-      const claimed = await inTransaction(db, async (trx) => {
-        if (!(await claimMerchantMessaging(trx, merchantId))) return false;
-        const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
-        if (current?.status !== "sending") return false;
-        for (const customerId of tests) {
-          const outcome = await enqueueMessage(trx, {
-            merchantId,
-            customerId,
-            template,
-            dedupeKey: `campaign:${id}:${customerId}`,
-            now,
-            campaignId: id,
-            voucherProgramId: campaign.voucher_program_id,
-            voucherReason: "campaign",
-            promoCapDays: capDays,
-            sender,
-          });
-          if (outcome === "queued") queued++;
-        }
-        return true;
-      });
-      if (!claimed) continue;
-    }
     const finished = await db.updateTable("crm_campaigns").set({ status: "sent" }).where("id", "=", id).where("status", "=", "sending").returning("id").executeTakeFirst();
     if (finished) campaigns++;
   }
@@ -1154,6 +1170,8 @@ export async function listAutomations(db: CrmConn, merchantId: string, onlyActiv
           .selectFrom("crm_messages as m")
           .select(sql<string>`count(*) filter (where m.status in ('sent','delivered','read'))`.as("n"))
           .whereRef("m.automation_id", "=", "a.id")
+          // Real guests only: a test customer's copy is not a guest reached (ADR-079).
+          .where(notTestCustomer(merchantId, "m.customer_id"))
           .as("sent_count"),
     ])
     .where("a.merchant_id", "=", merchantId)

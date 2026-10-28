@@ -22,11 +22,6 @@ export interface AudienceOptions {
   exclude?: ReadonlySet<string>;
   /** A "Kirim lagi" keeps its source's comparison group: these people, where still eligible. */
   heldOutIds?: ReadonlySet<string>;
-  /**
-   * The owner's test customers who match are counted (ADR-079), outside the comparison group, since the
-   * send queues them too; false only for the daily suggestions, which a test customer must never raise.
-   */
-  testCustomers?: boolean;
 }
 
 /**
@@ -50,13 +45,14 @@ export async function promoAudience(
   rules: SegmentRules,
   now: Date,
   options: AudienceOptions,
-): Promise<{ audience: number; heldOut: number }> {
+): Promise<{ audience: number; heldOut: number; tests: number }> {
   const [kept, tests] = await Promise.all([
     eligibleCustomerIds(db, merchantId, rules, now, options),
-    options.testCustomers !== false ? eligibleCustomerIds(db, merchantId, rules, now, { ...options, tests: true }) : [],
+    // The owner's test customers a send would also queue (ADR-079): never in `audience`, which is guests.
+    eligibleCustomerIds(db, merchantId, rules, now, { ...options, capDays: 0, tests: true }),
   ]);
   const heldOut = drawHoldout(options.seed, kept, options.holdoutPercent, options.heldOutIds).size;
-  return { audience: kept.length - heldOut + tests.length, heldOut };
+  return { audience: kept.length - heldOut, heldOut, tests: tests.length };
 }
 
 /**

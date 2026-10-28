@@ -19,8 +19,10 @@ import {
 } from "@/server/crm/member-report";
 import { countSegment, refreshSegment, sampleSegment, saveSegment } from "@/server/crm/segments";
 import { promoAudience, withoutPromoConsent } from "@/server/crm/audience";
-import { campaignReport, dispatchDueMessages, enqueueMessage, getTemplate, runDueCampaigns, saveCampaign, saveTemplate, type MessageSender, type OutgoingMessage } from "@/server/crm/messaging";
-import { scheduleCampaign } from "@/server/crm/send-reach";
+import { campaignReport, dispatchDueMessages, enqueueMessage, getTemplate, listCampaigns, runDueCampaigns, saveCampaign, saveTemplate, type MessageSender, type OutgoingMessage } from "@/server/crm/messaging";
+import { promoSendState } from "@/server/crm/quick-promo";
+import { reachRefusal, scheduleCampaign } from "@/server/crm/send-reach";
+import { waGuardConfig } from "@/server/crm/wa-guard";
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
@@ -243,13 +245,22 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       emailPromo = await saveTemplate(crm, shop.merchantId, null, { name: "Kabar", channel: "email", purpose: "marketing", subject: "Kabar {{nama}}", body: "Halo {{nama}}", providerTemplateName: null });
     });
 
-    it("a promo's reach counts the test customers it will queue, outside the comparison group; a suggestion does not", async () => {
+    it("a promo's reach counts guests; the test copies it will queue are counted apart, and a send to them alone is not refused", async () => {
       const options = { purpose: "marketing" as const, channel: "email" as const, capDays: 0, holdoutPercent: 50, seed: "s" };
-      const withTests = await promoAudience(crm, shop.merchantId, {}, at(7), options);
-      const without = await promoAudience(crm, shop.merchantId, {}, at(7), { ...options, testCustomers: false });
       // Three real customers with email consent, and two test customers: under 20, so nobody held back.
-      expect(without).toEqual({ audience: 3, heldOut: 0 });
-      expect(withTests).toEqual({ audience: 5, heldOut: 0 });
+      expect(await promoAudience(crm, shop.merchantId, {}, at(7), options)).toEqual({ audience: 3, heldOut: 0, tests: 2 });
+      // A group with no guest in it, only the owner's test customers: QA's own test goes.
+      const reach = { channel: "email" as const, purpose: "marketing" as const, holdoutPercent: 0, seed: "s", sourceCampaignId: null, voucherDays: null, sendAt: at(7), now: at(7), whatsApp: null };
+      expect(await reachRefusal(crm, shop.merchantId, { ...reach, rules: { boughtDishIds: [shop.dishes["Croissant"].id] } })).toBeNull();
+      expect(await reachRefusal(crm, other.merchantId, { ...reach, rules: { boughtDishIds: [shop.dishes["Croissant"].id] } })).not.toBeNull();
+      // And the send queues the test copy although the group's snapshot is empty.
+      const segmentId = await saveSegment(crm, shop.merchantId, null, { name: "Croissant", description: null, rules: { boughtDishIds: [shop.dishes["Croissant"].id] } }, at(7));
+      const campaignId = await saveCampaign(crm, shop.merchantId, null, { name: "Hanya uji", segmentId, templateId: emailPromo, voucherProgramId: null, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(crm, shop.merchantId, campaignId, at(7), at(7), null);
+      await runDueCampaigns(crm, at(7));
+      const rows = await crm.selectFrom("crm_messages").select(["customer_id", "status"]).where("campaign_id", "=", campaignId).execute();
+      expect(rows).toEqual([{ customer_id: listed, status: "queued" }]);
+      await crm.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "cancelled" }).where("campaign_id", "=", campaignId).execute();
     });
 
     it("a test customer alone never raises a daily suggestion", async () => {
@@ -273,19 +284,80 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       const members = await crm.selectFrom("crm_segment_members").select("customer_id").where("segment_id", "=", segmentId).execute();
       expect(members.map((m) => m.customer_id)).not.toContain(listed);
 
-      // Delivery: the listed address goes, the other test customer's is held, real guests are untouched.
+      // The same text a guest gets, no "[uji]" label.
+      const bodies = await crm.selectFrom("crm_messages").select(["customer_id", "body", "subject"]).where("campaign_id", "=", campaignId).execute();
+      expect(bodies.find((r) => r.customer_id === listed)).toMatchObject({ body: "Halo Uji", subject: "Kabar Uji" });
+      expect(bodies.filter((r) => r.customer_id !== listed && r.customer_id !== unlisted).every((r) => r.body === "Halo Tamu")).toBe(true);
+
+      // Queued with the first batch and due just ahead of it: the first two taken are the test copies,
+      // so QA sees the promo before the guests' queue runs (PM CRM on #640, point 2). The listed address
+      // goes, the other test customer's is held.
+      const testList = async (merchantId: string) => (merchantId === shop.merchantId ? list() : { phones: new Set<string>(), emails: new Set<string>() });
       const sender = new Capture();
-      await dispatchDueMessages(crm, sender, at(11), 100, { env, testList: async (merchantId) => (merchantId === shop.merchantId ? list() : { phones: new Set(), emails: new Set() }) });
+      await dispatchDueMessages(crm, sender, at(11), 2, { env, testList });
+      expect(sender.sent.map((m) => m.to)).toEqual([OWNER_EMAIL]);
+      await dispatchDueMessages(crm, sender, at(11), 100, { env, testList });
       const after = await crm.selectFrom("crm_messages").select(["customer_id", "status", "suppressed_reason"]).where("campaign_id", "=", campaignId).execute();
       const state = new Map(after.map((r) => [r.customer_id, [r.status, r.suppressed_reason]]));
       expect(state.get(listed)).toEqual(["sent", null]);
       expect(state.get(unlisted)).toEqual(["suppressed", "test_customer"]);
-      expect(sender.sent.map((m) => m.to)).toContain(OWNER_EMAIL);
       expect(sender.sent.map((m) => m.to)).not.toContain("qa-lain@contoh.test");
       expect(after.filter((r) => r.status === "sent")).toHaveLength(4);
 
+      // "Terkirim" and the toast count guests; the test copy is said apart (point 1).
+      const [summary] = await listCampaigns(crm, shop.merchantId, campaignId);
+      expect(summary.counts).toMatchObject({ sent: 3, suppressed: 0, queued: 0 });
+      expect(summary.testAddressesSent).toBe(1);
+      expect((await promoSendState(crm, shop.merchantId, campaignId))!.recipients).toBe(3);
       const report = await campaignReport(crm, shop.merchantId, campaignId);
       expect(report!.treated.customers).toBe(3);
+
+      // The weekly promo cap is the guests': a second promo the same week is capped for them, while the
+      // test customers get it again, and the capped count names guests only.
+      const again = await saveCampaign(crm, shop.merchantId, null, { name: "Email uji 2", segmentId, templateId: emailPromo, voucherProgramId: null, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(crm, shop.merchantId, again, at(20), at(20), null);
+      await runDueCampaigns(crm, at(21));
+      const second = await crm.selectFrom("crm_messages").select(["customer_id", "status", "suppressed_reason"]).where("campaign_id", "=", again).execute();
+      expect(second.filter((r) => r.customer_id === listed || r.customer_id === unlisted).map((r) => r.status)).toEqual(["queued", "queued"]);
+      expect(second.filter((r) => r.suppressed_reason === "promo_cap")).toHaveLength(3);
+      const [capped] = await listCampaigns(crm, shop.merchantId, again);
+      expect(capped.counts).toMatchObject({ capped: 3, queued: 0, suppressed: 0 });
+      await crm.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "cancelled" }).where("campaign_id", "=", again).where("status", "=", "queued").execute();
+    });
+
+    it("a WhatsApp test copy keeps the number's hours, its daily limit and its pacing, and spends the day's slot", async () => {
+      const waPromo = await saveTemplate(crm, shop.merchantId, null, { name: "Kabar WA", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
+      // Only the listed test customer agrees to WhatsApp promos now, so the turn order is known.
+      await recordConsent(crm, shop.merchantId, unlisted, "whatsapp", false, "studio", null, at(30));
+      const segmentId = await saveSegment(crm, shop.merchantId, null, { name: "Semua WA", description: null, rules: {} }, at(30));
+      const campaignId = await saveCampaign(crm, shop.merchantId, null, { name: "WA uji", segmentId, templateId: waPromo, voucherProgramId: null, holdoutPercent: 0, attributionDays: 7 });
+      await scheduleCampaign(crm, shop.merchantId, campaignId, at(30), at(30), null);
+      // 21.30 WIB the same day: outside 09.00-20.00.
+      const night = new Date("2026-10-20T14:30:00Z");
+      await runDueCampaigns(crm, night);
+      const copy = await crm.selectFrom("crm_messages").select(["id", "status"]).where("campaign_id", "=", campaignId).where("customer_id", "=", listed).executeTakeFirstOrThrow();
+      expect(copy.status).toBe("queued");
+      const senderKey = `uji-${campaignId}`;
+      const guard = { config: waGuardConfig({ WA_PROMO_DAILY_LIMIT: "1" }), senderKey, random: () => 0.5 };
+      const sender = new Capture();
+      const send = (when: Date) => dispatchDueMessages(crm, sender, when, 100, { env, testList: async () => list(), whatsAppGuard: guard });
+      await send(night);
+      expect(sender.sent).toEqual([]);
+      // 10.00 WIB the next day: it goes, and it takes the day's only slot and starts the gap.
+      const morning = new Date("2026-10-21T03:00:00Z");
+      await send(morning);
+      expect(sender.sent.map((m) => m.to)).toEqual([LISTED_E164]);
+      const state = await crm.selectFrom("crm_whatsapp_senders").select(["promo_count", "next_promo_at"]).where("sender_key", "=", senderKey).executeTakeFirstOrThrow();
+      expect(state.promo_count).toBe(1);
+      expect(state.next_promo_at!.getTime()).toBeGreaterThan(morning.getTime());
+      // A guest's promo queued after it waits for tomorrow: the test copy spent today's limit.
+      const guest = (await listCustomers(crm, shop.merchantId)).items[0].id;
+      const template = (await getTemplate(crm, shop.merchantId, waPromo))!;
+      await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: shop.merchantId, customerId: guest, template, dedupeKey: "wa-tamu", now: morning, skipPromoCap: true }));
+      await send(new Date(morning.getTime() + 10 * 60_000));
+      expect(sender.sent).toHaveLength(1);
+      expect((await crm.selectFrom("crm_messages").select("status").where("dedupe_key", "=", "wa-tamu").executeTakeFirstOrThrow()).status).toBe("queued");
+      await crm.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "cancelled" }).where("dedupe_key", "=", "wa-tamu").execute();
     });
 
     it("an account message (a struk, an automation) to a test customer goes only to a listed address, read at send", async () => {
