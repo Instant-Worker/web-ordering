@@ -15,7 +15,7 @@ import { fillStampCards, type RewardOnSale } from "./stamps";
 import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type Program, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { normalizePhone } from "./contact";
-import { onOrderApplied } from "./messaging";
+import { onOrderApplied, refreshQueuedPoints } from "./messaging";
 import { queueReceipts } from "./receipts";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
@@ -241,6 +241,8 @@ export async function applyOrderSnapshot(
       for (const id of new Set([previousCustomer, customerId].filter(Boolean) as string[])) {
         const delta = await rebalanceBill(trx, { merchantId, billRef: snapshot.billId, customerId: id, program, now });
         if (id === customerId) pointsDelta += delta;
+        // A message an earlier round queued names the balance before this round counted (QA #664).
+        if (delta) await refreshQueuedPoints(trx, merchantId, id);
       }
     }
     if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now, options.rewardOnSale);

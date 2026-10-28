@@ -1313,6 +1313,48 @@ export async function fire(
   });
 }
 
+/**
+ * A table bill earns once, rebalanced as each of its rounds is applied (#611, ADR-081), so a message
+ * queued on an earlier round can name a balance from before the rest of the bill counted (QA #664).
+ * The customer's messages not yet handed to a provider that used {{poin}} are filled again with the
+ * balance now. Only when the queued text is what its template gives with the stored values: a text the
+ * owner edited since, or a style's fallback, stays as it was queued.
+ */
+export async function refreshQueuedPoints(trx: CrmTx, merchantId: string, customerId: string): Promise<number> {
+  const customer = await trx.selectFrom("crm_customers").select("points_balance").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
+  if (!customer) return 0;
+  const poin = new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance));
+  const rows = await trx
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "m.template_id").onRef("t.merchant_id", "=", "m.merchant_id"))
+    .select(["m.id", "m.body", "m.subject", "m.variables", "t.style_key", "t.channel", "t.subject as template_subject", "t.body as template_body", "t.body_edited_at", "t.provider_template_name"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("m.customer_id", "=", customerId)
+    .where("m.status", "=", "queued")
+    .where("m.claimed_at", "is", null)
+    .where("m.attempts", "=", 0)
+    .forUpdate("m")
+    .execute();
+  let refreshed = 0;
+  for (const row of rows) {
+    const vars = storedVariables(row.variables);
+    if (!vars || vars.poin === undefined || vars.poin === poin) continue;
+    const now = { ...vars, poin };
+    const text = effectiveStyleText({ ...row, subject: row.template_subject, body: row.template_body });
+    const fallback = row.style_key ? findStyle(row.style_key) : null;
+    const source = [{ subject: row.template_subject, body: row.template_body }, text, ...(fallback ? [fallback] : [])].find((t) => renderTemplate(t.body, vars) === row.body);
+    if (!source) continue;
+    const subject = row.subject !== null && sentSubject(source.subject ?? null, vars) === row.subject ? sentSubject(source.subject ?? null, now) : row.subject;
+    await trx
+      .updateTable("crm_messages")
+      .set({ body: renderTemplate(source.body, now), subject, variables: JSON.stringify(now) })
+      .where("id", "=", row.id)
+      .execute();
+    refreshed++;
+  }
+  return refreshed;
+}
+
 /** Event-driven automations, called in the same transaction that applied an order. */
 export async function onOrderApplied(
   trx: CrmTx,
