@@ -21,6 +21,8 @@ export interface SendAgainSource {
   kind: PromoKind;
   /** The style the promo was sent in, when its message was one of the styles. */
   style: PromoStyle | null;
+  /** The channel it went by; a send again goes the same way, to the same comparison group (ADR-082). */
+  channel: "whatsapp" | "email";
 }
 
 /** Rules compared as values: keys in any order, undefined left out. */
@@ -53,12 +55,12 @@ export function sendAgainName(sourceName: string): string {
 }
 
 /** Why a promo cannot be sent again; the screen says which (#593 audit). */
-export type SendAgainRefusal = "missing" | "not_sent" | "cancelled" | "not_whatsapp";
+export type SendAgainRefusal = "missing" | "not_sent" | "cancelled";
 
 /**
  * The sent promo of this merchant, with its group's rules, or why it cannot be sent again: gone or
- * another merchant's, not finished sending (scheduled, sending), cancelled, or sent by email while
- * Kirim promo sends by WhatsApp. The screen says so instead of opening on another group. A promo's
+ * another merchant's, not finished sending (scheduled, sending), or cancelled. The screen says so
+ * instead of opening on another group. A promo's
  * group cannot be deleted while a promo uses it (`deleteSegment`, and the foreign key).
  */
 export async function lookUpSendAgain(
@@ -79,7 +81,6 @@ export async function lookUpSendAgain(
   // Cancelled is said apart: it will never finish sending (QA on #604).
   if (row.status === "cancelled") return { ok: false, reason: "cancelled" };
   if (row.status !== "sent") return { ok: false, reason: "not_sent" };
-  if (row.channel !== "whatsapp") return { ok: false, reason: "not_whatsapp" };
   const rules = parseSegmentRules(row.rules);
   const styled = row.style_key ? PROMO_STYLE_KEY.exec(row.style_key) : null;
   const style = styled && styled[2] in STYLE_LABELS ? (styled[2] as PromoStyle) : null;
@@ -92,6 +93,7 @@ export async function lookUpSendAgain(
       // The message style the promo went out in names its kind; the rules decide only without one.
       kind: styled ? (styled[1] as PromoKind) : promoKindForRules(rules, now),
       style,
+      channel: row.channel === "email" ? "email" : "whatsapp",
     },
   };
 }

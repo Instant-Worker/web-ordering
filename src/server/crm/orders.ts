@@ -15,7 +15,7 @@ import { fillStampCards, type RewardOnSale } from "./stamps";
 import { pointsForSpend, programForEarning, reevaluateTiers, stampsForOrder, type Program, type TierChange } from "./program";
 import type { StoreScope } from "./scope";
 import { normalizePhone } from "./contact";
-import { onOrderApplied, refreshQueuedPoints } from "./messaging";
+import { onOrderApplied, refreshQueuedAccount } from "./messaging";
 import { queueReceipts } from "./receipts";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
@@ -237,12 +237,13 @@ export async function applyOrderSnapshot(
       .set({ counted_spend: customerId ? counted : 0, points_earned: pointsEarned, earn_multiplier: multiplier === null ? null : multiplier.toFixed(2) })
       .where("id", "=", order.id)
       .execute();
+    // The customers whose account a bill round moved, for the messages earlier rounds queued.
+    const toRefresh: string[] = [];
     if (snapshot.billId && sameMode) {
       for (const id of new Set([previousCustomer, customerId].filter(Boolean) as string[])) {
         const delta = await rebalanceBill(trx, { merchantId, billRef: snapshot.billId, customerId: id, program, now });
         if (id === customerId) pointsDelta += delta;
-        // A message an earlier round queued names the balance before this round counted (QA #664).
-        if (delta) await refreshQueuedPoints(trx, merchantId, id);
+        if (delta) toRefresh.push(id);
       }
     }
     if (customerId && sameMode) await fillStampCards(trx, merchantId, customerId, program, now, options.rewardOnSale);
@@ -256,6 +257,15 @@ export async function applyOrderSnapshot(
       if (id === customerId && before.order_count === 0 && after.order_count === 1) firstOrder = true;
       tierChanges = tierChanges.concat(await reevaluateTiers(trx, merchantId, [id], now, "spend"));
     }
+    // After the tier too: a message an earlier round of the bill queued names the balance and level
+    // before this round counted (QA #664, Hermes on #666).
+    // A level moves on spend, which can cross a level without moving the points (Hermes on #669).
+    if (snapshot.billId) {
+      for (const change of tierChanges) {
+        if (!toRefresh.includes(change.customerId)) toRefresh.push(change.customerId);
+      }
+    }
+    for (const id of toRefresh) await refreshQueuedAccount(trx, merchantId, id);
 
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
       await markPurchasedImpressions(trx, merchantId, customerId, snapshot);

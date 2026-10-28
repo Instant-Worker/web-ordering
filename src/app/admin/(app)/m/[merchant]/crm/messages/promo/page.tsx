@@ -33,7 +33,7 @@ export default async function QuickPromoPage({
             ‹ Kirim pesan
           </Link>
           <h1>Kirim promo</h1>
-          <p className="admin-muted">Pilih kepada siapa, hadiahnya, dan gaya pesan. Semua pesan lewat WhatsApp.</p>
+          <p className="admin-muted">Pilih lewat WhatsApp atau email, kepada siapa, hadiahnya, dan gaya pesan.</p>
         </div>
       </header>
       <QuickPromo slug={slug} screen={screen} programHref={`${base}/program`} initialSentence={sentence} />

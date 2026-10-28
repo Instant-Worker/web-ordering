@@ -18,8 +18,8 @@ import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sen
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
-import { withStopLine } from "./wa-guard";
-import { promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { inSendHours, nextSendStart, waGuardConfig, withStopLine } from "./wa-guard";
+import { customerTimeZone, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 import { notTestCustomer, onTestList } from "./test-customers";
@@ -393,7 +393,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   const customer = await trx
     .selectFrom("crm_customers as c")
     .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
-    .select(["c.full_name", "c.status", "c.points_balance", "t.name as tier_name"])
+    .select(["c.full_name", "c.status", "c.points_balance", "c.is_test", "t.name as tier_name"])
     .where("c.merchant_id", "=", input.merchantId)
     .where("c.id", "=", input.customerId)
     .executeTakeFirst();
@@ -402,16 +402,23 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (template.approvalStatus !== "approved") return suppress("template_not_approved");
 
   const address = input.toAddress
-    ? { value: input.toAddress }
+    ? { value: input.toAddress, verified_at: null }
     : await trx
         .selectFrom("crm_identities")
-        .select("value")
+        .select(["value", "verified_at"])
         .where("customer_id", "=", input.customerId)
         .where("kind", "=", template.channel === "whatsapp" ? "phone" : "email")
         .orderBy(sql`verified_at IS NULL`)
+        // Email goes to the newest confirmed address (ADR-080), even one first stored long before it was confirmed.
+        .$if(template.channel === "email", (q) => q.orderBy("verified_at", "desc"))
         .orderBy("created_at", "desc")
         .executeTakeFirst();
   if (!address) return suppress("no_address");
+  // An email promo goes only to an address the guest confirmed (ADR-082); a test customer's address is
+  // the owner's own, held at delivery unless it is on the owner's test list (ADR-079).
+  if (template.channel === "email" && template.purpose === "marketing" && !input.toAddress && !address.verified_at && !customer.is_test) {
+    return suppress("email_unconfirmed");
+  }
   // An address that hard-bounced (any email) or complained (promos) at this merchant is not written to (#535).
   if (template.channel === "email") {
     const blocked = await emailBlockedReason(trx, input.merchantId, address.value, template.purpose);
@@ -1315,19 +1322,28 @@ export async function fire(
 
 /**
  * A table bill earns once, rebalanced as each of its rounds is applied (#611, ADR-081), so a message
- * queued on an earlier round can name a balance from before the rest of the bill counted (QA #664).
- * The customer's messages not yet handed to a provider that used {{poin}} are filled again with the
- * balance now. Only when the queued text is what its template gives with the stored values: a text the
- * owner edited since, or a style's fallback, stays as it was queued.
+ * queued on an earlier round can name the account as it was before the rest of the bill counted (QA
+ * #664). The customer's messages not yet handed to a provider are filled again with the account now:
+ * {{poin}} and {{tier}}, read from the customer row as enqueueMessage reads them (Hermes on #666). Only
+ * when the queued text is what its template gives with the stored values: a text the owner edited
+ * since, a style's fallback, or a style whose catalogue default changed since it was queued matches
+ * none, and stays as it was queued, stale balance included; deliberate, never a guess at the text.
  */
-export async function refreshQueuedPoints(trx: CrmTx, merchantId: string, customerId: string): Promise<number> {
-  const customer = await trx.selectFrom("crm_customers").select("points_balance").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
+export async function refreshQueuedAccount(trx: CrmTx, merchantId: string, customerId: string): Promise<number> {
+  const customer = await trx
+    .selectFrom("crm_customers as c")
+    .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
+    .select(["c.points_balance", "t.name as tier_name"])
+    .where("c.merchant_id", "=", merchantId)
+    .where("c.id", "=", customerId)
+    .executeTakeFirst();
   if (!customer) return 0;
-  const poin = new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance));
+  const account = { poin: new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance)), tier: customer.tier_name ?? "" };
   const rows = await trx
     .selectFrom("crm_messages as m")
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "m.template_id").onRef("t.merchant_id", "=", "m.merchant_id"))
-    .select(["m.id", "m.body", "m.subject", "m.variables", "t.style_key", "t.channel", "t.subject as template_subject", "t.body as template_body", "t.body_edited_at", "t.provider_template_name"])
+    .leftJoin("crm_automations as a", (join) => join.onRef("a.id", "=", "m.automation_id").onRef("a.merchant_id", "=", "m.merchant_id"))
+    .select(["a.trigger", "m.id", "m.body", "m.subject", "m.variables", "t.style_key", "t.channel", "t.subject as template_subject", "t.body as template_body", "t.body_edited_at", "t.provider_template_name"])
     .where("m.merchant_id", "=", merchantId)
     .where("m.customer_id", "=", customerId)
     .where("m.status", "=", "queued")
@@ -1338,8 +1354,13 @@ export async function refreshQueuedPoints(trx: CrmTx, merchantId: string, custom
   let refreshed = 0;
   for (const row of rows) {
     const vars = storedVariables(row.variables);
-    if (!vars || vars.poin === undefined || vars.poin === poin) continue;
-    const now = { ...vars, poin };
+    if (!vars) continue;
+    // A level-up message names the level it was queued for, and a later level queues its own, so only
+    // its balance moves (Hermes on #669 and #671).
+    const kept = row.trigger === "tier_upgraded" ? ["tier"] : [];
+    const changed = (Object.keys(account) as (keyof typeof account)[]).filter((key) => !kept.includes(key) && vars[key] !== undefined && vars[key] !== account[key]);
+    if (!changed.length) continue;
+    const now = { ...vars, ...Object.fromEntries(changed.map((key) => [key, account[key]])) };
     const text = effectiveStyleText({ ...row, subject: row.template_subject, body: row.template_body });
     const fallback = row.style_key ? findStyle(row.style_key) : null;
     const source = [{ subject: row.template_subject, body: row.template_body }, text, ...(fallback ? [fallback] : [])].find((t) => renderTemplate(t.body, vars) === row.body);
@@ -1598,6 +1619,19 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!consent?.granted) return "no_consent";
   }
+  // Still an address the guest confirmed: an erasure or a merge can take it away while it waits (ADR-082).
+  if (message.channel === "email" && message.purpose === "marketing" && message.to_address && !message.customer_is_test) {
+    const confirmed = await db
+      .selectFrom("crm_identities")
+      .select("id")
+      .where("merchant_id", "=", message.merchant_id)
+      .where("customer_id", "=", message.customer_id)
+      .where("kind", "=", "email")
+      .where("value", "=", message.to_address)
+      .where("verified_at", "is not", null)
+      .executeTakeFirst();
+    if (!confirmed) return "email_unconfirmed";
+  }
   if (message.channel === "email" && message.to_address) {
     return emailBlockedReason(db, message.merchant_id, message.to_address, message.purpose === "marketing" ? "marketing" : "transactional");
   }
@@ -1797,6 +1831,21 @@ export async function dispatchDueMessages(
       // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
       if (blocked === "test_customer" && guard && message.channel === "whatsapp" && message.purpose === "marketing") await returnPromoTurn(db, guard, now);
       continue;
+    }
+    // Email promos keep the WhatsApp promo hours (09.00–20.00 in the guest's branch time, ADR-082): a
+    // promo is not mailed at night. It waits unclaimed, so "Batalkan" still withdraws it.
+    if (message.channel === "email" && message.purpose === "marketing") {
+      const config = guard?.config ?? waGuardConfig(env);
+      const zone = await customerTimeZone(db, guard, message.merchant_id, message.customer_id);
+      if (!inSendHours(config, now, zone)) {
+        await db
+          .updateTable("crm_messages")
+          .set({ send_after: nextSendStart(config, now, zone).at, ...(message.attempts === 0 ? { claimed_at: null } : {}) })
+          .where("id", "=", message.id)
+          .where("status", "=", "queued")
+          .execute();
+        continue;
+      }
     }
     let body = message.body ?? "";
     const whatsAppPromo = message.channel === "whatsapp" && message.purpose === "marketing";

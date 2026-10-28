@@ -138,10 +138,10 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | 2B       | #403                   | Kasir mencari pelanggan dan menukar poin atau voucher lewat kode WA atau QR member                                                | Selesai lewat #607. Lanjutan #608 digabung lewat #610 (28 Okt 2026)                                                                   | 077             |
 | 3        | #405                   | Kartu stempel digital (beli X gratis 1) sebagai mode program poin                                                                 | Selesai lewat #557, issue belum ditutup                                                                        | 075             |
 | 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
-| Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
+| Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email di Kirim promo selesai lewat #673 (28 Okt 2026); tinggal uji prod. Pesan otomatis lewat email (#540) belum, PR lanjutan sedang dikerjakan | 076, 082        |
 | WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
 | Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | Selesai lewat #640 (28 Okt 2026); tinggal uji prod                                                              | 079             |
-| Izin email | #630 bagian (a)      | Email opsional di Poin saya, kotak izin promo terpisah dari WhatsApp, double opt-in lewat tautan konfirmasi; status di Studio  | Selesai lewat #649 (28 Okt 2026); tinggal uji prod. Env `CRM_UNSUBSCRIBE_SECRET` harus dipasang di Coolify, kalau tidak kolom email tidak muncul. Syarat sebelum #605 | 080             |
+| Izin email | #630 bagian (a)      | Email opsional di Poin saya, kotak izin promo terpisah dari WhatsApp, double opt-in lewat tautan konfirmasi; status di Studio  | Selesai lewat #649 (28 Okt 2026); tinggal uji prod. Env `CRM_UNSUBSCRIBE_SECRET` harus dipasang di Coolify, kalau tidak kolom email tidak muncul. Syarat #605 terpenuhi | 080             |
 
 **Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
 
@@ -155,7 +155,7 @@ Syarat tahap 2 sekarang adalah OpenWA dan pengaman anti-blokir #576. Syarat lama
 
 | Tahap | Isi                                                                                                                             | Kapan                                 | Syarat                            |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | --------------------------------- |
-| 5     | Promo lewat email (#605, #540), dengan uji guard batas lintas kanal dan grup pembanding 19 vs 20 penerima                       | Sebelum Fase 2                        | Kuota Resend cukup                |
+| 5     | Promo lewat email (#605, #540), dengan uji guard batas lintas kanal dan grup pembanding 19 vs 20 penerima. #605 merged lewat #673 (ADR-082); #540 (pesan otomatis lewat email, "WhatsApp dan email") belum | Sebelum Fase 2                        | Kuota Resend cukup                |
 | 6     | CRM lewat WhatsApp: cek poin dan stempel, tukar hadiah, izin promo "Balas YA" dari struk. Pesan masuk dari nomor itu setara OTP | Bersama order WA dan agen AI (Fase 2) | Pesan masuk OpenWA stabil         |
 | 7     | Satu profil semua kanal (C9): pesanan dari ESB atau POS lain masuk CRM                                                          | Fase 2, setelah ESB asli (#62)        | Dokumen API ESB                   |
 | 8     | Kiosk menukar poin lewat QR member atau kode; keputusan berbagi poin antar brand atau waralaba; API CRM untuk sistem luar       | Fase 3                                | Keputusan owner soal berbagi poin |
@@ -168,7 +168,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Sisa 2A: #603 (Counter Android) dan #595 butir 4 di #635; #598, #627 dan #641 digabung lewat #634.
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang (kartu "Tambah hadiah" di Poin & hadiah). Ini satu-satunya target klik yang gagal di uji ulang 21 Okt. Digabung lewat PR #633 (28 Okt 2026, Hermes APPROVED, QA smoke lulus); tinggal uji klik ulang PM CRM dan uji prod QA.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
-5. Tahap 5: pelanggan uji (#639, bagian 1 #630, selesai lewat #640), lalu email opsional di Poin saya dengan double opt-in (#630 bagian a, ADR-080, selesai lewat #649 pada 28 Okt 2026), lalu promo email (#605), lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC). Undangan staf lewat email (#630 bagian c) belum dikerjakan dan dilacak terpisah; #630 tetap terbuka karena itu.
+5. Tahap 5: pelanggan uji (#639, bagian 1 #630, selesai lewat #640), lalu email opsional di Poin saya dengan double opt-in (#630 bagian a, ADR-080, selesai lewat #649 pada 28 Okt 2026), lalu promo email (#605, merged lewat #673 pada 28 Okt 2026 dengan ADR-082: hanya ke email yang sudah dikonfirmasi, jam kirim 09.00–20.00), lalu uji email di prod (kuota Resend sudah pulih sejak 24 Okt 2026 09:39 UTC). Undangan staf lewat email (#630 bagian c) belum dikerjakan dan dilacak terpisah; #630 tetap terbuka karena itu.
 6. Uji persona CRM berikutnya di prod untuk tahap 2 dan 3, plus QA T-STU-16b-39 (penyamaran data untuk Manajer).
 7. #612 kolom HP staf.
 8. Tahap 4 (#406) dan tahap 6 bersama Fase 2.
@@ -293,6 +293,7 @@ Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat k
 | 21 Okt  | Nomor staf untuk anomali diambil dari nomor toko dan penerima ringkasan; kolom HP staf opsional jadi #612                                                                                         | PM ordering                          |
 | 27 Okt  | Penukaran ke-3 atau lebih pada nomor yang sama dalam satu shift ditandai di skor anomali dan ringkasan owner. Tidak diblokir dan tidak butuh PIN. Ambang ditinjau lagi setelah 30 hari data nyata | PM CRM                               |
 | 28 Okt  | Bill meja dihitung satu pembayaran: nomor dari kasir berlaku untuk semua pesanan di bill yang belum punya nomor, nomor sendiri tidak ditimpa, satu stempel dan satu voucher per bill, refund mengurangi sesuai aturan yang ada (#611) | PM CRM (ADR-081)                     |
+| 28 Okt  | Promo email hanya ke alamat yang sudah dikonfirmasi tamu. Izin email lama dari Studio atau checkout tanpa konfirmasi tidak dikirimi promo sampai tamu mengonfirmasi di Poin saya (default aman, menunggu keputusan owner). Promo email ikut jam kirim promo WA 09.00–20.00, tanpa batas harian | Engineering (ADR-082, #605)          |
 | 27 Okt  | Kolom HP staf (#612) prioritas rendah, dikerjakan setelah #558 (PR #633) dan #605                                                                                                                           | PM CRM                               |
 | -       | Pembayaran: agregator, akun PG milik merchant. Midtrans Snap QRIS dulu, Xendit berikutnya, kartu lewat Cashlez                                                                                    | Owner                                |
 
@@ -390,9 +391,11 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 051 sampai 059 | Resep, laba rugi, anomali, ringkasan WA, EDC, grup pilihan bersama, PIN manajer, pesanan uji, cabang satu layar                                                                                |
 | 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
 | 069 sampai 079 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan, perubahan terkecil (ponytail), pelanggan uji |
+| 080            | Email opsional di Poin saya dengan double opt-in (#630 bagian a)                 |
 | 081            | Bill meja dihitung satu pembayaran: satu nomor, satu stempel, satu voucher (#611) |
+| 082            | Kirim promo lewat email, hanya ke email yang sudah dikonfirmasi (#605)            |
 
-Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 74.
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 77.
 
 ## 11. Progres saat ini (27 Okt 2026)
 
@@ -410,6 +413,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 | #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #628 (#627 digabung lewat #634) |
 | #643 | Perapian kartu "Tambah hadiah" dari uji klik #558 (Closes #638, Closes #646: pesan hasil form CRM tidak tertutup header menempel di ponsel): "satu kali per pelanggan", hadiah yang ada tampil, pesan tersimpan tetap terlihat di ponsel, jarak label "Wajib kode WhatsApp". Tanpa migrasi | digabung 28 Okt 2026 | merged | Closes #651 juga. Tinggal uji klik ulang PM CRM dan uji prod QA. Bug lama toast "Batalkan" (#658) bukan dari PR ini dan masih terbuka |
 | #649 | Email opsional di Poin saya dengan double opt-in dan kotak izin promo email terpisah dari WhatsApp (Refs #630 bagian (a); Closes #660, Closes #665). Tautan konfirmasi berlaku sekali dan 48 jam; status Aktif, Belum dikonfirmasi, Berhenti, Email terhubung di Studio. Migrasi 0101 dan 0102, ADR-080 | digabung 28 Okt 2026 | merged | Tinggal uji prod QA. Pasang `CRM_UNSUBSCRIBE_SECRET` di Coolify sebelum diuji; tanpa itu kolom email tidak muncul. #630 bagian (c), undangan staf lewat email, belum dikerjakan |
+| #673 | Kirim promo lewat email (Closes #605, Refs #540): pilihan kanal WhatsApp atau Email di Kirim promo; promo email hanya ke alamat yang sudah dikonfirmasi tamu (alasan tahan `email_unconfirmed`), jam kirim 09.00 sampai 20.00, batas 1 promo per 7 hari lintas kanal. Tanpa migrasi, ADR-082 | digabung 28 Okt 2026 | merged | Tinggal uji prod QA. #540 (pesan otomatis lewat email) tetap terbuka, PR lanjutan sedang dikerjakan |
 | #650 | QR meja yang tidak berlaku berhenti di kalimat "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.", tidak lagi jatuh ke link polos (Closes #647; ADR-015 diamandemen). Tanpa migrasi | digabung 28 Okt 2026 | merged | Tinggal uji prod QA: cek di 390 px |
 | #663 | Temuan minor QA halaman tamu: kontras deskripsi menu habis (#661), nama tombol bahasa (#661, #668), `/bill` dengan QR mati memakai kalimat QR tidak aktif (#662). Tanpa migrasi | digabung 28 Okt 2026 | merged | Tinggal uji prod QA. Sisa axe: `button.dish-row__open` masih ditandai, belum diperbaiki |
 | #634 | Struk bill meja (Closes #598), temuan minor struk WA dan `crm:seed-demo` (Refs #595), kartu kosong CRM untuk Manajer baca-saja (Closes #627), sisa ajakan di Ringkasan dan Poin & hadiah (Closes #641). Tanpa migrasi | digabung 28 Okt 2026 | merged | Hermes APPROVED di `3419b319`; smoke QA menemukan M1 (teks WA bill) dan #641, diperbaiki. Tinggal uji prod QA setelah deploy; #595 butir 4 tetap di #635. #603 (Counter Android) perlu mengganti teks `table_bill` |
@@ -486,7 +490,7 @@ Gabungkan per tujuan, maksimal 5 PR terbuka.
 - **Counter:** #611 (panel Pelanggan saat bayar bill meja; selesai di #652, ADR-081), #664 (WA pesanan pertama menyebut saldo poin sementara pada bill; dikerjakan), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
   - #612 (prioritas rendah, setelah #605);
-  - #605 dan #540 (promo email), setelah #630 bagian (a). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima. Catatan "belum setuju promo" untuk kanal email sudah ada (`promoConsentNote(..., "email")`, ADR-080); #605 tinggal memakainya;
+  - #605 (promo email di Kirim promo): merged lewat #673 (28 Okt 2026), dengan uji guard batas promo lintas kanal 7 hari di semua jalur kirim dan grup pembanding email 19 vs 20 penerima (ADR-082). #540 (pesan otomatis lewat email, "WhatsApp dan email" dalam satu kiriman) masih terbuka, PR lanjutan sedang dikerjakan;
   - #577, #578, #580 (cek ulang dulu, sebagian sudah tertangani di #576 dan #593), #562, #504, #484, #394.
 - **Struk:** #595 butir 4 (token salah masih HTTP 200, #635). #598 digabung lewat #634.
 - **Studio:** #567, #572, #526, #447, #421, #422, #416, #507, #410, #262, #522.
@@ -567,8 +571,8 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 
 ### Penomoran
 
-- Main: migrasi sampai `0103`, ADR sampai `ADR-081`. Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
-- Berikutnya `0104` dan `ADR-082`. Cek main dan PR terbuka sebelum mengambil nomor.
+- Main: migrasi sampai `0103`, ADR sampai `ADR-082` (dari #673, promo email; tanpa migrasi). Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
+- Berikutnya `0104` dan `ADR-083`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 
 ### Menyiapkan worker engineering

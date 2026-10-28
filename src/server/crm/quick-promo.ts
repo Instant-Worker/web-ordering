@@ -10,6 +10,9 @@ import { saveVoucherProgram } from "./vouchers";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "./wa-sender-state";
 import { SEND_GRACE_MS, reachRefusal } from "./send-reach";
 import { notTestCustomer } from "./test-customers";
+import { senderModes } from "./providers";
+import { emailPublicBaseUrl } from "./email-envelope";
+import { unsubscribeSecret } from "./unsubscribe-token";
 
 /**
  * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
@@ -90,6 +93,17 @@ export function validateQuickPromo(input: QuickPromoInput): void {
   if (!whole(input.rewardValidDays, 1) || input.rewardValidDays > PROMO_MAX_VALID_DAYS) throw new CrmError(`Masa berlaku hadiah 1 sampai ${PROMO_MAX_VALID_DAYS} hari.`);
 }
 
+/**
+ * Why Kirim promo cannot send by `channel` now, or null (#605). An email promo also needs its
+ * unsubscribe link (an https page and `CRM_UNSUBSCRIBE_SECRET`): without it the promo would wait in the
+ * queue (ADR-076), so the screen says so before anything is queued.
+ */
+export function promoChannelOff(channel: "whatsapp" | "email", env: Record<string, string | undefined> = process.env): string | null {
+  if (senderModes(env)[channel] === "off") return `${channel === "email" ? "Email" : "WhatsApp"} belum tersambung. Hubungi tim Servana untuk menyambungkannya.`;
+  if (channel === "email" && !(emailPublicBaseUrl(env) && unsubscribeSecret(env))) return "Promo email belum bisa dikirim: tautan berhenti langganan belum diatur. Hubungi tim Servana.";
+  return null;
+}
+
 /** A name for a hidden row, unique per promo and within the 80 characters the tables allow. */
 /** When a promo goes out: the picked time, or right after the grace period that lets "Batalkan" work. */
 export function promoSendTime(picked: Date | null, now: Date): Date {
@@ -131,7 +145,7 @@ async function marketingTemplate(trx: CrmTx, merchantId: string, templateId: str
  * The group of the promo sent again, from the source campaign itself, never from the chip the screen
  * had picked (#593 review 5600304483): a suggestion card's group matches no chip.
  */
-async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string): Promise<SegmentRules> {
+async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string, channel: string): Promise<SegmentRules> {
   const source = await trx
     .selectFrom("crm_campaigns as k")
     .leftJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
@@ -142,8 +156,8 @@ async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string): Pr
     .executeTakeFirst();
   if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
   if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
-  // Kirim promo sends by WhatsApp: an email promo is not sent again by another channel (#593 audit).
-  if (source.channel !== "whatsapp") throw new CrmError("Promo ini dikirim lewat email, jadi tidak dikirim lagi lewat WhatsApp.");
+  // A send again goes by its source's channel, so its comparison group and skips stay one measure (ADR-082).
+  if (source.channel !== channel) throw new CrmError(source.channel === "email" ? "Promo ini dikirim lewat email, jadi dikirim lagi lewat email." : "Promo ini dikirim lewat WhatsApp, jadi dikirim lagi lewat WhatsApp.");
   if (source.rules == null) throw new CrmError("Kelompok promo ini sudah tidak ada, jadi belum bisa dikirim lagi.", "not_found");
   return parseSegmentRules(source.rules);
 }
@@ -173,10 +187,10 @@ export async function createQuickPromo(
     await lockCreationKey(trx, merchantId, input.creationKey);
     const existing = await campaignByKey(trx, merchantId, input.creationKey);
     if (existing) return { campaignId: existing, created: false };
-    await marketingTemplate(trx, merchantId, input.templateId);
+    const template = await marketingTemplate(trx, merchantId, input.templateId);
 
     const name = input.name.trim();
-    const rules = sourceId ? await sourceRules(trx, merchantId, sourceId) : input.rules;
+    const rules = sourceId ? await sourceRules(trx, merchantId, sourceId, template.channel) : input.rules;
     const segmentId = await saveSegment(
       trx,
       merchantId,
@@ -213,7 +227,7 @@ export async function createQuickPromo(
     // The throw rolls back the group, the voucher programme and the promo.
     const refused = await reachRefusal(trx, merchantId, {
       rules,
-      channel: "whatsapp",
+      channel: template.channel,
       purpose: "marketing",
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed ?? row.id,

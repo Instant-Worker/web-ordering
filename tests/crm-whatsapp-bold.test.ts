@@ -34,7 +34,8 @@ describe("WhatsApp bold in a preview", () => {
 
   it("is what the promo screen, the suggestion sheet and the editor render, with the WhatsApp reward", () => {
     const quick = read(`${CRM}/_ui/QuickPromo.tsx`);
-    expect(quick).toMatch(/voucherVariables\([^;]*\{ bold: true \}\)/);
+    // Bold on WhatsApp; email shows the code on its code card instead (#605).
+    expect(quick).toMatch(/voucherVariables\([^;]*\{ bold: !email \}\)/);
     expect(quick).toContain("<WhatsAppFilled parts={preview} />");
     expect(read(`${CRM}/_lib/suggestions.ts`)).toMatch(/voucherVariables\([^;]*\{ bold: true \},?\s*\)/);
     expect(read(`${CRM}/_ui/ReadySuggestions.tsx`)).toContain("<WhatsAppFilled parts={chosen.parts} />");

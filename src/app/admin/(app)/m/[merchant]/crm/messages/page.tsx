@@ -220,7 +220,8 @@ function CampaignRow({
             <SubmitButton variant="danger">Batalkan promo</SubmitButton>
           </ActionForm>
         )}
-        {canSend && campaign.status === "sent" && campaign.channel === "whatsapp" && <SendAgain slug={slug} campaignId={campaign.id} />}
+        {/* An email promo is sent again by email (#605, ADR-082). */}
+        {canSend && campaign.status === "sent" && <SendAgain slug={slug} campaignId={campaign.id} />}
       </div>
     </details>
   );

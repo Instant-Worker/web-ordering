@@ -15,7 +15,9 @@ import { lookUpSendAgain } from "@/server/crm/send-again-source";
 import type { SegmentRules } from "@/server/crm/segments";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoKind, type PromoStyle } from "@/server/crm/styles";
+import { STYLE_LABELS, listStyleTexts, promoStyleKey, readyStyleKeys, styleBodies, type PromoKind, type PromoStyle } from "@/server/crm/styles";
+import { promoChannelOff } from "@/server/crm/quick-promo";
+import { waGuardConfig } from "@/server/crm/wa-guard";
 import { SUGGESTION_HOLDOUT_PERCENT, defaultPromoReward, orderValueStats, previewName, promoAudience } from "@/server/crm/suggestions";
 import { withoutPromoConsent } from "@/server/crm/audience";
 import { getDb } from "@/server/db/client";
@@ -37,23 +39,28 @@ async function promoSendWindow(crm: CrmConn, now: Date): Promise<PromoScreen["se
   return { from: hour(guard.config.hours[0]), to: hour(guard.config.hours[1]), limitToday: view.limitToday, capacity, backlog };
 }
 
-/** One chip of "Kepada siapa", counted the way the send counts. */
-export interface PromoScreenGroup {
-  key: PromoKind;
-  label: string;
-  note: string;
+/** Who a group reaches on one channel, counted the way the send counts. */
+export interface PromoGroupReach {
   /** Who it reaches with "Ukur hasilnya" on. */
   audience: number;
   /** Kept back by "Ukur hasilnya"; reached too when it is off. */
   heldOut: number;
   /** The owner's test customers it also goes to (ADR-079): never in `audience`, said on their own line. */
   tests: number;
-  /** In the group with a number, but never agreed to receive promos: not counted (#544 point 10). */
+  /** Left out for want of the guest's own yes on this channel (#544 point 10; for email, ADR-082). */
   noConsent: number;
+  /** Each style's text on this channel, variables still in; email has its subject. */
+  styles: { style: PromoStyle; label: string; body: string; ready: boolean; subject?: string }[];
+}
+
+/** One chip of "Kepada siapa", counted the way the send counts. Its own counts are WhatsApp's; `email` is email's (#605). */
+export interface PromoScreenGroup extends PromoGroupReach {
+  key: PromoKind;
+  label: string;
+  note: string;
+  email: PromoGroupReach;
   /** A first name from this group for the preview, or null when it has nobody named (#587 item 8). */
   sampleName: string | null;
-  /** Each style's body for this group, with its variables still in. */
-  styles: { style: PromoStyle; label: string; body: string; ready: boolean }[];
 }
 
 export interface PromoScreen {
@@ -71,6 +78,10 @@ export interface PromoScreen {
   /** A first name from the merchant's customers for the preview, and the sender name. */
   sample: { nama: string; cabang: string };
   whatsAppReady: boolean;
+  /** Why email promos cannot go now (`promoChannelOff`), or null (#605). */
+  emailOff: string | null;
+  /** The promo send hours email keeps too (ADR-082), as Studio writes them. */
+  emailHours: { from: string; to: string };
   /** When promos go out and how many a day, said before sending (QA, uji-574-576-581 576-1). Null without live WhatsApp. */
   sendWindow: { from: string; to: string; limitToday: number; capacity: PromoCapacityDay[]; backlog: number } | null;
   /** Vouchers need crm.write as well (decision 5): without it only "Tanpa" is offered. */
@@ -85,7 +96,7 @@ export interface PromoScreen {
    * promo's name in place of the chips. Its count leaves out who the promo brought back or who still
    * holds its voucher, and keeps its comparison group; the send always carries the promo as source.
    */
-  again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null } | null;
+  again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null; channel: "whatsapp" | "email" } | null;
   /**
    * "Kirim lagi" was tapped but the promo cannot be sent again: the sentence that says why
    * (SEND_AGAIN_REFUSALS), so the screen never opens silently on another group. Null otherwise.
@@ -106,37 +117,46 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
   const merchantId = access.merchantId;
   const mode = senderModes().whatsapp;
   const holdoutSeed = randomUUID();
-  const [capDays, ready, names, menu, stats, bodies] = await Promise.all([
+  const [capDays, ready, names, menu, stats, bodies, texts] = await Promise.all([
     promoCapDays(crm, merchantId),
     readyStyleKeys(crm, merchantId),
     loadSenderNames(db, merchantId),
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),
     styleBodies(crm, merchantId),
+    listStyleTexts(crm, merchantId, "openwa"),
   ]);
-  // The promo screen sends by WhatsApp only.
-  const counting = { purpose: "marketing" as const, channel: "whatsapp" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };
+  const emailTexts = new Map(texts.filter((t) => t.channel === "email").map((t) => [t.key, t]));
+  const counting = { purpose: "marketing" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };
+  // Each channel counted the way its send counts (#605): a number and WhatsApp consent, or a confirmed email and email consent.
+  const reach = async (kind: PromoKind, rules: SegmentRules, channel: "whatsapp" | "email", extra: Partial<AudienceOptions>): Promise<PromoGroupReach> => {
+    const counted = await promoAudience(crm, merchantId, rules, now, { ...counting, channel, ...extra });
+    return {
+      audience: counted.audience,
+      heldOut: counted.heldOut,
+      tests: counted.tests,
+      noConsent: await withoutPromoConsent(crm, merchantId, rules, now, channel),
+      styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
+        const key = promoStyleKey(kind, style);
+        const email = emailTexts.get(key);
+        return channel === "email"
+          ? { style, label: STYLE_LABELS[style], body: email?.body ?? "", subject: email?.subject ?? "", ready: Boolean(email) }
+          : { style, label: STYLE_LABELS[style], body: bodies.get(key)!, ready: ready.has(key) };
+      }),
+    };
+  };
   const screenGroup = async (
     group: { key: PromoKind; label: string; note: string },
     rules: SegmentRules,
     extra: Partial<AudienceOptions> = {},
-  ): Promise<PromoScreenGroup> => {
-    const counted = await promoAudience(crm, merchantId, rules, now, { ...counting, ...extra });
-    return {
-      key: group.key,
-      label: group.label,
-      note: group.note,
-      audience: counted.audience,
-      heldOut: counted.heldOut,
-      tests: counted.tests,
-      noConsent: await withoutPromoConsent(crm, merchantId, rules, now),
-      sampleName: await previewName(crm, merchantId, rules, now),
-      styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
-        const key = promoStyleKey(group.key, style);
-        return { style, label: STYLE_LABELS[style], body: bodies.get(key)!, ready: ready.has(key) };
-      }),
-    };
-  };
+  ): Promise<PromoScreenGroup> => ({
+    key: group.key,
+    label: group.label,
+    note: group.note,
+    ...(await reach(group.key, rules, "whatsapp", extra)),
+    email: await reach(group.key, rules, "email", extra),
+    sampleName: await previewName(crm, merchantId, rules, now),
+  });
   // "Kirim lagi": the source promo's own group, never a chip it may or may not match.
   const found = againId ? await lookUpSendAgain(crm, merchantId, againId, now) : null;
   const source = found?.ok ? found.source : null;
@@ -146,6 +166,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     ? {
         campaignId: source.campaignId,
         style: source.style,
+        channel: source.channel,
         group: await screenGroup(
           { key: source.kind, label: source.name, note: sendAgainNote(await chainWaitingCount(crm, merchantId, source.campaignId)) },
           source.rules,
@@ -171,6 +192,8 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
+    emailOff: promoChannelOff("email"),
+    emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     sendWindow: await promoSendWindow(crm, now),
     canReward: hasPermission(access, "crm.write"),
     canRecordConsent: hasPermission(access, "crm.write"),
