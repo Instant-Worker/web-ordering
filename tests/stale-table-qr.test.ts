@@ -57,6 +57,15 @@ describe("the guest pages on a dead table QR (#647)", () => {
     expect(typeOf(await StoresPage({ ...params, searchParams: Promise.resolve({}) }))).toBe(StaleTableQr);
   });
 
+  it("stop on the notice at the table bill too, and leave a live entry on the bill (#662)", async () => {
+    const { TableBillExperience } = await import("@/components/ordering/TableService");
+    const { default: BillPage } = await import("@/app/order/[tenantSlug]/bill/page");
+    page.current = { ...dead, entry: {} };
+    expect(typeOf(await BillPage(params))).toBe(StaleTableQr);
+    page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
+    expect(typeOf(await BillPage(params))).toBe(TableBillExperience);
+  });
+
   it("leave a live entry on the cart and checkout", async () => {
     page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
     expect(typeOf(await CartPage(params))).toBe(CartExperience);
