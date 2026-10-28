@@ -1,6 +1,6 @@
 # Roadmap Servana: semua fase, keputusan, progres, dan rencana berikutnya
 
-Status per **27 Oktober 2026** (main sesudah merge #617). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
+Status per **28 Oktober 2026** (main sesudah merge #629; #609 sudah digabung, #610 menunggu CI hijau dan do-not-merge dicabut). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
 
 - setiap fase dan isinya;
 - semua keputusan yang sudah diambil owner, PM, dan tim, lengkap dengan sumbernya;
@@ -44,9 +44,9 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
   Per 27 Okt 2026 ada 337 PR berstatus merged di repo ini.
 
-- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan mencabutnya pada 28 Okt 2026 09:10 UTC. #609 sudah digabung (28 Okt 2026); #610 menyusul.
+- **Berjalan lagi:** owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC dan bilang lanjut pada 28 Okt 2026 09:10 UTC. #609 sudah digabung (28 Okt 2026). #610 selesai dikerjakan, sudah disetujui Hermes dan lulus cek ulang QA, tinggal CI di head terakhir dan pencabutan do-not-merge.
 - **Urutan berikutnya:**
-  1. Selesaikan #610 (#609 sudah digabung).
+  1. Merge #610 setelah CI hijau dan do-not-merge dicabut (#609 sudah digabung).
   2. Jalankan QA putaran 3, uji persona putaran 2, dan uji email.
   3. Bereskan daftar sebelum peluncuran.
   4. Lewati gerbang G1, yaitu wawancara owner sungguhan.
@@ -162,7 +162,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 
 **Urutan kerja CRM setelah owner bilang lanjut (PM CRM):**
 
-1. Selesaikan #610 (lanjutan 2B). #609 (minor CRM) sudah digabung 28 Okt 2026.
+1. Merge #610 (lanjutan 2B, disetujui Hermes). #609 (minor CRM) sudah digabung 28 Okt 2026.
 2. Tutup #402 dan #405 setelah kriteria penerimaannya dicocokkan. Selesaikan sisa 2A: #598, #603, #595.
 3. #558: hadiah kopi gratis di mode poin dalam 3 ketukan atau kurang. Ini satu-satunya target klik yang masih gagal di uji ulang 21 Okt.
 4. #580, #577, #578, #562, #504, #484, #394, digabung per tujuan.
@@ -392,20 +392,20 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 ### Penghentian sementara (dicabut 28 Okt 2026)
 
-Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan.
+Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan. #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
 
 ### PR yang masih terbuka
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 | `15baafd3` | review:changes-requested, do-not-merge | QA M1: nomor yang sudah terbukti tidak boleh diganti tanpa bukti. Temuan mayor Hermes: `PosScreen` memegang `panelNumber` supaya "Simpan, bayar nanti" dan "Kirim ke meja" ikut membawanya. Minor Hermes: shift pemilik tanda perolehan, `ONLINE_PAYMENT_CHECK` |
+| #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | lihat PR | do-not-merge sampai uji cepat QA lulus | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Menunggu review ulang Hermes dan uji cepat QA |
 | #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #627, #628 |
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
 | Cabang WIP                          | Untuk | Commit     | Keadaan                                                                                                              |
 | ----------------------------------- | ----- | ---------- | -------------------------------------------------------------------------------------------------------------------- |
-| `claude/prd-phase-1-pun4sw-wip-610` | #610  | `08f6b82d` | 27 file (+1089/-116) dan migrasi baru `0099_order_phone_origin.sql`. Uji guard lulus, suite lengkap belum dijalankan |
+| `claude/prd-phase-1-pun4sw-wip-610` | #610  | digabung ke cabang PR | Isinya sudah masuk #610; cabang ini boleh dihapus setelah #610 merge |
 | `claude/prd-phase-1-pun4sw-wip-609` | #609  | `02ee0d15` | Sudah digabung ke `claude/601-minors` dan diselesaikan (28 Okt)                                                                             |
 
 Cara melanjutkan:
@@ -553,7 +553,7 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 ### Penomoran
 
 - Main: migrasi sampai `0097`, ADR sampai `ADR-077`.
-- #610 memakai `0098`, dan cabang WIP-nya menambah `0099`.
+- #610 memakai `0098` dan `0099`.
 - Berikutnya `0100` dan `ADR-078`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 

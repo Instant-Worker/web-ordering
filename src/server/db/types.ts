@@ -135,6 +135,21 @@ export interface CounterCommands {
   type: string;
 }
 
+export interface CounterCustomerNumberEvents {
+  created_at: Generated<Timestamp>;
+  device_id: string;
+  id: Generated<string>;
+  membership_id: string | null;
+  merchant_id: string;
+  order_id: string;
+  phone_masked: string | null;
+  previous_phone_masked: string | null;
+  seq: Generated<Int8>;
+  shift_id: string | null;
+  source: string;
+  store_id: string;
+}
+
 export interface CounterMemberProofs {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -1522,6 +1537,7 @@ export interface Orders {
   customer_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  customer_phone_origin: string | null;
   delivery_address: Json | null;
   device_created_at: Timestamp | null;
   device_id: string | null;
@@ -2321,6 +2337,7 @@ export interface DB {
   channels: Channels;
   charge_rules: ChargeRules;
   counter_commands: CounterCommands;
+  counter_customer_number_events: CounterCustomerNumberEvents;
   counter_member_proofs: CounterMemberProofs;
   counter_member_voucher_events: CounterMemberVoucherEvents;
   counter_sessions: CounterSessions;

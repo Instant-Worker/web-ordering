@@ -24,7 +24,7 @@ import { lockKey, requirePermission } from "./auth";
 import { dishPrice, isDishAvailable, loadCatalog, optionPrice, type Catalog, type CatalogDish } from "./catalog";
 import { businessDate, loadStoreRuntime, requireShift, type CounterContext, type StoreRuntime } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
-import { recordMemberVoucherEvent } from "./member-events";
+import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
 import { businessDateAt } from "./time";
 import { blockError, counterQrisBlock, payingOnlineBlock, refuseWhileCounterQrisOpen, type ChangeBlock } from "./online-payment";
 import { recordSaleStock } from "./stock";
@@ -512,6 +512,8 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       queue_number: number.queueNumber,
       customer_name: input.customerName ?? null,
       customer_phone: input.customerPhone ?? null,
+      // Typed at the till: unproven, so the cashier may replace it after a confirm (QA M1 on #610).
+      customer_phone_origin: input.customerPhone ? "cashier" : null,
       notes: input.notes ?? null,
       subtotal: totals.subtotal,
       discount_total: totals.discountTotal,
@@ -571,6 +573,10 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
     });
 
   await flagOutsideOpenPrices(ctx, input.id, number.orderNo, lines);
+  // The cashier gave the order a number: counted per shift for the earning anomaly (#608, PM on #610).
+  if (input.customerPhone) {
+    await recordCustomerNumberEvent(ctx, { orderId: input.id, source: "order_create", orderShiftId: shift.id, phoneMasked: maskPhone(input.customerPhone) });
+  }
   await insertCharges(db, input.id, totals.charges);
   if (discounts.length) {
     await db

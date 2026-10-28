@@ -134,6 +134,8 @@ export function orderSnapshot(
     status?: string;
     paymentStatus?: string;
     source?: OrderSnapshot["source"];
+    /** How the guest was identified; "phone_otp" marks the number verified (#610). Default: typed. */
+    identifiedBy?: OrderSnapshot["identifiedBy"];
     storeIndex?: number;
     refunded?: number;
     discount?: number;
@@ -155,7 +157,7 @@ export function orderSnapshot(
     status,
     paymentStatus: input.paymentStatus ?? "paid",
     contact: input.phone || input.email ? { phone: input.phone ?? null, email: input.email ?? null, name: input.name ?? null } : null,
-    identifiedBy: input.phone ? "phone_typed" : input.email ? "email_typed" : "none",
+    identifiedBy: input.identifiedBy ?? (input.phone ? "phone_typed" : input.email ? "email_typed" : "none"),
     subtotal,
     discountTotal: discount,
     grandTotal: subtotal - discount,

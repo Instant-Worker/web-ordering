@@ -87,6 +87,8 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
   const [typed, setTyped] = useState(() => receiptFieldStart(initialPhone));
   // The server's answer per number this screen sent to, so going back to one shows what happened to it.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, ReceiptOutcome>>(new Map());
+  // The numbers the order kept its own over (proved by the guest, or already earned): the note says so.
+  const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // One key per number: a retry after a lost answer never queues a second receipt.
@@ -99,7 +101,7 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
   }, [focus]);
   const typedPhone = receiptField({ typed, available, online }).phone;
   // The answer is shown only while the field holds the number it was for.
-  const field = receiptField({ typed, available, online, outcome: typedPhone ? outcomes.get(typedPhone) : undefined });
+  const field = receiptField({ typed, available, online, outcome: typedPhone ? outcomes.get(typedPhone) : undefined, numberKept: typedPhone ? kept.has(typedPhone) : false });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -108,8 +110,9 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
     setBusy(true);
     setError(null);
     try {
-      const answer = await client.send<{ phone: string; receipt: ReceiptOutcome }>("POST", `orders/${orderId}/receipt`, { phone: field.phone }, key.current.id);
+      const answer = await client.send<{ phone: string; receipt: ReceiptOutcome; numberKept?: boolean }>("POST", `orders/${orderId}/receipt`, { phone: field.phone }, key.current.id);
       setOutcomes((current) => new Map(current).set(answer.phone, answer.receipt));
+      if (answer.numberKept) setKept((current) => new Set(current).add(answer.phone));
       // A failed try is a stored answer under its key: the next tap needs a new one to reach the server.
       if (answer.receipt === "failed") key.current = null;
     } catch (e) {

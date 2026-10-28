@@ -13,7 +13,7 @@ describe("docs/COUNTER_API.md quotes the code's own sentences", async () => {
   const { BILL_PROMO_REFUSAL, ONE_VOUCHER_REFUSAL, cashierRefusal, pointsShortRefusal } = await import("@/server/counter/member");
   const { APPROVAL_BASKET_CHANGED_MESSAGE, APPROVAL_OTHER_ACTION_MESSAGE } = await import("@/server/counter/approvals");
   const { REFUND_OFFLINE_MESSAGE, REFUND_PIN_MESSAGE } = await import("@/server/counter/refunds");
-  const { releasedHoldsNote } = await import("@/lib/counter/member-copy");
+  const { memberPanelText, releasedHoldsNote } = await import("@/lib/counter/member-copy");
 
   // Sentences with a number are rendered with marker values the doc writes as N, RpX and RpY.
   const N = 7_777;
@@ -28,6 +28,7 @@ describe("docs/COUNTER_API.md quotes the code's own sentences", async () => {
     REFUND_OFFLINE_MESSAGE,
     REFUND_PIN_MESSAGE,
     releasedHoldsNote: named(releasedHoldsNote(N)),
+    replaceAsk: named(memberPanelText(undefined).replaceAsk(String(N))),
   };
   const doc = readFileSync("docs/COUNTER_API.md", "utf8");
   // A quoted sentence: in double quotes, with a letter and ending on . ! or ?. Request bodies are not sentences.

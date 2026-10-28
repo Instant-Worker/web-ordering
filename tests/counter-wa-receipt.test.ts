@@ -14,6 +14,23 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     expect(receiptField({ typed: "081234567890", available: false, online: true })).toMatchObject({ button: "Simpan no. HP", note: "Struk WA belum aktif. Nomor tetap dicatat untuk poin.", disabled: false });
   });
 
+  // QA M1 on #610: the order kept its own number (proved by the guest, or completed), so "dicatat untuk
+  // poin" would be untrue for the number typed here.
+  const keptRows: { outcome: "queued" | "unavailable" | "failed" | "table_bill"; available: boolean; note: string }[] = [
+    { outcome: "queued", available: true, note: "Struk masuk antrean ke 0812-3456-7890. Poin tetap di nomor pesanan." },
+    { outcome: "unavailable", available: true, note: "Struk tidak bisa dikirim ke nomor ini. Poin tetap di nomor pesanan." },
+    { outcome: "unavailable", available: false, note: "Struk WA belum aktif. Poin tetap di nomor pesanan." },
+    { outcome: "failed", available: true, note: "Struk belum bisa dikirim, coba lagi. Poin tetap di nomor pesanan." },
+    { outcome: "table_bill", available: true, note: "Struk untuk pesanan di bill meja belum tersedia. Poin tetap di nomor pesanan." },
+  ];
+  for (const r of keptRows) {
+    it(`says where the points are when the order kept its number (${r.outcome}, WhatsApp ${r.available ? "on" : "off"})`, () => {
+      const note = receiptField({ typed: "081234567890", available: r.available, online: true, outcome: r.outcome, numberKept: true }).note!;
+      expect(note).toBe(r.note);
+      expect(note).not.toContain("dicatat untuk poin");
+    });
+  }
+
   it("asks for a valid number and a connection before the tap", () => {
     expect(receiptField({ typed: "", available: true, online: true })).toMatchObject({ phone: null, invalid: false, disabled: true });
     expect(receiptField({ typed: "12", available: true, online: true })).toMatchObject({ phone: null, invalid: true, disabled: true });

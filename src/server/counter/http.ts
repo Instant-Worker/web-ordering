@@ -250,6 +250,7 @@ route("POST", "orders/:id/member/verify", async (env, [id], { device, actor }) =
   return ok(await verifyMember(env.db, device, actor, { orderId: parse(uuid, id), ...body }, env.now));
 });
 route("GET", "orders/:id/member", async (env, [id], { device, actor }) => ok(await memberView(env.db, device, actor, parse(uuid, id), env.now)));
+route("POST", "orders/:id/customer-phone", command("order.customer_phone", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-voucher", command("order.member_voucher", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-reward", command("order.member_reward", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));

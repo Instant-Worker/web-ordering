@@ -597,11 +597,11 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       const tierUp = await saveAutomation(c, merchant.merchantId, null, { name: "Naik tier", trigger: "tier_upgraded", days: 0, templateId: await template("Selamat, kamu {{tier}}!", "transactional"), voucherProgramId: null, cooldownDays: 0, isActive: true });
 
       const phone = "081344400001";
-      const first = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: "Sari", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 20 }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
+      const first = await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, name: "Sari", identifiedBy: "phone_otp", lines: [{ dish: "Rice Bowl Beef Teriyaki", qty: 20 }], at: at(0) }), at(0), { rewardOnSale: ALWAYS_ON_SALE });
       const id = first.customerId!;
       await recordConsent(c, merchant.merchantId, id, "whatsapp", true, "checkout", null, at(0));
       await c.updateTable("crm_customers").set({ birth_date: "1995-03-20" }).where("id", "=", id).execute();
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(1) }), at(1), { rewardOnSale: ALWAYS_ON_SALE });
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, identifiedBy: "phone_otp", lines: [{ dish: "Kopi Susu" }], at: at(1) }), at(1), { rewardOnSale: ALWAYS_ON_SALE });
       const byAutomation = async (automationId: string) =>
         c.selectFrom("crm_messages").select(["status", "body", "suppressed_reason"]).where("automation_id", "=", automationId).execute();
       expect(await byAutomation(welcome)).toEqual([expect.objectContaining({ status: "queued", body: "Terima kasih Sari" })]);
@@ -622,7 +622,7 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await runScheduledAutomations(c, at(40));
       expect(await byAutomation(winback)).toHaveLength(1);
       // A new order and a new lapse inside the 45-day cooldown: still only one.
-      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, lines: [{ dish: "Kopi Susu" }], at: at(41) }), at(41), { rewardOnSale: ALWAYS_ON_SALE });
+      await applyOrderSnapshot(c, orderSnapshot(merchant, { phone, identifiedBy: "phone_otp", lines: [{ dish: "Kopi Susu" }], at: at(41) }), at(41), { rewardOnSale: ALWAYS_ON_SALE });
       await runScheduledAutomations(c, at(73));
       expect(await byAutomation(winback)).toHaveLength(1);
       await runScheduledAutomations(c, at(90));

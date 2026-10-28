@@ -1427,6 +1427,9 @@ async function placeNewGuestOrder(
   // A signed-in guest's points and voucher go to the number they signed in with; a number typed at
   // checkout counts only without a session.
   const customerPhone = member?.phone ?? cart.customerPhone;
+  // Proved by the guest's code login, or only typed (QA M1 on #610): a proven number is never replaced at
+  // the till without another proof.
+  const customerPhoneOrigin = !customerPhone ? null : member?.phone && member.verified ? "guest_proven" : "guest_typed";
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
   // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
@@ -1467,6 +1470,7 @@ async function placeNewGuestOrder(
           queue_number: number.queueNumber,
           customer_name: input.customerName,
           customer_phone: customerPhone,
+          customer_phone_origin: customerPhoneOrigin,
           notes: input.notes,
           subtotal: totals.subtotal,
           discount_total: totals.discountTotal,
