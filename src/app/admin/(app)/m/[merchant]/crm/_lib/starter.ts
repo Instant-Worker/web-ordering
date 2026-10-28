@@ -13,6 +13,14 @@ import { automationStyleKey, readyStyleKeys } from "@/server/crm/styles";
 import { getDb } from "@/server/db/client";
 import type { StarterCard, StarterHistory } from "../_ui/StarterPack";
 
+/** The reward chips: the most ordered dishes still on the menu, then the menu in order, up to {@link STARTER_QUICK_PICKS}. */
+export function quickPickIds(dishes: readonly { id: string }[], popular: readonly string[], blocked: ReadonlyMap<string, string> = new Map()): string[] {
+  const known = new Set(dishes.map((d) => d.id));
+  const picks = popular.filter((id) => known.has(id) && !blocked.has(id));
+  for (const d of dishes) if (picks.length < STARTER_QUICK_PICKS && !picks.includes(d.id) && !blocked.has(d.id)) picks.push(d.id);
+  return picks;
+}
+
 /** The style keys WhatsApp can send now; none while no sender is set up. */
 export async function readyStylesNow(crm: CrmConn, merchantId: string): Promise<Set<string>> {
   const mode = senderModes().whatsapp;
@@ -43,8 +51,7 @@ export async function loadStarterCard(access: MerchantAccess, storeScope: StoreS
   ]);
   if (!menu.dishes.length) return null;
   const byId = new Map(menu.dishes.map((d) => [d.id, d.name]));
-  const picks = popular.filter((id) => byId.has(id) && !blocks.has(id));
-  for (const d of menu.dishes) if (picks.length < STARTER_QUICK_PICKS && !picks.includes(d.id) && !blocks.has(d.id)) picks.push(d.id);
+  const picks = quickPickIds(menu.dishes, popular, blocks);
   return {
     mode: preset.mode,
     programLine: preset.programLine,
