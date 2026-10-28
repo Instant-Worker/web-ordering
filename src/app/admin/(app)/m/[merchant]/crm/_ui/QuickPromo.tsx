@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResultMessage } from "./ResultMessage";
 import { promoCapHref } from "../_lib/program-links";
 import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
@@ -381,9 +382,9 @@ export function QuickPromo({
           </p>
         ))}
       {(error || (!sent && blocked)) && (
-        <p className="admin-error" role="alert">
+        <ResultMessage className="admin-error" role="alert">
           {error ?? blocked}
-        </p>
+        </ResultMessage>
       )}
       {sent ? (
         <Link href={`/admin/m/${slug}/crm/messages`} className="admin-button admin-button-link crm-sheet-send">

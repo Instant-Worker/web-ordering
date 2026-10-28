@@ -120,7 +120,7 @@ describe("Tambah hadiah, after a save and once a reward is on (#638)", () => {
     // And again when the card's rise animation ends: the page moves while it slides in (#646).
     const calls = scrolled.mock.calls.length;
     await act(async () => {
-      host.querySelector("section")!.dispatchEvent(new Event("animationend", { bubbles: true }));
+      host.querySelector("section")!.dispatchEvent(Object.assign(new Event("animationend", { bubbles: true }), { animationName: "crm-rise" }));
     });
     expect(scrolled.mock.calls.length).toBe(calls + 1);
   });

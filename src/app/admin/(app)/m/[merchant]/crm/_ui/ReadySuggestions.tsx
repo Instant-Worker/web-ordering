@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResultMessage } from "./ResultMessage";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
 import { useSendToast } from "./SendToast";
@@ -89,9 +90,9 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
         ))}
       </ul>
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
       {open && (
         <PreviewSheet
@@ -198,9 +199,9 @@ function PreviewSheet({
         </div>
         <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>
         {(error || blocked) && (
-          <p className="admin-error" role="alert">
+          <ResultMessage className="admin-error" role="alert">
             {error ?? blocked}
-          </p>
+          </ResultMessage>
         )}
         <button type="button" className="admin-button crm-sheet-send" onClick={send} disabled={pending || blocked !== null}>
           {pending ? "Mengirim…" : `Kirim ke ${count(sheet.audience)} orang`}

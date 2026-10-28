@@ -1,6 +1,7 @@
 "use client";
 
 import { useOptimistic, useState, useTransition } from "react";
+import { ResultMessage } from "./ResultMessage";
 import type { AutomationSwitch } from "@/server/crm/automation-switches";
 import { switchAutomationAction } from "../automation-actions";
 import { CHANNEL_NAME } from "../_lib/campaign-status";
@@ -75,9 +76,9 @@ export function AutomationSwitches({
         ))}
       </ul>
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
     </>
   );

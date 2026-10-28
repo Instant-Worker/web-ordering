@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { ResultMessage, useBringIntoView, useBringIntoViewOnRise } from "./ResultMessage";
+import { useId, useState, useTransition } from "react";
 import { canAddReward, initialRewardForm } from "../_lib/reward-form";
 import { addReward } from "../reward-actions";
 import { formatIdr, formatNumber } from "./format";
@@ -57,16 +58,10 @@ export function PointsReward({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const statusRef = useRef<HTMLElement>(null);
-
-  // The card gives way to this line once the page refreshes. Keep the line in view where the card was,
-  // instead of leaving the page scrolled somewhere below it on a phone (#638 item 3).
-  // Asked again when the rise animation ends: the page below it changes while the card slides in, and
-  // the first scroll can land before it settles. The card's scroll-margin keeps it clear of the sticky header.
-  const bringIntoView = () => statusRef.current?.scrollIntoView?.({ block: "nearest" });
-  useEffect(() => {
-    if (done) bringIntoView();
-  }, [done]);
+  // The card gives way to the confirmation once the page refreshes; keep it in view where the card was,
+  // and again when its rise animation ends (#638 item 3, #646).
+  const doneView = useBringIntoView<HTMLElement>(done);
+  const onRise = useBringIntoViewOnRise(doneView);
 
   const add = () =>
     start(async () => {
@@ -82,7 +77,7 @@ export function PointsReward({
   // Shown at once and kept after the refresh takes the card away, in the same place (#638 item 3).
   if (done) {
     return (
-      <section ref={statusRef} className="crm-card crm-rise" aria-label="Hadiah poin" onAnimationEnd={bringIntoView}>
+      <section ref={doneView} className="crm-card crm-rise" aria-label="Hadiah poin" onAnimationEnd={onRise}>
         <p role="status">
           {done} <Link href={vouchersHref}>Ubah di Voucher</Link>
         </p>
@@ -152,9 +147,9 @@ export function PointsReward({
         {spend > 0 ? `Dengan aturan sekarang, ${formatNumber(Number(points))} poin kira-kira dari belanja ${formatIdr(spend)}. ` : ""}{validity(card.validDays)}.
       </p>
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
       <button type="button" className="admin-button crm-starter-apply" onClick={add} disabled={!canAddReward(dishId, pending)}>
         {pending ? "Menyimpan…" : "Tambah hadiah"}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { STYLE_TEXT_MAX, STYLE_VARIABLES, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
@@ -485,6 +486,9 @@ export function StyleTextEditor({
           : shownState.kind === "saved"
             ? "Tersimpan otomatis"
             : "";
+  // A rejected text or a failed save is brought into view; "Tersimpan otomatis" while typing is not.
+  const statusView = useBringIntoView<HTMLParagraphElement>(shownState.kind === "invalid" || shownState.kind === "failed" ? status : "");
+  const testView = useBringIntoView<HTMLParagraphElement>(testing.kind === "done" ? (testing.error ?? testing.sent) : "");
 
   const nav = (
     <nav className="crm-texts-nav" aria-label="Daftar pesan">
@@ -681,7 +685,7 @@ export function StyleTextEditor({
                       ))}
                     </ul>
                   </div>
-                  <p id={ids.status} role="status" aria-live="polite" className={shownState.kind === "invalid" || shownState.kind === "failed" ? "admin-error" : "admin-muted"}>
+                  <p ref={statusView} id={ids.status} role="status" aria-live="polite" className={shownState.kind === "invalid" || shownState.kind === "failed" ? "admin-error" : "admin-muted"}>
                     {status}
                   </p>
                   <div className="crm-texts-actions">
@@ -710,7 +714,7 @@ export function StyleTextEditor({
                       <p id={ids.test} className="admin-muted">
                         {testNote}
                       </p>
-                      <p id={ids.testResult} role="status" aria-live="polite" className={testing.kind === "done" && testing.error ? "admin-error" : "admin-muted"}>
+                      <p ref={testView} id={ids.testResult} role="status" aria-live="polite" className={testing.kind === "done" && testing.error ? "admin-error" : "admin-muted"}>
                         {testing.kind === "done" ? (testing.error ?? testing.sent) : ""}
                       </p>
                     </div>
