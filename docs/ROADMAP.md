@@ -1,6 +1,6 @@
 # Roadmap Servana: semua fase, keputusan, progres, dan rencana berikutnya
 
-Status per **28 Oktober 2026** (main sesudah merge #610; #609 dan #610 sudah digabung, menunggu uji prod #610). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
+Status per **28 Oktober 2026** (main sesudah merge #633; #609, #610 dan #633 sudah digabung, menunggu uji prod #610 dan uji klik ulang #558). Dokumen ini satu-satunya tempat untuk melihat seluruh rencana Servana dari fondasi sampai fase terakhir. Isinya:
 
 - setiap fase dan isinya;
 - semua keputusan yang sudah diambil owner, PM, dan tim, lengkap dengan sumbernya;
@@ -471,7 +471,7 @@ Gabungkan per tujuan, maksimal 5 PR terbuka.
 
 - **Counter:** #611 (panel Pelanggan saat bayar bill meja), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
-  - #612 (prioritas rendah, setelah #558 (PR #633) dan #605);
+  - #612 (prioritas rendah, setelah #605);
   - #605 dan #540 (promo email). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima;
   - #577, #578, #580 (cek ulang dulu, sebagian sudah tertangani di #576 dan #593), #562, #504, #484, #394.
 - **Struk:** #598, #595.
