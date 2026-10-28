@@ -6,6 +6,7 @@ import type { EmailBrand } from "@/lib/crm/email-html";
 import type { EmailSenderLookup, TestList } from "./contracts";
 import { recordConsent, resolveCustomerId } from "./customers";
 import { inTransaction, type CrmConn } from "./db";
+import { CrmError } from "./errors";
 import { composeEmail, type EmailIdentity } from "./email-envelope";
 import { emailSuppressions } from "./email-suppression";
 import { emailIdentity } from "./messaging";
@@ -69,7 +70,7 @@ export async function requestEmailOptIn(
 ): Promise<{ expiresAt: Date; repeat: boolean }> {
   const { merchantId, customerId, address, wantsPromo, now } = input;
   // The strict check for an address that is mailed; normalizeEmail keeps the looser rule for matching.
-  if (!isEmailAddress(address)) throw new Error("email opt-in for an address that cannot be mailed");
+  if (!isEmailAddress(address)) throw new CrmError("Alamat email belum benar.", "invalid_input");
   return inTransaction(db, async (trx) => {
     // One request at a time per customer, so a double tap cannot queue two emails.
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:optin:${customerId}`}, 0))`.execute(trx);

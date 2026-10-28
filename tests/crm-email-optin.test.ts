@@ -546,7 +546,7 @@ describe.skipIf(!testDatabaseUrl)("email double opt-in against PostgreSQL", () =
   });
 
   it("queues nothing for an address that cannot be mailed, while an older stored one still finds its customer", async () => {
-    await expect(ask(await guest(), "x@y..id", true)).rejects.toThrow("cannot be mailed");
+    await expect(ask(await guest(), "x@y..id", true)).rejects.toMatchObject({ code: "invalid_input", message: "Alamat email belum benar." });
     // Stored before the strict check (normalizeEmail keeps the older rule): typing it again is the same customer.
     const old = (await identifyCustomer(crm, merchantId, { phone: "+6281277709876", email: "lama@toko..id" }, at(0)))!;
     const again = (await identifyCustomer(crm, merchantId, { email: "Lama@Toko..ID" }, at(1)))!;
