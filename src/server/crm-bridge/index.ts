@@ -93,6 +93,7 @@ export async function buildOrderSnapshot(
       "o.payment_status",
       "o.customer_name",
       "o.customer_phone",
+      "o.customer_phone_origin",
       "o.customer_email",
       "o.created_by",
       "o.subtotal",
@@ -144,8 +145,11 @@ export async function buildOrderSnapshot(
   const email = order.customer_email ?? order.c_email;
   const name = order.customer_name ?? order.c_name;
   const senderName = senderNameFor(await senderNames(order.merchant_id), order.store_id);
+  // A number the guest proved, by code on Servana Order or by code or QR at the till (QA M1 on #610),
+  // tells CRM the number is the guest's own: it is marked verified, so the WhatsApp tied to earning may go.
+  const proven = order.customer_phone !== null && (order.customer_phone_origin === "guest_proven" || order.customer_phone_origin === "counter_proven");
   const identifiedBy: IdentifiedBy =
-    !phone && !email ? "none" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
+    !phone && !email ? "none" : proven ? "phone_otp" : order.source === "console" && order.created_by ? "staff" : phone ? "phone_typed" : "email_typed";
   const receipts = options.receipts === false ? [] : await dueReceipts(
     db,
     {
@@ -157,6 +161,7 @@ export async function buildOrderSnapshot(
       paymentStatus: order.payment_status,
       // Only the number on the order itself, never one from the guest's CRM profile (PM ordering, #592).
       phone: order.customer_phone,
+      phoneOrigin: order.customer_phone_origin,
       placedAt: order.placed_at,
       paidAt: order.paid_at,
       isTest: order.is_test,

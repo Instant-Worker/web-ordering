@@ -26,6 +26,10 @@ const points = {
    * typed it, so reading it back leaks nothing. The guest's name stays masked (#607's privacy guard).
    */
   readBack: (phone: string) => `Cocokkan dengan tamu: ${phone}`,
+  /** An unproven number is on the order already (QA M1 on #610): one tap to replace it, never silently. */
+  replaceAsk: (current: string) => `Ganti nomor di pesanan ini? Sekarang ${current}.`,
+  /** The guest proved the order's number (QA M1 on #610): only a proof of the new number replaces it. */
+  provenHeld: "Nomor di pesanan ini sudah dibuktikan tamu, jadi belum diganti. Untuk menggantinya, minta pemilik nomor baru membuktikan nomornya dengan kode WA atau QR member.",
 };
 
 export type MemberPanelText = typeof points;

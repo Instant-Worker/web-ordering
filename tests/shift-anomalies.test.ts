@@ -581,8 +581,8 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
   it("counts a voucher used twice for the shift that was open when the late payment settled (#145)", async () => {
     // Rules 4 count member vouchers used twice (#145), rules 5 the correction-window voids (#301) and
     // rules 6 member vouchers repeated to one number at the till (#403), rules 7 numbers the cashier
-    // gave to earning orders (#608).
-    expect(RULES_VERSION).toBe(7);
+    // gave to earning orders (#608), rules 8 numbers the cashier replaced (QA M1 on #610).
+    expect(RULES_VERSION).toBe(8);
     // At Pusat (the second merchant), on a day of its own: a morning and an evening shift.
     const morning = await shift(b.store, b.device, b.cashier, "2026-10-17", 7);
     const evening = await shift(b.store, b.device, b.cashier, "2026-10-17", 15);

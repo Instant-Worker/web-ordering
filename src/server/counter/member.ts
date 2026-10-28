@@ -1,5 +1,5 @@
 import { sql, type Kysely } from "kysely";
-import { normalizePhone } from "@/lib/contact";
+import { normalizeMobilePhone } from "@/lib/contact";
 import { stampRewardOnSale } from "@/server/crm-bridge";
 import { tillHoldUntil } from "@/server/crm-bridge/holds";
 import { maskName, maskPhone } from "@/server/crm/contact";
@@ -17,7 +17,7 @@ import { consumeRate } from "@/server/limits";
 import { requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, TEST_ORDER_UNCHANGEABLE, notFound } from "./errors";
-import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
+import { PROVEN_ORIGINS, recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-events";
 import { releaseIfNothingDue } from "./nothing-due";
 import { assertChangeable, changeBlock, getOrder, lockOrder, recomputeTableSession, repriceOrder } from "./orders";
 
@@ -43,7 +43,7 @@ const unitOf = (mode: LoyaltyMode | undefined) => (mode === "stamps" ? "stempel"
 const crm = (db: Kysely<DB>) => crmDb(db);
 
 function phoneOf(raw: unknown): string {
-  const phone = typeof raw === "string" && raw.length <= 20 ? normalizePhone(raw) : null;
+  const phone = typeof raw === "string" && raw.length <= 20 ? normalizeMobilePhone(raw) : null;
   if (!phone) throw new CounterError("invalid_input", "Nomor HP belum benar, misalnya 0812 3456 7890.", { field: "phone" });
   return phone;
 }
@@ -146,7 +146,7 @@ export async function lookupCustomer(db: Kysely<DB>, device: CounterDevice, acto
 async function orderAtStore(db: Kysely<DB>, device: CounterDevice, orderId: string) {
   const order = await db
     .selectFrom("orders")
-    .select(["id", "is_test", "customer_phone", "channel", "subtotal", "discount_total", "status", "table_session_id"])
+    .select(["id", "is_test", "customer_phone", "customer_phone_origin", "shift_id", "channel", "subtotal", "discount_total", "status", "table_session_id"])
     .where("id", "=", orderId)
     .where("merchant_id", "=", device.merchantId)
     .where("store_id", "=", device.storeId)
@@ -210,18 +210,53 @@ export async function sendMemberCode(
   return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt };
 }
 
+
+/**
+ * Why another number cannot go on an order that carries a member voucher (QA m1 on #610), said as what
+ * the cashier can do: remove a voucher used at the till first, or nothing when it is the guest's own
+ * voucher from Servana Order or already used by a payment, which the till cannot remove.
+ */
+async function voucherOwnsNumber(
+  db: Kysely<DB>,
+  device: CounterDevice,
+  order: Parameters<typeof changeBlock>[1],
+  now: Date,
+): Promise<CounterError | null> {
+  const applied = await memberDiscount(db, order.id);
+  if (!applied) return null;
+  const removable =
+    applied.applied_by !== null &&
+    (await redemptionOpen(db, device.merchantId, applied.crm_voucher_redemption_id!, order.id)) &&
+    !(await changeBlock({ db, device, now }, order, "discount", false)).block;
+  if (removable) return new CounterError("invalid_state", "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.", { reason: "one_voucher", removable: true });
+  const guests = applied.applied_by === null;
+  return new CounterError(
+    "invalid_state",
+    guests ? "Pesanan ini memakai voucher tamu, jadi nomornya tidak bisa diganti." : "Voucher pelanggan di pesanan ini sudah terpakai, jadi nomornya tidak bisa diganti.",
+    { reason: "one_voucher", removable: false },
+  );
+}
+
 /**
  * The number the cashier looked up, kept on the order with no proof (#608, ADR-077). The panel says
  * "Poin pesanan ini masuk ke nomor ini" after "Cari", so the order must carry the number for earning
  * points or stamps and for the receipt, as the cart's "No. HP pelanggan" field does. It proves
  * nothing: seeing points and using a voucher still need a code or the member QR.
  *
- * Another number replaces it, except while a member voucher is on the order (that voucher's owner
- * collects its points: remove it first), and a proof given for the earlier number ends, so the panel
- * never shows one guest's points on another guest's order. Scoped to the device's merchant and store;
- * the command's id makes a repeat change nothing.
+ * Replacing a number already on the order (QA M1 on #610, ADR-077):
+ * - one the guest proved (logged in with a code on Servana Order, or proved at the till) is refused,
+ *   `proven_number`: only a proof of the new number replaces it;
+ * - a member voucher on the order keeps its owner's number (`one_voucher`, said as the till can act);
+ * - an unproven one needs `replace: true`, which the panel sends only after the cashier confirms
+ *   "Ganti nomor di pesanan ini?", so an older client cannot replace one silently (`replace_confirm`).
+ * Every change is an event, and a replacement an audit row too, shown on the shift page. A proof given
+ * for the earlier number ends. Scoped to the device's merchant and store; the command id makes a
+ * repeat change nothing.
  */
-export async function attachOrderNumber(ctx: CounterContext, input: { orderId: string; phone: string }): Promise<{ orderId: string; phone: string }> {
+export async function attachOrderNumber(
+  ctx: CounterContext,
+  input: { orderId: string; phone: string; replace?: boolean },
+): Promise<{ orderId: string; phone: string }> {
   requirePermission(ctx.actor, "order.create");
   const order = await lockOrder(ctx, input.orderId);
   // A test order is priced and kept without a member (ADR-058).
@@ -231,21 +266,31 @@ export async function attachOrderNumber(ctx: CounterContext, input: { orderId: s
     throw new CounterError("invalid_state", "Pesanan ini sudah selesai atau dibatalkan.", { status: order.status });
   }
   const phone = phoneOf(input.phone);
-  if (order.customer_phone !== phone) {
-    if (await memberDiscount(ctx.db, order.id)) {
-      throw new CounterError("invalid_state", "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.", { reason: "one_voucher" });
-    }
-    // The order's CRM trigger announces the change, so the relay credits the new number.
-    await ctx.db.updateTable("orders").set({ customer_phone: phone }).where("id", "=", order.id).execute();
-    await ctx.db
-      .deleteFrom("counter_member_proofs")
-      .where("merchant_id", "=", ctx.device.merchantId)
-      .where("store_id", "=", ctx.device.storeId)
-      .where("order_id", "=", order.id)
-      .execute();
-    // Counted for the earning anomaly in the shift open on this till (PM on #610).
-    await recordCustomerNumberEvent(ctx, { orderId: order.id, source: "lookup", orderShiftId: order.shift_id });
+  if (order.customer_phone === phone) return { orderId: order.id, phone: maskPhone(phone) };
+  const voucher = await voucherOwnsNumber(ctx.db, ctx.device, order, ctx.now);
+  if (voucher) throw voucher;
+  const previous = order.customer_phone ? maskPhone(order.customer_phone) : null;
+  if (order.customer_phone && order.customer_phone_origin && PROVEN_ORIGINS.has(order.customer_phone_origin)) {
+    throw new CounterError(
+      "invalid_state",
+      "Nomor di pesanan ini sudah dibuktikan tamu. Untuk menggantinya, pemilik nomor baru perlu membuktikan nomornya dengan kode WA atau QR member.",
+      { reason: "proven_number", current: previous },
+    );
   }
+  if (previous && input.replace !== true) {
+    throw new CounterError("invalid_state", `Pesanan ini sudah memakai nomor ${previous}. Ganti nomor di pesanan ini?`, { reason: "replace_confirm", current: previous });
+  }
+  // The order's CRM trigger announces the change, so the relay credits the new number.
+  await ctx.db.updateTable("orders").set({ customer_phone: phone, customer_phone_origin: "cashier" }).where("id", "=", order.id).execute();
+  await ctx.db
+    .deleteFrom("counter_member_proofs")
+    .where("merchant_id", "=", ctx.device.merchantId)
+    .where("store_id", "=", ctx.device.storeId)
+    .where("order_id", "=", order.id)
+    .execute();
+  // Counted for the earning anomaly in the shift open on this till (PM on #610); a replacement shows on
+  // the shift page (QA M1).
+  await recordCustomerNumberEvent(ctx, { orderId: order.id, source: "lookup", orderShiftId: order.shift_id, phoneMasked: maskPhone(phone), previousPhoneMasked: previous });
   return { orderId: order.id, phone: maskPhone(phone) };
 }
 
@@ -300,13 +345,23 @@ export async function verifyMember(
   }
   const member = customerId ? await activeMember(db, device.merchantId, customerId) : undefined;
   // A member voucher on the order belongs to the number that used it: another guest's proof would move
-  // the order's points away from the voucher's owner. Remove the voucher first.
-  if (order.customer_phone !== phone && (await memberDiscount(db, order.id))) {
-    throw new CounterError("invalid_state", "Pesanan ini sudah memakai voucher pelanggan lain. Hapus voucher itu dulu.", { reason: "one_voucher" });
+  // the order's points away from the voucher's owner. Said as the till can act on it (QA m1 on #610).
+  if (order.customer_phone !== phone) {
+    const voucher = await voucherOwnsNumber(db, device, order, now);
+    if (voucher) throw voucher;
   }
   await db.transaction().execute(async (trx) => {
     // The order collects the points of the number the guest proved, as the receipt field does (#402).
-    if (order.customer_phone !== phone) await trx.updateTable("orders").set({ customer_phone: phone }).where("id", "=", order.id).execute();
+    // Proved: only another proof replaces it (QA M1 on #610). A replacement is an event and an audit row.
+    if (order.customer_phone !== phone || order.customer_phone_origin !== "counter_proven") {
+      await trx.updateTable("orders").set({ customer_phone: phone, customer_phone_origin: "counter_proven" }).where("id", "=", order.id).execute();
+    }
+    if (order.customer_phone !== phone) {
+      await recordCustomerNumberEvent(
+        { db: trx, device, actor, now },
+        { orderId: order.id, source: "proof", orderShiftId: order.shift_id, phoneMasked: maskPhone(phone), previousPhoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : null },
+      );
+    }
     if (!member) return;
     await trx
       .insertInto("counter_member_proofs")

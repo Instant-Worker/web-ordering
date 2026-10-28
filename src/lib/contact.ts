@@ -28,3 +28,14 @@ export function normalizePhone(raw: string | null | undefined): string | null {
   if (!/^[1-9]\d{7,14}$/.test(digits)) return null;
   return `+${digits}`;
 }
+
+/**
+ * An Indonesian mobile number (+62 8…, 9 to 12 digits after 62), or null. Counter's rule for a guest's
+ * number (QA m2 on #610): the till gives points and sends WhatsApp, so a landline or a foreign number
+ * typed there is a slip. `normalizePhone` stays lenient for the rest of Servana, which takes foreign
+ * numbers on purpose (a tourist at web checkout, WhatsApp replies, CRM search) and store landlines.
+ */
+export function normalizeMobilePhone(raw: string | null | undefined): string | null {
+  const phone = normalizePhone(raw);
+  return phone && /^\+628\d{8,11}$/.test(phone) ? phone : null;
+}

@@ -4,6 +4,7 @@ import { ServingSpinner } from "@/components/motion/ServingLoader";
 import QRCode from "qrcode";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
+import { nationalPhone } from "@/lib/counter/receipt";
 import { cardDetailsReady, methodRangeProblem, quickCash } from "@/lib/counter/cash";
 import type { PaymentMethod } from "@/lib/counter/types";
 import { WhatsAppReceipt } from "./WhatsAppReceipt";
@@ -86,6 +87,7 @@ export function PaySheet({
   receiptPhone = null,
   orderPhone = null,
   onClose,
+  onCartNumber,
 }: {
   title: string;
   due: number;
@@ -97,6 +99,12 @@ export function PaySheet({
    * `customerPhone`: the number "Pelanggan" looked up, which the order collects on instead of the cart's (#608).
    */
   prepare?: (customerPhone?: string) => Promise<{ target: PayTarget; due: number } | null>;
+  /**
+   * A cart (no order yet): the number "Cari" looked up, or null when the cashier took it back by typing
+   * (#608, Hermes 5606931757). The screen keeps it in the cart's own field, so every way the cart becomes
+   * an order carries it: paying here, "Simpan, bayar nanti", "Kirim ke meja", a retry, a reopened sheet.
+   */
+  onCartNumber?: (phone: string | null) => void;
   /** The cart's "No. HP pelanggan (poin)", offered for the WhatsApp receipt once paid (#402). */
   receiptPhone?: string | null;
   /**
@@ -493,13 +501,17 @@ export function PaySheet({
               api={client}
               online={online}
               codeAvailable={memberLookup?.codeAvailable ?? false}
-              initialPhone={receiptPhone}
+              initialPhone={receiptPhone ? nationalPhone(receiptPhone) : null}
               mode={memberLookup?.mode}
               orderId={initialTarget && "orderId" in initialTarget ? initialTarget.orderId : null}
               locked={paid.length > 0 || retrying || Boolean(qris)}
               ensureOrder={memberOrder}
               onOrder={(order) => setOutstanding(order.outstanding)}
-              onNumber={setPanelNumber}
+              onNumber={(number) => {
+                setPanelNumber(number);
+                // Only a cart's number goes up; `{ phone: null }` means the order itself holds it.
+                if (number === null || number.phone !== null) onCartNumber?.(number?.phone ?? null);
+              }}
               orderNow={target && "orderId" in target ? target.orderId : null}
             />
           ) : null}

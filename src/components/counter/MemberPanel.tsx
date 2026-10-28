@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { normalizePhone } from "@/lib/contact";
+import { normalizeMobilePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
 import { memberPanelText, type LoyaltyMode } from "@/lib/counter/member-copy";
 import { nationalPhone } from "@/lib/counter/receipt";
@@ -151,6 +151,7 @@ export function MemberPanel({
     who: `${id}-who`,
     verified: `${id}-verified`,
     applied: `${id}-applied`,
+    replace: `${id}-replace`,
   };
   const [phone, setPhone] = useState(initialPhone ?? "");
   const [lookup, setLookup] = useState<CustomerLookup | null>(null);
@@ -163,6 +164,11 @@ export function MemberPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [camera, setCamera] = useState(false);
+  /**
+   * QA M1 on #610: the order carries another number already. `confirm`: an unproven one, replaced only
+   * after "Ganti nomor" (one tap); `proven`: the guest proved it, so only a proof of the new number does.
+   */
+  const [held, setHeld] = useState<{ kind: "confirm"; phone: string; current: string; found: CustomerLookup } | { kind: "proven" } | null>(null);
   // One key per voucher or reward until the server answers, so a tap after a lost answer is the same command.
   const keys = useRef(new Map<string, { key: string; purchase: string }>());
   // Where the focus goes once the step's answer is drawn, and where it came from (B1, M1 on #607): a
@@ -173,7 +179,7 @@ export function MemberPanel({
   const disabled = busy || locked || !online;
   const text = memberPanelText(mode);
   /** The typed number as the server keeps it, or null while it cannot be one yet. */
-  const typedInFull = normalizePhone(phone.trim());
+  const typedInFull = normalizeMobilePhone(phone.trim());
 
   useEffect(() => {
     if (busy) return;
@@ -230,36 +236,74 @@ export function MemberPanel({
     return made;
   }
 
+  /** Puts the number on the order that exists; then shows what the server knows of the order now. */
+  async function keep(target: string, typed: string, replace: boolean) {
+    try {
+      await api.send("POST", `orders/${target}/customer-phone`, replace ? { phone: typed, replace: true } : { phone: typed }, api.newId());
+    } catch (e) {
+      // Said as what happened to the number, not to a voucher.
+      if (e instanceof CounterApiError && e.isNetwork) throw new Error("Koneksi terputus sebelum nomor tersimpan di pesanan. Tekan Cari lagi.");
+      throw e;
+    }
+    onNumber?.({ phone: null });
+    // The order's number and voucher as they are now, masked (its voucher row stays on screen).
+    setView(await api.get<MemberView>(`orders/${target}/member`).catch(() => null));
+  }
+
+  const focusAfter = (found: CustomerLookup) =>
+    (focusNext.current = found.state === "off" ? ids.phone : found.state === "member" && codeAvailable ? ids.send : ids.scan);
+
   const find = (event: React.FormEvent) => {
     event.preventDefault();
     void run(async () => {
-      setView(null);
       setProof(null);
       setCodeNote(null);
+      setHeld(null);
       const found = await api.get<CustomerLookup>(`customers/lookup?phone=${encodeURIComponent(phone.trim())}`);
       // "Poin pesanan ini masuk ke nomor ini" must be true when it shows (#608): the number goes on the
-      // order before the answer is drawn. A refusal (another guest's voucher is on the order) shows
-      // instead, and no promise does.
-      const typed = found.state === "off" ? null : normalizePhone(phone.trim());
+      // order before the answer is drawn. A refusal shows instead, and no promise does; the order's own
+      // number and voucher stay on screen (QA m1 on #610).
+      const typed = found.state === "off" ? null : normalizeMobilePhone(phone.trim());
       const existing = orderId ?? orderNow;
-      if (typed) {
-        if (existing) {
-          try {
-            await api.send("POST", `orders/${existing}/customer-phone`, { phone: typed }, api.newId());
-          } catch (e) {
-            // Said as what happened to the number, not to a voucher.
-            if (e instanceof CounterApiError && e.isNetwork) throw new Error("Koneksi terputus sebelum nomor tersimpan di pesanan. Tekan Cari lagi.");
-            throw e;
+      if (typed && existing) {
+        try {
+          await keep(existing, typed, false);
+        } catch (e) {
+          const reason = e instanceof CounterApiError ? e.details?.reason : undefined;
+          if (reason === "replace_confirm" && e instanceof CounterApiError) {
+            setHeld({ kind: "confirm", phone: typed, current: String(e.details?.current ?? ""), found });
+            focusNext.current = ids.replace;
+            return;
           }
-          onNumber?.({ phone: null });
-        } else {
-          onNumber?.({ phone: typed });
+          if (reason === "proven_number") {
+            // The lookup shows, so the cashier can ask the new number's owner for a proof.
+            setHeld({ kind: "proven" });
+            setLookup(found);
+            focusAfter(found);
+            return;
+          }
+          throw e;
         }
+      } else if (typed) {
+        onNumber?.({ phone: typed });
       }
+      if (!existing) setView(null);
       setLookup(found);
-      focusNext.current = found.state === "off" ? ids.phone : found.state === "member" && codeAvailable ? ids.send : ids.scan;
+      focusAfter(found);
     });
   };
+
+  /** "Ganti nomor": the one tap that replaces an unproven number already on the order. */
+  const replaceNumber = () =>
+    run(async () => {
+      if (held?.kind !== "confirm") return;
+      const existing = orderId ?? orderNow;
+      if (!existing) return;
+      await keep(existing, held.phone, true);
+      setLookup(held.found);
+      setHeld(null);
+      focusAfter(held.found);
+    });
 
   const sendCode = () =>
     run(async () => {
@@ -369,10 +413,11 @@ export function MemberPanel({
             placeholder="No. HP, misalnya 0812 3456 7890"
             value={phone}
             disabled={busy || locked}
-            aria-describedby={typedInFull ? `${id}-full` : undefined}
+            aria-describedby={typedInFull && !lookup ? `${id}-full` : undefined}
             onChange={(e) => {
               setPhone(e.target.value);
               setLookup(null);
+              setHeld(null);
               // A number not looked up promises nothing: a cart goes back to its own number (#608).
               if (!(orderId ?? orderNow)) onNumber?.(null);
               if (!onOrderOnly) setView(null);
@@ -382,8 +427,9 @@ export function MemberPanel({
           <button type="submit" className="c-btn c-btn-ghost" disabled={disabled || phone.trim().length < 8}>
             Cari
           </button>
-          {/* In full before "Cari" keeps it on the order, so the cashier reads it back (PM on #610). */}
-          {typedInFull ? (
+          {/* In full before "Cari" keeps it on the order, so the cashier reads it back (PM on #610); once
+              looked up, the answer above names it, so one number shows, not two (Hermes delta 2). */}
+          {typedInFull && !lookup ? (
             <p id={`${id}-full`} className="c-member-note">
               {text.readBack(nationalPhone(typedInFull))}
             </p>
@@ -391,9 +437,26 @@ export function MemberPanel({
         </form>
       ) : null}
 
+      {held?.kind === "confirm" && !member ? (
+        <div className="c-member-row">
+          <p className="c-member-note" role="status">
+            {text.replaceAsk(held.current)}
+          </p>
+          <button id={ids.replace} type="button" className="c-btn c-btn-primary" disabled={disabled} onClick={replaceNumber}>
+            Ganti nomor
+          </button>
+        </div>
+      ) : null}
+
       {lookup && !member ? (
         <p className="c-member-note" role="status">
-          {lookup.state === "off" ? text.off : lookup.state === "new" ? text.newNumber : text.member(`${lookup.name}${lookup.tier ? ` · ${lookup.tier.name}` : ""}`)}
+          {held?.kind === "proven"
+            ? `${lookup.state === "member" ? `${lookup.name}. ` : ""}${text.provenHeld}`
+            : lookup.state === "off"
+              ? text.off
+              : lookup.state === "new"
+                ? text.newNumber
+                : text.member(`${lookup.name}${lookup.tier ? ` · ${lookup.tier.name}` : ""}`)}
         </p>
       ) : null}
 

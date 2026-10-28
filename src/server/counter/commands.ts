@@ -16,6 +16,7 @@ import {
   oneOf,
   optional,
   parse,
+  mobilePhone,
   phone,
   positiveRupiah,
   quantity,
@@ -254,7 +255,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
   }),
   // "Kirim struk ke WA" on the Lunas screen (#402): the number for the receipt and the points.
   // `orderPhone`: to the number already on the order, which the till only sees masked (#606).
-  "order.send_receipt": define(object({ orderId: uuid, phone: optional(phone), orderPhone: optional(boolean) }), {
+  "order.send_receipt": define(object({ orderId: uuid, phone: optional(mobilePhone), orderPhone: optional(boolean) }), {
     onlineOnly: true,
     table: "orders",
     recordId: (i) => i.orderId,
@@ -262,7 +263,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
   }),
   // "Cari" in Pelanggan (#608): the looked-up number goes on the order for points and the receipt, with
   // no proof. Online only, like the lookup it follows.
-  "order.customer_phone": define(object({ orderId: uuid, phone }), {
+  "order.customer_phone": define(object({ orderId: uuid, phone: mobilePhone, replace: optional(boolean) }), {
     onlineOnly: true,
     table: "orders",
     recordId: (i) => i.orderId,
@@ -532,6 +533,9 @@ const ONLINE_PAYMENT_CHECK = new Set([
   "order.member_voucher",
   "order.member_reward",
   "order.cancel",
+  // Changes no total, but a guest who paid online in time has completed the order, which locks its
+  // number (Hermes 5606931757, 2): ask the gateway first so the refusal is the true one.
+  "order.customer_phone",
 ]);
 
 async function applyCommand(db: Kysely<DB>, command: CommandEnvelope, options: RunOptions): Promise<CommandOutcome> {

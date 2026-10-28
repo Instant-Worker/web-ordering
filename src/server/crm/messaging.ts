@@ -1189,6 +1189,28 @@ async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: str
   return Boolean(recent);
 }
 
+/**
+ * WhatsApp tied to earning (QA M1 on #610, PM default): the thank-you with the points ("Kamu dapat
+ * poin…", `first_order`), a new level and points about to expire go only to a number the guest proved
+ * at some point (a WhatsApp code or the member QR, on Servana Order or at the till). A number only a
+ * cashier typed, or a guest typed without logging in, gets no automatic WhatsApp from earning; it still
+ * earns, and gets the struk the cashier sends on purpose. Birthdays and the lapsed-customer message are
+ * not about earning and keep their own rules (a birth date the guest gave; promo consent).
+ */
+export const EARNING_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["first_order", "tier_upgraded", "points_expiring"]);
+
+async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("crm_identities")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("kind", "=", "phone")
+    .where("verified_at", "is not", null)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
 async function fire(
   trx: CrmTx,
   merchantId: string,
@@ -1198,10 +1220,11 @@ async function fire(
   now: Date,
   extraVars?: Partial<Record<TemplateVariable, string>>,
   sender?: string | SenderNames,
-): Promise<EnqueueOutcome | "cooldown" | "no_sender"> {
+): Promise<EnqueueOutcome | "cooldown" | "no_sender" | "unproven"> {
   if (await inCooldown(trx, automation, customerId, now)) return "cooldown";
   const template = await getTemplate(trx, merchantId, automation.templateId);
   if (!template) return "suppressed";
+  if (template.channel === "whatsapp" && EARNING_TRIGGERS.has(automation.trigger) && !(await hasProvenPhone(trx, merchantId, customerId))) return "unproven";
   // An automation may be switched on before WhatsApp is connected (#544 point 4). Until then it queues
   // nothing: a birthday greeting held for weeks would otherwise go out late, all at once, the day the
   // sender is set up, and a queued promo would use up the customer's weekly cap with nothing sent.

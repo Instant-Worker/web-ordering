@@ -39,6 +39,8 @@ export async function dueReceipts(
     status: string;
     paymentStatus: string;
     phone: string | null;
+    /** Who put the number on the order (QA M1 on #610); a number only the cashier typed gets no automatic struk. */
+    phoneOrigin?: string | null;
     placedAt: Date;
     paidAt: Date | null;
     isTest: boolean;
@@ -65,7 +67,9 @@ export async function dueReceipts(
 
   const webReceipts = options.webReceipts ?? webReceiptsFollowSetting();
   const paidAt = order.paidAt ?? order.placedAt;
-  if (webReceipts && GUEST_SOURCES.has(order.source) && order.phone && paidAt > since && !due.some((r) => r.phone === order.phone)) {
+  // The guest's own number only: one the cashier put on a web order gets the struk the cashier sends.
+  const guestsOwn = order.phoneOrigin !== "cashier";
+  if (webReceipts && GUEST_SOURCES.has(order.source) && order.phone && guestsOwn && paidAt > since && !due.some((r) => r.phone === order.phone)) {
     const settings = await db
       .selectFrom("effective_store_settings as e")
       .innerJoin("stores as s", "s.id", "e.store_id")

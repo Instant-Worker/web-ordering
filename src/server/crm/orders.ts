@@ -109,6 +109,20 @@ export async function applyOrderSnapshot(
     if (snapshot.contact && (snapshot.contact.phone || snapshot.contact.email)) {
       customerId = (await identifyCustomer(trx, merchantId, snapshot.contact, now))?.customerId ?? null;
     }
+    // The guest proved this number for the order (QA M1 on #610): a member made from it is a proven one,
+    // as a WhatsApp code on the guest page makes it. Before the earning below, so a stamp card waiting
+    // for a verified number fills, and the WhatsApp tied to earning may go (`EARNING_TRIGGERS`).
+    if (customerId && snapshot.contact?.phone && (snapshot.identifiedBy === "phone_otp" || snapshot.identifiedBy === "member_qr")) {
+      await trx
+        .updateTable("crm_identities")
+        .set({ verified_at: now })
+        .where("merchant_id", "=", merchantId)
+        .where("customer_id", "=", customerId)
+        .where("kind", "=", "phone")
+        .where("value", "=", snapshot.contact.phone)
+        .where("verified_at", "is", null)
+        .execute();
+    }
     if (!customerId && existing?.customer_id) customerId = await resolveCustomerId(trx, merchantId, existing.customer_id);
 
     const values = { customer_id: customerId, ...orderState(snapshot, existing?.identified_by ?? null, now) };

@@ -142,6 +142,8 @@ export interface CounterCustomerNumberEvents {
   membership_id: string | null;
   merchant_id: string;
   order_id: string;
+  phone_masked: string | null;
+  previous_phone_masked: string | null;
   seq: Generated<Int8>;
   shift_id: string | null;
   source: string;
@@ -1535,6 +1537,7 @@ export interface Orders {
   customer_id: string | null;
   customer_name: string | null;
   customer_phone: string | null;
+  customer_phone_origin: string | null;
   delivery_address: Json | null;
   device_created_at: Timestamp | null;
   device_id: string | null;
