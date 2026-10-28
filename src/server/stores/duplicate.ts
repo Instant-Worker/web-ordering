@@ -788,6 +788,8 @@ const prices: GroupOps<PricesState> = {
       .innerJoin("dishes as d", "d.id", "sp.dish_id")
       .select(["sp.dish_id", "sp.channel", "sp.price", "sp.is_available", "d.name", "d.base_price", "d.merchant_id"])
       .where("sp.store_id", "=", store.id)
+      // A deleted item is not part of the menu: it is neither copied nor counted as a change (#572).
+      .where("d.deleted_at", "is", null)
       .orderBy("d.name")
       .orderBy("sp.dish_id")
       .orderBy("sp.channel")
@@ -800,6 +802,8 @@ const prices: GroupOps<PricesState> = {
       .innerJoin("dishes as child", "child.id", "co.child_dish_id")
       .select(["o.option_id", "o.channel", "o.price_delta", "co.price_delta as base_delta", "co.merchant_id", "parent.name as parent", "child.name as child"])
       .where("o.store_id", "=", store.id)
+      .where("parent.deleted_at", "is", null)
+      .where("child.deleted_at", "is", null)
       .orderBy("parent.name")
       .orderBy("child.name")
       .orderBy("o.option_id")
@@ -810,6 +814,7 @@ const prices: GroupOps<PricesState> = {
       .innerJoin("dishes as d", "d.id", "ns.dish_id")
       .select(["ns.dish_id", "d.name", "d.merchant_id"])
       .where("ns.store_id", "=", store.id)
+      .where("d.deleted_at", "is", null)
       .orderBy("d.name")
       .orderBy("ns.dish_id")
       .execute();

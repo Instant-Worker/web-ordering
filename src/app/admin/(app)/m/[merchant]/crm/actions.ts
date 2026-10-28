@@ -9,6 +9,8 @@ import { getDb } from "@/server/db/client";
 import { loadEmailSender, loadMenuIndex, loadOwnWhatsAppNumber, loadRewardBlocks, loadStoreNames } from "@/server/crm-bridge";
 import { ORDER_SOURCES, type OrderSource } from "@/server/crm/contracts";
 import { eraseCustomer, recordConsent, updateProfile } from "@/server/crm/customers";
+import { addTestCustomer } from "@/server/crm/test-customers";
+import { isOwner } from "@/server/anomaly/shifts";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { FeedbackError, parseReviewUrl, saveFeedbackSettings } from "@/server/feedback/feedback";
@@ -47,6 +49,7 @@ import { AI_LIMIT_MESSAGE } from "@/server/ai/menu-assistant";
 import { consumeRate, consumeRateOnce } from "@/server/limits";
 import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
+import { promoSenderOffText, senderOffMessage } from "./_lib/campaign-status";
 
 class InputError extends Error {}
 
@@ -353,6 +356,29 @@ export async function eraseCustomerAction(slug: string, customerId: string, _pre
   });
 }
 
+/** "Tambah pelanggan uji" (ADR-079): the merchant's Owner only, for QA on production. */
+export async function addTestCustomerAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("test_customer_added", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) {
+      throw new InputError("Hanya owner yang bisa menambah pelanggan uji.");
+    }
+    // A test customer is the whole merchant's (ADR-079): an Owner limited to some stores may not add one.
+    if (storeScope) throw new InputError("Pelanggan uji berlaku untuk semua cabang, jadi hanya owner yang mengelola semua cabang yang bisa menambahnya.");
+    await addTestCustomer(
+      crm,
+      merchantId,
+      {
+        name: text(formData, "name"),
+        phone: text(formData, "phone"),
+        email: text(formData, "email"),
+        whatsappConsent: checked(formData, "whatsappConsent"),
+        emailConsent: checked(formData, "emailConsent"),
+      },
+      access.membershipId,
+    );
+  });
+}
+
 // ---------------------------------------------------------------- Segments
 
 export async function saveSegmentAction(slug: string, _prev: ActionState, formData: FormData) {
@@ -575,9 +601,7 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
     if (when === "now" || when === "later") {
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
-      if (template && senderModes()[template.channel] === "off") {
-        throw new InputError(`${template.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung. Pilih Simpan draf, lalu kirim setelah tersambung.`);
-      }
+      if (template && senderOffMessage(template.channel, senderModes())) throw new InputError(promoSenderOffText(template.channel));
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
@@ -607,7 +631,7 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
-    if (campaign && senderModes()[campaign.channel] === "off") throw new InputError(`${campaign.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung.`);
+    if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }

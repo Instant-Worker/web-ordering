@@ -37,6 +37,11 @@ describe("Counter order board", () => {
     expect(boardAction(order({ paymentStatus: "pay_at_counter", grandTotal: 0, nothingDue: true }), true)).toEqual({ kind: "kitchen", status: "preparing", label: "Mulai buat" });
   });
 
+  it("offers no payment on a Rp0 order when an older server sends no nothingDue (#564)", () => {
+    const { nothingDue: _drop, ...older } = order({ paymentStatus: "pay_at_counter", grandTotal: 0 });
+    expect(boardAction(older, true)).toEqual({ kind: "kitchen", status: "preparing", label: "Mulai buat" });
+  });
+
   it("tags an order that owes nothing \"Tidak perlu bayar\", never \"Bayar di kasir\" or \"Lunas\" (#534)", () => {
     for (const paymentStatus of ["pay_at_counter", "on_bill", "paid"]) {
       expect(paymentTag({ paymentStatus, nothingDue: true })).toEqual({ label: "Tidak perlu bayar", tone: "ok" });

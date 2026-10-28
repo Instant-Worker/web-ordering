@@ -834,7 +834,7 @@ export default async function DishPage({
   // at most, so the page stays one round of queries per branch and way of ordering.
   const parents = [...new Map(dish.usedIn.map((use) => [use.dishId, use.dishName])).entries()].slice(0, 10);
   const [shortHere, shortAbove] = await Promise.all([
-    dish.groups.some((group) => group.minSelect > 0) ? choicesShortAt(db, access.merchantId, dish.id, storePrices) : [],
+    dish.groups.some((group) => group.minSelect > 0) ? choicesShortAt(db, access.merchantId, dish.id, storePrices, new Set(notSold.map((store) => store.id))) : [],
     Promise.all(
       parents.map(async ([parentId, parentName]) => ({
         parentId,

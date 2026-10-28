@@ -3,7 +3,7 @@ import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { realOrder } from "@/server/order/test-orders";
-import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames, EmailSender } from "@/server/crm/contracts";
+import type { CatalogDish, IdentifiedBy, OrderSnapshot, OrderSource, SenderNames, EmailSender, TestList } from "@/server/crm/contracts";
 import type { EmailBrand } from "@/lib/crm/email-html";
 import { getBrand, type Brand } from "@/server/brand/read";
 import { crmDb } from "@/server/crm/db";
@@ -50,6 +50,39 @@ export const senderNamesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) 
 
 /** Who a merchant's CRM email is from, read once per run (#535). */
 export const emailSenderOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadEmailSender(db, merchantId));
+
+/** Each merchant's test list (ADR-079), read once per run. */
+export const testListOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadTestList(db, merchantId));
+
+/**
+ * The owner's test list (ADR-079): the lists Servana already keeps, not a new one. WhatsApp: the numbers
+ * on the daily summary that agreed to receive messages (the rule "Kirim tes" and "Kirim contoh" use).
+ * Email: the addresses of the merchant's active Owner accounts.
+ */
+export async function loadTestList(db: Kysely<DB>, merchantId: string): Promise<TestList> {
+  const [phones, emails] = await Promise.all([
+    db
+      .selectFrom("owner_summary_recipients")
+      .select("phone")
+      .where("merchant_id", "=", merchantId)
+      .where("status", "=", "active")
+      .where("removed_at", "is", null)
+      .execute(),
+    db
+      .selectFrom("memberships as m")
+      .innerJoin("roles as r", (join) => join.onRef("r.id", "=", "m.role_id").onRef("r.merchant_id", "=", "m.merchant_id"))
+      .innerJoin("users as u", "u.id", "m.user_id")
+      .select("u.email")
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.status", "=", "active")
+      .where("m.is_platform_support", "=", false)
+      .where("r.is_system", "=", true)
+      .where("r.name", "=", "Owner")
+      .where("u.disabled_at", "is", null)
+      .execute(),
+  ]);
+  return { phones: new Set(phones.map((r) => r.phone)), emails: new Set(emails.map((r) => r.email.toLowerCase())) };
+}
 
 /** Each merchant's branch time zones, for WhatsApp promo send hours (ADR-071), read once per run. */
 export const storeTimeZonesOnce = (db: Kysely<DB>) => oncePerMerchant((merchantId) => loadStoreTimeZones(db, merchantId));
@@ -286,7 +319,7 @@ export async function runCrmTick(
   const relay = await relayOrderEvents(db, now);
   const sender = configuredSender();
   const guard = liveWhatsAppGuard(process.env, storeTimeZonesOnce(db));
-  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard);
+  const report = await runCrmMaintenance(crmDb(db), sender, now, senderNamesOnce(db), emailSenderOnce(db), guard, testListOnce(db));
   let ownerSummary: OwnerSummaryReport = { built: 0, sent: 0, failed: 0, waiting: 0 };
   try {
     // The guard goes in, so a failing number pauses promos whichever path is failing (ADR-071).

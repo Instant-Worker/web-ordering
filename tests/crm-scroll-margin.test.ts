@@ -27,6 +27,7 @@ describe("scroll margin under the sticky bars", () => {
   it("keeps clear of the fixed Studio tab bar below, by the height the bar sets (#651)", () => {
     expect(css).toMatch(/\.crm \[role="alert"\] \{[^}]*scroll-margin-bottom: calc\(var\(--studio-tabbar-h, 0px\) \+ 16px\);/);
     const studio = readFileSync("src/app/admin/studio.css", "utf8");
-    expect(studio).toMatch(/--studio-tabbar-h: calc\(65px/);
+    // The bar sets the variable on the shell the CRM pages live in; its height is its own business.
+    expect(studio).toMatch(/\.studio-shell\[data-tabbar\] \{[^}]*--studio-tabbar-h:/);
   });
 });

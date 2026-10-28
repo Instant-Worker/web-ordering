@@ -120,6 +120,7 @@ export function OrderBoard() {
                 {cards.length === 0 ? <p className="c-muted">{column.empty}</p> : null}
                 {cards.map((row, i) => {
                   const action = boardAction(row, cooking);
+                  const tag = paymentTag(row);
                   const minutes = waitedMinutes(row.placedAt, now);
                   const lines = byOrder.get(row.id) ?? [];
                   const where = row.tableCode ? `Meja ${row.tableCode}` : (row.modeName ?? CHANNEL_LABEL[row.channel]);
@@ -154,8 +155,8 @@ export function OrderBoard() {
                             ))}
                           </span>
                         ) : null}
-                        <span className={`c-status c-status-${paymentTag(row).tone || "warn"}`}>
-                          {paymentTag(row).label}
+                        <span className={`c-status c-status-${tag.tone || "warn"}`}>
+                          {tag.label}
                           {action.kind === "pay" ? ` · ${rupiah(row.grandTotal)}` : ""}
                         </span>
                       </button>

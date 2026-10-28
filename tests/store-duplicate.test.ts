@@ -538,6 +538,18 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     }
   });
 
+  it("leaves a deleted item out of the prices preview (#572)", async () => {
+    await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", croissant).execute();
+    try {
+      const preview = await duplicate.previewStoreCopy(db, owner, all, request(["prices"]), now);
+      const lines = [...group(preview, "prices").before, ...group(preview, "prices").after].join("\n");
+      expect(lines).not.toContain("Butter Croissant");
+      expect(lines).toContain("Kopi Susu Nostro");
+    } finally {
+      await db.updateTable("dishes").set({ deleted_at: null }).where("id", "=", croissant).execute();
+    }
+  });
+
   it("marks a group changed exactly when it writes a row, so every changed group has audit rows", async () => {
     // Names are shown, not written: renaming a tax category, a dish or a payment method changes no row.
     const source = await config.createStore(db, owner, config.parseStoreInput({ code: "SAMA1", name: "Sama 1", address: "", phone: "", timezone: "", isActive: true }));

@@ -109,11 +109,45 @@ describe("a page that opens with messages on it", () => {
     const dir = "src/app/admin/(app)/m/[merchant]/crm/_ui";
     const uses = readdirSync(dir)
       .filter((f) => f.endsWith(".tsx") && f !== "ResultMessage.tsx")
-      .flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/<ResultMessage([^>]*)>/g)].map((m) => ({ f, props: m[1]! })));
+      .flatMap((f) => {
+        const text = readFileSync(`${dir}/${f}`, "utf8");
+        return [...text.matchAll(/<ResultMessage([^>]*)>/g)].map((m) => ({ f, props: m[1]!, before: text.slice(Math.max(0, m.index! - 40), m.index!).replace(/[ \t]+$/, "") }));
+      });
     expect(uses.length).toBeGreaterThanOrEqual(8);
-    for (const { f, props } of uses) {
+    for (const { f, props, before } of uses) {
       // Either always an answer to an action (the error held in state), or only when that error is set.
       expect(props, f).toMatch(/\breveal(?:=\{Boolean\(error\)\})?\s/);
+      // A bare `reveal` is only for a line that exists because `error` is set; a line that can also carry
+      // a derived message (`error || blocked`) must say `Boolean(error)`.
+      if (!props.includes("Boolean(error)")) expect(before, f).toMatch(/\{error && \(\s*$/);
     }
+  });
+
+  it("Kirim promo opens with 'no one can be sent to' on the page and does not scroll to it", async () => {
+    vi.doMock("server-only", () => ({}));
+    vi.doMock("@/app/admin/(app)/m/[merchant]/crm/promo-actions", () => ({ readPromoSentence: vi.fn(), sendQuickPromo: vi.fn() }));
+    const { QuickPromo } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo");
+    const group = { key: "lapsed", label: "Lama tidak datang", note: "", audience: 0, heldOut: 0, tests: 0, noConsent: 0, sampleName: null, styles: [{ style: "santai", label: "Santai", body: "Halo {{nama}}", ready: true }] };
+    const screen = {
+      groups: [group],
+      dishes: [],
+      suggested: { amount: 10_000, minSpend: 30_000, validDays: 14, expiresAt: "2026-11-30T00:00:00.000Z" },
+      programLabel: "Poin & hadiah",
+      noVoucherEndsAt: "2026-11-30T00:00:00.000Z",
+      capDays: 7,
+      holdoutPercent: 10,
+      sample: { nama: "Rani", cabang: "Nostro Cafe" },
+      whatsAppReady: true,
+      sendWindow: null,
+      canReward: false,
+      canRecordConsent: false,
+      creationKey: "k",
+      holdoutSeed: "s",
+      again: null,
+      againRefusal: null,
+    };
+    const { host } = await mount(createElement(QuickPromo, { slug: "nostro-cafe", screen: screen as never, programHref: "/p" }));
+    expect(host.querySelector('[role="alert"]')?.textContent, "the message is on the page").toMatch(/Belum ada pelanggan/);
+    expect(scrolled).not.toHaveBeenCalled();
   });
 });

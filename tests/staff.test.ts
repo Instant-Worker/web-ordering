@@ -348,13 +348,25 @@ describe.skipIf(!testDatabaseUrl)("staff invites, members and roles against Post
     await expect(staff.setMemberActive(db, manager, owner.membershipId!, false)).rejects.toThrow(/izin yang tidak Anda punya/);
     const rina = (await membershipOf("rina@nostro.test"))!;
     await expect(staff.setMemberActive(db, manager, rina.id, false)).rejects.toThrow(/toko yang tidak Anda pegang/);
-    // Cannot edit their own role, nor create a role stronger than theirs.
+    // A role applies in every store, so a store-limited manager edits or deletes none (#399).
+    await expect(
+      staff.updateRole(db, manager, role.Kasir, parseRoleInput({ name: "Kasir", permissions: ["menu.read"] })),
+    ).rejects.toThrow(/semua cabang/);
+    await expect(staff.deleteRole(db, manager, role.Kasir)).rejects.toThrow(/semua cabang/);
+    await expect(
+      staff.updateRole(db, manager, role["Manajer toko"], parseRoleInput({ name: "Manajer toko", permissions: ["menu.read"] })),
+    ).rejects.toThrow(/semua cabang/);
+    await expect(staff.createRole(db, manager, parseRoleInput({ name: "Kuat", permissions: ["menu.read"] }))).rejects.toThrow(/semua cabang/);
+    // Rows that cover every store are not a limit: the manager edits roles, but still not the one they hold,
+    // nor one stronger than theirs.
+    await db.insertInto("membership_stores").values({ merchant_id: merchantId, membership_id: budi.id, store_id: tebet }).execute();
     await expect(
       staff.updateRole(db, manager, role["Manajer toko"], parseRoleInput({ name: "Manajer toko", permissions: ["menu.read"] })),
     ).rejects.toThrow(/peran yang Anda pegang/);
     await expect(staff.createRole(db, manager, parseRoleInput({ name: "Kuat", permissions: ["payment.config"] }))).rejects.toThrow(
       /izin yang tidak Anda punya/,
     );
+    await staff.updateRole(db, manager, role.Kasir, parseRoleInput({ name: "Kasir", permissions: ["menu.read"] }));
     await db
       .deleteFrom("role_permissions")
       .where("role_id", "=", role["Manajer toko"])

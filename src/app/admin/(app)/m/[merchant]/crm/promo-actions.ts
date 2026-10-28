@@ -25,7 +25,7 @@ import { parseQuickPromoForm, type QuickPromoForm } from "@/server/crm/promo-for
 const DENIED = "Akun Anda tidak punya izin untuk perubahan ini.";
 
 /** "Kirim sekarang ke N orang" on the one-screen promo (#400 unit 5). */
-export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
+export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promise<ReadyResult<{ campaignId: string; audience: number; tests: number }>> {
   const context = await requireMerchant(slug);
   const { access } = context;
   const merchantId = access.merchantId;
@@ -36,7 +36,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
   const db = getDb();
   const crm = crmDb(db);
   const now = new Date();
-  let result: { campaignId: string; audience: number };
+  let result: { campaignId: string; audience: number; tests: number };
   try {
     const mode = senderModes().whatsapp;
     if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
@@ -87,7 +87,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
       seed: input.holdoutSeed,
       ...(input.sourceCampaignId ? await sendAgainOptions(crm, merchantId, input.sourceCampaignId, sendTime) : {}),
     });
-    result = { campaignId: created.campaignId, audience: counted.audience };
+    result = { campaignId: created.campaignId, audience: counted.audience, tests: counted.tests };
   } catch (error) {
     if (error instanceof CrmError) {
       trackStaffActionRejected("campaign_scheduled", context, "rule");

@@ -108,7 +108,7 @@ export async function applyOrderSnapshot(
     const program = await programForEarning(trx, merchantId);
     let customerId: string | null = null;
     if (snapshot.contact && (snapshot.contact.phone || snapshot.contact.email)) {
-      customerId = (await identifyCustomer(trx, merchantId, snapshot.contact, now))?.customerId ?? null;
+      customerId = (await identifyCustomer(trx, merchantId, snapshot.contact, now, { realOnly: true }))?.customerId ?? null;
     }
     // The guest proved this number for the order (QA M1 on #610): a member made from it is a proven one,
     // as a WhatsApp code on the guest page makes it. Before the earning below, so a stamp card waiting

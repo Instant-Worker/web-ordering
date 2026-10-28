@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { CSSProperties } from "react";
+import { Fragment, type CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { hasPermission } from "@/server/auth/policy";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
@@ -252,7 +252,8 @@ export default async function SegmentsPage({
       )}
 
       {segments.map((segment, i) => (
-        <details key={segment.id} className="crm-details crm-rise" open={segment.id === open} style={{ "--i": i + 3 } as CSSProperties}>
+        <Fragment key={segment.id}>
+        <details className="crm-details crm-rise" open={segment.id === open} style={{ "--i": i + 3 } as CSSProperties}>
           <summary>
             <span className="crm-summary-main">
               <strong>{segment.name}</strong>
@@ -262,7 +263,6 @@ export default async function SegmentsPage({
               <strong style={{ color: "var(--crm-ink)", fontSize: "1.1rem" }}>{formatNumber(scopedCounts?.get(segment.id) ?? segment.memberCount)}</strong>{" "}
               {scopedCounts ? "pelanggan di cabang Anda" : "pelanggan"}
               {!scopedCounts && <span>· dihitung {formatDateTime(segment.refreshedAt)}</span>}
-              {segment.id !== open && <Link href={`?open=${segment.id}`}>Lihat contoh</Link>}
             </span>
           </summary>
           <div className="crm-details-body">
@@ -295,6 +295,13 @@ export default async function SegmentsPage({
             )}
           </div>
         </details>
+        {/* Beside the details, not in its summary (a focusable descendant of the toggle, #628) and not in its closed body. */}
+        {segment.id !== open && (
+          <p className="crm-segment-sample-link">
+            <Link href={`?open=${segment.id}`}>Lihat contoh {segment.name}</Link>
+          </p>
+        )}
+        </Fragment>
       ))}
     </>
   );

@@ -429,7 +429,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
   it("sends to everyone in a group under 20 people, with Ukur hasilnya on (#587 item 5, reverse case)", async () => {
     const { menu, promoTemplate, known } = await merchantWith("promo-kecil", 3, "08137900");
     const n = await promoAudience(c, menu.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "whatsapp", capDays: 7, holdoutPercent: 10, seed: "any" });
-    expect(n).toEqual({ audience: 3, heldOut: 0 });
+    expect(n).toEqual({ audience: 3, heldOut: 0, tests: 0 });
     const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "small-00000001", templateId: promoTemplate, holdoutPercent: 50 }), known, null, at(1));
     await runDueCampaigns(c, at(1, 1));
     expect((await messagesOf(campaignId)).map((m) => m.status)).toEqual(["queued", "queued", "queued"]);
@@ -546,7 +546,7 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       const campaignId = await saveCampaign(c, mail.merchantId, null, { name: "Email", segmentId, templateId, voucherProgramId: null, holdoutPercent: 10, attributionDays: 7 });
       // The count the form is checked on, and the draw at send, are the same people.
       const counted = await promoAudience(c, mail.merchantId, { minOrders: 1 }, at(1), { purpose: "marketing", channel: "email", capDays: 7, holdoutPercent: 10, seed: campaignId });
-      expect(counted).toEqual({ audience: 23, heldOut: 2 });
+      expect(counted).toEqual({ audience: 23, heldOut: 2, tests: 0 });
       await scheduleCampaign(c, mail.merchantId, campaignId, at(1), at(1), null);
       await runDueCampaigns(c, at(1, 1));
       const rows = await messagesOf(campaignId);

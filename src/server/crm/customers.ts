@@ -37,6 +37,12 @@ export async function identifyCustomer(
   merchantId: string,
   contact: ContactInput,
   now: Date = new Date(),
+  /**
+   * An order's guest (`applyOrderSnapshot`): never matched to a test customer (ADR-079). A real guest
+   * who types a test customer's number or email keeps their sale in the figures: it goes to the real
+   * customer the other value names, or stays unidentified, and the test profile is left as it was.
+   */
+  options: { realOnly?: boolean } = {},
 ): Promise<IdentifyResult | null> {
   const phone = normalizePhone(contact.phone);
   const email = normalizeEmail(contact.email);
@@ -49,21 +55,27 @@ export async function identifyCustomer(
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:${key}`}, 0))`.execute(trx);
     }
     const values = [phone, email].filter(Boolean) as string[];
-    const found = await trx
+    const matched = await trx
       .selectFrom("crm_identities as i")
       .innerJoin("crm_customers as c", "c.id", "i.customer_id")
-      .select(["i.kind", "i.value", "c.id", "c.created_at", "c.full_name"])
+      .select(["i.kind", "i.value", "c.id", "c.created_at", "c.full_name", "c.is_test"])
       .where("i.merchant_id", "=", merchantId)
       .where("i.value", "in", values)
       .where("c.status", "=", "active")
       .execute();
+    const found = options.realOnly ? matched.filter((row) => !row.is_test) : matched;
+    // The only match is a test customer's: no profile can take the value, so the order stays unidentified.
+    if (!found.length && matched.length) return null;
     const byPhone = found.find((row) => row.kind === "phone" && row.value === phone);
     const byEmail = found.find((row) => row.kind === "email" && row.value === email);
 
     let customerId: string;
     let created = false;
     const mergedIds: string[] = [];
-    if (byPhone && byEmail && byPhone.id !== byEmail.id) {
+    if (byPhone && byEmail && byPhone.id !== byEmail.id && byPhone.is_test !== byEmail.is_test) {
+      // A test customer and a real one are never merged (ADR-079): the number decides, the email stays where it is.
+      customerId = byPhone.id;
+    } else if (byPhone && byEmail && byPhone.id !== byEmail.id) {
       const [keep, drop] = byPhone.created_at <= byEmail.created_at ? [byPhone, byEmail] : [byEmail, byPhone];
       await mergeCustomers(trx, merchantId, keep.id, drop.id, now);
       customerId = keep.id;
@@ -347,6 +359,8 @@ export async function listCustomers(
     .leftJoin("crm_tiers as t", "t.id", "c.tier_id")
     .where("c.merchant_id", "=", merchantId)
     .where("c.status", "=", "active")
+    // Test customers have their own list, for the owner (ADR-079).
+    .where("c.is_test", "=", false)
     .where(customerInScope(query.scope ?? null));
   if (query.tierId) base = base.where("c.tier_id", "=", query.tierId);
   const now = query.now ?? new Date();
@@ -411,6 +425,8 @@ export interface CustomerDetail {
   name: string | null;
   birthDate: string | null;
   status: string;
+  /** Added by the owner for QA (ADR-079). */
+  isTest: boolean;
   createdAt: Date;
   tier: { id: string; name: string; color: string; rank: number; earnMultiplier: number } | null;
   nextTier: { name: string; minSpend: number; color: string } | null;
@@ -495,6 +511,7 @@ export async function getCustomer(
     name: row.full_name,
     birthDate: row.birth_date ? toDateString(row.birth_date) : null,
     status: row.status,
+    isTest: row.is_test,
     createdAt: row.created_at,
     tier: row.tier_id
       ? { id: row.tier_id, name: row.tier_name!, color: row.tier_color!, rank: row.tier_rank!, earnMultiplier: Number(row.earn_multiplier) }

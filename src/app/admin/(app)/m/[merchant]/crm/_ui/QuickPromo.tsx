@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ResultMessage } from "./ResultMessage";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -13,7 +13,6 @@ import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { WhatsAppFilled } from "./WhatsAppText";
 
-const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
 const CODE_MASK = "••••••";
 const PERCENT = 10;
@@ -104,7 +103,8 @@ export function QuickPromo({
   // The promo's own life: its voucher, or the no-voucher limit (#593 review 5600790556).
   const spread = screen.sendWindow
     ? {
-        recipients: audience,
+        // Test copies take the number's daily slots too (ADR-079).
+        recipients: audience + group.tests,
         backlog: screen.sendWindow.backlog,
         capacity: screen.sendWindow.capacity,
         promoEndsAt: program ? expires : new Date(screen.noVoucherEndsAt),
@@ -114,7 +114,8 @@ export function QuickPromo({
   const blocked = promoSendBlock({
     whatsAppReady: screen.whatsAppReady,
     styleReady: style.ready,
-    audience,
+    // Only test customers is QA's own test, not a send to nobody (the server's `reachRefusal` agrees).
+    audience: audience + group.tests,
     scheduled: Boolean(sendAt),
     freeDishMissing: reward === "free_dish" && !dish,
     again: Boolean(again),
@@ -146,8 +147,9 @@ export function QuickPromo({
       });
       if (!result.ok) return setError(result.error);
       setSent(true);
-      if (sendAt) toast.done(`Promo dijadwalkan untuk ${count(result.audience)} orang. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
-      else toast.sending(result.campaignId, result.audience);
+      // No guest matches: the toast names the test copies, never "0 orang" (ADR-079).
+      if (sendAt) toast.done(`Promo dijadwalkan untuk ${promoRecipientsText(result.audience, result.tests)}. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
+      else toast.sending(result.campaignId, result.audience, result.tests);
     });
 
   const read = (text = sentence) =>
@@ -339,7 +341,7 @@ export function QuickPromo({
         </div>
         <div className="crm-sheet-preview">
           {/* Nobody to greet: no "Halo Kak Agus" for an empty group (#587 item 8). */}
-          {audience === 0 && !sendAt ? (
+          {audience === 0 && group.tests === 0 && !sendAt ? (
             <p className="crm-sheet-bubble crm-sheet-bubble-empty">Belum ada penerima.</p>
           ) : (
             // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
@@ -369,9 +371,13 @@ export function QuickPromo({
         </label>
       </details>
 
-      <p className="admin-muted crm-sheet-note">
-        {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
-      </p>
+      {/* Guests only; the owner's test customers on their own line, which alone speaks when no guest matches (ADR-079). */}
+      {!(group.tests > 0 && audience === 0 && !sendAt) && (
+        <p className="admin-muted crm-sheet-note">
+          {promoAudienceNote({ audience, heldOut: group.heldOut, capDays: screen.capDays, measure, scheduled: Boolean(sendAt) })}
+        </p>
+      )}
+      {group.tests > 0 && <p className="admin-muted crm-sheet-note">{promoTestNote(group.tests, audience)}</p>}
       {screen.sendWindow && <p className="admin-muted crm-sheet-note">{promoSendWindowNote(screen.sendWindow)}</p>}
       {/* Spread over days by the daily limit: said, never blocked (#593, PM CRM). Counted for a send now. */}
       {spread &&
@@ -396,7 +402,7 @@ export function QuickPromo({
             ? "Mengirim…"
             : sendAt
               ? "Jadwalkan"
-              : `Kirim sekarang ke ${count(audience)} orang`}
+              : promoSendNowLabel(audience, group.tests)}
         </button>
       )}
       {toast.element}

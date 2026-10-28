@@ -9,6 +9,7 @@ import { checkSegmentIds, parseSegmentRules, saveSegment, type KnownSegmentIds, 
 import { saveVoucherProgram } from "./vouchers";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "./wa-sender-state";
 import { SEND_GRACE_MS, reachRefusal } from "./send-reach";
+import { notTestCustomer } from "./test-customers";
 
 /**
  * The one-screen promo of #400 (ADR-069): who, which reward, which message style, and send. Staff
@@ -261,6 +262,9 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
     ])
     .where("merchant_id", "=", merchantId)
     .where("campaign_id", "=", campaignId)
+    // Guests only (ADR-079): "Terkirim ke N orang" names them, and a test copy, queued first and taken
+    // first, must not end "Batalkan" for the guests' messages still waiting.
+    .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
     .executeTakeFirstOrThrow();
   const status = campaign.status as PromoSendState["status"];
   const claimed = toInt(counts.claimed);

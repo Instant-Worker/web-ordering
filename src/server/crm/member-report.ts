@@ -234,6 +234,8 @@ function memberBase(db: CrmConn, merchantId: string, filters: MemberFilters, sco
     .leftJoin("crm_tiers as t", (join) => join.onRef("t.id", "=", "c.tier_id").onRef("t.merchant_id", "=", "c.merchant_id"))
     .where("c.merchant_id", "=", merchantId)
     .where("c.status", "=", "active")
+    // A test customer is in no report or export (ADR-079).
+    .where("c.is_test", "=", false)
     .where(customerInScope(scope))
     .where(memberMatches(filters, merchantId));
 }
@@ -397,7 +399,8 @@ export function pointsFilterParams(filters: PointsFilters): URLSearchParams {
 
 function pointsMemberMatches(filters: PointsFilters, scope: StoreScope) {
   return (eb: CustomerEb) => {
-    const and = [customerInScope(scope)(eb)];
+    // A test customer's points are in no report or export (ADR-079).
+    const and = [customerInScope(scope)(eb), eb("c.is_test", "=", false)];
     const search = customerSearch(filters.search);
     if (search) and.push(search(eb));
     if (filters.customerId) and.push(eb("c.id", "=", filters.customerId));

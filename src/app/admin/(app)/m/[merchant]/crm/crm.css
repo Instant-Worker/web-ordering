@@ -1324,11 +1324,16 @@
   display: grid;
   gap: 4px;
   max-width: 360px;
+  min-width: 0;
   margin-top: 8px;
 }
 
 .crm-starter-other select {
   min-height: 48px;
+  /* A long menu name never widens the card (#636). */
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .crm-starter-wait {
@@ -2534,4 +2539,9 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
 .crm [role="alert"] {
   scroll-margin-top: 136px;
   scroll-margin-bottom: calc(var(--studio-tabbar-h, 0px) + 16px);
+}
+
+.crm-segment-sample-link {
+  margin: -4px 0 12px;
+  padding-left: 4px;
 }
