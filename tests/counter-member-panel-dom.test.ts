@@ -682,7 +682,7 @@ describe("Pelanggan on the pay sheet", () => {
     expect(onNumber.mock.calls.map((c) => c[0])).toEqual([{ phone: null }]);
   });
 
-  // ---- A table bill (#611, ADR-080): the panel works on the bill and says what the bill earns on.
+  // ---- A table bill (#611, ADR-081): the panel works on the bill and says what the bill earns on.
   const BILL = "33333333-3333-4333-8333-333333333333";
   const ROUND = "44444444-4444-4444-8444-444444444444";
   const billNote = { amount: 240_000, ownNumber: 1 };

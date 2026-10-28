@@ -12,7 +12,7 @@ import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMer
 vi.mock("server-only", () => ({}));
 
 /*
- * A table bill earns once (#611, PM CRM rules 1, 3 and 6; ADR-080): the bill's orders of one customer
+ * A table bill earns once (#611, PM CRM rules 1, 3 and 6; ADR-081): the bill's orders of one customer
  * earn on their summed spend, one stamp per payment, whatever order the relay applies the rounds in,
  * and a refund moves or takes back that one earning, never below zero.
  */

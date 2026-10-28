@@ -318,7 +318,7 @@ async function currentMultiplier(trx: CrmTx, customerId: string): Promise<number
 }
 
 /**
- * One table bill's orders of one customer earn once, on their summed counted spend (#611, ADR-080): one
+ * One table bill's orders of one customer earn once, on their summed counted spend (#611, ADR-081): one
  * stamp per payment, and points that do not round down per round. The earning sits on the group's lead,
  * its earliest order that still counts; the others hold none. Run on every apply of a round, so a refund
  * or a round applied late moves the earning instead of adding to it. Returns the change in the

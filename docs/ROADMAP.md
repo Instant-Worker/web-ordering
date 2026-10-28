@@ -291,7 +291,7 @@ Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat k
 | 21 Okt  | WA "Kamu dapat poin" hanya ke nomor yang pernah terbukti; nomor yang dihapus mulai dari nol                                                                                                       | PM ordering (#610)                   |
 | 21 Okt  | Nomor staf untuk anomali diambil dari nomor toko dan penerima ringkasan; kolom HP staf opsional jadi #612                                                                                         | PM ordering                          |
 | 27 Okt  | Penukaran ke-3 atau lebih pada nomor yang sama dalam satu shift ditandai di skor anomali dan ringkasan owner. Tidak diblokir dan tidak butuh PIN. Ambang ditinjau lagi setelah 30 hari data nyata | PM CRM                               |
-| 28 Okt  | Bill meja dihitung satu pembayaran: nomor dari kasir berlaku untuk semua pesanan di bill yang belum punya nomor, nomor sendiri tidak ditimpa, satu stempel dan satu voucher per bill, refund mengurangi sesuai aturan yang ada (#611) | PM CRM (ADR-080)                     |
+| 28 Okt  | Bill meja dihitung satu pembayaran: nomor dari kasir berlaku untuk semua pesanan di bill yang belum punya nomor, nomor sendiri tidak ditimpa, satu stempel dan satu voucher per bill, refund mengurangi sesuai aturan yang ada (#611) | PM CRM (ADR-081)                     |
 | 27 Okt  | Kolom HP staf (#612) prioritas rendah, dikerjakan setelah #558 (PR #633) dan #605                                                                                                                           | PM CRM                               |
 | -       | Pembayaran: agregator, akun PG milik merchant. Midtrans Snap QRIS dulu, Xendit berikutnya, kartu lewat Cashlez                                                                                    | Owner                                |
 
@@ -389,7 +389,7 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 051 sampai 059 | Resep, laba rugi, anomali, ringkasan WA, EDC, grup pilihan bersama, PIN manajer, pesanan uji, cabang satu layar                                                                                |
 | 060 sampai 067 | PR tanpa orang, aturan biaya diarsipkan, voucher ditahan, kode WA untuk memakai poin, webhook masuk, cara pesan terpisah dari kanal, nomor tanpa kode hanya mengumpulkan poin                  |
 | 069 sampai 079 | CRM berbasis tugas, diskon pesanan Counter baru, pengaman WA, OpenWA, pembayaran telat, kartu stempel, email unsubscribe, kasir mencari pelanggan, perubahan terkecil (ponytail), pelanggan uji |
-| 080            | Bill meja dihitung satu pembayaran: satu nomor, satu stempel, satu voucher (#611) |
+| 081            | Bill meja dihitung satu pembayaran: satu nomor, satu stempel, satu voucher (#611) |
 
 Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 74.
 
@@ -476,7 +476,7 @@ Cara melanjutkan:
 
 Gabungkan per tujuan, maksimal 5 PR terbuka.
 
-- **Counter:** #611 (panel Pelanggan saat bayar bill meja; dikerjakan, ADR-080), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
+- **Counter:** #611 (panel Pelanggan saat bayar bill meja; dikerjakan, ADR-081), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
   - #612 (prioritas rendah, setelah #605);
   - #605 dan #540 (promo email). Tambahkan uji guard untuk batas promo lintas kanal 7 hari dan batas holdout email 19 vs 20 penerima;
@@ -562,7 +562,7 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 
 - Main: migrasi sampai `0099` (0098 dan 0099 dari #610), ADR sampai `ADR-078` (ponytail).
 - PR #640 (pelanggan uji, #639) memakai `0100` dan `ADR-079`.
-- Berikutnya `0101` dan `ADR-080`. Cek main dan PR terbuka sebelum mengambil nomor.
+- Berikutnya `0104` dan `ADR-082`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 
 ### Menyiapkan worker engineering

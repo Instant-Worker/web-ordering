@@ -158,7 +158,7 @@ async function orderAtStore(db: Kysely<DB>, device: CounterDevice, orderId: stri
   return order;
 }
 
-/** What the panel works on: one order, or a whole table bill (#611, ADR-080). */
+/** What the panel works on: one order, or a whole table bill (#611, ADR-081). */
 export type MemberTarget = { orderId: string } | { tableSessionId: string };
 
 /** Why an order on a table bill is not proved or given a voucher on its own: one per payment (#611). */
@@ -373,7 +373,7 @@ export async function attachOrderNumber(
 }
 
 /**
- * "Cari" on a table bill (#611, ADR-080): the number is kept on the bill and, once the bill is paid in
+ * "Cari" on a table bill (#611, ADR-081): the number is kept on the bill and, once the bill is paid in
  * full, goes on every order of the bill with no number of its own (`settle`). An order's own number is
  * never replaced (PM rule 2). The bill's number follows the order's rules (#610): a proven one is
  * replaced only by a proof, an unproven one only after the cashier confirms, a member voucher keeps its

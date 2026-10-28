@@ -272,7 +272,7 @@ export async function paidAmount(ctx: CounterContext, column: "order_id" | "tabl
 export async function settle(ctx: CounterContext, target: { kind: "order" | "session"; id: string }) {
   if (target.kind === "session") {
     // The bill's number goes on its orders with no number of their own, before they complete and earn
-    // (#611, ADR-080). As the cashier's, so a QR round gets no automatic web struk from it.
+    // (#611, ADR-081). As the cashier's, so a QR round gets no automatic web struk from it.
     await ctx.db
       .updateTable("orders")
       .set({ customer_phone: sql<string>`(SELECT customer_phone FROM table_sessions WHERE id = ${target.id})`, customer_phone_origin: "cashier" })

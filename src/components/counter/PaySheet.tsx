@@ -234,7 +234,7 @@ export function PaySheet({
     return payFor && "orderId" in payFor ? payFor.orderId : null;
   }
   const memberLookup = snapshot?.memberLookup;
-  // A table bill gets the panel too, for the whole bill (#611, ADR-080).
+  // A table bill gets the panel too, for the whole bill (#611, ADR-081).
   const billId = target && "tableSessionId" in target ? target.tableSessionId : null;
   const memberOffered = Boolean(memberLookup?.available) && (target ? true : Boolean(prepare));
 

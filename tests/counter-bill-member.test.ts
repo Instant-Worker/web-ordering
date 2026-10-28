@@ -23,7 +23,7 @@ const { runCrmTick } = await import("@/server/crm-bridge");
 type VoucherProgramInput = import("@/server/crm/vouchers").VoucherProgramInput;
 
 /*
- * Pelanggan on a table bill (#611, ADR-080), the PM CRM's rules on the issue and the guard rows it asked
+ * Pelanggan on a table bill (#611, ADR-081), the PM CRM's rules on the issue and the guard rows it asked
  * for: a bill of three rounds, one with its own number; one stamp; one voucher; the bill's number rules.
  * The CRM side (rounds applied in any order, refunds) is in tests/crm-bill-earning.test.ts.
  *

@@ -1,4 +1,4 @@
--- #611 (ADR-080): Counter's Pelanggan panel on a table bill.
+-- #611 (ADR-081): Counter's Pelanggan panel on a table bill.
 -- The number the cashier found, or the guest proved, for a whole bill. When the bill is paid in full it
 -- is copied to every order on the bill with no number of its own (settle in src/server/counter/payments.ts).
 ALTER TABLE table_sessions

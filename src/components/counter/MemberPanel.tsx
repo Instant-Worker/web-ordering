@@ -151,7 +151,7 @@ export function MemberPanel({
    */
   orderNow?: string | null;
   /**
-   * A table bill the sheet pays (#611, ADR-080): the panel works on the bill, whose number goes on its
+   * A table bill the sheet pays (#611, ADR-081): the panel works on the bill, whose number goes on its
    * orders with no number of their own once it is paid, with one voucher for the whole bill.
    */
   billId?: string | null;

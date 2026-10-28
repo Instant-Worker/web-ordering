@@ -283,7 +283,7 @@ export const COMMANDS: Record<string, CommandDef<unknown>> = {
     recordId: (i) => i.orderId,
     run: (ctx, input) => redeemMemberReward(ctx, { orderId: input.orderId, programId: input.programId, idempotencyKey: `counter:${input.id}` }),
   }),
-  // The same three on a table bill (#611, ADR-080): one number, one voucher per payment.
+  // The same three on a table bill (#611, ADR-081): one number, one voucher per payment.
   "table_session.customer_phone": define(object({ tableSessionId: uuid, phone: mobilePhone, replace: optional(boolean) }), {
     onlineOnly: true,
     table: "table_sessions",

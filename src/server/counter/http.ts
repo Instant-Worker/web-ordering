@@ -236,7 +236,7 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
 route("GET", "customers/lookup", async (env, _params, { device, actor }) =>
   ok(await lookupCustomer(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
 );
-// The same panel on a table bill (#611, ADR-080): one number, one proof and one voucher per payment.
+// The same panel on a table bill (#611, ADR-081): one number, one proof and one voucher per payment.
 for (const [prefix, target] of [
   ["orders", (id: string): MemberTarget => ({ orderId: id })],
   ["table-sessions", (id: string): MemberTarget => ({ tableSessionId: id })],

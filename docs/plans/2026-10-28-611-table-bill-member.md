@@ -34,11 +34,11 @@ Interpretation, said on the PR: a bill paid in several split payments is one pay
 
 ## Units
 
-1. **Migration 0101** `table_bill_member.sql`: `table_sessions.customer_phone`, `customer_phone_origin` (`cashier`, `counter_proven`); `counter_member_proofs.order_id` nullable plus `table_session_id` (exactly one of the two); `crm_orders.bill_ref`. `npm run db:types`.
+1. **Migration 0103** `table_bill_member.sql`: `table_sessions.customer_phone`, `customer_phone_origin` (`cashier`, `counter_proven`); `counter_member_proofs.order_id` nullable plus `table_session_id` (exactly one of the two); `crm_orders.bill_ref`. `npm run db:types`.
 2. **CRM group earning**: `OrderSnapshot.billId`; `applyOrderSnapshot` takes `crm:bill:<id>` after the order lock and rebalances the bill's groups for the old and new customer. Test: `tests/crm-bill-earning.test.ts`.
 3. **Counter server**: a bill target in `member.ts` (`sendMemberCode`, `verifyMember`, `memberView`, `attachBillNumber`, `applyBillVoucher`, `redeemBillReward`), routes `table-sessions/:id/member…`, commands `table_session.customer_phone`, `table_session.member_voucher`, `table_session.member_reward`; `settle()` copies the number. The per-order member routes refuse an order on a bill. Test: `tests/counter-bill-member.test.ts`.
 4. **Counter UI**: MemberPanel takes a bill target; PaySheet offers it for a bill; copy in `member-copy.ts`. Test: DOM rows in `tests/counter-member-panel-dom.test.ts`.
-5. **Docs**: ADR-080, `docs/COUNTER_API.md`, `docs/ROADMAP.md`.
+5. **Docs**: ADR-081, `docs/COUNTER_API.md`, `docs/ROADMAP.md`.
 
 ## Guard rows (PM's requested tests)
 
@@ -63,10 +63,10 @@ Interpretation, said on the PR: a bill paid in several split payments is one pay
 
 ## Rollout
 
-Migration 0101 runs on start (ADR-031), additive only. Orders applied to CRM before the deploy have no `bill_ref` and keep what they earned. Roll back by reverting the PR; the columns stay unused. QA smoke on a local build before merge, production test after.
+Migration 0103 runs on start (ADR-031), additive only. Orders applied to CRM before the deploy have no `bill_ref` and keep what they earned. Roll back by reverting the PR; the columns stay unused. QA smoke on a local build before merge, production test after.
 
 ## Plan review
 
 - Deadlock: a rebalance updates other orders' `crm_orders` rows. The bill lock is taken right after the order's own lock and before its `crm_orders` row lock, in every apply, so two rounds of one bill queue on the bill lock instead of crossing.
-- Voucher cap: a bill-level discount larger than its order's remainder is capped. Only possible when one voucher is worth more than the biggest round; said in ADR-080.
+- Voucher cap: a bill-level discount larger than its order's remainder is capped. Only possible when one voucher is worth more than the biggest round; said in ADR-081.
 - Customer order count still counts each round as an order (`refreshCustomerTotals`); out of scope, noted on the PR.
