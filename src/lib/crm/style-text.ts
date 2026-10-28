@@ -1,5 +1,5 @@
 import { emptyWithoutVoucher } from "./fill-message";
-import { PROMO_SUBJECT_WHOLE_WORDS, PROMO_SUBJECT_WORDS } from "./promo-copy";
+import { PROMO_SUBJECT_BEFORE_AMOUNT, PROMO_SUBJECT_WHOLE_WORDS, PROMO_SUBJECT_WORDS } from "./promo-copy";
 
 /**
  * Rules for a message text the owner edits in Studio › Kirim pesan › Isi pesan (#539, ADR-069 as
@@ -68,11 +68,14 @@ export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut ha
  */
 export function promoSubjectError(subject: string | null): string | null {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
-  // Spaces folded to one, so "potongan  harga" is caught; words split on anything but letters and digits.
-  const lower = text.toLowerCase().split(/\s+/).join(" ");
-  const words = new Set(lower.split(/[^\p{L}\p{N}]+/u));
+  // Split into words first and joined by one space, so "potongan-harga" and "potongan,  harga" read as
+  // "potongan harga" (Hermes on #675); a word is letters and digits.
+  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const joined = words.join(" ");
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
-  const named = PROMO_SUBJECT_WORDS.some((word) => lower.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.has(word));
+  // "Potongan 20%" or "Potongan Rp10.000" names the reward; "Potongan ayam kampung" does not.
+  const amountAfter = words.some((word, i) => (PROMO_SUBJECT_BEFORE_AMOUNT as readonly string[]).includes(word) && /^(rp)?\d/.test(words[i + 1] ?? ""));
+  const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
   return reward || named ? PROMO_SUBJECT_REFUSED : null;
 }
 

@@ -42,3 +42,5 @@ export const EMAIL_UNCONFIRMED_ROW = "Punya email tapi belum dikonfirmasi, tidak
 export const PROMO_SUBJECT_WORDS = ["hadiah", "diskon", "gratis", "voucher", "cashback", "discount", "potongan harga"] as const;
 /** The same, matched only as a whole word: "free" is inside names such as "Freeport" (Hermes on #675). */
 export const PROMO_SUBJECT_WHOLE_WORDS = ["free"] as const;
+/** Words that name the reward when an amount follows ("Potongan 20%", "Potongan Rp10.000"), and a dish otherwise. */
+export const PROMO_SUBJECT_BEFORE_AMOUNT = ["potongan"] as const;

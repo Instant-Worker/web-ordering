@@ -392,7 +392,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
     });
 
     it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
-      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!"]) {
+      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis", "Voucher 50rb buat {{nama}}", "Cashback 20%", "Discount akhir pekan", "Free coffee", "Potongan harga 20%", "Ada potongan  harga", "FREE!", "Potongan 20%", "Potongan Rp10.000 hari ini", "potongan-harga minggu ini", "Potongan, harga spesial"]) {
         expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
       }
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
