@@ -174,44 +174,46 @@ export default async function CustomersPage({
               ) : null}
             </div>
           ) : (
-            <table className="crm-table">
-              <thead>
-                <tr>
-                  <th scope="col">Pelanggan</th>
-                  <ListLoyaltyHead stampMode={stampMode} />
-                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
-                    Pesanan
-                  </th>
-                  <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
-                    Total belanja
-                  </th>
-                  <th scope="col" className="crm-hide-sm">
-                    Terakhir datang
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {result.items.map((c, i) => (
-                  <tr key={c.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
-                    <td>
-                      <CustomerRowLink href={`${base}/${c.id}`} panelHref={panelLink(c.id)} selected={panel?.id === c.id} className="crm-person">
-                        <span className="crm-avatar" style={{ "--avatar": avatarColor(c.id) } as CSSProperties} aria-hidden="true">
-                          {initials(c.name)}
-                        </span>
-                        <span>
-                          <strong>{c.name ?? "Tanpa nama"}</strong>
-                          <small>{contactOf(c)}</small>
-                        </span>
-                      </CustomerRowLink>
-                    </td>
-                    <ListLoyaltyCells stampMode={stampMode} tierName={c.tierName} tierColor={c.tierColor} count={loyaltyCount(c)} />
-                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatNumber(c.orderCount)}</td>
-                    <td className="crm-num crm-hide-sm crm-hide-panel">{formatIdr(c.totalSpent)}</td>
-                    <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
+            <div className="crm-table-scroll">
+              <table className="crm-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Pelanggan</th>
+                    <ListLoyaltyHead stampMode={stampMode} />
+                    <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
+                      Pesanan
+                    </th>
+                    <th scope="col" className="crm-num crm-hide-sm crm-hide-panel">
+                      Total belanja
+                    </th>
+                    <th scope="col" className="crm-hide-sm">
+                      Terakhir datang
+                    </th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {result.items.map((c, i) => (
+                    <tr key={c.id} className="crm-rise" style={{ "--i": Math.min(i, 12) } as CSSProperties}>
+                      <td>
+                        <CustomerRowLink href={`${base}/${c.id}`} panelHref={panelLink(c.id)} selected={panel?.id === c.id} className="crm-person">
+                          <span className="crm-avatar" style={{ "--avatar": avatarColor(c.id) } as CSSProperties} aria-hidden="true">
+                            {initials(c.name)}
+                          </span>
+                          <span>
+                            <strong>{c.name ?? "Tanpa nama"}</strong>
+                            <small>{contactOf(c)}</small>
+                          </span>
+                        </CustomerRowLink>
+                      </td>
+                      <ListLoyaltyCells stampMode={stampMode} tierName={c.tierName} tierColor={c.tierColor} count={loyaltyCount(c)} />
+                      <td className="crm-num crm-hide-sm crm-hide-panel">{formatNumber(c.orderCount)}</td>
+                      <td className="crm-num crm-hide-sm crm-hide-panel">{formatIdr(c.totalSpent)}</td>
+                      <td className="crm-hide-sm">{formatAgo(c.lastOrderAt, now)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
         {panel && (
