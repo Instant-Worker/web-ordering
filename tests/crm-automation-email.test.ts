@@ -157,6 +157,20 @@ describe.skipIf(!testDatabaseUrl)("pesan otomatis by email (#540, ADR-084)", () 
       expect((await listAutomationSwitches(c, menu.merchantId)).find((s) => s.trigger === "inactive")!.canChooseChannel).toBe(false);
       await expect(setAutomationSendBy(c, menu.merchantId, "inactive", "whatsapp_then_email")).rejects.toThrow("hanya ada untuk satu kanal");
     });
+
+    it("gives Studio the email text the guest gets: the style's default, the owner's edited one, none for a WhatsApp-only text", async () => {
+      const menu = await seedMerchant(db, "otomatis-pratinjau");
+      const key = automationStyleKey("birthday", "santai");
+      const birthday = async () => (await listAutomationSwitches(c, menu.merchantId)).find((s) => s.trigger === "birthday")!;
+      expect((await birthday()).email).toEqual({ subject: findStyle(key)!.subject, body: findStyle(key)!.body });
+      await switchAutomation(c, menu.merchantId, "birthday", true);
+      expect((await birthday()).email).toEqual({ subject: findStyle(key)!.subject, body: findStyle(key)!.body });
+      await saveStyleText(c, menu.merchantId, { key, channel: "email", subject: "Selamat ulang tahun, {{nama}}", body: "Selamat ulang tahun dari kami, {{nama}}." }, { provider: "openwa" });
+      expect((await birthday()).email).toEqual({ subject: "Selamat ulang tahun, {{nama}}", body: "Selamat ulang tahun dari kami, {{nama}}." });
+      const own = await saveTemplate(c, menu.merchantId, null, { name: "Kangen", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}, kangen nih." });
+      await saveAutomation(c, menu.merchantId, null, { name: "Kangen", trigger: "inactive", days: 30, templateId: own, voucherProgramId: null, cooldownDays: 60, isActive: true });
+      expect((await listAutomationSwitches(c, menu.merchantId)).find((s) => s.trigger === "inactive")!.email).toBeNull();
+    });
   });
 
   describe("one message per occasion, WhatsApp first", () => {

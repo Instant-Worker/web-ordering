@@ -1932,6 +1932,21 @@
   border-radius: 10px;
 }
 
+.crm-auto-body p {
+  margin: 0;
+}
+
+.crm-auto-body .crm-auto-body-label,
+.crm-auto-body .crm-auto-subject {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.crm-auto-note {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 /* .admin-check sets display: flex, which would otherwise beat the hidden attribute. */
 .crm .admin-check[hidden] {
   display: none;

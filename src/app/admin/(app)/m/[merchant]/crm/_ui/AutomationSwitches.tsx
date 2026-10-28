@@ -19,20 +19,22 @@ const VARIABLE_WORDS: Record<string, string> = {
 };
 const readable = (body: string) => body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, key: string) => VARIABLE_WORDS[key] ?? m);
 
-/** "Kirim lewat" on each switch (#540): one tap, the same chips as Kirim promo. */
+/** "Kirim lewat" on each switch (#540): one tap, the same chips as Kirim promo; the help line is PM CRM's on #685. */
 const SEND_BY: { key: AutomationSendBy; label: string; note: string | null }[] = [
   { key: "whatsapp", label: "WhatsApp", note: null },
-  { key: "email", label: "Email", note: "Hanya ke email yang sudah dikonfirmasi dan setuju terima promo, jam 09.00 sampai 20.00." },
-  {
-    key: "whatsapp_then_email",
-    label: "WhatsApp, lalu email",
-    note: "Satu pesan per pelanggan. Email hanya bila WhatsApp tidak bisa, dan hanya ke email yang sudah dikonfirmasi dan setuju terima promo.",
-  },
+  { key: "email", label: "Email", note: "Hanya pelanggan yang sudah konfirmasi email dan setuju promo." },
+  { key: "whatsapp_then_email", label: "WhatsApp, lalu email", note: "Email hanya dikirim kalau WhatsApp tidak bisa menjangkau pelanggan." },
 ];
 
-/** What a switch waits for when none of its channels can send yet: "WhatsApp" or "WhatsApp atau Email". */
 const note = (s: AutomationSwitch) => SEND_BY.find((c) => c.key === s.sendBy)?.note ?? null;
 
+/** Why a switch with the owner's own text has no chips (PM CRM on #685): the text exists on its one channel. */
+const ownTextNote = (s: AutomationSwitch) =>
+  s.sendBy === "email"
+    ? "Teks ini buatan Anda dan hanya ada di email. Pilih gaya bawaan kalau mau lewat WhatsApp."
+    : "Teks ini buatan Anda dan hanya ada di WhatsApp. Pilih gaya bawaan kalau mau lewat email."
+
+/** What a switch waits for when none of its channels can send yet: "WhatsApp" or "WhatsApp atau Email". */
 const waitingFor = (s: AutomationSwitch) => sendByChannels(s.sendBy).map((c) => CHANNEL_NAME[c] ?? c).join(" atau ");
 
 /**
@@ -119,9 +121,8 @@ export function AutomationSwitches({
                 )}
               </fieldset>
             )}
-            <p className="crm-auto-body">
-              <WhatsAppText text={readable(s.body)} />
-            </p>
+            {!s.canChooseChannel && <p className="admin-muted crm-auto-note">{ownTextNote(s)}</p>}
+            <Preview s={s} />
           </li>
         ))}
       </ul>
@@ -129,6 +130,37 @@ export function AutomationSwitches({
         <ResultMessage reveal className="admin-error" role="alert">
           {error}
         </ResultMessage>
+      )}
+    </>
+  );
+}
+
+/**
+ * The words the guest gets, on the channel the switch goes by (#540): the email's subject and text for
+ * "Email", both for "WhatsApp, lalu email", each under its channel's name.
+ */
+function Preview({ s }: { s: AutomationSwitch }) {
+  const email = s.sendBy !== "whatsapp" ? s.email : null;
+  const whatsapp = s.sendBy !== "email" || !email ? s.body : null;
+  const both = Boolean(email && whatsapp);
+  return (
+    <>
+      {whatsapp !== null && (
+        <div className="crm-auto-body" data-channel="whatsapp">
+          {both && <p className="crm-auto-body-label">Lewat WhatsApp</p>}
+          <p>
+            <WhatsAppText text={readable(whatsapp)} />
+          </p>
+        </div>
+      )}
+      {email && (
+        <div className="crm-auto-body" data-channel="email">
+          {both && <p className="crm-auto-body-label">Kalau lewat email</p>}
+          {email.subject && <p className="crm-auto-subject">Subjek: {readable(email.subject)}</p>}
+          <p>
+            <WhatsAppText text={readable(email.body)} />
+          </p>
+        </div>
       )}
     </>
   );

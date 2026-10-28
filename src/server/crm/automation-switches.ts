@@ -38,6 +38,11 @@ export interface AutomationSwitch {
   on: boolean;
   /** The text that goes out: the merchant's own when they have one, else the Santai style. */
   body: string;
+  /**
+   * The same message by email (#540): the style's email text, the merchant's own when they edited it,
+   * so Studio shows what an email guest gets. Null when the text exists on WhatsApp only.
+   */
+  email: { subject: string | null; body: string } | null;
   /** How it reaches a customer (#540): the merchant's choice, else the default a new one would get. */
   sendBy: AutomationSendBy;
   /**
@@ -46,7 +51,6 @@ export interface AutomationSwitch {
    */
   canChooseChannel: boolean;
 }
-
 
 /** The five switches with their state for this merchant; three in stamp mode. */
 export async function listAutomationSwitches(db: CrmConn, merchantId: string): Promise<AutomationSwitch[]> {
@@ -59,6 +63,14 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
     .execute();
   const program = await db.selectFrom("crm_programs").select("mode").where("merchant_id", "=", merchantId).executeTakeFirst();
   const fresh = await defaultSendBy(db, merchantId);
+  // The style's email rows, for the email text of each switch (#540).
+  const emailRows = await db
+    .selectFrom("crm_message_templates")
+    .select(["style_key", "channel", "subject", "body", "body_edited_at", "provider_template_name"])
+    .where("merchant_id", "=", merchantId)
+    .where("channel", "=", "email")
+    .where("style_key", "is not", null)
+    .execute();
   // A stamp card has no points to expire and no levels (ADR-075): those two switches are left out,
   // unless one is on, so the owner can still switch it off (#579 item 2).
   const shownSpecs = AUTOMATION_SWITCHES.filter(
@@ -67,6 +79,9 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
   return shownSpecs.map((spec) => {
     const own = rows.filter((r) => r.trigger === spec.trigger);
     const shown = own.find((r) => r.is_active) ?? own[0];
+    const styleKey = shown ? shown.style_key : automationStyleKey(spec.trigger, "santai");
+    const emailRow = shown?.channel === "email" ? shown : emailRows.find((r) => r.style_key === styleKey);
+    const style = styleKey ? findStyle(styleKey) : null;
     return {
       trigger: spec.trigger,
       name: shown?.name ?? spec.name,
@@ -74,6 +89,7 @@ export async function listAutomationSwitches(db: CrmConn, merchantId: string): P
       on: own.some((r) => r.is_active),
       // The words the guest gets: a style row nobody edited reads the current default (#539).
       body: shown ? effectiveStyleText(shown).body : findStyle(automationStyleKey(spec.trigger, "santai"))!.body,
+      email: emailRow ? effectiveStyleText(emailRow) : style ? { subject: style.subject, body: style.body } : null,
       // A new switch is made in the Santai style with the merchant's default channel.
       sendBy: (shown?.send_by as AutomationSendBy | undefined) ?? fresh,
       canChooseChannel: own.every((r) => r.style_key !== null),
