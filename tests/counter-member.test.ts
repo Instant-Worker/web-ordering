@@ -902,7 +902,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         await proveByCode(id, phone);
         const applied = await call("POST", `orders/${id}/member-voucher`, { code: (await personalVoucher(customerId, { name: "Voucher M3" })).code });
         const later = await call("GET", `orders/${id}/member`, undefined, { now: at(PROOF_MINUTES + 1) });
-        expect(later).toEqual({ verified: false, phone: maskPhone(phone), applied: { discountId: applied.discounts[0].id, name: "Voucher M3", amount: 10_000, removable: true } });
+        expect(later).toEqual({ verified: false, phone: maskPhone(phone), applied: { discountId: applied.discounts[0].id, orderId: id, name: "Voucher M3", amount: 10_000, removable: true } });
         noLeak(later, phone, customerId);
         // #606: the order view carries the number masked, for the receipt after paying from Pesanan.
         const view = await call("GET", `orders/${id}`);

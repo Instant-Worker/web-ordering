@@ -1,0 +1,133 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import type { OrderSnapshot } from "@/server/crm/contracts";
+import { crmDb, type CrmDb } from "@/server/crm/db";
+import { identifyCustomer } from "@/server/crm/customers";
+import { applyOrderSnapshot } from "@/server/crm/orders";
+import { PROGRAM_DEFAULTS, saveProgram } from "@/server/crm/program";
+import { ALWAYS_ON_SALE, freshDatabase, ledgerViolations, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+
+vi.mock("server-only", () => ({}));
+
+/*
+ * A table bill earns once (#611, PM CRM rules 1, 3 and 6; ADR-081): the bill's orders of one customer
+ * earn on their summed spend, one stamp per payment, whatever order the relay applies the rounds in,
+ * and a refund moves or takes back that one earning, never below zero.
+ */
+
+const T0 = new Date("2026-10-28T05:00:00Z");
+const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+
+describe.skipIf(!testDatabaseUrl)("table bill earns once per payment (#611)", () => {
+  let db: Kysely<DB>;
+  let crm: CrmDb;
+  let phoneNo = 0;
+  const nextPhone = () => `08127770${String(++phoneNo).padStart(4, "0")}`;
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    crm = crmDb(db);
+  });
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  const apply = (snapshot: OrderSnapshot, when: Date) => applyOrderSnapshot(crm, snapshot, when, { rewardOnSale: ALWAYS_ON_SALE });
+  const balance = async (menu: Menu, phone: string) => {
+    const id = (await identifyCustomer(crm, menu.merchantId, { phone }, T0))!.customerId;
+    return Number((await crm.selectFrom("crm_customers").select("points_balance").where("id", "=", id).executeTakeFirstOrThrow()).points_balance);
+  };
+  /** One round of a bill: one Es Teh Lemon (Rp20.000) or the given lines. */
+  const round = (menu: Menu, billId: string | null, phone: string, minute: number, lines = [{ dish: "Es Teh Lemon", qty: 1 }]) => ({
+    ...orderSnapshot(menu, { phone, lines, at: at(minute) }),
+    billId,
+  });
+
+  it("B1 points: three rounds of Rp20.000 at Rp15.000 a point earn 4 on the bill, not 1 per round", async () => {
+    const menu = await seedMerchant(db, "bill-poin");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 15_000 });
+    const phone = nextPhone();
+    const bill = randomUUID();
+    for (const minute of [0, 5, 10]) await apply(round(menu, bill, phone, minute), at(30));
+    // Per round: floor(20.000 / 15.000) = 1 each, 3 in all. Per payment: floor(60.000 / 15.000) = 4.
+    expect(await balance(menu, phone)).toBe(4);
+    const rows = await crm.selectFrom("crm_orders").select(["points_earned"]).where("merchant_id", "=", menu.merchantId).where("bill_ref", "=", bill).orderBy("ordered_at").execute();
+    expect(rows.map((r) => r.points_earned)).toEqual([4, 0, 0]);
+    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+  });
+
+  it("B1 another number on the same bill earns on its own round only (rule 2)", async () => {
+    const menu = await seedMerchant(db, "bill-nomor-sendiri");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 15_000 });
+    const [cashier, own] = [nextPhone(), nextPhone()];
+    const bill = randomUUID();
+    await apply(round(menu, bill, cashier, 0), at(30));
+    await apply(round(menu, bill, own, 5), at(30));
+    await apply(round(menu, bill, cashier, 10), at(30));
+    expect(await balance(menu, cashier)).toBe(2);
+    expect(await balance(menu, own)).toBe(1);
+  });
+
+  it("B2 stamps: three rounds each under the minimum, together over it, give exactly one stamp in any apply order", async () => {
+    for (const order of [
+      [0, 1, 2],
+      [2, 0, 1],
+    ]) {
+      const menu = await seedMerchant(db, `bill-stempel-${order.join("")}`);
+      await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, mode: "stamps", stampMinSpend: 50_000, stampRewardDishId: menu.dishes["Kopi Susu"].id }, {
+        dishes: new Map(Object.entries(menu.dishes).map(([name, dish]) => [dish.id, name])),
+      });
+      const phone = nextPhone();
+      const bill = randomUUID();
+      const rounds = [0, 5, 10].map((minute) => round(menu, bill, phone, minute));
+      for (const i of order) await apply(rounds[i], at(30));
+      // Applying all again (a replayed relay) changes nothing.
+      for (const r of rounds) await apply(r, at(31));
+      expect(await balance(menu, phone)).toBe(1);
+      expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+    }
+  });
+
+  it("B2 guard: the same three orders with no bill give no stamp each, as before (one per order)", async () => {
+    const menu = await seedMerchant(db, "tanpa-bill-stempel");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, mode: "stamps", stampMinSpend: 15_000, stampRewardDishId: menu.dishes["Kopi Susu"].id }, {
+      dishes: new Map(Object.entries(menu.dishes).map(([name, dish]) => [dish.id, name])),
+    });
+    const phone = nextPhone();
+    for (const minute of [0, 5, 10]) await apply(round(menu, null, phone, minute), at(30));
+    expect(await balance(menu, phone)).toBe(3);
+  });
+
+  it("B4 a part refund taking the bill under the stamp minimum takes the stamp back", async () => {
+    const menu = await seedMerchant(db, "bill-stempel-refund");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, mode: "stamps", stampMinSpend: 50_000, stampRewardDishId: menu.dishes["Kopi Susu"].id }, {
+      dishes: new Map(Object.entries(menu.dishes).map(([name, dish]) => [dish.id, name])),
+    });
+    const phone = nextPhone();
+    const bill = randomUUID();
+    const rounds = [0, 5, 10].map((minute) => round(menu, bill, phone, minute));
+    for (const r of rounds) await apply(r, at(30));
+    expect(await balance(menu, phone)).toBe(1);
+    // Rp15.000 back on the second round: 45.000 left, under 50.000.
+    await apply({ ...rounds[1], refundedAmount: 15_000 }, at(40));
+    expect(await balance(menu, phone)).toBe(0);
+    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+  });
+
+  it("B4 points: a full refund of the lead round moves the earning to what is left, and the balance never goes below zero", async () => {
+    const menu = await seedMerchant(db, "bill-poin-refund");
+    await saveProgram(crm, menu.merchantId, { ...PROGRAM_DEFAULTS, spendPerPoint: 10_000 });
+    const phone = nextPhone();
+    const bill = randomUUID();
+    const rounds = [0, 5, 10].map((minute) => round(menu, bill, phone, minute));
+    for (const r of rounds) await apply(r, at(30));
+    expect(await balance(menu, phone)).toBe(6);
+    await apply({ ...rounds[0], status: "refunded", paymentStatus: "refunded", refundedAmount: 20_000 }, at(40));
+    expect(await balance(menu, phone)).toBe(4);
+    const rows = await crm.selectFrom("crm_orders").select(["points_earned"]).where("bill_ref", "=", bill).orderBy("ordered_at").execute();
+    expect(rows.map((r) => r.points_earned)).toEqual([0, 4, 0]);
+    expect(await ledgerViolations(crm, menu.merchantId)).toEqual([]);
+  });
+});

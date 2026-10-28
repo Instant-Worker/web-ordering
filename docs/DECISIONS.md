@@ -826,6 +826,16 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **Migrations.** 0101 adds the table and widens the `crm_consents.source` and `crm_unsubscribe_log.via` checks `NOT VALID`, so no scan runs under the ACCESS EXCLUSIVE lock its transaction holds; 0102 validates them in a transaction of its own (VALIDATE takes SHARE UPDATE EXCLUSIVE). Each migration file runs in one transaction, so the validation needs its own file.
 - **Numbering.** Main was at migration 0100 and ADR-079 with no open PR, so this takes 0101, 0102 and ADR-080.
 
+### ADR-081: A table bill is one payment for points, stamps and the member voucher
+
+**Status:** accepted (2026-10-28, issue #611; PM CRM's rules 1–8 on the issue). Plan: `docs/plans/2026-10-28-611-table-bill-member.md`. Migration 0103. Amends ADR-077 (the panel is offered on a table bill) and ADR-075 (one stamp per payment, not per order, on a bill).
+
+- **Number.** Counter's Pelanggan panel works on a table bill under `table-sessions/:id/…`. The number the cashier finds, or the guest proves, is kept on the bill (`table_sessions.customer_phone`, `customer_phone_origin`) with the rules of an order's number (ADR-077, #610). When the bill is paid in full, `settle` copies it, with its origin, to every live order of the bill with no number of its own. A number the cashier gave the bill stays `cashier`, so a QR round gets no automatic web struk from it; a number the guest proved stays `counter_proven`, so the guest gets the struk they proved it for, and the bill's struk (#598) has a carrier (Hermes on #652). A proof takes the bill's lock, as "Cari" and a payment do, so it never lands after the payment copied the number. An order's own number, typed by the guest on Servana Order or by the cashier for that round, is never replaced.
+- **Earning.** CRM knows the bill of an order (`crm_orders.bill_ref`). One bill's orders of one customer earn once on their summed counted spend: one stamp when the sum reaches the minimum, points as `pointsForSpend(sum)`. The earning sits on the earliest order that still counts; every apply of a round rebalances the group under a `crm:bill:<id>` lock taken before the order's row lock, so rounds applied in any order, a refund, or a round moved to another customer give the same result. Orders applied before this ADR have no `bill_ref` and keep what they earned.
+- **Voucher.** One member voucher per bill, refused while any order of the bill carries one or a bill promo. Its minimum spend and discount are worked out on the whole bill; the discount goes on the order of the bill's number with the most left to discount, capped at what that order has left (`discountCap`), because a voucher is one `order_discounts` row for one order (0025). A round of a bill is never proved or given a voucher on its own (`on_bill`).
+- **Split payments.** A bill paid in several parts is one payment: its orders become paid only with the last part. Orders on a table paid one by one are not a bill and keep the per-order panel.
+- **Anomaly.** The voucher event is written once per bill; the number event once per Cari or proof, on the bill's first order taking the number.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

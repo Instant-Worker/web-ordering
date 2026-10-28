@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
@@ -68,6 +68,9 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     db = await freshDatabase();
     crm = crmDb(db);
   });
+  afterEach(() => {
+    vi.doUnmock("@/server/db/client");
+  });
   afterAll(async () => {
     await db?.destroy();
   });
@@ -81,6 +84,25 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
       { name: "Gratis Kopi Susu", discount_type: "free_dish", free_dish_id: menu.dishes["Kopi Susu"].id, points_cost: 50, valid_days: 30, per_customer_limit: 1, is_active: true, is_one_off: false, min_tier_rank: 0 },
     ]);
     expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id: result.id, pointsCost: 50 });
+  });
+
+  it("gives a reader the reward that is on and no form, and a writer with none the form (#638)", async () => {
+    vi.doMock("@/server/db/client", () => ({ getDb: () => db }));
+    const { loadRewardCard } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/reward");
+    const menu = await saved("hadiah-r");
+    const access = (permissions: string[]) => ({ merchantId: menu.merchantId, permissions: new Set(permissions) }) as unknown as Parameters<typeof loadRewardCard>[0];
+    const reader = access(["crm.read"]);
+    const writer = access(["crm.read", "crm.write"]);
+    // Nothing is on yet: the reader sees nothing, the writer the form.
+    expect(await loadRewardCard(reader, null, NOW)).toEqual({ card: null, existing: null });
+    expect((await loadRewardCard(writer, null, NOW)).card).not.toBeNull();
+    // A writer limited to some stores gets no form: points apply at every store.
+    expect((await loadRewardCard(writer, ["00000000-0000-0000-0000-000000000001"], NOW)).card).toBeNull();
+    await addPointsReward(crm, menu.merchantId, { dishId: menu.dishes["Kopi Susu"].id, pointsCost: 50 }, names(menu), NOW);
+    // Once it is on, both get the reward and neither gets a form.
+    for (const who of [reader, writer]) {
+      expect(await loadRewardCard(who, null, NOW)).toEqual({ card: null, existing: { name: "Gratis Kopi Susu", pointsCost: 50, startsOn: null } });
+    }
   });
 
   it("takes another number of points, and a double tap on the same reward is one reward", async () => {
@@ -152,7 +174,6 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     });
     expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id, startsAt: starts });
     await expect(addPointsReward(crm, menu.merchantId, { dishId: menu.dishes.Croissant.id, pointsCost: 50 }, names(menu), NOW)).rejects.toThrow(/Sudah ada hadiah poin/);
-    expect(read(`${CRM_UI}/_lib/reward.ts`)).toContain("scheduledFrom");
     expect(read(`${CRM_UI}/_ui/PointsReward.tsx`)).toContain("dijadwalkan mulai");
   });
 

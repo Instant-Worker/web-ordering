@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResultMessage, useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useState, useTransition } from "react";
 import { starterMessagesDone } from "@/lib/crm/starter-copy";
 import { applyStarter, undoStarter } from "../starter-actions";
@@ -133,9 +134,9 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
             )}
           </ul>
           {error && (
-            <p className="admin-error" role="alert">
+            <ResultMessage reveal className="admin-error" role="alert">
               {error}
-            </p>
+            </ResultMessage>
           )}
           {card.canApply ? (
             <>
@@ -180,6 +181,7 @@ export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const doneView = useBringIntoView<HTMLParagraphElement>(done);
   if (!runs.length) return null;
   const undo = (runId: string) =>
     start(async () => {
@@ -213,13 +215,13 @@ export function StarterRuns({ slug, runs }: { slug: string; runs: StarterHistory
           </li>
         ))}
       </ul>
-      <p className="admin-muted" role="status" aria-live="polite">
+      <p ref={doneView} className="admin-muted" role="status" aria-live="polite">
         {done}
       </p>
       {error && (
-        <p className="admin-error" role="alert">
+        <ResultMessage reveal className="admin-error" role="alert">
           {error}
-        </p>
+        </ResultMessage>
       )}
     </section>
   );

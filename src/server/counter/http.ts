@@ -30,7 +30,7 @@ import { takeawayPickupSlots } from "@/server/order/schedule";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import type { MessageSender } from "@/server/crm/sender";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import { lookupCustomer, memberView, sendMemberCode, verifyMember } from "./member";
+import { lookupCustomer, memberView, sendMemberCode, verifyMember, type MemberTarget } from "./member";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -236,23 +236,32 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
 route("GET", "customers/lookup", async (env, _params, { device, actor }) =>
   ok(await lookupCustomer(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
 );
-route("POST", "orders/:id/member/code", async (env, [id], { device, actor }) => {
-  const body = parse(object({ phone: string({ min: 1, max: 20 }) }), await readBody(env.request));
-  const { sender, guard } = env.otp();
-  return ok(await sendMemberCode(env.db, device, actor, { orderId: parse(uuid, id), phone: body.phone }, sender, guard, env.now));
-});
-route("POST", "orders/:id/member/verify", async (env, [id], { device, actor }) => {
-  const body = parse(
-    object({ phone: optional(string({ min: 1, max: 20 })), code: optional(string({ min: 1, max: 12 })), memberToken: optional(string({ min: 1, max: 80 })) }),
-    await readBody(env.request),
-  );
-  if (!body.memberToken && (!body.phone || !body.code)) throw new CounterError("invalid_input", "Isi nomor HP dan kode, atau pindai QR member.");
-  return ok(await verifyMember(env.db, device, actor, { orderId: parse(uuid, id), ...body }, env.now));
-});
-route("GET", "orders/:id/member", async (env, [id], { device, actor }) => ok(await memberView(env.db, device, actor, parse(uuid, id), env.now)));
+// The same panel on a table bill (#611, ADR-081): one number, one proof and one voucher per payment.
+for (const [prefix, target] of [
+  ["orders", (id: string): MemberTarget => ({ orderId: id })],
+  ["table-sessions", (id: string): MemberTarget => ({ tableSessionId: id })],
+] as const) {
+  route("POST", `${prefix}/:id/member/code`, async (env, [id], { device, actor }) => {
+    const body = parse(object({ phone: string({ min: 1, max: 20 }) }), await readBody(env.request));
+    const { sender, guard } = env.otp();
+    return ok(await sendMemberCode(env.db, device, actor, { target: target(parse(uuid, id)), phone: body.phone }, sender, guard, env.now));
+  });
+  route("POST", `${prefix}/:id/member/verify`, async (env, [id], { device, actor }) => {
+    const body = parse(
+      object({ phone: optional(string({ min: 1, max: 20 })), code: optional(string({ min: 1, max: 12 })), memberToken: optional(string({ min: 1, max: 80 })) }),
+      await readBody(env.request),
+    );
+    if (!body.memberToken && (!body.phone || !body.code)) throw new CounterError("invalid_input", "Isi nomor HP dan kode, atau pindai QR member.");
+    return ok(await verifyMember(env.db, device, actor, { target: target(parse(uuid, id)), ...body }, env.now));
+  });
+  route("GET", `${prefix}/:id/member`, async (env, [id], { device, actor }) => ok(await memberView(env.db, device, actor, target(parse(uuid, id)), env.now)));
+}
 route("POST", "orders/:id/customer-phone", command("order.customer_phone", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-voucher", command("order.member_voucher", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-reward", command("order.member_reward", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "table-sessions/:id/customer-phone", command("table_session.customer_phone", (body, [id]) => ({ ...body, tableSessionId: id })));
+route("POST", "table-sessions/:id/member-voucher", command("table_session.member_voucher", (body, [id]) => ({ ...body, tableSessionId: id })));
+route("POST", "table-sessions/:id/member-reward", command("table_session.member_reward", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "orders/:id/print-kitchen", command("print.kitchen", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/receipt", command("order.send_receipt", (body, [id]) => ({ ...body, orderId: id })));
 

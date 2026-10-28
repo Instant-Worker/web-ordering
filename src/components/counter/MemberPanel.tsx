@@ -44,12 +44,22 @@ export interface MemberVoucher extends Usable {
 
 export interface AppliedVoucher {
   discountId: string;
+  /** The order it sits on: on a table bill, one of its orders (#611). Absent on older servers. */
+  orderId?: string;
   name: string;
   amount: number;
   removable: boolean;
 }
 
-export type MemberView =
+/** On a table bill (#611): what the bill's number earns on, and the orders keeping a number of their own. */
+export interface BillNote {
+  amount: number;
+  ownNumber: number;
+  /** Stamp mode: the bill earns one stamp only from this amount (QA #655). */
+  stampMinSpend?: number;
+}
+
+export type MemberView = (
   | { verified: false; phone?: string | null; applied?: AppliedVoucher | null }
   | { verified: true; phone: string; member: null }
   | {
@@ -66,7 +76,8 @@ export type MemberView =
         rewards: ({ programId: string; name: string; pointsCost: number; affordable: boolean } & Usable)[];
       };
       applied: AppliedVoucher | null;
-    };
+    }
+) & { bill?: BillNote };
 
 /** What the panel needs of the Counter client: the same `get` and `send` as `useCounter().client`. */
 export interface MemberApi {
@@ -108,6 +119,7 @@ export function MemberPanel({
   orderId: knownOrder = null,
   orderNow = null,
   onNumber,
+  billId = null,
 }: {
   api: MemberApi;
   online: boolean;
@@ -140,6 +152,11 @@ export function MemberPanel({
    * one the total change stopped (#608). "Cari" puts the number on it rather than handing it on.
    */
   orderNow?: string | null;
+  /**
+   * A table bill the sheet pays (#611, ADR-081): the panel works on the bill, whose number goes on its
+   * orders with no number of their own once it is paid, with one voucher for the whole bill.
+   */
+  billId?: string | null;
 }) {
   const id = useId();
   const ids = {
@@ -155,7 +172,8 @@ export function MemberPanel({
   };
   const [phone, setPhone] = useState(initialPhone ?? "");
   const [lookup, setLookup] = useState<CustomerLookup | null>(null);
-  const [orderId, setOrderId] = useState<string | null>(knownOrder);
+  // On a bill the bill's id stands where the order's would: the routes take one or the other.
+  const [orderId, setOrderId] = useState<string | null>(knownOrder ?? billId);
   const [proof, setProof] = useState<"code" | "qr" | null>(null);
   const [codeNote, setCodeNote] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -163,6 +181,12 @@ export function MemberPanel({
   const [view, setView] = useState<MemberView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The answer sits under the panel; on a bill its sentence pushes it below the sheet's fold (QA #654), so
+  // an error scrolls into view where the cashier can read it.
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [error]);
   const [camera, setCamera] = useState(false);
   /**
    * QA M1 on #610: the order carries another number already. `confirm`: an unproven one, replaced only
@@ -177,7 +201,9 @@ export function MemberPanel({
   const cameFrom = useRef<HTMLElement | null>(null);
   const cameraSupported = typeof window !== "undefined" && "BarcodeDetector" in window && Boolean(navigator.mediaDevices?.getUserMedia);
   const disabled = busy || locked || !online;
-  const text = memberPanelText(mode);
+  const text = memberPanelText(mode, Boolean(billId));
+  /** The panel's routes: the order's, or the bill's. */
+  const pathOf = (target: string) => (billId ? `table-sessions/${billId}` : `orders/${target}`);
   /** The typed number as the server keeps it, or null while it cannot be one yet. */
   const typedInFull = normalizeMobilePhone(phone.trim());
 
@@ -201,13 +227,14 @@ export function MemberPanel({
   // Paying an order that exists already (M3 on #607): what the server knows of its guest, once.
   const opened = useRef(false);
   useEffect(() => {
-    if (opened.current || !knownOrder || !online) return;
+    const known = billId ? `table-sessions/${billId}` : knownOrder ? `orders/${knownOrder}` : null;
+    if (opened.current || !known || !online) return;
     opened.current = true;
     void api
-      .get<MemberView>(`orders/${knownOrder}/member`)
+      .get<MemberView>(`${known}/member`)
       .then(setView)
       .catch(() => undefined);
-  }, [api, knownOrder, online]);
+  }, [api, knownOrder, billId, online]);
 
   async function run(action: () => Promise<void>) {
     cameFrom.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
@@ -239,15 +266,15 @@ export function MemberPanel({
   /** Puts the number on the order that exists; then shows what the server knows of the order now. */
   async function keep(target: string, typed: string, replace: boolean) {
     try {
-      await api.send("POST", `orders/${target}/customer-phone`, replace ? { phone: typed, replace: true } : { phone: typed }, api.newId());
+      await api.send("POST", `${pathOf(target)}/customer-phone`, replace ? { phone: typed, replace: true } : { phone: typed }, api.newId());
     } catch (e) {
       // Said as what happened to the number, not to a voucher.
-      if (e instanceof CounterApiError && e.isNetwork) throw new Error("Koneksi terputus sebelum nomor tersimpan di pesanan. Tekan Cari lagi.");
+      if (e instanceof CounterApiError && e.isNetwork) throw new Error(`Koneksi terputus sebelum nomor tersimpan di ${billId ? "bill" : "pesanan"}. Tekan Cari lagi.`);
       throw e;
     }
     onNumber?.({ phone: null });
     // The order's number and voucher as they are now, masked (its voucher row stays on screen).
-    setView(await api.get<MemberView>(`orders/${target}/member`).catch(() => null));
+    setView(await api.get<MemberView>(`${pathOf(target)}/member`).catch(() => null));
   }
 
   const focusAfter = (found: CustomerLookup) =>
@@ -308,7 +335,7 @@ export function MemberPanel({
   const sendCode = () =>
     run(async () => {
       const target = await order();
-      const sent = await api.send<{ phone: string; expiresAt: string }>("POST", `orders/${target}/member/code`, { phone: phone.trim() }, api.newId());
+      const sent = await api.send<{ phone: string; expiresAt: string }>("POST", `${pathOf(target)}/member/code`, { phone: phone.trim() }, api.newId());
       setProof("code");
       setCode("");
       setCodeNote(`Kode dikirim ke WhatsApp ${sent.phone}, berlaku sampai ${time(sent.expiresAt)}.`);
@@ -318,7 +345,7 @@ export function MemberPanel({
   const verify = (body: { phone?: string; code?: string; memberToken?: string }) =>
     run(async () => {
       const target = await order();
-      const answer = await api.send<MemberView>("POST", `orders/${target}/member/verify`, body, api.newId());
+      const answer = await api.send<MemberView>("POST", `${pathOf(target)}/member/verify`, body, api.newId());
       // The proved number is the order's now (a member QR's is one the till never sees).
       onNumber?.({ phone: null });
       setView(answer);
@@ -338,7 +365,7 @@ export function MemberPanel({
     void verify({ memberToken: found });
   };
 
-  const refresh = async (target: string) => setView(await api.get<MemberView>(`orders/${target}/member`));
+  const refresh = async (target: string) => setView(await api.get<MemberView>(`${pathOf(target)}/member`));
 
   const command = (name: string, path: string, body: (purchase: string) => unknown) =>
     run(async () => {
@@ -346,7 +373,7 @@ export function MemberPanel({
       const entry = keys.current.get(name) ?? { key: api.newId(), purchase: api.newId() };
       keys.current.set(name, entry);
       try {
-        onOrder(await api.send<{ outstanding: number }>("POST", `orders/${target}/${path}`, body(entry.purchase), entry.key));
+        onOrder(await api.send<{ outstanding: number }>("POST", `${pathOf(target)}/${path}`, body(entry.purchase), entry.key));
         keys.current.delete(name);
       } catch (e) {
         // Refused (not lost): the next tap is a new command.
@@ -357,10 +384,12 @@ export function MemberPanel({
       focusNext.current = ids.applied;
     });
 
-  const remove = (discountId: string) =>
+  const remove = (applied: AppliedVoucher) =>
     run(async () => {
       const target = await order();
-      onOrder(await api.send<{ outstanding: number }>("DELETE", `orders/${target}/discounts/${discountId}`, undefined, api.newId()));
+      // A bill's voucher sits on one of its orders (#611); the amount due is the bill's.
+      const removed = await api.send<{ outstanding: number }>("DELETE", `orders/${applied.orderId ?? target}/discounts/${applied.discountId}`, undefined, api.newId());
+      onOrder(billId ? await api.get<{ outstanding: number }>(`table-sessions/${billId}`) : removed);
       await refresh(target);
       focusNext.current = ids.who;
     });
@@ -370,15 +399,20 @@ export function MemberPanel({
   const onOrderOnly = view && !view.verified ? view : null;
   const shownApplied = member?.applied ?? onOrderOnly?.applied ?? null;
   const proving = !view || Boolean(onOrderOnly);
+  /** What the bill's number earns on (PM rule 8 on #611), once the server said. */
+  const short = view?.bill?.stampMinSpend !== undefined && view.bill.amount < view.bill.stampMinSpend ? rupiah(view.bill.stampMinSpend) : undefined;
+  const earns = view?.bill ? text.billEarns(rupiah(view.bill.amount), view.bill.ownNumber, short) : null;
 
   const appliedRow = shownApplied ? (
     <div id={ids.applied} tabIndex={-1} className="c-member-item c-member-applied">
       <span>
         <strong>{shownApplied.name}</strong>
-        <small>Dipakai di pesanan ini · −{rupiah(shownApplied.amount)}</small>
+        <small>
+          {text.usedHere} · −{rupiah(shownApplied.amount)}
+        </small>
       </span>
       {shownApplied.removable ? (
-        <button type="button" className="c-btn c-btn-ghost" disabled={disabled} aria-label={`Hapus voucher ${shownApplied.name}`} onClick={() => remove(shownApplied.discountId)}>
+        <button type="button" className="c-btn c-btn-ghost" disabled={disabled} aria-label={`Hapus voucher ${shownApplied.name}`} onClick={() => remove(shownApplied)}>
           Hapus
         </button>
       ) : null}
@@ -457,6 +491,7 @@ export function MemberPanel({
               : lookup.state === "new"
                 ? text.newNumber
                 : text.member(`${lookup.name}${lookup.tier ? ` · ${lookup.tier.name}` : ""}`)}
+          {earns && held?.kind !== "proven" && lookup.state !== "off" ? ` ${earns}` : ""}
         </p>
       ) : null}
 
@@ -552,6 +587,7 @@ export function MemberPanel({
       {view?.verified && !view.member ? (
         <p id={ids.verified} tabIndex={-1} className="c-member-note" role="status">
           {text.verifiedNoMember(view.phone)}
+          {earns ? ` ${earns}` : ""}
         </p>
       ) : null}
 
@@ -569,6 +605,7 @@ export function MemberPanel({
               ? `${member.member.stampCard.filled} dari ${member.member.stampCard.perCard} stempel`
               : `${member.member.points.toLocaleString("id-ID")} poin`}
           </p>
+          {earns ? <p className="c-member-note">{earns}</p> : null}
 
           {appliedRow}
 
@@ -631,13 +668,13 @@ export function MemberPanel({
           ) : null}
 
           {/* "Hapus dulu" only beside a Hapus the till shows: not for the guest's own voucher, nor while they pay online (QA N1 on #607). */}
-          {member.applied ? <p className="c-member-note">{member.applied.removable ? "Satu voucher per pesanan. Hapus dulu untuk ganti." : "Satu voucher per pesanan."}</p> : null}
+          {member.applied ? <p className="c-member-note">{member.applied.removable ? `${text.onePer} Hapus dulu untuk ganti.` : text.onePer}</p> : null}
           <p className="c-member-note">Bukti nomor berlaku sampai {time(member.expiresAt)}.</p>
         </div>
       ) : null}
 
       {!online ? <p className="c-member-note">{text.offline}</p> : null}
-      <p className="c-field-error" role="alert">
+      <p ref={errorRef} className="c-field-error" role="alert">
         {error ?? ""}
       </p>
     </section>

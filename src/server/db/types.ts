@@ -159,8 +159,9 @@ export interface CounterMemberProofs {
   membership_id: string | null;
   merchant_id: string;
   method: string;
-  order_id: string;
+  order_id: string | null;
   store_id: string;
+  table_session_id: string | null;
 }
 
 export interface CounterMemberVoucherEvents {
@@ -485,6 +486,7 @@ export interface CrmOrderItems {
 }
 
 export interface CrmOrders {
+  bill_ref: string | null;
   channel: string;
   completed_at: Timestamp | null;
   counted_spend: Generated<Int8>;
@@ -2267,6 +2269,8 @@ export interface TableSessions {
   closed_at: Timestamp | null;
   closed_by: string | null;
   customer_id: string | null;
+  customer_phone: string | null;
+  customer_phone_origin: string | null;
   device_created_at: Timestamp | null;
   device_id: string | null;
   discount_total: Generated<Int8>;

@@ -29,6 +29,7 @@ describe("docs/COUNTER_API.md quotes the code's own sentences", async () => {
     REFUND_PIN_MESSAGE,
     releasedHoldsNote: named(releasedHoldsNote(N)),
     replaceAsk: named(memberPanelText(undefined).replaceAsk(String(N))),
+    billEarns: named(memberPanelText(undefined, true).billEarns("Rp1.111", 0)),
   };
   const doc = readFileSync("docs/COUNTER_API.md", "utf8");
   // A quoted sentence: in double quotes, with a letter and ending on . ! or ?. Request bodies are not sentences.
