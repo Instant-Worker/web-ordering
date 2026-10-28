@@ -272,7 +272,7 @@ export function TableBillExperience() {
   const service = table.service;
   const bill = service?.bill ?? null;
   const unavailable = !entry.table || !entry.tableService?.openBill || table.failure !== null || (service !== null && !service.openBill);
-  const status = bill ? (bill.status === "paid" || bill.outstanding === 0 ? "paid" : bill.paidTotal > 0 ? "partial" : bill.status) : null;
+  const status = bill ? (bill.status === "paid" || bill.status === "closed" || bill.outstanding === 0 ? "paid" : bill.paidTotal > 0 ? "partial" : bill.status) : null;
 
   return (
     <div className="cart-screen bill-screen">

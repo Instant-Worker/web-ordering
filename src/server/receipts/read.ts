@@ -2,6 +2,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { maskPhone } from "@/server/crm/contact";
 import { getGuestOrder, type PlacedGuestOrder } from "@/server/order/place";
+import { keptAmount } from "@/server/payments/settlement";
 import { billOfSession } from "@/server/order/table-service";
 import type { GuestTableBill } from "@/types/ordering";
 
@@ -55,6 +56,15 @@ export async function getReceipt(db: Kysely<DB>, merchantSlug: string, token: st
   const common = { storeName: row.store_name, timeZone: row.timezone, phoneMasked: maskPhone(row.phone) };
 
   if (row.table_session_id) {
+    // A test order (ADR-058) opens no struk page, as for a single order.
+    const test = await db
+      .selectFrom("orders")
+      .select("id")
+      .where("merchant_id", "=", row.merchant_id)
+      .where("id", "=", row.order_id)
+      .where("is_test", "=", true)
+      .executeTakeFirst();
+    if (test) return null;
     const session = await db
       .selectFrom("table_sessions as t")
       .innerJoin("dining_tables as d", "d.id", "t.table_id")
@@ -68,22 +78,30 @@ export async function getReceipt(db: Kysely<DB>, merchantSlug: string, token: st
       billOfSession(db, row.store_id, session.id),
       db
         .selectFrom("payments as p")
-        .innerJoin("merchant_payment_methods as mp", "mp.id", "p.merchant_payment_method_id")
-        .innerJoin("payment_methods as pm", "pm.code", "mp.payment_method_code")
-        .select(["pm.display_name", "p.amount", "p.paid_at"])
-        .where("p.table_session_id", "=", session.id)
+        // A method removed since still leaves its payment on the struk, under a plain label.
+        .leftJoin("merchant_payment_methods as mp", (join) => join.onRef("mp.id", "=", "p.merchant_payment_method_id").on("mp.merchant_id", "=", row.merchant_id))
+        .leftJoin("payment_methods as pm", "pm.code", "mp.payment_method_code")
+        // What the payment keeps after refunds, as Counter counts it; money given back is not shown.
+        .select(["pm.display_name", keptAmount("p").as("kept"), "p.paid_at"])
+        // Paid on the bill itself, or on one of its orders: both count toward the bill's total.
+        .where((eb) =>
+          eb.or([
+            eb("p.table_session_id", "=", session.id),
+            eb("p.order_id", "in", eb.selectFrom("orders as bo").select("bo.id").where("bo.table_session_id", "=", session.id).where("bo.merchant_id", "=", row.merchant_id)),
+          ]),
+        )
         .where("p.status", "=", "paid")
-        .where("mp.merchant_id", "=", row.merchant_id)
         .orderBy("p.paid_at")
         .orderBy("p.created_at")
         .execute(),
     ]);
-    const last = paid.map((p) => p.paid_at).filter((at): at is Date => at !== null).at(-1);
+    const kept = paid.filter((p) => Number(p.kept) > 0);
+    const last = kept.map((p) => p.paid_at).filter((at): at is Date => at !== null).at(-1);
     return {
       kind: "bill",
       bill,
       tableCode: session.code,
-      payments: paid.map((p) => ({ method: p.display_name, amount: Number(p.amount) })),
+      payments: kept.map((p) => ({ method: p.display_name ?? "Pembayaran", amount: Number(p.kept) })),
       paidAt: last ? last.toISOString() : null,
       ...common,
     };

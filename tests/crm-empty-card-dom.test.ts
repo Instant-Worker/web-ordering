@@ -53,4 +53,10 @@ describe("the pages that show it", () => {
     // The invitation is not written out by hand again.
     expect(page).not.toMatch(/crm-card crm-empty/);
   });
+
+  it("Ringkasan's 'Mulai program' link needs crm.write and no branch scope (#627)", () => {
+    const page = readFileSync(`${CRM}/page.tsx`, "utf8");
+    expect(page).toMatch(/const canStartProgram = hasPermission\(access, "crm\.write"\) && !storeScope;/);
+    expect(page).toMatch(/\{canStartProgram && \(\s*<Link href=\{`\$\{base\}\/program`\}/);
+  });
 });

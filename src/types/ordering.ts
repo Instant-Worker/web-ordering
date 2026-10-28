@@ -123,7 +123,7 @@ export interface GuestTableService extends TableServiceOptions {
 
 /** The table's running bill as any guest at the table may see it: no names, phone numbers or payment references. */
 export interface GuestTableBill {
-  status: "open" | "bill_requested" | "paid";
+  status: "open" | "bill_requested" | "paid" | "closed";
   rounds: {
     id: string;
     label: string;

@@ -1,4 +1,4 @@
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
 import { counterReceiptLink, newReceiptToken, receiptBaseUrl, statusPageLink, whatsAppReceiptsAvailable } from "./links";
@@ -35,7 +35,7 @@ export const webReceiptsFollowSetting = () => !FIELD_BY_KEY.get("receipt_channel
  * - The web or QR guest's: the order's own number, when the store sends struks by WhatsApp, within a
  *   day of payment (an order paid late still gets one).
  * - A table bill's (#598): one struk for the whole bill, once it is paid in full, on the first order of
- *   the bill that a guest left a number on (`billCarriedBy`). It links to the bill's page behind a token.
+ *   the bill that a guest left a number on (`billCarrierOf`). It links to the bill's page behind a token.
  */
 export async function dueReceipts(
   db: Kysely<DB>,
@@ -83,7 +83,7 @@ export async function dueReceipts(
   // A bill's struk has no order id of its own to open, so it gets a token row like the cashier's, made
   // here once the bill is paid. Idempotent: the same bill and number always find the same row.
   if (gate === "table_bill") {
-    if (!order.phone || !E164.test(order.phone) || !(await billCarriedBy(db, order)) || !(await guestsOwn())) return [];
+    if (!order.phone || !E164.test(order.phone) || (await billCarrierOf(db, order)) !== order.id || !(await guestsOwn())) return [];
     await db
       .insertInto("order_receipts")
       .values({ merchant_id: order.merchantId, store_id: order.storeId, order_id: order.id, token: newReceiptToken(), phone: order.phone, created_at: options.now })
@@ -106,14 +106,19 @@ export async function dueReceipts(
   return due;
 }
 
+
 /**
- * Whether this order carries its table bill's struk: the bill is paid in full (settled at the counter,
- * or closed after that), and this is the first order on it that a guest left a number on. A number the
+ * The order that carries a table bill's struk, or null: the bill is paid in full (settled at the
+ * counter, or closed after that) and a guest left a valid number on one of its orders. A number the
  * cashier typed, a test order, and an order that did not go ahead or was given back do not count, so a
  * bill never waits on a struk nobody can get.
+ *
+ * The struk belongs to the session, not to an order: once any order of it has a receipt row, that
+ * order stays the carrier. A carrier cancelled and refunded after the bill was paid does not hand the
+ * struk to another guest.
  */
-async function billCarriedBy(db: Kysely<DB>, order: { id: string; merchantId: string; storeId: string; tableSessionId: string | null }): Promise<boolean> {
-  if (!order.tableSessionId) return false;
+export async function billCarrierOf(db: Kysely<DB>, order: { merchantId: string; storeId: string; tableSessionId: string | null }): Promise<string | null> {
+  if (!order.tableSessionId) return null;
   const bill = await db
     .selectFrom("table_sessions")
     .select("id")
@@ -121,7 +126,18 @@ async function billCarriedBy(db: Kysely<DB>, order: { id: string; merchantId: st
     .where("store_id", "=", order.storeId)
     .where("status", "in", BILL_PAID)
     .executeTakeFirst();
-  if (!bill) return false;
+  if (!bill) return null;
+  const existing = await db
+    .selectFrom("order_receipts as r")
+    .innerJoin("orders as o", "o.id", "r.order_id")
+    .select("r.order_id")
+    .where("o.merchant_id", "=", order.merchantId)
+    .where("o.table_session_id", "=", bill.id)
+    .orderBy("r.created_at")
+    .orderBy("r.id")
+    .limit(1)
+    .executeTakeFirst();
+  if (existing) return existing.order_id;
   const first = await db
     .selectFrom("orders")
     .select("id")
@@ -131,6 +147,7 @@ async function billCarriedBy(db: Kysely<DB>, order: { id: string; merchantId: st
     .where("is_test", "=", false)
     .where("source", "in", GUEST_SOURCES)
     .where("customer_phone", "is not", null)
+    .where(sql<boolean>`customer_phone ~ '^\\+[1-9][0-9]{7,14}$'`)
     .where((eb) => eb.or([eb("customer_phone_origin", "is", null), eb("customer_phone_origin", "<>", "cashier")]))
     .where("status", "not in", NO_BILL_STRUK)
     .where("payment_status", "<>", "refunded")
@@ -138,5 +155,5 @@ async function billCarriedBy(db: Kysely<DB>, order: { id: string; merchantId: st
     .orderBy("id")
     .limit(1)
     .executeTakeFirst();
-  return first?.id === order.id;
+  return first?.id ?? null;
 }

@@ -20,7 +20,7 @@ const { createTestPass, recomputeTableSession } = await import("@/server/order/t
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
-const { buildOrderSnapshot, relayOrderEvents } = await import("@/server/crm-bridge");
+const { buildOrderSnapshot, relayOrderEvents, sweepBillReceipts } = await import("@/server/crm-bridge");
 const { applyOrderSnapshot } = await import("@/server/crm/orders");
 const { crmDb } = await import("@/server/crm/db");
 const { getReceipt } = await import("@/server/receipts/read");
@@ -668,7 +668,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       // Nothing about the cashier or the member: no staff name, no points, no full number.
       expect(JSON.stringify(receipt)).not.toMatch(/Budi|6281234567896|points|poin/i);
       expect(await getReceipt(db, "another-merchant", row.token)).toBeNull();
-      expect(await getReceipt(db, "nostro-cafe", `${row.token.slice(0, -1)}x`)).toBeNull();
+      expect(await getReceipt(db, "nostro-cafe", `${row.token.slice(0, -1)}${row.token.endsWith("x") ? "y" : "x"}`)).toBeNull();
       expect(await getReceipt(db, "nostro-cafe", "short")).toBeNull();
     });
   });
@@ -829,7 +829,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         expect(JSON.stringify(receipt)).not.toMatch(/6281234567811|6281234567812|Budi|points|poin/i);
         // Behind the merchant's own address and the exact token, like an order's.
         expect(await getReceipt(db, "another-merchant", row!.token)).toBeNull();
-        expect(await getReceipt(db, "nostro-cafe", `${row!.token.slice(0, -1)}x`)).toBeNull();
+        expect(await getReceipt(db, "nostro-cafe", `${row!.token.slice(0, -1)}${row!.token.endsWith("x") ? "y" : "x"}`)).toBeNull();
         // A bill that is not paid in full has no page, whatever a token says.
         await db.updateTable("table_sessions").set({ status: "bill_requested" }).where("id", "=", session).execute();
         expect(await getReceipt(db, "nostro-cafe", row!.token)).toBeNull();
@@ -887,6 +887,96 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         expect(await receipts(ids[1]!)).toEqual([]);
         // The bill's own struk is the first order's, as before the tap.
         expect(await due(ids)).toEqual([[{ phone: "+6281234567841", link: expect.stringContaining("/struk/") }], []]);
+      });
+
+      it("belongs to the session: a carrier cancelled and refunded after the bill was paid does not hand the struk to another guest", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        const { session, ids } = await bill(["081234567851", "081234567852"]);
+        await payBill(session, 80_000);
+        await due(ids);
+        await relayOrderEvents(db, NOON);
+        expect(await receipts(ids[0]!)).toHaveLength(1);
+        await db.updateTable("orders").set({ status: "cancelled", payment_status: "refunded" }).where("id", "=", ids[0]!).execute();
+        await relayOrderEvents(db, NOON);
+        await sweepBillReceipts(db, NOON);
+        expect((await due(ids))[1]).toEqual([]);
+        expect(await rows(ids[1]!)).toEqual([]);
+        expect(await receipts(ids[1]!)).toEqual([]);
+        expect(await receipts(ids[0]!)).toHaveLength(1);
+      });
+
+      it("skips a number the receipt table would refuse and lets the next guest carry the struk", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        const { session, ids } = await bill(["081234567861", "081234567862"]);
+        await db.updateTable("orders").set({ customer_phone: "0812" }).where("id", "=", ids[0]!).execute();
+        await settleDirect(session, ids);
+        expect(await due(ids)).toEqual([[], [{ phone: "+6281234567862", link: expect.stringContaining("/struk/") }]]);
+      });
+
+      it("reaches a bill paid while WhatsApp was off, once it is on, once, and not after a day", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        vi.stubEnv("CRM_MESSAGE_SENDER", "off");
+        const { session, ids } = await bill(["081234567871", "081234567872"]);
+        await settleDirect(session, ids);
+        expect(await sweepBillReceipts(db, NOON)).toBe(0);
+        expect(await rows(ids[0]!)).toEqual([]);
+        vi.unstubAllEnvs();
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        // A day and an hour later: too late, as for a web order.
+        expect(await sweepBillReceipts(db, new Date(NOON.getTime() + 25 * 3600_000))).toBe(0);
+        expect(await rows(ids[0]!)).toEqual([]);
+        expect(await sweepBillReceipts(db, NOON)).toBeGreaterThanOrEqual(1);
+        expect((await rows(ids[0]!)).map((r) => r.phone)).toEqual(["+6281234567871"]);
+        expect(await receipts(ids[0]!)).toHaveLength(1);
+        // Again: nothing new.
+        await sweepBillReceipts(db, NOON);
+        await relayOrderEvents(db, NOON);
+        expect(await rows(ids[0]!)).toHaveLength(1);
+        expect(await receipts(ids[0]!)).toHaveLength(1);
+        expect(await receipts(ids[1]!)).toEqual([]);
+      });
+
+      it("opens no page for a test order's bill, counts only what payments keep after a refund, and keeps a payment whose method was removed", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        const { session, ids } = await bill(["081234567881"]);
+        await payBill(session, 30_000);
+        await payBill(session, 10_000);
+        await due(ids);
+        const [row] = await rows(ids[0]!);
+        const payments = await db.selectFrom("payments").select(["id", "amount", "merchant_payment_method_id"]).where("table_session_id", "=", session).orderBy("created_at").execute();
+        // 10,000 of the first payment went back; the second was refunded in full.
+        await db.insertInto("refunds").values({ payment_id: payments[0]!.id, table_session_id: session, amount: 10_000, reason: "test", status: "succeeded" }).execute();
+        await db.insertInto("refunds").values({ payment_id: payments[1]!.id, table_session_id: session, amount: 10_000, reason: "test", status: "succeeded" }).execute();
+        const partly = await getReceipt(db, "nostro-cafe", row!.token);
+        if (partly?.kind !== "bill") throw new Error("expected a bill");
+        expect(partly.payments).toEqual([{ method: "Tunai", amount: 20_000 }]);
+        // A payment taken on one of the bill's orders shows too.
+        await db.insertInto("payments").values({ id: randomUUID(), order_id: ids[0]!, merchant_payment_method_id: payments[0]!.merchant_payment_method_id, amount: 5_000, status: "paid", idempotency_key: `t:${randomUUID()}`, paid_at: NOON }).execute();
+        const withOrder = await getReceipt(db, "nostro-cafe", row!.token);
+        if (withOrder?.kind !== "bill") throw new Error("expected a bill");
+        expect(withOrder.payments.map((p) => p.amount)).toEqual([20_000, 5_000]);
+        // A payment whose method is not this merchant's any more keeps its row, under a plain label.
+        const stray = await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "<>", MERCHANT).limit(1).executeTakeFirst();
+        if (stray) {
+          await db.updateTable("payments").set({ merchant_payment_method_id: stray.id }).where("id", "=", payments[0]!.id).execute();
+          const orphan = await getReceipt(db, "nostro-cafe", row!.token);
+          if (orphan?.kind !== "bill") throw new Error("expected a bill");
+          expect(orphan.payments[0]).toEqual({ method: "Pembayaran", amount: 20_000 });
+        }
+      });
+
+      it("opens no page for the bill of a test order", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        const { session, ids } = await bill(["081234567891"]);
+        const pass = await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON);
+        const test = await webOrder("081234567892", { testToken: pass.token });
+        await db.updateTable("orders").set({ source: "qr_table", table_session_id: session, payment_status: "on_bill", customer_phone: "+6281234567892" }).where("id", "=", test).execute();
+        await settleDirect(session, [...ids, test]);
+        await due(ids);
+        const [real] = await rows(ids[0]!);
+        await db.insertInto("order_receipts").values({ merchant_id: MERCHANT, store_id: STORE, order_id: test, token: "t".repeat(32), phone: "+6281234567892" }).execute();
+        expect(await getReceipt(db, "nostro-cafe", "t".repeat(32))).toBeNull();
+        expect(await getReceipt(db, "nostro-cafe", real!.token)).toMatchObject({ kind: "bill" });
       });
 
       it("leaves an order on its own with its status-page struk", async () => {

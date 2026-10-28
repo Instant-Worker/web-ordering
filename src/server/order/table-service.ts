@@ -228,6 +228,11 @@ async function guestBill(db: Kysely<DB>, storeId: string, tableId: string): Prom
   return current ? billOfSession(db, storeId, current.id) : null;
 }
 
+/** A cancelled session is not a bill a guest sees; anything unknown reads as still open. */
+function billStatusOf(status: string): GuestTableBill["status"] {
+  return status === "bill_requested" || status === "paid" || status === "closed" ? status : "open";
+}
+
 /**
  * One bill as the guest reads it, running or closed (the struk of a paid bill opens it after the table
  * is free, #598). A test order is left out: the bill's totals leave it out too (`recomputeTableSession`).
@@ -248,7 +253,7 @@ export async function billOfSession(db: Kysely<DB>, storeId: string, sessionId: 
     }
   }
   return {
-    status: session.status as GuestTableBill["status"],
+    status: billStatusOf(session.status),
     rounds: rounds.map((order) => ({
       id: order.id,
       // The order number the guest saw when ordering, not "#<queue number>" (#387).
