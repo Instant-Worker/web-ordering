@@ -451,7 +451,7 @@ export function MemberPanel({
       {lookup && !member ? (
         <p className="c-member-note" role="status">
           {held?.kind === "proven"
-            ? `${lookup.state === "member" ? `${lookup.name}. ` : ""}${text.provenHeld}${held.current ? ` Nomor di pesanan: ${held.current}.` : ""}`
+            ? `${lookup.state === "member" ? `${lookup.name}. ` : ""}${text.provenHeld}${held.current ? ` ${text.heldNumber(held.current)}` : ""}`
             : lookup.state === "off"
               ? text.off
               : lookup.state === "new"

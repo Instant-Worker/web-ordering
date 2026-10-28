@@ -632,7 +632,8 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
   return run("campaign_scheduled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
-    if (campaign && senderModes()[campaign.channel] === "off") throw new InputError(`${campaign.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung.`);
+    const offMessage = campaign && senderOffMessage(campaign.channel, senderModes());
+    if (offMessage) throw new InputError(`${offMessage} Sementara itu promo bisa disimpan sebagai draf.`);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
