@@ -10,6 +10,10 @@ For any customer-facing page, component, visual system, or UX-flow work, use the
 
 For customer-facing copy, product prose, or documentation, use the installed `no-ai-slop` skill and follow `docs/CONTENT_STANDARDS.md`. Preserve merchant-provided wording where it carries brand voice or factual meaning. Never invent taste claims, ingredients, allergens, provenance, popularity, or urgency.
 
+## Smallest complete change
+
+Write the smallest change that fully solves the task: follow `docs/principles/ponytail.md` (the ponytail ruleset, ADR-078). The rules in `CLAUDE.md` and `docs/principles/` win where they ask for more, such as tests and fixing the whole path of a finding.
+
 ## Safe integration rules
 
 - The menu is owned by the platform and edited in Servana Studio (ADR-007). ESB integration credentials, endpoint details, webhook formats, and capabilities are not yet available. Use a typed adapter and fixture/mock implementation until they are supplied.
