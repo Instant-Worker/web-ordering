@@ -28,19 +28,22 @@ export function TemplateEditor({
   defaultBody,
   defaultChannel,
   defaultSubject = "",
+  defaultPurpose = "marketing",
   draftAction,
 }: {
   variables: readonly Variable[];
   defaultBody: string;
   defaultChannel: "whatsapp" | "email";
   defaultSubject?: string;
+  /** The form's "Tujuan" at first render, so the first paint (and the server's) already knows whether this is a promo. */
+  defaultPurpose?: "marketing" | "transactional";
   draftAction?: (state: DraftState, formData: FormData) => Promise<DraftState>;
 }) {
   const [body, setBody] = useState(defaultBody);
   const [subject, setSubject] = useState(defaultSubject);
   const [channel, setChannel] = useState(defaultChannel);
   // The form's own "Tujuan" select decides whether the subject is a promo's; read from the form, not copied (#676).
-  const [promo, setPromo] = useState(true);
+  const [promo, setPromo] = useState(defaultPurpose === "marketing");
   const root = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const subjectId = useId();

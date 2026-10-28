@@ -89,6 +89,7 @@ function TemplateForm({ slug, template, aiDraft, stamps }: { slug: string; templ
         defaultBody={template?.body ?? "Halo {{nama}}, "}
         defaultChannel={template?.channel ?? "whatsapp"}
         defaultSubject={template?.subject ?? ""}
+        defaultPurpose={template?.purpose ?? "marketing"}
         draftAction={aiDraft ? draftTemplateAction.bind(null, slug) : undefined}
       />
       <SubmitButton>{template ? "Simpan isi pesan" : "Buat isi pesan"}</SubmitButton>

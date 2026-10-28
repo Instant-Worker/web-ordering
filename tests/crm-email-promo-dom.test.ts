@@ -134,6 +134,8 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     expect(host.textContent).not.toContain("Gratis kopi");
     const note = host.querySelector('[role="note"]');
     expect(note?.textContent).toContain("Subjek tersimpan menyebut 'gratis'");
+    // The branch in the name is the sample's: each guest's own last branch is used at send.
+    expect(note?.textContent).toContain("mengikuti cabang terakhir tiap pelanggan");
   });
 
   it("shows the plain subject when the sender's name names a reward too", async () => {

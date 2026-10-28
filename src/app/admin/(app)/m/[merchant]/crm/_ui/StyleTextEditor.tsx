@@ -618,7 +618,7 @@ export function StyleTextEditor({
               {savedOut?.word != null && (
                 <div className="crm-texts-lock" role="note">
                   <strong>Subjek ini diganti saat dikirim karena menyebut &apos;{savedOut.word}&apos;.</strong>{" "}
-                  <span>Email promo keluar dengan subjek &apos;{savedOut.subject}&apos; sampai kata itu diganti.</span>
+                  <span>Email promo keluar dengan subjek seperti &apos;{savedOut.subject}&apos; (nama cabang mengikuti cabang terakhir pelanggan) sampai kata itu diganti.</span>
                 </div>
               )}
 

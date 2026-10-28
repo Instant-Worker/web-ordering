@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TemplateEditor } from "@/app/admin/(app)/m/[merchant]/crm/_ui/TemplateEditor";
 
@@ -19,7 +20,7 @@ afterEach(async () => {
   host?.remove();
 });
 
-async function mount(purpose: "marketing" | "transactional") {
+async function mount(purpose: "marketing" | "transactional", subject = "", seed = true) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -30,7 +31,7 @@ async function mount(purpose: "marketing" | "transactional") {
         "form",
         null,
         createElement("select", { name: "purpose", defaultValue: purpose }, createElement("option", { value: "marketing" }, "Promo"), createElement("option", { value: "transactional" }, "Akun")),
-        createElement(TemplateEditor, { variables: [{ key: "nama", label: "Nama tamu", example: "Rani" }], defaultBody: "Halo {{nama}}, ", defaultChannel: "email", defaultSubject: "" }),
+        createElement(TemplateEditor, { variables: [{ key: "nama", label: "Nama tamu", example: "Rani" }], defaultBody: "Halo {{nama}}, ", defaultChannel: "email", defaultSubject: subject, ...(seed ? { defaultPurpose: purpose } : {}) }),
       ),
     ),
   );
@@ -66,5 +67,21 @@ describe("the campaign form's subject (#676)", () => {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(warning()).toBe("Subjek menyebut 'hadiah'. Ganti kata itu.");
+  });
+
+  it("knows the saved purpose on the first paint: an account template with a word in its subject shows no warning, a promo one does", async () => {
+    await mount("transactional", "Hadiah level baru");
+    expect(warning()).toBeNull();
+    await act(async () => root?.unmount());
+    host.remove();
+    await mount("marketing", "Hadiah level baru");
+    expect(warning()).toBe("Subjek menyebut 'hadiah'. Ganti kata itu.");
+  });
+
+  it("renders the first paint (the server's too) by the saved purpose, before any effect runs", () => {
+    const html = (purpose: "marketing" | "transactional") =>
+      renderToString(createElement(TemplateEditor, { variables: [], defaultBody: "Halo", defaultChannel: "email", defaultSubject: "Hadiah level baru", defaultPurpose: purpose }));
+    expect(html("transactional")).not.toContain("Subjek menyebut");
+    expect(html("marketing")).toContain("Subjek menyebut &#x27;hadiah&#x27;");
   });
 });

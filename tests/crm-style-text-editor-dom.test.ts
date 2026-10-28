@@ -426,7 +426,8 @@ describe("a promo subject that names a reward (#676)", () => {
     await render([text(), email("Diskon buat {{nama}}")]);
     await act(async () => button("Email")!.click());
     expect(lock()).toContain("Subjek ini diganti saat dikirim karena menyebut 'diskon'.");
-    expect(lock()).toContain("subjek 'Kabar dari Nostro Cafe'");
+    expect(lock()).toContain("subjek seperti 'Kabar dari Nostro Cafe'");
+    expect(lock()).toContain("mengikuti cabang terakhir pelanggan");
     expect(subjectInput().getAttribute("aria-invalid")).toBeNull();
   });
 
