@@ -195,6 +195,14 @@ describe("honest copy (#544 points 7 to 10)", () => {
     expect(promoConsentNote(5)).toBe("5 pelanggan belum setuju terima promo, jadi tidak dihitung. Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.");
     // A campaign-only owner cannot record consent, so the note says who can (review of #559).
     expect(promoConsentNote(5, false)).toBe("5 pelanggan belum setuju terima promo, jadi tidak dihitung. Minta staf yang boleh mengubah data pelanggan mencatat persetujuannya.");
+    // Email consent comes only from the guest's own confirmation (ADR-080): no Studio button to point at.
+    for (const canRecord of [true, false]) {
+      const note = promoConsentNote(5, canRecord, "email");
+      expect(note).toBe(
+        "5 pelanggan belum setuju terima promo lewat email, jadi tidak dihitung. Persetujuan ini hanya dari pelanggan sendiri: isi email di Poin saya, centang kotak promo, lalu buka tautan konfirmasinya.",
+      );
+      expect(note).not.toContain("Catat mau terima promo");
+    }
   });
 });
 

@@ -1,13 +1,28 @@
 "use client";
 
-import { Gift, LogOut, QrCode, Sparkles, Ticket, X } from "lucide-react";
+import { Gift, LogOut, Mail, QrCode, Sparkles, Ticket, X } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ServingLoader, ServingSpinner } from "@/components/motion/ServingLoader";
-import { normalizePhone } from "@/lib/contact";
+import { isEmailAddress, normalizePhone } from "@/lib/contact";
+import { EMAIL_CONFIRM_HOURS } from "@/lib/crm/email-optin-text";
 import { formatIdr } from "@/lib/ordering/cart";
 import type { OrderingCopy } from "@/lib/ordering/copy";
-import { fetchLoyalty, fetchMemberQr, identifyMember, loyaltyText, memberReady, redeemMemberReward, signOutMember, verifyMember, type LoyaltyMember, type LoyaltyView } from "@/lib/ordering/loyalty";
+import {
+  fetchLoyalty,
+  fetchMemberQr,
+  identifyMember,
+  loyaltyText,
+  memberReady,
+  redeemMemberReward,
+  requestMemberEmail,
+  signOutMember,
+  stopMemberEmailPromo,
+  verifyMember,
+  type LoyaltyEmail,
+  type LoyaltyMember,
+  type LoyaltyView,
+} from "@/lib/ordering/loyalty";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import { useExit } from "./motion";
@@ -328,6 +343,8 @@ function LoyaltyDialog({ onClose }: { onClose: () => void }) {
               memberQr={() => fetchMemberQr(tenant.slug)}
             />
           ) : null}
+          {/* The optional email (#630): a verified member only, and only where a confirmation email can go. */}
+          {step.kind === "summary" && loyalty?.canSpend && loyalty.member && loyalty.email ? <MemberEmail email={loyalty.email} /> : null}
 
           {error ? <p id="loyalty-error" className="checkout-alert" role="alert">{error}</p> : null}
         </div>
@@ -507,6 +524,156 @@ export function LoyaltySummary({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The optional email in Poin saya (#630, ADR-080). The promo box is separate from WhatsApp and empty by
+ * default; nothing is linked until the guest opens the link in the confirmation email. The answer never
+ * says whether the address belongs to someone else.
+ */
+/** The optional email in Poin saya (#630, ADR-080). Exported for its DOM test. */
+export function MemberEmail({ email }: { email: LoyaltyEmail }) {
+  const { tenant, copy, locale, setLoyalty, showToast } = useOrder();
+  const text = copy.loyalty.email;
+  // "reactivate": "Aktifkan lagi" after promos stopped; the same form, the box empty again (ADR-080).
+  const [editing, setEditing] = useState<false | "edit" | "reactivate">(false);
+  const [address, setAddress] = useState("");
+  const [promo, setPromo] = useState(false);
+  const [busy, setBusy] = useState<"send" | "stop" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const showForm = editing || email.status === "none";
+  const say = (message: string | undefined, fallback: string) => (locale === "id" && message ? message : fallback);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy) return;
+    const typed = address.trim();
+    if (!isEmailAddress(typed)) {
+      setError(text.invalid);
+      return;
+    }
+    setBusy("send");
+    setError(null);
+    const result = await requestMemberEmail(tenant.slug, typed, promo);
+    setBusy(null);
+    if (!result.ok) {
+      setError(result.error.code === "email_unavailable" ? text.unavailable : say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    track("order.email_optin_requested", { promo });
+    setLoyalty(result.value.loyalty);
+    setEditing(false);
+    setAddress("");
+    setPromo(false);
+  }
+
+  async function stop() {
+    if (busy) return;
+    setBusy("stop");
+    setError(null);
+    const result = await stopMemberEmailPromo(tenant.slug);
+    setBusy(null);
+    if (!result.ok) {
+      setError(say(result.error.message, copy.loyalty.failed));
+      return;
+    }
+    track("order.email_promo_stopped", {});
+    setLoyalty(result.value);
+    showToast(text.stopped);
+  }
+
+  return (
+    <section className="loyalty-email" aria-labelledby="loyalty-email-heading">
+      <h3 id="loyalty-email-heading" className="loyalty-summary__heading">
+        <Mail size={17} aria-hidden="true" />
+        {text.heading}
+      </h3>
+      {email.status === "pending" && email.address ? (
+        <>
+          <p className="loyalty-sheet__note">{text.pending(email.address, EMAIL_CONFIRM_HOURS)}</p>
+          {email.wantsPromo ? <p className="loyalty-sheet__note">{text.pendingPromo}</p> : null}
+        </>
+      ) : null}
+      {email.status === "promo" && email.address ? <p className="loyalty-sheet__note">{text.promoOn(email.address)}</p> : null}
+      {email.status === "no_promo" && email.address ? <p className="loyalty-sheet__note">{text.noPromo(email.address)}</p> : null}
+
+      {showForm ? (
+        <form className="loyalty-form" onSubmit={(event) => void submit(event)} noValidate>
+          <p className="loyalty-sheet__note">{editing === "reactivate" ? text.reactivateIntro : text.intro}</p>
+          <label className="text-field">
+            <span>{text.label}</span>
+            <input
+              id="loyalty-email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              maxLength={254}
+              value={address}
+              placeholder={text.placeholder}
+              onChange={(event) => {
+                setAddress(event.target.value);
+                setError(null);
+              }}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "loyalty-email-error" : undefined}
+            />
+          </label>
+          <label className="loyalty-email__consent">
+            <input id="loyalty-email-promo" type="checkbox" checked={promo} onChange={(event) => setPromo(event.target.checked)} />
+            <span>{text.promo}</span>
+          </label>
+          <button className="primary-button" type="submit" disabled={Boolean(busy) || !address.trim()} aria-busy={busy === "send"}>
+            {busy === "send" ? <ServingSpinner /> : null}
+            {text.submit}
+          </button>
+          {editing ? (
+            <div className="loyalty-form__links">
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => {
+                  setEditing(false);
+                  setPromo(false);
+                  setError(null);
+                }}
+              >
+                {text.cancel}
+              </button>
+            </div>
+          ) : null}
+        </form>
+      ) : (
+        <div className="loyalty-form__links">
+          <button className="text-button" type="button" onClick={() => setEditing("edit")} disabled={Boolean(busy)}>
+            {email.status === "pending" ? text.change : text.changeEmail}
+          </button>
+          {email.status === "no_promo" ? (
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                setPromo(false);
+                setEditing("reactivate");
+              }}
+              disabled={Boolean(busy)}
+            >
+              {text.reactivate}
+            </button>
+          ) : null}
+          {email.status === "promo" ? (
+            <button className="text-button" type="button" onClick={() => void stop()} disabled={Boolean(busy)} aria-busy={busy === "stop"}>
+              {text.stop}
+            </button>
+          ) : null}
+        </div>
+      )}
+      {error ? (
+        <p id="loyalty-email-error" className="checkout-alert" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

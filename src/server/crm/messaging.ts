@@ -1605,7 +1605,7 @@ async function sendBlockedReason(
 }
 
 /** The footer identity: the store the customer last ordered at, else the oldest active store (#535). */
-async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: string, customerId: string): Promise<EmailIdentity> {
+export async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: string, customerId: string): Promise<EmailIdentity> {
   if (!info) return { senderName: UNKNOWN_SENDER_NAME, address: null, contact: null };
   const last = await db
     .selectFrom("crm_orders")

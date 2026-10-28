@@ -135,10 +135,14 @@ export function promoChipLabel(group: { label: string; audience: number; heldOut
 /**
  * Who the count leaves out because they never agreed to receive promos (#544 point 10), or null when
  * nobody is. Consent is recorded per customer, so the sentence says where, or, for staff who may not
- * record it, who can (review of #559).
+ * record it, who can (review of #559). Email promo consent comes only from the guest's own confirmation
+ * in Poin saya (ADR-080), so its sentence names no Studio button (#605 passes "email").
  */
-export function promoConsentNote(noConsent: number, canRecord = true): string | null {
+export function promoConsentNote(noConsent: number, canRecord = true, channel: "whatsapp" | "email" = "whatsapp"): string | null {
   if (noConsent <= 0) return null;
+  if (channel === "email") {
+    return `${count(noConsent)} pelanggan belum setuju terima promo lewat email, jadi tidak dihitung. Persetujuan ini hanya dari pelanggan sendiri: isi email di Poin saya, centang kotak promo, lalu buka tautan konfirmasinya.`;
+  }
   const left = `${count(noConsent)} pelanggan belum setuju terima promo, jadi tidak dihitung.`;
   return canRecord
     ? `${left} Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.`

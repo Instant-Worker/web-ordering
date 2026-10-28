@@ -305,6 +305,26 @@ export interface CrmEmailEvents {
   received_at: Generated<Timestamp>;
 }
 
+export interface CrmEmailOptins {
+  address: string;
+  attempts: Generated<number>;
+  confirmed_at: Timestamp | null;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  provider_message_id: string | null;
+  replaced_at: Timestamp | null;
+  requested_at: Generated<Timestamp>;
+  send_after: Generated<Timestamp>;
+  sent_at: Timestamp | null;
+  skipped_reason: string | null;
+  source: string;
+  text_version: string;
+  token_hash: string;
+  wants_promo: boolean;
+}
+
 export interface CrmEmailSuppressions {
   address_hash: string;
   created_at: Generated<Timestamp>;
@@ -2354,6 +2374,7 @@ export interface DB {
   crm_customer_affinities: CrmCustomerAffinities;
   crm_customers: CrmCustomers;
   crm_email_events: CrmEmailEvents;
+  crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
   crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;

@@ -9,7 +9,8 @@ import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
 import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
-import { contactFor } from "@/server/crm/contact";
+import { contactFor, maskStaffEmail } from "@/server/crm/contact";
+import { EMAIL_STATUS_LABELS, emailOptInStatus, emailStatusKind, emailStatusNote } from "@/server/crm/email-optin";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
 import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
@@ -87,7 +88,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const canWrite = hasPermission(access, "crm.write");
   const canAdjust = hasPermission(access, "crm.points_adjust");
   const erased = customer.status === "erased";
-  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays, loyalty] = await Promise.all([
+  const [orders, ledger, vouchers, messages, interests, programs, stores, menu, capDays, loyalty, email] = await Promise.all([
     listCustomerOrders(crm, merchantId, customerId, 15, storeScope),
     listLedger(crm, merchantId, customerId, 15),
     listCustomerVouchers(crm, merchantId, customerId),
@@ -99,6 +100,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
     promoCapDays(crm, merchantId),
     // Not readProgram: the layout's row may not exist yet on a first visit (#575).
     ensureMerchantProgram(db, merchantId),
+    emailOptInStatus(crm, merchantId, customerId, now),
   ]);
   // Stamp mode (#405) names the same ledger in stempel.
   const mode = loyalty?.mode ?? DEFAULT_PROGRAM.mode;
@@ -111,6 +113,14 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
   const progress = customer.nextTier ? customer.windowSpend / customer.nextTier.minSpend : 1;
   const consent = (channel: "whatsapp" | "email") => customer.consents.find((c) => c.channel === channel);
   const hasChannel = (kind: "phone" | "email") => customer.identities.some((i) => i.kind === kind);
+  // Email promo status (#630, ADR-080): belum dikonfirmasi / aktif / berhenti, from the double opt-in.
+  const emailKind = emailStatusKind(email);
+  const emailState = EMAIL_STATUS_LABELS[emailKind];
+  const emailNote = emailStatusNote(email, {
+    show: (address) => (view === "full" ? address : maskStaffEmail(address)),
+    date: formatDate,
+    dateTime: formatDateTime,
+  });
   // The store of the last visit is named only when the latest completed order shown is that visit.
   const lastCompleted = orders.find((o) => o.status === "completed");
   const lastStoreName =
@@ -388,6 +398,28 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
             {(["whatsapp", "email"] as const).map((channel) => {
               const current = consent(channel);
               const available = hasChannel(channel === "whatsapp" ? "phone" : "email");
+              if (channel === "email") {
+                return (
+                  <div key={channel} className="crm-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
+                    <span>
+                      <strong>Mau terima promo lewat email</strong>{" "}
+                      <span className="crm-status" data-tone={emailState.tone}>
+                        {emailState.label}
+                      </span>
+                      <br />
+                      <small className="admin-muted">{emailNote}</small>
+                    </span>
+                    {/* Studio only records a stop: email promos need the guest's own confirmation (ADR-080). */}
+                    {canWrite && current?.granted && !erased && (
+                      <ActionForm action={setConsentAction.bind(null, slug, customerId)} announceSaved={false}>
+                        <input type="hidden" name="channel" value="email" />
+                        <input type="hidden" name="granted" value="false" />
+                        <SubmitButton variant="quiet">Catat tidak mau terima promo</SubmitButton>
+                      </ActionForm>
+                    )}
+                  </div>
+                );
+              }
               return (
                 <div key={channel} className="crm-toolbar" style={{ justifyContent: "space-between", alignItems: "center" }}>
                   <span>

@@ -16,7 +16,7 @@ type Env = Record<string, string | undefined>;
  */
 
 export type UnsubscribeAction = "withdraw" | "undo";
-export type UnsubscribeVia = "one_click" | "page" | "complaint";
+export type UnsubscribeVia = "one_click" | "page" | "complaint" | "poin_saya";
 
 export interface UnsubscribeState {
   merchantId: string;
@@ -102,7 +102,7 @@ export async function applyConsentRequest(
   if (change) {
     await trx
       .insertInto("crm_consents")
-      .values({ merchant_id: merchantId, customer_id: customerId, channel, purpose: "marketing", granted: action === "undo", source: "unsubscribe", recorded_at: now })
+      .values({ merchant_id: merchantId, customer_id: customerId, channel, purpose: "marketing", granted: action === "undo", source: via === "poin_saya" ? "poin_saya" : "unsubscribe", recorded_at: now })
       .execute();
   }
   await trx.insertInto("crm_unsubscribe_log").values({ merchant_id: merchantId, customer_id: customerId, channel, action, via, changed: change, created_at: now }).execute();
@@ -129,7 +129,7 @@ export async function changeConsentByToken(
   db: CrmConn,
   token: string,
   action: UnsubscribeAction,
-  via: Exclude<UnsubscribeVia, "complaint">,
+  via: Extract<UnsubscribeVia, "one_click" | "page">,
   now: Date,
   env: Env = process.env,
 ): Promise<UnsubscribeState | null> {

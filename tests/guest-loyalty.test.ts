@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
-import { identifyCustomer } from "@/server/crm/customers";
+import { identifyCustomer, recordConsent } from "@/server/crm/customers";
 import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, readGuestSession, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
@@ -55,7 +55,8 @@ function pauseNextSessionRead() {
 
 const { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { runCrmTick } = await import("@/server/crm-bridge");
-const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, verifyGuest } = await import("@/server/order/loyalty");
+const { GuestLoyaltyError, identifyGuest, issueGuestMemberQr, loyaltyView, MEMBER_QR_REFRESH_SECONDS, redeemGuestReward, requestGuestEmail, sendDueEmailConfirmations, stopGuestEmailPromo, verifyGuest } = await import("@/server/order/loyalty");
+const { confirmEmailOptIn } = await import("@/server/crm/email-optin");
 const { MEMBER_TOKEN_TTL_SECONDS, redeemMemberToken } = await import("@/server/crm/members");
 const { loadSenderNames } = await import("@/server/crm-bridge");
 const { senderNameFor } = await import("@/server/crm/sender-names");
@@ -863,5 +864,116 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       });
     });
 
+  });
+
+  describe("the optional email in Poin saya (#630, ADR-080)", () => {
+    const env = { SITE_URL: "https://servana.example.id", CRM_UNSUBSCRIBE_SECRET: "uji-rahasia-tanda-tangan-crm-630-panjangnya-cukup" };
+    const mailbox = new FakeMessageSender({ channels: ["email"] });
+    const linkOf = () => /(seo_[A-Za-z0-9_-]{43})/.exec(mailbox.sent.at(-1)!.body)![1];
+    /** The request, then the send job the route runs after its answer (ADR-080). */
+    const ask = async (token: string, email: unknown, promo: unknown, now = NOON, sender: MessageSender | null = mailbox, envFor: Record<string, string> = env) => {
+      const answer = await requestGuestEmail(db, SLUG, TAKEAWAY, token, { email, promo, ip: nextIp() }, sender, now, envFor);
+      await sendDueEmailConfirmations(db, sender, now, envFor);
+      return answer;
+    };
+    const view = (token: string, now = NOON) => loyaltyView(db, SLUG, TAKEAWAY, token, true, now, true);
+
+    it("is offered only to a verified member, and only where a confirmation email can go", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      expect((await view(token)).email).toEqual({ status: "none", address: null });
+      expect((await loyaltyView(db, SLUG, TAKEAWAY, token, true, NOON, false)).email).toBeNull();
+      // A number without a member yet, and a number signed in without a code, get no email field.
+      const stranger = await signIn(nextPhone());
+      expect((await view(stranger)).email).toBeNull();
+      expect(await loyaltyError(ask(stranger, "baru@contoh.id", true))).toMatchObject({ code: "not_found" });
+      await saveProgram(crm, MERCHANT, { ...PROGRAM_DEFAULTS, redeemRequiresVerified: false });
+      const typed = nextPhone();
+      await member(typed);
+      const unverified = await identifyGuest(db, SLUG, TAKEAWAY, { phone: typed, ip: nextIp() }, whatsapp, NOON);
+      if (unverified.state !== "signed_in") throw new Error("expected a session without a code");
+      expect((await view(unverified.token)).email).toBeNull();
+      expect(await loyaltyError(ask(unverified.token, "rani@contoh.id", true))).toMatchObject({ code: "verification_required" });
+      // No email sender, or no https page for the link.
+      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, whatsapp))).toMatchObject({ code: "email_unavailable" });
+      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, mailbox, { ...env, SITE_URL: "http://servana.example.id" }))).toMatchObject({ code: "email_unavailable" });
+      // Nor without the secret the link's token is signed with.
+      expect(await loyaltyError(ask(token, "rani@contoh.id", true, NOON, mailbox, { SITE_URL: env.SITE_URL }))).toMatchObject({ code: "email_unavailable" });
+    });
+
+    it("validates the email and the promo box at the boundary", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      for (const email of ["", "bukan-email", "a@b", "x@y..id", "<b>x</b>@b.id", 42, null, `${"a".repeat(250)}@contoh.id`]) {
+        expect(await loyaltyError(ask(token, email, false))).toMatchObject({ code: "invalid_input", details: { field: "email" } });
+      }
+      for (const promo of ["true", 1, null, undefined]) {
+        expect(await loyaltyError(ask(token, "rani@contoh.id", promo))).toMatchObject({ code: "invalid_input", details: { field: "promo" } });
+      }
+    });
+
+    it("asks for a confirmation, shows it waiting, and turns promos on only after the press; WhatsApp consent stays", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone);
+      await recordConsent(crm, MERCHANT, customerId, "whatsapp", false, "checkout", null, NOON);
+      const token = await signIn(phone);
+      // The answer never waits on the provider: nothing is sent until the job runs after it.
+      const sentBefore = mailbox.sent.length;
+      const answer = await requestGuestEmail(db, SLUG, TAKEAWAY, token, { email: "  Rani.Putri@Contoh.ID ", promo: true, ip: nextIp() }, mailbox, NOON, env);
+      expect(mailbox.sent).toHaveLength(sentBefore);
+      expect(answer.address).toBe("ra***@contoh.id");
+      await sendDueEmailConfirmations(db, mailbox, NOON, env);
+      expect(mailbox.sent.at(-1)!.to).toBe("rani.putri@contoh.id");
+      expect((await view(token)).email).toEqual({ status: "pending", address: "ra***@contoh.id", wantsPromo: true });
+      expect(await confirmEmailOptIn(crm, linkOf(), minutes(5))).toMatchObject({ state: "confirmed" });
+      expect((await view(token, minutes(6))).email).toEqual({ status: "promo", address: "ra***@contoh.id" });
+      await stopGuestEmailPromo(db, SLUG, TAKEAWAY, token, nextIp(), minutes(7));
+      expect((await view(token, minutes(8))).email).toEqual({ status: "no_promo", address: "ra***@contoh.id" });
+      // The stop is recorded as Poin saya's, not as an unsubscribe link (Hermes on #649).
+      const emailConsent = await db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).where("channel", "=", "email").orderBy("id").execute();
+      expect(emailConsent).toEqual([
+        { granted: true, source: "email_confirm" },
+        { granted: false, source: "poin_saya" },
+      ]);
+      const whatsappConsent = await db.selectFrom("crm_consents").select(["granted", "source"]).where("customer_id", "=", customerId).where("channel", "=", "whatsapp").execute();
+      expect(whatsappConsent).toEqual([{ granted: false, source: "checkout" }]);
+    });
+
+    it("says a waiting link was asked without promos, so Poin saya does not promise them (#665)", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      await ask(token, "tanpa.promo@contoh.id", false);
+      expect((await view(token)).email).toEqual({ status: "pending", address: "ta***@contoh.id", wantsPromo: false });
+    });
+
+    it("answers another member's address exactly like a free one", async () => {
+      const ownerPhone = nextPhone();
+      await member(ownerPhone);
+      const ownerToken = await signIn(ownerPhone);
+      await ask(ownerToken, "dipakai@contoh.id", true);
+      await confirmEmailOptIn(crm, linkOf(), minutes(1));
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      const sent = mailbox.sent.length;
+      const taken = await ask(token, "dipakai@contoh.id", true, minutes(2));
+      const free = await ask(token, "bebas@contoh.id", true, minutes(3));
+      expect(Object.keys(taken)).toEqual(Object.keys(free));
+      expect(taken.address).toBe("di***@contoh.id");
+      expect(mailbox.sent).toHaveLength(sent + 1);
+      expect((await view(token, minutes(2))).email?.status).toBe("pending");
+    });
+
+    it("limits confirmation requests per number", async () => {
+      const phone = nextPhone();
+      await member(phone);
+      const token = await signIn(phone);
+      for (let i = 0; i < 5; i++) await ask(token, `coba${i}@contoh.id`, i % 2 === 0, minutes(i));
+      expect(await loyaltyError(ask(token, "coba9@contoh.id", true, minutes(6)))).toMatchObject({ code: "rate_limited" });
+      expect(await ask(token, "coba9@contoh.id", true, minutes(70))).toMatchObject({ address: "co***@contoh.id" });
+    });
   });
 });

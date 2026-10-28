@@ -89,6 +89,8 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.loyalty_signed_in` | `verified` | A guest signs in with their number, with a WhatsApp code (`verified: true`) or without one where the programme does not ask for it. The number and the code are never sent. |
 | `order.voucher_chosen` | `source` (`wallet`, `typed`) | A voucher is picked from the points sheet or typed at checkout. The code is never sent. |
 | `order.reward_redeemed` | `points_spent` | A guest trades points for a reward voucher. |
+| `order.email_optin_requested` | `promo` | A verified member asks for an email confirmation link in Poin saya, with the promo box ticked or not (#630). The address is never sent. |
+| `order.email_promo_stopped` | none | A member stops email promos from Poin saya (#630). |
 
 Page views (`$pageview`, `$pageleave`) and, when autocapture is on in the PostHog project, masked clicks (`$autocapture`) are sent by PostHog itself.
 
@@ -198,7 +200,7 @@ Background work:
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
+| `crm.tick_completed` | `relayed`, `relay_failed`, `released_point_holds`, `released_voucher_holds`, `expired_points`, `expired_vouchers`, `campaigns_run`, `campaign_messages`, `automation_messages`, `sent`, `failed`, `waiting`, `nightly_merchants`, `owner_summaries_built`, `owner_summaries_sent`, `failed_steps` | Each minute's tick finished. `owner_summaries_built` and `owner_summaries_sent` count the owner's daily summaries made and WhatsApp messages of the summary sent (ADR-054). `waiting` counts messages kept queued until the set-up is finished (an email promo without its unsubscribe link). `sent` and `failed` include the confirmation emails from Poin saya (#630, ADR-080). `status_checked` and `status_updated` were dropped on 2026-10-21 (#585): no provider is polled for delivery status (ADR-035 as amended), so both were always 0. |
 | `crm.tick_skipped` | `reason` (`flag_off`) | The `crm-background-jobs` flag paused the tick. |
 | `crm.whatsapp_inbound` | `outcome`, `status`, `reply` | OpenWA's inbound webhook answered a call (ADR-065, ADR-073). `outcome` is what it decided: `activated`, `promo_stopped` (a BERHENTI, STOP or STOP PROMO reply, ADR-071; `reply` then says whether its answer was `sent`, `failed` or had `no_sender`), `not_keyword`, `not_locked`, `ambiguous`, `unknown_merchant`, `other_channel`, `not_customer`, `unrecognised`, `duplicate`, `unauthorized`, `not_configured`, or `ignored` (an OpenWA delivery ack or session event). The message, the number and the merchant are not sent. Counting by `outcome` shows whether the first real OpenWA message was read. |
 

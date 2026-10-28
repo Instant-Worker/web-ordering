@@ -58,14 +58,14 @@ export interface FooterParts {
  * The footer as parts, so the plain-text email here and the HTML layout designed separately show the
  * same identity, reason and link. Every part is one line of plain text; HTML must escape it.
  */
-export function footerParts(input: { purpose: MessagePurpose; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null }): FooterParts {
+export function footerParts(input: { purpose: MessagePurpose; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null; reason?: string | null }): FooterParts {
   const name = oneLine(input.identity.senderName) || "kami";
   const identity = [name, oneLine(input.identity.address), oneLine(input.identity.contact)].filter(Boolean);
   if (input.purpose === "marketing") {
     if (!input.unsubscribe) throw new Error("Email promo wajib punya tautan berhenti langganan.");
     return { identity, reason: `Kamu menerima email ini karena setuju menerima promo dari ${name} lewat email.`, unsubscribePage: input.unsubscribe.page };
   }
-  return { identity, reason: `Email ini dikirim karena kamu pelanggan ${name}.`, unsubscribePage: null };
+  return { identity, reason: oneLine(input.reason, 300) || `Email ini dikirim karena kamu pelanggan ${name}.`, unsubscribePage: null };
 }
 
 /** The headers a promo needs (RFC 8058); none for an account email. */
@@ -76,7 +76,7 @@ export function unsubscribeHeaders(purpose: MessagePurpose, unsubscribe: Unsubsc
 }
 
 /** The plain-text email: the body, then the footer after the "-- " signature separator mail apps fold away. */
-export function buildEmail(input: { purpose: MessagePurpose; body: string; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null }): BuiltEmail {
+export function buildEmail(input: { purpose: MessagePurpose; body: string; identity: EmailIdentity; unsubscribe: UnsubscribeLinks | null; reason?: string | null }): BuiltEmail {
   const footer = footerParts(input);
   const lines = [...footer.identity, footer.reason, ...(footer.unsubscribePage ? [`Berhenti terima email promo: ${footer.unsubscribePage}`] : [])];
   return { text: `${input.body.trimEnd()}\n\n-- \n${lines.join("\n")}`, headers: unsubscribeHeaders(input.purpose, input.unsubscribe) };
@@ -125,10 +125,18 @@ export function composeEmail(input: {
    * staff, so the unsubscribe words show without a link and without the one-click headers.
    */
   sample?: boolean;
+  /**
+   * An account email's own button, such as the link that confirms an address (#630). The HTML shows the
+   * button (and `fallback`, a small link); the text part, which has no button, ends the body with the url.
+   */
+  button?: { label: string; url: string; note?: string | null; fallback?: string | null } | null;
+  /** An account email's own footer reason in place of the default "pelanggan" line (#630: the address may not be a customer's yet). */
+  reason?: string | null;
 }): ComposedEmail {
   const purpose = input.purpose === "marketing" ? "marketing" : "transactional";
   // The text part shows *x* as plain words; only the HTML can make them bold (#599 S4).
-  const plain = whatsAppRuns(input.body).map((run) => run.text).join("");
+  const words = whatsAppRuns(input.body).map((run) => run.text).join("");
+  const plain = input.button ? `${words.trimEnd()}\n\n${input.button.label}: ${input.button.url}` : words;
   let built: BuiltEmail;
   let footer: FooterParts;
   if (input.sample && purpose === "marketing" && !input.unsubscribe) {
@@ -144,7 +152,7 @@ export function composeEmail(input: {
     subject: input.subject,
     body: input.body,
     reward: input.reward ?? null,
-    button: purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null,
+    button: input.button ?? (purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null),
     footer,
     purpose,
     sample: input.sample,

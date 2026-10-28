@@ -95,6 +95,9 @@ export type EventCatalog = {
   "order.loyalty_signed_in": { verified: boolean };
   "order.voucher_chosen": { source: "wallet" | "typed" };
   "order.reward_redeemed": { points_spent: number };
+  /** The optional email in Poin saya (#630). The address is never sent. */
+  "order.email_optin_requested": { promo: boolean };
+  "order.email_promo_stopped": Record<string, never>;
   // Servana Order (server)
   "order.order_saved": { order_id: string; merchant_slug: string; channel: string; payment_status: string; item_count: number; total_rupiah: number; replay: boolean; test: boolean };
   "order.order_refused": { merchant_slug: string; error_code: string };

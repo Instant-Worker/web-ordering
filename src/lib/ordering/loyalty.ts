@@ -57,6 +57,16 @@ export interface LoyaltyView {
   /** How the programme rewards visits; points when absent (#405). */
   mode?: "points" | "stamps";
   stampsPerCard?: number;
+  /** The optional email of a verified member (#630), masked; absent or null where the sheet offers none. */
+  email?: LoyaltyEmail | null;
+}
+
+/** `pending` waits for the link in the confirmation email; `promo` gets email promos; `no_promo` has an address without them. */
+export interface LoyaltyEmail {
+  status: "none" | "pending" | "promo" | "no_promo";
+  address: string | null;
+  /** Only on `pending`: whether the promo box was ticked for the link still to open (#665). */
+  wantsPromo?: boolean;
 }
 
 export type IdentifyAnswer = { state: "code_sent"; phone: string; expiresAt: string } | { state: "signed_in"; loyalty: LoyaltyView };
@@ -112,6 +122,19 @@ export function fetchMemberQr(slug: string) {
     expiresAt: String(json.expiresAt),
     refreshInSeconds: Number(json.refreshInSeconds),
   }));
+}
+
+/** Asks for a confirmation link to `email` (#630); `promo` is the separate promo box. */
+export function requestMemberEmail(slug: string, email: string, promo: boolean) {
+  return call<{ address: string; loyalty: LoyaltyView }>(`${base(slug)}/email`, { method: "POST", body: JSON.stringify({ email, promo }) }, (json) => ({
+    address: String((json.email as { address?: unknown } | undefined)?.address ?? ""),
+    loyalty: json.loyalty as LoyaltyView,
+  }));
+}
+
+/** "Berhenti terima promo email" (#630). */
+export function stopMemberEmailPromo(slug: string) {
+  return call<LoyaltyView>(`${base(slug)}/email`, { method: "DELETE" }, (json) => json.loyalty as LoyaltyView);
 }
 
 export function signOutMember(slug: string) {
