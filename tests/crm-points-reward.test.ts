@@ -152,7 +152,7 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     });
     expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id, startsAt: starts });
     await expect(addPointsReward(crm, menu.merchantId, { dishId: menu.dishes.Croissant.id, pointsCost: 50 }, names(menu), NOW)).rejects.toThrow(/Sudah ada hadiah poin/);
-    expect(read(`${CRM_UI}/_lib/reward.ts`)).toContain("scheduledFrom");
+    expect(read(`${CRM_UI}/_lib/reward.ts`)).toContain("startsOn");
     expect(read(`${CRM_UI}/_ui/PointsReward.tsx`)).toContain("dijadwalkan mulai");
   });
 
