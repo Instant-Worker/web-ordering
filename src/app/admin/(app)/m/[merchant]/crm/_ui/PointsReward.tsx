@@ -27,10 +27,9 @@ export interface RewardCard {
  */
 export function PointsReward({ slug, card, scheduledFrom, vouchersHref }: { slug: string; card: RewardCard | null; /** The start date of a points reward that is saved but not started yet. */ scheduledFrom?: string | null; vouchersHref: string }) {
   const headingId = useId();
-  const initial = initialRewardForm(card);
-  const [dishId, setDishId] = useState(initial.dishId);
+  const [dishId, setDishId] = useState(() => initialRewardForm(card).dishId);
   const [other, setOther] = useState(false);
-  const [points, setPoints] = useState(initial.points);
+  const [points, setPoints] = useState(() => initialRewardForm(card).points);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [pending, start] = useTransition();

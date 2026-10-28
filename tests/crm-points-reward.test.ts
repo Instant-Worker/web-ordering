@@ -156,6 +156,21 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     expect(read(`${CRM_UI}/_ui/PointsReward.tsx`)).toContain("dijadwalkan mulai");
   });
 
+  it("prefers the reward that is live today over an older one that starts later", async () => {
+    const menu = await saved("hadiah-k");
+    const base = {
+      discountType: "free_dish" as const, value: 0, maxDiscount: null, minSpend: 0, storeIds: null, channels: null, sharedCode: null, validDays: 30, endsAt: null,
+      usageLimit: null, perCustomerLimit: 1, pointsCost: 50, minTierRank: 0, isActive: true,
+    };
+    const later = new Date(NOW.getTime() + 7 * 86_400_000);
+    await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Gratis Americano", freeDishId: menu.dishes.Americano.id, startsAt: later });
+    const live = await saveVoucherProgram(crm, menu.merchantId, null, { ...base, name: "Gratis Croissant", freeDishId: menu.dishes.Croissant.id, startsAt: null });
+    expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id: live, startsAt: null });
+    // Once only the scheduled one is left, it is the one named.
+    await crm.updateTable("crm_voucher_programs").set({ is_active: false }).where("id", "=", live).execute();
+    expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ startsAt: later });
+  });
+
   it("is a reward a guest sees at the store and a member can redeem with points, as at the till", async () => {
     const menu = await saved("hadiah-h");
     const added = await addPointsReward(crm, menu.merchantId, { dishId: menu.dishes["Kopi Susu"].id, pointsCost: 50 }, names(menu), NOW);

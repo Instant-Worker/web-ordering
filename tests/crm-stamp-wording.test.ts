@@ -59,8 +59,8 @@ describe("Poin & hadiah follows the mode picked in the form (#587 items 4 and 7,
     expect(css).toMatch(/\.crm-program-page \{\s*display: contents;/);
   });
 
-  it("says where a points reward is made, until points mode has its own field (#558)", () => {
-    expect(page).toMatch(/className="admin-muted crm-points-only">\s*Hadiah yang ditukar dengan poin dibuat di <Link href=\{`\$\{base\}\/vouchers`\}>Voucher<\/Link>/);
+  it("says where more points rewards are made, now that \"Tambah hadiah\" adds the first (#558)", () => {
+    expect(page).toMatch(/className="admin-muted crm-points-only">\s*Hadiah tambahan yang ditukar dengan poin dibuat di <Link href=\{`\$\{base\}\/vouchers`\}>Voucher<\/Link>/);
   });
 });
 

@@ -25,6 +25,8 @@ export async function activePointsReward(db: CrmConn, merchantId: string, now = 
     .where("is_active", "=", true)
     .where("is_one_off", "=", false)
     .where((eb) => eb.or([eb("ends_at", "is", null), eb("ends_at", ">", now)]))
+    // A reward that is live today comes before one that starts later, so the page never calls a running reward "scheduled".
+    .orderBy(sql`(starts_at IS NOT NULL AND starts_at > ${now})`)
     .orderBy("created_at")
     .limit(1)
     .executeTakeFirst();
