@@ -1,4 +1,4 @@
-import { sql, type Kysely } from "kysely";
+import { sql, type Kysely, type SelectQueryBuilder } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
 import { counterReceiptLink, newReceiptToken, receiptBaseUrl, statusPageLink, whatsAppReceiptsAvailable } from "./links";
@@ -144,16 +144,25 @@ export async function billCarrierOf(db: Kysely<DB>, order: { merchantId: string;
     .where("merchant_id", "=", order.merchantId)
     .where("store_id", "=", order.storeId)
     .where("table_session_id", "=", bill.id)
-    .where("is_test", "=", false)
-    .where("source", "in", GUEST_SOURCES)
-    .where("customer_phone", "is not", null)
-    .where(sql<boolean>`customer_phone ~ '^\\+[1-9][0-9]{7,14}$'`)
-    .where((eb) => eb.or([eb("customer_phone_origin", "is", null), eb("customer_phone_origin", "<>", "cashier")]))
-    .where("status", "not in", NO_BILL_STRUK)
-    .where("payment_status", "<>", "refunded")
+    .$call(canCarryBillStruk)
     .orderBy("placed_at")
     .orderBy("id")
     .limit(1)
     .executeTakeFirst();
   return first?.id ?? null;
+}
+
+/**
+ * The orders that can carry a table bill's struk: a real guest order (web or QR) with a valid number the
+ * guest gave, that went ahead and was not given back. The one definition for `billCarrierOf` and the
+ * CRM tick's sweep, so they cannot drift apart. Apply it to `selectFrom("orders")`, unaliased.
+ */
+export function canCarryBillStruk<O>(qb: SelectQueryBuilder<DB, "orders", O>): SelectQueryBuilder<DB, "orders", O> {
+  return qb
+    .where("orders.is_test", "=", false)
+    .where("orders.source", "in", GUEST_SOURCES)
+    .where(sql<boolean>`orders.customer_phone ~ '^\\+[1-9][0-9]{7,14}$'`)
+    .where((eb) => eb.or([eb("orders.customer_phone_origin", "is", null), eb("orders.customer_phone_origin", "<>", "cashier")]))
+    .where("orders.status", "not in", NO_BILL_STRUK)
+    .where("orders.payment_status", "<>", "refunded");
 }

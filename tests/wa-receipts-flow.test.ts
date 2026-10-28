@@ -978,6 +978,26 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         expect((await rows(some.ids[0]!)).map((r) => r.phone)).toEqual(["+6281234567899"]);
       }, 180_000);
 
+      it("leaves a store that does not send by WhatsApp out of the sweep, and takes the newest payments first", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        const old = await bill(["081234567801"]);
+        await settleDirect(old.session, old.ids);
+        await db.updateTable("orders").set({ paid_at: new Date(NOON.getTime() - 3_600_000) }).where("id", "in", old.ids).execute();
+        const fresh = await bill(["081234567802"]);
+        await settleDirect(fresh.session, fresh.ids);
+        await db.insertInto("store_settings").values({ store_id: STORE, receipt_channel: "none" }).onConflict((oc) => oc.column("store_id").doUpdateSet({ receipt_channel: "none" })).execute();
+        expect(await sweepBillReceipts(db, NOON)).toBe(0);
+        await db.updateTable("store_settings").set({ receipt_channel: null }).where("store_id", "=", STORE).execute();
+        const applied: string[] = [];
+        expect(await sweepBillReceipts(db, NOON)).toBeGreaterThanOrEqual(2);
+        for (const ids of [old.ids, fresh.ids]) applied.push(...(await rows(ids[0]!)).map((r) => r.phone));
+        expect(applied).toEqual(["+6281234567801", "+6281234567802"]);
+        const [o] = await rows(old.ids[0]!);
+        const [f] = await rows(fresh.ids[0]!);
+        // The newest payment was applied first, so its row was made first.
+        expect(f!.created_at.getTime()).toBeLessThanOrEqual(o!.created_at.getTime());
+      });
+
       it("opens no page for the bill of a test order", async () => {
         vi.stubEnv("ORDER_BASE_URL", BASE);
         const { session, ids } = await bill(["081234567891"]);

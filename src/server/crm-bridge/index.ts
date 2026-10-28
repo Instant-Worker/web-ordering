@@ -18,7 +18,7 @@ import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summa
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
-import { billCarrierOf, dueReceipts } from "@/server/receipts/due";
+import { billCarrierOf, canCarryBillStruk, dueReceipts, webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { purgeMemberProofs } from "@/server/counter/member-holds";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
@@ -328,30 +328,20 @@ export async function runCrmTick(
  * carrier, is left alone, and a repeat is deduped by CRM. Returns how many bills it applied.
  */
 export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: Record<string, string | undefined> = process.env): Promise<number> {
-  if (!whatsAppReceiptsAvailable(env)) return 0;
+  if (!whatsAppReceiptsAvailable(env) || !webReceiptsFollowSetting()) return 0;
   const since = new Date(now.getTime() - 24 * 3600_000);
   const sessions = await db
     .selectFrom("table_sessions as t")
     .innerJoin("stores as s", "s.id", "t.store_id")
     .select(["t.id", "t.store_id", "s.merchant_id"])
     .where("t.status", "in", ["paid", "closed"])
+    // Only a store that sends struks by WhatsApp, and only bills that have a possible carrier paid within
+    // the day (`canCarryBillStruk`, the same test as `billCarrierOf`), so the rest never take one of the
+    // 200 slots from a bill that can get a struk.
+    .innerJoin("effective_store_settings as e", "e.store_id", "t.store_id")
+    .where("e.receipt_channel", "=", "whatsapp")
     .where(({ exists, selectFrom }) =>
-      exists(selectFrom("orders as o").select("o.id").whereRef("o.table_session_id", "=", "t.id").where("o.is_test", "=", false).where("o.paid_at", ">", since)),
-    )
-    // A bill nobody can carry a struk on (no guest number) is left out here, not in the loop, so it
-    // never takes one of the 200 slots from a bill that can. Same test as `billCarrierOf`.
-    .where(({ exists, selectFrom }) =>
-      exists(
-        selectFrom("orders as c")
-          .select("c.id")
-          .whereRef("c.table_session_id", "=", "t.id")
-          .where("c.is_test", "=", false)
-          .where("c.source", "in", ["web", "qr_table"])
-          .where(sql<boolean>`c.customer_phone ~ '^\\+[1-9][0-9]{7,14}$'`)
-          .where((eb) => eb.or([eb("c.customer_phone_origin", "is", null), eb("c.customer_phone_origin", "<>", "cashier")]))
-          .where("c.status", "not in", ["pending_payment", "expired", "cancelled", "refunded"])
-          .where("c.payment_status", "<>", "refunded"),
-      ),
+      exists(selectFrom("orders").select("orders.id").whereRef("orders.table_session_id", "=", "t.id").where("orders.paid_at", ">", since).$call(canCarryBillStruk)),
     )
     .where(({ not, exists, selectFrom }) =>
       not(
@@ -363,7 +353,9 @@ export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: R
         ),
       ),
     )
-    .orderBy("t.opened_at")
+    // Newest payment first: if more than the limit wait, the ones nearest the end of their day go first.
+    .orderBy(sql`(select max(po.paid_at) from orders po where po.table_session_id = t.id)`, "desc")
+    .orderBy("t.id")
     .limit(200)
     .execute();
   let applied = 0;
