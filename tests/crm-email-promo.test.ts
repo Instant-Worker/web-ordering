@@ -398,8 +398,9 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
       // "potongan" alone and "free" inside a name are not the reward (Hermes on #675).
       for (const subject of ["Potongan ayam kampung", "Kabar dari Freeport", "Menu baru: freezer pop", "Potongan 10 potong ayam", "Potongan 2 kue untuk berdua"]) expect(promoSubjectError(subject), subject).toBeNull();
-      // Known limit: the amount must come right after "potongan", so a word in between lets it through.
-      expect(promoSubjectError("Potongan untuk 20%")).toBeNull();
+      // One linking word before the amount still names the reward (Hermes on #675).
+      for (const subject of ["Potongan untuk 20%", "Potongan sebesar Rp 10.000", "potongan hingga 50rb", "Potongan sampai 1 juta"]) expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
+      expect(promoSubjectError("Potongan untuk 2 orang")).toBeNull();
       const promo = (subject: string) => styleTextError({ channel: "email", subject, body: "Halo {{nama}}, {{hadiah}}." }, STYLE_VARIABLES.promo, "promo");
       expect(promo("Diskon buat {{nama}}")).toBe(PROMO_SUBJECT_REFUSED);
       expect(promo("Kabar buat {{nama}}")).toBeNull();

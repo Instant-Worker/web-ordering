@@ -65,6 +65,9 @@ export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut ha
 const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|rb|ribu|juta|k)(?![\p{L}\p{N}]))/u;
 
 /** What follows each place `word` stands as a whole word in `text`. */
+/** One linking word that may stand between "potongan" and its amount: "Potongan untuk 20%". */
+const AMOUNT_LINK = /^(?:untuk|sebesar|hingga|sampai)(?![\p{L}\p{N}])[^\p{L}\p{N}]*/u;
+
 function wordsFollowedBy(text: string, word: string): string[] {
   const after: string[] = [];
   const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
@@ -88,10 +91,13 @@ export function promoSubjectError(subject: string | null): string | null {
   const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
   // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
   // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
-  // with thousands dots ("Potongan 10.000"). The amount must come right after "potongan":
-  // "Potongan untuk 20%" passes, a known limit (Hermes on #675).
+  // with thousands dots ("Potongan 10.000"). One linking word may stand before the amount
+  // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
   const spaced = text.toLowerCase().replace(/\s+/g, " ");
-  const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => AMOUNT_START.test(rest.replace(/^[^\p{L}\p{N}]+/u, ""))));
+  const amountAfter = PROMO_SUBJECT_BEFORE_AMOUNT.some((word) => wordsFollowedBy(spaced, word).some((rest) => {
+    const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
+    return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
+  }));
   const named = PROMO_SUBJECT_WORDS.some((word) => joined.includes(word)) || PROMO_SUBJECT_WHOLE_WORDS.some((word) => words.includes(word)) || amountAfter;
   return reward || named ? PROMO_SUBJECT_REFUSED : null;
 }
