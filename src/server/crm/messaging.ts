@@ -1199,7 +1199,8 @@ async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: str
  */
 export const EARNING_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["first_order", "tier_upgraded", "points_expiring"]);
 
-async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
+/** Exported for the gate's tests (tests/crm-earning-gate.test.ts). */
+export async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
   const row = await db
     .selectFrom("crm_identities")
     .select("id")
@@ -1211,7 +1212,7 @@ async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: strin
   return Boolean(row);
 }
 
-async function fire(
+export async function fire(
   trx: CrmTx,
   merchantId: string,
   automation: AutomationRow,

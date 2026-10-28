@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
@@ -15,7 +15,7 @@ const { COUNTER_CODE_MINUTES, PROOF_MINUTES } = await import("@/server/counter/m
 const { hashPassword } = await import("@/server/auth/password");
 const { crmDb } = await import("@/server/crm/db");
 const { maskPhone } = await import("@/server/crm/contact");
-const { eraseCustomer, identifyCustomer } = await import("@/server/crm/customers");
+const { eraseCustomer, identifyCustomer, recordConsent } = await import("@/server/crm/customers");
 const { issueMemberToken } = await import("@/server/crm/members");
 const { adjustPoints } = await import("@/server/crm/points");
 const { ensureProgram, saveProgram, PROGRAM_DEFAULTS } = await import("@/server/crm/program");
@@ -25,7 +25,7 @@ const { FakeMessageSender } = await import("@/server/crm/sender");
 const { issueVoucher, releaseExpiredVoucherHolds, saveVoucherProgram } = await import("@/server/crm/vouchers");
 const { counterOtpText, openWaPayload } = await import("@/server/crm/providers/openwa");
 const { purgeMemberProofs } = await import("@/server/counter/member-holds");
-const { runCrmTick } = await import("@/server/crm-bridge");
+const { buildOrderSnapshot, runCrmTick } = await import("@/server/crm-bridge");
 const { EXPIRY_GRACE_MS } = await import("@/server/payments/settlement");
 const { createTestPass } = await import("@/server/order/test-orders");
 const { scoreShifts, shiftAnomalyDetail } = await import("@/server/anomaly/shifts");
@@ -1489,6 +1489,75 @@ describe.skipIf(!testDatabaseUrl)("Counter: the guest at the till (#403)", () =>
         expect(answer.numberKept).toBeUndefined();
         expect((await order(bare)).customer_phone).toBe(other);
         expect((await numberEvents(bare)).at(-1)).toEqual({ source: "receipt", phone_masked: maskPhone(other), previous_phone_masked: null });
+      },
+    },
+    {
+      row: "G1 origin to verified to the first-order WhatsApp, through the real snapshot: a number proved at the till is verified and thanked; the same kind of member with a cashier-typed number (consent given) gets nothing",
+      run: async () => {
+        const c = crmDb(db);
+        const templateId = await saveTemplate(c, MERCHANT, null, { name: "Terima kasih G1", channel: "whatsapp", purpose: "transactional", subject: null, body: "Terima kasih {{nama}}", providerTemplateName: null });
+        const welcome = await saveAutomation(c, MERCHANT, null, { name: "Terima kasih G1", trigger: "first_order", days: 0, templateId, voucherProgramId: null, cooldownDays: 0, isActive: true });
+        try {
+          const provenPhone = nextPhone();
+          const provenId = await member(provenPhone);
+          const typedPhone = nextPhone();
+          const typedId = await member(typedPhone);
+          await recordConsent(c, MERCHANT, typedId, "whatsapp", true, "checkout", null, at(0));
+          const provenOrder = await newOrder();
+          await proveByCode(provenOrder, provenPhone);
+          const typedOrder = await newOrder();
+          await call("POST", `orders/${typedOrder}/customer-phone`, { phone: typedPhone });
+          expect([(await originOf(provenOrder)).customer_phone_origin, (await originOf(typedOrder)).customer_phone_origin]).toEqual(["counter_proven", "cashier"]);
+          // The code flow verifies the identity itself; undo it, so only the relay's mapping of the origin can.
+          await db.updateTable("crm_identities").set({ verified_at: null }).where("merchant_id", "=", MERCHANT).where("customer_id", "=", provenId).execute();
+          for (const id of [provenOrder, typedOrder]) await serveAndPay(id, 40_000);
+          const proven = await buildOrderSnapshot(db, provenOrder);
+          const typed = await buildOrderSnapshot(db, typedOrder);
+          expect([proven?.identifiedBy, proven?.contact?.phone]).toEqual(["phone_otp", provenPhone]);
+          expect([typed?.identifiedBy, typed?.contact?.phone]).toEqual(["staff", typedPhone]);
+          const verifiedAt = async (customerId: string) =>
+            (await db.selectFrom("crm_identities").select("verified_at").where("merchant_id", "=", MERCHANT).where("customer_id", "=", customerId).where("kind", "=", "phone").executeTakeFirstOrThrow()).verified_at;
+          expect(await verifiedAt(provenId)).toBeNull();
+          await runCrmTick(db, clock);
+          expect(await verifiedAt(provenId)).not.toBeNull();
+          expect(await verifiedAt(typedId)).toBeNull();
+          const sent = await db.selectFrom("crm_messages").select(["customer_id", "status"]).where("automation_id", "=", welcome).execute();
+          // Queued, or already handed to the sender by the same tick.
+          expect(sent.map((m) => m.customer_id)).toEqual([provenId]);
+          expect(["queued", "sent"]).toContain(sent[0].status);
+          expect(await pointsOf(typedId)).toBe(4);
+        } finally {
+          await db.updateTable("crm_automations").set({ is_active: false }).where("id", "=", welcome).execute();
+        }
+      },
+    },
+    {
+      row: "G2 migration 0099 backfill: an old order whose number the guest proved is guest_proven; a typed one, one replaced since, and a cashier's stay unproven",
+      run: async () => {
+        const text = await readFile(path.join(process.cwd(), "db/migrations/0099_order_phone_origin.sql"), "utf8");
+        const backfill = text.slice(text.indexOf("-- BACKFILL:begin"), text.indexOf("-- BACKFILL:end"));
+        expect(backfill).toContain("UPDATE orders");
+        const provenPhone = nextPhone();
+        await member(provenPhone);
+        const a = await webOrder({ proven: provenPhone });
+        const typedPhone = nextPhone();
+        const typedId = await member(typedPhone);
+        await db.updateTable("crm_identities").set({ verified_at: clock }).where("merchant_id", "=", MERCHANT).where("customer_id", "=", typedId).execute();
+        const b = await webOrder({ typed: typedPhone });
+        const replacedPhone = nextPhone();
+        await member(replacedPhone);
+        const c = await webOrder({ proven: replacedPhone });
+        const d = await cartOrder(nextPhone());
+        for (const id of [a, b, c]) await serveAndPay(id, Number((await order(id)).grand_total));
+        await serveAndPay(d, 40_000);
+        await runCrmTick(db, clock);
+        // C: the number was replaced after the guest proved it (the bug the origin column closes).
+        await db.updateTable("orders").set({ customer_phone: nextPhone() }).where("id", "=", c).execute();
+        // As if from before the migration.
+        await db.updateTable("orders").set({ customer_phone_origin: null }).where("id", "in", [a, b, c, d]).execute();
+        await sql.raw(backfill).execute(db);
+        const origins = await Promise.all([a, b, c, d].map(async (id) => (await originOf(id)).customer_phone_origin));
+        expect(origins).toEqual(["guest_proven", null, null, null]);
       },
     },
     {

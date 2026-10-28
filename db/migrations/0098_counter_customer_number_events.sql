@@ -2,8 +2,10 @@
 -- either typed in the cart ("order.create" with customerPhone) or kept by "Cari" in Pelanggan
 -- ("order.customer_phone"), with no proof. The shift anomaly counts, per number and shift, the
 -- completed orders the cashier gave a number to, and compares it with the store's staff numbers.
--- No number is stored here: the scorer reads it from the order, so erasing the guest's number from
--- the order leaves nothing behind. A web guest's own number never writes a row.
+-- No full number is stored here: the scorer reads it from the order, so erasing the guest's number from
+-- the order leaves nothing behind. 0099 adds the masked number and the masked number it replaced, for
+-- the audit of replacements; those never hold the whole number. A web guest's own number never writes
+-- a row.
 CREATE TABLE counter_customer_number_events (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   -- Insert order, for events with the same clock.

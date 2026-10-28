@@ -410,13 +410,13 @@ describe("numbers the cashier gave to earning orders (#608, PM on #610)", () => 
       name: "three orders to one number flag it",
       earnings: [{ phone: "+62 812-****-7890", count: 3, amount: 90_000, staff: false }],
       signals: ["number_earn_repeat"],
-      text: { number_earn_repeat: "Nomor yang sama dapat poin atau stempel dari 3 pesanan atau lebih di shift ini, nomornya diisi kasir: +62 812-****-7890 (3 pesanan)." },
+      text: { number_earn_repeat: "Nomor yang sama dapat poin atau stempel dari 3 pesanan atau lebih di shift ini, nomornya diisi kasir (bisa di shift lain): +62 812-****-7890 (3 pesanan)." },
     },
     {
       name: "one order to a staff number flags it",
       earnings: [{ phone: "+62 813-****-1111", count: 1, amount: 30_000, staff: true }],
       signals: ["staff_number_earn"],
-      text: { staff_number_earn: "Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir: +62 813-****-1111 (1 pesanan)." },
+      text: { staff_number_earn: "Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir (nomornya bisa diisi di shift lain): +62 813-****-1111 (1 pesanan)." },
     },
     {
       name: "a staff number on three orders is both",

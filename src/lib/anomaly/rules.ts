@@ -370,13 +370,13 @@ export function scoreShift(
   pushEarning(
     "number_earn_repeat",
     earnings.filter((r) => r.count >= NUMBER_EARN_REPEAT_AT),
-    (list) => `Nomor yang sama dapat poin atau stempel dari ${NUMBER_EARN_REPEAT_AT} pesanan atau lebih di shift ini, nomornya diisi kasir: ${list}.`,
+    (list) => `Nomor yang sama dapat poin atau stempel dari ${NUMBER_EARN_REPEAT_AT} pesanan atau lebih di shift ini, nomornya diisi kasir (bisa di shift lain): ${list}.`,
     (list) => `poin ke nomor yang sama ${list}`,
   );
   pushEarning(
     "staff_number_earn",
     earnings.filter((r) => r.staff),
-    (list) => `Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir: ${list}.`,
+    (list) => `Nomor HP staf atau nomor cabang dapat poin atau stempel dari pesanan kasir (nomornya bisa diisi di shift lain): ${list}.`,
     (list) => `poin ke nomor staf ${list}`,
   );
   // Replacing a guest's number moves the order's points and its struk: every one is worth a look (QA M1).
