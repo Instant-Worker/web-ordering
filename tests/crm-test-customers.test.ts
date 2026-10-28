@@ -23,7 +23,7 @@ import { campaignReport, dispatchDueMessages, enqueueMessage, getTemplate, listC
 import { promoSendState } from "@/server/crm/quick-promo";
 import { reachRefusal, scheduleCampaign } from "@/server/crm/send-reach";
 import { waGuardConfig } from "@/server/crm/wa-guard";
-import { promoSendNowLabel, promoTestNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { promoRecipientsText, promoSendNowLabel, promoTestNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { issueVoucher, listVoucherPrograms, saveVoucherProgram } from "@/server/crm/vouchers";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { loadTestList } from "@/server/crm-bridge";
@@ -93,7 +93,19 @@ describe("the promo screen counts guests, and says the test customers apart (QA 
     expect(promoTestNote(2, 0)).toBe("Belum ada tamu yang cocok. Salinan uji tetap dikirim ke 2 pelanggan uji, hanya ke alamat di daftar uji.");
     expect(sheet).toMatch(/\{!\(group\.tests > 0 && audience === 0 && !sendAt\) && \(/);
     expect(sheet).toMatch(/: promoSendNowLabel\(audience, group\.tests\)\}/);
-    expect(promoSendNowLabel(0, 2)).toBe("Kirim salinan uji ke 2 pelanggan uji");
+    expect(promoSendNowLabel(0, 2)).toBe("Kirim sekarang ke 2 pelanggan uji");
+    // The toast after Kirim names the test copies too, never "0 orang" (Hermes on #640).
+    expect(promoRecipientsText(0, 2)).toBe("2 pelanggan uji");
+    expect(promoRecipientsText(3, 2)).toBe("3 orang");
+    expect(sheet).toMatch(/Promo dijadwalkan untuk \$\{promoRecipientsText\(result\.audience, result\.tests\)\}/);
+    expect(sheet).toMatch(/toast\.sending\(result\.campaignId, result\.audience, result\.tests\)/);
+    const toast = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/SendToast.tsx", "utf8");
+    expect(toast).toMatch(/`Terkirim ke \$\{promoRecipientsText\(result\.recipients \|\| toast\.audience \|\| 0, toast\.tests\)\}/);
+    expect(toast).toMatch(/`Mengirim ke \$\{promoRecipientsText\(toast\.audience, toast\.tests\)\}…`/);
+    // The member-voucher path never asserts identifyCustomer's result non-null (Hermes on #640).
+    expect(readFileSync("src/server/order/place.ts", "utf8")).not.toMatch(/identifyCustomer\([^;]*\)\)!/);
+    const action = readFileSync("src/app/admin/(app)/m/[merchant]/crm/promo-actions.ts", "utf8");
+    expect(action).toMatch(/result = \{ campaignId: created\.campaignId, audience: counted\.audience, tests: counted\.tests \};/);
     expect(promoSendNowLabel(3, 2)).toBe("Kirim sekarang ke 3 orang");
     expect(promoSendNowLabel(0, 0)).toBe("Kirim sekarang ke 0 orang");
   });
@@ -327,6 +339,9 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       const sender = new Capture();
       await dispatchDueMessages(crm, sender, at(11), 2, { env, testList });
       expect(sender.sent.map((m) => m.to)).toEqual([OWNER_EMAIL]);
+      // The test copies went first; the guests' messages still wait, so "Batalkan" still works for them
+      // and nothing a test customer took is counted as claimed (Hermes on #640).
+      expect(await promoSendState(crm, shop.merchantId, campaignId)).toMatchObject({ undoable: true, claimed: 0, recipients: 3 });
       await dispatchDueMessages(crm, sender, at(11), 100, { env, testList });
       const after = await crm.selectFrom("crm_messages").select(["customer_id", "status", "suppressed_reason"]).where("campaign_id", "=", campaignId).execute();
       const state = new Map(after.map((r) => [r.customer_id, [r.status, r.suppressed_reason]]));

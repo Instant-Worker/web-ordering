@@ -41,8 +41,13 @@ export function promoTestNote(tests: number, audience: number): string {
 
 /** The send button for a send now: guests, or the test copies alone when no guest matches (ADR-079). */
 export function promoSendNowLabel(audience: number, tests: number): string {
-  if (audience === 0 && tests > 0) return `Kirim salinan uji ke ${count(tests)} pelanggan uji`;
+  if (audience === 0 && tests > 0) return `Kirim sekarang ke ${count(tests)} pelanggan uji`;
   return `Kirim sekarang ke ${count(audience)} orang`;
+}
+
+/** Who a send goes to, for the toast: guests, or the test copies alone when no guest matches (ADR-079). */
+export function promoRecipientsText(audience: number, tests: number): string {
+  return audience === 0 && tests > 0 ? `${count(tests)} pelanggan uji` : `${count(audience)} orang`;
 }
 
 /**

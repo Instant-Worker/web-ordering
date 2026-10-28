@@ -256,13 +256,15 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const counts = await db
     .selectFrom("crm_messages")
     .select([
-      // "Terkirim ke N orang" counts guests; a test copy is not one (ADR-079).
-      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read') and ${notTestCustomer(merchantId, "crm_messages.customer_id")})`.as("recipients"),
+      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
       sql<string>`count(*) filter (where claimed_at is not null)`.as("claimed"),
       sql<string>`count(*) filter (where status = 'queued' and claimed_at is null)`.as("unclaimed"),
     ])
     .where("merchant_id", "=", merchantId)
     .where("campaign_id", "=", campaignId)
+    // Guests only (ADR-079): "Terkirim ke N orang" names them, and a test copy, queued first and taken
+    // first, must not end "Batalkan" for the guests' messages still waiting.
+    .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
     .executeTakeFirstOrThrow();
   const status = campaign.status as PromoSendState["status"];
   const claimed = toInt(counts.claimed);

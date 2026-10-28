@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { promoCapHref } from "../_lib/program-links";
-import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
+import { promoAudienceNote, promoChipLabel, promoConsentNote, promoSendBlock, promoNoneBeforeEnd, promoSendWindowNote, promoSpreadNotes, promoRecipientsText, promoSendNowLabel, promoTestNote } from "../_lib/promo-send-block";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
@@ -12,7 +12,6 @@ import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { WhatsAppFilled } from "./WhatsAppText";
 
-const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 /** Shown in place of each customer's own voucher code. */
 const CODE_MASK = "••••••";
 const PERCENT = 10;
@@ -147,8 +146,9 @@ export function QuickPromo({
       });
       if (!result.ok) return setError(result.error);
       setSent(true);
-      if (sendAt) toast.done(`Promo dijadwalkan untuk ${count(result.audience)} orang. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
-      else toast.sending(result.campaignId, result.audience);
+      // No guest matches: the toast names the test copies, never "0 orang" (ADR-079).
+      if (sendAt) toast.done(`Promo dijadwalkan untuk ${promoRecipientsText(result.audience, result.tests)}. Bisa dibatalkan di Kirim pesan sebelum waktunya.`);
+      else toast.sending(result.campaignId, result.audience, result.tests);
     });
 
   const read = (text = sentence) =>
