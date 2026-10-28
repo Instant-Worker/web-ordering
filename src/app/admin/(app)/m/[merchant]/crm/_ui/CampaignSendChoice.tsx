@@ -53,7 +53,7 @@ export function CampaignSendChoice({
       </fieldset>
       {off && (
         <p id="campaign-sender-off" className="admin-muted">
-          {CHANNEL_NAME[channel] ?? channel} belum tersambung, jadi promo lewat {CHANNEL_NAME[channel] ?? channel} hanya bisa disimpan sebagai draf.
+          {CHANNEL_NAME[channel] ?? channel} belum tersambung. Hubungi tim Servana untuk menyambungkannya. Sementara itu promo bisa disimpan sebagai draf.
         </p>
       )}
     </>

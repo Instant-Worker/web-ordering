@@ -49,6 +49,7 @@ import { AI_LIMIT_MESSAGE } from "@/server/ai/menu-assistant";
 import { consumeRate, consumeRateOnce } from "@/server/limits";
 import { aiAssistEnabled, trackAiUse } from "@/server/telemetry/staff";
 import { crmStoreScope } from "./_lib/access";
+import { senderOffMessage } from "./_lib/campaign-status";
 
 class InputError extends Error {}
 
@@ -600,9 +601,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
     if (when === "now" || when === "later") {
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
-      if (template && senderModes()[template.channel] === "off") {
-        throw new InputError(`${template.channel === "whatsapp" ? "WhatsApp" : "Email"} belum tersambung. Pilih Simpan draf, lalu kirim setelah tersambung.`);
-      }
+      const offMessage = template && senderOffMessage(template.channel, senderModes());
+      if (offMessage) throw new InputError(`${offMessage} Sementara itu promo bisa disimpan sebagai draf.`);
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(

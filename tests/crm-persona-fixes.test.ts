@@ -135,8 +135,8 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     const whatsapp = render("whatsapp", ["whatsapp"]);
     expect(radio(whatsapp, "now")).toContain("disabled");
     expect(radio(whatsapp, "later")).toContain("disabled");
-    expect(whatsapp).toContain("WhatsApp belum tersambung, jadi promo lewat WhatsApp hanya bisa disimpan sebagai draf.");
-    expect(render("email", ["email"])).toContain("Email belum tersambung, jadi promo lewat Email hanya bisa disimpan sebagai draf.");
+    expect(whatsapp).toContain("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya. Sementara itu promo bisa disimpan sebagai draf.");
+    expect(render("email", ["email"])).toContain("Email belum tersambung. Hubungi tim Servana untuk menyambungkannya. Sementara itu promo bisa disimpan sebagai draf.");
     expect(read(`${CRM_UI}/messages/page.tsx`)).not.toContain('disabled={modes.whatsapp === "off"}');
   });
 
@@ -159,8 +159,8 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
   it("refuses the old form's Sekarang and Jadwalkan without a sender, before saving anything", () => {
     const actions = read(`${CRM_UI}/actions.ts`);
     const body = actions.slice(actions.indexOf("export async function saveCampaignAction"), actions.indexOf("export async function scheduleCampaignAction"));
-    expect(body.indexOf('senderModes()[template.channel] === "off"')).toBeGreaterThan(-1);
-    expect(body.indexOf('senderModes()[template.channel] === "off"')).toBeLessThan(body.indexOf("saveCampaign("));
+    expect(body.indexOf('senderOffMessage(template.channel, senderModes())')).toBeGreaterThan(-1);
+    expect(body.indexOf('senderOffMessage(template.channel, senderModes())')).toBeLessThan(body.indexOf("saveCampaign("));
   });
 
   it("shows the newest sent promo with Kirim lagi on Ringkasan", () => {
