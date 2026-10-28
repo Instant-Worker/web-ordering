@@ -57,7 +57,7 @@ export interface OrderSnapshot {
    * WhatsApp receipts due for this order (#402), decided by the ordering side: the number and the link
    * to the receipt. CRM queues each one once per order and number.
    */
-  receipts?: { phone: string; link: string }[];
+  receipts?: { phone: string; link: string; bill?: { label: string; total: number } }[];
 }
 
 /**

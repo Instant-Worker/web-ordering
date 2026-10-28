@@ -53,6 +53,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const base = `/admin/m/${slug}/crm`;
   // A promo reaches customers of every store, so staff limited to some stores cannot send one.
   const canSend = hasPermission(access, "crm.campaign") && !storeScope;
+  // The program page needs crm.write; a read-only Manajer is not invited to it (#627).
+  const canStartProgram = hasPermission(access, "crm.write") && !storeScope;
   const whatsAppOn = senderModes().whatsapp !== "off";
   const programOn = Boolean(program?.isActive);
   // "Promo terakhir · Kirim lagi" (#544 point 3): the newest promo that went out, two taps from Hari ini.
@@ -105,9 +107,11 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
             Tamu otomatis terdaftar saat mengisi nomor HP atau email ketika memesan, lewat QR, kiosk, atau kasir. {words.title} terhitung begitu program
             dimulai dan pesanan selesai.
           </p>
-          <Link href={`${base}/program`} className="admin-button admin-button-link">
-            Mulai program {words.unit}
-          </Link>
+          {canStartProgram && (
+            <Link href={`${base}/program`} className="admin-button admin-button-link">
+              Mulai program {words.unit}
+            </Link>
+          )}
         </section>
       )}
 
@@ -160,7 +164,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
         )}
         {levels && (
           <p className="crm-levels-line">
-            {levels} <Link href={`${base}/program`}>Atur level</Link>
+            {levels} <Link href={`${base}/program`}>{canStartProgram ? "Atur level" : "Lihat level"}</Link>
           </p>
         )}
       </section>

@@ -21,7 +21,7 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     { outcome: "unavailable", available: true, note: "Struk tidak bisa dikirim ke nomor ini. Poin tetap di nomor pesanan." },
     { outcome: "unavailable", available: false, note: "Struk WA belum aktif. Poin tetap di nomor pesanan." },
     { outcome: "failed", available: true, note: "Struk belum bisa dikirim, coba lagi. Poin tetap di nomor pesanan." },
-    { outcome: "table_bill", available: true, note: "Struk untuk pesanan di bill meja belum tersedia. Poin tetap di nomor pesanan." },
+    { outcome: "table_bill", available: true, note: "Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Poin tetap di nomor pesanan." },
   ];
   for (const r of keptRows) {
     it(`says where the points are when the order kept its number (${r.outcome}, WhatsApp ${r.available ? "on" : "off"})`, () => {
@@ -54,7 +54,7 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     expect(failed.disabled).toBe(false);
     // An order on a table's bill: the bill is named, not the number (#598, review 5599866030).
     const bill = receiptField({ typed: "081234567890", available: true, online: true, outcome: "table_bill" });
-    expect(bill.note).toBe("Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.");
+    expect(bill.note).toBe("Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Nomor tetap dicatat untuk poin.");
     expect(bill.disabled).toBe(true);
   });
 

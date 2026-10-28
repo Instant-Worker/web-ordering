@@ -8,6 +8,7 @@ import { crmDb } from "@/server/crm/db";
 import { listTiers, type Tier } from "@/server/crm/program";
 import { listVoucherPrograms, type VoucherProgram } from "@/server/crm/vouchers";
 import { saveVoucherProgramAction } from "../actions";
+import { EmptyCard } from "../_ui/EmptyCard";
 import { formatDate, formatIdr, formatNumber, formatPercent } from "../_ui/format";
 
 export const metadata = { title: "Voucher · Servana Studio" };
@@ -218,10 +219,12 @@ export default async function VouchersPage({ params }: { params: Promise<{ merch
       )}
 
       {programs.length === 0 ? (
-        <section className="crm-card crm-empty crm-rise">
-          <strong>Belum ada voucher</strong>
-          <span>{stamps ? "Buat voucher sambutan untuk pelanggan baru." : "Buat voucher sambutan untuk pelanggan baru, atau hadiah yang bisa ditukar poin."}</span>
-        </section>
+        <EmptyCard
+          title="Belum ada voucher"
+          invite={stamps ? "Buat voucher sambutan untuk pelanggan baru." : "Buat voucher sambutan untuk pelanggan baru, atau hadiah yang bisa ditukar poin."}
+          canAct={canWrite}
+          className="crm-rise"
+        />
       ) : (
         programs.map((p, i) => (
           <details key={p.id} className="crm-details crm-rise" style={{ "--i": i + 2 } as CSSProperties}>

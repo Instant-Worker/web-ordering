@@ -69,7 +69,10 @@ export async function queueReceipts(
         dedupeKey,
         now: input.now,
         toAddress: receipt.phone,
-        extraVars: { no_pesanan: snapshot.orderNo, total: formatIdr(snapshot.grandTotal), link: receipt.link },
+        // A table bill's struk is for the whole bill: its label and total, not the carrier order's (#598).
+        extraVars: receipt.bill
+          ? { no_pesanan: receipt.bill.label, total: formatIdr(receipt.bill.total), link: receipt.link }
+          : { no_pesanan: snapshot.orderNo, total: formatIdr(snapshot.grandTotal), link: receipt.link },
         ...(snapshot.senderName ? { sender: snapshot.senderName } : {}),
       }),
     );

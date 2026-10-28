@@ -49,7 +49,7 @@ export const TEMPLATE_VARIABLES = [
   { key: "cabang", label: "Nama pengirim: cabang, merchant, atau brand", example: "Nostro Cafe" },
   { key: "hadiah", label: "Kalimat hadiah, atau ajakan bila tanpa hadiah", example: "Gunakan kode K7PQ-3XMA untuk potongan Rp10.000 sampai 12 Oktober 2026" },
   // WhatsApp receipts (#402): the order, its total and the page that shows it.
-  { key: "no_pesanan", label: "Nomor pesanan", example: "A-012" },
+  { key: "no_pesanan", label: "Nomor pesanan / bill meja", example: "A-012 / Meja 1, 3 kali pesan" },
   { key: "total", label: "Total pesanan", example: "Rp40.000" },
   { key: "link", label: "Link ke struk", example: "https://order.example.com/order/nostro-cafe/struk/…" },
 ] as const;

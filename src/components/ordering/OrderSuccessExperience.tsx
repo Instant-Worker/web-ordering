@@ -10,7 +10,7 @@ import type { OrderingCopy } from "@/lib/ordering/copy";
 import { orderBill, type OrderBillInput, type OrderBillRow } from "@/lib/ordering/order-bill";
 import { guestStatusView } from "@/lib/ordering/status-view";
 import { formatPickup } from "@/lib/ordering/pickup";
-import type { PlacedOrder } from "@/types/ordering";
+import type { GuestTableBill, PlacedOrder } from "@/types/ordering";
 import { ServingArt } from "@/components/motion/ServingLoader";
 import { placedPicks } from "@/lib/ordering/customization";
 import { OrderFeedback } from "./OrderFeedback";
@@ -257,8 +257,71 @@ export function CounterReceiptView({ order, storeName, timeZone, phoneMasked }: 
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={order.nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
       </section>
-      {/* Non-breaking space and hyphen: the masked number stays on one line at 390 px (#595). */}
-      <p className="success-screen__lead">{copy.receiptSentTo(phoneMasked.replace(/ /g, "\u00a0").replace(/-/g, "\u2011"))}</p>
+      <p className="success-screen__lead">{copy.receiptSentTo(onOneLine(phoneMasked))}</p>
+      <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>
+        {copy.browseMenu} <ChevronRight size={19} aria-hidden="true" />
+      </button>
+    </main>
+  );
+}
+
+/** Non-breaking space and hyphen: a masked number stays on one line at 390 px (#595). */
+export const onOneLine = (phone: string) => phone.replace(/ /g, "\u00a0").replace(/-/g, "\u2011");
+
+/**
+ * A table bill's digital receipt (#598): the same look as an order's, with every order on the bill, the
+ * bill's total, and what was paid and how. Nothing personal: the masked number only, no staff, no points.
+ */
+export function BillReceiptView({
+  bill,
+  tableCode,
+  payments,
+  paidAt,
+  storeName,
+  timeZone,
+  phoneMasked,
+}: {
+  bill: GuestTableBill;
+  tableCode: string;
+  payments: { method: string; amount: number }[];
+  paidAt: string | null;
+  storeName: string;
+  timeZone: string;
+  phoneMasked: string;
+}) {
+  const { tenant, copy, locale } = useOrder();
+  const router = useMotionRouter();
+  const inZone = (options: Intl.DateTimeFormatOptions) => (iso: string) => new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "id-ID", { ...options, timeZone }).format(new Date(iso));
+  const clock = inZone({ timeStyle: "short" });
+  const when = paidAt ? inZone({ dateStyle: "medium", timeStyle: "short" })(paidAt) : null;
+  const total = {
+    subtotal: bill.subtotal,
+    discounts: bill.discountTotal ? [{ name: copy.tableService.discount, code: null, amount: bill.discountTotal }] : [],
+    charges: [...bill.charges.map((c) => ({ ...c, isInclusive: false })), ...bill.includedCharges.map((c) => ({ ...c, isInclusive: true }))],
+    roundingAmount: bill.roundingAmount,
+    grandTotal: bill.grandTotal,
+  };
+  return (
+    <main className="success-screen">
+      <span className="success-screen__seal" aria-hidden="true"><ReceiptText size={46} /></span>
+      <p className="eyebrow">{copy.billReceiptTitle}</p>
+      <h1 className="success-screen__number">{copy.tableService.heading(tableCode)}</h1>
+      <p className="success-screen__lead">{[storeName, when].filter(Boolean).join(" \u00b7 ")}</p>
+      <section className="success-card" aria-label={copy.yourItems}>
+        {bill.rounds.flatMap((round) => [
+          <div key={`${round.id}-head`}><strong>{copy.tableService.round(round.label, clock(round.placedAt))}</strong></div>,
+          <ul key={round.id} className="success-card__items">
+            {round.items.map((item, index) => (
+              <li key={index}><span>{item.qty}× {item.name}{item.options.length ? <small>{item.options.join(", ")}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            ))}
+          </ul>,
+        ])}
+        <OrderBill order={total} copy={copy} totalLabel={copy.tableService.total} />
+        {payments.map((payment, index) => (
+          <div key={index}><span>{copy.billReceiptPaidWith(payment.method)}</span><strong>{formatIdr(payment.amount)}</strong></div>
+        ))}
+      </section>
+      <p className="success-screen__lead">{copy.receiptSentTo(onOneLine(phoneMasked))}</p>
       <button className="primary-button" type="button" onClick={() => router.push(`/order/${tenant.slug}/menu`)}>
         {copy.browseMenu} <ChevronRight size={19} aria-hidden="true" />
       </button>

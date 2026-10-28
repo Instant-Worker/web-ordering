@@ -134,7 +134,7 @@ export default async function ProgramPage({
       </header>
 
       <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
-      <PointsReward slug={slug} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
+      <PointsReward slug={slug} canWrite={canWrite} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
@@ -287,7 +287,7 @@ export default async function ProgramPage({
         <header>
           <h2>Voucher: potongan untuk pelanggan tertentu</h2>
           <Link href={`${base}/vouchers`} className="admin-button admin-button-link">
-            Atur voucher
+            {canWrite ? "Atur voucher" : "Lihat voucher"}
           </Link>
         </header>
         <p className="admin-muted">

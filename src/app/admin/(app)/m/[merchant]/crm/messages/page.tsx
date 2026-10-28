@@ -43,6 +43,7 @@ import {
   saveTemplateAction,
 } from "../actions";
 import { Meters } from "../_ui/Charts";
+import { EmptyCard } from "../_ui/EmptyCard";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
@@ -406,10 +407,11 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           </details>
         )}
         {campaigns.length === 0 ? (
-          <div className="crm-card crm-empty">
-            <strong>Belum ada promo</strong>
-            <span>Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi.</span>
-          </div>
+          <EmptyCard
+            title="Belum ada promo"
+            invite="Kirim promo ke satu kelompok pelanggan, lalu lihat berapa yang datang lagi dibanding yang sengaja tidak dikirimi."
+            canAct={canSend}
+          />
         ) : (
           campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} index={i} />)
         )}

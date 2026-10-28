@@ -85,7 +85,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
       {card && (
         <section className="crm-card crm-starter crm-rise" aria-labelledby={headingId}>
           <h2 id={headingId}>Ajak tamu datang lagi</h2>
-          <p className="admin-muted">Satu ketukan menyalakan pengaturan yang disarankan. Semua bisa diubah atau dimatikan satu per satu.</p>
+          {card.canApply && <p className="admin-muted">Satu ketukan menyalakan pengaturan yang disarankan. Semua bisa diubah atau dimatikan satu per satu.</p>}
           <ul className="crm-starter-lines">
             <li>{card.programLine}</li>
             <li>
@@ -148,7 +148,14 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
             <p className="admin-muted">Hanya pemilik atau staf yang mengelola semua cabang yang bisa menyalakannya.</p>
           )}
           <p className="crm-starter-own">
-            {card.ownLine} <Link href={settingsHref}>Atur sendiri</Link>
+            {/* Someone who can only read gets the way to the rules, not the invitation to set them. */}
+            {card.canApply ? (
+              <>
+                {card.ownLine} <Link href={settingsHref}>Atur sendiri</Link>
+              </>
+            ) : (
+              <Link href={settingsHref}>Lihat pengaturan</Link>
+            )}
           </p>
         </section>
       )}

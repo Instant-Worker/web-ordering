@@ -17,6 +17,7 @@ import {
   type WinCampaignSummary,
 } from "@/server/crm/win-campaigns";
 import { saveWinCampaignAction } from "../actions";
+import { EmptyCard } from "../_ui/EmptyCard";
 import { formatDate, formatIdr, formatNumber } from "../_ui/format";
 
 export const metadata = { title: "Kartu gosok & hadiah · Servana Studio" };
@@ -230,10 +231,12 @@ export default async function WinCampaignsPage({ params }: { params: Promise<{ m
       )}
 
       {campaigns.length === 0 ? (
-        <section className="crm-card crm-empty crm-rise">
-          <strong>Belum ada kartu gosok atau hadiah</strong>
-          <span>Buat kartu gosok atau hadiah langsung untuk pesanan dengan minimal belanja atau menu tertentu.</span>
-        </section>
+        <EmptyCard
+          title="Belum ada kartu gosok atau hadiah"
+          invite="Buat kartu gosok atau hadiah langsung untuk pesanan dengan minimal belanja atau menu tertentu."
+          canAct={canWrite}
+          className="crm-rise"
+        />
       ) : (
         campaigns.map((c, i) => {
           const voucher = c.voucherProgramId ? (voucherById.get(c.voucherProgramId) ?? null) : null;

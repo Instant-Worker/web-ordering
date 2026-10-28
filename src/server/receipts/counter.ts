@@ -13,8 +13,8 @@ import { PROVEN_ORIGINS, recordCustomerNumberEvent } from "@/server/counter/memb
 
 /**
  * `unavailable`: no struk goes, for a reason a retry does not change (WhatsApp off, or a guest CRM will
- * not message). `table_bill`: the order is on a table's bill, which gets no struk until a bill receipt
- * page exists (#598). `failed`: the server could not make it now; the number is kept and a retry may work.
+ * not message). `table_bill`: the order is on a table's bill, whose struk is the bill's own and goes by itself
+ * once the bill is paid (#598), never from a tap. `failed`: the server could not make it now; the number is kept and a retry may work.
  */
 export type CounterReceiptOutcome = "queued" | "already_sent" | "unavailable" | "table_bill" | "failed";
 

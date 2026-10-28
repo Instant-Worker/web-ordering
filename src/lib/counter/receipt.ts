@@ -21,7 +21,7 @@ const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) =
   unavailable: (_phone, available) =>
     available ? "Struk tidak bisa dikirim ke nomor ini. Nomor tetap dicatat untuk poin." : "Nomor dicatat untuk poin. Struk WA belum aktif.",
   // The server's fault, not the number's: Kirim stays on for another try.
-  table_bill: () => "Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.",
+  table_bill: () => "Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Nomor tetap dicatat untuk poin.",
   failed: () => "Struk belum bisa dikirim, coba lagi. Nomor tetap dicatat untuk poin.",
 };
 

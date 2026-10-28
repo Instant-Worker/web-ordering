@@ -9,7 +9,7 @@ import type { CartLine, OrderQuote } from "@/types/ordering";
 /*
  * Checkout says where the struk goes (PM ordering on #592, #595 item 5): under the phone field, only
  * when the store sends receipts by WhatsApp and WhatsApp is connected (`entry.whatsAppReceipt`), and
- * not for a test order or an order on a table's bill, which gets no struk yet (#598).
+ * not for a test order. An order on a table's bill is told about the bill's one struk instead (#598).
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -109,10 +109,20 @@ describe("checkout's line about the WhatsApp struk", () => {
     expect(host.querySelector("#customer-phone-receipt")).toBeNull();
   });
 
-  it("is absent for a test order and for an order on a table's bill (#598)", async () => {
+  it("is absent for a test order", async () => {
     await render({ whatsAppReceipt: true, testMode: "on" });
     expect(host.textContent).not.toContain(ID);
+    expect(host.querySelector("#customer-phone-receipt")).toBeNull();
+  });
+
+  it("tells an order on a table's bill about the bill's one struk, not its own (#598)", async () => {
     await render({ whatsAppReceipt: true, guestPayment: { TAKEAWAY: "bill" } });
+    expect(host.querySelector("#customer-phone-receipt")?.textContent).toBe("Struk bill meja dikirim ke WhatsApp setelah bill lunas, ke nomor pertama yang diisi di meja ini.");
     expect(host.textContent).not.toContain(ID);
+    await render({ whatsAppReceipt: true, guestPayment: { TAKEAWAY: "bill" } }, "en");
+    expect(host.querySelector("#customer-phone-receipt")?.textContent).toBe("The table bill receipt goes to WhatsApp once the bill is paid, to the first number given at this table.");
+    // Still nothing for a test order, or where the store does not send by WhatsApp.
+    await render({ guestPayment: { TAKEAWAY: "bill" } });
+    expect(host.querySelector("#customer-phone-receipt")).toBeNull();
   });
 });

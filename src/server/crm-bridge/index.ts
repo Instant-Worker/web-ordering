@@ -18,7 +18,8 @@ import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summa
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
-import { dueReceipts } from "@/server/receipts/due";
+import { billCarrierOf, canCarryBillStruk, dueReceipts, webReceiptsFollowSetting } from "@/server/receipts/due";
+import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { purgeMemberProofs } from "@/server/counter/member-holds";
 type GuestChannel = Parameters<typeof loadMenuSnapshot>[3];
 
@@ -294,6 +295,13 @@ export async function runCrmTick(
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "owner_summary" } });
     report.errors.push(`owner_summary: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
+  // A bill paid while WhatsApp was off sends no order event once it is on; sweep for it (#598).
+  try {
+    await sweepBillReceipts(db, now);
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "bill_receipts" } });
+    report.errors.push(`bill_receipts: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
   // Counter's member proofs are for one order and 10 minutes; kept a day past that (Hermes on #607).
   let memberProofsPurged = 0;
   try {
@@ -311,6 +319,53 @@ export async function runCrmTick(
     report.errors.push(`inbound_retention: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
   return { relay, ownerSummary, inboundEvents, memberProofsPurged, ...report };
+}
+
+/**
+ * Table bills settled in the last day that have no struk yet, applied through the same path as the relay
+ * (#598). The relay only sees an order when something changes on it, so a bill paid while WhatsApp was
+ * off would never get one. Idempotent: a session with a receipt row on any order, or with no valid
+ * carrier, is left alone, and a repeat is deduped by CRM. Returns how many bills it applied.
+ */
+export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: Record<string, string | undefined> = process.env, limit = 200): Promise<number> {
+  if (!whatsAppReceiptsAvailable(env) || !webReceiptsFollowSetting()) return 0;
+  const since = new Date(now.getTime() - 24 * 3600_000);
+  const sessions = await db
+    .selectFrom("table_sessions as t")
+    .innerJoin("stores as s", "s.id", "t.store_id")
+    .select(["t.id", "t.store_id", "s.merchant_id"])
+    .where("t.status", "in", ["paid", "closed"])
+    // Only a store that sends struks by WhatsApp, and only bills that have a possible carrier paid within
+    // the day (`canCarryBillStruk`, the same test as `billCarrierOf`), so the rest never take one of the
+    // 200 slots from a bill that can get a struk.
+    .innerJoin("effective_store_settings as e", "e.store_id", "t.store_id")
+    .where("e.receipt_channel", "=", "whatsapp")
+    .where(({ exists, selectFrom }) =>
+      exists(selectFrom("orders").select("orders.id").whereRef("orders.table_session_id", "=", "t.id").where("orders.paid_at", ">", since).$call(canCarryBillStruk)),
+    )
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("order_receipts as r")
+            .innerJoin("orders as ro", "ro.id", "r.order_id")
+            .select("r.id")
+            .whereRef("ro.table_session_id", "=", "t.id"),
+        ),
+      ),
+    )
+    // Oldest payment first: if more than the limit wait, the ones nearest the end of their day go first.
+    .orderBy(sql`(select max(po.paid_at) from orders po where po.table_session_id = t.id)`, "asc")
+    .orderBy("t.id")
+    .limit(limit)
+    .execute();
+  let applied = 0;
+  for (const session of sessions) {
+    const carrier = await billCarrierOf(db, { merchantId: session.merchant_id, storeId: session.store_id, tableSessionId: session.id });
+    if (!carrier) continue;
+    await db.transaction().execute((trx) => applyOrderToCrm(trx, carrier, now));
+    applied += 1;
+  }
+  return applied;
 }
 
 /** What one store sells on one channel right now, in the shape recommendations filter on. */

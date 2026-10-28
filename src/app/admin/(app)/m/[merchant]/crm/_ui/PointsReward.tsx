@@ -25,7 +25,7 @@ export interface RewardCard {
  * another chip is two, and "Item lain…" with its list is three. The component stays mounted after the
  * page refreshes without the card, so the confirmation stays on screen.
  */
-export function PointsReward({ slug, card, scheduledFrom, vouchersHref }: { slug: string; card: RewardCard | null; /** The start date of a points reward that is saved but not started yet. */ scheduledFrom?: string | null; vouchersHref: string }) {
+export function PointsReward({ slug, card, scheduledFrom, vouchersHref, canWrite = false }: { slug: string; /** Adding needs crm.write at every store; the server action refuses anyone else. */ canWrite?: boolean; card: RewardCard | null; /** The start date of a points reward that is saved but not started yet. */ scheduledFrom?: string | null; vouchersHref: string }) {
   const headingId = useId();
   const [dishId, setDishId] = useState(() => initialRewardForm(card).dishId);
   const [other, setOther] = useState(false);
@@ -42,6 +42,8 @@ export function PointsReward({ slug, card, scheduledFrom, vouchersHref }: { slug
       else setError(result.error);
     });
 
+  // Someone who can only read gets no form to fill in: the rewards are listed in Voucher.
+  if (card && !canWrite) return null;
   if (!card) {
     return done ? (
       <section className="crm-card crm-rise" aria-label="Hadiah poin">
