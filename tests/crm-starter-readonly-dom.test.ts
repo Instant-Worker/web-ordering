@@ -117,6 +117,12 @@ describe("Tambah hadiah, after a save and once a reward is on (#638)", () => {
     expect(host.querySelector("[role=status]")?.textContent).toContain("Hadiah tersimpan: Gratis Kopi untuk 50 poin. Berlaku 30 hari setelah ditukar, satu kali per pelanggan.");
     // The confirmation is brought into view where it is, not left for the page to scroll somewhere else.
     expect(scrolled).toHaveBeenCalledWith({ block: "nearest" });
+    // And again when the card's rise animation ends: the page moves while it slides in (#646).
+    const calls = scrolled.mock.calls.length;
+    await act(async () => {
+      host.querySelector("section")!.dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    expect(scrolled.mock.calls.length).toBe(calls + 1);
   });
 
   it("lists the reward that is on, with 'Ubah di Voucher' for someone who can write and 'Lihat di Voucher' for a reader", async () => {

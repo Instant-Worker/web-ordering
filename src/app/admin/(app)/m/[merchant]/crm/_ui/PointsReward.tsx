@@ -61,8 +61,11 @@ export function PointsReward({
 
   // The card gives way to this line once the page refreshes. Keep the line in view where the card was,
   // instead of leaving the page scrolled somewhere below it on a phone (#638 item 3).
+  // Asked again when the rise animation ends: the page below it changes while the card slides in, and
+  // the first scroll can land before it settles. The card's scroll-margin keeps it clear of the sticky header.
+  const bringIntoView = () => statusRef.current?.scrollIntoView?.({ block: "nearest" });
   useEffect(() => {
-    if (done) statusRef.current?.scrollIntoView?.({ block: "nearest" });
+    if (done) bringIntoView();
   }, [done]);
 
   const add = () =>
@@ -79,7 +82,7 @@ export function PointsReward({
   // Shown at once and kept after the refresh takes the card away, in the same place (#638 item 3).
   if (done) {
     return (
-      <section ref={statusRef} className="crm-card crm-rise" aria-label="Hadiah poin">
+      <section ref={statusRef} className="crm-card crm-rise" aria-label="Hadiah poin" onAnimationEnd={bringIntoView}>
         <p role="status">
           {done} <Link href={vouchersHref}>Ubah di Voucher</Link>
         </p>

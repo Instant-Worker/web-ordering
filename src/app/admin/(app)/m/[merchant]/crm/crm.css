@@ -2524,3 +2524,12 @@ form:has(input[name="mode"][value="points"]:checked) .crm-stamps-only,
 .crm-program-page {
   display: contents;
 }
+
+/* Anything a CRM form tells the person after a save or an error, and the cards that hold it, stops
+   below Studio's sticky header (58px) and the sticky CRM tabs (48px links + 16px padding) when the
+   browser scrolls it into view, not under them (#646, T1 of QA on #633). */
+.crm .crm-card,
+.crm [role="status"],
+.crm [role="alert"] {
+  scroll-margin-top: 136px;
+}
