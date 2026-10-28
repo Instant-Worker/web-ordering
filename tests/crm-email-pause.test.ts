@@ -10,7 +10,7 @@ import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, recordConsent } from "@/server/crm/customers";
-import { EMAIL_PAUSE_COMPLAINTS, emailPromoPaused, pausedEmailPromoMerchants } from "@/server/crm/email-pause";
+import { EMAIL_PAUSE_COMPLAINTS, EMAIL_PAUSE_COMPLAINT_MIN_SENT, emailPromoPaused, pausedEmailPromoMerchants } from "@/server/crm/email-pause";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
 import { reachRefusal } from "@/server/crm/send-reach";
 import type { EmailSender } from "@/server/crm/contracts";
@@ -23,6 +23,7 @@ vi.mock("server-only", () => ({}));
 const env = { CRM_UNSUBSCRIBE_SECRET: "p".repeat(40), SITE_URL: "https://servana.example.id" };
 const NOW = new Date("2026-10-28T03:00:00Z"); // 10.00 in Jakarta, inside the promo hours
 const HOUR = 3_600_000;
+const AN_HOUR_AGO = new Date(NOW.getTime() - HOUR);
 
 class Capture implements MessageSender {
   readonly channels = ["email"] as const;
@@ -48,39 +49,43 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
     firstStoreId: menu.storeIds[0],
   });
 
-  /** `n` promo emails that already left, one hour ago. */
-  const sentPromos = (n: number, at = new Date(NOW.getTime() - HOUR)) =>
-    db
-      .insertInto("crm_messages")
-      .values(
-        Array.from({ length: n }, (_, i) => ({
-          merchant_id: menu.merchantId,
-          customer_id: customerId,
-          template_id: promoTemplate,
-          channel: "email",
-          purpose: "marketing",
-          dedupe_key: `sent-${++seq}-${i}`,
-          to_address: `lama${i}@contoh.test`,
-          body: "Halo",
-          status: "sent",
-          sent_at: at,
-          send_after: at,
-        })),
-      )
-      .execute();
+  /** `n` emails that already left an hour ago, by purpose; returns their ids. */
+  const left = async (n: number, purpose: "marketing" | "transactional") =>
+    (
+      await db
+        .insertInto("crm_messages")
+        .values(
+          Array.from({ length: n }, (_, i) => ({
+            merchant_id: menu.merchantId,
+            customer_id: customerId,
+            template_id: purpose === "marketing" ? promoTemplate : accountTemplate,
+            channel: "email" as const,
+            purpose,
+            dedupe_key: `left-${++seq}-${i}`,
+            to_address: `lama${i}@contoh.test`,
+            body: "Halo",
+            status: "sent",
+            sent_at: AN_HOUR_AGO,
+            send_after: AN_HOUR_AGO,
+          })),
+        )
+        .returning("id")
+        .execute()
+    ).map((r) => r.id);
 
-  /** `n` events Resend reported for this merchant an hour ago. */
-  const event = (type: "email.bounced" | "email.complained", n = 1, at = new Date(NOW.getTime() - HOUR)) =>
+  /** `n` events Resend reported an hour ago, against the given messages (one each, in turn). */
+  const event = (type: "email.bounced" | "email.complained", n: number, messageIds: string[]) =>
     db
       .insertInto("crm_email_events")
       .values(
-        Array.from({ length: n }, () => ({
+        Array.from({ length: n }, (_, i) => ({
           provider: "resend" as const,
           provider_event_id: `ev-${++seq}`,
           event_type: type,
           outcome: "suppressed" as const,
           merchant_id: menu.merchantId,
-          received_at: at,
+          message_id: messageIds[i % messageIds.length],
+          received_at: AN_HOUR_AGO,
         })),
       )
       .execute();
@@ -130,36 +135,61 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
 
   it("says nothing while the day stays under the thresholds", async () => {
     await reset();
-    await sentPromos(50);
-    await event("email.bounced", 1); // 2%: at the line, not over it
+    await event("email.bounced", 1, await left(50, "marketing")); // 2%: at the line, not over it
     expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
     expect(await pausedEmailPromoMerchants(crm, NOW)).toEqual([]);
   });
 
   it("pauses a merchant whose day of hard bounces is over 2%", async () => {
     await reset();
-    await sentPromos(50);
-    await event("email.bounced", 2); // 4%
+    await event("email.bounced", 2, await left(50, "marketing")); // 4%
     expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toEqual({ sent: 50, bounces: 2, complaints: 0 });
+    await queue("marketing");
     expect(await pausedEmailPromoMerchants(crm, NOW)).toEqual([menu.merchantId]);
   });
 
-  it("counts complaints first: three pause any volume, while a rate on a handful of sends says nothing", async () => {
+  it("needs three complaints, or a complaint rate over 0.05% at a thousand sends", async () => {
+    // One complaint in fifty sends is 2%, but a rate cannot judge fifty sends: only the count speaks.
     await reset();
-    await sentPromos(50);
-    await event("email.complained", EMAIL_PAUSE_COMPLAINTS);
+    await event("email.complained", 1, await left(50, "marketing"));
+    expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
+    // Three complaints pause whatever the volume.
+    await reset();
+    await event("email.complained", EMAIL_PAUSE_COMPLAINTS, await left(50, "marketing"));
     expect(await emailPromoPaused(crm, menu.merchantId, NOW)).not.toBeNull();
-    // Two complaints in ten sends is 20%, but ten sends cannot carry a rate.
+    // At two thousand sends one complaint is exactly 0.05%, at the line; two is over it.
     await reset();
-    await sentPromos(10);
-    await event("email.complained", 2);
+    await event("email.complained", 1, await left(EMAIL_PAUSE_COMPLAINT_MIN_SENT, "marketing"));
+    expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
+    await reset();
+    await event("email.complained", 2, await left(EMAIL_PAUSE_COMPLAINT_MIN_SENT, "marketing"));
+    expect(await emailPromoPaused(crm, menu.merchantId, NOW)).not.toBeNull();
+  });
+
+  it("counts refusals on promos only: a receipt that bounces or is called spam does not pause the promos", async () => {
+    await reset();
+    await left(50, "marketing");
+    await event("email.bounced", 5, await left(50, "transactional"));
+    await event("email.complained", 5, await left(50, "transactional"));
+    expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
+    // Nor does an opt-in confirmation, whose event names no message at all.
+    await db
+      .insertInto("crm_email_events")
+      .values({
+        provider: "resend",
+        provider_event_id: `ev-${++seq}`,
+        event_type: "email.complained",
+        outcome: "suppressed",
+        merchant_id: menu.merchantId,
+        received_at: AN_HOUR_AGO,
+      })
+      .execute();
     expect(await emailPromoPaused(crm, menu.merchantId, NOW)).toBeNull();
   });
 
   it("holds the queued promo back while account email still goes, and counts nothing as failed", async () => {
     await reset();
-    await sentPromos(50);
-    await event("email.complained", EMAIL_PAUSE_COMPLAINTS);
+    await event("email.complained", EMAIL_PAUSE_COMPLAINTS, await left(50, "marketing"));
     const promo = await queue("marketing");
     const account = await queue("transactional");
     const sender = new Capture();
@@ -170,7 +200,7 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
     expect((await row(account.id)).status).toBe("sent");
     const sent = await db
       .selectFrom("crm_messages")
-      .select(sql<string>`count(*)`.as("n"))
+      .select((eb) => eb.fn.countAll<string>().as("n"))
       .where("merchant_id", "=", menu.merchantId)
       .where("purpose", "=", "marketing")
       .where("status", "in", ["sent", "delivered", "read"])
@@ -180,8 +210,7 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
 
   it("ends by itself once the window clears, and the promo then goes", async () => {
     await reset();
-    await sentPromos(50);
-    await event("email.complained", EMAIL_PAUSE_COMPLAINTS);
+    await event("email.complained", EMAIL_PAUSE_COMPLAINTS, await left(50, "marketing"));
     const promo = await queue("marketing");
     const later = new Date(NOW.getTime() + 25 * HOUR); // the day of refusals is behind us
     expect(await emailPromoPaused(crm, menu.merchantId, later)).toBeNull();
@@ -193,8 +222,7 @@ describe.skipIf(!testDatabaseUrl)("email promo pause (#674, ADR-083)", () => {
 
   it("tells the owner why in Kirim pesan, and only for promos", async () => {
     await reset();
-    await sentPromos(50);
-    await event("email.complained", EMAIL_PAUSE_COMPLAINTS);
+    await event("email.complained", EMAIL_PAUSE_COMPLAINTS, await left(50, "marketing"));
     const base = { rules: {}, holdoutPercent: 0, seed: "s", sourceCampaignId: null, voucherDays: null, sendAt: NOW, now: NOW, whatsApp: null };
     expect(await reachRefusal(crm, menu.merchantId, { ...base, channel: "email", purpose: "marketing" })).toBe(EMAIL_PROMO_PAUSED);
     expect(await reachRefusal(crm, menu.merchantId, { ...base, channel: "email", purpose: "transactional" })).toBeNull();
