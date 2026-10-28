@@ -8,6 +8,8 @@
 -- A proven number is replaced only by another proof. NULL: no number, or an order from before this
 -- migration whose number nobody proved (treated as unproven); the backfill below marks the ones a guest
 -- proved on Servana Order.
+-- 0099 also adds the masked number and the masked number it replaced to the replacement audit (the table
+-- of 0098); those never hold the whole number. 0098's own text is left as first applied.
 ALTER TABLE orders
   ADD COLUMN customer_phone_origin text
     CONSTRAINT orders_customer_phone_origin_check CHECK (customer_phone_origin IN ('guest_typed', 'guest_proven', 'cashier', 'counter_proven'));
