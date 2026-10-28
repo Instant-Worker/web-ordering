@@ -141,7 +141,7 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
 | WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
 | Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | Selesai lewat #640 (28 Okt 2026); tinggal uji prod                                                              | 079             |
-| Izin email | #630 bagian (a)      | Email opsional di Poin saya, kotak izin promo terpisah dari WhatsApp, double opt-in lewat tautan konfirmasi; status di Studio  | PR terbuka (`claude/630-email-optin`), `do-not-merge` sampai QA smoke. Syarat sebelum #605                     | 080             |
+| Izin email | #630 bagian (a)      | Email opsional di Poin saya, kotak izin promo terpisah dari WhatsApp, double opt-in lewat tautan konfirmasi; status di Studio  | PR #649, `do-not-merge` sampai QA smoke. Syarat sebelum #605                     | 080             |
 
 **Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
 
