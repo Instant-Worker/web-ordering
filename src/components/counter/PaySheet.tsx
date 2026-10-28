@@ -228,13 +228,15 @@ export function PaySheet({
     return made.target;
   }
 
-  /** The order for "Pelanggan" (#403): vouchers go on one order, never on a table's bill. */
+  /** The order for "Pelanggan" (#403); a table's bill has its own panel (#611). */
   async function memberOrder(): Promise<string | null> {
     const payFor = await payTarget();
     return payFor && "orderId" in payFor ? payFor.orderId : null;
   }
   const memberLookup = snapshot?.memberLookup;
-  const memberOffered = Boolean(memberLookup?.available) && (target ? "orderId" in target : Boolean(prepare));
+  // A table bill gets the panel too, for the whole bill (#611, ADR-080).
+  const billId = target && "tableSessionId" in target ? target.tableSessionId : null;
+  const memberOffered = Boolean(memberLookup?.available) && (target ? true : Boolean(prepare));
 
   async function pay() {
     if (!method || !ready) return;
@@ -513,6 +515,7 @@ export function PaySheet({
                 if (number === null || number.phone !== null) onCartNumber?.(number?.phone ?? null);
               }}
               orderNow={target && "orderId" in target ? target.orderId : null}
+              billId={billId}
             />
           ) : null}
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}

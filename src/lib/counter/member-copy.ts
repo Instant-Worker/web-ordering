@@ -30,6 +30,14 @@ const points = {
   replaceAsk: (current: string) => `Ganti nomor di pesanan ini? Sekarang ${current}.`,
   /** The guest proved the order's number (QA M1 on #610): only a proof of the new number replaces it. */
   provenHeld: "Nomor di pesanan ini sudah dibuktikan tamu, jadi belum diganti. Untuk menggantinya, minta pemilik nomor baru membuktikan nomornya dengan kode WA atau QR member.",
+  usedHere: "Dipakai di pesanan ini",
+  onePer: "Satu voucher per pesanan.",
+  /**
+   * On a table bill (#611, PM rule 8): what the bill's number earns on, the bill's orders with no number of
+   * their own, and the orders that keep their own. `amount` comes formatted.
+   */
+  billEarns: (amount: string, ownNumber: number) =>
+    `Poin dari ${amount} untuk semua pesanan di meja ini yang belum punya nomor.${ownNumber ? ` ${ownNumber} pesanan sudah punya nomor sendiri; poinnya tetap ke nomor itu.` : ""}`,
 };
 
 export type MemberPanelText = typeof points;
@@ -43,10 +51,31 @@ const stamps: Partial<MemberPanelText> = {
   verifiedNoMember: (phone: string) => `Nomor ${phone} terverifikasi. Belum ada stempel atau voucher; stempel pesanan ini masuk ke nomor ini.`,
   offline: "Perlu internet untuk memakai stempel dan voucher.",
   orderPhone: (phone: string) => `Nomor di pesanan: ${phone}. Minta tamu membuktikan nomornya untuk melihat stempel dan memakai voucher.`,
+  billEarns: (amount: string, ownNumber: number) =>
+    `Stempel dari ${amount} untuk semua pesanan di meja ini yang belum punya nomor, satu stempel per bill.${ownNumber ? ` ${ownNumber} pesanan sudah punya nomor sendiri; stempelnya tetap ke nomor itu.` : ""}`,
 };
 
-export function memberPanelText(mode: LoyaltyMode | undefined): MemberPanelText {
-  return mode === "stamps" ? { ...points, ...stamps } : points;
+/**
+ * The panel on a table bill (#611): it speaks of the bill, and the sentences that promise "this order's"
+ * points stop at the number, since `billEarns` says what the bill earns on.
+ */
+function forBill(text: MemberPanelText): Partial<MemberPanelText> {
+  const unit = text.unit;
+  return {
+    newNumber: `Belum ada ${unit} di nomor ini.`,
+    member: (name: string) => `${name}.`,
+    verifiedNoMember: (phone: string) => `Nomor ${phone} terverifikasi. Belum ada ${unit} atau voucher.`,
+    orderPhone: (phone: string) => `Nomor di bill meja: ${phone}. Minta tamu membuktikan nomornya untuk melihat ${unit} dan memakai voucher.`,
+    replaceAsk: (current: string) => `Ganti nomor di bill ini? Sekarang ${current}.`,
+    provenHeld: "Nomor di bill ini sudah dibuktikan tamu, jadi belum diganti. Untuk menggantinya, minta pemilik nomor baru membuktikan nomornya dengan kode WA atau QR member.",
+    usedHere: "Dipakai di bill ini",
+    onePer: "Satu voucher per bill.",
+  };
+}
+
+export function memberPanelText(mode: LoyaltyMode | undefined, bill = false): MemberPanelText {
+  const text = mode === "stamps" ? { ...points, ...stamps } : points;
+  return bill ? { ...text, ...forBill(text) } : text;
 }
 
 /**

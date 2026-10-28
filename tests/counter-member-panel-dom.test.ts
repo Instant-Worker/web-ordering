@@ -681,4 +681,60 @@ describe("Pelanggan on the pay sheet", () => {
     await enter("QR member dari HP tamu");
     expect(onNumber.mock.calls.map((c) => c[0])).toEqual([{ phone: null }]);
   });
+
+  // ---- A table bill (#611, ADR-080): the panel works on the bill and says what the bill earns on.
+  const BILL = "33333333-3333-4333-8333-333333333333";
+  const ROUND = "44444444-4444-4444-8444-444444444444";
+  const billNote = { amount: 240_000, ownNumber: 1 };
+
+  it("B-DOM1 on a table bill: Cari keeps the number on the bill, says what it earns on, and the voucher is the bill's", async () => {
+    const { api, calls } = fakeApi({
+      "GET customers/lookup": () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: { name: "Gold", color: "#c90" }, mode: "points" }),
+      [`POST table-sessions/${BILL}/customer-phone`]: () => ({ tableSessionId: BILL, phone: "+62 812-****-7890" }),
+      [`POST table-sessions/${BILL}/member/code`]: () => ({ state: "code_sent", phone: "+62 812-****-7890", expiresAt: EXPIRES }),
+      [`POST table-sessions/${BILL}/member/verify`]: () => ({ ...verified(), bill: billNote }),
+      [`POST table-sessions/${BILL}/member-voucher`]: () => ({ outstanding: 216_000 }),
+      [`GET table-sessions/${BILL}/member`]: () =>
+        calls.some((c) => c.path.endsWith("member-voucher"))
+          ? { ...verified({ discountId: "d-b", name: "Potongan kopi", amount: 24_000 }), applied: { discountId: "d-b", orderId: ROUND, name: "Potongan kopi", amount: 24_000, removable: true }, bill: billNote }
+          : { verified: false, phone: calls.some((c) => c.path.endsWith("customer-phone")) ? "+62 812-****-7890" : null, applied: null, bill: billNote },
+    });
+    const { onOrder, ensureOrder } = render(api, { billId: BILL });
+    await act(async () => undefined);
+    await tap("Cari");
+    expect(host.textContent).toContain(
+      `Ran*** · Gold. Poin dari ${rupiah(240_000)} untuk semua pesanan di meja ini yang belum punya nomor. 1 pesanan sudah punya nomor sendiri; poinnya tetap ke nomor itu.`,
+    );
+    expect(host.textContent).not.toContain("Poin pesanan ini");
+    await tap("Kirim kode WA");
+    type("Kode dari WhatsApp tamu", "123456");
+    await tap("Cek kode");
+    expect(host.textContent).toContain(`Poin dari ${rupiah(240_000)}`);
+    await tap("Pakai voucher Potongan kopi");
+    expect(onOrder).toHaveBeenCalledWith({ outstanding: 216_000 });
+    expect(host.textContent).toContain(`Dipakai di bill ini · −${rupiah(24_000)}`);
+    expect(host.textContent).toContain("Satu voucher per bill. Hapus dulu untuk ganti.");
+    expect(ensureOrder).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+      `table-sessions/${BILL}/customer-phone`,
+      `table-sessions/${BILL}/member/code`,
+      `table-sessions/${BILL}/member/verify`,
+      `table-sessions/${BILL}/member-voucher`,
+    ]);
+  });
+
+  it("B-DOM2 Hapus on a bill takes the voucher off the round it sits on, and the amount due is the bill's", async () => {
+    const applied = { discountId: "d-b", orderId: ROUND, name: "Potongan kopi", amount: 24_000, removable: true };
+    const { api, calls } = fakeApi({
+      [`GET table-sessions/${BILL}/member`]: () =>
+        calls.some((c) => c.method === "DELETE") ? { ...verified(), bill: billNote } : { ...verified({ discountId: "d-b", name: "Potongan kopi", amount: 24_000 }), applied, bill: billNote },
+      [`DELETE orders/${ROUND}/discounts/d-b`]: () => ({ outstanding: 64_000 }),
+      [`GET table-sessions/${BILL}`]: () => ({ outstanding: 240_000 }),
+    });
+    const { onOrder } = render(api, { billId: BILL, initialPhone: null });
+    await act(async () => undefined);
+    await tap("Hapus voucher Potongan kopi");
+    expect(calls.find((c) => c.method === "DELETE")?.path).toBe(`orders/${ROUND}/discounts/d-b`);
+    expect(onOrder).toHaveBeenCalledWith({ outstanding: 240_000 });
+  });
 });
