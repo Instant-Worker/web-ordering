@@ -140,7 +140,7 @@ Rencana disusun PM CRM: `servana-crm/02-ui-crm-mudah.md`, `03-tambahan-dari-rise
 | 4        | #406                   | Ulasan Google Maps: ajakan ulas lalu kotak ulasan                                                                                 | Belum mulai, ikut Fase 2                                                                                       | -               |
 | Email    | #535, #539, #540, #605 | Email profesional: unsubscribe, suppression, template HTML, "Kirim tes"; promo lewat email                                        | Sebagian besar selesai (#546, #555, #565, #594). Promo email (#540, #605) belum                                | 076             |
 | WhatsApp | -                      | OpenWA satu-satunya penyedia; pengaman anti-blokir                                                                                | Selesai (#576, #581, #591)                                                                                     | 071, 073        |
-| Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | PR dibuka 28 Okt 2026, menunggu QA dan review Hermes                                                           | 079             |
+| Uji      | #639 (bagian 1 #630)   | Pelanggan uji: owner menambahnya di Daftar pelanggan; tidak masuk angka CRM; pesan hanya ke alamat di daftar uji owner          | PR #640 dibuka 28 Okt 2026, menunggu QA dan review Hermes                                                      | 079             |
 
 **Tahap 4 secara rinci (dari 03-tambahan-dari-riset.md):**
 
@@ -400,6 +400,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| #640 | Pelanggan uji di Studio (Closes #639, Refs #630): owner menambah pelanggan uji; tidak masuk angka CRM, kelompok, unduhan, saran, voucher, dan hasil promo; pesan hanya ke nomor atau email di daftar uji owner. Migrasi 0100, ADR-079 | `e600e522` | do-not-merge | QA smoke di head PR, review Hermes, owner mengonfirmasi bahwa pelanggan uji ikut antrean promo (ditahan saat kirim) |
 | #633 | Kartu "Tambah hadiah" di Poin & hadiah: hadiah item gratis untuk poin dalam 3 ketukan atau kurang (Closes #558). Tanpa migrasi | digabung 28 Okt 2026 | merged | Hermes APPROVED di `721d3b3a`, QA smoke lulus. Tinggal uji klik ulang PM CRM dan uji prod QA |
 | #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | digabung 28 Okt 2026 | merged | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Hermes APPROVED di `e5f012f5`, regresi QA lulus. Tinggal uji prod QA. Gap diketahui: pesanan sebelum 0099 yang diverifikasi kode di kasir tetap NULL (ADR-077) |
 | #609 | Kumpulan temuan minor dari #601 (CRM, struk, Counter), termasuk #621 dan #622 | digabung 28 Okt 2026 | merged | Hermes APPROVED di `1daa07bd`, QA smoke lulus. Tinggal uji prod QA setelah deploy. Sisa minor: #627, #628 |
@@ -556,7 +557,7 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 ### Penomoran
 
 - Main: migrasi sampai `0099` (0098 dan 0099 dari #610), ADR sampai `ADR-078` (ponytail).
-- PR pelanggan uji (#639) memakai `0100` dan `ADR-079`.
+- PR #640 (pelanggan uji, #639) memakai `0100` dan `ADR-079`.
 - Berikutnya `0101` dan `ADR-080`. Cek main dan PR terbuka sebelum mengambil nomor.
 - Jangan mengubah migrasi yang sudah diterapkan.
 
