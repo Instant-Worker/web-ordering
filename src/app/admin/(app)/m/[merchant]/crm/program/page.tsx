@@ -24,8 +24,10 @@ import { ensureMerchantProgram, loadMenuIndex, loadRewardBlocks } from "@/server
 import { listWinCampaigns } from "@/server/crm/win-campaigns";
 import { saveProgramAction, saveTiersAction } from "../actions";
 import { formatIdr, formatNumber } from "../_ui/format";
+import { PointsReward } from "../_ui/PointsReward";
 import { StarterPack, StarterRuns } from "../_ui/StarterPack";
 import { advancedOpen } from "../_lib/program-links";
+import { loadRewardCard } from "../_lib/reward";
 import { loadStarterCard, loadStarterHistory } from "../_lib/starter";
 
 /** The browser title follows the tab's name in the programme's mode (PM CRM on #604). */
@@ -55,11 +57,12 @@ export default async function ProgramPage({
   // layout creates it too, but Next.js renders this page beside the layout, so on a first visit the page
   // would find no row and draw points for a cafe (#575). Created first, so the tiers below exist.
   const program = await ensureMerchantProgram(getDb(), access.merchantId);
-  const [saved, tiers, winCampaigns, starter, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
+  const [saved, tiers, winCampaigns, starter, pointsReward, runs, capDays, switchState, menu, rewardBlocks] = await Promise.all([
     readSavedProgram(crm, access.merchantId),
     listTiers(crm, access.merchantId),
     listWinCampaigns(crm, access.merchantId, storeScope),
     loadStarterCard(access, storeScope),
+    loadRewardCard(access, storeScope),
     loadStarterHistory(access, storeScope),
     promoCapDays(crm, access.merchantId),
     modeSwitchState(crm, access.merchantId),
@@ -131,6 +134,7 @@ export default async function ProgramPage({
       </header>
 
       <StarterPack slug={slug} card={starter} settingsHref="#aturan-poin" />
+      <PointsReward slug={slug} card={pointsReward.card} scheduledFrom={pointsReward.scheduledFrom} vouchersHref={`${base}/vouchers`} />
 
       <section id="aturan-poin" className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties}>
         <header>
@@ -202,9 +206,9 @@ export default async function ProgramPage({
                 <input name="pointsExpiryMonths" inputMode="numeric" defaultValue={program.pointsExpiryMonths} required />
               </label>
             </div>
-            {/* Points mode has no reward field of its own yet (#558): say where the reward is made (#587 item 7). */}
+            {/* "Tambah hadiah" adds the first reward (#558); more of them, and changes, are made in Voucher (#587 item 7). */}
             <p className="admin-muted crm-points-only">
-              Hadiah yang ditukar dengan poin dibuat di <Link href={`${base}/vouchers`}>Voucher</Link>: isi &ldquo;Tukar dengan poin&rdquo;.
+              Hadiah tambahan yang ditukar dengan poin dibuat di <Link href={`${base}/vouchers`}>Voucher</Link>: isi &ldquo;Tukar dengan poin&rdquo;.
             </p>
             <input type="hidden" name="minRedeemPoints" value={program.minRedeemPoints} />
             <input type="hidden" name="maxRedeemPercent" value={program.maxRedeemPercent} />
