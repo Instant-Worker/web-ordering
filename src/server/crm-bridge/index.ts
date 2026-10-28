@@ -338,6 +338,21 @@ export async function sweepBillReceipts(db: Kysely<DB>, now = new Date(), env: R
     .where(({ exists, selectFrom }) =>
       exists(selectFrom("orders as o").select("o.id").whereRef("o.table_session_id", "=", "t.id").where("o.is_test", "=", false).where("o.paid_at", ">", since)),
     )
+    // A bill nobody can carry a struk on (no guest number) is left out here, not in the loop, so it
+    // never takes one of the 200 slots from a bill that can. Same test as `billCarrierOf`.
+    .where(({ exists, selectFrom }) =>
+      exists(
+        selectFrom("orders as c")
+          .select("c.id")
+          .whereRef("c.table_session_id", "=", "t.id")
+          .where("c.is_test", "=", false)
+          .where("c.source", "in", ["web", "qr_table"])
+          .where(sql<boolean>`c.customer_phone ~ '^\\+[1-9][0-9]{7,14}$'`)
+          .where((eb) => eb.or([eb("c.customer_phone_origin", "is", null), eb("c.customer_phone_origin", "<>", "cashier")]))
+          .where("c.status", "not in", ["pending_payment", "expired", "cancelled", "refunded"])
+          .where("c.payment_status", "<>", "refunded"),
+      ),
+    )
     .where(({ not, exists, selectFrom }) =>
       not(
         exists(

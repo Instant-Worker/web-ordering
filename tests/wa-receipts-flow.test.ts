@@ -966,6 +966,18 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         }
       });
 
+      it("is not held back by 200 paid bills nobody left a number on", async () => {
+        vi.stubEnv("ORDER_BASE_URL", BASE);
+        for (let i = 0; i < 201; i++) {
+          const none = await bill([null]);
+          await settleDirect(none.session, none.ids);
+        }
+        const some = await bill(["081234567899"]);
+        await settleDirect(some.session, some.ids);
+        expect(await sweepBillReceipts(db, NOON)).toBe(1);
+        expect((await rows(some.ids[0]!)).map((r) => r.phone)).toEqual(["+6281234567899"]);
+      }, 180_000);
+
       it("opens no page for the bill of a test order", async () => {
         vi.stubEnv("ORDER_BASE_URL", BASE);
         const { session, ids } = await bill(["081234567891"]);
