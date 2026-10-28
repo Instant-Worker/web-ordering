@@ -25,16 +25,18 @@ export interface ChoicesShortAt {
 /**
  * Where a dish cannot be ordered because a required choice ran out (R-STU-5-13): for each store and
  * channel staff may see (the item editor's per-branch rows), the guest menu's own test. Stores where
- * every required group can be filled are left out.
+ * every required group can be filled are left out, and so are stores in `skipStoreIds`, where the
+ * item is not sold at all (#567).
  */
 export async function choicesShortAt(
   db: Kysely<DB>,
   merchantId: string,
   dishId: string,
   storeChannels: readonly { storeId: string; storeName: string; channel: string }[],
+  skipStoreIds: ReadonlySet<string> = new Set(),
 ): Promise<ChoicesShortAt[]> {
   const checks = await Promise.all(
-    storeChannels.map(async (row) => {
+    storeChannels.filter((row) => !skipStoreIds.has(row.storeId)).map(async (row) => {
       const rows = await loadModifierRows(db, merchantId, [dishId], { storeId: row.storeId, channel: row.channel });
       return { ...row, groups: shortRequiredGroups(dishId, rows, rows.maxDepth) };
     }),

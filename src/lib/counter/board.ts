@@ -13,8 +13,8 @@ export interface BoardOrder {
   channel: string;
   tableSessionId: string | null;
   grandTotal: number;
-  /** The server's answer to "nothing to pay" (lib/ordering/nothing-due.ts, #534): no "Terima bayar" then. */
-  nothingDue: boolean;
+  /** The server's answer to "nothing to pay" (lib/ordering/nothing-due.ts, #534): no "Terima bayar" then. Absent from older servers. */
+  nothingDue?: boolean;
   /** A test order from Studio's "Coba" (ADR-058): never paid, only deleted. */
   isTest?: boolean;
 }
@@ -29,7 +29,7 @@ export type BoardAction =
  * order is never paid, and an order the server says owes nothing has nothing to take.
  */
 export function needsPayment(order: BoardOrder): boolean {
-  return !order.isTest && !order.tableSessionId && (order.paymentStatus === "pay_at_counter" || order.paymentStatus === "unpaid") && !order.nothingDue;
+  return !order.isTest && !order.tableSessionId && (order.paymentStatus === "pay_at_counter" || order.paymentStatus === "unpaid") && order.nothingDue !== true && order.grandTotal > 0;
 }
 
 /** The column of an open order. Without the cooking column, an order being cooked waits in Baru. */
