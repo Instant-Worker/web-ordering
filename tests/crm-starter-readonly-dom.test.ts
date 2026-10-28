@@ -17,7 +17,10 @@ const { PointsReward } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/Po
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
+const original = Element.prototype.scrollIntoView;
+const restore: (() => void)[] = [];
 afterEach(() => {
+  restore.splice(0).forEach((undo) => undo());
   act(() => root?.unmount());
   root = null;
   document.body.innerHTML = "";
@@ -104,6 +107,7 @@ describe("Tambah hadiah, after a save and once a reward is on (#638)", () => {
   it("says the reward is once per customer, in the card and in the confirmation", async () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
+    restore.push(() => { Element.prototype.scrollIntoView = original; });
     addReward.mockResolvedValue({ ok: true, name: "Gratis Kopi", pointsCost: 50 });
     const host = await mount({ canWrite: true, card: reward });
     expect(host.textContent).toContain("Berlaku 30 hari setelah ditukar, satu kali per pelanggan.");
@@ -139,9 +143,6 @@ describe("the links named after an action", () => {
   });
   it("the 'Wajib kode WhatsApp' label is one text item in its flex row, so no gap falls beside the button name (#638)", () => {
     expect(readFileSync(`${CRM}/program/page.tsx`, "utf8")).toMatch(/<span>\s*Wajib kode WhatsApp untuk masuk ke &ldquo;\{guestButton\}&rdquo;\s*<\/span>/);
-  });
-  it("the page gives the reward line to readers too", () => {
-    expect(readFileSync(`${CRM}/_lib/reward.ts`, "utf8")).toMatch(/if \(existing\) \{[\s\S]*?\}\s*if \(!hasPermission\(access, "crm.write"\)/);
   });
   it("the reward form is given the permission", () => {
     expect(readFileSync(`${CRM}/program/page.tsx`, "utf8")).toContain("<PointsReward slug={slug} canWrite={canWrite}");

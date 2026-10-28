@@ -67,9 +67,10 @@ export function PointsReward({
 
   const add = () =>
     start(async () => {
+      if (!card) return;
       setError(null);
       const result = await addReward(slug, { dishId, pointsCost: points });
-      if (result.ok) setDone(`Hadiah tersimpan: ${result.name} untuk ${formatNumber(result.pointsCost)} poin. ${validity(card?.validDays ?? 30)}.`);
+      if (result.ok) setDone(`Hadiah tersimpan: ${result.name} untuk ${formatNumber(result.pointsCost)} poin. ${validity(card.validDays)}.`);
       else setError(result.error);
     });
 

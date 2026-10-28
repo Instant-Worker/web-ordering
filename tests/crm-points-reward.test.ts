@@ -83,6 +83,24 @@ describe.skipIf(!testDatabaseUrl)("add a points reward against PostgreSQL (#558)
     expect(await activePointsReward(crm, menu.merchantId, NOW)).toMatchObject({ id: result.id, pointsCost: 50 });
   });
 
+  it("gives a reader the reward that is on and no form, and a writer with none the form (#638)", async () => {
+    vi.doMock("@/server/db/client", () => ({ getDb: () => db }));
+    const { loadRewardCard } = await import("@/app/admin/(app)/m/[merchant]/crm/_lib/reward");
+    const menu = await saved("hadiah-r");
+    const access = (permissions: string[]) => ({ merchantId: menu.merchantId, permissions: new Set(permissions) }) as unknown as Parameters<typeof loadRewardCard>[0];
+    const reader = access(["crm.read"]);
+    const writer = access(["crm.read", "crm.write"]);
+    // Nothing is on yet: the reader sees nothing, the writer the form.
+    expect(await loadRewardCard(reader, null, NOW)).toEqual({ card: null, existing: null });
+    expect((await loadRewardCard(writer, null, NOW)).card).not.toBeNull();
+    await addPointsReward(crm, menu.merchantId, { dishId: menu.dishes["Kopi Susu"].id, pointsCost: 50 }, names(menu), NOW);
+    // Once it is on, both get the reward and neither gets a form.
+    for (const who of [reader, writer]) {
+      expect(await loadRewardCard(who, null, NOW)).toEqual({ card: null, existing: { name: "Gratis Kopi Susu", pointsCost: 50, startsOn: null } });
+    }
+    vi.doUnmock("@/server/db/client");
+  });
+
   it("takes another number of points, and a double tap on the same reward is one reward", async () => {
     const menu = await saved("hadiah-b");
     const input = { dishId: menu.dishes.Croissant.id, pointsCost: 80 };
