@@ -51,6 +51,8 @@ export interface OrderSnapshot {
   completedAt: Date | null;
   /** Items that were not voided. */
   items: OrderSnapshotItem[];
+  /** The table bill the order is paid on: one bill's orders of one customer earn once (#611). */
+  billId?: string | null;
   /** Who a message about this order says it is from ({{cabang}}, ADR-069). */
   senderName?: string;
   /**

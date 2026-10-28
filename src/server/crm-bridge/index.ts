@@ -221,6 +221,7 @@ export async function buildOrderSnapshot(
     refundedAmount,
     orderedAt: order.placed_at,
     completedAt: order.completed_at,
+    billId: order.table_session_id,
     items: items.map((item) => ({
       id: item.id,
       parentId: item.parent_order_item_id,
