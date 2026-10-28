@@ -479,7 +479,7 @@ test("Order: a store switched to e-menu shows the menu without ordering, in both
   await expect(guest.getByRole("status").filter({ hasText: "Menu untuk dilihat" })).toContainText("Pesan langsung ke kasir");
   await expect(guest.getByRole("button", { name: "Lihat Black Tea" }).first()).toBeVisible();
   await expect(guest.getByRole("button", { name: /^Tambah / })).toHaveCount(0);
-  await guest.getByRole("button", { name: "Ganti bahasa ke Inggris (EN)" }).click();
+  await guest.getByRole("button", { name: "Ganti bahasa: ID / EN" }).click();
   await expect(guest.getByRole("status").filter({ hasText: "View-only menu" })).toBeVisible();
 
   // Back to taking orders, for anyone running more steps after this one.

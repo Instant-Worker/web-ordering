@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { getTableSession } from "@/server/counter/tables";
 import type { GuestTableBill, GuestTableService, TableServiceOptions, TableServiceType } from "@/types/ordering";
-import { resolveEntry, tableServiceOptions, type EntryRequest } from "./menu";
+import { TABLE_UNAVAILABLE_MESSAGE, resolveEntry, tableServiceOptions, type EntryRequest } from "./menu";
 
 /*
  * A guest at a table calls a waiter or asks for the bill (issue #103, ADR-040). The table comes only
@@ -69,7 +69,7 @@ async function findGuestTable(db: Kysely<DB>, merchantSlug: string, entry: Entry
   // A store that takes dine in at the counter opens its table QRs as the store link (#139): there is no
   // table to send staff to, and the QR itself still works for ordering, so say that, not "not active".
   if (resolved?.tableQrAtCounter) throw new TableServiceError("disabled", "Cabang ini belum menerima permintaan dari meja. Silakan ke kasir.");
-  if (!resolved?.table) throw new TableServiceError("table_unavailable", "QR meja ini sudah tidak aktif. Minta QR baru ke kasir.");
+  if (!resolved?.table) throw new TableServiceError("table_unavailable", TABLE_UNAVAILABLE_MESSAGE);
   const channel = await db
     .selectFrom("store_channels")
     .select(["payment_timing", "dine_in_mode", "call_waiter_enabled", "request_bill_enabled"])

@@ -49,7 +49,7 @@ export const NO_PAYMENT_MESSAGE = "Cabang ini belum menerima pesanan online. Sil
 
 const id = {
   languageName: "Bahasa Indonesia",
-  switchLanguage: "Ganti bahasa ke Inggris (EN)",
+  switchLanguage: "Ganti bahasa: ID / EN",
   serviceMode: {
     DINE_IN: "Makan di sini",
     TAKEAWAY: "Bawa pulang",
@@ -638,7 +638,7 @@ export type OrderingCopy = typeof id;
 
 const en: OrderingCopy = {
   languageName: "English",
-  switchLanguage: "Switch language to Indonesian (ID)",
+  switchLanguage: "Switch language: ID / EN",
   serviceMode: {
     DINE_IN: "Dine in",
     TAKEAWAY: "Takeaway",

@@ -66,6 +66,16 @@ describe("the guest pages on a dead table QR (#647)", () => {
     expect(typeOf(await BillPage(params))).toBe(TableBillExperience);
   });
 
+  it("say one sentence everywhere: the server refusals, the pages and the table service errors", async () => {
+    const { TABLE_UNAVAILABLE_MESSAGE } = await import("@/server/order/menu");
+    const { getOrderingCopy } = await import("@/lib/ordering/copy");
+    for (const locale of ["id", "en"] as const) {
+      const copy = getOrderingCopy(locale);
+      expect(copy.tableService.error.table_unavailable).toBe(copy.orderError.table_unavailable);
+    }
+    expect(getOrderingCopy("id").orderError.table_unavailable).toBe(TABLE_UNAVAILABLE_MESSAGE);
+  });
+
   it("leave a live entry on the cart and checkout", async () => {
     page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };
     expect(typeOf(await CartPage(params))).toBe(CartExperience);
