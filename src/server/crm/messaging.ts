@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
+import { promoSubjectError } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
@@ -19,7 +20,7 @@ import { ProviderError, ProviderNotConfigured, type MessageChannel, type Message
 import { senderModes } from "./providers";
 import { OpenWaSessionDown } from "./providers/openwa";
 import { inSendHours, nextSendStart, waGuardConfig, withStopLine } from "./wa-guard";
-import { customerTimeZone, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { branchZones, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 import { notTestCustomer, onTestList } from "./test-customers";
@@ -118,6 +119,11 @@ export function validateTemplate(input: TemplateInput): void {
   if (input.body.length > 1024) throw new CrmError("Isi pesan maksimal 1.024 karakter.");
   if (emptyWithoutVoucher(input.body)) throw new CrmError("Tambahkan kata selain kode, nilai, dan tanggal voucher: promo tanpa voucher dikirim tanpa ketiganya.");
   if (input.channel === "email" && !input.subject?.trim()) throw new CrmError("Email perlu subjek.");
+  // An email promo's subject names no reward, discount or "gratis" (PM CRM, 20 Oct; guarded again at send).
+  if (input.channel === "email" && input.purpose === "marketing") {
+    const refused = promoSubjectError(input.subject);
+    if (refused) throw new CrmError(refused);
+  }
   const unknown = templateVariables(`${input.subject ?? ""} ${input.body}`).filter((key) => !VARIABLE_KEYS.has(key));
   if (unknown.length) throw new CrmError(`Variabel tidak dikenal: ${unknown.map((k) => `{{${k}}}`).join(", ")}.`);
   if ((input.providerTemplateName?.trim().length ?? 0) > 80) throw new CrmError("ID atau nama pesan di penyedia WhatsApp maksimal 80 karakter.");
@@ -531,11 +537,18 @@ export interface CampaignSummary extends CampaignInput {
   /**
    * Messages by status. `suppressed` is no consent, no contact or cancelled; `capped` is suppressed by
    * the promo cap (they had a promo within the cap), shown apart because it is a promise kept, not a
-   * refusal. `unclaimed` is queued and not yet taken by the sender, so the promo can still be cancelled.
+   * refusal. `unconfirmed` is suppressed for an email address the guest never confirmed (ADR-082), apart
+   * so the result says it in the promo screen's words (PM CRM on #673). `unclaimed` is queued and not yet
+   * taken by the sender, so the promo can still be cancelled.
    */
-  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "holdout" | "unclaimed" | "expired", number>;
+  counts: Record<"queued" | "sent" | "delivered" | "read" | "failed" | "suppressed" | "capped" | "unconfirmed" | "holdout" | "unclaimed" | "expired", number>;
   /** Test addresses a test copy went to (ADR-079); never in `counts`, which are the real guests. */
   testAddressesSent: number;
+  /**
+   * "Tidak dikirim" by its reason (QA N3 on #673), so the result names why as the promo screen does:
+   * the reasons without a row of their own (not the cap, expiry or an unconfirmed email), most first.
+   */
+  refusedBy: { reason: string; n: number }[];
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -557,7 +570,7 @@ export function inHoldout(campaignId: string, customerId: string, percent: numbe
   return bucket < percent;
 }
 
-const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, holdout: 0, unclaimed: 0, expired: 0 };
+const EMPTY_COUNTS = { queued: 0, sent: 0, delivered: 0, read: 0, failed: 0, suppressed: 0, capped: 0, unconfirmed: 0, holdout: 0, unclaimed: 0, expired: 0 };
 
 export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?: string): Promise<CampaignSummary[]> {
   const rows = await db
@@ -593,6 +606,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           "status",
           (eb) => eb.fn.countAll<string>().as("n"),
           sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
+          sql<string>`count(*) filter (where suppressed_reason = 'email_unconfirmed')`.as("unconfirmed"),
           sql<string>`count(*) filter (where claimed_at is null)`.as("unclaimed"),
           sql<string>`count(*) filter (where suppressed_reason = 'promo_expired')`.as("expired"),
         ])
@@ -622,13 +636,31 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .groupBy("m.campaign_id")
         .execute()
     : [];
+  const refused = rows.length
+    ? await db
+        .selectFrom("crm_messages")
+        .select(["campaign_id", "suppressed_reason", (eb) => eb.fn.countAll<string>().as("n")])
+        .where("merchant_id", "=", merchantId)
+        .where(
+          "campaign_id",
+          "in",
+          rows.map((r) => r.id),
+        )
+        .where("status", "=", "suppressed")
+        .where("suppressed_reason", "not in", ["promo_cap", "promo_expired", "email_unconfirmed"])
+        .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .groupBy(["campaign_id", "suppressed_reason"])
+        .execute()
+    : [];
   return rows.map((row) => {
     const own = { ...EMPTY_COUNTS };
     for (const c of counts) {
       if (c.campaign_id !== row.id) continue;
       const capped = c.status === "suppressed" ? toInt(c.capped) : 0;
-      own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped;
+      const unconfirmed = c.status === "suppressed" ? toInt(c.unconfirmed) : 0;
+      own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped - unconfirmed;
       own.capped += capped;
+      own.unconfirmed += unconfirmed;
       if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
       // Still among "Tidak dikirim" (suppressed); counted apart so the status can say why (#587 item 6).
       if (c.status === "suppressed") own.expired += toInt(c.expired);
@@ -651,6 +683,10 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       sourceCampaignId: row.source_campaign_id,
       counts: own,
       testAddressesSent: toInt(testCopies.find((t) => t.campaign_id === row.id)?.n ?? 0),
+      refusedBy: refused
+        .filter((r) => r.campaign_id === row.id)
+        .map((r) => ({ reason: r.suppressed_reason ?? "", n: toInt(r.n) }))
+        .sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
     };
   });
 }
@@ -1638,17 +1674,23 @@ async function sendBlockedReason(
   return null;
 }
 
-/** The footer identity: the store the customer last ordered at, else the oldest active store (#535). */
-export async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: string, customerId: string): Promise<EmailIdentity> {
+/**
+ * The footer identity: the store the customer last ordered at, else the oldest active store (#535).
+ * `lastStoreId`, when the caller read it already (the dispatcher's claim), saves the query.
+ */
+export async function emailIdentity(db: CrmConn, info: EmailSender | null, merchantId: string, customerId: string, lastStoreId?: string | null): Promise<EmailIdentity> {
   if (!info) return { senderName: UNKNOWN_SENDER_NAME, address: null, contact: null };
-  const last = await db
-    .selectFrom("crm_orders")
-    .select("store_id")
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "=", customerId)
-    .orderBy("ordered_at", "desc")
-    .limit(1)
-    .executeTakeFirst();
+  const last =
+    lastStoreId !== undefined
+      ? { store_id: lastStoreId }
+      : await db
+          .selectFrom("crm_orders")
+          .select("store_id")
+          .where("merchant_id", "=", merchantId)
+          .where("customer_id", "=", customerId)
+          .orderBy("ordered_at", "desc")
+          .limit(1)
+          .executeTakeFirst();
   const storeId = last?.store_id && info.stores[last.store_id] ? last.store_id : info.firstStoreId;
   const store = storeId ? info.stores[storeId] : undefined;
   return { senderName: senderNameFor(info.names, storeId), address: store?.address ?? null, contact: store?.phone ?? null };
@@ -1785,6 +1827,8 @@ export async function dispatchDueMessages(
           "m.created_at",
           // A test customer's message passes the test list first (ADR-079).
           sql<boolean | null>`(SELECT c.is_test FROM crm_customers c WHERE c.merchant_id = m.merchant_id AND c.id = m.customer_id)`.as("customer_is_test"),
+          // The guest's branch, for an email promo's send hours (ADR-082) and an email's footer, read here and not once per message (Hermes on #673).
+          sql<string | null>`(SELECT o.store_id FROM crm_orders o WHERE o.merchant_id = m.merchant_id AND o.customer_id = m.customer_id ORDER BY o.ordered_at DESC LIMIT 1)`.as("last_store_id"),
         ]);
     let batch = claimable().where("m.status", "=", "queued").where("m.send_after", "<=", now).where("m.channel", "in", [...sender.channels]);
     // Guarded WhatsApp promos come only through the number's promo turn below, one at a time.
@@ -1818,6 +1862,7 @@ export async function dispatchDueMessages(
   let waiting = 0;
   const env = email.env ?? process.env;
   const senders = new Map<string, Promise<EmailSender | null>>();
+  const zoneOf = branchZones(guard);
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
@@ -1836,7 +1881,7 @@ export async function dispatchDueMessages(
     // promo is not mailed at night. It waits unclaimed, so "Batalkan" still withdraws it.
     if (message.channel === "email" && message.purpose === "marketing") {
       const config = guard?.config ?? waGuardConfig(env);
-      const zone = await customerTimeZone(db, guard, message.merchant_id, message.customer_id);
+      const zone = await zoneOf(message.merchant_id, message.last_store_id);
       if (!inSendHours(config, now, zone)) {
         await db
           .updateTable("crm_messages")
@@ -1855,16 +1900,19 @@ export async function dispatchDueMessages(
     const template = effectiveStyleText({ ...message, body: message.template_body });
     const variables = storedVariables(message.variables);
     // Queued since #539 PR 2: the subject rendered at enqueue. Older rows read the template's, as before.
-    const subject = message.queued_subject ?? sentSubject(template.subject, variables);
+    let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
       const info = await senders.get(message.merchant_id)!;
-      const identity = await emailIdentity(db, info, message.merchant_id, message.customer_id);
+      const identity = await emailIdentity(db, info, message.merchant_id, message.customer_id, message.last_store_id);
       const token = signUnsubscribeToken({ merchantId: message.merchant_id, customerId: message.customer_id, channel: "email" }, env);
       const base = emailPublicBaseUrl(env);
       const links = token && base ? unsubscribeLinks(base, token) : null;
       const purpose = message.purpose === "marketing" ? "marketing" : "transactional";
+      // The last guard of the rule of 20 Oct, on the subject as written out (a text saved or queued before
+      // the rule, or a value that brought a word in): the neutral subject goes instead (PM CRM on #673).
+      if (purpose === "marketing" && promoSubjectError(subject)) subject = `Kabar dari ${identity.senderName}`;
       if (purpose === "marketing" && !links) {
         // No unsubscribe link can be made yet: the live sender keeps the promo queued (ProviderNotConfigured).
         envelope = { fromName: identity.senderName, headers: {} };

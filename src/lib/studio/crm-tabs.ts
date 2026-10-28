@@ -50,8 +50,9 @@ export function crmTabs(base: string, mode: string = "points"): CrmTab[] {
     {
       href: `${base}/messages`,
       label: "Kirim pesan",
-      // An owner who thinks "kirim WA" did not find WhatsApp anywhere on the CRM path (#407 persona test).
-      hint: "lewat WhatsApp",
+      // An owner who thinks "kirim WA" did not find WhatsApp anywhere on the CRM path (#407 persona test);
+      // promos go by email too since ADR-082 (QA N2 on #673).
+      hint: "lewat WhatsApp & email",
       sections: [
         { href: `${base}/messages`, label: "Pesan" },
         { href: `${base}/segments`, label: "Kelompok pelanggan" },

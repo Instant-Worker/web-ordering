@@ -57,6 +57,21 @@ export interface StyleTextInput {
 const VOUCHER_KEYS = new Set(["kode_voucher", "nilai_voucher", "berlaku_sampai", "hadiah"]);
 export const RECEIPT_TEXT_REFUSED = "Struk tidak boleh berisi promo atau link.";
 
+/** The PM's rule of 20 Oct: an email promo's subject names no reward, discount or "gratis" (spam filters read it, and the reward belongs in the text). */
+export const PROMO_SUBJECT_REFUSED = "Subjek email promo tidak boleh menyebut hadiah, diskon, atau gratis. Sebut hadiahnya di isi pesan.";
+const PROMO_SUBJECT_WORDS = /hadiah|diskon|gratis/i;
+
+/**
+ * Why an email promo's subject breaks the rule of 20 Oct, or null when it keeps it: one of the words, in
+ * any case and inside a longer word ("Diskonnya", "berhadiah"), or a variable that writes the reward or
+ * voucher in. Checked when the owner saves a text and again on the subject as it is sent.
+ */
+export function promoSubjectError(subject: string | null): string | null {
+  const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
+  const reward = placeholders(text).some((key) => VOUCHER_KEYS.has(key) || key.includes("voucher"));
+  return reward || PROMO_SUBJECT_WORDS.test(text) ? PROMO_SUBJECT_REFUSED : null;
+}
+
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */
 export const LINK_TLDS = [
   "com", "id", "net", "org", "io", "ly", "me", "link", "xyz", "app", "site", "shop", "store", "info", "biz",
@@ -228,6 +243,7 @@ export function styleTextError(input: StyleTextInput, variables: readonly StyleV
     const subject = input.subject?.trim() ?? "";
     if (!subject) return "Email perlu subjek.";
     if (subject.length > STYLE_SUBJECT_MAX) return `Subjek maksimal ${STYLE_SUBJECT_MAX} huruf.`;
+    if (kind === "promo") return promoSubjectError(subject);
   }
   return null;
 }

@@ -1,4 +1,4 @@
-import { HOLDOUT_MIN_GROUP, NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
+import { EMAIL_UNCONFIRMED_SKIP, HOLDOUT_MIN_GROUP, NO_AUDIENCE, NO_AUDIENCE_AGAIN, PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { lifeDays, promoNoneBeforeEnd, promoSendDays, type SpreadState } from "@/lib/crm/promo-spread";
 
 export { NONE_BEFORE_END_NO_VOUCHER, NONE_BEFORE_END_VOUCHER, promoNoneBeforeEnd, promoSendDays } from "@/lib/crm/promo-spread";
@@ -160,4 +160,13 @@ export function promoConsentNote(noConsent: number, canRecord = true, channel: "
   return canRecord
     ? `${left} Catat persetujuannya di detail pelanggan, lewat tombol “Catat mau terima promo”.`
     : `${left} Minta staf yang boleh mengubah data pelanggan mencatat persetujuannya.`;
+}
+
+/**
+ * Guests of the group an email promo leaves out because their address is not confirmed, or null when
+ * nobody is (PM CRM on #673). Studio sends them nothing to ask for it: the guest confirms in Poin saya.
+ */
+export function promoUnconfirmedNote(unconfirmed: number): string | null {
+  if (unconfirmed <= 0) return null;
+  return `${count(unconfirmed)} pelanggan ${EMAIL_UNCONFIRMED_SKIP}. Pelanggan mengonfirmasinya sendiri di Poin saya.`;
 }

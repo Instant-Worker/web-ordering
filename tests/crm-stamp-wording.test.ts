@@ -91,8 +91,11 @@ describe("Kirim pesan after #593's smoke (#599)", () => {
 
   it("shows no comparison for a promo nobody was held back from, and a Kedaluwarsa row", () => {
     expect(page).toMatch(/if \(report\.holdout\.customers === 0\) \{[\s\S]*Tanpa kelompok pembanding/);
-    expect(page).toContain('{ label: "Kedaluwarsa, tidak dikirim", value: c.expired');
-    expect(page).toContain("value: c.suppressed - c.expired");
+    // The rows are built per channel since PM CRM on #673 (campaignMeterRows).
+    expect(page).toContain("campaignMeterRows(campaign.channel, c)");
+    const status = read(`${CRM_UI}/_lib/campaign-status.ts`);
+    expect(status).toContain('{ key: "expired", label: "Kedaluwarsa, tidak dikirim", value: c.expired }');
+    expect(status).toContain("value: c.suppressed - c.expired");
     expect(page).toContain("`Tidak diukur: di bawah ${HOLDOUT_MIN_GROUP} penerima, semua dikirimi`");
   });
 });

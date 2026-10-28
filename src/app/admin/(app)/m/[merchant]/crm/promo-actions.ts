@@ -49,7 +49,8 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const kind = source ? source.kind : input.group.key;
     const key = promoStyleKey(kind, input.style);
     const ready = await readyStyleKeys(crm, merchantId);
-    if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
+    // Every style is ready on both channels today, so this guards an unknown key only, and names no channel (Hermes on #673).
+    if (!ready.has(key)) throw new CrmError("Gaya pesan ini tidak tersedia. Pilih gaya lain.");
     const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key, channel), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
     const rules = source ? source.rules : input.group.rules(now);
     const dishIds = new Set(menu.dishes.map((d) => d.id));

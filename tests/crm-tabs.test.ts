@@ -26,8 +26,8 @@ describe("CRM tabs (#400)", () => {
     expect(at("/feedback")).toEqual(["Penilaian tamu", null]);
   });
 
-  it("says Kirim pesan goes out on WhatsApp, and no other tab carries a second line (#407 persona test)", () => {
-    expect(tabs.filter((t) => t.hint).map((t) => [t.label, t.hint])).toEqual([["Kirim pesan", "lewat WhatsApp"]]);
+  it("says Kirim pesan goes out on WhatsApp and email, and no other tab carries a second line (#407 persona test, QA N2 on #673)", () => {
+    expect(tabs.filter((t) => t.hint).map((t) => [t.label, t.hint])).toEqual([["Kirim pesan", "lewat WhatsApp & email"]]);
   });
 
   it("keeps both reports under one tab, with the points report as its own section (review of #407)", () => {

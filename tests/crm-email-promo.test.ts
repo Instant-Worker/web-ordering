@@ -6,15 +6,18 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import type { Kysely } from "kysely";
+import type { Kysely, KyselyPlugin, PluginTransformQueryArgs, PluginTransformResultArgs, QueryResult, RootOperationNode, UnknownRow } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { recordConsent } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, type Template } from "@/server/crm/messaging";
-import { ensureStyleTemplate, promoStyleKey } from "@/server/crm/styles";
+import { dispatchDueMessages, enqueueMessage, getCampaign, runDueCampaigns, saveCampaign, saveTemplate, type Template } from "@/server/crm/messaging";
+import { MESSAGE_STYLES, ensureStyleTemplate, promoStyleKey, saveStyleText } from "@/server/crm/styles";
+import { PROMO_SUBJECT_REFUSED, STYLE_VARIABLES, promoSubjectError, styleTextError } from "@/lib/crm/style-text";
+import { waGuardConfig } from "@/server/crm/wa-guard";
+import { emailSendHours, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { createQuickPromo, promoChannelOff, type QuickPromoInput } from "@/server/crm/quick-promo";
-import { promoAudience, withoutPromoConsent } from "@/server/crm/audience";
+import { promoAudience, withUnconfirmedEmail, withoutPromoConsent } from "@/server/crm/audience";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { saveSegment } from "@/server/crm/segments";
 import { sendSuggestion } from "@/server/crm/suggestions";
@@ -22,7 +25,9 @@ import { suppressAddress } from "@/server/crm/email-suppression";
 import { applyResendWebhook } from "@/server/crm/email-events";
 import { addTestCustomer } from "@/server/crm/test-customers";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
-import { campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { campaignMeterRows, campaignStatus } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { promoUnconfirmedNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
+import { SUPPRESSED_REASONS, refusedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -31,6 +36,18 @@ const NOW = new Date("2026-10-28T03:00:00Z"); // 10.00 in Jakarta, inside the pr
 const DAY = 86_400_000;
 const later = (ms: number) => new Date(NOW.getTime() + ms);
 const env = { CRM_UNSUBSCRIBE_SECRET: "e".repeat(40), SITE_URL: "https://servana.example.id" };
+
+/** Counts the queries that read `crm_orders`, to hold the dispatcher to one per tick (Hermes on #673). */
+class OrdersReads implements KyselyPlugin {
+  n = 0;
+  transformQuery(args: PluginTransformQueryArgs): RootOperationNode {
+    if (JSON.stringify(args.node).includes("crm_orders")) this.n++;
+    return args.node;
+  }
+  async transformResult(args: PluginTransformResultArgs): Promise<QueryResult<UnknownRow>> {
+    return args.result;
+  }
+}
 
 /** Records what it was asked to send; the id it gets is the provider's idempotency key. */
 class Capture implements MessageSender {
@@ -110,8 +127,12 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const options = { purpose: "marketing" as const, channel: "email" as const, capDays: 7, holdoutPercent: 0, seed: "s" };
       // Before #605 the count read any address and no suppression: 4 here, for 1 email that goes.
       expect(await promoAudience(c, menu.merchantId, {}, NOW, options)).toEqual({ audience: 1, heldOut: 0, tests: 0 });
-      // Both are fixed by the guest in Poin saya, so the note counts both.
-      expect(await withoutPromoConsent(c, menu.merchantId, {}, NOW, "email")).toBe(2);
+      // "Belum setuju" counts a confirmed address without consent only; an unconfirmed one is said apart,
+      // and a guest with no email at all is neither (Hermes and PM CRM on #673).
+      const noEmail = await guest(menu, { email: false });
+      await c.deleteFrom("crm_identities").where("customer_id", "=", noEmail.id).where("kind", "=", "email").execute();
+      expect(await withoutPromoConsent(c, menu.merchantId, {}, NOW, "email")).toBe(1);
+      expect(await withUnconfirmedEmail(c, menu.merchantId, {}, NOW)).toBe(1);
       expect(await withoutPromoConsent(c, menu.merchantId, {}, NOW, "whatsapp")).toBe(0);
 
       const made = await createQuickPromo(c, menu.merchantId, quick(t.email.id), known, null, NOW, null);
@@ -121,6 +142,26 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       expect(await message(made.campaignId, noConsent.id)).toMatchObject({ status: "suppressed", suppressed_reason: "no_consent" });
       expect(await message(made.campaignId, bounced.id)).toMatchObject({ status: "suppressed", suppressed_reason: "email_bounced" });
       expect(await message(made.campaignId, complained.id)).toMatchObject({ status: "suppressed", suppressed_reason: "email_complained" });
+      expect(await message(made.campaignId, noEmail.id)).toMatchObject({ status: "suppressed", suppressed_reason: "no_address" });
+
+      // The result names the unconfirmed guest in the screen's words, apart from "Tidak dikirim" (PM CRM on #673).
+      const counts = (await getCampaign(c, menu.merchantId, made.campaignId))!.counts;
+      expect(counts).toMatchObject({ queued: 1, unconfirmed: 1, suppressed: 4 });
+      const rows = campaignMeterRows("email", counts);
+      expect(rows.find((r) => r.key === "unconfirmed")).toEqual({ key: "unconfirmed", label: "Punya email tapi belum dikonfirmasi, tidak dikirimi", value: 1 });
+      expect(promoUnconfirmedNote(1)).toBe("1 pelanggan punya email tapi belum dikonfirmasi, tidak dikirimi. Pelanggan mengonfirmasinya sendiri di Poin saya.");
+      expect(SUPPRESSED_REASONS.email_unconfirmed).toBe("punya email tapi belum dikonfirmasi");
+      // The rest of "Tidak dikirim" by its reason, as the promo screen names them (QA N3 on #673).
+      const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
+      expect(campaign.refusedBy).toEqual([
+        { reason: "email_bounced", n: 1 },
+        { reason: "email_complained", n: 1 },
+        { reason: "no_address", n: 1 },
+        { reason: "no_consent", n: 1 },
+      ]);
+      expect(refusedLine(campaign.refusedBy)).toBe("Tidak dikirim: 1 alamat email menolak pesan · 1 alamat email menandai kami spam · 1 tanpa nomor atau email · 1 tidak setuju terima promo.");
+      // Nobody was emailed to confirm: no confirmation request was made for them.
+      expect(await c.selectFrom("crm_email_optins").select("id").where("customer_id", "=", unconfirmed.id).execute()).toHaveLength(0);
     });
 
     it("goes to the newest confirmed address, even one stored long before it was confirmed", async () => {
@@ -285,6 +326,17 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       for (const sent of ours) expect(sent.email!.headers["List-Unsubscribe-Post"]).toBe("List-Unsubscribe=One-Click");
     });
 
+    it("says when a promo held by the send hours goes, on Kirim pesan and Ringkasan (QA N1 on #673)", () => {
+      const night = new Date("2026-10-28T15:00:00Z"); // 22.00 in Jakarta
+      const hours = emailSendHours(night, ["Asia/Makassar"], {});
+      // Without live WhatsApp the dispatcher reads Jakarta, so the status does too.
+      expect(hours).toEqual({ inHours: false, resumeTomorrow: true, resumeAt: "09.00" });
+      const waiting = { status: "sent", channel: "email", counts: { queued: 3, sent: 0, delivered: 0, read: 0, failed: 0, expired: 0 } };
+      expect(campaignStatus(waiting, true, null, hours)).toEqual({ label: "Menunggu jam kirim", tone: "warn", detail: "Menunggu jam kirim. Mulai besok 09.00." });
+      expect(campaignStatus({ ...waiting, counts: { ...waiting.counts, delivered: 2 } }, true, null, hours)).toEqual({ label: "Terkirim 2 dari 5", tone: "accent", detail: "Terkirim 2 dari 5. Sisanya dikirim mulai besok 09.00." });
+      expect(campaignStatus(waiting, true, null, emailSendHours(NOW, "Asia/Jakarta", {})).label).toBe("Menunggu dikirim");
+    });
+
     it("keeps the promo hours: a promo due at night waits, unclaimed, for 09.00", async () => {
       const menu = await seedMerchant(db, "email-malam");
       const t = await templates(menu);
@@ -314,8 +366,83 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       expect(campaign.counts).toMatchObject({ sent: 1, failed: 1 });
       expect(campaignStatus(campaign, true)).toEqual({ label: "Sebagian gagal", tone: "warn" });
       expect((await message(made.campaignId, kept.id))!.status).toBe("sent");
+      // The result in words true for email: taken by the service, accepted by the guest's server, no "Dibaca" (PM CRM on #673).
+      const rows = campaignMeterRows("email", campaign.counts);
+      expect(rows.map((r) => r.label)).not.toContain("Dibaca");
+      expect(rows.find((r) => r.key === "sent")).toEqual({ key: "sent", label: "Terkirim, belum ada kabar diterima", value: 1 });
+      expect(rows.find((r) => r.key === "delivered")!.label).toBe("Diterima server email tamu");
+      expect(rows.find((r) => r.key === "failed")).toMatchObject({ value: 1 });
+      expect(campaignMeterRows("whatsapp", campaign.counts).map((r) => r.label)).toEqual(expect.arrayContaining(["Terkirim", "Sampai", "Dibaca"]));
       // The address is not written to again.
       expect(await promoAudience(c, menu.merchantId, {}, later(8 * DAY), { purpose: "marketing", channel: "email", capDays: 7, holdoutPercent: 0, seed: "s" })).toMatchObject({ audience: 1 });
+    });
+  });
+
+  describe("the subject of an email promo (PM CRM, 20 Oct; on #673)", () => {
+    it("names no reward, discount or gratis in any default subject", () => {
+      const promos = MESSAGE_STYLES.filter((style) => style.purpose === "marketing");
+      expect(promos.length).toBeGreaterThan(0);
+      for (const style of promos) expect(promoSubjectError(style.subject), style.key).toBeNull();
+    });
+
+    it("refuses the words in any case or inside a word, and a variable that writes the reward in", () => {
+      for (const subject of ["Diskon 10rb buat {{nama}}", "Kopi GRATIS hari ini", "Ada yang berhadiah", "Diskonnya nunggu", "Kak {{nama}}, {{hadiah}}", "Pakai {{kode_voucher}}", "gra\u200btis"]) {
+        expect(promoSubjectError(subject), subject).toBe(PROMO_SUBJECT_REFUSED);
+      }
+      expect(promoSubjectError("Ada kabar baru dari {{cabang}}")).toBeNull();
+      const promo = (subject: string) => styleTextError({ channel: "email", subject, body: "Halo {{nama}}, {{hadiah}}." }, STYLE_VARIABLES.promo, "promo");
+      expect(promo("Diskon buat {{nama}}")).toBe(PROMO_SUBJECT_REFUSED);
+      expect(promo("Kabar buat {{nama}}")).toBeNull();
+      // Account messages are not promos: the rule is the promo subject's.
+      expect(styleTextError({ channel: "email", subject: "Hadiah level baru", body: "Halo {{nama}}." }, STYLE_VARIABLES.tier_upgraded, "tier_upgraded")).toBeNull();
+    });
+
+    it("is refused when an owner saves it, in Isi pesan and in the campaign form's text", async () => {
+      const menu = await seedMerchant(db, "subjek-simpan");
+      const key = promoStyleKey("everyone", "santai");
+      await expect(saveStyleText(c, menu.merchantId, { key, channel: "email", subject: "Gratis kopi, {{nama}}", body: "Halo {{nama}}, {{hadiah}}." }, { provider: "openwa", now: NOW })).rejects.toThrow(PROMO_SUBJECT_REFUSED);
+      await expect(
+        saveTemplate(c, menu.merchantId, null, { name: "Promo", channel: "email", purpose: "marketing", subject: "Diskon akhir pekan", body: "Halo {{nama}}.", providerTemplateName: null }),
+      ).rejects.toThrow(PROMO_SUBJECT_REFUSED);
+      // An account email may say it.
+      await expect(saveTemplate(c, menu.merchantId, null, { name: "Akun", channel: "email", purpose: "transactional", subject: "Hadiah level baru", body: "Halo {{nama}}.", providerTemplateName: null })).resolves.toBeTruthy();
+    });
+
+    it("never goes out with the words: a text saved before the rule is sent under a neutral subject", async () => {
+      const menu = await seedMerchant(db, "subjek-kirim");
+      const t = await templates(menu);
+      const g = await guest(menu);
+      // Saved before the rule existed, past the editor's check.
+      await c.updateTable("crm_message_templates").set({ subject: "Gratis kopi buat {{nama}}", body_edited_at: NOW }).where("id", "=", t.email.id).execute();
+      const template = { ...t.email, subject: "Gratis kopi buat {{nama}}" };
+      await inTransaction(c, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId: g.id, template, dedupeKey: "subjek-lama", now: NOW }));
+      const sender = new Capture();
+      await dispatchDueMessages(c, sender, NOW, 100, { env });
+      const sent = sender.sent.filter((m) => m.to === g.email);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.subject).toBe("Kabar dari kami");
+    });
+  });
+
+  describe("the guest's branch for an email promo's hours (Hermes on #673)", () => {
+    it("reads the branch zones once per merchant and the guests' stores in the claim, not once per message", async () => {
+      const menu = await seedMerchant(db, "zona-sekali");
+      const t = await templates(menu);
+      const guests = [await guest(menu), await guest(menu), await guest(menu), await guest(menu)];
+      // 19.30 in Jakarta is inside the hours, 20.30 in Makassar is not: the branch decides.
+      const at = new Date("2026-10-28T12:30:00Z");
+      for (const g of guests) await inTransaction(c, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId: g.id, template: t.email, dedupeKey: `zona-${g.id}`, now: at }));
+      const timeZones = vi.fn(async () => ({ byStore: { [menu.storeIds[0]!]: "Asia/Makassar" }, firstStoreId: menu.storeIds[0]! }));
+      const guard: WhatsAppGuard = { config: waGuardConfig({}), senderKey: `zona-${randomUUID()}`, timeZones };
+      const reads = new OrdersReads();
+      const counted = crmDb(db.withPlugin(reads));
+      const emailOnly: MessageSender = { channels: ["email"], send: async (m) => ({ providerMessageId: `z-${m.id}` }) };
+      const stores = { [menu.storeIds[0]!]: { address: null, phone: null } };
+      await dispatchDueMessages(counted, emailOnly, at, 100, { env, whatsAppGuard: guard, sender: async () => ({ names: { fallback: "Kopi", byStore: {} }, stores, firstStoreId: menu.storeIds[0]! }) });
+      expect(timeZones).toHaveBeenCalledTimes(1);
+      expect(reads.n).toBe(1);
+      const rows = await c.selectFrom("crm_messages").select(["status", "send_after", "claimed_at"]).where("dedupe_key", "in", guests.map((g) => `zona-${g.id}`)).execute();
+      expect(rows).toEqual(guests.map(() => ({ status: "queued", send_after: new Date("2026-10-29T01:00:00Z"), claimed_at: null })));
     });
   });
 });

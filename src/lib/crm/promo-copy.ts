@@ -24,3 +24,9 @@ export const SEND_AGAIN_REFUSED = "Promo ini tidak bisa dikirim lagi ke kelompok
 export const PROMO_NO_VOUCHER_DAYS = 7;
 /** The longest a promo voucher can last; the spread note looks this far ahead. */
 export const PROMO_MAX_VALID_DAYS = 90;
+
+/**
+ * Why an email promo leaves a guest out whose address was never confirmed (ADR-082): the promo screen
+ * counts them in these words and the promo's result names them the same way (PM CRM on #673).
+ */
+export const EMAIL_UNCONFIRMED_SKIP = "punya email tapi belum dikonfirmasi, tidak dikirimi";
