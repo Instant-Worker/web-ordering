@@ -185,6 +185,23 @@ describe.skipIf(!testDatabaseUrl)("CRM email sending against PostgreSQL", () => 
     expect(message.suppressed_reason).toBe("email_bounced");
   });
 
+  it("greets a customer with no name, or a name of spaces, as Kak once (#692)", async () => {
+    const id = await saveTemplate(crm, menu.merchantId, null, { name: "Salam", channel: "email", purpose: "marketing", subject: "Halo Kak {{nama}}", body: "Halo Kak {{nama}}, ada kabar.", providerTemplateName: null });
+    const template = (await getTemplate(crm, menu.merchantId, id))!;
+    for (const fullName of [null, "   ", "Kak"]) {
+      const { customerId } = await customer();
+      await db.updateTable("crm_customers").set({ full_name: fullName }).where("id", "=", customerId).execute();
+      const key = `kak:${customerId}`;
+      expect(await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: key, now: at(12), skipPromoCap: true }))).toBe("queued");
+      const queued = await db.selectFrom("crm_messages").select(["body", "subject"]).where("dedupe_key", "=", key).executeTakeFirstOrThrow();
+      expect(queued, String(fullName)).toEqual({ body: "Halo Kak, ada kabar.", subject: "Halo Kak" });
+    }
+    const { customerId } = await customer();
+    await db.updateTable("crm_customers").set({ full_name: "Rani Putri" }).where("id", "=", customerId).execute();
+    await inTransaction(crm, (trx) => enqueueMessage(trx, { merchantId: menu.merchantId, customerId, template, dedupeKey: `kak:${customerId}`, now: at(12), skipPromoCap: true }));
+    expect((await db.selectFrom("crm_messages").select("body").where("dedupe_key", "=", `kak:${customerId}`).executeTakeFirstOrThrow()).body).toBe("Halo Kak Rani, ada kabar.");
+  });
+
   describe("the branded HTML email (#539 PR 2)", () => {
     const brand: EmailBrand = {
       name: "Nostro Cafe",

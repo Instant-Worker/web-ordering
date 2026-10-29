@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { MESSAGE_STYLES } from "@/server/crm/styles";
 import { describe, expect, it, vi } from "vitest";
 import { fillMessage, VOUCHER_VARIABLES, withoutRepeatedKak, firstNameOrKak } from "@/lib/crm/fill-message";
@@ -132,6 +131,12 @@ describe("the greeting of a guest with no name", () => {
         expect(shown, name).toBe(fillMessage(body, { nama: name }));
       }
     }
+    // Three or more in a row, in the sent text and in the preview.
+    expect(fillMessage("Halo Kak Kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Kak kak KAK {{nama}}", { nama: "Rani" })).toBe("Kak Rani");
+    const many = [{ text: "Halo Kak Kak ", filled: false }, { text: "Kak", filled: true }, { text: ", ada kabar.", filled: false }];
+    expect(withoutRepeatedKak(many).map((p) => p.text).join("")).toBe(fillMessage("Halo Kak Kak {{nama}}, ada kabar.", { nama: "Kak" }));
+    expect(withoutRepeatedKak([{ text: "Halo Kak ", filled: false }, { text: "Kak Kak Rani", filled: true }]).map((p) => p.text).join("")).toBe("Halo Kak Rani");
     expect(withoutRepeatedKak([parts[0]!, { text: "Kak Rani", filled: true }]).map((p) => p.text).join("")).toBe("Halo Kak Rani");
   });
 });
@@ -162,9 +167,5 @@ describe("every built-in text greets a guest with no name once (#692)", () => {
       expect(fillMessage(t, vars("Rani")), t).toContain("Rani");
       expect(fillMessage(t, vars(firstNameOrKak("Kak Rani"))), t).not.toMatch(/\bkak\s+kak\b/i);
     }
-  });
-
-  it("is the one rule on the queue and the test send", () => {
-    for (const file of ["src/server/crm/messaging.ts", "src/server/crm/style-test.ts"]) expect(readFileSync(file, "utf8"), file).toMatch(/nama: firstNameOrKak\(/);
   });
 });

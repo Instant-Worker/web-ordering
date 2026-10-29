@@ -57,7 +57,7 @@ export function emptyWithoutVoucher(body: string): boolean {
  * "Kak" stands in for a guest with no name, and the styles already say "Halo Kak {{nama}}": the greeting
  * must not read "Kak Kak" (PM CRM, 29 Oct). One rule for the sent text and the preview.
  */
-const REPEATED_KAK = /\b(Kak)[ \t]+Kak\b/gi;
+const REPEATED_KAK = /\b(Kak)(?:[ \t]+Kak\b)+/gi;
 
 /** The first word of a guest's name for {{nama}}; "Kak" when there is none, also for a name of spaces only (#692). */
 export function firstNameOrKak(fullName: string | null | undefined): string {
@@ -71,12 +71,12 @@ export function fillMessage(body: string, vars: Vars): string {
     .replace(/[ \t]{2,}/g, " ");
 }
 
-/** The same rule on a preview's parts: a filled name starting with "Kak" ("Kak", "Kak Rani") right after "Kak " loses its first word. */
+/** The same rule on a preview's parts: "Kak Kak" inside a text part is one, and a filled name starting with "Kak" ("Kak", "Kak Rani") right after "Kak " loses its leading Kak words. */
 export function withoutRepeatedKak<P extends { text: string; filled: boolean }>(parts: readonly P[]): P[] {
-  const out = parts.map((p) => ({ ...p }));
+  const out = parts.map((p) => ({ ...p, text: p.filled ? p.text : p.text.replace(REPEATED_KAK, "$1") }));
   out.forEach((p, i) => {
     if (i === 0 || !p.filled || !/^kak\b/i.test(p.text) || !/\bkak[ \t]+$/i.test(out[i - 1]!.text)) return;
-    const rest = p.text.replace(/^kak[ \t]*/i, "");
+    const rest = p.text.replace(/^(?:kak\b[ \t]*)+/i, "");
     // A bare "Kak" leaves nothing: the "Kak " before it loses its space too, as the sent text does.
     if (rest === "") out[i - 1]!.text = out[i - 1]!.text.trimEnd();
     p.text = rest;
