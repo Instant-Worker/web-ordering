@@ -1,3 +1,5 @@
+import type { AutomationTrigger } from "@/server/crm/messaging";
+
 /**
  * How one automatic message reaches a customer (#540, ADR-084): WhatsApp only, email only, or WhatsApp
  * first with email only when WhatsApp cannot reach the customer or fails. One message per occasion.
@@ -16,4 +18,4 @@ export function sendByChannels(sendBy: AutomationSendBy): ("whatsapp" | "email")
  * about to expire, a new level. WhatsApp needs no promo consent for them, only a number the guest proved
  * (`EARNING_TRIGGERS`); email still needs the email consent (ADR-084). Birthday and win-back are promos.
  */
-export const ACCOUNT_TRIGGERS: ReadonlySet<string> = new Set(["first_order", "tier_upgraded", "points_expiring"]);
+export const ACCOUNT_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["first_order", "tier_upgraded", "points_expiring"]);

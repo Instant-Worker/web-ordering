@@ -569,7 +569,7 @@ export interface CampaignSummary extends CampaignInput {
   /**
    * The subjects an email promo went out with instead of its own (#676): each one with the word that
    * caused it, so the result can say "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'."
-   * Read from `subject_replaced_from`, which holds the queued subject, or "pengirim: <nama>" when the
+   * Read from `subject_replaced_from`, which holds the queued subject without the sender's name, or "pengirim: <nama>" when the
    * sender's name carried the word and forced the neutral subject (`bySender`; the 0104 comment says
    * only the first). Empty when every subject went out as written.
    */
@@ -1375,7 +1375,7 @@ async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: str
  * earns, and gets the struk the cashier sends on purpose. Birthdays and the lapsed-customer message are
  * not about earning and keep their own rules (a birth date the guest gave; promo consent).
  */
-export const EARNING_TRIGGERS = ACCOUNT_TRIGGERS as ReadonlySet<AutomationTrigger>;
+export const EARNING_TRIGGERS = ACCOUNT_TRIGGERS;
 
 /** Exported for the gate's tests (tests/crm-earning-gate.test.ts). */
 export async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {
