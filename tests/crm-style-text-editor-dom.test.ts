@@ -426,6 +426,7 @@ describe("a promo subject that names a reward (#676)", () => {
     await render([text(), email("Diskon gratis buat {{nama}}")]);
     await act(async () => button("Email")!.click());
     expect(lock()).toContain("Subjek ini diganti saat dikirim karena menyebut 'diskon' dan 'gratis'.");
+    expect(lock()).toContain("sampai kata-kata itu diganti.");
   });
 
   it("says on opening that a subject saved before the rule is replaced when it is sent", async () => {

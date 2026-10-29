@@ -73,7 +73,7 @@ export function TestCustomers({ slug, customers, list }: { slug: string; custome
               )}
               {" · "}
               {/* The erase form is on the customer's page (UU PDP): it frees the number and email too. */}
-              <Link href={`/admin/m/${slug}/crm/customers/${c.id}#hapus-data`} aria-label={`Hapus pelanggan uji ${c.name ?? "tanpa nama"}`}>
+              <Link href={`/admin/m/${slug}/crm/customers/${c.id}?hapus=1#hapus-data`} aria-label={`Hapus pelanggan uji ${c.name ?? "tanpa nama"}`}>
                 Hapus
               </Link>
             </li>

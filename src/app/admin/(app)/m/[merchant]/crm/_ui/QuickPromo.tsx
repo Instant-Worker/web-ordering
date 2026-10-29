@@ -442,7 +442,7 @@ export function QuickPromo({
         </div>
         {email && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
-            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti kata itu di Isi pesan.
+            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {outgoing.words.length > 1 ? "kata-kata" : "kata"} itu di Isi pesan.
           </p>
         )}
         <p id={ids.style} className="admin-muted">

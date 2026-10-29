@@ -104,16 +104,16 @@ describe("the subject an email promo goes out with (#676)", () => {
   });
 
   it("names every word, in the order the subject has them, each once (PM CRM, 29 Oct)", () => {
-    expect(promoSubjectError("Diskon gratis untuk Anda")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("Diskon dan gratis kopi")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("Kopi gratis, diskon")).toBe("Subjek menyebut 'gratis' dan 'diskon'. Ganti kata itu.");
-    expect(promoSubjectError("Gratis kopi, diskon, voucher")).toBe("Subjek menyebut 'gratis', 'diskon', dan 'voucher'. Ganti kata itu.");
+    expect(promoSubjectError("Diskon gratis untuk Anda")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata-kata itu.");
+    expect(promoSubjectError("Diskon dan gratis kopi")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata-kata itu.");
+    expect(promoSubjectError("Kopi gratis, diskon")).toBe("Subjek menyebut 'gratis' dan 'diskon'. Ganti kata-kata itu.");
+    expect(promoSubjectError("Gratis kopi, diskon, voucher")).toBe("Subjek menyebut 'gratis', 'diskon', dan 'voucher'. Ganti kata-kata itu.");
     expect(promoSubjectError("Gratis gratis GRATIS")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("Free kopi, diskon")).toBe("Subjek menyebut 'free' dan 'diskon'. Ganti kata itu.");
-    expect(promoSubjectError("Gratis {{hadiah}}")).toBe("Subjek menyebut 'gratis' dan '{{hadiah}}'. Ganti kata itu.");
+    expect(promoSubjectError("Free kopi, diskon")).toBe("Subjek menyebut 'free' dan 'diskon'. Ganti kata-kata itu.");
+    expect(promoSubjectError("Gratis {{hadiah}}")).toBe("Subjek menyebut 'gratis' dan '{{hadiah}}'. Ganti kata-kata itu.");
     // A variable is named as itself, not again as the words in its name.
-    expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}' dan 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("Potongan 20% dan diskon")).toBe("Subjek menyebut 'potongan' dan 'diskon'. Ganti kata itu.");
+    expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}' dan 'gratis'. Ganti kata-kata itu.");
+    expect(promoSubjectError("Potongan 20% dan diskon")).toBe("Subjek menyebut 'potongan' dan 'diskon'. Ganti kata-kata itu.");
     expect(promoSubjectWords("Kabar baru")).toEqual([]);
   });
 

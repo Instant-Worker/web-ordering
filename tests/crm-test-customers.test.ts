@@ -73,12 +73,9 @@ describe("a test customer's row names the channel and links to delete (PM CRM, 2
     expect(testReachText("whatsapp", false, true)).toBe("belum setuju promo WhatsApp");
   });
 
-  it("links each row to the erase form on the customer's page, which the page opens by that id", () => {
+  it("links each row to the customer's page with the erase section asked open", () => {
     const row = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/TestCustomers.tsx", "utf8");
-    expect(row).toMatch(/href=\{`\/admin\/m\/\$\{slug\}\/crm\/customers\/\$\{c\.id\}#hapus-data`\}[^>]*aria-label=\{`Hapus pelanggan uji /);
-    const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/[customerId]/page.tsx", "utf8");
-    expect(page).toMatch(/id="hapus-data"/);
-    expect(page).toMatch(/eraseCustomerAction\.bind\(null, slug, customerId\)/);
+    expect(row).toMatch(/href=\{`\/admin\/m\/\$\{slug\}\/crm\/customers\/\$\{c\.id\}\?hapus=1#hapus-data`\}[^>]*aria-label=\{`Hapus pelanggan uji /);
   });
 });
 

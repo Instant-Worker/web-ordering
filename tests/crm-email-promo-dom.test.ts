@@ -144,6 +144,7 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     const { host, radio, click } = await mount(withSubject("Diskon gratis buat {{nama}}"));
     await click(radio("kanal", "email"));
     expect(host.querySelector('[role="note"]')?.textContent).toContain("Subjek tersimpan menyebut 'diskon' dan 'gratis', jadi");
+    expect(host.querySelector('[role="note"]')?.textContent).toContain("Ganti kata-kata itu di Isi pesan.");
   });
 
   it("shows the plain subject when the sender's name names a reward too", async () => {
