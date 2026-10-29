@@ -352,6 +352,20 @@ describe.skipIf(!testDatabaseUrl)("pesan otomatis by email (#540, ADR-084)", () 
       expect(await sentTo(sender, id)).toEqual([]);
     });
 
+    it("with OpenWA live, leaves a claimed WhatsApp promo alone: it may already have reached WhatsApp (Hermes on #685)", async () => {
+      const menu = await seedMerchant(db, "otomatis-wa-tarik-klaim");
+      const id = await guest(menu);
+      await automation(menu, "inactive", "whatsapp_then_email");
+      await runScheduledAutomations(c, NOW);
+      await c.updateTable("crm_messages").set({ claimed_at: new Date(NOW.getTime() - 60_000) }).where("customer_id", "=", id).execute();
+      await recordConsent(c, menu.merchantId, id, "whatsapp", false, "studio", null, NOW);
+      const live: WhatsAppGuard = { config: waGuardConfig({}), senderKey: `uji-${randomUUID()}`, random: () => 0.5 };
+      const sender = new Capture();
+      await dispatchDueMessages(c, sender, NOW, 100, { env, sender: lookup(menu), whatsAppGuard: live });
+      expect((await messages(id)).map((m) => [m.channel, m.status, m.suppressed_reason])).toEqual([["whatsapp", "queued", null]]);
+      expect(await sentTo(sender, id)).toEqual([]);
+    });
+
     it("sends nothing by email when the automation goes by WhatsApp only", async () => {
       const menu = await seedMerchant(db, "otomatis-wa-saja");
       const id = await guest(menu, { whatsapp: false });

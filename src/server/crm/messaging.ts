@@ -1975,6 +1975,9 @@ async function closeWithdrawnWhatsAppPromos(db: CrmConn, now: Date, limit = 500)
       .where("m.channel", "=", "whatsapp")
       .where("m.purpose", "=", "marketing")
       .where("m.send_after", "<=", now)
+      // A claimed row may already have reached WhatsApp, so it is not rewritten here, as in
+      // `expireStalePromos` (Hermes on #685).
+      .where("m.claimed_at", "is", null)
       .where((eb) =>
         eb.not(
           eb.exists(
