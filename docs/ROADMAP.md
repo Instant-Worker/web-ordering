@@ -296,7 +296,7 @@ Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat k
 | 28 Okt  | Promo email hanya ke alamat yang sudah dikonfirmasi tamu. Izin email lama dari Studio atau checkout tanpa konfirmasi tidak dikirimi promo sampai tamu mengonfirmasi di Poin saya. Promo email ikut jam kirim promo WA 09.00–20.00; batas harian dan jeda hanya untuk WA; #540 menyusul | PM CRM (ADR-082, #605, disetujui di #673) |
 | 28 Okt  | Layar Kirim promo dan hasil promo menyebut "N pelanggan punya email tapi belum dikonfirmasi, tidak dikirimi"; tidak ada email "tolong konfirmasi" massal. Subjek email promo tidak menyebut hadiah (hadiah, diskon, gratis, voucher, cashback, discount, "potongan harga", kata "free"), dijaga saat simpan dan saat kirim. Hasil promo email tanpa "Dibaca" | PM CRM (ADR-082, #675)               |
 | 27 Okt  | Kolom HP staf (#612) prioritas rendah, dikerjakan setelah #558 (PR #633) dan #605                                                                                                                           | PM CRM                               |
-| 29 Okt  | Pesan otomatis bisa lewat email: WhatsApp dulu, email hanya bila WhatsApp tidak bisa atau gagal | PM CRM (ADR-084, #540, #685) |
+| 29 Okt  | Pesan otomatis bisa lewat email: WhatsApp dulu, email hanya bila WhatsApp tidak bisa atau gagal, hanya pada saklar "WhatsApp, lalu email"; bawaan itu hanya untuk merchant baru; saklar WhatsApp biasa tetap WhatsApp | PM CRM (ADR-084, #540, #685) |
 | -       | Pembayaran: agregator, akun PG milik merchant. Midtrans Snap QRIS dulu, Xendit berikutnya, kartu lewat Cashlez                                                                                    | Owner                                |
 
 ### CRM dan pesan
