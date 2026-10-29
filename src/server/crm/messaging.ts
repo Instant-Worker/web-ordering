@@ -14,7 +14,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
-import { ACCOUNT_TRIGGERS, AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
+import { ACCOUNT_TRIGGERS, AUTOMATION_SEND_BY, type AutomationSendBy, type AutomationTrigger } from "@/lib/crm/send-by";
 import { getSegment, refreshSegment } from "./segments";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
@@ -36,7 +36,7 @@ import { notTestCustomer, onTestList } from "./test-customers";
 
 export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
-export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
+export type { AutomationTrigger } from "@/lib/crm/send-by";
 
 // Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM.
 export { CRM_TIME_ZONE, localDate };
@@ -569,7 +569,7 @@ export interface CampaignSummary extends CampaignInput {
   /**
    * The subjects an email promo went out with instead of its own (#676): each one with the word that
    * caused it, so the result can say "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'."
-   * Read from `subject_replaced_from`, which holds the queued subject without the sender's name, or "pengirim: <nama>" when the
+   * Read from `subject_replaced_from`, which holds the queued subject, or "pengirim: <nama>" when the
    * sender's name carried the word and forced the neutral subject (`bySender`; the 0104 comment says
    * only the first). Empty when every subject went out as written.
    */
@@ -680,7 +680,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const replaced = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "subject", "subject_replaced_from"])
+        .select(["campaign_id", "subject", "subject_replaced_from", sql<string | null>`variables->>'cabang'`.as("cabang")])
         .distinct()
         .where("merchant_id", "=", merchantId)
         .where(
@@ -731,7 +731,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       subjectReplaced: replaced
         .filter((r) => r.campaign_id === row.id)
         .flatMap((r) => {
-          const why = replacedSubjectReason(r.subject_replaced_from ?? "");
+          const why = replacedSubjectReason(r.subject_replaced_from ?? "", r.cabang ?? "");
           return r.subject && why ? [{ subject: r.subject, ...why }] : [];
         })
         .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.words.join() === r.words.join() && o.bySender === r.bySender) === at),
@@ -2150,7 +2150,7 @@ export async function dispatchDueMessages(
     let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
     // What `subject_replaced_from` gets when the subject went out replaced (#676): the subject as it was
-    // queued without the sender's name, or "pengirim: <nama>" when the sender's name named the reward.
+    // queued, or "pengirim: <nama>" when the sender's name named the reward.
     let replacedFrom: string | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));

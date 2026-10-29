@@ -1,4 +1,4 @@
-import type { AutomationTrigger } from "@/server/crm/messaging";
+export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
 
 /**
  * How one automatic message reaches a customer (#540, ADR-084): WhatsApp only, email only, or WhatsApp

@@ -488,6 +488,19 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", words: ["diskon"], bySender: true }]);
       expect(subjectReplacedNotes(byNameCampaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
 
+      // The subject names a word itself and the sender's name has another: the row keeps the subject as queued
+      // and the note names only the subject's own word (Hermes on #693).
+      const both = await seedMerchant(db, "subjek-hasil-kedua");
+      const bt = await templates(both);
+      const gb = await guest(both);
+      await c.updateTable("crm_message_templates").set({ subject: "Gratis kopi di {{cabang}}", body_edited_at: NOW }).where("id", "=", bt.email.id).execute();
+      const bothMade = await createQuickPromo(c, both.merchantId, quick(bt.email.id), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      await dispatchDueMessages(c, new Capture(), later(60_000), 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
+      const bothStored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("campaign_id", "=", bothMade.campaignId).where("customer_id", "=", gb.id).executeTakeFirstOrThrow();
+      expect(bothStored.subject_replaced_from).toBe("Gratis kopi di Toko Diskon Jaya");
+      expect((await getCampaign(c, both.merchantId, bothMade.campaignId))!.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", words: ["gratis"], bySender: false }]);
+
       // A promo whose subject went out as written says nothing (the reverse case).
       const clean = await seedMerchant(db, "subjek-hasil-bersih");
       const ct = await templates(clean);

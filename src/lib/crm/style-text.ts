@@ -149,7 +149,7 @@ const SENDER_MARK = "pengirim: ";
  * subject as it is, or "Kabar dari <sender>" when it names a reward, or the plain one when the sender's
  * name does too. `word` is what was named, null when the subject goes out as written; `bySender` is
  * true when the word is in the sender's name and the subject itself is clean. `from` is what the row
- * keeps (`subject_replaced_from`): the subject (without the sender's name), or the sender's name behind a mark.
+ * keeps (`subject_replaced_from`): the subject as queued, or the sender's name behind a mark.
  */
 export function outgoingPromoSubject(
   subject: string | null,
@@ -169,16 +169,17 @@ export function outgoingPromoSubject(
     // Every word the owner must change in the subject, or the sender name's when the subject is clean.
     words: bySender ? promoSubjectWords(senderName) : own,
     bySender,
-    // The row keeps the subject without the sender's name, so reading it again names the subject's own words.
-    from: bySender ? `${SENDER_MARK}${senderName}` : rest === subject ? subject : rest!.replace(/\s+/g, " ").trim(),
+    from: bySender ? `${SENDER_MARK}${senderName}` : subject,
   };
 }
 
 /** The word a stored `subject_replaced_from` named, and whether it was the sender's name (#676). */
-export function replacedSubjectReason(stored: string): { word: string; words: string[]; bySender: boolean } | null {
+export function replacedSubjectReason(stored: string, senderName = ""): { word: string; words: string[]; bySender: boolean } | null {
   const bySender = stored.startsWith(SENDER_MARK);
-  // Read again from the stored text, so a row that kept one word reads all its words, with no migration.
-  const words = promoSubjectWords(bySender ? stored.slice(SENDER_MARK.length) : stored);
+  // Read again from the stored text, so a row that kept one word reads all its words, with no migration;
+  // the sender's name is taken out, as when it went out, so a word only the name carries is not the subject's.
+  const subject = bySender ? stored.slice(SENDER_MARK.length) : senderName ? stored.split(senderName).join(" ") : stored;
+  const words = promoSubjectWords(subject);
   return words.length === 0 ? null : { word: words[0]!, words, bySender };
 }
 

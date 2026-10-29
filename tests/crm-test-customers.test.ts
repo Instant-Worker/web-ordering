@@ -71,7 +71,7 @@ describe("a test customer's row names the channel and links to delete (PM CRM, 2
     expect(testReachText("whatsapp", true, true)).toBe("menerima promo WhatsApp");
     expect(testReachText("email", true, false)).toBe("tidak menerima promo email, tidak ada di daftar uji");
     expect(testReachText("whatsapp", false, true)).toBe("belum setuju promo WhatsApp");
-    expect(testReachText("email", false, false)).toBe("belum setuju promo email · tidak ada di daftar uji");
+    expect(testReachText("email", false, false)).toBe("belum setuju promo email, tidak ada di daftar uji");
   });
 
   it("links each row to the customer's page with the erase section asked open", () => {

@@ -100,8 +100,11 @@ describe("the subject an email promo goes out with (#676)", () => {
     const both = outgoingPromoSubject("Gratis kopi di Toko Diskon Jaya", "Toko Diskon Jaya");
     expect(both).toMatchObject({ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", bySender: false });
     // 'diskon' is only in the sender's name, so the subject's note does not name it (Hermes on #693).
-    expect(both).toMatchObject({ word: "gratis", words: ["gratis"] });
-    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
+    // The row keeps the subject as queued; reading it takes the sender's name out.
+    expect(both).toMatchObject({ word: "gratis", words: ["gratis"], from: "Gratis kopi di Toko Diskon Jaya" });
+    expect(replacedSubjectReason(both.from!, "Toko Diskon Jaya")).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
+    // A row from before, read without a sender name, still names what the subject has.
+    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", words: ["gratis", "diskon"], bySender: false });
     expect(outgoingPromoSubject("Diskon gratis di Toko Diskon Jaya", "Toko Diskon Jaya").words).toEqual(["diskon", "gratis"]);
     expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
   });
