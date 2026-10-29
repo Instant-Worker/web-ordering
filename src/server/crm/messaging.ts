@@ -2150,7 +2150,7 @@ export async function dispatchDueMessages(
     let subject = message.queued_subject ?? sentSubject(template.subject, variables);
     let envelope: OutgoingMessage["email"] = null;
     // What `subject_replaced_from` gets when the subject went out replaced (#676): the subject as it was
-    // queued, or "pengirim: <nama>" when the sender's name named the reward.
+    // queued without the sender's name, or "pengirim: <nama>" when the sender's name named the reward.
     let replacedFrom: string | null = null;
     if (message.channel === "email") {
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));

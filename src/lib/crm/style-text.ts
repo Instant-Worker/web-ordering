@@ -146,7 +146,7 @@ const SENDER_MARK = "pengirim: ";
  * subject as it is, or "Kabar dari <sender>" when it names a reward, or the plain one when the sender's
  * name does too. `word` is what was named, null when the subject goes out as written; `bySender` is
  * true when the word is in the sender's name and the subject itself is clean. `from` is what the row
- * keeps (`subject_replaced_from`): the subject, or the sender's name behind a mark.
+ * keeps (`subject_replaced_from`): the subject (without the sender's name), or the sender's name behind a mark.
  */
 export function outgoingPromoSubject(
   subject: string | null,
@@ -156,15 +156,18 @@ export function outgoingPromoSubject(
   const word = all[0] ?? null;
   if (word === null) return { subject, word, words: [], bySender: false, from: null };
   const named = `Kabar dari ${senderName}`;
-  const own = promoSubjectWord(senderName ? subject!.split(senderName).join(" ") : subject);
-  const bySender = own === null;
+  // The sender's name is taken out first: a word only the name carries is the sender's to change, not the subject's.
+  const rest = senderName ? subject!.split(senderName).join(" ") : subject;
+  const own = promoSubjectWords(rest);
+  const bySender = own.length === 0;
   return {
     subject: promoSubjectWord(named) === null ? named : NEUTRAL_PROMO_SUBJECT,
-    word: own ?? word,
-    // Every word the owner must change: the subject's own, or the sender name's when the subject is clean.
-    words: bySender ? promoSubjectWords(senderName) : all,
+    word: own[0] ?? word,
+    // Every word the owner must change in the subject, or the sender name's when the subject is clean.
+    words: bySender ? promoSubjectWords(senderName) : own,
     bySender,
-    from: bySender ? `${SENDER_MARK}${senderName}` : subject,
+    // The row keeps the subject without the sender's name, so reading it again names the subject's own words.
+    from: bySender ? `${SENDER_MARK}${senderName}` : rest === subject ? subject : rest!.replace(/\s+/g, " ").trim(),
   };
 }
 

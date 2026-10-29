@@ -73,8 +73,8 @@ describe("customer list and detail in stamp mode (#579 item 2)", () => {
   });
 
   it("says stempel hangus when erasing a stamp customer's data", () => {
-    const detail = read(`${CRM_UI}/customers/[customerId]/page.tsx`);
-    expect(detail).toContain("{words.unit} hangus, voucher dibatalkan.");
+    expect(read(`${CRM_UI}/customers/[customerId]/page.tsx`)).toContain("unit={words.unit}");
+    expect(read(`${CRM_UI}/_ui/ErasePanel.tsx`)).toContain("{unit} hangus, voucher dibatalkan.");
   });
 });
 

@@ -99,7 +99,10 @@ describe("the subject an email promo goes out with (#676)", () => {
     // The subject names a reward itself, and so does the sender: the subject's word is named.
     const both = outgoingPromoSubject("Gratis kopi di Toko Diskon Jaya", "Toko Diskon Jaya");
     expect(both).toMatchObject({ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", bySender: false });
-    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", words: ["gratis", "diskon"], bySender: false });
+    // 'diskon' is only in the sender's name, so the subject's note does not name it (Hermes on #693).
+    expect(both).toMatchObject({ word: "gratis", words: ["gratis"] });
+    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
+    expect(outgoingPromoSubject("Diskon gratis di Toko Diskon Jaya", "Toko Diskon Jaya").words).toEqual(["diskon", "gratis"]);
     expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
   });
 
