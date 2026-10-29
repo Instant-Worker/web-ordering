@@ -1902,6 +1902,27 @@
   min-height: 48px;
 }
 
+.crm-auto-channel {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.crm-auto-channel legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.crm-auto-channel p {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
 .crm-auto-body {
   margin: 0;
   padding: 10px 12px;
@@ -1909,6 +1930,21 @@
   font-size: 0.88rem;
   background: var(--crm-soft);
   border-radius: 10px;
+}
+
+.crm-auto-body p {
+  margin: 0;
+}
+
+.crm-auto-body .crm-auto-body-label,
+.crm-auto-body .crm-auto-subject {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+
+.crm-auto-note {
+  margin: 0;
+  font-size: 0.85rem;
 }
 
 /* .admin-check sets display: flex, which would otherwise beat the hidden attribute. */
