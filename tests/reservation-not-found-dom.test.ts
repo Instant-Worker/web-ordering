@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ReservationTicketNotFound from "@/app/order/[tenantSlug]/reservation/[token]/not-found";
+import ReservationTicketNotFound from "@/app/order/[tenantSlug]/(order)/reservation/[token]/not-found";
 import { OrderProvider } from "@/components/ordering/OrderProvider";
 import { nostroFixtureMenu } from "@/lib/catalog/fixture";
 import { getTenantBySlug } from "@/lib/tenancy/config";

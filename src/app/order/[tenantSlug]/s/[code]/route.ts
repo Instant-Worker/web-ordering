@@ -21,10 +21,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const unknown = () => go(`/order/${encodeURIComponent(tenantSlug)}/s`);
   if (!process.env.DATABASE_URL) return unknown();
   const db = getDb();
-  const ip = clientIp((name) => request.headers.get(name)) ?? "unknown";
-  if (!(await rateAvailable(db, "short_link_miss_ip", ip))) return unknown();
+  // Without a known address the limiter is skipped, not pooled: one shared bucket would let anyone
+  // lock every such guest out across merchants. The 71-bit code is the defence; the limit only adds to it.
+  const ip = clientIp((name) => request.headers.get(name));
+  if (ip && !(await rateAvailable(db, "short_link_miss_ip", ip))) return unknown();
   const target = await resolveShortLink(db, tenantSlug, code);
   if (target) return go(target);
-  await consumeRate(db, "short_link_miss_ip", ip);
+  if (ip) await consumeRate(db, "short_link_miss_ip", ip);
   return unknown();
 }

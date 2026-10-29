@@ -29,10 +29,10 @@ const { CheckoutExperience } = await import("@/components/ordering/CheckoutExper
 const { OrderProvider } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
 const { getTenantBySlug } = await import("@/lib/tenancy/config");
-const { default: MenuPage } = await import("@/app/order/[tenantSlug]/menu/page");
-const { default: CartPage } = await import("@/app/order/[tenantSlug]/cart/page");
-const { default: CheckoutPage } = await import("@/app/order/[tenantSlug]/checkout/page");
-const { default: StoresPage } = await import("@/app/order/[tenantSlug]/stores/page");
+const { default: MenuPage } = await import("@/app/order/[tenantSlug]/(order)/menu/page");
+const { default: CartPage } = await import("@/app/order/[tenantSlug]/(order)/cart/page");
+const { default: CheckoutPage } = await import("@/app/order/[tenantSlug]/(order)/checkout/page");
+const { default: StoresPage } = await import("@/app/order/[tenantSlug]/(order)/stores/page");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -59,7 +59,7 @@ describe("the guest pages on a dead table QR (#647)", () => {
 
   it("stop on the notice at the table bill too, and leave a live entry on the bill (#662)", async () => {
     const { TableBillExperience } = await import("@/components/ordering/TableService");
-    const { default: BillPage } = await import("@/app/order/[tenantSlug]/bill/page");
+    const { default: BillPage } = await import("@/app/order/[tenantSlug]/(order)/bill/page");
     page.current = { ...dead, entry: {} };
     expect(typeOf(await BillPage(params))).toBe(StaleTableQr);
     page.current = { staleChoice: false, staleTable: false, needsStoreChoice: false };

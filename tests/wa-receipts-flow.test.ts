@@ -10,9 +10,11 @@ import { ALWAYS_ON_SALE } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 const warned = vi.hoisted(() => [] as unknown[][]);
+const failed = vi.hoisted(() => [] as unknown[][]);
 vi.mock("@/server/telemetry/posthog", async (original) => ({
   ...(await original<typeof import("@/server/telemetry/posthog")>()),
   captureServerMessage: (...args: unknown[]) => void warned.push(args),
+  captureServerError: (...args: unknown[]) => void failed.push(args),
 }));
 
 const { parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
@@ -723,6 +725,30 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect((await snapshot(id, false))!.receipts).toEqual([]);
       // The win-campaign path skips the receipt lookups altogether (review of #592).
       expect((await buildOrderSnapshot(db, id, undefined, { now: NOON, receipts: false }))!.receipts).toEqual([]);
+    });
+
+    it("still sends the struk, with the full link, when its short link cannot be made (Hermes m2 on #694)", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      const web = await webOrder("081234567870");
+      await pay(web);
+      const counter = await counterOrder();
+      await call("POST", `orders/${counter}/receipt`, { phone: "081234567871" });
+      const [row] = await rows(counter);
+      failed.length = 0;
+      // The table is out of reach: every short link fails, nothing else does.
+      await sql`ALTER TABLE short_links RENAME TO short_links_away`.execute(db);
+      try {
+        expect((await snapshot(web, true))!.receipts).toEqual([{ phone: "+6281234567870", link: `${BASE}/order/nostro-cafe/status/${web}` }]);
+        expect((await snapshot(counter, true))!.receipts).toEqual([{ phone: "+6281234567871", link: `${BASE}/order/nostro-cafe/struk/${row!.token}` }]);
+      } finally {
+        await sql`ALTER TABLE short_links_away RENAME TO short_links`.execute(db);
+      }
+      expect(failed).toEqual([
+        [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: web }) })],
+        [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: counter }) })],
+      ]);
+      // Back in reach, the next build makes the short link as usual.
+      expect((await snapshot(web, true))!.receipts).toEqual([{ phone: "+6281234567870", link: await short(web) }]);
     });
 
     it("sends nothing without a number, to a store that chose another channel, for an old order or a test order", async () => {

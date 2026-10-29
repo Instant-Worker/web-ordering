@@ -69,7 +69,7 @@ export async function resolveShortLink(db: Kysely<DB>, merchantSlug: string, cod
     .selectFrom("short_links as l")
     .innerJoin("merchants as m", "m.id", "l.merchant_id")
     .innerJoin("orders as o", (join) => join.onRef("o.id", "=", "l.order_id").onRef("o.merchant_id", "=", "l.merchant_id").onRef("o.store_id", "=", "l.store_id"))
-    .leftJoin("order_receipts as r", (join) => join.onRef("r.id", "=", "l.receipt_id").onRef("r.merchant_id", "=", "l.merchant_id"))
+    .leftJoin("order_receipts as r", (join) => join.onRef("r.id", "=", "l.receipt_id").onRef("r.merchant_id", "=", "l.merchant_id").onRef("r.order_id", "=", "l.order_id"))
     .select(["l.order_id", "l.receipt_id", "r.token"])
     .where("l.code", "=", code)
     .where("m.slug", "=", merchantSlug)

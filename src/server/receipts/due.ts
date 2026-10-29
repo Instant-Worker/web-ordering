@@ -1,7 +1,8 @@
 import { sql, type Kysely, type SelectQueryBuilder } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
-import { newReceiptToken, receiptBaseUrl, shortReceiptLink, whatsAppReceiptsAvailable } from "./links";
+import { captureServerError } from "@/server/telemetry/posthog";
+import { counterReceiptLink, newReceiptToken, receiptBaseUrl, shortReceiptLink, statusPageLink, whatsAppReceiptsAvailable } from "./links";
 import { shortCodeFor } from "./short-links";
 import { orderReceiptGate } from "./state";
 
@@ -96,7 +97,7 @@ export async function dueReceipts(
 
   const asked = await db
     .selectFrom("order_receipts")
-    .select(["id", "phone"])
+    .select(["id", "phone", "token"])
     .where("merchant_id", "=", order.merchantId)
     .where("order_id", "=", order.id)
     .where("created_at", ">", since)
@@ -104,12 +105,19 @@ export async function dueReceipts(
     .execute();
   const bill = gate === "table_bill" && order.tableSessionId ? await billLabel(db, order.storeId, order.tableSessionId) : undefined;
   // Each link is a short one (#690) to the token page or the status page; the same target keeps its code.
-  const link = async (receiptId: string | null) =>
-    shortReceiptLink(base, merchant.slug, await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId }));
+  // A code that cannot be made never holds the struk back: it goes with the full link, which still opens.
+  const link = async (receiptId: string | null, fullLink: string) => {
+    try {
+      return shortReceiptLink(base, merchant.slug, await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId }));
+    } catch (error) {
+      captureServerError(error, { service: "crm", tags: { job: "receipts", step: "short_link", merchant_id: order.merchantId, order_id: order.id } });
+      return fullLink;
+    }
+  };
   const due: DueReceipt[] = [];
-  for (const row of asked) due.push({ phone: row.phone, link: await link(row.id), ...(bill ? { bill } : {}) });
+  for (const row of asked) due.push({ phone: row.phone, link: await link(row.id, counterReceiptLink(base, merchant.slug, row.token)), ...(bill ? { bill } : {}) });
   if (gate === "due" && !due.some((r) => r.phone === order.phone) && (await guestsOwn())) {
-    due.push({ phone: order.phone!, link: await link(null) });
+    due.push({ phone: order.phone!, link: await link(null, statusPageLink(base, merchant.slug, order.id)) });
   }
   return due;
 }

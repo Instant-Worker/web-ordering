@@ -34,12 +34,12 @@ describe("short codes", () => {
 describe("the old links stay as they were (PM CRM on #690)", () => {
   it("keeps the status page and the token page routes", () => {
     for (const route of ["status/[orderId]/page.tsx", "struk/[token]/page.tsx"]) {
-      expect(existsSync(path.join(process.cwd(), "src/app/order/[tenantSlug]", route)), route).toBe(true);
+      expect(existsSync(path.join(process.cwd(), "src/app/order/[tenantSlug]/(order)", route)), route).toBe(true);
     }
   });
 
   it("still opens the status page for the order id in an old link", async () => {
-    const { default: OrderStatusPage } = await import("@/app/order/[tenantSlug]/status/[orderId]/page");
+    const { default: OrderStatusPage } = await import("@/app/order/[tenantSlug]/(order)/status/[orderId]/page");
     const page = await OrderStatusPage({ params: Promise.resolve({ orderId: "C85565D0-75F6-4D5C-BBF4-47DCA70EA288" }) });
     expect(page.props).toEqual({ orderId: "c85565d0-75f6-4d5c-bbf4-47dca70ea288" });
   });
@@ -77,8 +77,8 @@ describe.skipIf(!testDatabaseUrl)("short links against PostgreSQL", () => {
       .values({ merchant_id: menu.merchantId, store_id: menu.storeIds[0], order_id: orderId, token: "t".repeat(20) + newShortCode(), phone })
       .returning(["id", "token"])
       .executeTakeFirstOrThrow();
-  const open = (slug: string, code: string, ip = "203.0.113.7") =>
-    GET(new NextRequest(`https://servana.test/order/${slug}/s/${code}`, { headers: { "x-forwarded-for": ip } }), { params: Promise.resolve({ tenantSlug: slug, code }) });
+  const open = (slug: string, code: string, ip: string | null = "203.0.113.7") =>
+    GET(new NextRequest(`https://servana.test/order/${slug}/s/${code}`, { headers: ip ? { "x-forwarded-for": ip } : {} }), { params: Promise.resolve({ tenantSlug: slug, code }) });
 
   beforeAll(async () => {
     db = await freshDatabase();
@@ -117,6 +117,11 @@ describe.skipIf(!testDatabaseUrl)("short links against PostgreSQL", () => {
     expect(await resolveShortLink(db, "kedai-qa-satu", await shortCodeFor(db, target(nostro, id, row.id)))).toBe(`/order/kedai-qa-satu/struk/${row.token}`);
     // Another merchant's address does not open it.
     expect(await resolveShortLink(db, "kedai-lain", code)).toBeNull();
+    // A row that names another order's receipt (never written by shortCodeFor) does not open that token page.
+    const strangerRow = await receiptRow(nostro, await order(nostro), "+6281234567892");
+    const forged = newShortCode();
+    await db.insertInto("short_links").values({ code: forged, merchant_id: nostro.merchantId, store_id: nostro.storeIds[0], order_id: id, receipt_id: strangerRow.id }).execute();
+    expect(await resolveShortLink(db, "kedai-qa-satu", forged)).toBeNull();
   });
 
   it("answers nothing for a malformed or unknown code, or one whose order is gone", async () => {
@@ -154,5 +159,19 @@ describe.skipIf(!testDatabaseUrl)("short links against PostgreSQL", () => {
     const counted = await db.selectFrom("rate_events").select("subject").where("kind", "=", "short_link_miss_ip").execute();
     expect(counted.filter((r) => r.subject === "203.0.113.7")).toHaveLength(30);
     expect(counted.filter((r) => r.subject === "198.51.100.2")).toHaveLength(0);
+  });
+
+  it("does not pool guests with no known address into one limit (Hermes m1 on #694)", async () => {
+    const id = await order(nostro);
+    const good = await shortCodeFor(db, target(nostro, id));
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "0");
+    try {
+      for (let i = 0; i < 35; i++) await open("kedai-qa-satu", newShortCode(), null);
+      const response = await open("kedai-qa-satu", good, null);
+      expect(response.headers.get("location")).toBe(`/order/kedai-qa-satu/status/${id}`);
+    } finally {
+      vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    }
+    expect(await db.selectFrom("rate_events").select("subject").where("kind", "=", "short_link_miss_ip").where("subject", "not in", ["203.0.113.7", "198.51.100.1", "198.51.100.2"]).execute()).toEqual([]);
   });
 });
