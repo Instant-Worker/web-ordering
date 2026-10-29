@@ -10,3 +10,9 @@ export const AUTOMATION_SEND_BY: readonly AutomationSendBy[] = ["whatsapp", "ema
 export function sendByChannels(sendBy: AutomationSendBy): ("whatsapp" | "email")[] {
   return sendBy === "whatsapp_then_email" ? ["whatsapp", "email"] : [sendBy];
 }
+
+/**
+ * The automatic messages that are not promos: thanks for a first order, points about to expire, a new
+ * level. WhatsApp needs no promo consent for them; email still does (ADR-084). Birthday and win-back are promos.
+ */
+export const ACCOUNT_TRIGGERS: ReadonlySet<string> = new Set(["first_order", "points_expiring", "tier_upgraded"]);

@@ -83,16 +83,32 @@ describe("the channel of each automatic message switch", () => {
   const bodies = (host: HTMLElement) => [...host.querySelectorAll<HTMLElement>(".crm-auto-body")].map((b) => [b.dataset.channel, b.textContent]);
   const help = (host: HTMLElement) => host.querySelector(".crm-auto-channel p")?.textContent ?? null;
 
-  it("shows the WhatsApp text alone and no help line under WhatsApp", async () => {
+  it("shows the WhatsApp text alone, with a help line true to what is sent (PM CRM, 29 Oct)", async () => {
     const host = await renderSwitch({ body: wa, email, sendBy: "whatsapp" });
     expect(bodies(host)).toEqual([["whatsapp", "Halo Kak [nama], poin Kakak mau hangus."]]);
-    expect(help(host)).toBeNull();
+    // An account message needs no promo consent on WhatsApp, only a number the guest confirmed.
+    expect(help(host)).toBe("Dikirim hanya lewat WhatsApp ke nomor yang sudah dikonfirmasi pelanggan.");
+    const fieldset = host.querySelector("fieldset")!;
+    expect(document.getElementById(fieldset.getAttribute("aria-describedby")!)?.textContent).toBe(help(host));
+    act(() => root?.unmount());
+    expect(help(await renderSwitch({ trigger: "inactive", body: wa, email, sendBy: "whatsapp" }))).toBe("Dikirim hanya lewat WhatsApp ke pelanggan yang setuju promo WhatsApp.");
+  });
+
+  it("says 'setuju menerima email' for an account message and 'setuju promo' for a promo", async () => {
+    for (const trigger of ["first_order", "points_expiring", "tier_upgraded"] as const) {
+      expect(help(await renderSwitch({ trigger, body: wa, email, sendBy: "email" })), trigger).toBe("Hanya pelanggan yang sudah konfirmasi email dan setuju menerima email.");
+      act(() => root?.unmount());
+    }
+    for (const trigger of ["birthday", "inactive"] as const) {
+      expect(help(await renderSwitch({ trigger, body: wa, email, sendBy: "email" })), trigger).toBe("Hanya pelanggan yang sudah konfirmasi email dan setuju promo.");
+      act(() => root?.unmount());
+    }
   });
 
   it("shows the email's subject and text under Email, with the line on who gets it", async () => {
     const host = await renderSwitch({ body: wa, email, sendBy: "email" });
     expect(bodies(host)).toEqual([["email", "Subjek: Poin Kakak di [nama cabang]Halo Kak [nama], ini kabar poin lewat email."]]);
-    expect(help(host)).toBe("Hanya pelanggan yang sudah konfirmasi email dan setuju promo.");
+    expect(help(host)).toBe("Hanya pelanggan yang sudah konfirmasi email dan setuju menerima email.");
     const fieldset = host.querySelector("fieldset")!;
     expect(document.getElementById(fieldset.getAttribute("aria-describedby")!)?.textContent).toBe(help(host));
   });

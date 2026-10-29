@@ -3,7 +3,7 @@
 import { useOptimistic, useState, useTransition } from "react";
 import { ResultMessage } from "./ResultMessage";
 import type { AutomationSwitch } from "@/server/crm/automation-switches";
-import { sendByChannels, type AutomationSendBy } from "@/lib/crm/send-by";
+import { ACCOUNT_TRIGGERS, sendByChannels, type AutomationSendBy } from "@/lib/crm/send-by";
 import { setAutomationSendByAction, switchAutomationAction } from "../automation-actions";
 import { CHANNEL_NAME } from "../_lib/campaign-status";
 import { WhatsAppText } from "./WhatsAppText";
@@ -20,13 +20,23 @@ const VARIABLE_WORDS: Record<string, string> = {
 const readable = (body: string) => body.replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, key: string) => VARIABLE_WORDS[key] ?? m);
 
 /** "Kirim lewat" on each switch (#540): one tap, the same chips as Kirim promo; the help line is PM CRM's on #685. */
-const SEND_BY: { key: AutomationSendBy; label: string; note: string | null }[] = [
-  { key: "whatsapp", label: "WhatsApp", note: null },
-  { key: "email", label: "Email", note: "Hanya pelanggan yang sudah konfirmasi email dan setuju promo." },
-  { key: "whatsapp_then_email", label: "WhatsApp, lalu email", note: "Email hanya dikirim kalau WhatsApp tidak bisa menjangkau pelanggan." },
+const SEND_BY: { key: AutomationSendBy; label: string }[] = [
+  { key: "whatsapp", label: "WhatsApp" },
+  { key: "email", label: "Email" },
+  { key: "whatsapp_then_email", label: "WhatsApp, lalu email" },
 ];
 
-const note = (s: AutomationSwitch) => SEND_BY.find((c) => c.key === s.sendBy)?.note ?? null;
+/**
+ * What each choice means, true to the send: a promo (birthday, win-back) needs the guest's promo consent
+ * on either channel; an account message needs none on WhatsApp but a number the guest proved, and still
+ * the email consent by email (ADR-084; PM CRM, 29 Oct).
+ */
+const note = (s: AutomationSwitch) => {
+  const account = ACCOUNT_TRIGGERS.has(s.trigger);
+  if (s.sendBy === "whatsapp") return account ? "Dikirim hanya lewat WhatsApp ke nomor yang sudah dikonfirmasi pelanggan." : "Dikirim hanya lewat WhatsApp ke pelanggan yang setuju promo WhatsApp.";
+  if (s.sendBy === "email") return `Hanya pelanggan yang sudah konfirmasi email dan setuju ${account ? "menerima email" : "promo"}.`;
+  return "Email hanya dikirim kalau WhatsApp tidak bisa menjangkau pelanggan.";
+};
 
 /** Why a switch with the owner's own text has no chips (PM CRM on #685): the text exists on its one channel. */
 const ownTextNote = (s: AutomationSwitch) =>
@@ -106,7 +116,7 @@ export function AutomationSwitches({
               </span>
             </label>
             {s.canChooseChannel && (
-              <fieldset className="crm-auto-channel" aria-describedby={note(s) ? `kirim-lewat-${s.trigger}` : undefined}>
+              <fieldset className="crm-auto-channel" aria-describedby={`kirim-lewat-${s.trigger}`}>
                 <legend>Kirim lewat</legend>
                 <div className="crm-chips">
                   {SEND_BY.map((c) => (
@@ -123,11 +133,9 @@ export function AutomationSwitches({
                     </label>
                   ))}
                 </div>
-                {note(s) && (
-                  <p id={`kirim-lewat-${s.trigger}`} className="admin-muted">
-                    {note(s)}
-                  </p>
-                )}
+                <p id={`kirim-lewat-${s.trigger}`} className="admin-muted">
+                  {note(s)}
+                </p>
               </fieldset>
             )}
             {!s.canChooseChannel && <p className="admin-muted crm-auto-note">{ownTextNote(s)}</p>}
