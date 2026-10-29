@@ -75,56 +75,60 @@ function wordsFollowedBy(text: string, word: string): string[] {
 }
 
 /**
- * The word that breaks the rule of 20 Oct (PM CRM: an email promo's subject names no reward; spam filters
- * read it, and the reward belongs in the text), or null when the subject keeps it. The word is the rule's
- * own, in any case and inside a longer word ("Diskonnya" gives "diskon"), or a variable that writes the
- * reward or voucher in ("{{hadiah}}").
+ * The words that break the rule of 20 Oct (PM CRM: an email promo's subject names no reward; spam filters
+ * read it, and the reward belongs in the text), in the order the subject has them; empty when the subject
+ * keeps it. A word is the rule's own, in any case and inside a longer word ("Diskonnya" gives "diskon"),
+ * or a variable that writes the reward or voucher in ("{{hadiah}}"). Each is named once, so the owner
+ * changes them in one go (PM CRM, 29 Oct).
  */
-export function promoSubjectWord(subject: string | null): string | null {
+export function promoSubjectWords(subject: string | null): string[] {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
+  // A variable is one hit of its own, so its name ("kode_voucher") is not read again as words.
+  const wordsOf = (t: string) => t.replace(ANY_PLACEHOLDER, " ").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   // Split into words first and joined by one space, so "potongan-harga" and "potongan,  harga" read as
   // "potongan harga" (Hermes on #675); a word is letters and digits.
-  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = wordsOf(text);
   const joined = words.join(" ");
-  // The first word in the subject is the one named, wherever it sits in the rule's lists (#676): each
-  // hit has its place in `joined`, and the earliest wins (a tie keeps the order variable, word, whole word).
+  // Each hit has its place in `joined`; the words come out earliest first (#676), a tie keeping the order variable, word, whole word.
   const starts = words.map((_, i) => words.slice(0, i).join(" ").length + (i ? 1 : 0));
   const hits: { word: string; at: number }[] = [];
   for (const m of text.matchAll(ANY_PLACEHOLDER)) {
     const key = m[1]!.trim();
-    if (VOUCHER_KEYS.has(key) || key.includes("voucher")) {
-      const before = text.slice(0, m.index).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
-      hits.push({ word: `{{${key}}}`, at: starts[before] ?? joined.length });
-    }
+    if (VOUCHER_KEYS.has(key) || key.includes("voucher")) hits.push({ word: `{{${key}}}`, at: starts[wordsOf(text.slice(0, m.index)).length] ?? joined.length });
   }
   for (const word of PROMO_SUBJECT_WORDS) if (joined.includes(word)) hits.push({ word, at: joined.indexOf(word) });
   for (const word of PROMO_SUBJECT_WHOLE_WORDS) if (words.includes(word)) hits.push({ word, at: starts[words.indexOf(word)]! });
-  const first = hits.reduce<{ word: string; at: number } | null>((best, hit) => (best === null || hit.at < best.at ? hit : best), null);
-  if (first !== null) return first.word;
   // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
   // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
   // with thousands dots ("Potongan 10.000"). One linking word may stand before the amount
   // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
-  const spaced = text.toLowerCase().replace(/\s+/g, " ");
-  return (
-    PROMO_SUBJECT_BEFORE_AMOUNT.find((word) =>
-      wordsFollowedBy(spaced, word).some((rest) => {
-        const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
-        return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
-      }),
-    ) ?? null
-  );
+  const spaced = text.replace(ANY_PLACEHOLDER, " ").toLowerCase().replace(/\s+/g, " ");
+  for (const word of PROMO_SUBJECT_BEFORE_AMOUNT) {
+    const amount = wordsFollowedBy(spaced, word).some((rest) => {
+      const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
+      return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
+    });
+    if (amount) hits.push({ word, at: Math.max(0, joined.indexOf(word)) });
+  }
+  return [...new Set(hits.sort((x, y) => x.at - y.at).map((h) => h.word))];
 }
 
-/** What the owner reads when a subject names `word`: the word, so the fix is one word (#676). */
-export function promoSubjectRefusal(word: string): string {
-  return `Subjek menyebut '${word}'. Ganti kata itu.`;
+/** The first word `promoSubjectWords` names, or null when the subject keeps the rule. */
+export function promoSubjectWord(subject: string | null): string | null {
+  return promoSubjectWords(subject)[0] ?? null;
+}
+
+/** What the owner reads when a subject names words: every one, so the fix is one go (PM CRM, 29 Oct). "'a'", "'a' dan 'b'", "'a', 'b', dan 'c'". */
+export function promoSubjectRefusal(words: string | readonly string[]): string {
+  const quoted = [words].flat().map((w) => `'${w}'`);
+  const named = quoted.length < 3 ? quoted.join(" dan ") : `${quoted.slice(0, -1).join(", ")}, dan ${quoted.at(-1)}`;
+  return `Subjek menyebut ${named}. Ganti kata itu.`;
 }
 
 /** Why an email promo's subject breaks the rule of 20 Oct, in the owner's words, or null when it keeps it. Checked when the owner saves a text and again on the subject as it is sent. */
 export function promoSubjectError(subject: string | null): string | null {
-  const word = promoSubjectWord(subject);
-  return word === null ? null : promoSubjectRefusal(word);
+  const words = promoSubjectWords(subject);
+  return words.length === 0 ? null : promoSubjectRefusal(words);
 }
 
 /** An email promo's subject when its own names the reward and the sender's name does too (PM CRM, 20 Oct). */

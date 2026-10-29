@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
-import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, outgoingPromoSubject, placeholders, replacedSubjectReason, promoSubjectError, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, STYLE_VARIABLES, outgoingPromoSubject, placeholders, replacedSubjectReason, promoSubjectError, promoSubjectWord, promoSubjectWords, styleTextError, styleVariableSet } from "@/lib/crm/style-text";
 import { subjectReplacedNotes } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { getTemplate, listTemplates } from "@/server/crm/messaging";
@@ -103,12 +103,24 @@ describe("the subject an email promo goes out with (#676)", () => {
     expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", bySender: false });
   });
 
-  it("names the first word in the subject, not the first in the rule's list", () => {
-    expect(promoSubjectError("Diskon dan gratis kopi")).toBe("Subjek menyebut 'diskon'. Ganti kata itu.");
-    expect(promoSubjectError("Kopi gratis, diskon")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("Free kopi, diskon")).toBe("Subjek menyebut 'free'. Ganti kata itu.");
-    expect(promoSubjectError("Gratis {{hadiah}}")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
-    expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}'. Ganti kata itu.");
+  it("names every word, in the order the subject has them, each once (PM CRM, 29 Oct)", () => {
+    expect(promoSubjectError("Diskon gratis untuk Anda")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Diskon dan gratis kopi")).toBe("Subjek menyebut 'diskon' dan 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Kopi gratis, diskon")).toBe("Subjek menyebut 'gratis' dan 'diskon'. Ganti kata itu.");
+    expect(promoSubjectError("Gratis kopi, diskon, voucher")).toBe("Subjek menyebut 'gratis', 'diskon', dan 'voucher'. Ganti kata itu.");
+    expect(promoSubjectError("Gratis gratis GRATIS")).toBe("Subjek menyebut 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Free kopi, diskon")).toBe("Subjek menyebut 'free' dan 'diskon'. Ganti kata itu.");
+    expect(promoSubjectError("Gratis {{hadiah}}")).toBe("Subjek menyebut 'gratis' dan '{{hadiah}}'. Ganti kata itu.");
+    // A variable is named as itself, not again as the words in its name.
+    expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}' dan 'gratis'. Ganti kata itu.");
+    expect(promoSubjectError("Potongan 20% dan diskon")).toBe("Subjek menyebut 'potongan' dan 'diskon'. Ganti kata itu.");
+    expect(promoSubjectWords("Kabar baru")).toEqual([]);
+  });
+
+  it("keeps the first word as the one outgoingPromoSubject and the stored reason name", () => {
+    expect(promoSubjectWord("Diskon gratis untuk Anda")).toBe("diskon");
+    expect(outgoingPromoSubject("Diskon gratis untuk Anda", "Nostro Cafe")).toMatchObject({ subject: "Kabar dari Nostro Cafe", word: "diskon", bySender: false });
+    expect(replacedSubjectReason("Gratis kopi, diskon")).toEqual({ word: "gratis", bySender: false });
   });
 });
 
