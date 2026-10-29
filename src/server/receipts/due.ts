@@ -106,10 +106,17 @@ export async function dueReceipts(
   const bill = gate === "table_bill" && order.tableSessionId ? await billLabel(db, order.storeId, order.tableSessionId) : undefined;
   // Each link is a short one (#690) to the token page or the status page; the same target keeps its code.
   // A code that cannot be made never holds the struk back: it goes with the full link, which still opens.
+  // Inside the relay's transaction a failed statement aborts the whole transaction, so the code is made
+  // under a savepoint and a failure rolls back only that (QA T1 on #694).
   const link = async (receiptId: string | null, fullLink: string) => {
+    const inTransaction = db.isTransaction;
+    if (inTransaction) await sql`SAVEPOINT short_link`.execute(db);
     try {
-      return shortReceiptLink(base, merchant.slug, await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId }));
+      const code = await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId });
+      if (inTransaction) await sql`RELEASE SAVEPOINT short_link`.execute(db);
+      return shortReceiptLink(base, merchant.slug, code);
     } catch (error) {
+      if (inTransaction) await sql`ROLLBACK TO SAVEPOINT short_link; RELEASE SAVEPOINT short_link`.execute(db);
       captureServerError(error, { service: "crm", tags: { job: "receipts", step: "short_link", merchant_id: order.merchantId, order_id: order.id } });
       return fullLink;
     }

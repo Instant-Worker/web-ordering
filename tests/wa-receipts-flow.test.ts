@@ -727,28 +727,37 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect((await buildOrderSnapshot(db, id, undefined, { now: NOON, receipts: false }))!.receipts).toEqual([]);
     });
 
-    it("still sends the struk, with the full link, when its short link cannot be made (Hermes m2 on #694)", async () => {
+    it("still sends the struk, with the full link, when its short link cannot be made inside the relay's transaction (Hermes m2, QA T1 on #694)", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const web = await webOrder("081234567870");
       await pay(web);
       const counter = await counterOrder();
-      await call("POST", `orders/${counter}/receipt`, { phone: "081234567871" });
-      const [row] = await rows(counter);
       failed.length = 0;
-      // The table is out of reach: every short link fails, nothing else does.
+      // The table is out of reach, as QA did it: every short link fails with a real SQL error in the
+      // relay's own transaction (the tick) and in the cashier's command (its savepoint).
       await sql`ALTER TABLE short_links RENAME TO short_links_away`.execute(db);
+      let answer: unknown;
       try {
-        expect((await snapshot(web, true))!.receipts).toEqual([{ phone: "+6281234567870", link: `${BASE}/order/nostro-cafe/status/${web}` }]);
-        expect((await snapshot(counter, true))!.receipts).toEqual([{ phone: "+6281234567871", link: `${BASE}/order/nostro-cafe/struk/${row!.token}` }]);
+        expect(await relayOrderEvents(db, NOON)).toMatchObject({ failed: 0 });
+        answer = await call("POST", `orders/${counter}/receipt`, { phone: "081234567871" });
       } finally {
         await sql`ALTER TABLE short_links_away RENAME TO short_links`.execute(db);
       }
-      expect(failed).toEqual([
-        [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: web }) })],
-        [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: counter }) })],
-      ]);
-      // Back in reach, the next build makes the short link as usual.
-      expect((await snapshot(web, true))!.receipts).toEqual([{ phone: "+6281234567870", link: await short(web) }]);
+      expect(answer).toMatchObject({ receipt: "queued" });
+      const [row] = await rows(counter);
+      expect(await receipts(web)).toEqual([expect.objectContaining({ status: "queued", body: expect.stringContaining(`${BASE}/order/nostro-cafe/status/${web} ya.`) })]);
+      expect(await receipts(counter)).toEqual([expect.objectContaining({ status: "queued", body: expect.stringContaining(`${BASE}/order/nostro-cafe/struk/${row!.token} ya.`) })]);
+      expect(failed).toEqual(
+        expect.arrayContaining([
+          [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: web }) })],
+          [expect.anything(), expect.objectContaining({ service: "crm", tags: expect.objectContaining({ step: "short_link", order_id: counter }) })],
+        ]),
+      );
+      // Back in reach, the next struk goes with its short link again.
+      const later = await webOrder("081234567872");
+      await pay(later);
+      await relayOrderEvents(db, NOON);
+      expect(await receipts(later)).toEqual([expect.objectContaining({ status: "queued", body: expect.stringContaining(`${await short(later)} ya.`) })]);
     });
 
     it("sends nothing without a number, to a store that chose another channel, for an old order or a test order", async () => {
