@@ -5,7 +5,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, listCustomers, recordConsent, updateProfile } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
-import { addTestCustomer, listTestCustomers, onTestList } from "@/server/crm/test-customers";
+import { addTestCustomer, listTestCustomers, onTestList, testReachText } from "@/server/crm/test-customers";
 import type { TestList } from "@/server/crm/contracts";
 import { crmOverview } from "@/server/crm/reports";
 import { monthNumbers } from "@/server/crm/month-summary";
@@ -61,6 +61,24 @@ describe("the owner's test list", () => {
     expect(onTestList(list, "sms", "+6281299990001")).toBe(false);
     expect(onTestList(list, "whatsapp", null)).toBe(false);
     expect(onTestList(null, "whatsapp", "+6281299990001")).toBe(false);
+  });
+});
+
+// PM CRM, 29 Oct: the row names the channel, and offers the way to delete one.
+describe("a test customer's row names the channel and links to delete (PM CRM, 29 Oct)", () => {
+  it("says what each address gets, by promo consent and the owner's list", () => {
+    expect(testReachText("email", true, true)).toBe("menerima promo email");
+    expect(testReachText("whatsapp", true, true)).toBe("menerima promo WhatsApp");
+    expect(testReachText("email", true, false)).toBe("tidak menerima promo email, tidak ada di daftar uji");
+    expect(testReachText("whatsapp", false, true)).toBe("belum setuju promo WhatsApp");
+  });
+
+  it("links each row to the erase form on the customer's page, which the page opens by that id", () => {
+    const row = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/TestCustomers.tsx", "utf8");
+    expect(row).toMatch(/href=\{`\/admin\/m\/\$\{slug\}\/crm\/customers\/\$\{c\.id\}#hapus-data`\}[^>]*aria-label=\{`Hapus pelanggan uji /);
+    const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/customers/[customerId]/page.tsx", "utf8");
+    expect(page).toMatch(/id="hapus-data"/);
+    expect(page).toMatch(/eraseCustomerAction\.bind\(null, slug, customerId\)/);
   });
 });
 
@@ -174,6 +192,8 @@ describe.skipIf(!testDatabaseUrl)("test customers against PostgreSQL", () => {
       ["Uji Lain", "+6281299990002", "qa-lain@contoh.test"],
       ["Uji QA", LISTED_E164, OWNER_EMAIL],
     ]);
+    // The row says which promo channels the owner ticked (PM CRM, 29 Oct).
+    expect((await listTestCustomers(crm, shop.merchantId)).find((c) => c.id === listed)).toMatchObject({ whatsappConsent: true, emailConsent: true });
     // Another merchant's numbers are its own: the same number is free there, and its list is empty.
     await addTestCustomer(crm, other.merchantId, { name: "Uji", phone: LISTED_PHONE, email: "", whatsappConsent: false, emailConsent: false }, null, at(1));
     expect(await listTestCustomers(crm, other.merchantId)).toHaveLength(1);

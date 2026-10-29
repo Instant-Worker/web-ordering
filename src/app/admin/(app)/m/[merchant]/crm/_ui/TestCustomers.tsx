@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import type { TestList } from "@/server/crm/contracts";
-import { onTestList, type TestCustomerRow } from "@/server/crm/test-customers";
+import { onTestList, testReachText, type TestCustomerRow } from "@/server/crm/test-customers";
 import { addTestCustomerAction } from "../actions";
 
 /**
@@ -10,8 +10,7 @@ import { addTestCustomerAction } from "../actions";
  * customers already added, each address marked with whether messages reach it.
  */
 export function TestCustomers({ slug, customers, list }: { slug: string; customers: TestCustomerRow[]; list: TestList }) {
-  const reach = (channel: "whatsapp" | "email", address: string) =>
-    onTestList(list, channel, address) ? "menerima pesan" : "tidak menerima pesan, tidak ada di daftar uji";
+  const reach = (channel: "whatsapp" | "email", address: string, consent: boolean) => testReachText(channel, consent, onTestList(list, channel, address));
   return (
     <section className="crm-card crm-rise" style={{ "--i": 1 } as CSSProperties} aria-labelledby="crm-test-customers">
       <header>
@@ -63,15 +62,20 @@ export function TestCustomers({ slug, customers, list }: { slug: string; custome
               {c.phone && (
                 <small>
                   {" · "}
-                  {c.phone}: {reach("whatsapp", c.phone)}
+                  {c.phone}: {reach("whatsapp", c.phone, c.whatsappConsent)}
                 </small>
               )}
               {c.email && (
                 <small>
                   {" · "}
-                  {c.email}: {reach("email", c.email)}
+                  {c.email}: {reach("email", c.email, c.emailConsent)}
                 </small>
               )}
+              {" · "}
+              {/* The erase form is on the customer's page (UU PDP): it frees the number and email too. */}
+              <Link href={`/admin/m/${slug}/crm/customers/${c.id}#hapus-data`} aria-label={`Hapus pelanggan uji ${c.name ?? "tanpa nama"}`}>
+                Hapus
+              </Link>
             </li>
           ))}
         </ul>

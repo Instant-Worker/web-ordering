@@ -504,7 +504,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
               </details>
               <details className="crm-details">
                 <summary>Hapus data pribadi</summary>
-                <div className="crm-details-body">
+                <div className="crm-details-body" id="hapus-data">
                   <p className="admin-muted">
                     Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, {words.unit} hangus, voucher dibatalkan.
                     Angka penjualan tetap tercatat tanpa identitas. Tidak bisa dibatalkan.

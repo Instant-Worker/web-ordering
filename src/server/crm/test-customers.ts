@@ -26,6 +26,16 @@ export function onTestList(list: TestList | null | undefined, channel: string, a
   return false;
 }
 
+/**
+ * What a test customer's row says about one address (PM CRM, 29 Oct): the channel and whether promos reach
+ * it. Promos need the consent ticked and an address on the owner's test list.
+ */
+export function testReachText(channel: "whatsapp" | "email", consent: boolean, listed: boolean): string {
+  const promo = `promo ${channel === "whatsapp" ? "WhatsApp" : "email"}`;
+  if (!consent) return `belum setuju ${promo}`;
+  return listed ? `menerima ${promo}` : `tidak menerima ${promo}, tidak ada di daftar uji`;
+}
+
 export interface TestCustomerInput {
   name: string;
   phone: string;
@@ -90,6 +100,9 @@ export interface TestCustomerRow {
   name: string | null;
   phone: string | null;
   email: string | null;
+  /** Agreed to promos by WhatsApp / email (the latest record, `crm_current_consents`). */
+  whatsappConsent: boolean;
+  emailConsent: boolean;
 }
 
 /** The merchant's test customers, newest first, for the owner's list in Studio. */
@@ -101,11 +114,13 @@ export async function listTestCustomers(db: CrmConn, merchantId: string): Promis
       "c.full_name",
       sql<string | null>`(SELECT value FROM crm_identities WHERE merchant_id = c.merchant_id AND customer_id = c.id AND kind = 'phone' ORDER BY created_at DESC LIMIT 1)`.as("phone"),
       sql<string | null>`(SELECT value FROM crm_identities WHERE merchant_id = c.merchant_id AND customer_id = c.id AND kind = 'email' ORDER BY created_at DESC LIMIT 1)`.as("email"),
+      sql<boolean>`COALESCE((SELECT granted FROM crm_current_consents WHERE merchant_id = c.merchant_id AND customer_id = c.id AND channel = 'whatsapp' AND purpose = 'marketing'), false)`.as("whatsapp_consent"),
+      sql<boolean>`COALESCE((SELECT granted FROM crm_current_consents WHERE merchant_id = c.merchant_id AND customer_id = c.id AND channel = 'email' AND purpose = 'marketing'), false)`.as("email_consent"),
     ])
     .where("c.merchant_id", "=", merchantId)
     .where("c.is_test", "=", true)
     .where("c.status", "=", "active")
     .orderBy("c.created_at", "desc")
     .execute();
-  return rows.map((r) => ({ id: r.id, name: r.full_name, phone: r.phone, email: r.email }));
+  return rows.map((r) => ({ id: r.id, name: r.full_name, phone: r.phone, email: r.email, whatsappConsent: r.whatsapp_consent, emailConsent: r.email_consent }));
 }
