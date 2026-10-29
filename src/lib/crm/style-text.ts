@@ -64,12 +64,12 @@ const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|
 /** One linking word that may stand between "potongan" and its amount: "Potongan untuk 20%". */
 const AMOUNT_LINK = /^(?:untuk|sebesar|hingga|sampai)(?![\p{L}\p{N}])[^\p{L}\p{N}]*/u;
 
-/** What follows each place `word` stands as a whole word in `text`. */
-function wordsFollowedBy(text: string, word: string): string[] {
-  const after: string[] = [];
+/** Where each place `word` stands as a whole word in `text` is, and what follows it. */
+function wordsFollowedBy(text: string, word: string): { at: number; rest: string }[] {
+  const after: { at: number; rest: string }[] = [];
   const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
   for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
-    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push(text.slice(at + word.length));
+    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push({ at, rest: text.slice(at + word.length) });
   }
   return after;
 }
@@ -104,11 +104,12 @@ export function promoSubjectWords(subject: string | null): string[] {
   // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
   const spaced = text.replace(ANY_PLACEHOLDER, " ").toLowerCase().replace(/\s+/g, " ");
   for (const word of PROMO_SUBJECT_BEFORE_AMOUNT) {
-    const amount = wordsFollowedBy(spaced, word).some((rest) => {
+    // The first place that is followed by an amount; its position is counted in words, as every other hit's.
+    const found = wordsFollowedBy(spaced, word).find(({ rest }) => {
       const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
       return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
     });
-    if (amount) hits.push({ word, at: Math.max(0, joined.indexOf(word)) });
+    if (found) hits.push({ word, at: starts[wordsOf(spaced.slice(0, found.at)).length] ?? joined.length });
   }
   return [...new Set(hits.sort((x, y) => x.at - y.at).map((h) => h.word))];
 }

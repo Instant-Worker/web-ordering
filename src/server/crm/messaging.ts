@@ -680,8 +680,8 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const replaced = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "subject", "subject_replaced_from", sql<string | null>`variables->>'cabang'`.as("cabang")])
-        .distinct()
+        // One row per subject: the sender's name is one value per subject (it differs only when the subject itself carries it), so min() keeps a branch's variants from using up the notes.
+        .select(["campaign_id", "subject", "subject_replaced_from", sql<string | null>`min(variables->>'cabang')`.as("cabang")])
         .where("merchant_id", "=", merchantId)
         .where(
           "campaign_id",
@@ -690,6 +690,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         )
         .where("subject_replaced_from", "is not", null)
         .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .groupBy(["campaign_id", "subject", "subject_replaced_from"])
         .orderBy("subject")
         .execute()
     : [];

@@ -121,6 +121,11 @@ describe("the subject an email promo goes out with (#676)", () => {
     expect(promoSubjectError("{{kode_voucher}} gratis")).toBe("Subjek menyebut '{{kode_voucher}}' dan 'gratis'. Ganti kata-kata itu.");
     expect(promoSubjectError("Potongan 20% dan diskon")).toBe("Subjek menyebut 'potongan' dan 'diskon'. Ganti kata-kata itu.");
     expect(promoSubjectWords("Kabar baru")).toEqual([]);
+    // "potongan" with an amount stands where it is written, also after a variable or before other words.
+    expect(promoSubjectWords("{{hadiah}} potongan 20% dan diskon")).toEqual(["{{hadiah}}", "potongan", "diskon"]);
+    expect(promoSubjectWords("Diskon {{nama}} potongan 20%")).toEqual(["diskon", "potongan"]);
+    expect(promoSubjectWords("Gratis potongan Rp 10.000, voucher")).toEqual(["gratis", "potongan", "voucher"]);
+    expect(promoSubjectWords("Potongan ayam kampung, gratis")).toEqual(["gratis"]);
   });
 
   it("keeps the first word as the one outgoingPromoSubject and the stored reason name", () => {
