@@ -1,7 +1,8 @@
 import { sql, type Kysely, type SelectQueryBuilder } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
-import { counterReceiptLink, newReceiptToken, receiptBaseUrl, statusPageLink, whatsAppReceiptsAvailable } from "./links";
+import { newReceiptToken, receiptBaseUrl, shortReceiptLink, whatsAppReceiptsAvailable } from "./links";
+import { shortCodeFor } from "./short-links";
 import { orderReceiptGate } from "./state";
 
 export interface DueReceipt {
@@ -95,16 +96,20 @@ export async function dueReceipts(
 
   const asked = await db
     .selectFrom("order_receipts")
-    .select(["phone", "token"])
+    .select(["id", "phone"])
     .where("merchant_id", "=", order.merchantId)
     .where("order_id", "=", order.id)
     .where("created_at", ">", since)
     .orderBy("created_at")
     .execute();
   const bill = gate === "table_bill" && order.tableSessionId ? await billLabel(db, order.storeId, order.tableSessionId) : undefined;
-  const due: DueReceipt[] = asked.map((row) => ({ phone: row.phone, link: counterReceiptLink(base, merchant.slug, row.token), ...(bill ? { bill } : {}) }));
+  // Each link is a short one (#690) to the token page or the status page; the same target keeps its code.
+  const link = async (receiptId: string | null) =>
+    shortReceiptLink(base, merchant.slug, await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId }));
+  const due: DueReceipt[] = [];
+  for (const row of asked) due.push({ phone: row.phone, link: await link(row.id), ...(bill ? { bill } : {}) });
   if (gate === "due" && !due.some((r) => r.phone === order.phone) && (await guestsOwn())) {
-    due.push({ phone: order.phone!, link: statusPageLink(base, merchant.slug, order.id) });
+    due.push({ phone: order.phone!, link: await link(null) });
   }
   return due;
 }
