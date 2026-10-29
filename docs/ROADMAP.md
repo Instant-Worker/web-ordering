@@ -576,10 +576,9 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 
 ### Penomoran
 
-- Main: migrasi sampai `0104` (dari #680, `crm_messages.subject_replaced_from`), ADR sampai `ADR-083` (dari #678, jeda otomatis promo email; tanpa migrasi). `ADR-082` dari #673 (promo email). Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
-- `ADR-083` dipakai #678; `ADR-084` dan `0105` dipakai #685. Cek main dan PR terbuka sebelum mengambil nomor.
-- Jangan mengubah migrasi yang sudah diterapkan.
-- Main: #685 (#540, pesan otomatis lewat email, merged 29 Okt 2026) memakai `0105` dan `ADR-084`. Berikutnya `0106` dan `ADR-085` (main dan PR terbuka dicek 29 Okt 2026).
+- Main: migrasi sampai `0105` (dari #685, `0104` dari #680, `crm_messages.subject_replaced_from`), ADR sampai `ADR-084` (dari #685; `ADR-083` dari #678, jeda otomatis promo email, tanpa migrasi). `ADR-082` dari #673 (promo email). Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
+- Berikutnya `0106` dan `ADR-085` (main dan PR terbuka dicek 29 Okt 2026).
+- Jangan mengubah migrasi yang sudah diterapkan. Cek main dan PR terbuka sebelum mengambil nomor.
 
 ### Menyiapkan worker engineering
 
