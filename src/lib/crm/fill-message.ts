@@ -59,6 +59,11 @@ export function emptyWithoutVoucher(body: string): boolean {
  */
 const REPEATED_KAK = /\b(Kak)[ \t]+Kak\b/gi;
 
+/** The first word of a guest's name for {{nama}}; "Kak" when there is none, also for a name of spaces only (#692). */
+export function firstNameOrKak(fullName: string | null | undefined): string {
+  return fullName?.trim().split(/\s+/)[0] || "Kak";
+}
+
 export function fillMessage(body: string, vars: Vars): string {
   return withoutMissingVoucher(body, vars)
     .replace(PLACEHOLDER, (_, key: string) => vars[key] ?? "")

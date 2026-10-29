@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { MESSAGE_STYLES } from "@/server/crm/styles";
 import { describe, expect, it, vi } from "vitest";
-import { fillMessage, VOUCHER_VARIABLES, withoutRepeatedKak } from "@/lib/crm/fill-message";
+import { fillMessage, VOUCHER_VARIABLES, withoutRepeatedKak, firstNameOrKak } from "@/lib/crm/fill-message";
 
 vi.mock("server-only", () => ({}));
 
@@ -121,5 +123,38 @@ describe("the greeting of a guest with no name", () => {
       { text: ", ada kabar.", filled: false },
     ]);
     expect(withoutRepeatedKak([parts[0]!, { text: "Rani", filled: true }])).toEqual([parts[0], { text: "Rani", filled: true }]);
+  });
+});
+
+// #692: every built-in text, subject and body, for a guest with no name, named "Kak", or named.
+describe("every built-in text greets a guest with no name once (#692)", () => {
+  const texts = MESSAGE_STYLES.flatMap((st) => [st.body, st.subject ?? ""]).filter((t) => t.includes("{{nama}}"));
+  const vars = (nama: string) => ({ nama, cabang: "Kedai QA", hadiah: "Voucher", poin_hangus: "120", berlaku_sampai: "31 Okt", tier: "Silver", poin: "10", kode_voucher: "K7", nilai_voucher: "Rp10.000" });
+
+  it("covers the texts that use the name", () => {
+    expect(texts.length).toBeGreaterThan(15);
+  });
+
+  it("turns a missing name into Kak, once, whatever the text", () => {
+    expect([firstNameOrKak(null), firstNameOrKak(undefined), firstNameOrKak(""), firstNameOrKak("   "), firstNameOrKak(" Rani Putri ")]).toEqual(["Kak", "Kak", "Kak", "Kak", "Rani"]);
+    for (const name of [null, "", "  ", "Kak", "kak"]) {
+      for (const t of texts) {
+        const out = fillMessage(t, vars(firstNameOrKak(name)));
+        expect(out, `${name}: ${t}`).not.toMatch(/\bkak\s+kak\b/i);
+        expect(out, `${name}: ${t}`).not.toMatch(/\s,|\s!|,\s*,/);
+        expect(out, `${name}: ${t}`).toMatch(/\bKak\b/i);
+      }
+    }
+  });
+
+  it("keeps an ordinary name, and a name that starts with Kak", () => {
+    for (const t of texts) {
+      expect(fillMessage(t, vars("Rani")), t).toContain("Rani");
+      expect(fillMessage(t, vars(firstNameOrKak("Kak Rani"))), t).not.toMatch(/\bkak\s+kak\b/i);
+    }
+  });
+
+  it("is the one rule on the queue and the test send", () => {
+    for (const file of ["src/server/crm/messaging.ts", "src/server/crm/style-test.ts"]) expect(readFileSync(file, "utf8"), file).toMatch(/nama: firstNameOrKak\(/);
   });
 });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
-import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
+import { emptyWithoutVoucher, fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
@@ -466,7 +466,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (input.holdout) return (await insert({ status: "holdout", to_address: address.value })) ? "holdout" : "duplicate";
 
   const vars: Partial<Record<TemplateVariable, string>> = {
-    nama: customer.full_name?.trim().split(/\s+/)[0] ?? "Kak",
+    nama: firstNameOrKak(customer.full_name),
     poin: new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance)),
     tier: customer.tier_name ?? "",
     ...input.extraVars,
