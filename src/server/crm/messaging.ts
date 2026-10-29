@@ -573,7 +573,7 @@ export interface CampaignSummary extends CampaignInput {
    * sender's name carried the word and forced the neutral subject (`bySender`; the 0104 comment says
    * only the first). Empty when every subject went out as written.
    */
-  subjectReplaced: { subject: string; word: string; bySender: boolean }[];
+  subjectReplaced: { subject: string; word: string; words: string[]; bySender: boolean }[];
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -734,7 +734,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           const why = replacedSubjectReason(r.subject_replaced_from ?? "");
           return r.subject && why ? [{ subject: r.subject, ...why }] : [];
         })
-        .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.word === r.word && o.bySender === r.bySender) === at),
+        .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.words.join() === r.words.join() && o.bySender === r.bySender) === at),
     };
   });
 }

@@ -468,7 +468,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       await dispatchDueMessages(c, sender, later(60_000), 100, { env });
       expect(sender.sent.find((m) => m.to === g.email)!.subject).toBe("Kabar dari kami");
       const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
-      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", bySender: false }]);
+      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", words: ["gratis"], bySender: false }]);
       expect(subjectReplacedNotes(campaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar dari kami' karena menyebut 'gratis'."]);
 
       // A clean subject that a sender name with a word turns into the plain one blames the name, not the subject.
@@ -485,7 +485,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const stored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("campaign_id", "=", byName.campaignId).where("customer_id", "=", gn.id).executeTakeFirstOrThrow();
       expect(stored.subject_replaced_from).toBe("pengirim: Toko Diskon Jaya");
       const byNameCampaign = (await getCampaign(c, named.merchantId, byName.campaignId))!;
-      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true }]);
+      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", words: ["diskon"], bySender: true }]);
       expect(subjectReplacedNotes(byNameCampaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
 
       // A promo whose subject went out as written says nothing (the reverse case).

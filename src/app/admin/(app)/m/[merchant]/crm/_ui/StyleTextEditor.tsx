@@ -2,7 +2,7 @@
 
 import { useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { STYLE_TEXT_MAX, STYLE_VARIABLES, outgoingPromoSubject, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
+import { STYLE_TEXT_MAX, STYLE_VARIABLES, outgoingPromoSubject, quotedWords, receiptTextError, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 import { draftReplay } from "@/lib/crm/style-draft";
@@ -617,7 +617,7 @@ export function StyleTextEditor({
 
               {savedOut?.word != null && (
                 <div className="crm-texts-lock" role="note">
-                  <strong>Subjek ini diganti saat dikirim karena {savedOut.bySender ? "nama pengirim " : ""}menyebut &apos;{savedOut.word}&apos;.</strong>{" "}
+                  <strong>Subjek ini diganti saat dikirim karena {savedOut.bySender ? "nama pengirim " : ""}menyebut {quotedWords(savedOut.words)}.</strong>{" "}
                   <span>Email promo keluar dengan subjek seperti &apos;{savedOut.subject}&apos; (nama cabang mengikuti cabang terakhir pelanggan) sampai kata itu diganti.</span>
                 </div>
               )}

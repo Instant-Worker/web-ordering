@@ -140,6 +140,12 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     expect(note?.textContent).toContain("mengikuti cabang terakhir tiap pelanggan");
   });
 
+  it("names every word of a saved subject in the note (PM CRM, 29 Oct)", async () => {
+    const { host, radio, click } = await mount(withSubject("Diskon gratis buat {{nama}}"));
+    await click(radio("kanal", "email"));
+    expect(host.querySelector('[role="note"]')?.textContent).toContain("Subjek tersimpan menyebut 'diskon' dan 'gratis', jadi");
+  });
+
   it("shows the plain subject when the sender's name names a reward too", async () => {
     const { host, radio, click } = await mount(withSubject("Kabar dari {{cabang}}", "Toko Diskon Jaya"));
     await click(radio("kanal", "email"));

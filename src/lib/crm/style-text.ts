@@ -120,9 +120,13 @@ export function promoSubjectWord(subject: string | null): string | null {
 
 /** What the owner reads when a subject names words: every one, so the fix is one go (PM CRM, 29 Oct). "'a'", "'a' dan 'b'", "'a', 'b', dan 'c'". */
 export function promoSubjectRefusal(words: string | readonly string[]): string {
+  return `Subjek menyebut ${quotedWords(words)}. Ganti kata itu.`;
+}
+
+/** The words as the owner reads them: 'a', 'a' dan 'b', 'a', 'b', dan 'c'. */
+export function quotedWords(words: string | readonly string[]): string {
   const quoted = [words].flat().map((w) => `'${w}'`);
-  const named = quoted.length < 3 ? quoted.join(" dan ") : `${quoted.slice(0, -1).join(", ")}, dan ${quoted.at(-1)}`;
-  return `Subjek menyebut ${named}. Ganti kata itu.`;
+  return quoted.length < 3 ? quoted.join(" dan ") : `${quoted.slice(0, -1).join(", ")}, dan ${quoted.at(-1)}`;
 }
 
 /** Why an email promo's subject breaks the rule of 20 Oct, in the owner's words, or null when it keeps it. Checked when the owner saves a text and again on the subject as it is sent. */
@@ -147,25 +151,29 @@ const SENDER_MARK = "pengirim: ";
 export function outgoingPromoSubject(
   subject: string | null,
   senderName: string,
-): { subject: string | null; word: string | null; bySender: boolean; from: string | null } {
-  const word = promoSubjectWord(subject);
-  if (word === null) return { subject, word, bySender: false, from: null };
+): { subject: string | null; word: string | null; words: string[]; bySender: boolean; from: string | null } {
+  const all = promoSubjectWords(subject);
+  const word = all[0] ?? null;
+  if (word === null) return { subject, word, words: [], bySender: false, from: null };
   const named = `Kabar dari ${senderName}`;
   const own = promoSubjectWord(senderName ? subject!.split(senderName).join(" ") : subject);
   const bySender = own === null;
   return {
     subject: promoSubjectWord(named) === null ? named : NEUTRAL_PROMO_SUBJECT,
     word: own ?? word,
+    // Every word the owner must change: the subject's own, or the sender name's when the subject is clean.
+    words: bySender ? promoSubjectWords(senderName) : all,
     bySender,
     from: bySender ? `${SENDER_MARK}${senderName}` : subject,
   };
 }
 
 /** The word a stored `subject_replaced_from` named, and whether it was the sender's name (#676). */
-export function replacedSubjectReason(stored: string): { word: string; bySender: boolean } | null {
+export function replacedSubjectReason(stored: string): { word: string; words: string[]; bySender: boolean } | null {
   const bySender = stored.startsWith(SENDER_MARK);
-  const word = promoSubjectWord(bySender ? stored.slice(SENDER_MARK.length) : stored);
-  return word === null ? null : { word, bySender };
+  // Read again from the stored text, so a row that kept one word reads all its words, with no migration.
+  const words = promoSubjectWords(bySender ? stored.slice(SENDER_MARK.length) : stored);
+  return words.length === 0 ? null : { word: words[0]!, words, bySender };
 }
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */

@@ -86,21 +86,21 @@ describe("the subject an email promo goes out with (#676)", () => {
   });
 
   it("goes out as written, as 'Kabar dari <pengirim>', or as the plain subject when the name names a reward too", () => {
-    expect(outgoingPromoSubject("Menu baru minggu ini", "Nostro Cafe")).toEqual({ subject: "Menu baru minggu ini", word: null, bySender: false, from: null });
-    expect(outgoingPromoSubject(null, "Nostro Cafe")).toEqual({ subject: null, word: null, bySender: false, from: null });
-    expect(outgoingPromoSubject("Gratis kopi buat Rani", "Nostro Cafe")).toEqual({ subject: "Kabar dari Nostro Cafe", word: "gratis", bySender: false, from: "Gratis kopi buat Rani" });
+    expect(outgoingPromoSubject("Menu baru minggu ini", "Nostro Cafe")).toEqual({ subject: "Menu baru minggu ini", word: null, words: [], bySender: false, from: null });
+    expect(outgoingPromoSubject(null, "Nostro Cafe")).toEqual({ subject: null, word: null, words: [], bySender: false, from: null });
+    expect(outgoingPromoSubject("Gratis kopi buat Rani", "Nostro Cafe")).toEqual({ subject: "Kabar dari Nostro Cafe", word: "gratis", words: ["gratis"], bySender: false, from: "Gratis kopi buat Rani" });
   });
 
   it("blames the sender's name only when the subject itself is clean", () => {
     // A clean subject, a sender name with a word: the name is why the subject is replaced.
     const byName = outgoingPromoSubject("Kabar dari Toko Diskon Jaya", "Toko Diskon Jaya");
-    expect(byName).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true, from: "pengirim: Toko Diskon Jaya" });
-    expect(replacedSubjectReason(byName.from!)).toEqual({ word: "diskon", bySender: true });
+    expect(byName).toEqual({ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", words: ["diskon"], bySender: true, from: "pengirim: Toko Diskon Jaya" });
+    expect(replacedSubjectReason(byName.from!)).toEqual({ word: "diskon", words: ["diskon"], bySender: true });
     // The subject names a reward itself, and so does the sender: the subject's word is named.
     const both = outgoingPromoSubject("Gratis kopi di Toko Diskon Jaya", "Toko Diskon Jaya");
     expect(both).toMatchObject({ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", bySender: false });
-    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", bySender: false });
-    expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", bySender: false });
+    expect(replacedSubjectReason(both.from!)).toEqual({ word: "gratis", words: ["gratis", "diskon"], bySender: false });
+    expect(replacedSubjectReason("Gratis kopi buat Rani")).toEqual({ word: "gratis", words: ["gratis"], bySender: false });
   });
 
   it("names every word, in the order the subject has them, each once (PM CRM, 29 Oct)", () => {
@@ -120,16 +120,19 @@ describe("the subject an email promo goes out with (#676)", () => {
   it("keeps the first word as the one outgoingPromoSubject and the stored reason name", () => {
     expect(promoSubjectWord("Diskon gratis untuk Anda")).toBe("diskon");
     expect(outgoingPromoSubject("Diskon gratis untuk Anda", "Nostro Cafe")).toMatchObject({ subject: "Kabar dari Nostro Cafe", word: "diskon", bySender: false });
-    expect(replacedSubjectReason("Gratis kopi, diskon")).toEqual({ word: "gratis", bySender: false });
+    expect(replacedSubjectReason("Gratis kopi, diskon")).toEqual({ word: "gratis", words: ["gratis", "diskon"], bySender: false });
+    // A row from before this kept one word and the subject: it reads every word again, with no migration.
+    expect(outgoingPromoSubject("Diskon gratis untuk Anda", "Nostro Cafe").words).toEqual(["diskon", "gratis"]);
+    expect(subjectReplacedNotes([{ subject: "Kabar dari Nostro Cafe", words: ["diskon", "gratis"] }])).toEqual(["Subjek diganti jadi 'Kabar dari Nostro Cafe' karena menyebut 'diskon' dan 'gratis'."]);
   });
 });
 
 describe("the note under a promo's result when its subject was replaced (#676)", () => {
   it("says the new subject and the word, one line each, and counts the rest", () => {
     expect(subjectReplacedNotes([])).toEqual([]);
-    expect(subjectReplacedNotes([{ subject: "Kabar dari Nostro Cafe", word: "gratis" }])).toEqual(["Subjek diganti jadi 'Kabar dari Nostro Cafe' karena menyebut 'gratis'."]);
-    expect(subjectReplacedNotes([{ subject: "Kabar terbaru untuk Anda", word: "diskon", bySender: true }])).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
-    const many = ["A", "B", "C", "D", "E"].map((n) => ({ subject: `Kabar dari ${n}`, word: "diskon" }));
+    expect(subjectReplacedNotes([{ subject: "Kabar dari Nostro Cafe", words: ["gratis"] }])).toEqual(["Subjek diganti jadi 'Kabar dari Nostro Cafe' karena menyebut 'gratis'."]);
+    expect(subjectReplacedNotes([{ subject: "Kabar terbaru untuk Anda", words: ["diskon"], bySender: true }])).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
+    const many = ["A", "B", "C", "D", "E"].map((n) => ({ subject: `Kabar dari ${n}`, words: ["diskon"] }));
     expect(subjectReplacedNotes(many)).toHaveLength(4);
     expect(subjectReplacedNotes(many).at(-1)).toBe("2 subjek lain juga diganti.");
   });
