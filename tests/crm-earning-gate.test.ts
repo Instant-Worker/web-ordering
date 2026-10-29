@@ -19,8 +19,8 @@ const EARNING: AutomationTrigger[] = ["first_order", "tier_upgraded", "points_ex
 describe("the earning gate's trigger list", () => {
   it("is exactly first order, level up and points expiring", () => {
     expect([...EARNING_TRIGGERS].sort()).toEqual([...EARNING].sort());
-    // Pesan otomatis words these as account messages, not promos (PM CRM, 29 Oct).
-    expect([...ACCOUNT_TRIGGERS].sort()).toEqual([...EARNING].sort());
+    // One list: Pesan otomatis words these as account messages, not promos (PM CRM, 29 Oct).
+    expect(EARNING_TRIGGERS).toBe(ACCOUNT_TRIGGERS);
   });
 });
 

@@ -14,7 +14,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
-import { AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
+import { ACCOUNT_TRIGGERS, AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
 import { getSegment, refreshSegment } from "./segments";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
@@ -1375,7 +1375,7 @@ async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: str
  * earns, and gets the struk the cashier sends on purpose. Birthdays and the lapsed-customer message are
  * not about earning and keep their own rules (a birth date the guest gave; promo consent).
  */
-export const EARNING_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["first_order", "tier_upgraded", "points_expiring"]);
+export const EARNING_TRIGGERS = ACCOUNT_TRIGGERS as ReadonlySet<AutomationTrigger>;
 
 /** Exported for the gate's tests (tests/crm-earning-gate.test.ts). */
 export async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {

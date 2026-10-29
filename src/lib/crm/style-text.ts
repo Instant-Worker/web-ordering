@@ -120,8 +120,11 @@ export function promoSubjectWord(subject: string | null): string | null {
 
 /** What the owner reads when a subject names words: every one, so the fix is one go (PM CRM, 29 Oct). "'a'", "'a' dan 'b'", "'a', 'b', dan 'c'". */
 export function promoSubjectRefusal(words: string | readonly string[]): string {
-  return `Subjek menyebut ${quotedWords(words)}. Ganti ${[words].flat().length > 1 ? "kata-kata" : "kata"} itu.`;
+  return `Subjek menyebut ${quotedWords(words)}. Ganti ${wordNoun(words)} itu.`;
 }
+
+/** "kata" for one word, "kata-kata" for more: the noun every "Ganti ... itu" line uses. */
+export const wordNoun = (words: string | readonly string[]) => ([words].flat().length > 1 ? "kata-kata" : "kata");
 
 /** The words as the owner reads them: 'a', 'a' dan 'b', 'a', 'b', dan 'c'. */
 export function quotedWords(words: string | readonly string[]): string {

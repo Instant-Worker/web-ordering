@@ -123,6 +123,16 @@ describe("the greeting of a guest with no name", () => {
       { text: ", ada kabar.", filled: false },
     ]);
     expect(withoutRepeatedKak([parts[0]!, { text: "Rani", filled: true }])).toEqual([parts[0], { text: "Rani", filled: true }]);
+    // One rule for the sent text and the preview, also for a name that starts with Kak.
+    for (const nama of ["Kak", "Kak Rani", "kak rani", "Rani", "Kakak"]) {
+      const first = firstNameOrKak(nama);
+      for (const name of [first, nama]) {
+        const body = "Halo Kak {{nama}}, ada kabar.";
+        const shown = withoutRepeatedKak([{ text: "Halo Kak ", filled: false }, { text: name, filled: true }, { text: ", ada kabar.", filled: false }]).map((p) => p.text).join("");
+        expect(shown, name).toBe(fillMessage(body, { nama: name }));
+      }
+    }
+    expect(withoutRepeatedKak([parts[0]!, { text: "Kak Rani", filled: true }]).map((p) => p.text).join("")).toBe("Halo Kak Rani");
   });
 });
 

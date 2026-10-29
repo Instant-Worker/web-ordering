@@ -32,7 +32,7 @@ export function onTestList(list: TestList | null | undefined, channel: string, a
  */
 export function testReachText(channel: "whatsapp" | "email", consent: boolean, listed: boolean): string {
   const promo = `promo ${channel === "whatsapp" ? "WhatsApp" : "email"}`;
-  if (!consent) return `belum setuju ${promo}`;
+  if (!consent) return listed ? `belum setuju ${promo}` : `belum setuju ${promo} · tidak ada di daftar uji`;
   return listed ? `menerima ${promo}` : `tidak menerima ${promo}, tidak ada di daftar uji`;
 }
 

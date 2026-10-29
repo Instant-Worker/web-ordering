@@ -12,7 +12,8 @@ export function sendByChannels(sendBy: AutomationSendBy): ("whatsapp" | "email")
 }
 
 /**
- * The automatic messages that are not promos: thanks for a first order, points about to expire, a new
- * level. WhatsApp needs no promo consent for them; email still does (ADR-084). Birthday and win-back are promos.
+ * The automatic messages that are not promos and are tied to earning: thanks for a first order, points
+ * about to expire, a new level. WhatsApp needs no promo consent for them, only a number the guest proved
+ * (`EARNING_TRIGGERS`); email still needs the email consent (ADR-084). Birthday and win-back are promos.
  */
-export const ACCOUNT_TRIGGERS: ReadonlySet<string> = new Set(["first_order", "points_expiring", "tier_upgraded"]);
+export const ACCOUNT_TRIGGERS: ReadonlySet<string> = new Set(["first_order", "tier_upgraded", "points_expiring"]);

@@ -71,14 +71,15 @@ export function fillMessage(body: string, vars: Vars): string {
     .replace(/[ \t]{2,}/g, " ");
 }
 
-/** The same rule on a preview's parts: a filled "Kak" right after "Kak " is dropped. */
+/** The same rule on a preview's parts: a filled name starting with "Kak" ("Kak", "Kak Rani") right after "Kak " loses its first word. */
 export function withoutRepeatedKak<P extends { text: string; filled: boolean }>(parts: readonly P[]): P[] {
   const out = parts.map((p) => ({ ...p }));
   out.forEach((p, i) => {
-    if (i > 0 && p.filled && /^kak$/i.test(p.text) && /\bkak[ \t]+$/i.test(out[i - 1]!.text)) {
-      out[i - 1]!.text = out[i - 1]!.text.trimEnd();
-      p.text = "";
-    }
+    if (i === 0 || !p.filled || !/^kak\b/i.test(p.text) || !/\bkak[ \t]+$/i.test(out[i - 1]!.text)) return;
+    const rest = p.text.replace(/^kak[ \t]*/i, "");
+    // A bare "Kak" leaves nothing: the "Kak " before it loses its space too, as the sent text does.
+    if (rest === "") out[i - 1]!.text = out[i - 1]!.text.trimEnd();
+    p.text = rest;
   });
   return out.filter((p) => p.text !== "");
 }

@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { voucherVariables } from "@/lib/crm/reward-sentence";
 import { withoutMissingVoucher, withoutRepeatedKak } from "@/lib/crm/fill-message";
-import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject, quotedWords } from "@/lib/crm/style-text";
+import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject, quotedWords, wordNoun } from "@/lib/crm/style-text";
 import type { PromoScreen } from "../_lib/promo";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
@@ -442,7 +442,7 @@ export function QuickPromo({
         </div>
         {email && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
-            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {outgoing.words.length > 1 ? "kata-kata" : "kata"} itu di Isi pesan.
+            {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {wordNoun(outgoing.words)} itu di Isi pesan.
           </p>
         )}
         <p id={ids.style} className="admin-muted">
