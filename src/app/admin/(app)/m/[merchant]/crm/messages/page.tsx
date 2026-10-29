@@ -47,6 +47,7 @@ import { EmptyCard } from "../_ui/EmptyCard";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
+import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
 import { campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
@@ -289,7 +290,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, switches, segments, programs, [gate, emailHours]] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
@@ -298,6 +299,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
     // In the branches' own time, as the dispatcher sends (Hermes on #576).
     merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones), emailSendHours(new Date(), zones)] as const),
+    // Automatic emails wait with the merchant's email promos (#678, ADR-084); Pesan otomatis says so.
+    emailPromoPaused(crm, merchantId, new Date()),
   ]);
   const reports = new Map(
     storeScope
@@ -430,7 +433,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <h2 style={{ margin: 0 }}>Pesan otomatis</h2>
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
-        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} />
+        <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} emailPaused={emailPause !== null} />
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
             <summary>+ Pesan otomatis baru</summary>

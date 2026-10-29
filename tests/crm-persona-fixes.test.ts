@@ -115,7 +115,7 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
     expect(ui).not.toContain("setelah WhatsApp tersambung");
     // Each switch waits for every channel it may send on (#540): "WhatsApp, lalu email" waits for neither alone.
     expect(ui).toContain("sendByChannels(s.sendBy).every((c) => offChannels.includes(c))");
-    expect(read(`${CRM_UI}/messages/page.tsx`)).toContain("<AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} />");
+    expect(read(`${CRM_UI}/messages/page.tsx`)).toContain("<AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} emailPaused={emailPause !== null} />");
   });
 
   it("waits on the promo's own channel: an email promo never waits for WhatsApp (review of #559)", () => {

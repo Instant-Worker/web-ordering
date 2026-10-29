@@ -29,6 +29,8 @@ import {
 } from "@/server/crm/messaging";
 import { automationStyleKey, ensureStyleTemplate, findStyle, promoStyleKey, saveStyleText } from "@/server/crm/styles";
 import { saveVoucherProgram } from "@/server/crm/vouchers";
+import { waGuardConfig } from "@/server/crm/wa-guard";
+import type { WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { ProviderError, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import type { EmailSender } from "@/server/crm/contracts";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
@@ -317,6 +319,37 @@ describe.skipIf(!testDatabaseUrl)("pesan otomatis by email (#540, ADR-084)", () 
         ["whatsapp", "suppressed", "no_consent"],
         ["email", "queued", null],
       ]);
+    });
+
+    // #686 (QA smoke of #685): with OpenWA live, the number's promo turn passes a row whose consent was
+    // withdrawn, so dispatch never saw it and it stayed queued for good, with no email.
+    it("with OpenWA live, closes a WhatsApp promo whose consent was withdrawn and sends its email once, never the WhatsApp", async () => {
+      const menu = await seedMerchant(db, "otomatis-wa-tarik-live");
+      const id = await guest(menu);
+      await automation(menu, "inactive", "whatsapp_then_email");
+      await runScheduledAutomations(c, NOW);
+      await recordConsent(c, menu.merchantId, id, "whatsapp", false, "studio", null, NOW);
+      const live: WhatsAppGuard = { config: waGuardConfig({}), senderKey: `uji-${randomUUID()}`, random: () => 0.5 };
+      const sender = new Capture();
+      for (let i = 0; i < 3; i++) await dispatchDueMessages(c, sender, new Date(NOW.getTime() + i * 120_000), 100, { env, sender: lookup(menu), whatsAppGuard: live });
+      expect((await messages(id)).map((m) => [m.channel, m.status, m.suppressed_reason])).toEqual([
+        ["whatsapp", "suppressed", "no_consent"],
+        ["email", "sent", null],
+      ]);
+      expect((await sentTo(sender, id)).map((m) => m.channel)).toEqual(["email"]);
+    });
+
+    it("with OpenWA live, closes a withdrawn WhatsApp-only promo as no_consent instead of leaving it queued", async () => {
+      const menu = await seedMerchant(db, "otomatis-wa-tarik-live-saja");
+      const id = await guest(menu);
+      await automation(menu, "inactive", "whatsapp");
+      await runScheduledAutomations(c, NOW);
+      await recordConsent(c, menu.merchantId, id, "whatsapp", false, "studio", null, NOW);
+      const live: WhatsAppGuard = { config: waGuardConfig({}), senderKey: `uji-${randomUUID()}`, random: () => 0.5 };
+      const sender = new Capture();
+      await dispatchDueMessages(c, sender, NOW, 100, { env, sender: lookup(menu), whatsAppGuard: live });
+      expect((await messages(id)).map((m) => [m.channel, m.status, m.suppressed_reason])).toEqual([["whatsapp", "suppressed", "no_consent"]]);
+      expect(await sentTo(sender, id)).toEqual([]);
     });
 
     it("sends nothing by email when the automation goes by WhatsApp only", async () => {

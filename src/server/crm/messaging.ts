@@ -1959,6 +1959,52 @@ export async function expireStalePromos(db: CrmConn, now: Date): Promise<number>
   });
 }
 
+/**
+ * Guarded WhatsApp promos whose guest withdrew WhatsApp promo consent while they waited (#686). The
+ * number's promo turn passes them over so they spend no slot of the day (`takePromoTurn`), so dispatch
+ * never sees them: without this they would stay queued for good. They are held as `no_consent` here,
+ * without reaching WhatsApp or taking a turn, and an automation under "WhatsApp, lalu email" queues its
+ * email (`queueEmailAfterWhatsApp`), as the unguarded path does at dispatch.
+ */
+async function closeWithdrawnWhatsAppPromos(db: CrmConn, now: Date, limit = 500): Promise<void> {
+  const closed = await inTransaction(db, async (trx) => {
+    const ids = await trx
+      .selectFrom("crm_messages as m")
+      .select("m.id")
+      .where("m.status", "=", "queued")
+      .where("m.channel", "=", "whatsapp")
+      .where("m.purpose", "=", "marketing")
+      .where("m.send_after", "<=", now)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("crm_current_consents as c")
+              .select("c.customer_id")
+              .whereRef("c.merchant_id", "=", "m.merchant_id")
+              .whereRef("c.customer_id", "=", "m.customer_id")
+              .where("c.channel", "=", "whatsapp")
+              .where("c.purpose", "=", "marketing")
+              .where("c.granted", "=", true),
+          ),
+        ),
+      )
+      .limit(limit)
+      .forUpdate("m")
+      .skipLocked()
+      .execute();
+    if (!ids.length) return [];
+    return trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "no_consent", error: null })
+      .where("id", "in", ids.map((r) => r.id))
+      .where("status", "=", "queued")
+      .returning(["id", "merchant_id", "automation_id"])
+      .execute();
+  });
+  for (const row of closed) if (row.automation_id) await queueEmailAfterWhatsApp(db, row.merchant_id, row.id, now);
+}
+
 export async function dispatchDueMessages(
   db: CrmConn,
   sender: MessageSender | null,
@@ -1970,6 +2016,8 @@ export async function dispatchDueMessages(
   await recordWhatsAppAvailability(db, await whatsAppOnline(db, sender, guard, now), now);
   await expireStalePromos(db, now);
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
+  // A guarded WhatsApp promo that lost its consent never gets a turn, so it is closed here (#686).
+  if (guard && sender.channels.includes("whatsapp")) await closeWithdrawnWhatsAppPromos(db, now);
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
   const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
   // A merchant whose day of promo email refused too much sends none now (#674, ADR-083). Its promos

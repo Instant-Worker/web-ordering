@@ -46,12 +46,15 @@ export function AutomationSwitches({
   switches,
   canSend,
   offChannels,
+  emailPaused = false,
 }: {
   slug: string;
   switches: AutomationSwitch[];
   canSend: boolean;
   /** Channels with no sender yet; each switch waits for its own message's channel (review of #559). */
   offChannels: readonly string[];
+  /** The merchant's email promos are paused (#678), and automatic emails wait with them (ADR-084). */
+  emailPaused?: boolean;
 }) {
   const waits = (s: AutomationSwitch) => sendByChannels(s.sendBy).every((c) => offChannels.includes(c));
   const waiting = [...new Set(switches.filter(waits).map(waitingFor))];
@@ -81,6 +84,12 @@ export function AutomationSwitches({
     <>
       {waiting.length > 0 && (
         <p className="crm-hint">Bisa dinyalakan sekarang. Pesan mulai terkirim setelah {waiting.join(" dan ")} tersambung.</p>
+      )}
+      {/* One line, only while a switch that is on may send email (PM CRM on #685). */}
+      {emailPaused && shown.some((s) => s.on && s.sendBy !== "whatsapp") && (
+        <p className="crm-hint" role="status">
+          Email otomatis sedang dijeda: terlalu banyak email gagal. Pesan yang belum terkirim tidak hilang.
+        </p>
       )}
       <ul className="crm-auto-list">
         {shown.map((s) => (

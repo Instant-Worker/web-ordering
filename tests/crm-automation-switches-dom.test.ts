@@ -32,12 +32,12 @@ const SWITCH: Switch = {
   canChooseChannel: true,
 };
 
-async function renderSwitch(s: Partial<Switch>) {
+async function renderSwitch(s: Partial<Switch>, emailPaused = false) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
   await act(async () => {
-    root!.render(createElement(AutomationSwitches, { slug: "kedai", canSend: true, offChannels: [], switches: [{ ...SWITCH, ...s }] }));
+    root!.render(createElement(AutomationSwitches, { slug: "kedai", canSend: true, offChannels: [], emailPaused, switches: [{ ...SWITCH, ...s }] }));
   });
   return host;
 }
@@ -114,5 +114,25 @@ describe("the channel of each automatic message switch", () => {
     const onEmail = await renderSwitch({ body: email.body, email, sendBy: "email", canChooseChannel: false });
     expect(onEmail.querySelector(".crm-auto-note")?.textContent).toBe("Teks ini buatan Anda dan hanya ada di email. Pilih gaya bawaan kalau mau lewat WhatsApp.");
     expect(bodies(onEmail).map(([c]) => c)).toEqual(["email"]);
+  });
+});
+
+// PM CRM on #685 (QA note of smoke-685): Pesan otomatis says when its emails wait for the #678 pause.
+describe("the email pause on Pesan otomatis", () => {
+  const PAUSED = "Email otomatis sedang dijeda: terlalu banyak email gagal. Pesan yang belum terkirim tidak hilang.";
+  const status = (host: HTMLElement) => host.querySelector('[role="status"]')?.textContent ?? null;
+
+  it("says it in one status line while a switch that is on may send email", async () => {
+    expect(status(await renderSwitch({ on: true, sendBy: "whatsapp_then_email" }, true))).toBe(PAUSED);
+    act(() => root?.unmount());
+    expect(status(await renderSwitch({ on: true, sendBy: "email" }, true))).toBe(PAUSED);
+  });
+
+  it("says nothing when email is not paused, or no switch that is on sends email", async () => {
+    expect(status(await renderSwitch({ on: true, sendBy: "email" }, false))).toBeNull();
+    act(() => root?.unmount());
+    expect(status(await renderSwitch({ on: true, sendBy: "whatsapp" }, true))).toBeNull();
+    act(() => root?.unmount());
+    expect(status(await renderSwitch({ on: false, sendBy: "email" }, true))).toBeNull();
   });
 });
