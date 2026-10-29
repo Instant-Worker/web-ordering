@@ -53,8 +53,27 @@ export function emptyWithoutVoucher(body: string): boolean {
   return !/[\p{L}\p{N}]/u.test(withoutMissingVoucher(body, {}).replace(PLACEHOLDER, "x"));
 }
 
+/**
+ * "Kak" stands in for a guest with no name, and the styles already say "Halo Kak {{nama}}": the greeting
+ * must not read "Kak Kak" (PM CRM, 29 Oct). One rule for the sent text and the preview.
+ */
+const REPEATED_KAK = /\b(Kak)[ \t]+Kak\b/gi;
+
 export function fillMessage(body: string, vars: Vars): string {
   return withoutMissingVoucher(body, vars)
     .replace(PLACEHOLDER, (_, key: string) => vars[key] ?? "")
+    .replace(REPEATED_KAK, "$1")
     .replace(/[ \t]{2,}/g, " ");
+}
+
+/** The same rule on a preview's parts: a filled "Kak" right after "Kak " is dropped. */
+export function withoutRepeatedKak<P extends { text: string; filled: boolean }>(parts: readonly P[]): P[] {
+  const out = parts.map((p) => ({ ...p }));
+  out.forEach((p, i) => {
+    if (i > 0 && p.filled && /^kak$/i.test(p.text) && /\bkak[ \t]+$/i.test(out[i - 1]!.text)) {
+      out[i - 1]!.text = out[i - 1]!.text.trimEnd();
+      p.text = "";
+    }
+  });
+  return out.filter((p) => p.text !== "");
 }

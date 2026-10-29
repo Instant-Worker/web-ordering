@@ -155,3 +155,20 @@ describe("Kirim promo's email preview shows the subject that goes out (#676)", (
     expect(host.textContent).not.toContain("Subjek tersimpan menyebut");
   });
 });
+
+// PM CRM, 29 Oct: a group with nobody named falls back to "Kak", and "Halo Kak {{nama}}" must not read "Kak Kak".
+describe("Kirim promo's preview greets a group with no name once", () => {
+  it("reads 'Halo Kak,' on email and WhatsApp, and 'Halo Kak Rani' with a name", async () => {
+    const nameless = screen({ sample: { nama: "Kak", cabang: "Nostro Cafe" } });
+    const greeting = { style: "santai", label: "Santai", body: "Halo Kak {{nama}}, kabar dari {{cabang}}.", subject: "Kabar dari {{cabang}}", ready: true };
+    const groups = (name: string | null) => [{ key: "everyone", label: "Semua", note: "", sampleName: name, ...reach(9), styles: [greeting], email: { ...reach(4), styles: [greeting] } }];
+    const first = await mount({ ...nameless, groups: groups(null) });
+    expect(first.host.querySelector(".crm-sheet-bubble")?.textContent).toBe("Halo Kak, kabar dari Nostro Cafe.");
+    await first.click(first.radio("kanal", "email"));
+    expect(first.host.querySelector(".crm-sheet-bubble")?.textContent).toContain("Halo Kak, kabar dari Nostro Cafe.");
+    expect(first.host.textContent).not.toContain("Kak Kak");
+    await act(async () => root!.unmount());
+    const named = await mount({ ...nameless, groups: groups("Rani") });
+    expect(named.host.querySelector(".crm-sheet-bubble")?.textContent).toBe("Halo Kak Rani, kabar dari Nostro Cafe.");
+  });
+});

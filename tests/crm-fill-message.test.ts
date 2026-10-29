@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fillMessage, VOUCHER_VARIABLES } from "@/lib/crm/fill-message";
+import { fillMessage, VOUCHER_VARIABLES, withoutRepeatedKak } from "@/lib/crm/fill-message";
 
 vi.mock("server-only", () => ({}));
 
@@ -100,5 +100,26 @@ describe("the voucher's variables, for the preview and the send (#584)", async (
     for (const [body, empty] of rows) expect(emptyWithoutVoucher(body), body).toBe(empty);
     expect(usesVoucherVariable("Halo {{nama}}")).toBe(false);
     expect(usesVoucherVariable("Pakai {{ nilai_voucher }}")).toBe(true);
+  });
+});
+
+// PM CRM, 29 Oct: "Kak" stands in for a guest with no name, and the styles say "Halo Kak {{nama}}".
+describe("the greeting of a guest with no name", () => {
+  it("does not read Kak Kak, in the sent text or in the preview", () => {
+    expect(fillMessage("Halo Kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Halo kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo kak, ada kabar.");
+    expect(fillMessage("Halo Kak {{nama}}, ada kabar.", { nama: "Rani" })).toBe("Halo Kak Rani, ada kabar.");
+    expect(fillMessage("Halo {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Halo Kakak Kak", {})).toBe("Halo Kakak Kak");
+    const parts = [
+      { text: "Halo Kak ", filled: false },
+      { text: "Kak", filled: true },
+      { text: ", ada kabar.", filled: false },
+    ];
+    expect(withoutRepeatedKak(parts)).toEqual([
+      { text: "Halo Kak", filled: false },
+      { text: ", ada kabar.", filled: false },
+    ]);
+    expect(withoutRepeatedKak([parts[0]!, { text: "Rani", filled: true }])).toEqual([parts[0], { text: "Rani", filled: true }]);
   });
 });
