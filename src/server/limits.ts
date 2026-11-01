@@ -37,7 +37,8 @@ export type RateKind =
   | "counter_verify_device"
   | "member_qr_phone"
   | "email_optin_phone"
-  | "style_test_user";
+  | "style_test_user"
+  | "short_link_miss_ip";
 
 export interface RateRule {
   limit: number;
@@ -133,6 +134,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // "Kirim tes" in Isi pesan (#539) reaches the staff member's own inbox or phone and costs a send:
   // enough to try every style, not a way to send in bulk (subject: merchant and user).
   if (kind === "style_test_user") return { limit: 10, windowMs: HOUR };
+  // Unknown short codes from one address (#690). A guest opens a code from their own message, so a
+  // miss is a typo at most; only misses count, and past the limit every code answers as unknown.
+  if (kind === "short_link_miss_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

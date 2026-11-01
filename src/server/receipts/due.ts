@@ -1,7 +1,9 @@
 import { sql, type Kysely, type SelectQueryBuilder } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY } from "@/server/settings/fields";
-import { counterReceiptLink, newReceiptToken, receiptBaseUrl, statusPageLink, whatsAppReceiptsAvailable } from "./links";
+import { captureServerError } from "@/server/telemetry/posthog";
+import { counterReceiptLink, newReceiptToken, receiptBaseUrl, shortReceiptLink, statusPageLink, whatsAppReceiptsAvailable } from "./links";
+import { shortCodeFor } from "./short-links";
 import { orderReceiptGate } from "./state";
 
 export interface DueReceipt {
@@ -95,16 +97,34 @@ export async function dueReceipts(
 
   const asked = await db
     .selectFrom("order_receipts")
-    .select(["phone", "token"])
+    .select(["id", "phone", "token"])
     .where("merchant_id", "=", order.merchantId)
     .where("order_id", "=", order.id)
     .where("created_at", ">", since)
     .orderBy("created_at")
     .execute();
   const bill = gate === "table_bill" && order.tableSessionId ? await billLabel(db, order.storeId, order.tableSessionId) : undefined;
-  const due: DueReceipt[] = asked.map((row) => ({ phone: row.phone, link: counterReceiptLink(base, merchant.slug, row.token), ...(bill ? { bill } : {}) }));
+  // Each link is a short one (#690) to the token page or the status page; the same target keeps its code.
+  // A code that cannot be made never holds the struk back: it goes with the full link, which still opens.
+  // Inside the relay's transaction a failed statement aborts the whole transaction, so the code is made
+  // under a savepoint and a failure rolls back only that (QA T1 on #694).
+  const link = async (receiptId: string | null, fullLink: string) => {
+    const inTransaction = db.isTransaction;
+    if (inTransaction) await sql`SAVEPOINT short_link`.execute(db);
+    try {
+      const code = await shortCodeFor(db, { merchantId: order.merchantId, storeId: order.storeId, orderId: order.id, receiptId });
+      if (inTransaction) await sql`RELEASE SAVEPOINT short_link`.execute(db);
+      return shortReceiptLink(base, merchant.slug, code);
+    } catch (error) {
+      if (inTransaction) await sql`ROLLBACK TO SAVEPOINT short_link; RELEASE SAVEPOINT short_link`.execute(db);
+      captureServerError(error, { service: "crm", tags: { job: "receipts", step: "short_link", merchant_id: order.merchantId, order_id: order.id } });
+      return fullLink;
+    }
+  };
+  const due: DueReceipt[] = [];
+  for (const row of asked) due.push({ phone: row.phone, link: await link(row.id, counterReceiptLink(base, merchant.slug, row.token)), ...(bill ? { bill } : {}) });
   if (gate === "due" && !due.some((r) => r.phone === order.phone) && (await guestsOwn())) {
-    due.push({ phone: order.phone!, link: statusPageLink(base, merchant.slug, order.id) });
+    due.push({ phone: order.phone!, link: await link(null, statusPageLink(base, merchant.slug, order.id)) });
   }
   return due;
 }

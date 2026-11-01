@@ -2017,6 +2017,15 @@ export interface ShiftAnomalyThresholdChanges {
   value: Int8 | null;
 }
 
+export interface ShortLinks {
+  code: string;
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  order_id: string;
+  receipt_id: string | null;
+  store_id: string;
+}
+
 export interface StaffInvites {
   accepted_at: Timestamp | null;
   accepted_by: string | null;
@@ -2500,6 +2509,7 @@ export interface DB {
   settings_audit_log: SettingsAuditLog;
   shift_anomalies: ShiftAnomalies;
   shift_anomaly_threshold_changes: ShiftAnomalyThresholdChanges;
+  short_links: ShortLinks;
   staff_invites: StaffInvites;
   stock_movements: StockMovements;
   store_channels: StoreChannels;

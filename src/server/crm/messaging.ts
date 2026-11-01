@@ -55,7 +55,7 @@ export const TEMPLATE_VARIABLES = [
   // WhatsApp receipts (#402): the order, its total and the page that shows it.
   { key: "no_pesanan", label: "Nomor pesanan / bill meja", example: "A-012 / Meja 1, 3 kali pesan" },
   { key: "total", label: "Total pesanan", example: "Rp40.000" },
-  { key: "link", label: "Link ke struk", example: "https://order.example.com/order/nostro-cafe/struk/…" },
+  { key: "link", label: "Link ke struk", example: "https://order.example.com/order/nostro-cafe/s/…" },
 ] as const;
 export type TemplateVariable = (typeof TEMPLATE_VARIABLES)[number]["key"];
 const VARIABLE_KEYS = new Set<string>(TEMPLATE_VARIABLES.map((v) => v.key));

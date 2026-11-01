@@ -396,8 +396,9 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 080            | Email opsional di Poin saya dengan double opt-in (#630 bagian a)                 |
 | 081            | Bill meja dihitung satu pembayaran: satu nomor, satu stempel, satu voucher (#611) |
 | 082            | Kirim promo lewat email, hanya ke email yang sudah dikonfirmasi (#605)            |
+| 085            | Link pendek sendiri di struk WA, mengarah ke halaman yang sama (#690)             |
 
-Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 77.
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 80.
 
 ## 11. Progres saat ini (27 Okt 2026)
 
@@ -409,6 +410,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| untuk #690 | Link pendek di struk WA (Closes #690): struk web, Counter, dan bill meja memuat `/order/<slug>/s/<kode>` (12 karakter acak) yang mengarah ke halaman status atau halaman struk yang sama. Teks pesan lain tetap; tautan lama tetap berfungsi; kode tak dikenal masuk ke halaman "Tautan ini tidak bisa dibuka", tebakan dibatasi per alamat. Migrasi 0106, ADR-085 | lihat PR | do-not-merge | Menunggu review Hermes dan QA smoke: buka link dari WA struk, cek tautan lama masih terbuka |
 | #640 | Pelanggan uji di Studio (Closes #639, Refs #630): owner menambah pelanggan uji; tidak masuk angka CRM, kelompok, unduhan, saran, voucher, dan hasil promo; pesan hanya ke nomor atau email di daftar uji owner. Salinan promo ke pelanggan uji dikirim bersama batch pertama, tidak dihitung di "Terkirim" (baris "Salinan uji terkirim ke N alamat uji"), ikut batas harian dan jam kirim WA (keputusan PM CRM 28 Okt). Migrasi 0100, ADR-079 | lihat PR | do-not-merge | QA smoke lulus di `dd866b50`; perbaikan T2, T3 dan tiga minor Hermes di push berikutnya; tinggal re-review Hermes dan QA smoke ulang |
 | #633 | Kartu "Tambah hadiah" di Poin & hadiah: hadiah item gratis untuk poin dalam 3 ketukan atau kurang (Closes #558). Tanpa migrasi | digabung 28 Okt 2026 | merged | Hermes APPROVED di `721d3b3a`, QA smoke lulus. Tinggal uji klik ulang PM CRM dan uji prod QA |
 | #610 | Nomor HP yang dicari kasir tetap menempel di pesanan sehingga dapat poin (Closes #608). Ada perintah `order.customer_phone`, anomali `number_earn_repeat` (ambang 3), dan migrasi 0098 dan 0099 | digabung 28 Okt 2026 | merged | Perbaikan QA M1, m1, m2 dan review Hermes sudah masuk: nomor terbukti tidak bisa diganti tanpa bukti (migrasi 0099), `PosScreen` memegang nomor panel, tanda perolehan dihitung di dua shift, `ONLINE_PAYMENT_CHECK` memuat `order.customer_phone`. Hermes APPROVED di `e5f012f5`, regresi QA lulus. Tinggal uji prod QA. Gap diketahui: pesanan sebelum 0099 yang diverifikasi kode di kasir tetap NULL (ADR-077) |
@@ -577,7 +579,8 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 ### Penomoran
 
 - Main: migrasi sampai `0105` (dari #685, `0104` dari #680, `crm_messages.subject_replaced_from`), ADR sampai `ADR-084` (dari #685; `ADR-083` dari #678, jeda otomatis promo email, tanpa migrasi). `ADR-082` dari #673 (promo email). Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
-- Berikutnya `0106` dan `ADR-085` (main dan PR terbuka dicek 29 Okt 2026).
+- PR link pendek struk (#690) memakai `0106` (`short_links`) dan `ADR-085`.
+- Berikutnya `0107` dan `ADR-086` (main dan PR terbuka dicek 29 Okt 2026).
 - Jangan mengubah migrasi yang sudah diterapkan. Cek main dan PR terbuka sebelum mengambil nomor.
 
 ### Menyiapkan worker engineering
