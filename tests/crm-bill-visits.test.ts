@@ -119,6 +119,7 @@ describe.skipIf(!testDatabaseUrl)("satu bill meja = satu kunjungan di laporan pe
     await apply(round(menu, randomUUID(), repeatPhone, 5), at(40));
     // Only the customer with two separate bills reaches "minimal 2 kunjungan".
     expect(await countSegment(crm, menu.merchantId, { minOrders: 2 }, NOW)).toBe(1);
+    expect(await countSegment(crm, menu.merchantId, { maxOrders: 1 }, NOW)).toBe(1);
   });
 
   it("tidak ada yang lain berubah: mengulang snapshot bill yang sama tidak menambah kunjungan", async () => {
