@@ -64,67 +64,79 @@ const AMOUNT_START = /^(?:rp\.?\s?\d|\d{1,3}(?:\.\d{3})+(?!\d)|\d[\d.,]*\s?(?:%|
 /** One linking word that may stand between "potongan" and its amount: "Potongan untuk 20%". */
 const AMOUNT_LINK = /^(?:untuk|sebesar|hingga|sampai)(?![\p{L}\p{N}])[^\p{L}\p{N}]*/u;
 
-/** What follows each place `word` stands as a whole word in `text`. */
-function wordsFollowedBy(text: string, word: string): string[] {
-  const after: string[] = [];
+/** Where each place `word` stands as a whole word in `text` is, and what follows it. */
+function wordsFollowedBy(text: string, word: string): { at: number; rest: string }[] {
+  const after: { at: number; rest: string }[] = [];
   const letter = (ch: string | undefined) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
   for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
-    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push(text.slice(at + word.length));
+    if (!letter(text[at - 1]) && !letter(text[at + word.length])) after.push({ at, rest: text.slice(at + word.length) });
   }
   return after;
 }
 
 /**
- * The word that breaks the rule of 20 Oct (PM CRM: an email promo's subject names no reward; spam filters
- * read it, and the reward belongs in the text), or null when the subject keeps it. The word is the rule's
- * own, in any case and inside a longer word ("Diskonnya" gives "diskon"), or a variable that writes the
- * reward or voucher in ("{{hadiah}}").
+ * The words that break the rule of 20 Oct (PM CRM: an email promo's subject names no reward; spam filters
+ * read it, and the reward belongs in the text), in the order the subject has them; empty when the subject
+ * keeps it. A word is the rule's own, in any case and inside a longer word ("Diskonnya" gives "diskon"),
+ * or a variable that writes the reward or voucher in ("{{hadiah}}"). Each is named once, so the owner
+ * changes them in one go (PM CRM, 29 Oct).
  */
-export function promoSubjectWord(subject: string | null): string | null {
+export function promoSubjectWords(subject: string | null): string[] {
   const text = (subject ?? "").normalize("NFKC").replace(INVISIBLE, "");
+  // A variable is one hit of its own, so its name ("kode_voucher") is not read again as words.
+  const wordsOf = (t: string) => t.replace(ANY_PLACEHOLDER, " ").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   // Split into words first and joined by one space, so "potongan-harga" and "potongan,  harga" read as
   // "potongan harga" (Hermes on #675); a word is letters and digits.
-  const words = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const words = wordsOf(text);
   const joined = words.join(" ");
-  // The first word in the subject is the one named, wherever it sits in the rule's lists (#676): each
-  // hit has its place in `joined`, and the earliest wins (a tie keeps the order variable, word, whole word).
+  // Each hit has its place in `joined`; the words come out earliest first (#676), a tie keeping the order variable, word, whole word.
   const starts = words.map((_, i) => words.slice(0, i).join(" ").length + (i ? 1 : 0));
   const hits: { word: string; at: number }[] = [];
   for (const m of text.matchAll(ANY_PLACEHOLDER)) {
     const key = m[1]!.trim();
-    if (VOUCHER_KEYS.has(key) || key.includes("voucher")) {
-      const before = text.slice(0, m.index).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
-      hits.push({ word: `{{${key}}}`, at: starts[before] ?? joined.length });
-    }
+    if (VOUCHER_KEYS.has(key) || key.includes("voucher")) hits.push({ word: `{{${key}}}`, at: starts[wordsOf(text.slice(0, m.index)).length] ?? joined.length });
   }
   for (const word of PROMO_SUBJECT_WORDS) if (joined.includes(word)) hits.push({ word, at: joined.indexOf(word) });
   for (const word of PROMO_SUBJECT_WHOLE_WORDS) if (words.includes(word)) hits.push({ word, at: starts[words.indexOf(word)]! });
-  const first = hits.reduce<{ word: string; at: number } | null>((best, hit) => (best === null || hit.at < best.at ? hit : best), null);
-  if (first !== null) return first.word;
   // "Potongan 20%", "Potongan Rp 10.000" or "potongan 10rb" names the reward; "Potongan ayam kampung" and
   // "Potongan 10 potong ayam" do not: a number counts only with a unit of money or percent, or written
   // with thousands dots ("Potongan 10.000"). One linking word may stand before the amount
   // ("Potongan untuk 20%", "potongan hingga 50rb"; Hermes on #675).
-  const spaced = text.toLowerCase().replace(/\s+/g, " ");
-  return (
-    PROMO_SUBJECT_BEFORE_AMOUNT.find((word) =>
-      wordsFollowedBy(spaced, word).some((rest) => {
-        const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
-        return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
-      }),
-    ) ?? null
-  );
+  const spaced = text.replace(ANY_PLACEHOLDER, " ").toLowerCase().replace(/\s+/g, " ");
+  for (const word of PROMO_SUBJECT_BEFORE_AMOUNT) {
+    // The first place that is followed by an amount; its position is counted in words, as every other hit's.
+    const found = wordsFollowedBy(spaced, word).find(({ rest }) => {
+      const start = rest.replace(/^[^\p{L}\p{N}]+/u, "");
+      return AMOUNT_START.test(start) || AMOUNT_START.test(start.replace(AMOUNT_LINK, ""));
+    });
+    if (found) hits.push({ word, at: starts[wordsOf(spaced.slice(0, found.at)).length] ?? joined.length });
+  }
+  return [...new Set(hits.sort((x, y) => x.at - y.at).map((h) => h.word))];
 }
 
-/** What the owner reads when a subject names `word`: the word, so the fix is one word (#676). */
-export function promoSubjectRefusal(word: string): string {
-  return `Subjek menyebut '${word}'. Ganti kata itu.`;
+/** The first word `promoSubjectWords` names, or null when the subject keeps the rule. */
+export function promoSubjectWord(subject: string | null): string | null {
+  return promoSubjectWords(subject)[0] ?? null;
+}
+
+/** What the owner reads when a subject names words: every one, so the fix is one go (PM CRM, 29 Oct). "'a'", "'a' dan 'b'", "'a', 'b', dan 'c'". */
+export function promoSubjectRefusal(words: string | readonly string[]): string {
+  return `Subjek menyebut ${quotedWords(words)}. Ganti ${wordNoun(words)} itu.`;
+}
+
+/** "kata" for one word, "kata-kata" for more: the noun every "Ganti ... itu" line uses. */
+export const wordNoun = (words: string | readonly string[]) => ([words].flat().length > 1 ? "kata-kata" : "kata");
+
+/** The words as the owner reads them: 'a', 'a' dan 'b', 'a', 'b', dan 'c'. */
+export function quotedWords(words: string | readonly string[]): string {
+  const quoted = [words].flat().map((w) => `'${w}'`);
+  return quoted.length < 3 ? quoted.join(" dan ") : `${quoted.slice(0, -1).join(", ")}, dan ${quoted.at(-1)}`;
 }
 
 /** Why an email promo's subject breaks the rule of 20 Oct, in the owner's words, or null when it keeps it. Checked when the owner saves a text and again on the subject as it is sent. */
 export function promoSubjectError(subject: string | null): string | null {
-  const word = promoSubjectWord(subject);
-  return word === null ? null : promoSubjectRefusal(word);
+  const words = promoSubjectWords(subject);
+  return words.length === 0 ? null : promoSubjectRefusal(words);
 }
 
 /** An email promo's subject when its own names the reward and the sender's name does too (PM CRM, 20 Oct). */
@@ -138,30 +150,38 @@ const SENDER_MARK = "pengirim: ";
  * subject as it is, or "Kabar dari <sender>" when it names a reward, or the plain one when the sender's
  * name does too. `word` is what was named, null when the subject goes out as written; `bySender` is
  * true when the word is in the sender's name and the subject itself is clean. `from` is what the row
- * keeps (`subject_replaced_from`): the subject, or the sender's name behind a mark.
+ * keeps (`subject_replaced_from`): the subject as queued, or the sender's name behind a mark.
  */
 export function outgoingPromoSubject(
   subject: string | null,
   senderName: string,
-): { subject: string | null; word: string | null; bySender: boolean; from: string | null } {
-  const word = promoSubjectWord(subject);
-  if (word === null) return { subject, word, bySender: false, from: null };
+): { subject: string | null; word: string | null; words: string[]; bySender: boolean; from: string | null } {
+  const all = promoSubjectWords(subject);
+  const word = all[0] ?? null;
+  if (word === null) return { subject, word, words: [], bySender: false, from: null };
   const named = `Kabar dari ${senderName}`;
-  const own = promoSubjectWord(senderName ? subject!.split(senderName).join(" ") : subject);
-  const bySender = own === null;
+  // The sender's name is taken out first: a word only the name carries is the sender's to change, not the subject's.
+  const rest = senderName ? subject!.split(senderName).join(" ") : subject;
+  const own = promoSubjectWords(rest);
+  const bySender = own.length === 0;
   return {
     subject: promoSubjectWord(named) === null ? named : NEUTRAL_PROMO_SUBJECT,
-    word: own ?? word,
+    word: own[0] ?? word,
+    // Every word the owner must change in the subject, or the sender name's when the subject is clean.
+    words: bySender ? promoSubjectWords(senderName) : own,
     bySender,
     from: bySender ? `${SENDER_MARK}${senderName}` : subject,
   };
 }
 
 /** The word a stored `subject_replaced_from` named, and whether it was the sender's name (#676). */
-export function replacedSubjectReason(stored: string): { word: string; bySender: boolean } | null {
+export function replacedSubjectReason(stored: string, senderName = ""): { word: string; words: string[]; bySender: boolean } | null {
   const bySender = stored.startsWith(SENDER_MARK);
-  const word = promoSubjectWord(bySender ? stored.slice(SENDER_MARK.length) : stored);
-  return word === null ? null : { word, bySender };
+  // Read again from the stored text, so a row that kept one word reads all its words, with no migration;
+  // the sender's name is taken out, as when it went out, so a word only the name carries is not the subject's.
+  const subject = bySender ? stored.slice(SENDER_MARK.length) : senderName ? stored.split(senderName).join(" ") : stored;
+  const words = promoSubjectWords(subject);
+  return words.length === 0 ? null : { word: words[0]!, words, bySender };
 }
 
 /** Endings of a web address a guest could type or tap. Matched as a whole label, any case. */

@@ -71,6 +71,10 @@ describe("message preview", () => {
     ]);
   });
 
+  it("does not greet a guest with no name as Kak Kak", () => {
+    expect(previewParts("Halo Kak {{nama}}, dari {{cabang}}.", { nama: "Kak", cabang: "Nostro" }).map((p) => p.text).join("")).toBe("Halo Kak, dari Nostro.");
+  });
+
   it("leaves a variable it has no value for visible, never blank", () => {
     expect(previewParts("{{nama}} {{tier}}", { nama: "Rina" })).toEqual([
       { text: "Rina", filled: true },

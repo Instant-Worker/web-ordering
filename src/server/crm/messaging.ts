@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
-import { emptyWithoutVoucher, fillMessage } from "@/lib/crm/fill-message";
+import { emptyWithoutVoucher, fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "@/lib/crm/style-text";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
@@ -14,7 +14,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { CrmError } from "./errors";
 import { PROMO_NO_VOUCHER_DAYS } from "@/lib/crm/promo-copy";
 import { CRM_TIME_ZONE, localDate } from "./time";
-import { AUTOMATION_SEND_BY, type AutomationSendBy } from "@/lib/crm/send-by";
+import { ACCOUNT_TRIGGERS, AUTOMATION_SEND_BY, type AutomationSendBy, type AutomationTrigger } from "@/lib/crm/send-by";
 import { getSegment, refreshSegment } from "./segments";
 import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
@@ -36,7 +36,7 @@ import { notTestCustomer, onTestList } from "./test-customers";
 
 export type { MessageChannel } from "./sender";
 export type MessagePurpose = "transactional" | "marketing";
-export type AutomationTrigger = "first_order" | "birthday" | "inactive" | "points_expiring" | "tier_upgraded";
+export type { AutomationTrigger } from "@/lib/crm/send-by";
 
 // Dates in messages and "today" for birthdays use Indonesian western time until stores carry a zone into CRM.
 export { CRM_TIME_ZONE, localDate };
@@ -466,7 +466,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (input.holdout) return (await insert({ status: "holdout", to_address: address.value })) ? "holdout" : "duplicate";
 
   const vars: Partial<Record<TemplateVariable, string>> = {
-    nama: customer.full_name?.trim().split(/\s+/)[0] ?? "Kak",
+    nama: firstNameOrKak(customer.full_name),
     poin: new Intl.NumberFormat("id-ID").format(toInt(customer.points_balance)),
     tier: customer.tier_name ?? "",
     ...input.extraVars,
@@ -573,7 +573,7 @@ export interface CampaignSummary extends CampaignInput {
    * sender's name carried the word and forced the neutral subject (`bySender`; the 0104 comment says
    * only the first). Empty when every subject went out as written.
    */
-  subjectReplaced: { subject: string; word: string; bySender: boolean }[];
+  subjectReplaced: { subject: string; word: string; words: string[]; bySender: boolean }[];
 }
 
 export function validateCampaign(input: CampaignInput): void {
@@ -680,8 +680,8 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const replaced = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "subject", "subject_replaced_from"])
-        .distinct()
+        // One row per subject: the sender's name is one value per subject (it differs only when the subject itself carries it), so min() keeps a branch's variants from using up the notes.
+        .select(["campaign_id", "subject", "subject_replaced_from", sql<string | null>`min(variables->>'cabang')`.as("cabang")])
         .where("merchant_id", "=", merchantId)
         .where(
           "campaign_id",
@@ -690,6 +690,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         )
         .where("subject_replaced_from", "is not", null)
         .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .groupBy(["campaign_id", "subject", "subject_replaced_from"])
         .orderBy("subject")
         .execute()
     : [];
@@ -731,10 +732,10 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       subjectReplaced: replaced
         .filter((r) => r.campaign_id === row.id)
         .flatMap((r) => {
-          const why = replacedSubjectReason(r.subject_replaced_from ?? "");
+          const why = replacedSubjectReason(r.subject_replaced_from ?? "", r.cabang ?? "");
           return r.subject && why ? [{ subject: r.subject, ...why }] : [];
         })
-        .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.word === r.word && o.bySender === r.bySender) === at),
+        .filter((r, at, all) => all.findIndex((o) => o.subject === r.subject && o.words.join() === r.words.join() && o.bySender === r.bySender) === at),
     };
   });
 }
@@ -1375,7 +1376,7 @@ async function inCooldown(trx: CrmTx, automation: AutomationRow, customerId: str
  * earns, and gets the struk the cashier sends on purpose. Birthdays and the lapsed-customer message are
  * not about earning and keep their own rules (a birth date the guest gave; promo consent).
  */
-export const EARNING_TRIGGERS: ReadonlySet<AutomationTrigger> = new Set(["first_order", "tier_upgraded", "points_expiring"]);
+export const EARNING_TRIGGERS = ACCOUNT_TRIGGERS;
 
 /** Exported for the gate's tests (tests/crm-earning-gate.test.ts). */
 export async function hasProvenPhone(db: CrmConn, merchantId: string, customerId: string): Promise<boolean> {

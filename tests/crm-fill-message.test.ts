@@ -1,5 +1,6 @@
+import { MESSAGE_STYLES } from "@/server/crm/styles";
 import { describe, expect, it, vi } from "vitest";
-import { fillMessage, VOUCHER_VARIABLES } from "@/lib/crm/fill-message";
+import { fillMessage, VOUCHER_VARIABLES, withoutRepeatedKak, firstNameOrKak } from "@/lib/crm/fill-message";
 
 vi.mock("server-only", () => ({}));
 
@@ -100,5 +101,71 @@ describe("the voucher's variables, for the preview and the send (#584)", async (
     for (const [body, empty] of rows) expect(emptyWithoutVoucher(body), body).toBe(empty);
     expect(usesVoucherVariable("Halo {{nama}}")).toBe(false);
     expect(usesVoucherVariable("Pakai {{ nilai_voucher }}")).toBe(true);
+  });
+});
+
+// PM CRM, 29 Oct: "Kak" stands in for a guest with no name, and the styles say "Halo Kak {{nama}}".
+describe("the greeting of a guest with no name", () => {
+  it("does not read Kak Kak, in the sent text or in the preview", () => {
+    expect(fillMessage("Halo Kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Halo kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo kak, ada kabar.");
+    expect(fillMessage("Halo Kak {{nama}}, ada kabar.", { nama: "Rani" })).toBe("Halo Kak Rani, ada kabar.");
+    expect(fillMessage("Halo {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Halo Kakak Kak", {})).toBe("Halo Kakak Kak");
+    const parts = [
+      { text: "Halo Kak ", filled: false },
+      { text: "Kak", filled: true },
+      { text: ", ada kabar.", filled: false },
+    ];
+    expect(withoutRepeatedKak(parts)).toEqual([
+      { text: "Halo Kak", filled: false },
+      { text: ", ada kabar.", filled: false },
+    ]);
+    expect(withoutRepeatedKak([parts[0]!, { text: "Rani", filled: true }])).toEqual([parts[0], { text: "Rani", filled: true }]);
+    // One rule for the sent text and the preview, also for a name that starts with Kak.
+    for (const nama of ["Kak", "Kak Rani", "kak rani", "Rani", "Kakak"]) {
+      const first = firstNameOrKak(nama);
+      for (const name of [first, nama]) {
+        const body = "Halo Kak {{nama}}, ada kabar.";
+        const shown = withoutRepeatedKak([{ text: "Halo Kak ", filled: false }, { text: name, filled: true }, { text: ", ada kabar.", filled: false }]).map((p) => p.text).join("");
+        expect(shown, name).toBe(fillMessage(body, { nama: name }));
+      }
+    }
+    // Three or more in a row, in the sent text and in the preview.
+    expect(fillMessage("Halo Kak Kak {{nama}}, ada kabar.", { nama: "Kak" })).toBe("Halo Kak, ada kabar.");
+    expect(fillMessage("Kak kak KAK {{nama}}", { nama: "Rani" })).toBe("Kak Rani");
+    const many = [{ text: "Halo Kak Kak ", filled: false }, { text: "Kak", filled: true }, { text: ", ada kabar.", filled: false }];
+    expect(withoutRepeatedKak(many).map((p) => p.text).join("")).toBe(fillMessage("Halo Kak Kak {{nama}}, ada kabar.", { nama: "Kak" }));
+    expect(withoutRepeatedKak([{ text: "Halo Kak ", filled: false }, { text: "Kak Kak Rani", filled: true }]).map((p) => p.text).join("")).toBe("Halo Kak Rani");
+    expect(withoutRepeatedKak([parts[0]!, { text: "Kak Rani", filled: true }]).map((p) => p.text).join("")).toBe("Halo Kak Rani");
+  });
+});
+
+// #692: every built-in text, subject and body, for a guest with no name, named "Kak", or named.
+describe("every built-in text greets a guest with no name once (#692)", () => {
+  const texts = MESSAGE_STYLES.flatMap((st) => [st.body, st.subject ?? ""]).filter((t) => t.includes("{{nama}}"));
+  const vars = (nama: string) => ({ nama, cabang: "Kedai QA", hadiah: "Voucher", poin_hangus: "120", berlaku_sampai: "31 Okt", tier: "Silver", poin: "10", kode_voucher: "K7", nilai_voucher: "Rp10.000" });
+
+  it("covers the texts that use the name", () => {
+    expect(texts.length).toBeGreaterThan(15);
+  });
+
+  it("turns a missing name into Kak, once, whatever the text", () => {
+    expect([firstNameOrKak(null), firstNameOrKak(undefined), firstNameOrKak(""), firstNameOrKak("   "), firstNameOrKak(" Rani Putri ")]).toEqual(["Kak", "Kak", "Kak", "Kak", "Rani"]);
+    for (const name of [null, "", "  ", "Kak", "kak"]) {
+      for (const t of texts) {
+        const out = fillMessage(t, vars(firstNameOrKak(name)));
+        expect(out, `${name}: ${t}`).not.toMatch(/\bkak\s+kak\b/i);
+        expect(out, `${name}: ${t}`).not.toMatch(/\s,|\s!|,\s*,/);
+        expect(out, `${name}: ${t}`).toMatch(/\bKak\b/i);
+      }
+    }
+  });
+
+  it("keeps an ordinary name, and a name that starts with Kak", () => {
+    for (const t of texts) {
+      expect(fillMessage(t, vars("Rani")), t).toContain("Rani");
+      expect(fillMessage(t, vars(firstNameOrKak("Kak Rani"))), t).not.toMatch(/\bkak\s+kak\b/i);
+    }
   });
 });

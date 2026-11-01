@@ -4,6 +4,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, inTransaction, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, markVerified } from "@/server/crm/customers";
 import { applyOrderSnapshot } from "@/server/crm/orders";
+import { ACCOUNT_TRIGGERS } from "@/lib/crm/send-by";
 import { EARNING_TRIGGERS, fire, hasProvenPhone, listAutomations, saveAutomation, saveTemplate, type AutomationTrigger } from "@/server/crm/messaging";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
@@ -18,6 +19,8 @@ const EARNING: AutomationTrigger[] = ["first_order", "tier_upgraded", "points_ex
 describe("the earning gate's trigger list", () => {
   it("is exactly first order, level up and points expiring", () => {
     expect([...EARNING_TRIGGERS].sort()).toEqual([...EARNING].sort());
+    // One list: Pesan otomatis words these as account messages, not promos (PM CRM, 29 Oct).
+    expect(EARNING_TRIGGERS).toBe(ACCOUNT_TRIGGERS);
   });
 });
 

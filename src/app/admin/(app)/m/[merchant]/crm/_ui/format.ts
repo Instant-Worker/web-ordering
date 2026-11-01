@@ -1,6 +1,7 @@
 import { formatIdr } from "@/lib/ordering/cart";
 import type { MonthNumbers } from "@/server/crm/month-summary";
 import type { SuppressedReason } from "@/server/crm/suppressed-reasons";
+import { quotedWords } from "@/lib/crm/style-text";
 
 export { formatIdr };
 
@@ -114,8 +115,8 @@ const SUBJECT_NOTES_MAX = 3;
  * "Subjek diganti jadi 'Kabar dari X' karena menyebut 'gratis'." Not a toast: the owner reads it with the
  * numbers. Empty when every subject went out as written.
  */
-export function subjectReplacedNotes(replaced: readonly { subject: string; word: string; bySender?: boolean }[]): string[] {
-  const notes = replaced.slice(0, SUBJECT_NOTES_MAX).map((r) => `Subjek diganti jadi '${r.subject}' karena ${r.bySender ? "nama pengirim " : ""}menyebut '${r.word}'.`);
+export function subjectReplacedNotes(replaced: readonly { subject: string; words: readonly string[]; bySender?: boolean }[]): string[] {
+  const notes = replaced.slice(0, SUBJECT_NOTES_MAX).map((r) => `Subjek diganti jadi '${r.subject}' karena ${r.bySender ? "nama pengirim " : ""}menyebut ${quotedWords(r.words)}.`);
   const more = replaced.length - SUBJECT_NOTES_MAX;
   return more > 0 ? [...notes, `${new Intl.NumberFormat("id-ID").format(more)} subjek lain juga diganti.`] : notes;
 }

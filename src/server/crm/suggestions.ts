@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "kysely";
+import { withoutRepeatedKak } from "@/lib/crm/fill-message";
 import { inTransaction, toInt, type CrmConn } from "./db";
 import { CrmError } from "./errors";
 import { AUTOMATION_TRIGGERS, cancelCampaign, promoCapDays, saveAutomation, type TemplateVariable } from "./messaging";
@@ -453,7 +454,7 @@ export function previewParts(body: string, vars: Partial<Record<TemplateVariable
     last = match.index + match[0].length;
   }
   if (last < body.length) parts.push({ text: body.slice(last), filled: false });
-  return parts;
+  return withoutRepeatedKak(parts);
 }
 
 /** A first name from the group for the preview, or null when nobody in it gave one. */

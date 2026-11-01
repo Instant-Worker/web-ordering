@@ -422,6 +422,13 @@ describe("a promo subject that names a reward (#676)", () => {
     expect(save).toHaveBeenCalledWith({ key: "promo.birthday.santai", channel: "email", subject: "Kabar untuk {{nama}}", body: DEFAULT });
   });
 
+  it("names every word of a saved subject on opening (PM CRM, 29 Oct)", async () => {
+    await render([text(), email("Diskon gratis buat {{nama}}")]);
+    await act(async () => button("Email")!.click());
+    expect(lock()).toContain("Subjek ini diganti saat dikirim karena menyebut 'diskon' dan 'gratis'.");
+    expect(lock()).toContain("sampai kata-kata itu diganti.");
+  });
+
   it("says on opening that a subject saved before the rule is replaced when it is sent", async () => {
     await render([text(), email("Diskon buat {{nama}}")]);
     await act(async () => button("Email")!.click());

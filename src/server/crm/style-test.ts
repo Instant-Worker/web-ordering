@@ -8,7 +8,7 @@ import { ProviderError, ProviderNotConfigured, type MessageSender } from "./send
 import { sentSubject } from "./messaging";
 import { effectiveStyleText, findStyle } from "./styles";
 import { withStopLine } from "./wa-guard";
-import { fillMessage } from "@/lib/crm/fill-message";
+import { fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import type { StyleTextChannel } from "@/lib/crm/style-text";
 
@@ -77,7 +77,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   const senderName = input.emailSender ? senderNameFor(input.emailSender.names, input.emailSender.firstStoreId) : "kami";
   const voucher = { code: SAMPLE_CODE, expiresAt: new Date(input.now.getTime() + 7 * 86_400_000) };
   const vars: Record<string, string> = {
-    nama: input.firstName.trim().split(/\s+/)[0] || "Kak",
+    nama: firstNameOrKak(input.firstName),
     cabang: senderName,
     poin: "1.250",
     poin_hangus: "120",

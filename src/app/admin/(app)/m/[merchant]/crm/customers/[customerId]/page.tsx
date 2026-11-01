@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { CSSProperties } from "react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ErasePanel } from "../../_ui/ErasePanel";
 import { hasPermission } from "@/server/auth/policy";
 import { voucherDeniedNote } from "@/lib/crm/group-name";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
@@ -25,7 +26,6 @@ import { customerInterests } from "@/server/crm/recommendations";
 import { listCustomerVouchers, listVoucherPrograms } from "@/server/crm/vouchers";
 import {
   adjustPointsAction,
-  eraseCustomerAction,
   issueVoucherAction,
   setConsentAction,
   updateProfileAction,
@@ -73,8 +73,10 @@ const LEDGER_DOT: Record<string, string> = {
   adjust: "var(--crm-accent)",
 };
 
-export default async function CustomerPage({ params }: { params: Promise<{ merchant: string; customerId: string }> }) {
+export default async function CustomerPage({ params, searchParams }: { params: Promise<{ merchant: string; customerId: string }>; searchParams: Promise<{ hapus?: string }> }) {
   const { merchant: slug, customerId } = await params;
+  // "?hapus=1" (the Hapus link on Pelanggan uji) opens the erase section, which a #hash cannot do for the server.
+  const { hapus } = await searchParams;
   if (!UUID.test(customerId)) notFound();
   const { access, storeScope } = await requireCrmAccess(slug);
   const db = getDb();
@@ -502,22 +504,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ merch
                   </ActionForm>
                 </div>
               </details>
-              <details className="crm-details">
-                <summary>Hapus data pribadi</summary>
-                <div className="crm-details-body">
-                  <p className="admin-muted">
-                    Untuk permintaan pelanggan sesuai UU PDP. Nama, nomor HP, email, dan tanggal lahir dihapus, {words.unit} hangus, voucher dibatalkan.
-                    Angka penjualan tetap tercatat tanpa identitas. Tidak bisa dibatalkan.
-                  </p>
-                  <ActionForm action={eraseCustomerAction.bind(null, slug, customerId)} className="admin-form">
-                    <label>
-                      <span>Ketik HAPUS untuk mengonfirmasi</span>
-                      <input name="confirm" autoComplete="off" required />
-                    </label>
-                    <SubmitButton variant="danger">Hapus data pelanggan</SubmitButton>
-                  </ActionForm>
-                </div>
-              </details>
+              <ErasePanel slug={slug} customerId={customerId} unit={words.unit} open={hapus === "1"} />
             </section>
           )}
         </div>

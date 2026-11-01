@@ -1,3 +1,4 @@
+import { sql } from "kysely";
 /**
  * Promo by email (#605, ADR-082) against PostgreSQL: who an email promo reaches (a confirmed address,
  * email consent, not suppressed), that the screen's count and the send agree, the 7-day promo cap
@@ -72,12 +73,12 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
   afterAll(async () => db?.destroy());
 
   /** A guest with a number and an email; the email confirmed (as in Poin saya) unless said otherwise. */
-  async function guest(menu: Menu, opts: { confirmed?: boolean; email?: boolean; whatsapp?: boolean } = {}) {
+  async function guest(menu: Menu, opts: { confirmed?: boolean; email?: boolean; whatsapp?: boolean; storeIndex?: number } = {}) {
     const n = ++seq;
     const email = `tamu${n}@contoh.test`;
     const r = await applyOrderSnapshot(
       c,
-      orderSnapshot(menu, { phone: `0815${String(n).padStart(8, "0")}`, email, name: `Tamu ${n}`, lines: [{ dish: "Kopi Susu" }], at: new Date(NOW.getTime() - 30 * DAY) }),
+      orderSnapshot(menu, { phone: `0815${String(n).padStart(8, "0")}`, email, name: `Tamu ${n}`, lines: [{ dish: "Kopi Susu" }], storeIndex: opts.storeIndex, at: new Date(NOW.getTime() - 30 * DAY) }),
       new Date(NOW.getTime() - 30 * DAY),
       { rewardOnSale: ALWAYS_ON_SALE },
     );
@@ -468,7 +469,7 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       await dispatchDueMessages(c, sender, later(60_000), 100, { env });
       expect(sender.sent.find((m) => m.to === g.email)!.subject).toBe("Kabar dari kami");
       const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
-      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", bySender: false }]);
+      expect(campaign.subjectReplaced).toEqual([{ subject: "Kabar dari kami", word: "gratis", words: ["gratis"], bySender: false }]);
       expect(subjectReplacedNotes(campaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar dari kami' karena menyebut 'gratis'."]);
 
       // A clean subject that a sender name with a word turns into the plain one blames the name, not the subject.
@@ -485,8 +486,35 @@ describe.skipIf(!testDatabaseUrl)("promo by email (#605, ADR-082)", () => {
       const stored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("campaign_id", "=", byName.campaignId).where("customer_id", "=", gn.id).executeTakeFirstOrThrow();
       expect(stored.subject_replaced_from).toBe("pengirim: Toko Diskon Jaya");
       const byNameCampaign = (await getCampaign(c, named.merchantId, byName.campaignId))!;
-      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", bySender: true }]);
+      expect(byNameCampaign.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "diskon", words: ["diskon"], bySender: true }]);
       expect(subjectReplacedNotes(byNameCampaign.subjectReplaced)).toEqual(["Subjek diganti jadi 'Kabar terbaru untuk Anda' karena nama pengirim menyebut 'diskon'."]);
+
+      // The subject names a word itself and the sender's name has another: the row keeps the subject as queued
+      // and the note names only the subject's own word (Hermes on #693).
+      const both = await seedMerchant(db, "subjek-hasil-kedua");
+      const bt = await templates(both);
+      const gb = await guest(both);
+      await c.updateTable("crm_message_templates").set({ subject: "Gratis kopi di {{cabang}}", body_edited_at: NOW }).where("id", "=", bt.email.id).execute();
+      const bothMade = await createQuickPromo(c, both.merchantId, quick(bt.email.id), known, null, NOW, null);
+      // The sender's name is known when the promo is queued, as in the app.
+      await runDueCampaigns(c, later(60_000), async () => ({ fallback: "Toko Diskon Jaya", byStore: {} }));
+      await dispatchDueMessages(c, new Capture(), later(60_000), 100, { env, sender: async () => ({ names: { fallback: "Toko Diskon Jaya", byStore: {} }, stores: {}, firstStoreId: null }) });
+      const bothStored = await c.selectFrom("crm_messages").select("subject_replaced_from").where("campaign_id", "=", bothMade.campaignId).where("customer_id", "=", gb.id).executeTakeFirstOrThrow();
+      expect(bothStored.subject_replaced_from).toBe("Gratis kopi di Toko Diskon Jaya");
+      expect((await getCampaign(c, both.merchantId, bothMade.campaignId))!.subjectReplaced).toEqual([{ subject: NEUTRAL_PROMO_SUBJECT, word: "gratis", words: ["gratis"], bySender: false }]);
+
+      // Guests of two branches queue with different {{cabang}} in their variables; the one subject that went
+      // out is noted once, not once per branch (the notes are few).
+      const multi = await seedMerchant(db, "subjek-hasil-cabang");
+      const mt = await templates(multi);
+      await c.updateTable("crm_message_templates").set({ subject: "Gratis kopi", body: "Halo {{nama}}, kabar dari {{cabang}}.", body_edited_at: NOW }).where("id", "=", mt.email.id).execute();
+      for (const storeIndex of [0, 0, 0, 1]) await guest(multi, { storeIndex });
+      const multiMade = await createQuickPromo(c, multi.merchantId, quick(mt.email.id), known, null, NOW, null);
+      const branchNames = { fallback: "Kedai", byStore: { [multi.storeIds[0]]: "Cabang A", [multi.storeIds[1]]: "Cabang B" } };
+      await runDueCampaigns(c, later(60_000), async () => branchNames);
+      expect(await c.selectFrom("crm_messages").select(sql<string>`variables->>'cabang'`.as("cabang")).distinct().where("campaign_id", "=", multiMade.campaignId).orderBy("cabang").execute()).toEqual([{ cabang: "Cabang A" }, { cabang: "Cabang B" }]);
+      await dispatchDueMessages(c, new Capture(), later(60_000), 100, { env, sender: async () => ({ names: branchNames, stores: {}, firstStoreId: null }) });
+      expect((await getCampaign(c, multi.merchantId, multiMade.campaignId))!.subjectReplaced).toEqual([{ subject: "Kabar dari Kedai", word: "gratis", words: ["gratis"], bySender: false }]);
 
       // A promo whose subject went out as written says nothing (the reverse case).
       const clean = await seedMerchant(db, "subjek-hasil-bersih");
