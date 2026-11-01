@@ -10,7 +10,7 @@ boleh melayani tamu sungguhan. Satu baris = satu hal yang bisa diperiksa. Tidak 
 | --- | --- | --- |
 | A1 | Setiap PR ke `main` punya `CI Report` dan `PR hygiene` hijau di head yang di-merge, plus persetujuan `servana-reviewer`; tidak ada PR yang masuk lewat jalur lain | `gh pr list --state merged --limit 20 --json number,mergedAt,labels` — tidak ada `do-not-merge` atau `review:changes-requested` di head yang di-merge (`docs/principles/process.md` bagian Merge) |
 | A2 | Merge ke `main` men-deploy sendiri dan job deploy membuktikan container yang jalan adalah image yang baru dibangun | `gh run list --workflow ci.yml --branch main --limit 1` (run `CI` terakhir, bukan run `Auto merge`) berisi job `Deploy production` conclusion `success` (ADR-032, `docs/DECISIONS.md:180`) |
-| A3 | Production menjawab di keempat pintu yang diperiksa script deploy | `curl -o /dev/null -w '%{http_code}' https://servana.jamalullail.id/`, `/counter`, dan `POST /api/internal/crm/tick` 200; `/admin` 2xx atau 3xx karena halaman itu mengalihkan ke halaman masuk (`scripts/deploy-coolify.sh:156`) |
+| A3 | Production menjawab di keempat pintu yang diperiksa script deploy | `gh run view <run-id> --json jobs` → job `Deploy production` `success`; lognya mencatat `GET /` 2xx, `/counter` 2xx, `/admin` 2xx atau 3xx karena mengalihkan ke halaman masuk (`scripts/deploy-coolify.sh:156`), dan `POST /api/internal/crm/tick` 200 — tick hanya 200 bila dikirim dengan header `authorization: Bearer $CRM_CRON_SECRET`, tanpa header itu jawabannya 404 (`src/app/api/internal/crm/tick/route.ts:16`) |
 | A4 | Toko dianggap belum tersambung ke ESB selama `integrations.config` masih fixture, jadi "terkirim ke POS" di mode uji bukan bukti | buka panel POS toko di Studio: label **Mode uji** = masih fixture (`docs/INTEGRATIONS.md:46`) |
 | A5 | Akun Midtrans mode sandbox tidak mengambil uang di build produksi; jalur bayar online jatuh ke bayar di kasir dan Studio memberi tahu | banner Pembayaran menampilkan "mode uji coba" atau "belum tersambung", bukan "tersambung" (`docs/DECISIONS.md:206`) |
 | A6 | Order hanya sampai ke ESB setelah lunas | buat order bayar-di-kasir, kirim sebelum bayar, lalu lihat status pesanan tetap `placed` dan tidak ada job ESB terkirim (`docs/DECISIONS.md:166`) |
@@ -30,6 +30,7 @@ diganti dengan klaim.
 - **Midtrans produksi.** Akun merchant Nostro di mode produksi, metode yang aktif, siapa menanggung biaya, kebijakan refund — masih pertanyaan terbuka (`docs/PRODUCT.md:47`). Sandbox tidak bisa menggantikan A5.
 - **Refund dan cancel otomatis di sandbox Midtrans** belum diuji (issue #489 tertutup untuk kodenya; uji sandbox-nya milik owner).
 - **Uji persona putaran 2** (#156) belum dijalankan.
+- **A11 selalu gagal sekarang:** #415 masih terbuka dan tidak ada tombol "Minta akses" di kode, jadi masuk sebagai staf tanpa izin tetap berakhir jalan buntu sampai #415 ditutup.
 - **Kunci yang pernah tertempel di chat** belum dirotasi: AI Kenari, `SENTRY_AUTH_TOKEN`, kunci admin OpenWA dan password DB-nya. Hanya owner yang bisa menyatakan ini selesai (`docs/ROADMAP.md:467`).
 - **Login Studio owner** belum ada; dibuat dengan `npm run admin:create-user` di server milik owner (`docs/ROADMAP.md:468`).
 - **Reset data Nostro di prod** butuh persetujuan owner lebih dulu (`docs/ROADMAP.md:470`).
