@@ -126,7 +126,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     loadMenuIndex(db, merchantId),
     orderValueStats(crm, merchantId, now),
     styleBodies(crm, merchantId),
-    listStyleTexts(crm, merchantId, "openwa"),
+    listStyleTexts(crm, merchantId),
   ]);
   const emailTexts = new Map(texts.filter((t) => t.channel === "email").map((t) => [t.key, t]));
   const counting = { purpose: "marketing" as const, capDays, holdoutPercent: SUGGESTION_HOLDOUT_PERCENT, seed: holdoutSeed };

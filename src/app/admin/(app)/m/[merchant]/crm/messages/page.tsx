@@ -17,7 +17,6 @@ import {
   type CampaignReport,
   type CampaignSummary,
   senderModes,
-  whatsAppProvider,
   type Template,
 } from "@/server/crm/messaging";
 import { getCrmAssistant } from "@/server/ai/crm-assistant";
@@ -313,13 +312,12 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const personal = programs.filter((p) => p.isActive && !p.sharedCode);
   const marketing = templates.filter((t) => t.purpose === "marketing");
   const modes = senderModes();
-  const provider = whatsAppProvider();
   const offChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "off");
   const fakeChannels = (["whatsapp", "email"] as const).filter((channel) => modes[channel] === "fake");
   const channelNames = (list: readonly ("whatsapp" | "email")[]) => list.map((c) => (c === "whatsapp" ? "WhatsApp" : "email")).join(" dan ");
   const aiDraft = canSend && getCrmAssistant() !== null && (await aiAssistEnabled(session));
   const [allStyleTexts, brandRow, senderNames, crmProgram] = await Promise.all([
-    listStyleTexts(crm, merchantId, provider),
+    listStyleTexts(crm, merchantId),
     getBrand(getDb(), merchantId),
     loadSenderNames(getDb(), merchantId),
     ensureMerchantProgram(getDb(), merchantId),

@@ -130,14 +130,19 @@ const fetchImage: ImageLoader = async (url) => {
   return new Uint8Array(await response.arrayBuffer());
 };
 
-/** Converts the brand's new receipt logo right after it is uploaded, from the bytes already in hand. */
-export async function keepBrandLogoRaster(db: Db, merchantId: string, url: string, file: Uint8Array): Promise<void> {
-  const raster = await toRaster(file, "threshold", false);
+/** Keeps one raster per brand logo URL; a second conversion of the same logo writes nothing (ADR-049). */
+async function storeBrandRaster(db: Db, merchantId: string, url: string, raster: Raster): Promise<void> {
   await db
     .insertInto("receipt_images")
     .values({ merchant_id: merchantId, source: "brand", source_url: url, width: raster.width, height: raster.height, raster: Buffer.from(raster.data, "base64") })
     .onConflict((oc) => oc.columns(["merchant_id", "source_url"]).where("source", "=", "brand").doNothing())
     .execute();
+}
+
+/** Converts the brand's new receipt logo right after it is uploaded, from the bytes already in hand. */
+export async function keepBrandLogoRaster(db: Db, merchantId: string, url: string, file: Uint8Array): Promise<void> {
+  const raster = await toRaster(file, "threshold", false);
+  await storeBrandRaster(db, merchantId, url, raster);
   // Only each brand's current logo prints (ADR-049); rasters of earlier logos are never read again.
   await db
     .deleteFrom("receipt_images")
@@ -184,11 +189,7 @@ export async function brandLogoRaster(db: Db, merchantId: string, url: string | 
     console.warn("receipt logo could not be converted", { merchantId, url, error: error instanceof Error ? error.message : String(error) });
     return null;
   }
-  await db
-    .insertInto("receipt_images")
-    .values({ merchant_id: merchantId, source: "brand", source_url: url, width: raster.width, height: raster.height, raster: Buffer.from(raster.data, "base64") })
-    .onConflict((oc) => oc.columns(["merchant_id", "source_url"]).where("source", "=", "brand").doNothing())
-    .execute();
+  await storeBrandRaster(db, merchantId, url, raster);
   return raster;
 }
 
