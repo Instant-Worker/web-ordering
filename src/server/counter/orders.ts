@@ -404,7 +404,12 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
       .executeTakeFirst();
     if (!session) throw notFound("Meja");
     if (session.status !== "open" && session.status !== "bill_requested") {
-      throw new CounterError("invalid_state", "Bill meja ini sudah ditutup.", { status: session.status });
+      // A paid bill still holds the table: name the step that frees it (#687).
+      throw new CounterError(
+        "invalid_state",
+        session.status === "paid" ? "Bill meja ini sudah lunas. Tekan Tutup meja, lalu buat pesanan baru." : "Bill meja ini sudah ditutup.",
+        { status: session.status },
+      );
     }
     tableId = session.table_id;
     // A new round after the bill was asked for reopens the bill.

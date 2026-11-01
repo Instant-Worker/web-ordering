@@ -725,6 +725,9 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     // 20.000 + service 1.000 + PB1 2.100.
     expect(second.order.grandTotal).toBe(23_100);
     expect(second.printJobs.map((j: { printer: { name: string } }) => j.printer.name)).toEqual(["Bar"]);
+    // #687, the allowed side: a bill that is not paid yet still takes a new round, and asking for
+    // the bill again reopens it rather than refusing.
+    expect(data(await call("GET", `table-sessions/${sessionId}`)).status).toBe("open");
 
     const bill = data(await call("POST", `table-sessions/${sessionId}/bill`, { body: { print: true } }));
     expect(bill.tableSession).toMatchObject({ status: "bill_requested", grandTotal: 80_900, outstanding: 80_900 });
@@ -745,9 +748,23 @@ describe.skipIf(!testDatabaseUrl)("Servana Counter API against PostgreSQL", () =
     expect(rest.tableSession.orders.map((o: { paymentStatus: string }) => o.paymentStatus)).toEqual(["paid", "paid"]);
     expect(rest.printJob.document).toMatchObject({ kind: "bill", paidTotal: 80_900, outstanding: 0 });
 
-    expect((await call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [plain("Rice", 1)] } })).status).toBe(409);
+    // #687, the refused side: a paid bill takes no new round, and the message must name the step
+    // that frees the table ("Tutup meja") instead of only saying the bill is closed.
+    const paidRound = await call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [plain("Rice", 1)] } });
+    expect(paidRound.status).toBe(409);
+    expect(paidRound.body.error?.code).toBe("invalid_state");
+    expect(paidRound.body.error?.message).toMatch(/tutup meja/i);
+    // Nothing else moved: same bill, same money, no order added.
+    const unchanged = data(await call("GET", `table-sessions/${sessionId}`));
+    expect(unchanged).toMatchObject({ status: "paid", grandTotal: 80_900, paidTotal: 80_900, outstanding: 0 });
+    expect(unchanged.orders).toHaveLength(2);
     const closed = data(await call("POST", `table-sessions/${sessionId}/close`, { body: {} }));
     expect(closed.status).toBe("closed");
+    // #687, the other side of the rule: a bill that is already closed offers no "Tutup meja" step,
+    // because it has been taken.
+    const afterClose = await call("POST", "orders", { body: { id: randomUUID(), channel: "dine_in", tableSessionId: sessionId, items: [plain("Rice", 1)] } });
+    expect(afterClose.status).toBe(409);
+    expect(afterClose.body.error?.message).not.toMatch(/tutup meja/i);
     expect(data(await call("GET", "tables")).find((t: { code: string }) => t.code === "2").session).toBeNull();
   });
 
