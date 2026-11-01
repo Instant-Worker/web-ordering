@@ -13,89 +13,124 @@ import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabas
 vi.mock("server-only", () => ({}));
 
 /*
- * Kasus uji untuk tugas #16 / issue #667 (PM ordering, 28 Okt 2026): satu bill meja dihitung satu
- * kunjungan di Laporan pelanggan, bukan satu kunjungan per ronde. Orders di luar bill tetap satu
- * kunjungan masing-masing.
+ * Satu bill meja dihitung satu kunjungan di Laporan pelanggan (#667, keputusan PM ordering 28 Okt 2026;
+ * `crm_orders.bill_ref` dari #652/ADR-081). `refreshCustomerTotals` today counts every order, so the
+ * "sebelum" numbers below are what origin/main shows. A case marked "sebelum" must fail until the fix.
  */
 
-const T0 = new Date("2026-11-01T03:00:00Z");
+const T0 = new Date("2026-10-28T05:00:00Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+const NOW = at(24 * 60);
 
-describe.skipIf(!testDatabaseUrl)("kunjungan per bill (#667)", () => {
+describe.skipIf(!testDatabaseUrl)("satu bill meja = satu kunjungan di laporan pelanggan (#667)", () => {
   let db: Kysely<DB>;
   let crm: CrmDb;
-  let menu: Menu;
   let phoneNo = 0;
-  const nextPhone = () => `08129990${String(++phoneNo).padStart(4, "0")}`;
+  const nextPhone = () => `08127771${String(++phoneNo).padStart(4, "0")}`;
 
   beforeAll(async () => {
     db = await freshDatabase();
     crm = crmDb(db);
-    menu = await seedMerchant(db, "bill-kunjungan");
   });
   afterAll(async () => {
     await db?.destroy();
   });
 
-  const round = (m: Menu, billId: string | null, phone: string, minute: number, lines = [{ dish: "Es Teh Lemon", qty: 1 }]) =>
-    ({ ...orderSnapshot(m, { phone, lines, at: at(minute) }), billId }) as OrderSnapshot;
-  const apply = (snapshot: OrderSnapshot) => applyOrderSnapshot(crm, snapshot, at(60), { rewardOnSale: ALWAYS_ON_SALE });
+  const apply = (snapshot: OrderSnapshot, when: Date) => applyOrderSnapshot(crm, snapshot, when, { rewardOnSale: ALWAYS_ON_SALE });
+  /** One round of Rp20.000: one Es Teh Lemon. */
+  const round = (menu: Menu, billId: string | null, phone: string, minute: number) => ({
+    ...orderSnapshot(menu, { phone, lines: [{ dish: "Es Teh Lemon", qty: 1 }], at: at(minute) }),
+    billId,
+  });
+  const customerOf = async (menu: Menu, phone: string) => (await identifyCustomer(crm, menu.merchantId, { phone }, T0))!.customerId;
+  const totals = async (menu: Menu, phone: string) =>
+    crm
+      .selectFrom("crm_customers")
+      .select(["order_count", "total_spent", "first_order_at", "last_order_at"])
+      .where("id", "=", await customerOf(menu, phone))
+      .executeTakeFirstOrThrow();
 
-  const customerId = async (phone: string) => (await identifyCustomer(crm, menu.merchantId, { phone }, T0))!.customerId;
-  const row = async (id: string) => {
-    const page = await listMemberReport(crm, menu.merchantId, { ...parseMemberFilters({}), sort: "joined", dir: "asc" }, { scope: null, pageSize: 100 });
-    return page.items.find((item) => item.id === id)!;
-  };
-
-  it("K1 tiga ronde satu bill = satu kunjungan", async () => {
+  it("bill tiga ronde = 1 kunjungan, bukan 3 (sebelum: 3)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-bill");
     const phone = nextPhone();
     const bill = randomUUID();
-    for (const minute of [0, 5, 10]) await apply(round(menu, bill, phone, minute));
-    const visits = (await row(await customerId(phone))).visits;
-    console.log(`[sebelum/sesudah] K1 kunjungan: sekarang ${visits}, seharusnya 1`);
-    expect(visits).toBe(1);
+    for (const minute of [0, 5, 10]) await apply(round(menu, bill, phone, minute), at(40));
+    const row = await totals(menu, phone);
+    expect(row.order_count).toBe(1);
+    // The spend and the dates still tell the whole truth: Rp60.000 on the bill, first to last round.
+    expect(Number(row.total_spent)).toBe(60_000);
+    expect(row.first_order_at).toEqual(at(0));
+    expect(row.last_order_at).toEqual(at(10));
   });
 
-  it("K2 dua bill berbeda + satu pesanan tanpa bill = tiga kunjungan", async () => {
+  it("batas bawah: bill satu ronde tetap 1 kunjungan, tiap pesanan lepas tetap 1 (sebelum: 2)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-batas-bawah");
     const phone = nextPhone();
-    const [billA, billB] = [randomUUID(), randomUUID()];
-    await apply(round(menu, billA, phone, 0));
-    await apply(round(menu, billA, phone, 5));
-    await apply(round(menu, billB, phone, 10));
-    await apply(round(menu, billB, phone, 15));
-    await apply(round(menu, null, phone, 20));
-    expect((await row(await customerId(phone))).visits).toBe(3);
+    await apply(round(menu, randomUUID(), phone, 0), at(40));
+    await apply(round(menu, null, phone, 5), at(40));
+    const row = await totals(menu, phone);
+    // A bill must not fall to 0, and a loose order must not disappear: 1 + 1.
+    expect(row.order_count).toBe(2);
+    expect(Number(row.total_spent)).toBe(40_000);
   });
 
-  it("K3 batas: bill dengan satu ronde tetap satu kunjungan", async () => {
+  it("batas atas: dua bill terpisah tetap 2 kunjungan walau tiap bill dua ronde (sebelum: 4)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-batas-atas");
     const phone = nextPhone();
-    await apply(round(menu, randomUUID(), phone, 0));
-    expect((await row(await customerId(phone))).visits).toBe(1);
+    const first = randomUUID();
+    const second = randomUUID();
+    for (const minute of [0, 5]) await apply(round(menu, first, phone, minute), at(40));
+    for (const minute of [10, 15]) await apply(round(menu, second, phone, minute), at(40));
+    const row = await totals(menu, phone);
+    expect(row.order_count).toBe(2);
+    expect(Number(row.total_spent)).toBe(80_000);
   });
 
-  it("K4 tidak ada yang lain berubah: total belanja, kunjungan terakhir, baris order, poin", async () => {
+  it("ronde batal di bill yang sama tidak menambah kunjungan (sebelum: 2)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-bill-batal");
     const phone = nextPhone();
     const bill = randomUUID();
-    for (const minute of [0, 5, 10]) await apply(round(menu, bill, phone, minute));
-    const id = await customerId(phone);
-    const member = await row(id);
-    expect(member).toMatchObject({ visits: 1, totalSpent: 3 * 20_000 });
-    expect(member.lastVisitAt?.getTime()).toBe(at(10).getTime());
-    const orders = await crm.selectFrom("crm_orders").select("id").where("customer_id", "=", id).execute();
-    expect(orders).toHaveLength(3);
+    await apply(round(menu, bill, phone, 0), at(40));
+    await apply(round(menu, bill, phone, 5), at(40));
+    await apply({ ...round(menu, bill, phone, 10), status: "cancelled" }, at(40));
+    const row = await totals(menu, phone);
+    expect(row.order_count).toBe(1);
+    expect(Number(row.total_spent)).toBe(40_000);
   });
 
-  it("K5 aturan segmen minOrders ikut menghitung kunjungan, bukan ronde", async () => {
-    const seg = await seedMerchant(db, "bill-segmen");
+  it("Laporan pelanggan menampilkan kunjungan yang sama dengan total pelanggan (sebelum: 3)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-laporan");
+    const phone = nextPhone();
     const bill = randomUUID();
-    const oneBill = nextPhone();
-    await apply(round(seg, bill, oneBill, 0));
-    await apply(round(seg, bill, oneBill, 5));
-    const twoOrders = nextPhone();
-    await apply(round(seg, null, twoOrders, 0));
-    await apply(round(seg, null, twoOrders, 5));
-    // Satu bill dua ronde bukan dua kunjungan; dua pesanan tanpa bill tetap dua.
-    expect(await countSegment(crm, seg.merchantId, { minOrders: 2 }, at(60))).toBe(1);
-    expect(await countSegment(crm, seg.merchantId, { maxOrders: 1 }, at(60))).toBe(1);
+    for (const minute of [0, 5, 10]) await apply(round(menu, bill, phone, minute), at(40));
+    const page = await listMemberReport(crm, menu.merchantId, parseMemberFilters({}), { scope: null });
+    const row = page.items.find((item) => item.phone === `+62${phone.slice(1)}`) ?? page.items[0];
+    expect(page.items).toHaveLength(1);
+    expect(row).toMatchObject({ visits: 1, totalSpent: 60_000 });
+  });
+
+  it("aturan segmen minOrders membaca kunjungan, bukan jumlah pesanan (sebelum: 2)", async () => {
+    const menu = await seedMerchant(db, "kunjungan-segmen");
+    const billPhone = nextPhone();
+    const bill = randomUUID();
+    for (const minute of [0, 5, 10]) await apply(round(menu, bill, billPhone, minute), at(40));
+    const repeatPhone = nextPhone();
+    await apply(round(menu, randomUUID(), repeatPhone, 0), at(40));
+    await apply(round(menu, randomUUID(), repeatPhone, 5), at(40));
+    // Only the customer with two separate bills reaches "minimal 2 kunjungan".
+    expect(await countSegment(crm, menu.merchantId, { minOrders: 2 }, NOW)).toBe(1);
+  });
+
+  it("tidak ada yang lain berubah: mengulang snapshot bill yang sama tidak menambah kunjungan", async () => {
+    const menu = await seedMerchant(db, "kunjungan-idempoten");
+    const phone = nextPhone();
+    const bill = randomUUID();
+    const rounds = [0, 5, 10].map((minute) => round(menu, bill, phone, minute));
+    for (const snapshot of rounds) await apply(snapshot, at(40));
+    for (const snapshot of rounds) await apply(snapshot, at(41));
+    const row = await totals(menu, phone);
+    expect(row.order_count).toBe(1);
+    expect(Number(row.total_spent)).toBe(60_000);
+    expect(await crm.selectFrom("crm_orders").select((eb) => eb.fn.countAll<string>().as("n")).where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow()).toEqual({ n: "3" });
   });
 });
