@@ -346,6 +346,7 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 20 Okt  | Untuk peran yang hanya punya `crm.read`, server menyamarkan HP dan email (UU PDP). Mencari dengan nomor lengkap tetap bisa, hasilnya disamarkan. Ekspor pelanggan hanya untuk owner |
 | 20 Okt  | Kontak "Minta dihubungi" tampil utuh hanya untuk penilaian dari cabang manajer sendiri                                                                                              |
 | 20 Okt  | Menu "Pelanggan" ada di grup Hari ini dan hanya tampil untuk peran dengan `crm.read`; kasir tidak melihatnya                                                                        |
+| 1 Nov   | Menonaktifkan meja, membuka Laporan + Laba rugi, dan mengelola perangkat memang wewenang Manajer toko (`table.manage`/`report.read`/`device.manage`, ADR-052): keputusan pertahankan, brief QA yang menyebutnya aksi Owner diluruskan, kode tidak diubah. Tetap ditolak untuk Manajer: `menu.price`, `staff.manage`, `payment.config`, `promotion.manage` | PM ordering (#48, sapuan 1 T1) |
 
 **Pesan WA dan email**
 
