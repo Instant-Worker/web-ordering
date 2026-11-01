@@ -1,6 +1,6 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { Kysely, PostgresDialect } from "kysely";
+import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -207,7 +207,7 @@ export async function ledgerViolations(db: CrmDb, merchantId: string): Promise<s
       (eb) =>
         eb
           .selectFrom("crm_orders as o")
-          .select((e) => e.fn.countAll<string>().as("n"))
+          .select(sql<string>`count(DISTINCT coalesce(o.bill_ref, o.id))`.as("n"))
           .whereRef("o.customer_id", "=", "c.id")
           .where("o.counted_spend", ">", "0")
           .as("orders"),
