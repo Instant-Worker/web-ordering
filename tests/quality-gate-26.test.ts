@@ -28,10 +28,13 @@ function lint(...paths: string[]): string[] {
   );
 }
 
+// eslint memindai seluruh src/ (±20 detik); batas 30 detik bawaan vitest terlalu mepet saat suite berjalan paralel.
+const LINT_TEST_TIMEOUT = 120_000;
+
 describe("kualitas kode (#26)", () => {
   it("lint src/ bersih: 0 error dan 0 warning (sebelum: 1 warning di src/server/crm/styles.ts)", () => {
     expect(lint("src")).toEqual([]);
-  });
+  }, LINT_TEST_TIMEOUT);
 
   it("satu tempat menulis raster logo struk dari URL brand, bukan dua (sebelum: 2)", () => {
     const source = readFileSync(`${root}src/server/receipts/template.ts`, "utf8");
@@ -40,5 +43,5 @@ describe("kualitas kode (#26)", () => {
 
   it("tidak ada yang lain berubah: warning di tests/ tidak bertambah (sebelum: 9)", () => {
     expect(lint("tests")).toHaveLength(9);
-  });
+  }, LINT_TEST_TIMEOUT);
 });
