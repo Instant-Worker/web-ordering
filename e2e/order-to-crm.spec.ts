@@ -53,9 +53,12 @@ async function kitchenTokens(request: APIRequestContext) {
   return { device, session: (await login.json()).data.sessionToken as string };
 }
 
-/** One counted figure on the CRM member page ("Poin", "Order selesai", "Total belanja"): the value screen readers get, not the animation. */
-const memberFact = (label: string) =>
-  owner.locator("dl div", { has: owner.locator(`dt:text-is("${label}")`) }).locator("dd .admin-visually-hidden");
+/** The member page's points figure: the value screen readers get, not the animation. */
+const memberPoints = () => owner.getByRole("region", { name: "Poin" }).locator(".crm-points-line strong .admin-visually-hidden").first();
+/** The member page's finished orders, one row each; a cancelled one is listed too. */
+const memberOrders = () => owner.getByRole("region", { name: "Pesanan" }).locator("li").filter({ hasText: "Selesai" });
+/** The member page's summary sentence, "... Total belanja Rp64.700." */
+const memberSpend = () => owner.getByRole("region", { name: "Ringkasan orang ini" });
 
 /** Back to Counter's screen underneath, with any order or payment sheet closed. */
 async function closeCounterSheets() {
@@ -83,7 +86,7 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   await signInToStudio(owner, OWNER.email, OWNER.password);
 
   // Both channels paid at the counter, so guest orders go straight to the kitchen.
-  await owner.goto(studio(`/stores/${STORE_ID}`));
+  await owner.goto(studio(`/stores/${STORE_ID}?tab=cara-pesan`));
   for (const [name, button] of [
     ["Makan di tempat", "Simpan makan di tempat"],
     ["Bawa pulang", "Simpan bawa pulang"],
@@ -96,7 +99,7 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   // Cash at the counter, for Counter's pay sheet.
   await owner.goto(studio("/payments"));
   const methods = owner.getByRole("form", { name: "Metode untuk semua toko" });
-  await methods.getByLabel("Bayar di kasir").check({ force: true });
+  await methods.getByLabel("Tunai", { exact: true }).check({ force: true });
   await save(methods, "Simpan metode");
 
   // Service 5% on dine in, then PB1 10% on the running total, rounded to Rp100.
@@ -124,14 +127,13 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   await owner.getByRole("link", { name: /^Kopi Susu Gula Aren/ }).first().click();
   await expect(owner).toHaveURL(/\/menu\/[0-9a-f-]{36}$/);
   for (const group of [
-    { name: "Gula", required: true, max: 1, options: [["Gula normal", ""], ["Less sugar", ""]] },
-    { name: "Tambahan", required: false, max: 2, options: [["Extra shot", "6000"]] },
+    { name: "Gula", rule: "Wajib pilih satu", max: 1, options: [["Gula normal", ""], ["Less sugar", ""]] },
+    { name: "Tambahan", rule: "Boleh pilih beberapa", max: 2, options: [["Extra shot", "6000"]] },
   ]) {
-    // A group and its options go in one form: two plain questions instead of min/max counts.
+    // A group and its options go in one form, and the rule is one plain question.
     const add = await openSheet(owner, "Tambah grup pilihan");
-    await add.getByLabel("Nama grup").fill(group.name);
-    await add.getByText(group.required ? "Wajib" : "Boleh dilewati", { exact: true }).click();
-    await add.getByText(group.max > 1 ? "Lebih dari satu" : "Satu saja", { exact: true }).click();
+    await add.getByLabel("Nama grup", { exact: true }).fill(group.name);
+    await add.getByRole("radio", { name: group.rule }).check({ force: true });
     if (group.max > 1) await add.getByLabel("Paling banyak").fill(String(group.max));
     for (const [index, [option, delta]] of group.options.entries()) {
       await add.getByLabel(`Nama pilihan ${index + 1}`, { exact: true }).fill(option);
@@ -148,10 +150,10 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   await owner.goto(studio(`/stores/${STORE_ID}/devices`));
   await openSheet(owner, "Tambah perangkat");
   const device = owner.getByRole("form", { name: "Perangkat baru" });
-  await device.getByLabel("Nama").fill(DEVICE.name);
-  await device.getByLabel("Kode").fill(DEVICE.code);
-  await device.getByRole("button", { name: "Buat kode pemasangan" }).click();
-  const code = owner.getByLabel(`Kode pemasangan ${DEVICE.name}`);
+  await device.getByLabel("Nama", { exact: true }).fill(DEVICE.name);
+  await device.getByRole("textbox", { name: /Kode Nama singkat/ }).fill(DEVICE.code);
+  await device.getByRole("button", { name: "Buat kode pasang" }).click();
+  const code = owner.getByLabel(`Kode pasang ${DEVICE.name}`);
   await expect(code).toHaveText(/^[A-Z2-9]{8}$/);
   pairingCode = (await code.textContent())!.trim();
 
@@ -162,7 +164,7 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
   await invite.getByLabel("Nama (opsional)").fill(CASHIER.name);
   await invite.getByLabel("Semua cabang, termasuk cabang baru nanti").check();
   await invite.getByRole("button", { name: "Buat link undangan" }).click();
-  const link = await owner.getByRole("region", { name: `Link undangan untuk ${CASHIER.email}` }).getByLabel("Link undangan").inputValue();
+  const link = await owner.getByRole("region", { name: `Link untuk ${CASHIER.email}` }).getByLabel("Link undangan").inputValue();
   const { context, page: joining } = await newPage();
   await joining.goto(link);
   await joining.getByLabel("Nama Anda").fill(CASHIER.name);
@@ -174,13 +176,13 @@ test("Studio: the Owner sets up the store for orders paid at the counter", async
 
   // Loyalty points are on from the start.
   await owner.goto(studio("/crm/program"));
-  await expect(owner.getByText("Program aktif")).toBeVisible();
+  await expect(owner.getByText(/belanja Rp10\.000 = 1 poin/)).toBeVisible();
 });
 
 test("Counter: the cashier pairs the tablet, signs in and opens a shift", async () => {
   await counter.goto("/counter");
   await expect(counter.getByRole("heading", { name: "Hubungkan perangkat ini" })).toBeVisible();
-  await counter.getByLabel("Kode pairing").fill(pairingCode);
+  await counter.getByLabel("Kode pasang", { exact: true }).fill(pairingCode);
   await counter.getByRole("button", { name: "Hubungkan" }).click();
 
   await expect(counter.getByRole("heading", { name: "Masuk sebagai kasir" })).toBeVisible();
@@ -193,7 +195,7 @@ test("Counter: the cashier pairs the tablet, signs in and opens a shift", async 
   await counter.getByRole("button", { name: "Buka shift" }).click();
 
   await counter.getByRole("navigation", { name: "Menu utama" }).getByRole("button", { name: "Pesanan" }).click();
-  await expect(counter.getByRole("group", { name: "Tampilkan" })).toBeVisible();
+  await expect(counter.getByRole("group", { name: "Lihat" })).toBeVisible();
 });
 
 test("Order: a guest at table 1 orders with choices and a phone number; Counter sees it without reloading", async () => {
@@ -238,12 +240,12 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
   const number = guest.getByRole("heading", { name: /^Nomor pesanan / });
   await expect(number).toBeVisible();
   orderNo = (await number.getAttribute("aria-label"))!.replace("Nomor pesanan ", "");
-  const status = guest.getByRole("region", { name: "Pesananmu" });
+  const status = guest.getByRole("region", { name: "Pesananmu", exact: true });
   await expect(status).toContainText("Diterima");
   await expect(status).toContainText("Bayar di kasir");
 
   // Counter was left on its order list: the live socket brings the order in, no reload.
-  const row = counter.getByRole("button", { name: /Meja 1 · Sari/ });
+  const row = counter.getByRole("button", { name: /^Meja 1, .*Buka detail$/ });
   await expect(row).toBeVisible({ timeout: 5_000 });
   expect(Date.now() - sentAt, "order reaches Counter within 5 seconds").toBeLessThan(5_000);
   await expect(row).toContainText(counterRp(TOTAL));
@@ -257,9 +259,9 @@ test("Order: a guest at table 1 orders with choices and a phone number; Counter 
 let guestPage: Page;
 
 test("Counter: the cashier takes cash, the kitchen serves, and the guest's page says it is done", async ({ request }) => {
-  await counter.getByRole("button", { name: /Meja 1 · Sari/ }).click();
+  await counter.getByRole("button", { name: /^Meja 1, .*Buka detail$/ }).click();
   await counter.getByRole("button", { name: new RegExp(`^Bayar ${counterRp(TOTAL).source}`) }).click();
-  await counter.getByRole("radiogroup", { name: "Metode bayar" }).getByRole("radio", { name: "Bayar di kasir" }).click();
+  await counter.getByRole("radiogroup", { name: "Metode bayar" }).getByRole("radio", { name: "Tunai", exact: true }).click();
   await counter.getByRole("group", { name: "Uang pas dan pecahan" }).getByRole("button", { name: "Uang pas" }).click();
   await counter.getByRole("button", { name: new RegExp(`^Terima ${counterRp(TOTAL).source}`) }).click();
   await expect(counter.getByRole("heading", { name: "Lunas" })).toBeVisible();
@@ -279,7 +281,7 @@ test("Counter: the cashier takes cash, the kitchen serves, and the guest's page 
   expect(await counterApi(request, tokens, "GET", `orders/${order.id}`)).toMatchObject({ status: "completed", paymentStatus: "paid" });
 
   // The guest's page polls every 10 seconds.
-  const status = guestPage.getByRole("region", { name: "Pesananmu" });
+  const status = guestPage.getByRole("region", { name: "Pesananmu", exact: true });
   await expect(status).toContainText("Selesai", { timeout: 20_000 });
   await expect(status).toContainText("Lunas");
 });
@@ -296,10 +298,11 @@ test("CRM: the scheduler relays the order and the guest is a member with points"
   const member = owner.getByRole("row", { name: /Sari/ });
   await expect(member).toContainText(rp(TOTAL));
   await member.getByRole("link").first().click();
+  await owner.getByRole("link", { name: "Buka detail lengkap" }).click();
 
   await expect(owner.getByRole("heading", { level: 1, name: "Sari" })).toBeVisible();
-  await expect(memberFact("Poin")).toHaveText(String(POINTS));
-  await expect(memberFact("Order selesai")).toHaveText("1");
+  await expect(memberPoints()).toHaveText(String(POINTS));
+  await expect(memberOrders()).toHaveCount(1);
   await expect(owner.getByText("0812-3456-7890")).toBeVisible();
   // The order is listed with the points it earned.
   await expect(owner.getByText(new RegExp(`QR meja · ${orderNo} · \\+${POINTS} poin`))).toBeVisible();
@@ -327,13 +330,13 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await expect(guest).toHaveURL(new RegExp(`/order/${MERCHANT_SLUG}/status/[0-9a-f-]{36}$`));
 
   // Counter polls every 30 seconds without the socket.
-  const row = counter.getByRole("button", { name: /Sari/ }).filter({ hasText: "Bawa pulang" });
+  const row = counter.getByRole("button", { name: /^Bawa pulang, .*Buka detail$/ });
   await expect(row).toBeVisible({ timeout: 40_000 });
   await row.click();
-  await counter.getByRole("button", { name: "Batalkan" }).click();
-  await counter.getByLabel("Alasan pembatalan").fill("Tamu batal");
+  await counter.getByRole("button", { name: "Batalkan pesanan", exact: true }).click();
+  await counter.getByRole("radio", { name: "Tamu tidak jadi" }).click();
   await counter.getByRole("button", { name: "Batalkan pesanan" }).click();
-  await expect(guest.getByRole("region", { name: "Pesananmu" })).toContainText("Dibatalkan", { timeout: 20_000 });
+  await expect(guest.getByRole("heading", { name: "Pesanan dibatalkan" })).toBeVisible({ timeout: 20_000 });
   await closeCounterSheets();
 
   const report = await crmTick(request);
@@ -344,8 +347,8 @@ test("CRM: a cancelled order earns nothing, and running the tick again changes n
   await owner.reload();
   await expect(owner.getByRole("heading", { level: 1, name: "Sari" })).toBeVisible();
   // Still the points of the first order only.
-  await expect(memberFact("Poin")).toHaveText(String(POINTS));
-  await expect(memberFact("Order selesai")).toHaveText("1");
+  await expect(memberPoints()).toHaveText(String(POINTS));
+  await expect(memberOrders()).toHaveCount(1);
 });
 
 test("Counter: a walk-in pays at the till with a phone number, and the points join the same member", async ({ request }) => {
@@ -357,7 +360,7 @@ test("Counter: a walk-in pays at the till with a phone number, and the points jo
   await counter.getByRole("button", { name: /^Black Tea, Rp/ }).click();
 
   // A typo blocks payment instead of losing the points.
-  const phone = cart.getByLabel("No. HP pelanggan (poin)");
+  const phone = cart.getByLabel("No. HP pelanggan (poin atau stempel)");
   await phone.fill("12345");
   await expect(cart.getByText("Nomor HP belum benar")).toBeVisible();
   const pay = cart.getByRole("button", { name: new RegExp(`^Bayar ${counterRp(total).source}`) });
@@ -366,7 +369,7 @@ test("Counter: a walk-in pays at the till with a phone number, and the points jo
   await cart.getByLabel("Nama pelanggan").fill("Sari");
   await pay.click();
 
-  await counter.getByRole("radiogroup", { name: "Metode bayar" }).getByRole("radio", { name: "Bayar di kasir" }).click();
+  await counter.getByRole("radiogroup", { name: "Metode bayar" }).getByRole("radio", { name: "Tunai", exact: true }).click();
   await counter.getByRole("group", { name: "Uang pas dan pecahan" }).getByRole("button", { name: "Uang pas" }).click();
   await counter.getByRole("button", { name: new RegExp(`^Terima ${counterRp(total).source}`) }).click();
   await expect(counter.getByRole("heading", { name: "Lunas" })).toBeVisible();
@@ -383,9 +386,9 @@ test("Counter: a walk-in pays at the till with a phone number, and the points jo
   expect((await crmTick(request)).errors).toEqual([]);
   await owner.reload();
   // 6 points from the table order plus 1 from Rp16.500, on the member found by the same number.
-  await expect(memberFact("Poin")).toHaveText(String(POINTS + 1));
-  await expect(memberFact("Order selesai")).toHaveText("2");
-  await expect(memberFact("Total belanja")).toHaveText(rp(TOTAL + total));
+  await expect(memberPoints()).toHaveText(String(POINTS + 1));
+  await expect(memberOrders()).toHaveCount(2);
+  await expect(memberSpend()).toContainText(`Total belanja ${rp(TOTAL + total)}`);
 });
 
 test("Order: a sold-out dish cannot be added, and a price changed during checkout is shown before sending", async () => {
@@ -394,7 +397,10 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
   await owner.getByRole("link", { name: /^Ice Americano Rp/ }).first().click();
   const tebet = owner.locator("fieldset", { has: owner.locator("legend", { hasText: "Nostro Cafe Tebet" }) });
   // One "Tersedia" covers every channel of the store (#188).
-  await tebet.getByRole("checkbox", { name: "Tersedia di Nostro Cafe Tebet" }).setChecked(false, { force: true });
+  // Retried: a tap that lands before React hydrates is dropped by the re-render.
+  await expect(async () => {
+    await tebet.getByRole("checkbox", { name: "Tersedia di Nostro Cafe Tebet" }).setChecked(false, { force: true, timeout: 5_000 });
+  }).toPass({ timeout: 30_000 });
   await save(owner.locator("form", { has: tebet }), "Simpan harga per cabang");
 
   const { page: guest } = await newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -410,7 +416,7 @@ test("Order: a sold-out dish cannot be added, and a price changed during checkou
 
   // Meanwhile the Owner raises it to 27.000.
   await owner.goto(studio("/menu"));
-  await owner.getByRole("link", { name: /^Hot Americano Rp/ }).first().click();
+  await owner.getByRole("link", { name: /^Hot Americano\b/ }).first().click();
   const detail = owner.getByRole("region", { name: "Info & harga" });
   await detail.getByLabel("Harga jual (Rp)").fill("27000");
   await autoSave(detail.getByLabel("Harga jual (Rp)"));
@@ -467,7 +473,7 @@ test("Order: while the Owner pauses the store, the menu says so and orders are r
 });
 
 test("Order: a store switched to e-menu shows the menu without ordering, in both languages", async () => {
-  await owner.goto(studio(`/stores/${STORE_ID}`));
+  await owner.goto(studio(`/stores/${STORE_ID}?tab=cara-pesan`));
   const settings = owner.getByRole("form", { name: "Pengaturan toko" });
   const row = settings.locator(".studio-setting", { has: owner.locator("label", { hasText: "Mode Servana Order" }) });
   await row.getByRole("button", { name: /ubah untuk toko ini/ }).click();
