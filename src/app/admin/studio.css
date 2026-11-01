@@ -275,7 +275,9 @@
 /* ---------------------------------------------------------------- page entrance */
 
 .studio-page > * {
-  animation: studio-rise var(--studio-slow) var(--studio-ease) both;
+  /* `backwards`, not `both`: a filled-in `both` leaves the wrapper with a transform for good, which makes
+     it the containing block for `position: fixed` (the CRM toast ended up off-screen, #658). */
+  animation: studio-rise var(--studio-slow) var(--studio-ease) backwards;
 }
 
 .studio-page > :nth-child(2) { animation-delay: calc(var(--motion-stagger) * 1); }
