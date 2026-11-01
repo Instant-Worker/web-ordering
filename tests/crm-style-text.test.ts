@@ -211,9 +211,9 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
     await crm.updateTable("crm_message_templates").set({ body: "Halo {{nama}}, makasih sudah sering mampir ke {{cabang}}. {{hadiah}}. Sampai ketemu lagi ya." }).where("id", "=", old.id).execute();
     expect((await getTemplate(crm, menu.merchantId, old.id))!.body).toBe(findStyle(promoStyleKey("loyal", "santai"))!.body);
     // The edited row is never replaced by the default.
-    expect((await listStyleTexts(crm, menu.merchantId, "openwa")).find((t) => t.key === key && t.channel === "whatsapp")).toMatchObject({ body: mine, edited: true });
+    expect((await listStyleTexts(crm, menu.merchantId)).find((t) => t.key === key && t.channel === "whatsapp")).toMatchObject({ body: mine, edited: true });
     // Another merchant still has the default.
-    expect((await listStyleTexts(crm, other.merchantId, "openwa")).find((t) => t.key === key && t.channel === "whatsapp")).toMatchObject({
+    expect((await listStyleTexts(crm, other.merchantId)).find((t) => t.key === key && t.channel === "whatsapp")).toMatchObject({
       body: findStyle(key)!.body,
       edited: false,
     });
@@ -247,7 +247,7 @@ describe.skipIf(!testDatabaseUrl)("editable message texts against PostgreSQL (#5
       crm.updateTable("crm_message_templates").set({ body: approved, body_edited_at: null, provider_template_name: "0f8e0c1a-1111-4222-8333-444455556666", provider_variables: ["nama", "cabang", "hadiah"] }).where("id", "=", row.id).execute();
     const providerId = async () => (await crm.selectFrom("crm_message_templates").select(["provider_template_name", "provider_variables"]).where("id", "=", row.id).executeTakeFirstOrThrow());
     await freeze();
-    expect((await listStyleTexts(crm, menu.merchantId, "openwa")).find((t) => t.key === frozenKey && t.channel === "whatsapp")).toMatchObject({ body: approved, edited: true });
+    expect((await listStyleTexts(crm, menu.merchantId)).find((t) => t.key === frozenKey && t.channel === "whatsapp")).toMatchObject({ body: approved, edited: true });
     const edited = await saveStyleText(crm, menu.merchantId, { key: frozenKey, channel: "whatsapp", subject: null, body: "Halo {{nama}}, kabar dari {{cabang}}. {{hadiah}}." }, openwa);
     expect(edited).toMatchObject({ body: "Halo {{nama}}, kabar dari {{cabang}}. {{hadiah}}.", edited: true });
     expect(await providerId()).toEqual({ provider_template_name: null, provider_variables: null });

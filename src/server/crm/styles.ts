@@ -334,7 +334,7 @@ type StyleTextRow = {
   provider_template_name: string | null;
 };
 
-function toStyleText(style: MessageStyle, channel: StyleTextChannel, row: StyleTextRow | undefined, _provider: StyleTextProvider): StyleText {
+function toStyleText(style: MessageStyle, channel: StyleTextChannel, row: StyleTextRow | undefined): StyleText {
   const text = row ? effectiveStyleText(row) : { subject: channel === "email" ? style.subject : null, body: style.body };
   return {
     key: style.key,
@@ -350,7 +350,7 @@ function toStyleText(style: MessageStyle, channel: StyleTextChannel, row: StyleT
 }
 
 /** Every style's text on both channels for this merchant. */
-export async function listStyleTexts(db: CrmConn, merchantId: string, provider: StyleTextProvider): Promise<StyleText[]> {
+export async function listStyleTexts(db: CrmConn, merchantId: string): Promise<StyleText[]> {
   const rows = await db
     .selectFrom("crm_message_templates")
     .select(styleTextColumns)
@@ -359,7 +359,7 @@ export async function listStyleTexts(db: CrmConn, merchantId: string, provider: 
     .execute();
   const byKey = new Map(rows.map((r) => [`${r.channel}:${r.style_key}`, r]));
   return (["whatsapp", "email"] as const).flatMap((channel) =>
-    MESSAGE_STYLES.map((style) => toStyleText(style, channel, byKey.get(`${channel}:${style.key}`), provider)),
+    MESSAGE_STYLES.map((style) => toStyleText(style, channel, byKey.get(`${channel}:${style.key}`))),
   );
 }
 
@@ -418,7 +418,7 @@ export async function saveStyleText(
     .returning(styleTextColumns)
     .executeTakeFirst();
   if (!saved) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
-  return toStyleText(style, input.channel, saved, options.provider);
+  return toStyleText(style, input.channel, saved);
 }
 
 /**
@@ -443,5 +443,5 @@ export async function resetStyleText(
     .returning(styleTextColumns)
     .executeTakeFirst();
   if (!saved) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
-  return { previous, text: toStyleText(style, input.channel, saved, options.provider) };
+  return { previous, text: toStyleText(style, input.channel, saved) };
 }
