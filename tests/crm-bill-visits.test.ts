@@ -117,6 +117,9 @@ describe.skipIf(!testDatabaseUrl)("satu bill meja = satu kunjungan di laporan pe
     const repeatPhone = nextPhone();
     await apply(round(menu, randomUUID(), repeatPhone, 0), at(40));
     await apply(round(menu, randomUUID(), repeatPhone, 5), at(40));
+    // Both sides of the rule: the bill customer counts as 1 visit, so it is the only one a
+    // "paling banyak 1 kunjungan" rule may pick (sebelum: 0, karena ia masih 3 pesanan).
+    expect(await countSegment(crm, menu.merchantId, { maxOrders: 1 }, NOW)).toBe(1);
     // Only the customer with two separate bills reaches "minimal 2 kunjungan".
     expect(await countSegment(crm, menu.merchantId, { minOrders: 2 }, NOW)).toBe(1);
   });
