@@ -16,9 +16,12 @@ const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
 
 export const WAITING_FOR_WHATSAPP = "Menunggu WhatsApp tersambung";
 /** The owner's sentence for a promo pause (04-openwa-saja.md, guard 6). */
-export const PROMO_PAUSED = "Pengiriman promo dijeda karena WhatsApp bermasalah. Pesan yang belum terkirim tidak hilang.";
+export { PROMO_PAUSED } from "@/lib/crm/promo-texts";
+import { PROMO_PAUSED } from "@/lib/crm/promo-texts";
 /** The PM CRM's sentence when the number was paused twice today (21 Oct). */
 export const PROMO_STOPPED_TODAY = "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.";
+/** D13: shown while a merchant's own number is disconnected or blocked and Servana's carries its messages. */
+export const SHARED_NUMBER_NOTE = "Sementara dikirim lewat nomor Servana. Nomor WhatsApp toko terputus.";
 export const WAITING_FOR_EMAIL = "Menunggu email tersambung";
 /** A promo whose rest stopped trying (#593, PM CRM option A). Not a failure. */
 export const PROMO_EXPIRED = "Kedaluwarsa, tidak dikirim";
@@ -44,6 +47,8 @@ export function campaignStatus(
   senderReady: boolean,
   gate: PromoGate | null = null,
   emailHours: EmailHoursView | null = null,
+  /** The number that will carry a WhatsApp promo, so a waiting promo says whose it waits for (D16). */
+  via: "merchant" | "shared" | null = null,
 ): CampaignStatusView {
   const c = campaign.counts;
   const failed = c.failed ?? 0;
@@ -65,7 +70,10 @@ export function campaignStatus(
       return { label: campaign.people ? `Terjangkau ${count(campaign.people.reached)} orang, ${count(expired)} pesan kedaluwarsa` : `Terkirim ${count(reached)}, ${count(expired)} kedaluwarsa`, tone: "warn" };
     }
     if (c.queued > 0) {
-      if (!senderReady && reached === 0) return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
+      if (!senderReady && reached === 0) {
+        const number = campaign.channel !== "email" && via ? { detail: `${WAITING_FOR_WHATSAPP}. Pengirim: ${via === "merchant" ? "nomor cabang" : "nomor Servana"}.` } : {};
+        return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn", ...number };
+      }
       // An email promo waits only for its send hours (ADR-082), and says from when (QA N1 on #673).
       if (campaign.channel === "email" && senderReady && emailHours && !emailHours.inHours) {
         const from = `mulai ${emailHours.resumeTomorrow ? "besok " : ""}${emailHours.resumeAt}`;

@@ -11,6 +11,7 @@ import { withStopLine } from "./wa-guard";
 import { fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import type { StyleTextChannel } from "@/lib/crm/style-text";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 
 /*
  * "Kirim tes" in Isi pesan (#539): the saved text of one style on one channel, filled with sample data,
@@ -53,6 +54,8 @@ export interface StyleTestInput {
    * limit. A retry of the same nonce is not counted again (QA on #600), and `release` gives the test
    * back when the provider refuses it, since nothing was sent (Hermes on #600).
    */
+  /** Where the OpenWA config is read from; the process environment when the caller says nothing. */
+  env?: Record<string, string | undefined>;
   spend?: () => Promise<{ allowed: boolean; release?: () => Promise<void> }>;
 }
 
@@ -98,8 +101,10 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     if (input.channel === "whatsapp") {
       // A promo goes with the line the owner cannot remove, so the test shows it too.
       if (style.purpose === "marketing") body = withStopLine(body);
+      const chosen = await chooseSender(db, { merchantId: input.merchantId, purpose: "transactional", kind: "style_test", now: input.now }, { shared: { sender, guard: null }, env: input.env ?? process.env });
+      if (!chosen.ok) throw new CrmError("WhatsApp belum tersambung. Kirim tes bisa dipakai setelah tersambung.");
       await spend();
-      await sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
+      await chosen.sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
       return;
     }
     const subject = `${STYLE_TEST_PREFIX}${sentSubject(text.subject, vars) ?? style.label}`;
