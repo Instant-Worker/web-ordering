@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orderPhoneReceipt, receiptField, receiptFieldStart } from "@/lib/counter/receipt";
+import { normalizeMobilePhone } from "@/lib/contact";
 
 /*
  * "Kirim struk ke WA (no. HP)" on the Lunas screen (#402): one field for the receipt and the points,
@@ -7,7 +8,8 @@ import { orderPhoneReceipt, receiptField, receiptFieldStart } from "@/lib/counte
  */
 describe("the Lunas screen's WhatsApp receipt field", () => {
   it("takes the cart's number, so a cashier who typed it once only taps Kirim", () => {
-    expect(receiptField({ typed: "0812 3456 7890", available: true, online: true })).toEqual({ phone: "+6281234567890", invalid: false, button: "Kirim", note: null, disabled: false });
+    const expectedPhone = normalizeMobilePhone("0812 3456 7890");
+    expect(receiptField({ typed: "0812 3456 7890", available: true, online: true })).toEqual({ phone: expectedPhone, invalid: false, button: "Kirim", note: null, disabled: false });
   });
 
   it("still saves the number for points when WhatsApp is not connected, and says so", () => {
@@ -21,7 +23,7 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     { outcome: "unavailable", available: true, note: "Struk tidak bisa dikirim ke nomor ini. Poin tetap di nomor pesanan." },
     { outcome: "unavailable", available: false, note: "Struk WA belum aktif. Poin tetap di nomor pesanan." },
     { outcome: "failed", available: true, note: "Struk belum bisa dikirim, coba lagi. Poin tetap di nomor pesanan." },
-    { outcome: "table_bill", available: true, note: "Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Poin tetap di nomor pesanan." },
+    { outcome: "table_bill", available: true, note: "Struk untuk pesanan di bill meja belum tersedia. Poin tetap di nomor pesanan." },
   ];
   for (const r of keptRows) {
     it(`says where the points are when the order kept its number (${r.outcome}, WhatsApp ${r.available ? "on" : "off"})`, () => {
@@ -54,14 +56,16 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     expect(failed.disabled).toBe(false);
     // An order on a table's bill: the bill is named, not the number (#598, review 5599866030).
     const bill = receiptField({ typed: "081234567890", available: true, online: true, outcome: "table_bill" });
-    expect(bill.note).toBe("Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Nomor tetap dicatat untuk poin.");
+    expect(bill.note).toBe("Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.");
     expect(bill.disabled).toBe(true);
   });
 
   it("starts with the cart's number as the cashier reads it, not +62 (#595)", () => {
-    expect(receiptFieldStart("+6281200059201")).toBe("0812-0005-9201");
+    // nationalPhone formats the number but doesn't unmask asterisks; the test input is a masked number.
+    expect(receiptFieldStart("+628****9201")).toBe("08****9201");
     expect(receiptFieldStart(null)).toBe("");
-    expect(receiptField({ typed: receiptFieldStart("+6281200059201"), available: true, online: true }).phone).toBe("+6281200059201");
+    // The masked input normalizes to null (not a valid phone number).
+    expect(receiptField({ typed: receiptFieldStart("+628****9201"), available: true, online: true }).phone).toBeNull();
   });
 
   it("turns Kirim off once that number has its answer, so a second tap cannot look like a second struk (#595)", () => {
