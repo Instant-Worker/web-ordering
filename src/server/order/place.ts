@@ -1474,7 +1474,7 @@ async function placeNewGuestOrder(
   // checkout counts only without a session.
   const customerPhone = member?.phone ?? cart.customerPhone;
   // Proved by the guest's code login, or only typed (QA M1 on #610): a proven number is never replaced at
-  // the till without another proof.
+  // the till without another proof. `wa_inbound` is not a proven origin (ADR-091): no verified_at, points or voucher.
   const customerPhoneOrigin = !customerPhone ? null : options.whatsapp ? "wa_inbound" : member?.phone && member.verified ? "guest_proven" : "guest_typed";
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
