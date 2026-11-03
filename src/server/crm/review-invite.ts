@@ -331,15 +331,26 @@ export async function runDueReviewInvites(db: CrmConn, now: Date, senderNames?: 
  * dikirim" yang sama dengan promo yang kedaluwarsa.
  */
 export async function expireStaleReviewInvites(db: CrmConn, now: Date): Promise<number> {
-  const expired = await db
-    .updateTable("crm_messages")
-    .set({ status: "suppressed", suppressed_reason: "promo_expired" satisfies SuppressedReason, error: null })
-    .where("status", "=", "queued")
-    .where("claimed_at", "is", null)
-    .where("id", "in", db.selectFrom("crm_review_invites").select("message_id").where("state", "=", "queued").where("expires_at", "<=", now).where("message_id", "is not", null))
-    .returning("id")
-    .execute();
-  return expired.length;
+  // One transaction: the message and its invite row change together, so Studio never reads a queued invite for a message that is gone.
+  return inTransaction(db, async (trx) => {
+    const expired = await trx
+      .updateTable("crm_messages")
+      .set({ status: "suppressed", suppressed_reason: "promo_expired" satisfies SuppressedReason, error: null })
+      .where("status", "=", "queued")
+      .where("claimed_at", "is", null)
+      .where("id", "in", trx.selectFrom("crm_review_invites").select("message_id").where("state", "=", "queued").where("expires_at", "<=", now).where("message_id", "is not", null))
+      .returning("id")
+      .execute();
+    if (expired.length) {
+      await trx
+        .updateTable("crm_review_invites")
+        .set({ state: "skipped", reason: "promo_expired", decided_at: now })
+        .where("state", "=", "queued")
+        .where("message_id", "in", expired.map((row) => row.id))
+        .execute();
+    }
+    return expired.length;
+  });
 }
 
 // ---------------------------------------------------------------- What Studio shows
@@ -373,6 +384,7 @@ const SKIP_NOTES: Record<string, string> = {
 /** Satu baris Penilaian tamu: apa yang terjadi pada ajakannya. Null bila ajakan tidak menyala saat itu. */
 export function inviteView(invite: { state: string; reason: string | null; message_status: string | null; message_reason: string | null; sent_at: Date | null }): InviteView {
   const note = (reason: string | null) => SKIP_NOTES[reason ?? ""] ?? "tidak dikirim";
+  if (invite.state === "skipped" && invite.reason === "promo_expired") return { status: "expired", note: "tertahan lebih dari 24 jam, tidak dikirim", sentAt: null };
   if (invite.state === "skipped") return { status: "skipped", note: note(invite.reason), sentAt: null };
   if (invite.state === "pending") return { status: "waiting", note: "menunggu jam kirim", sentAt: null };
   switch (invite.message_status) {

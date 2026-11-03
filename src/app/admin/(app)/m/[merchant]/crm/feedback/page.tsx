@@ -11,6 +11,7 @@ import { NEEDS_ACTION, contactLink, feedbackSummary, getFeedbackSettings, listFe
 import { saveFeedbackSettingsAction, saveReviewInviteSettingsAction } from "../actions";
 import { isOwner } from "@/server/anomaly/shifts";
 import { crmDb } from "@/server/crm/db";
+import { withStopLine } from "@/server/crm/wa-guard";
 import { getReviewSettings, invitesForOrders, invitesSentSince, REVIEW_INVITE_BODY, type InviteView } from "@/server/crm/review-invite";
 import { monthStart } from "@/server/crm/time";
 import { Meters } from "../_ui/Charts";
@@ -328,8 +329,7 @@ export default async function FeedbackPage({
                 <p key={store.id} className="admin-muted" style={{ whiteSpace: "pre-line" }}>
                   <small>Contoh untuk {store.name}</small>
                   {"\n"}
-                  {REVIEW_INVITE_BODY.replace("{{nama}}", "Rani").replace("{{cabang}}", store.name).replace("{{link}}", reviewSettings.links[store.id] ?? "https://g.page/r/…/review")}
-                  {"\n"}Balas BERHENTI kalau tidak mau terima promo lagi.
+                  {withStopLine(REVIEW_INVITE_BODY.replace("{{nama}}", "Rani").replace("{{cabang}}", store.name).replace("{{link}}", reviewSettings.links[store.id] ?? "https://g.page/r/…/review"))}
                 </p>
               ))}
             </div>

@@ -512,10 +512,30 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await expireStaleReviewInvites(c, at(24 * HOUR - 1000))).toBe(0);
       expect(await expireStaleReviewInvites(c, at(24 * HOUR))).toBe(1);
       expect(await messageOf(menu, orderId)).toMatchObject({ status: "suppressed", suppressed_reason: "promo_expired" });
+      // The invite row follows the message in the same step (review 5755466611): it no longer reads "queued".
+      expect(await invite(menu, orderId)).toMatchObject({ state: "skipped", reason: "promo_expired" });
+      expect(inviteView({ ...(await invite(menu, orderId)), message_status: null, message_reason: null, sent_at: null })).toMatchObject({ status: "expired" });
       const sender = new FakeMessageSender({ channels: ["whatsapp"] });
       await dispatchDueMessages(c, sender, at(25 * HOUR));
       expect(sender.sent).toEqual([]);
       expect((await invitesForOrders(c, menu.merchantId, [orderId])).get(orderId)).toMatchObject({ status: "expired" });
+    });
+
+    it("leaves a message the sender already claimed, and its invite, alone when the window ends", async () => {
+      await reset(menu);
+      await turnOn(menu);
+      const { orderId } = await guest(menu);
+      await rate(menu, orderId, 5);
+      await tick(at(HOUR));
+      await c.updateTable("crm_messages").set({ claimed_at: at(24 * HOUR - 5000) }).where("dedupe_key", "=", `review:${orderId}`).execute();
+      expect(await expireStaleReviewInvites(c, at(24 * HOUR))).toBe(0);
+      expect((await invite(menu, orderId)).state).toBe("queued");
+    });
+
+    it("the Studio preview ends with the stop line exactly as the pipeline appends it", () => {
+      const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/feedback/page.tsx", "utf8");
+      expect(page).toContain("withStopLine(REVIEW_INVITE_BODY");
+      expect(page).not.toContain("Balas BERHENTI");
     });
 
     it("queues nothing while WhatsApp has no sender, and lets the invite lapse as not sent", async () => {
