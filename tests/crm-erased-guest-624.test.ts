@@ -64,7 +64,7 @@ describe.skipIf(!testDatabaseUrl)("tamu yang datanya dihapus tidak hidup lagi se
     await db.destroy();
   });
 
-  it("K1: hapus tamu meninggalkan penanda ber-hash saja, tidak ada nomor di mana pun", async () => {
+  it("K1: hapus tamu meninggalkan penanda ber-hash saja, penanda tidak memuat nomor", async () => {
     const phone = nextPhone();
     const r = await apply(orderSnapshot(menu, { phone, email: "hapus624@example.com", name: "Rahasia", lines: [{ dish: "Kopi Susu" }], at: at(0) }), at(0));
     await eraseCustomer(crm, menu.merchantId, r.customerId!, null, at(1));
@@ -134,5 +134,16 @@ describe.skipIf(!testDatabaseUrl)("tamu yang datanya dihapus tidak hidup lagi se
     expect(r.customerId).not.toBeNull();
     expect(r.pointsDelta).toBeGreaterThan(0);
     expect(await crm.selectFrom("crm_identities").select("kind").where("merchant_id", "=", menu.merchantId).where("value", "=", normalizePhone(phone)!).execute()).toEqual([{ kind: "phone" }]);
+  });
+
+  it("K7: nomor yang dihapus dikenali sebagai terhapus, bukan sebagai nomor salah (review #740)", async () => {
+    const phone = nextPhone();
+    const r = await apply(orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(60) }), at(60));
+    const e164 = normalizePhone(phone)!;
+    const { isPhoneErased } = await import("@/server/crm/erased-identities");
+    expect(await isPhoneErased(crm, menu.merchantId, e164)).toBe(false);
+    await eraseCustomer(crm, menu.merchantId, r.customerId!, null, at(61));
+    expect(await isPhoneErased(crm, menu.merchantId, e164)).toBe(true);
+    expect(await isPhoneErased(crm, menu.merchantId, "+6281200000000")).toBe(false);
   });
 });

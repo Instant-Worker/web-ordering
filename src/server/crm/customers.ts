@@ -648,7 +648,8 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
       .where("customer_id", "=", customerId)
       .where("kind", "=", "phone")
       .execute();
-    await markPhonesErased(trx, merchantId, phones.map((p) => p.value), now);
+    const numbers = phones.map((p) => p.value);
+    await markPhonesErased(trx, merchantId, numbers, now);
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     // Email requests from Poin saya hold the address typed (#630); the consent rows stay as the record.
