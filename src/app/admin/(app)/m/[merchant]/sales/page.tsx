@@ -53,6 +53,7 @@ export default async function SalesReportPage({
       color: "var(--crm-good)",
     },
     { label: "Refund", value: s.refunds, format: "rupiah" as const, note: "uang yang kembali ke tamu, sudah tidak masuk penjualan bersih", color: "var(--crm-bad)" },
+    { label: "Digratiskan", value: s.compedMenuValue, format: "rupiah" as const, note: `${formatNumber(s.compedOrders)} pesanan digratiskan ke Rp0`, color: "var(--crm-warm)" },
   ];
   // "Pembulatan" only when some branch rounded, so each row reads gross − discount + charges + rounding = net.
   const storeRounding = report.stores.some((r) => r.rounding !== 0);
@@ -73,15 +74,30 @@ export default async function SalesReportPage({
       <ReportFilters action={base} filter={filter} stores={stores} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan laporan" />
 
       <div className="crm-grid crm-kpis">
-        {kpis.map((kpi, i) => (
-          <article key={kpi.label} className="crm-card crm-kpi crm-rise" style={{ "--i": i + 1, "--kpi-color": kpi.color } as CSSProperties}>
-            <span className="crm-kpi-label">{kpi.label}</span>
-            <span className="crm-kpi-value">
-              <CountUp value={kpi.value} format={kpi.format} />
-            </span>
-            <span className="crm-kpi-note">{kpi.note}</span>
-          </article>
-        ))}
+        {kpis.map((kpi, i) => {
+          const isDigratiskan = kpi.label === "Digratiskan";
+          const compedLink = isDigratiskan && s.compedOrders > 0 ? `${base}/comped?from=${filter.from}&to=${filter.to}` : null;
+          if (isDigratiskan && compedLink) {
+            return (
+              <Link key={kpi.label} href={compedLink} className="crm-card crm-kpi crm-rise" style={{ "--i": i + 1, "--kpi-color": kpi.color } as CSSProperties}>
+                <span className="crm-kpi-label">{kpi.label}</span>
+                <span className="crm-kpi-value">
+                  <CountUp value={kpi.value} format={kpi.format} />
+                </span>
+                <span className="crm-kpi-note">{kpi.note}</span>
+              </Link>
+            );
+          }
+          return (
+            <article key={kpi.label} className="crm-card crm-kpi crm-rise" style={{ "--i": i + 1, "--kpi-color": kpi.color } as CSSProperties}>
+              <span className="crm-kpi-label">{kpi.label}</span>
+              <span className="crm-kpi-value">
+                <CountUp value={kpi.value} format={kpi.format} />
+              </span>
+              <span className="crm-kpi-note">{kpi.note}</span>
+            </article>
+          );
+        })}
       </div>
 
       {s.orders === 0 && s.unpaidOrders > 0 ? (
