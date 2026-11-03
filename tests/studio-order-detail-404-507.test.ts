@@ -48,8 +48,9 @@ describe.skipIf(!testDatabaseUrl)("a Studio order detail that does not exist (#5
   });
 
   afterAll(async () => {
-    vi.unstubAllEnvs();
+    // Close the pool before the env stub goes, or getDb() reads a missing DATABASE_URL and throws.
     await (await import("@/server/db/client")).getDb().destroy();
+    vi.unstubAllEnvs();
   });
 
   it("answers 404 for an id that is not a uuid, and for a uuid nothing has", async () => {
