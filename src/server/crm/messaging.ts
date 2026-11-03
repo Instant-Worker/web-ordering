@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
 import { maskEmail, maskName, maskStaffPhone } from "./contact";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
@@ -21,9 +23,13 @@ import { drawHoldout, eligibleCustomerIds } from "./holdout";
 import { senderNameFor, senderNameForCustomer, UNKNOWN_SENDER_NAME } from "./sender-names";
 import { ProviderError, ProviderNotConfigured, type MessageChannel, type MessageSender, type OutgoingMessage, type ProviderLog, type SendResult } from "./sender";
 import { senderModes } from "./providers";
-import { OpenWaSessionDown } from "./providers/openwa";
+import { OpenWaSessionDown, openWaConfig } from "./providers/openwa";
+import type { HttpTransport } from "./providers/http";
+import { PROMO_PAUSED } from "@/lib/crm/promo-texts";
+import { ownGuard, chooseSender, type Chosen } from "@/server/whatsapp/choose-sender";
+import { ownNumberUp, sharedChannelRow, upOwnChannels } from "@/server/whatsapp/channels";
 import { inSendHours, nextSendStart, waGuardConfig, withStopLine } from "./wa-guard";
-import { branchZones, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type WhatsAppGuard } from "./wa-sender-state";
+import { branchZones, promoTurnAllowed, recordWhatsAppOutcome, returnPromoTurn, takePromoTurn, type PromoScope, type WhatsAppGuard } from "./wa-sender-state";
 import { signUnsubscribeToken } from "./unsubscribe-token";
 import { getVoucherProgram, issueVoucher, type VoucherReason } from "./vouchers";
 import { notTestCustomer, onTestList } from "./test-customers";
@@ -1896,6 +1902,8 @@ export interface EmailDispatch {
    * merchant's list; without this lookup no test customer is written to at all.
    */
   testList?: TestListLookup;
+  /** For the merchants' own OpenWA numbers (ADR-091); tests pass a fake one. */
+  transport?: HttpTransport;
 }
 
 /** The guest replied STOP SEMUA on WhatsApp: account messages (receipts, points, levels) are held (#625). */
@@ -2011,7 +2019,8 @@ export async function emailIdentity(db: CrmConn, info: EmailSender | null, merch
  * dikirim", which is not a failure:
  * - a WhatsApp promo after 24 hours of WhatsApp being off or disconnected since it was queued
  *   (`crm_whatsapp_offline_periods`): it would otherwise reach guests days late, when WhatsApp
- *   connects. Time held back by the daily limit or the send hours does not count;
+ *   connects. Time held back by the daily limit or the send hours does not count. A merchant whose
+ *   own number is connected keeps its promos, since that number sends them (ADR-091, D15);
  * - a promo with a voucher once the voucher has expired: the code would be dead at the till;
  * - a promo without a voucher 7 days after it was queued.
  */
@@ -2027,12 +2036,16 @@ function offlineSecondsSince(now: Date) {
   )`;
 }
 
-/** The expiry rule above, on `crm_messages as m`. */
+/**
+ * The expiry rule above, on `crm_messages as m`. The offline periods are the shared number's, so the
+ * 24-hour rule applies only while the merchant's own number is not up either (ADR-091, D15): a merchant
+ * whose own number is connected keeps its promos waiting for the shared number.
+ */
 function promoExpiredCondition(now: Date) {
   return sql<boolean>`(
     (m.voucher_id IS NULL AND m.created_at <= ${new Date(now.getTime() - PROMO_NO_VOUCHER_DAYS * 86_400_000)})
     OR EXISTS (SELECT 1 FROM crm_vouchers v WHERE v.id = m.voucher_id AND v.merchant_id = m.merchant_id AND v.expires_at <= ${now})
-    OR (${sql.ref("m.channel")} = 'whatsapp' AND ${offlineSecondsSince(now)} >= ${PROMO_OFFLINE_HOURS * 3600})
+    OR (${sql.ref("m.channel")} = 'whatsapp' AND ${offlineSecondsSince(now)} >= ${PROMO_OFFLINE_HOURS * 3600} AND NOT ${ownNumberUp("m.merchant_id", now)})
   )`;
 }
 
@@ -2063,6 +2076,9 @@ export async function recordWhatsAppAvailability(db: CrmConn, online: boolean, n
 async function whatsAppOnline(db: CrmConn, sender: MessageSender | null, guard: WhatsAppGuard | null, now: Date): Promise<boolean> {
   if (!sender?.channels.includes("whatsapp")) return false;
   if (!guard) return true;
+  // The shared number is also down when its channel row says so (ADR-091); a merchant's own number is asked per message.
+  const row = await sharedChannelRow(db as unknown as Kysely<DB>, guard.senderKey);
+  if (row && row.state !== "connected") return false;
   const state = await db.selectFrom("crm_whatsapp_senders").select(["paused_until", "paused_reason"]).where("sender_key", "=", guard.senderKey).executeTakeFirst();
   return !(state?.paused_reason === "session_down" && state.paused_until && state.paused_until > now);
 }
@@ -2150,14 +2166,28 @@ export async function dispatchDueMessages(
   limit = 100,
   email: EmailDispatch = {},
 ): Promise<{ sent: number; failed: number; waiting: number }> {
-  const guard = email.whatsAppGuard ?? null;
+  const env = email.env ?? process.env;
+  const base = openWaConfig(env);
+  const shared = email.whatsAppGuard ?? null;
+  // The shared number's channel, so its turns and the messages it carries are told apart from a merchant's own (ADR-091).
+  const sharedRow = shared ? await sharedChannelRow(db as unknown as Kysely<DB>, shared.senderKey) : undefined;
+  const guard = shared && sharedRow ? { ...shared, channelId: sharedRow.id } : shared;
   await recordWhatsAppAvailability(db, await whatsAppOnline(db, sender, guard, now), now);
   await expireStalePromos(db, now);
   if (!sender || sender.channels.length === 0) return { sent: 0, failed: 0, waiting: 0 };
   // A guarded WhatsApp promo that lost its consent never gets a turn, so it is closed here (#686).
   if (guard && sender.channels.includes("whatsapp")) await closeWithdrawnWhatsAppPromos(db, now);
   // Asked outside the claim's transaction: it may call OpenWA when a pause has run out.
-  const promosAllowed = guard !== null && sender.channels.includes("whatsapp") && (await promoTurnAllowed(db, guard, now));
+  // One promo turn per number that can send: the shared one (when its channel is connected) and each merchant's own.
+  const turns: { guard: WhatsAppGuard; scope: PromoScope }[] = [];
+  if (guard && base && sender.channels.includes("whatsapp")) {
+    if (!sharedRow || sharedRow.state === "connected") turns.push({ guard, scope: { kind: "shared" } });
+    for (const own of await upOwnChannels(db as unknown as Kysely<DB>, now)) {
+      turns.push({ guard: ownGuard(base, own.sessionId, own.id, guard, env, email.transport), scope: { kind: "merchant", merchantId: own.merchantId } });
+    }
+  } else if (guard && sender.channels.includes("whatsapp")) turns.push({ guard, scope: { kind: "shared" } });
+  const allowedTurns: typeof turns = [];
+  for (const turn of turns) if (await promoTurnAllowed(db, turn.guard, now)) allowedTurns.push(turn);
   // A merchant whose day of promo email refused too much sends none now (#674, ADR-083). Its promos
   // wait unclaimed: still queued, not failed, and only their own expiry can end them.
   const pausedEmail = await pausedEmailPromoMerchants(db, now);
@@ -2220,8 +2250,8 @@ export async function dispatchDueMessages(
       .forUpdate("m")
       .skipLocked()
       .execute();
-    if (promosAllowed) {
-      const promoId = await takePromoTurn(trx, guard!, now);
+    for (const turn of allowedTurns) {
+      const promoId = await takePromoTurn(trx, turn.guard, now, 100, turn.scope);
       if (promoId) rows.push(...(await claimable().where("m.id", "=", promoId).execute()));
     }
     if (rows.length) {
@@ -2239,7 +2269,6 @@ export async function dispatchDueMessages(
   let sent = 0;
   let failed = 0;
   let waiting = 0;
-  const env = email.env ?? process.env;
   const senders = new Map<string, Promise<EmailSender | null>>();
   const zoneOf = branchZones(guard);
   for (const message of due) {
@@ -2325,8 +2354,23 @@ export async function dispatchDueMessages(
       }
     }
     let result: SendResult;
+    let via: Extract<Chosen, { ok: true }> | null = null;
     try {
-      result = await sender.send({
+      if (message.channel === "whatsapp") {
+        // Asked per message, so the numbers' newest state decides (ADR-091). A promo that took a turn was already
+        // matched to its number; this also covers receipts, codes and account messages.
+        const chosen = await chooseSender(
+          db,
+          { merchantId: message.merchant_id, purpose: whatsAppPromo ? "marketing" : "transactional", kind: whatsAppPromo ? (message.automation_id ? "automation" : "promo") : "receipt", now },
+          { shared: { sender, guard }, env, transport: email.transport },
+        );
+        // Neither number can carry it: it waits, no attempt used (the 24 hours of D15 are counted by the tick).
+        // A pause is not a missing connection: the owner reads this text in the message history.
+        if (!chosen.ok) throw new ProviderNotConfigured(chosen.reason === "paused" ? PROMO_PAUSED : "WhatsApp belum tersambung. Pesan menunggu sampai nomor pengirim tersambung.");
+        via = chosen;
+        await db.updateTable("crm_messages").set({ channel_id: chosen.channelId }).where("id", "=", message.id).execute();
+      }
+      result = await (via?.sender ?? sender).send({
         id: message.id,
         channel: message.channel as MessageChannel,
         to: message.to_address!,
@@ -2371,7 +2415,8 @@ export async function dispatchDueMessages(
         .where("status", "=", "queued")
         .execute();
       // Counted after the message's own row, so a failed count never leaves a message unrecorded.
-      if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
+      const counted = via?.guard ?? guard;
+      if (counted && message.channel === "whatsapp") await recordWhatsAppOutcome(db, counted, error instanceof OpenWaSessionDown ? "session_down" : "failed", now);
       // A WhatsApp automation that gave up tries its email under "WhatsApp, lalu email" (#540).
       if (giveUp && message.automation_id && message.channel === "whatsapp") await queueEmailAfterWhatsApp(db, message.merchant_id, message.id, now);
       if (giveUp) failed++;
@@ -2405,7 +2450,8 @@ export async function dispatchDueMessages(
         .execute();
     }
     // After the sent row is written: a failed count must never send the message again.
-    if (guard && message.channel === "whatsapp") await recordWhatsAppOutcome(db, guard, "sent", now);
+    const counted = via?.guard ?? guard;
+    if (counted && message.channel === "whatsapp") await recordWhatsAppOutcome(db, counted, "sent", now);
     sent++;
   }
   return { sent, failed, waiting };

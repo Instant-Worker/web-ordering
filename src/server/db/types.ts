@@ -341,6 +341,13 @@ export interface CrmEmailSuppressions {
   reason: string;
 }
 
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
+}
+
 export interface CrmGuestSessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
@@ -351,13 +358,6 @@ export interface CrmGuestSessions {
   revoked_at: Timestamp | null;
   token_hash: string;
   verified_at: Timestamp | null;
-}
-
-export interface CrmErasedIdentities {
-  erased_at: Generated<Timestamp>;
-  kind: string;
-  merchant_id: string;
-  value_hash: string;
 }
 
 export interface CrmIdentities {
@@ -405,6 +405,7 @@ export interface CrmMessages {
   body: string | null;
   campaign_id: string | null;
   channel: string;
+  channel_id: string | null;
   claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
@@ -1922,6 +1923,46 @@ export interface RecipeLines {
   sort_order: Generated<number>;
 }
 
+export interface ReconLateRules {
+  late_days: number;
+  merchant_id: string;
+  payment_group: string;
+}
+
+export interface ReconMatches {
+  actual_amount: Int8 | null;
+  business_date: Timestamp;
+  diff_amount: Generated<Int8>;
+  expected_amount: Int8;
+  id: Generated<string>;
+  level: number;
+  matched_at: Generated<Timestamp>;
+  merchant_id: string;
+  order_id: string | null;
+  payment_id: string | null;
+  reason_code: string;
+  status: string;
+  store_id: string;
+}
+
+export interface ReconResolutions {
+  acted_at: Generated<Timestamp>;
+  acted_by: string;
+  action: string;
+  id: Generated<string>;
+  match_key: string;
+  merchant_id: string;
+  note: string | null;
+}
+
+export interface ReconSettings {
+  alert_amount: Generated<Int8>;
+  alert_days: Generated<number>;
+  late_days_default: Generated<number>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -2040,6 +2081,8 @@ export interface StaffInvites {
   accepted_by: string | null;
   created_at: Generated<Timestamp>;
   email: string;
+  email_status: string | null;
+  emailed_at: Timestamp | null;
   expires_at: Timestamp;
   full_name: string | null;
   id: Generated<string>;
@@ -2416,8 +2459,8 @@ export interface DB {
   crm_email_events: CrmEmailEvents;
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
-  crm_guest_sessions: CrmGuestSessions;
   crm_erased_identities: CrmErasedIdentities;
+  crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;
@@ -2525,6 +2568,10 @@ export interface DB {
   receipt_images: ReceiptImages;
   receipt_templates: ReceiptTemplates;
   recipe_lines: RecipeLines;
+  recon_late_rules: ReconLateRules;
+  recon_matches: ReconMatches;
+  recon_resolutions: ReconResolutions;
+  recon_settings: ReconSettings;
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;

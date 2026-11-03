@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import { senderModes } from "./providers";
 import { openWaConfig, openWaSessionReady } from "./providers/openwa";
+import { ownNumberUp } from "@/server/whatsapp/channels";
 import { inTransaction, type CrmConn, type CrmTx } from "./db";
 import { CRM_TIME_ZONE } from "./time";
 import { inSendHours, localDay, nextSendStart, promoDailyLimit, promoGapMs, shouldPausePromos, waGuardConfig, type WaGuardConfig } from "./wa-guard";
@@ -25,6 +26,8 @@ export interface WhatsAppGuard {
   config: WaGuardConfig;
   /** The sending number's key: the OpenWA session id. */
   senderKey: string;
+  /** The `whatsapp_channels` row of this number, when it has one (ADR-091). */
+  channelId?: string | null;
   timeZones?: StoreTimeZonesLookup;
   random?: () => number;
   /** Whether the number's session is connected; asked when a pause runs out. Absent, it is assumed connected. */
@@ -104,7 +107,23 @@ export function branchZones(guard: WhatsAppGuard | null): (merchantId: string, l
  * whose branch is outside send hours waits where it is. A promo taken counts toward today's limit
  * whether or not the send then succeeds, since a failed send may still have reached WhatsApp.
  */
-export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date, scan = 100): Promise<string | null> {
+export type PromoScope = { kind: "all" } | { kind: "merchant"; merchantId: string } | { kind: "shared" };
+
+/**
+ * The merchants with a due WhatsApp promo that the shared number carries (those whose own number is
+ * not up), the one that sent least recently on it first (ADR-091, owner 3 Nov): one merchant with 500
+ * queued does not use the day's 200 before the others get a turn.
+ */
+async function sharedTurnOrder(trx: CrmTx, guard: WhatsAppGuard, now: Date): Promise<string[]> {
+  const rows = await sql<{ merchant_id: string }>`
+    SELECT q.merchant_id FROM (SELECT DISTINCT m.merchant_id FROM crm_messages m
+      WHERE m.status = 'queued' AND m.channel = 'whatsapp' AND m.purpose = 'marketing' AND m.send_after <= ${now} AND NOT ${ownNumberUp("m.merchant_id", now)}) q
+    ORDER BY (SELECT max(p.sent_at) FROM crm_messages p WHERE p.merchant_id = q.merchant_id AND p.channel = 'whatsapp' AND p.purpose = 'marketing'
+        AND p.sent_at >= ${new Date(now.getTime() - 2 * 86_400_000)} AND (p.channel_id IS NULL OR p.channel_id = ${guard.channelId ?? null})) NULLS FIRST, q.merchant_id`.execute(trx);
+  return rows.rows.map((r) => r.merchant_id);
+}
+
+export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date, scan = 100, scope: PromoScope = { kind: "all" }): Promise<string | null> {
   const { config } = guard;
   const state = await lockSender(trx, guard.senderKey, now);
   if (state.paused_until && state.paused_until > now) return null;
@@ -122,7 +141,12 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
   let picked: string | null = null;
   // The last row read; compared in SQL, since a JavaScript Date drops the column's microseconds.
   let after: string | null = null;
-  for (let scanned = 0; !picked && scanned < MAX_PROMO_SCAN; scanned += scan) {
+  // One pass over the queue, or one per merchant in the shared number's turn order; the scan budget is shared.
+  const merchants: (string | null)[] = scope.kind === "all" ? [null] : scope.kind === "merchant" ? [scope.merchantId] : await sharedTurnOrder(trx, guard, now);
+  let at = 0;
+  // `scanned` counts rows read, not pages, so a merchant whose page is empty or all outside its hours does not eat the budget of the others.
+  for (let scanned = 0; !picked && at < merchants.length && scanned < MAX_PROMO_SCAN; ) {
+    const only = merchants[at];
     const page: { id: string; merchant_id: string; customer_id: string; last_store_id: string | null }[] = await trx
       .selectFrom("crm_messages as m")
       .select(["m.id", "m.merchant_id", "m.customer_id"])
@@ -140,6 +164,7 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
       .where("m.channel", "=", "whatsapp")
       .where("m.purpose", "=", "marketing")
       .where("m.send_after", "<=", now)
+      .$if(only !== null, (q) => q.where("m.merchant_id", "=", only!))
       .$if(after !== null, (q) =>
         q.where(sql<boolean>`(m.send_after, m.created_at, m.id) > (SELECT p.send_after, p.created_at, p.id FROM crm_messages p WHERE p.id = ${after}::uuid)`),
       )
@@ -164,6 +189,7 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
       .orderBy("m.id")
       .limit(scan)
       .execute();
+    scanned += page.length;
     for (const message of page) {
       if (!zones.has(message.merchant_id)) zones.set(message.merchant_id, guard.timeZones ? guard.timeZones(message.merchant_id) : Promise.resolve(null));
       if (!inSendHours(config, now, branchTimeZone(message.last_store_id, await zones.get(message.merchant_id)!))) continue;
@@ -180,7 +206,11 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
         break;
       }
     }
-    if (page.length < scan) break;
+    if (page.length < scan) {
+      at++;
+      after = null;
+      continue;
+    }
     after = page[page.length - 1].id;
   }
   if (!picked) return null;
@@ -343,11 +373,13 @@ export async function promoBacklog(db: CrmConn): Promise<number> {
 export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
   if (senderModes(env).whatsapp !== "live") return null;
   const openWa = openWaConfig(env);
+  // Live without a valid OpenWA config sends nothing, so there is no number to guard.
+  if (!openWa) return null;
   return {
     config: waGuardConfig(env),
-    senderKey: openWa?.sessionId ?? "whatsapp",
+    senderKey: openWa.sessionId,
     timeZones,
-    sessionReady: openWa ? () => openWaSessionReady(openWa) : undefined,
+    sessionReady: () => openWaSessionReady(openWa),
   };
 }
 
@@ -382,10 +414,12 @@ export async function promoGate(
   now: Date,
   timeZones: string | readonly string[] = CRM_TIME_ZONE,
   env: Record<string, string | undefined> = process.env,
+  /** The merchant's own number, when it carries its promos (ADR-091); else the shared one. */
+  senderKey?: string,
 ): Promise<PromoGate | null> {
   const guard = liveWhatsAppGuard(env);
   if (!guard) return null;
-  const view = await promoGateView(db, guard.config, guard.senderKey, now);
+  const view = await promoGateView(db, guard.config, senderKey ?? guard.senderKey, now);
   const zones = [...new Set(typeof timeZones === "string" ? [timeZones] : timeZones)];
   if (!zones.length) zones.push(CRM_TIME_ZONE);
   const resume = zones

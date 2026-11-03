@@ -21,6 +21,7 @@ import { PROVEN_ORIGINS, recordCustomerNumberEvent, recordMemberVoucherEvent } f
 import { releaseIfNothingDue } from "./nothing-due";
 import { assertChangeable, changeBlock, getOrder, lockOrder, recomputeTableSession, repriceOrder } from "./orders";
 import { getTableSession } from "./tables";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 
 /*
  * The guest at the till (#403, ADR-077). Typing a number shows a masked name and level, so the order
@@ -258,6 +259,7 @@ export async function sendMemberCode(
   sender: MessageSender | null,
   guard: WhatsAppGuard | null,
   now: Date,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<{ state: "code_sent"; phone: string; expiresAt: Date }> {
   requirePermission(actor, "order.create");
   const phone = phoneOf(input.phone);
@@ -280,8 +282,10 @@ export async function sendMemberCode(
   // The number's limit is the one the guest's own page uses, so the till cannot add codes on top.
   await limit(db, "otp_send_phone", `${device.merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali ke nomor ini. Tunggu 15 menit lalu minta lagi.");
   const otp = await createOtp(c, { merchantId: device.merchantId, phone, now, ttlSeconds: COUNTER_CODE_MINUTES * 60 });
+  const chosen = await chooseSender(db, { merchantId: device.merchantId, purpose: "transactional", kind: "counter_code", now }, { shared: { sender, guard }, env });
+  if (!chosen.ok) throw new CounterError("unavailable", "Kode WhatsApp belum aktif di toko ini. Pakai QR member dari HP tamu.", { reason: "verification_unavailable" });
   try {
-    const result = await sender.send({
+    const result = await chosen.sender.send({
       id: otp.id,
       channel: "whatsapp",
       to: phone,
@@ -291,12 +295,12 @@ export async function sendMemberCode(
       otp: { code: otp.code, counter: { ...(await counterCodeNames(db, device.merchantId, device.storeId)), unit: unitOf(program.mode), minutes: COUNTER_CODE_MINUTES } },
     });
     await recordOtpSend(c, device.merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
-    if (guard) await recordWhatsAppOutcome(c, guard, "sent", now);
+    if (chosen.guard) await recordWhatsAppOutcome(c, chosen.guard, "sent", now);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "send failed";
     // Closed, so this code can never be entered; the failure is kept on its row (no code in it).
     await recordOtpSend(c, device.merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
-    if (guard) await recordWhatsAppOutcome(c, guard, "failed", now);
+    if (chosen.guard) await recordWhatsAppOutcome(c, chosen.guard, "failed", now);
     throw new CounterError("unavailable", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi, atau pakai QR member.", { reason: "send_failed" });
   }
   return { state: "code_sent", phone: maskPhone(phone), expiresAt: otp.expiresAt };

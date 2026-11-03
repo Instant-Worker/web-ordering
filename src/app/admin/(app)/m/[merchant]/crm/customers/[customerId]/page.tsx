@@ -9,12 +9,13 @@ import { voucherDeniedNote } from "@/lib/crm/group-name";
 import { requireCrmAccess } from "@/app/admin/(app)/m/[merchant]/crm/_lib/access";
 import { contactView } from "../../_lib/contact";
 import { getDb } from "@/server/db/client";
+import { numberView } from "@/server/whatsapp/choose-sender";
 import { ensureMerchantProgram, loadMenuIndex, loadStoreNames } from "@/server/crm-bridge";
 import { contactFor, maskStaffEmail } from "@/server/crm/contact";
 import { EMAIL_STATUS_LABELS, emailOptInStatus, emailStatusKind, emailStatusNote } from "@/server/crm/email-optin";
 import { getCustomer } from "@/server/crm/customers";
 import { crmDb } from "@/server/crm/db";
-import { listCustomerMessages, otpSendingAvailable, promoCapDays } from "@/server/crm/messaging";
+import { listCustomerMessages, promoCapDays } from "@/server/crm/messaging";
 import { listCustomerOrders } from "@/server/crm/orders";
 import { listLedger } from "@/server/crm/points";
 import { loyaltyWords } from "@/server/crm/labels";
@@ -361,7 +362,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                     dishes={dishes}
                     defaultDishId={favouriteDish}
                     validDays={GIVE_VOUCHER_DAYS}
-                    guestCanUse={otpSendingAvailable()}
+                    guestCanUse={(await numberView(getDb(), access.merchantId, new Date(), process.env)).via !== null}
                   />
                   {issuable.length > 0 && (
                     <details className="crm-details" style={{ marginTop: 12 }}>
