@@ -1,0 +1,307 @@
+import "server-only";
+import { createHash } from "node:crypto";
+import { sql, type Kysely, type Transaction } from "kysely";
+import type { HttpTransport } from "@/server/crm/providers/http";
+import { openWaConfig } from "@/server/crm/providers/openwa";
+import {
+  openWaDirectTextChat,
+  openWaEventId,
+  openWaLidSender,
+  openWaMessageTime,
+  openWaWebhookSecret,
+  parseOpenWaInbound,
+  redactOpenWaInbound,
+  resolveOpenWaLid,
+  verifyOpenWaSignature,
+} from "@/server/crm/providers/openwa-inbound";
+import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
+import type { SenderNames } from "@/server/crm/contracts";
+import type { CrmTx } from "@/server/crm/db";
+import { ProviderError, type MessageSender } from "@/server/crm/sender";
+import { STOP_ALL_REPLY, isStopAllKeyword, isStopKeyword, stopReply } from "@/server/crm/wa-guard";
+import { stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
+import type { DB } from "@/server/db/types";
+import { consumeRate } from "@/server/limits";
+import { isLocked, parseActivation } from "@/server/owner-summary/activation";
+import { phoneResendState } from "@/server/owner-summary/settings";
+import { chooseSender } from "../choose-sender";
+import { resolveChannel, type ChannelContext } from "../channels";
+
+type Env = Record<string, string | undefined>;
+
+/*
+ * The one door for what guests write to our WhatsApp numbers (ADR-091, #745). Order of a
+ * `message.received` delivery, each step stopping the ones after it:
+ *   signature (before anything is read) → event type → channel → readable body → our own echo → direct
+ *   text chat → age → duplicate → keyword class → rate per (channel, sender) → LID → one transaction
+ *   with the handlers.
+ * Only the BERHENTI family and AKTIFKAN RINGKASAN have handlers yet; the guest keywords of ADR-091 and
+ * the order agent (ADR-090) plug into `decide` without changing this order. The router below the entry
+ * point gets a `ChannelContext` and never reads the environment.
+ */
+
+/** A message older than this, or more than a minute ahead, is dropped (ADR-091). A parameter, not a constant, because ASSUMPTION A1 (which timestamp is the message time) is not yet proved. */
+export const INBOUND_MAX_AGE_MS = 5 * 60_000;
+const FUTURE_SKEW_MS = 60_000;
+
+export type InboundOutcome =
+  | "activated"
+  | "promo_stopped"
+  | "not_keyword"
+  | "not_locked"
+  | "ambiguous"
+  | "unknown_merchant"
+  | "other_channel"
+  | "not_customer"
+  | "unrecognised"
+  | "rate_limited"
+  | "stale"
+  | "ignored";
+
+export interface InboundResult {
+  status: 200 | 401 | 503;
+  outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured";
+  /** For a BERHENTI that stopped promos: whether its one reply went out (ADR-071). */
+  reply?: "sent" | "failed" | "no_sender";
+}
+
+/** How a BERHENTI is answered: the sender, and each merchant's {{cabang}} names. Absent, no reply is sent. */
+export interface StopReplyDeps {
+  sender: MessageSender | null;
+  senderNames: (merchantId: string) => Promise<SenderNames>;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const bodyId = (raw: string) => `body:${createHash("sha256").update(raw).digest("hex")}`;
+
+/**
+ * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Nothing
+ * is written before the signature holds, and every signed message is stored once. Events other than an
+ * incoming message (delivery acks, session status) are acknowledged without a row. A sender addressed by
+ * LID is resolved to its phone through OpenWA first (#563), and stays unrecognised when OpenWA cannot say.
+ */
+export async function handleOpenWaInbound(
+  db: Kysely<DB>,
+  request: { signature: string | null; body: unknown; raw: string },
+  env: Env = process.env,
+  now = new Date(),
+  replyDeps?: StopReplyDeps,
+  transport?: HttpTransport,
+  maxAgeMs = INBOUND_MAX_AGE_MS,
+): Promise<InboundResult> {
+  if (!openWaConfig(env) || !openWaWebhookSecret(env)) return { status: 503, outcome: "not_configured" };
+  if (!verifyOpenWaSignature(env, request.raw, request.signature)) return { status: 401, outcome: "unauthorized" };
+  const body = request.body;
+  if (!isRecord(body) || body.event !== "message.received") return { status: 200, outcome: "ignored" };
+  const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim().slice(0, 200) : "";
+  const channel = sessionId ? await resolveChannel(db, sessionId, env) : null;
+  return routeMessage(db, channel, { body, raw: request.raw }, { now, replyDeps, transport, env, maxAgeMs });
+}
+
+interface RouteOptions {
+  now: Date;
+  replyDeps?: StopReplyDeps;
+  transport?: HttpTransport;
+  env: Env;
+  maxAgeMs: number;
+}
+
+/** What is stored about one message, whatever the router decided. */
+interface EventRow {
+  providerMessageId: string;
+  message: InboundWhatsAppMessage | null;
+  payload: unknown;
+  channelId: string | null;
+  now: Date;
+}
+
+async function insertEvent(q: Kysely<DB> | Transaction<DB>, row: EventRow, outcome: InboundOutcome): Promise<string | undefined> {
+  const event = await q
+    .insertInto("whatsapp_inbound_events")
+    .values({
+      provider: "openwa",
+      provider_message_id: row.providerMessageId,
+      from_phone: row.message?.fromPhone ?? null,
+      payload: JSON.stringify(row.payload),
+      outcome,
+      channel_id: row.channelId,
+      received_at: row.now,
+    })
+    // No target: it holds for the per-channel index (0118) and, until it is dropped, the old two-column constraint.
+    .onConflict((oc) => oc.doNothing())
+    .returning("id")
+    .executeTakeFirst();
+  return event?.id;
+}
+
+export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | null, input: { body: Record<string, unknown>; raw: string }, options: RouteOptions): Promise<InboundResult> {
+  const { body, raw } = input;
+  const { now } = options;
+  const data = isRecord(body.data) ? body.data : {};
+  const text = typeof data.body === "string" ? data.body : "";
+  const row: EventRow = { providerMessageId: openWaEventId(body) ?? bodyId(raw), message: parseOpenWaInbound(body), payload: null, channelId: channel?.channelId ?? null, now };
+  const lid = openWaLidSender(body);
+  const keyword = parseActivation(text) !== null;
+  const stopFamily = !keyword && isStopKeyword(text);
+  const redacted = (message: InboundWhatsAppMessage | null) => redactOpenWaInbound(body, message, { keep: keyword ? "text" : null });
+  /** Stores the message with the outcome it ended in; a resend of it is "duplicate". */
+  const end = async (outcome: InboundOutcome): Promise<InboundResult> => {
+    row.payload = redacted(row.message);
+    return (await insertEvent(db, row, outcome)) ? { status: 200, outcome } : { status: 200, outcome: "duplicate" };
+  };
+
+  // A message to a session that is not one of our channels is not ours to read.
+  if (!channel) return end(row.message || lid ? "other_channel" : "unrecognised");
+  // Nothing to answer: no phone and no LID (a group's id, a body without a sender). Kept once, to check the real shape.
+  if (!row.message && !lid) return end("unrecognised");
+  // Our own sends, echoed back, never count as a guest. OpenWA sends no `direction` (#596), so only `fromMe` or an outgoing one vetoes.
+  if (data.fromMe === true || data.direction === "outgoing") return end("not_customer");
+  // A blocked or never-scanned number is not read (QA F3 on #761); BERHENTI is still applied, as a guest's right, and answered from the other number.
+  if ((channel.state === "blocked" || channel.state === "pending") && !stopFamily) return end("ignored");
+  // shortcut: channel.phone is written by no code yet (sessions sync, a later part), so the echo test is inert until then.
+  if (!openWaDirectTextChat(body) || (row.message && row.message.fromPhone === channel.phone)) return end("ignored");
+
+  // A signed body can be captured and sent again; the age stops it. Withdrawing consent is safe to repeat, so it is still applied, but not answered.
+  const sent = openWaMessageTime(body);
+  const stale = !sent || now.getTime() - sent.getTime() > options.maxAgeMs || sent.getTime() - now.getTime() > FUTURE_SKEW_MS;
+  if (stale && !stopFamily) return end("stale");
+
+  // A resend must not spend the sender's rate; the unique key still decides at the insert below.
+  const seen = await db.selectFrom("whatsapp_inbound_events").select("id").where("provider", "=", "openwa").where("provider_message_id", "=", row.providerMessageId).where(sql<boolean>`channel_id IS NOT DISTINCT FROM ${row.channelId}`).executeTakeFirst();
+  if (seen) return { status: 200, outcome: "duplicate" };
+
+  // Known: a minute token stays spent when the hour refuses, so a sender at the hourly limit loses one minute's allowance per retry.
+  // Counted per (channel, sender) before a LID is looked up, so a flood from LIDs does not each wait for OpenWA.
+  if (!stopFamily) {
+    const subject = `${channel.channelId}:${String(data.from)}`;
+    if (!(await consumeRate(db, "wa_inbound_minute", subject, undefined, now)) || !(await consumeRate(db, "wa_inbound_hour", subject, undefined, now))) return end("rate_limited");
+  }
+
+  if (lid) {
+    const phone = await resolveOpenWaLid(channel.config, lid, options.transport, now.getTime());
+    // A trace for "my reply did nothing": the row stays unrecognised and OpenWA does not redeliver.
+    if (!phone) console.warn("openwa LID sender not resolved, stored as unrecognised", { sessionId: channel.sessionId, lid });
+    row.message = parseOpenWaInbound(body, phone);
+    if (!row.message) return end("unrecognised");
+  }
+
+  const message = row.message!;
+  const activation = parseActivation(message.text);
+  row.payload = redacted(message);
+  const recorded = await db.transaction().execute(async (trx) => {
+    const id = await insertEvent(trx, row, "unrecognised");
+    if (!id) return { result: { status: 200, outcome: "duplicate" } as InboundResult, reply: null };
+    const decided = await decide(trx, channel, message, activation, now);
+    await trx
+      .updateTable("whatsapp_inbound_events")
+      .set({ outcome: decided.outcome, merchant_id: decided.merchantId, recipient_id: decided.recipientId })
+      .where("id", "=", id)
+      .execute();
+    const stopped = decided.stopped ?? [];
+    // The reply's text is settled with the consent it reports; it is sent after the commit.
+    const deps = stale ? undefined : options.replyDeps;
+    const replyText = decided.stopAll && deps ? STOP_ALL_REPLY : stopped.length && deps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, deps.senderNames)) : null;
+    return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText ? { id, to: message.fromPhone, text: replyText, key: decided.stopAll ? "stop_all" : "stop" } : null };
+  });
+  if (!recorded.reply || !options.replyDeps) return recorded.result;
+  // The answer goes back on the number the guest wrote to when it is up, else on Servana's (ADR-091).
+  const merchantId = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
+  // No guard on a keyword reply: it is one transactional message per keyword, and the daily cap holds it (ADR-091). Count it if replies ever grow.
+  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "keyword_reply", now, replyTo: channel.channelId }, { shared: { sender: options.replyDeps.sender, guard: null }, env: options.env, transport: options.transport });
+  const status = await sendStopReply(chosen.ok ? chosen.sender : null, recorded.reply);
+  await db.updateTable("whatsapp_inbound_events").set({ reply_key: recorded.reply.key, reply_status: status }).where("id", "=", recorded.reply.id).execute();
+  return { ...recorded.result, reply: status };
+}
+
+/**
+ * The one answer to BERHENTI (system text, never a promo). It goes after the consent is stored, so a
+ * failed send never undoes the withdrawal. A resent delivery is "duplicate" before this point, so the
+ * guest is answered once; the event id is the provider's idempotency key for a retried send.
+ */
+async function sendStopReply(sender: MessageSender | null, reply: { id: string; to: string; text: string }): Promise<"sent" | "failed" | "no_sender"> {
+  if (!sender?.channels.includes("whatsapp")) return "no_sender";
+  try {
+    await sender.send({ id: reply.id, channel: "whatsapp", to: reply.to, subject: null, body: reply.text, purpose: "transactional", providerTemplateName: null });
+    return "sent";
+  } catch (error) {
+    console.error("BERHENTI reply was not sent", error instanceof ProviderError ? error.message : error);
+    return "failed";
+  }
+}
+
+interface Decision {
+  outcome: InboundOutcome;
+  merchantId: string | null;
+  recipientId: string | null;
+  /** The customers whose WhatsApp promos a BERHENTI stopped. */
+  stopped?: StoppedPromo[];
+  /** STOP SEMUA: account messages stop too, and the reply is the fixed text (#625). */
+  stopAll?: boolean;
+}
+
+/**
+ * The handlers, in their fixed order: the BERHENTI family, then AKTIFKAN RINGKASAN. The next parts add,
+ * in this order, the switch, the CRM keywords, LANJUT/YA and the open list's numbers; after them comes
+ * one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI, TAMBAH and BATAL
+ * only while the guest's number has an open draft or an unpaid order, otherwise they pass on), and
+ * last the agent or the unknown-word notice. YA and LANJUT stay CRM's.
+ */
+async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, activation: ReturnType<typeof parseActivation>, now: Date): Promise<Decision> {
+  const none = (outcome: InboundOutcome): Decision => ({ outcome, merchantId: null, recipientId: null });
+  // A merchant's own number serves that merchant only; the shared one serves every merchant (ADR-091).
+  const only = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
+  if (!message.fromCustomer) return none("not_customer");
+  if (!activation && isStopKeyword(message.text)) {
+    const all = isStopAllKeyword(message.text);
+    const stopped = all
+      ? await withdrawAllWhatsAppByReply(trx as unknown as CrmTx, message.fromPhone, now, only)
+      : await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now, only);
+    const merchants = [...new Set(stopped.map((s) => s.merchantId))];
+    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped, stopAll: all };
+  }
+  if (!activation) return none("not_keyword");
+
+  // The shared number serves every merchant on this deployment, so the phone is looked up across
+  // merchants on purpose; each write below is scoped to the row's own merchant.
+  const rows = await trx
+    .selectFrom("owner_summary_recipients as r")
+    .innerJoin("merchants as m", "m.id", "r.merchant_id")
+    .select(["r.id", "r.merchant_id", "r.status", "m.slug"])
+    .where("r.phone", "=", message.fromPhone)
+    .where("r.removed_at", "is", null)
+    .where("r.status", "<>", "active")
+    .$if(only !== null, (qb) => qb.where("r.merchant_id", "=", only!))
+    .orderBy("r.id")
+    .forUpdate("r")
+    .execute();
+  const locked = [];
+  for (const row of rows) {
+    const resend = await phoneResendState(trx, row.merchant_id, message.fromPhone);
+    if (isLocked({ status: row.status as "pending" | "declined", resend })) locked.push(row);
+  }
+  if (locked.length === 0) return none("not_locked");
+  // The link's text names the merchant (PM decision of 19 Oct 2026); the bare keyword is enough only
+  // while the number is locked at one merchant. Nothing is guessed: a slug that matches none of the
+  // merchants this number is locked at, or a bare keyword with two of them, changes nothing.
+  const chosen = activation.slug === null ? locked : locked.filter((r) => r.slug.toLowerCase() === activation.slug);
+  if (chosen.length === 0) return none("unknown_merchant");
+  if (chosen.length > 1) return none("ambiguous");
+
+  const [row] = chosen;
+  await trx
+    .updateTable("owner_summary_recipients")
+    .set({ status: "active", answered_at: now, consent_token_hash: null })
+    .where("merchant_id", "=", row.merchant_id)
+    .where("id", "=", row.id)
+    .execute();
+  // The number has answered, so a confirmation still waiting to go is no longer needed.
+  await trx
+    .updateTable("owner_summary_messages")
+    .set({ status: "failed", error: "Penerima sudah menjawab sebelum pesan terkirim." })
+    .where("merchant_id", "=", row.merchant_id)
+    .where("recipient_id", "=", row.id)
+    .where("kind", "=", "consent")
+    .where("status", "=", "queued")
+    .execute();
+  return { outcome: "activated", merchantId: row.merchant_id, recipientId: row.id };
+}
