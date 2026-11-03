@@ -601,6 +601,16 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await c.selectFrom("crm_review_invites").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
     });
 
+    it("plans one invite when two requests rate the same order at the same moment, without an error (review 5758855023)", async () => {
+      await reset(menu);
+      await turnOn(menu);
+      const { orderId } = await guest(menu);
+      const results = await Promise.all([rate(menu, orderId, 5), rate(menu, orderId, 5), rate(menu, orderId, 5)]);
+      expect(results).toEqual(["pending", "pending", "pending"]);
+      expect(await c.selectFrom("crm_review_invites").select("id").where("merchant_id", "=", menu.merchantId).where("order_id", "=", orderId).execute()).toHaveLength(1);
+      expect(readFileSync("src/server/crm/review-invite.ts", "utf8")).toMatch(/\.onConflict\(\(oc\) => oc\.columns\(\["merchant_id", "order_id"\]\)\.doNothing\(\)\)/);
+    });
+
     it("plans nothing while the switch is off", async () => {
       await reset(menu);
       const order = await completedOrder(menu);
