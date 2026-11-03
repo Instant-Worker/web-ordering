@@ -18,6 +18,7 @@ import { buildOrderLines, nextOrderNumber, type ItemInput, type OptionInput, typ
 import { consumeRate } from "@/server/limits";
 import type { CartLine as CrmCartLine } from "@/server/crm/contracts";
 import { identifyCustomer } from "@/server/crm/customers";
+import { ERASED_NUMBER_MESSAGE, isPhoneErased } from "@/server/crm/erased-identities";
 import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
@@ -1266,7 +1267,10 @@ async function redeemVoucherOnOrder(
     (await memberIdForPhone(crm, input.merchantId, phone)) ??
     (await identifyCustomer(crm, input.merchantId, { phone, name: input.customerName }, input.now))?.customerId ??
     null;
-  if (!customerId) throw new GuestOrderError("voucher_unavailable", "Nomor HP tidak valid untuk memakai voucher.", { reason: "no_member" });
+  if (!customerId) {
+    if (await isPhoneErased(crm, input.merchantId, phone)) throw new GuestOrderError("voucher_unavailable", ERASED_NUMBER_MESSAGE, { reason: "number_erased" });
+    throw new GuestOrderError("voucher_unavailable", "Nomor HP tidak valid untuk memakai voucher.", { reason: "no_member" });
+  }
   if (input.member!.verified) await markPhoneVerified(crm, input.merchantId, phone, input.now, stampRewardOnSale(trx, input.merchantId, input.storeId));
   // Paid online first: held as long as the payment runs. Paid at the till or on the table bill: held
   // until Counter takes the money, for the store's payment timeout plus a business day at most (QA C1

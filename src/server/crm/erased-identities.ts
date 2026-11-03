@@ -45,3 +45,6 @@ export async function isPhoneErased(db: CrmConn, merchantId: string, phone: stri
     .executeTakeFirst();
   return row !== undefined;
 }
+
+/** What a guest reads when their number was erased and they try to use it as a member (#624). */
+export const ERASED_NUMBER_MESSAGE = "Data nomor ini sudah dihapus dari program pelanggan, jadi voucher dan poin tidak bisa dipakai dengan nomor ini.";
