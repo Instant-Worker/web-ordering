@@ -40,3 +40,22 @@ describe("Studio touch targets on a phone", () => {
     expect(rulesFor(phoneBlock(), ".studio-switch")).toMatch(/min-height:\s*48px/);
   });
 });
+
+/*
+ * QA round 2 of #515 left the merchant/toko switcher out (#507, R-X-1-13 / T-X-1-15). Measured in
+ * production at 390x844 with getBoundingClientRect: the summary "Ganti merchant/toko" is 42 px, and
+ * every row inside its panel — "Cabang QA Dua", "Grup QA Dua Kemang" — 40 px. QA recorded the branch
+ * chip at 32 px, but the chip is a label inside that row, not a control: the row is what a thumb
+ * lands on, so the row is what must reach 48 px. Raising `.studio-chip` itself would inflate every
+ * label in Studio and fix no touch target.
+ */
+describe("the merchant/toko switcher on a phone (#507, QA round 2)", () => {
+  it("makes the summary that opens the panel 48 px, not 42", () => {
+    expect(rulesFor(phoneBlock(), ".admin-shell .studio-switcher > summary")).toMatch(/min-height:\s*48px/);
+  });
+
+  it("makes every row in the panel 48 px, not 40", () => {
+    expect(rulesFor(phoneBlock(), ".studio-switcher-panel ul a")).toMatch(/min-height:\s*48px/);
+    expect(rulesFor(phoneBlock(), ".studio-switcher-console")).toMatch(/min-height:\s*48px/);
+  });
+});
