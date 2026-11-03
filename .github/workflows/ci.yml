@@ -623,10 +623,12 @@ jobs:
               labels="$(fetch "${api}/issues/${pr}/labels" | jq -r '.[].name')"
               echo "  ${commit:0:8} to pull request #${pr} (${state}): labels ${labels//$'\n'/, }"
               verdict="none"
-              if [ "${state}" = "closed" ] && grep -qx 'review:changes-requested' <<<"${labels}"; then
+              # For merged PRs, compute verdict whenever any review label is present,
+              # because auto-merge gate uses verdict (not labels) to decide merge.
+              if [ "${state}" = "closed" ] && grep -qE "^review:(approved|changes-requested|re-requested|skip)$" <<<"${labels}"; then
                 head="$(fetch "${api}/pulls/${pr}" | jq -r '.head.sha')"
                 verdict="$(reviews_of "${pr}" | review_verdict "${head}")"
-                [ "${verdict}" != "approved" ] || echo "    #${pr} carries review:changes-requested, but the reviewer's latest verdict approved ${head:0:8}, the head it merged at."
+                [ "${verdict}" != "approved" ] || echo "    #${pr} carries review label, but the reviewer's latest verdict approved ${head:0:8}, the head it merged at."
               fi
               block="$(deploy_block "${state}" "${labels}" "${verdict}")"
               if [ -n "${block}" ]; then

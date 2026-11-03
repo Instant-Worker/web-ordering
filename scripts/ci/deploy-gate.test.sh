@@ -22,6 +22,7 @@ holds() {
 
 block "merged, changes requested"                closed "review:changes-requested"             none     "review:changes-requested"
 block "merged, changes requested, head approved" closed "review:changes-requested"             approved ""
+block "merged, both labels, head approved"      closed "review:approved review:changes-requested" approved ""
 block "open, changes requested, head approved"   open   "review:changes-requested"             approved "review:changes-requested"
 block "merged, changes requested + skip"         closed "review:changes-requested review:skip" none     ""
 block "open, re-requested"                       open   "review:re-requested"                  none     "review:re-requested"
