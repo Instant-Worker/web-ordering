@@ -177,8 +177,15 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, A
       await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", made.campaignId).where("customer_id", "=", a.id).execute();
       await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", made.campaignId).where("customer_id", "=", b.id).where("channel", "=", "whatsapp").execute();
       const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
-      expect(campaign.people).toEqual({ reached: 2, total: 3 });
-      expect(campaignStatus(campaign, true).label).toBe("Terkirim 2 dari 3 orang");
+      expect(campaign.people).toEqual({ reached: 2, total: 3, waiting: 2 });
+      const shown = campaignStatus(campaign, true);
+      expect(shown.label).toBe("Terjangkau 2 dari 3 orang");
+      // B was reached by WhatsApp while the email still waits; the third guest waits on both: said, not hidden.
+      expect(shown.detail).toContain("2 orang masih punya pesan yang menunggu dikirim, di salah satu kanal.");
+      // Once nothing waits, there is nothing to add.
+      await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", made.campaignId).execute();
+      const done = (await getCampaign(c, menu.merchantId, made.campaignId))!;
+      expect(done.people).toEqual({ reached: 3, total: 3, waiting: 0 });
       // One channel alone keeps counting messages, as before.
       expect(campaignStatus({ ...campaign, people: null }, true).label).toBe("Terkirim 3 dari 6");
     });
