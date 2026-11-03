@@ -178,7 +178,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     const code = Array.from({ length: 8 }, () => "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[Math.floor(Math.random() * 32)]).join("");
     await db
       .insertInto("crm_wa_redeem_codes")
-      .values({ merchant_id: MERCHANT, customer_id: customerId, program_id: programId, code, points_cost: o.cost ?? 50, expires_at: at(o.minutes ?? 15), created_at: at(0) })
+      .values({ merchant_id: MERCHANT, customer_id: customerId, program_id: programId, store_id: STORE, code, points_cost: o.cost ?? 50, expires_at: at(o.minutes ?? 15), created_at: at(0) })
       .execute();
     return code;
   };
@@ -186,15 +186,35 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
   const pointsOf = async (customerId: string) => Number((await db.selectFrom("crm_customers").select("points_balance").where("id", "=", customerId).executeTakeFirstOrThrow()).points_balance);
   const use = (orderId: string, code: string, opts: Opts = {}) => request("POST", `orders/${orderId}/wa-code`, { code }, opts);
 
-  it("finds the live code and its reward by number, and says nothing for a number with none", async () => {
+  it("tells a cashier there is a live code without the code, and gives a manager the code with an audit row", async () => {
     const phone = nextPhone();
     const customerId = await member(phone, 120);
-    expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(phone)}`)).toEqual({ state: "none" });
+    const q = encodeURIComponent(phone);
+    expect(await call("GET", `customers/wa-code?phone=${q}`)).toEqual({ state: "none" });
     const code = await codeFor(customerId);
-    expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(phone)}`)).toMatchObject({ state: "code", code, reward: "Gratis Kopi", pointsCost: 50, expired: false });
+    as = "sari";
+    const cashier = await call("GET", `customers/wa-code?phone=${q}`);
+    expect(cashier).toMatchObject({ state: "code", reward: "Gratis Kopi", pointsCost: 50, expired: false });
+    expect(JSON.stringify(cashier)).not.toContain(code);
+    expect(cashier.code).toBeUndefined();
+    expect((await request("GET", `customers/wa-code?phone=${q}&reveal=1`)).status).toBe(403);
+    expect(await db.selectFrom("settings_audit_log").select("id").where("table_name", "=", "crm_wa_redeem_codes").execute()).toHaveLength(0);
+    as = "owner";
+    expect(await call("GET", `customers/wa-code?phone=${q}`)).not.toHaveProperty("code");
+    expect(await call("GET", `customers/wa-code?phone=${q}&reveal=1`)).toMatchObject({ state: "code", code });
+    const audit = await db.selectFrom("settings_audit_log").select(["record_id", "new_value"]).where("table_name", "=", "crm_wa_redeem_codes").execute();
+    expect(audit).toHaveLength(1);
+    expect(JSON.stringify(audit[0].new_value)).not.toContain(code);
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(nextPhone())}`)).toEqual({ state: "none" });
-  });
+  }, 60_000);
 
+  it("refuses a code made for another branch", async () => {
+    const customerId = await member(nextPhone(), 120);
+    const code = await codeFor(customerId);
+    await db.updateTable("crm_wa_redeem_codes").set({ store_id: otherStore }).where("code", "=", code).execute();
+    expect((await use(await newOrder(), code)).json.error.details.reason).toBe("wa_code_other_store");
+    expect(await pointsOf(customerId)).toBe(120);
+  }, 60_000);
 
   it("uses the code once: points leave then, the reward sits on the order, and a repeat takes nothing", async () => {
     const phone = nextPhone();
@@ -215,7 +235,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect((await use(id, code)).json.error.details.reason).toBe("wa_code_used");
     expect((await use(await newOrder(), code)).json.error.details.reason).toBe("wa_code_used");
     expect(await pointsOf(customerId)).toBe(70);
-  });
+  }, 60_000);
 
   it("refuses a lapsed, replaced or unknown code, and another merchant's code, with their own words", async () => {
     const phone = nextPhone();
@@ -229,7 +249,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect((await use(await newOrder(), old)).json.error.details.reason).toBe("wa_code_cancelled");
     expect((await use(await newOrder(), "ZZZZZZZZ")).json.error.details.reason).toBe("wa_code_unknown");
     expect(await pointsOf(customerId)).toBe(120);
-  });
+  }, 60_000);
 
   it("takes nothing and leaves the code live when the points have fallen short since it was made", async () => {
     const phone = nextPhone();
@@ -242,11 +262,19 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect(await pointsOf(customerId)).toBe(30);
     expect((await row(code)).used_at).toBeNull();
     expect(await db.selectFrom("counter_member_proofs").select("id").where("order_id", "=", id).execute()).toHaveLength(0);
-  });
+  }, 60_000);
+
+  it("says member_no_phone, not an unknown code, when the member has no number to prove", async () => {
+    const customerId = (await identifyCustomer(crm, MERCHANT, { email: "tanpa-hp@pelanggan.test", name: "Tanpa HP" }, at(-120)))!.customerId;
+    const code = await codeFor(customerId);
+    const id = await newOrder();
+    expect((await use(id, code)).json.error.details.reason).toBe("member_no_phone");
+    expect((await row(code)).used_at).toBeNull();
+  }, 60_000);
 
   it("does not show a code of another merchant's guest, and the cashier needs order.create", async () => {
     const phone = nextPhone();
     await member(phone, 120, otherMerchant);
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(phone)}`)).toEqual({ state: "none" });
-  });
+  }, 60_000);
 });

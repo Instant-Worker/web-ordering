@@ -237,7 +237,7 @@ route("GET", "customers/lookup", async (env, _params, { device, actor }) =>
   ok(await lookupCustomer(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
 );
 route("GET", "customers/wa-code", async (env, _params, { device, actor }) =>
-  ok(await lookupWaCode(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
+  ok(await lookupWaCode(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now, env.url.searchParams.get("reveal") === "1")),
 );
 // The same panel on a table bill (#611, ADR-081): one number, one proof and one voucher per payment.
 for (const [prefix, target] of [

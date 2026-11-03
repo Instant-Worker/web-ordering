@@ -48,6 +48,7 @@ function newCode(): string {
 }
 
 interface View {
+  storeId: string;
   mode: "points" | "stamps";
   branch: string;
   points: number;
@@ -63,7 +64,7 @@ async function viewOf(ctx: Ctx, member: Member): Promise<View | null> {
   if (!loyalty.member) return null;
   const names = ctx.names ? await ctx.names(member.merchantId) : undefined;
   const branch = await senderNameForCustomer(crm(trx), member.merchantId, member.customerId, names);
-  return { mode: loyalty.mode === "stamps" ? "stamps" : "points", branch, points: loyalty.member.points, rewards: loyalty.member.rewards };
+  return { storeId, mode: loyalty.mode === "stamps" ? "stamps" : "points", branch, points: loyalty.member.points, rewards: loyalty.member.rewards };
 }
 
 const lines = (rewards: readonly GuestReward[]) => rewards.map((r) => ({ name: r.name, cost: r.pointsCost }));
@@ -192,7 +193,7 @@ async function createCode(ctx: Ctx, member: Member, programId: string): Promise<
     const code = newCode();
     const row = await trx
       .insertInto("crm_wa_redeem_codes")
-      .values({ merchant_id: member.merchantId, customer_id: member.customerId, program_id: programId, channel_id: channel.channelId, code, points_cost: reward.pointsCost, expires_at: expiresAt, created_at: now })
+      .values({ merchant_id: member.merchantId, customer_id: member.customerId, program_id: programId, store_id: view.storeId, channel_id: channel.channelId, code, points_cost: reward.pointsCost, expires_at: expiresAt, created_at: now })
       .onConflict((oc) => oc.columns(["merchant_id", "code"]).doNothing())
       .returning("id")
       .executeTakeFirst();

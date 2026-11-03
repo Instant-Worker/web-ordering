@@ -12,7 +12,7 @@ import { readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { checkVoucher, computeDiscount, getVoucherProgram, holdVoucherForOrder, redeemReward, VOUCHER_HELD_MESSAGE } from "@/server/crm/vouchers";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import type { DB } from "@/server/db/types";
+import type { DB, Json } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { lockKey, requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
@@ -1093,19 +1093,20 @@ export const WA_CODE_REFUSAL = {
   wa_code_used: "Kode ini sudah dipakai.",
   wa_code_cancelled: "Kode ini sudah diganti dengan kode yang lebih baru. Minta tamu menunjukkan yang terbaru.",
   wa_code_expired: "Kode sudah hangus. Minta tamu mengirim TUKAR lagi.",
+  wa_code_other_store: "Kode ini dibuat untuk cabang lain. Minta tamu mengirim TUKAR dari cabang ini.",
 } as const;
 
 export type WaCodeLookup =
   | { state: "off" }
   | { state: "none" }
-  | { state: "code"; code: string; reward: string; pointsCost: number; expiresAt: string; expired: boolean };
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: boolean };
 
 /**
  * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
  * that is neither used nor replaced: live, or lapsed up to an hour ago so "hangus" can be said. A number with no
  * member and a member with no code answer the same "none". Rate limited as the lookup is.
  */
-export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, rawPhone: unknown, now: Date): Promise<WaCodeLookup> {
+export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, rawPhone: unknown, now: Date, reveal = false): Promise<WaCodeLookup> {
   requirePermission(actor, "order.create");
   const phone = phoneOf(rawPhone);
   if (!(await liveProgram(db, device.merchantId))) return { state: "off" };
@@ -1115,7 +1116,7 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
   const row = await crm(db)
     .selectFrom("crm_wa_redeem_codes as w")
     .innerJoin("crm_voucher_programs as p", (join) => join.onRef("p.id", "=", "w.program_id").onRef("p.merchant_id", "=", "w.merchant_id"))
-    .select(["w.code", "w.points_cost", "w.expires_at", "p.name"])
+    .select(["w.id", "w.code", "w.points_cost", "w.expires_at", "p.name"])
     .where("w.merchant_id", "=", device.merchantId)
     .where("w.customer_id", "=", customerId)
     .where("w.used_at", "is", null)
@@ -1124,7 +1125,28 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
     .orderBy("w.created_at", "desc")
     .executeTakeFirst();
   if (!row) return { state: "none" };
-  return { state: "code", code: row.code, reward: row.name, pointsCost: row.points_cost, expiresAt: row.expires_at.toISOString(), expired: row.expires_at <= now };
+  // The cashier hears the code from the guest; only a manager may read it here, and each reading is audited (PM CRM option A).
+  let shown: string | undefined;
+  if (reveal) {
+    requirePermission(actor, "order.discount");
+    shown = row.code;
+    await db
+      .insertInto("settings_audit_log")
+      .values({
+        merchant_id: device.merchantId,
+        store_id: device.storeId,
+        table_name: "crm_wa_redeem_codes",
+        record_id: row.id,
+        changed_by: actor.membershipId,
+        changed_via: "system",
+        device_id: device.id,
+        old_value: null,
+        new_value: JSON.stringify({ reason: "wa_code_revealed", phone: maskPhone(phone), reward: row.name }) as unknown as Json,
+        created_at: now,
+      })
+      .execute();
+  }
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost, expiresAt: row.expires_at.toISOString(), expired: row.expires_at <= now };
 }
 
 /**
@@ -1151,11 +1173,12 @@ export async function redeemWaCode(ctx: CounterContext, input: { orderId: string
   if (row.used_at) throw refuseWith("wa_code_used");
   if (row.cancelled_at) throw refuseWith("wa_code_cancelled");
   if (row.expires_at <= now) throw refuseWith("wa_code_expired");
+  if (row.store_id && row.store_id !== device.storeId) throw refuseWith("wa_code_other_store");
   const order = await orderAtStore(db, device, input.orderId);
   const member = await activeMember(db, device.merchantId, row.customer_id);
   if (!member) throw new CounterError("not_found", "Pelanggan tidak ditemukan.", { reason: "member_gone" });
   const phone = await memberPhone(db, device.merchantId, row.customer_id);
-  if (!phone) throw new CounterError("unprocessable", "Pelanggan ini belum punya nomor HP.", { reason: "wa_code_unknown" });
+  if (!phone) throw new CounterError("unprocessable", "Pelanggan ini belum punya nomor HP.", { reason: "member_no_phone" });
   if (order.customer_phone !== phone) {
     const voucher = await voucherOwnsNumber(db, device, [order.id], now);
     if (voucher) throw voucher;

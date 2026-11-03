@@ -16,6 +16,8 @@ CREATE TABLE crm_wa_redeem_codes (
   merchant_id   uuid NOT NULL REFERENCES merchants(id),
   customer_id   uuid NOT NULL,
   program_id    uuid NOT NULL,
+  -- The branch whose rewards the guest was shown; the till (part d2) checks the code against it.
+  store_id      uuid REFERENCES stores(id),
   channel_id    uuid REFERENCES whatsapp_channels(id),
   -- 8 characters without 0, 1, I, O.
   code          text NOT NULL CHECK (code ~ '^[A-HJ-NP-Z2-9]{8}$'),
@@ -23,7 +25,7 @@ CREATE TABLE crm_wa_redeem_codes (
   points_cost   integer NOT NULL CHECK (points_cost > 0),
   expires_at    timestamptz NOT NULL,
   used_at       timestamptz,
-  used_order_id uuid,
+  used_order_id uuid REFERENCES orders(id) ON DELETE SET NULL,
   cancelled_at  timestamptz,
   created_at    timestamptz NOT NULL DEFAULT now(),
   CHECK (used_at IS NULL OR cancelled_at IS NULL),
