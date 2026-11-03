@@ -6,6 +6,7 @@ import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes, voucherVariables } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
+import { waGuardConfig } from "@/server/crm/wa-guard";
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { STYLE_LABELS, listStyleTexts, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
 import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, suggestionBothReach, type Suggestion } from "@/server/crm/suggestions";
@@ -35,6 +36,8 @@ function outgoingSubject(subject: string | null, vars: Record<string, string>): 
  * everyone who reads CRM. At most three. Ready promos are merchant-wide, so staff limited to some
  * stores see only the ratings card, counted in their stores.
  */
+const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
+
 export async function loadReadyCards(slug: string, access: MerchantAccess, storeScope: StoreScope, now = new Date()): Promise<ReadyCards> {
   const db = getDb();
   // The last 7 Jakarta days, today included: the same whole days the feedback page's filter shows.
@@ -151,6 +154,7 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
     cards: cards.slice(0, 3),
     whatsAppReady,
     bothOff,
+    emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     feedbackHref: `/admin/m/${slug}/crm/feedback?rating=low&from=${fromDay}`,
   };
 }

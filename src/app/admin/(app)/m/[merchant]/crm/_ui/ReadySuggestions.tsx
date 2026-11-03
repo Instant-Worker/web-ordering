@@ -5,6 +5,7 @@ import { ResultMessage } from "./ResultMessage";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
 import { useSendToast } from "./SendToast";
+import { promoEmailWindowNote } from "../_lib/promo-send-block";
 import { WhatsAppFilled } from "./WhatsAppText";
 
 /** A piece of a message preview; `filled` pieces are highlighted. */
@@ -40,6 +41,8 @@ export interface ReadyCards {
   whatsAppReady: boolean;
   /** Why "WhatsApp dan email" cannot send now (a channel is not connected), or null. */
   bothOff: string | null;
+  /** The hours promo email goes out (T5 of QA on #768), said on the sheet when email is chosen. */
+  emailHours: { from: string; to: string };
   /** The feedback page filtered to the low ratings the ratings card counts. */
   feedbackHref: string;
 }
@@ -59,7 +62,8 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
   const headingId = useId();
   const toast = useSendToast(slug);
 
-  if (!data.cards.length) return null;
+  // The toast outlives the card it came from: sending the only card empties the list, and "Batalkan" must stay (QA T2 on #768).
+  if (!data.cards.length) return <>{toast.element}</>;
 
   const remind = (id: string) =>
     start(async () => {
@@ -108,10 +112,11 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
           card={open}
           whatsAppReady={data.whatsAppReady}
           bothOff={data.bothOff}
+          emailHours={data.emailHours}
           onClose={() => setOpen(null)}
-          onSent={(campaignId, audience) => {
+          onSent={(campaignId, audience, channel) => {
             setOpen(null);
-            toast.sending(campaignId, audience);
+            toast.sending(campaignId, audience, 0, channel);
           }}
         />
       )}
@@ -134,6 +139,7 @@ function PreviewSheet({
   card,
   whatsAppReady,
   bothOff,
+  emailHours,
   onClose,
   onSent,
 }: {
@@ -141,8 +147,9 @@ function PreviewSheet({
   card: Extract<ReadyCard, { kind: "promo" }>;
   whatsAppReady: boolean;
   bothOff: string | null;
+  emailHours: { from: string; to: string };
   onClose: () => void;
-  onSent: (campaignId: string, audience: number) => void;
+  onSent: (campaignId: string, audience: number, channel: "whatsapp" | "both") => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -174,7 +181,7 @@ function PreviewSheet({
     start(async () => {
       setError(null);
       const result = await sendReadySuggestion(slug, { suggestionId: card.id, style: chosen.key.split(".").pop()!, creationKey, channel: both ? "both" : "whatsapp" });
-      if (result.ok) onSent(result.campaignId, result.audience);
+      if (result.ok) onSent(result.campaignId, result.audience, both ? "both" : "whatsapp");
       else setError(result.error);
     });
 
@@ -234,6 +241,9 @@ function PreviewSheet({
             </label>
           </fieldset>
         )}
+        {!sheet.both && bothOff && (
+          <p className="admin-muted crm-sheet-note">Kirim lewat WhatsApp dan email belum tersedia. {bothOff}</p>
+        )}
         <div className="crm-sheet-preview">
           {both && <p className="admin-muted crm-sheet-note">Lewat WhatsApp</p>}
           {both && sheet.both!.whatsapp === 0 ? (
@@ -268,7 +278,7 @@ function PreviewSheet({
         </div>
         {both && (
           <p className="admin-muted crm-sheet-note">
-            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama.
+            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama. {promoEmailWindowNote(emailHours)}
           </p>
         )}
         {/* The note counts WhatsApp's way (a number); "WhatsApp dan email" has its own count above. */}

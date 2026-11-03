@@ -9,12 +9,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const readySendState = vi.fn(async (): Promise<{ ok: true; state: string; recipients: number }> => ({ ok: true, state: "waiting", recipients: 0 }));
 const sendReadySuggestion = vi.fn<(slug: string, input: Record<string, unknown>) => Promise<{ ok: true; campaignId: string; audience: number }>>(async () => ({ ok: true, campaignId: "k", audience: 3 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/app/admin/(app)/m/[merchant]/crm/suggestion-actions", () => ({
   sendReadySuggestion,
   switchOnReminder: vi.fn(),
-  readySendState: vi.fn(async () => ({ ok: true, state: "waiting", recipients: 0 })),
+  readySendState,
   cancelReadySend: vi.fn(),
 }));
 vi.mock("@/app/admin/(app)/m/[merchant]/crm/promo-actions", () => ({ readPromoSentence: vi.fn(), sendQuickPromo: vi.fn() }));
@@ -137,6 +138,7 @@ const sheetCards = (over: { both?: { audience: number; whatsapp: number; email: 
   ],
   whatsAppReady: true,
   bothOff: over.bothOff ?? null,
+  emailHours: { from: "09.00", to: "20.00" },
   feedbackHref: "/f",
 });
 
@@ -249,5 +251,44 @@ describe("form kampanye lewat WhatsApp dan email", () => {
     expect(host.querySelector<HTMLInputElement>('input[value="later"]')!.disabled).toBe(true);
     expect(host.querySelector<HTMLInputElement>('input[value="draft"]')!.disabled).toBe(false);
     expect(host.textContent).toContain("Email belum tersambung.");
+  });
+});
+
+describe("saran harian: catatan setelah QA #768", () => {
+  it("names the hours of the email when both is chosen (T5)", async () => {
+    const { radio, click } = await sheet(sheetCards());
+    expect(document.body.textContent).not.toContain("Promo email keluar pukul");
+    await click(radio("WhatsApp dan email"));
+    expect(document.body.textContent).toContain("Promo email keluar pukul 09.00–20.00");
+  });
+
+  it("says why 'Kirim lewat' is missing while a channel cannot send (T4)", async () => {
+    const off = "Promo email belum bisa dikirim: tautan berhenti langganan belum diatur. Hubungi tim Servana.";
+    await sheet(sheetCards({ both: null, bothOff: off }));
+    expect(document.body.textContent).toContain(`Kirim lewat WhatsApp dan email belum tersedia. ${off}`);
+    expect(document.body.textContent).not.toContain("Kirim lewat WhatsApp dan email belum tersedia. null");
+  });
+
+  it("gives the toast the channel sent (T1)", async () => {
+    const { button, radio, click } = await sheet(sheetCards());
+    await click(radio("WhatsApp dan email"));
+    await click(button("Kirim ke 3 orang")!);
+    // The sheet closes and the toast says it is sending, with its undo.
+    expect(document.body.textContent).toContain("Batalkan");
+    // Once the first message goes, the toast names both channels, not WhatsApp alone (T1).
+    readySendState.mockResolvedValue({ ok: true, state: "sent", recipients: 3 });
+    await act(async () => { await new Promise((r) => setTimeout(r, 2_700)); });
+    expect(document.body.textContent).toContain("Mulai dikirim lewat WhatsApp dan email ke");
+    readySendState.mockResolvedValue({ ok: true, state: "waiting", recipients: 0 });
+  });
+
+  it("keeps the toast when the only card goes (T2)", async () => {
+    const { ReadySuggestions } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/ReadySuggestions");
+    const { button, click } = await sheet(sheetCards());
+    await click(button("Kirim ke 2 orang")!);
+    expect(document.body.textContent).toContain("Batalkan");
+    // The refresh empties the list (the card was the only one): the toast stays.
+    await act(async () => root!.render(createElement(ReadySuggestions, { slug: "nostro", data: { ...sheetCards(), cards: [] } as never })));
+    expect(document.body.textContent).toContain("Batalkan");
   });
 });
