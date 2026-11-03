@@ -435,7 +435,7 @@ Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, 
 | #663 | Temuan minor QA halaman tamu: kontras deskripsi menu habis (#661), nama tombol bahasa (#661, #668), `/bill` dengan QR mati memakai kalimat QR tidak aktif (#662). Tanpa migrasi | digabung 28 Okt 2026 | merged | Tinggal uji prod QA. Sisa axe: `button.dish-row__open` masih ditandai, belum diperbaiki |
 | #634 | Struk bill meja (Closes #598), temuan minor struk WA dan `crm:seed-demo` (Refs #595), kartu kosong CRM untuk Manajer baca-saja (Closes #627), sisa ajakan di Ringkasan dan Poin & hadiah (Closes #641). Tanpa migrasi | digabung 28 Okt 2026 | merged | Hermes APPROVED di `3419b319`; smoke QA menemukan M1 (teks WA bill) dan #641, diperbaiki. Tinggal uji prod QA setelah deploy; #595 butir 4 tetap di #635. #603 (Counter Android) perlu mengganti teks `table_bill` |
 
-PR terbuka per 3 Nov 2026 (semua `do-not-merge`, menunggu review): #711, #714, #715, #716, #717, #718 (kasus uji QA), #719 (tab Jual hanya untuk peran dengan `order.create`, #688), #720 (sisa QA kecil), dan PR ini.
+PR terbuka per 3 Nov 2026: #711, #714, #715, #716, #717, #718 (kasus uji QA), #719 (tab Jual hanya untuk peran dengan `order.create`, #688), #720 (sisa QA kecil), dan PR ini.
 
 Pekerjaan setengah jadi sudah di-push ke cabang terpisah:
 
