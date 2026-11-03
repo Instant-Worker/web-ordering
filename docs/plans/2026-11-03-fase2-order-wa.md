@@ -30,7 +30,7 @@ Dari owner dan PM, 3 Nov 2026 dan sebelumnya. Rencana ini tidak membukanya lagi.
 
 Bukti dari `origin/main` kecuali disebut lain.
 
-- **Satu jalur pesanan tamu.** `placeGuestOrder` (`src/server/order/place.ts:1373`) menerima slug merchant, permintaan masuk (kode toko, kanal), isi pesanan, dan satu kunci idempoten. Kunci unik per `(store_id, idempotency_key)` dijaga kunci penasihat transaksi (`place.ts:1480`); pengulangan mengembalikan pesanan yang sama (`existingOrder`). Harga dihitung ulang dari database di `prepareGuestOrder`; `totalHolds` menolak dengan `price_changed` bila total yang dilihat tamu berbeda. Batas jumlah dan kedalaman: `GUEST_LIMITS` (`place.ts:194`). Ini jalur yang dipakai pesanan WA; tidak ada jalur kedua.
+- **Satu jalur pesanan tamu.** `placeGuestOrder` (`src/server/order/place.ts:1373`) menerima slug merchant, permintaan masuk (kode toko, kanal), isi pesanan, dan satu kunci idempoten. Kunci unik per `(store_id, idempotency_key)` dijaga kunci penasihat transaksi (`place.ts:1480`); pengulangan mengembalikan pesanan yang sama (`existingOrder`). Harga dihitung ulang dari database di `prepareGuestOrder`; `totalHolds` menolak dengan `price_changed` bila total yang dilihat tamu berbeda. Batas jumlah dan kedalaman: `GUEST_LIMITS` (`place.ts:194`). Ini adalah jalur yang dipakai pesanan WA; tidak ada jalur kedua.
 - **Bayar di kasir sudah jadi.** `payment_status` = `pending` (online), `on_bill`, atau `pay_at_counter` (`place.ts:1466`). Pesanan bayar-di-kasir disimpan dengan `kitchen_awaits_payment`; dapur, stok, dan POS menunggu sampai Counter mencatat lunas penuh (kepala berkas `place.ts:57-64`, R-ORD-5-04, #442). `enqueueOrderPush` (`src/server/pos/jobs.ts`) dipanggil setelah itu, bukan dari kode pesanan.
 - **Sandbox di produksi sudah dianggap tanpa gateway.** `gateway.ts:85-87` (#336): akun sandbox pada build produksi mengembalikan `reason: "sandbox"`, dan `effectiveTiming` (`src/lib/stores/channel-rules.ts:29`) mengubah "bayar tiap pesan" jadi bayar di kasir. Jadi K2 sebagian sudah dijaga; rencana menambah saklar eksplisit di atasnya.
 - **Halaman status membuka Snap.** `OrderStatusExperience.tsx:93-98` membuka Snap dari `payment.token` untuk pesanan yang masih menunggu bayar. Tautan struk pendek `/order/<slug>/s/<kode>` (`src/server/receipts/short-links.ts`, ADR-085) mengarah ke halaman itu, jadi tautan bayar WA memakainya tanpa tabel baru. Contoh `/b/x7Kq2` di teks desain bersifat ilustrasi (diputuskan PM: tautan struk pendek).
@@ -41,6 +41,20 @@ Bukti dari `origin/main` kecuali disebut lain.
 - **Lapisan AI.** `src/server/ai/anthropic.ts` memakai SDK Anthropic dengan `tool_choice` dipaksa, URL dasar dari `AI_ANTHROPIC_BASE_URL`, dan `getMenuAssistant()` mengembalikan `null` tanpa `ANTHROPIC_API_KEY`. ADR-016 membatasi bantuan AI CRM per merchant per hari; itu batas lain dan tidak disentuh.
 - **Pesan masuk.** `whatsapp_inbound_events` menyamarkan isi selain kata kunci (`0070_whatsapp_inbound_events.sql:10`), jadi tidak cukup untuk audit pemetaan menu (R-WA-09). Router ada di cabang `feat/fase2-crm-wa-a`: `src/server/whatsapp/inbound/router.ts:234-238` sudah menyisakan tempat untuk perintah order dan agen. Bagian itu belum di `main`.
 - **Tidak ada** modul WhatsApp untuk order, tabel draf, kuota AI, atau kode toko di teks awal di `main`.
+
+## Lampiran: sumber di luar repo dan kriteria terima
+
+Berkas spek tidak ada di repo. Ia ada di folder bersama proyek, `/mnt/project-files/servana-fase2/` (`01-order-whatsapp-agen-ai.md`, `03-jawaban-pm-untuk-qa.md`, `jawaban-order-wa.md`), dan teks balasan di `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md`. Agar tinjauan tidak butuh akses itu, kriteria terima yang menjadi dasar rencana disalin ringkas:
+
+1. Dari pesan pertama sampai tautan bayar, pesanan sederhana (2 item tanpa kustomisasi wajib) selesai dalam 6 pesan atau kurang.
+2. Pesanan dengan kustomisasi wajib tidak pernah masuk tanpa pilihan wajib dan tidak pernah melebihi `max`.
+3. 100 persen angka di ringkasan sama dengan total pesanan di database; tidak ada float.
+4. Pesanan WA lunas muncul di Counter lewat jalur yang sama dengan pesanan web tanpa ketik ulang, dan terkirim ke POS sekali (kunci idempotensi).
+5. Kasus penolakan lulus: item habis, toko tutup, harga berubah antara ringkasan dan bayar, pesan di luar topik, upaya manipulasi harga, tamu minta staf.
+6. Dengan AI tidak tersedia, tamu tetap mendapat tautan menu web.
+7. Uji produksi hanya dengan nomor 087832132821, tanpa uang sungguhan.
+
+Prinsip spek yang tidak boleh dilanggar: AI tidak memegang fakta (menu, harga, ketersediaan, aturan kustomisasi dibaca server; tidak menjawab alergi atau bahan); pembayaran di halaman bayar yang sama dengan web dan lunas hanya dari notifikasi Midtrans terverifikasi; keranjang bukan reservasi; tamu bicara lebih dulu dan tidak ada promo di obrolan pesanan. Aturan R-WA-01 sampai R-WA-18 dirujuk berdasarkan nomor di seluruh rencana; angka kuota (R-WA-06) dan keputusan PM terbaru ada di bagian "Keputusan owner" dan "Keputusan PM ordering".
 
 ## Principles that apply
 
@@ -234,7 +248,7 @@ PostgreSQL nyata untuk semua suite DB (T6), data berbentuk Nostro (T5), tes penj
 13. **Pesanan uji.** Nomor pelanggan uji menghasilkan pesanan `is_test`: tidak ada di laporan, CRM, stok, atau POS.
 14. **Satu pintu keluar dan sesi 24 jam.** Pemindai `wa-single-exit` mencakup modul baru; tidak ada balasan bila pesan masuk terakhir lebih dari 24 jam; struk tetap keluar.
 15. **Migrasi.** Lulus di basis data kosong dan salinan berisi; CHECK yang dilebarkan tidak menolak baris lama; nilai di luar daftar ditolak.
-16. **Set evaluasi model (bukan gerbang CI).** 40 kalimat tamu (`tests/fixtures/wa-order/utterances.json`, menu Nostro) dijalankan atas permintaan dengan kunci asli lewat satu skrip npm, mencatat ketepatan pemetaan dan token. Dipakai sebelum peluncuran dan tiap mengganti model.
+16. **Set evaluasi model (bukan gerbang CI).** 40 kalimat tamu (`tests/fixtures/wa-order/utterances.json`, menu Nostro) dijalankan atas permintaan dengan kunci asli lewat skrip `npm run test:wa-order-eval` (ditambahkan di `package.json` oleh bagian (c); tidak masuk `npm run check` dan CI), mencatat ketepatan pemetaan dan token. Dipakai sebelum peluncuran dan tiap mengganti model. Dokumentasinya tugas bagian (c): satu paragraf di bagian Verification rencana ini dan satu baris di `docs/principles/testing.md` ("tes yang memanggil layanan berbayar tidak masuk CI; jalankan lewat skrip sendiri").
 
 ## Definition of Done
 
@@ -250,7 +264,7 @@ PostgreSQL nyata untuk semua suite DB (T6), data berbentuk Nostro (T5), tes penj
 
 ## Verification
 
-`npm run check` di tiap bagian; suite DB yang disentuh (tes pesanan tamu, `tests/openwa-inbound.test.ts`, `tests/whatsapp-router.test.ts` setelah CRM a, tes struk dan WA, tes POS dan Counter yang ada, `tests/form-fields.test.ts` untuk layar yang disentuh); tangkapan layar 390 px untuk pengaturan, kartu staf, dan layar nomor; uji produksi satu kali per bagian yang terlihat tamu atau staf, dengan 087832132821 saja, jalur kasir, tanpa uang sungguhan. Tautan Snap hanya diuji di dev dan CI (K2).
+`npm run check` di tiap bagian; `npm run test:wa-order-eval` (bagian (c), atas permintaan, memanggil model sungguhan, bukan gerbang CI); suite DB yang disentuh (tes pesanan tamu, `tests/openwa-inbound.test.ts`, `tests/whatsapp-router.test.ts` setelah CRM a, tes struk dan WA, tes POS dan Counter yang ada, `tests/form-fields.test.ts` untuk layar yang disentuh); tangkapan layar 390 px untuk pengaturan, kartu staf, dan layar nomor; uji produksi satu kali per bagian yang terlihat tamu atau staf, dengan 087832132821 saja, jalur kasir, tanpa uang sungguhan. Tautan Snap hanya diuji di dev dan CI (K2).
 
 ## Rollout
 
