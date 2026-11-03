@@ -893,6 +893,17 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **Tests.** `tests/short-links.test.ts`: codes are 12 base62 characters and cover the whole alphabet; one order and one receipt row each keep their code across calls and under parallel calls; the code leads to the old status page or token page only under its own merchant; malformed, unknown and gone codes resolve to nothing; the route answers a 302 to the status page, uncached, and the same redirect for every code that cannot be opened; past 30 misses an address gets that answer for a real code too, while another address still opens it, and only misses are counted; the old status page and token page routes still exist and the status page still opens the order id of an old link; a row naming another order's receipt opens nothing; requests with no readable address are not limited or counted. `tests/short-link-page.test.ts`: the page's text, `role="status"`, the "Lihat menu" link, and no ordering chrome. `tests/wa-receipts-flow.test.ts`: the struk text carries the short link word for word for the cashier's struk, the web order's and the table bill's, and a resend carries the same link; with the table renamed away during a real relay tick and a real cashier's command, the struk still goes with the full link, the failure is reported, and the next struk after the table is back carries a short link again.
 - **Numbering.** Main was at migration 0105 and ADR-084, with no open PR. This takes 0106 and ADR-085.
 
+### ADR-086: STOP SEMUA on WhatsApp turns off account messages too; BERHENTI stays promo-only
+
+**Status:** accepted (PM CRM, 2026-10-28, issue #625; the storage was left to the engineer). Migrations 0108 and 0109. Extends ADR-071 and ADR-072 (BERHENTI).
+
+- **Keyword.** "STOP SEMUA" (case, spaces and punctuation ignored) withdraws promo consent as BERHENTI does, at every merchant where the number is a customer, and also stops account messages (struk, points, level). The one reply is the PM's fixed text: "Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta." BERHENTI, STOP and STOP PROMO still stop promos only and leave account messages alone.
+- **Storage.** A consent row with `purpose = 'account'`, `channel = 'whatsapp'`, `granted = false`, `source = 'unsubscribe'`, written beside the promo withdrawal. There is no granted row: account messages go out unless the guest stopped them. This reuses the consent history and the `crm_current_consents` view instead of a new column, so the record shows when the guest stopped. The purpose check on `crm_consents` is widened in 0108 (NOT VALID) and validated in 0109, as in 0101 and 0102.
+- **Where it holds.** `enqueueMessage` suppresses a WhatsApp account message as `no_consent`, and `sendBlockedReason` checks again just before sending, so a message already queued is held too. Email is unaffected.
+- **Verification codes.** A code is sent straight to the guest and never queued, so it still arrives after STOP SEMUA.
+- **Not covered.** Turning account messages back on has no path yet; a guest who wants them again asks the cashier, and Studio can record a granted 'account' row later.
+- **Numbering.** Takes migrations 0108 and 0109 and ADR-086; PR for #712, #630 and #612 takes 0107. Check main before merging.
+
 ## Delivery roadmap
 
 ### Phase 0 — Alignment and access

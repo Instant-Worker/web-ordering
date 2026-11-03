@@ -137,18 +137,31 @@ export function withStopLine(body: string): string {
 }
 
 const STOP_WORDS = new Set(["BERHENTI", "STOP", "STOP PROMO"]);
+const STOP_ALL_WORDS = new Set(["STOP SEMUA"]);
 
-/** Whether a guest's reply asks to stop promos: the keyword alone, give or take case, spaces, punctuation and emoji. */
-export function isStopKeyword(text: string): boolean {
-  const words = text
+function keywordOf(text: string): string {
+  return text
     .normalize("NFKC")
     .toUpperCase()
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .trim()
     .split(/\s+/)
     .join(" ");
-  return STOP_WORDS.has(words);
 }
+
+/** Whether a guest's reply asks to stop promos (and, for STOP SEMUA, account messages too): the keyword alone, give or take case, spaces, punctuation and emoji. */
+export function isStopKeyword(text: string): boolean {
+  const words = keywordOf(text);
+  return STOP_WORDS.has(words) || STOP_ALL_WORDS.has(words);
+}
+
+/** STOP SEMUA: promos and account messages stop; only a verification code the guest asks for still comes (#625). */
+export function isStopAllKeyword(text: string): boolean {
+  return STOP_ALL_WORDS.has(keywordOf(text));
+}
+
+/** The one reply to STOP SEMUA (PM text, #625). */
+export const STOP_ALL_REPLY = "Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta.";
 
 /** The one reply to BERHENTI (system text), naming every merchant whose promos stopped. */
 export function stopReply(senders: string | readonly string[]): string {

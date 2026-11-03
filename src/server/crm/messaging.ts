@@ -445,6 +445,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     if (blocked) return suppress(blocked);
   }
 
+  if (await accountMessagesStopped(trx, input.merchantId, input.customerId, template.channel, template.purpose)) return suppress("no_consent");
   if (optIn) {
     const consent = await trx
       .selectFrom("crm_current_consents")
@@ -1779,6 +1780,20 @@ export interface EmailDispatch {
   testList?: TestListLookup;
 }
 
+/** The guest replied STOP SEMUA on WhatsApp: account messages (receipts, points, levels) are held (#625). */
+async function accountMessagesStopped(db: CrmConn, merchantId: string, customerId: string, channel: string, purpose: string): Promise<boolean> {
+  if (channel !== "whatsapp" || purpose !== "transactional") return false;
+  const row = await db
+    .selectFrom("crm_current_consents")
+    .select("granted")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("channel", "=", "whatsapp")
+    .where("purpose", "=", "account")
+    .executeTakeFirst();
+  return row !== undefined && !row.granted;
+}
+
 /**
  * Why a queued message may no longer go out, checked again just before sending (#535): consent can be
  * withdrawn, and an address can bounce or complain, after the message was queued.
@@ -1820,6 +1835,7 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!voucher || voucher.status !== "active" || voucher.expires_at <= now) return "voucher_unavailable";
   }
+  if (await accountMessagesStopped(db, message.merchant_id, message.customer_id, message.channel, message.purpose)) return "no_consent";
   if (optIn) {
     const consent = await db
       .selectFrom("crm_current_consents")
