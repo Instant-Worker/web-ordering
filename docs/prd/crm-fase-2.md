@@ -123,7 +123,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Bagian a merged 3 Nov 2026 |
 | Progres kode | Selesai | PR #761 (Refs #745) merged 3 Nov 14:01 UTC, merge commit `d84210bc`: tabel `whatsapp_channels`, `resolveChannel`, router `inbound/router.ts`, `wa-stop.ts`; migrasi 0114 dan 0115; ADR-091. Rencana #760 merged (`fbd8f83b`). |
-| Unit test | Ada | `tests/whatsapp-router.test.ts` (14 tes) di main; suite penuh 3.941 lulus saat PR dibuka; guard dirusak dan terbukti gagal. |
+| Unit test | Ada | `tests/whatsapp-router.test.ts` (17 tes) di main; suite penuh 3.941 lulus saat PR dibuka; guard dirusak dan terbukti gagal. |
 | Automation / E2E | Belum | Tidak ada. Webhook diuji lewat HMAC sintetis, bukan OpenWA nyata. |
 | QA manual | Sebagian | Smoke #761 (`/mnt/project-files/servana-qa/laporan/smoke-761.md`): 177 dari 177 pemeriksaan lulus. Batas bukti: fixture OpenWA asli (grup, `session.status`, LID) belum ada; bentuk itu sintetis (asumsi A1, A2, A4, A5 ADR-091); kriteria 10 belum terbukti. STU-19: 64 kasus. |
 | Desain (Figcraft) | N/A | Tanpa UI baru. |
