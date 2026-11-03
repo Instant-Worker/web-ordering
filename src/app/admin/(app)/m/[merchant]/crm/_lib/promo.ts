@@ -23,6 +23,7 @@ import { withUnconfirmedEmail, withoutPromoConsent } from "@/server/crm/audience
 import { getDb } from "@/server/db/client";
 import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
+import { numberView } from "@/server/whatsapp/choose-sender";
 
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
 
@@ -85,6 +86,8 @@ export interface PromoScreen {
   /** A first name from the merchant's customers for the preview, and the sender name. */
   sample: { nama: string; cabang: string };
   whatsAppReady: boolean;
+  /** The merchant's own number is down and Servana's carries its promos: Studio says so (D13). */
+  sharedNumber: boolean;
   /** Why email promos cannot go now (`promoChannelOff`), or null (#605). */
   emailOff: string | null;
   /** The promo send hours email keeps too (ADR-082), as Studio writes them. */
@@ -205,6 +208,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
+    sharedNumber: (await numberView(db, merchantId, now, process.env)).fellBack,
     emailOff: promoChannelOff("email"),
     emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     sendWindow: await promoSendWindow(crm, now),

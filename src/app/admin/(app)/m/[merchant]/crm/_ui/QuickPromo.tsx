@@ -10,6 +10,7 @@ import { voucherVariables } from "@/lib/crm/reward-sentence";
 import { withoutMissingVoucher, withoutRepeatedKak } from "@/lib/crm/fill-message";
 import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject, quotedWords, wordNoun } from "@/lib/crm/style-text";
 import type { PromoScreen } from "../_lib/promo";
+import { SHARED_NUMBER_NOTE } from "../_lib/campaign-status";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { WhatsAppFilled } from "./WhatsAppText";
@@ -270,6 +271,12 @@ export function QuickPromo({
       {!email && !screen.whatsAppReady && (
         <p className="crm-promo-warn" role="note">
           Pesan belum bisa terkirim: WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.
+        </p>
+      )}
+
+      {!email && screen.sharedNumber && (
+        <p className="crm-hint" role="note">
+          {SHARED_NUMBER_NOTE}
         </p>
       )}
 
