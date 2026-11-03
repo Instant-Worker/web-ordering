@@ -226,7 +226,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(created).toBe(true);
     expect(placed).toMatchObject({ status: "placed", paymentStatus: "pay_at_counter", channel: "takeaway", tableCode: null, grandTotal: quote.grandTotal });
     expect(placed.orderNo).toMatch(/\d{3}$/);
-    expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"] });
+    expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"], optionQtys: [1, 1, 2, 1] });
     // Paid at the counter: nothing reaches the kitchen, stock or ingredients until Counter has the money (#442).
     expect(kitchen.calls).toEqual([]);
 

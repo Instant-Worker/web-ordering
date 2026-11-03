@@ -3,6 +3,7 @@
  * instead ("must the guest choose?" and "one or several?"); these helpers translate both ways and
  * say the result in words, the same way in Studio and on the guest menu.
  */
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
 export const SELECTION_LIMIT = 50;
 
@@ -80,20 +81,22 @@ export function guestRuleHint(min: number, max: number, copy: GuestRuleCopy): st
 export interface PricedGroup {
   minSelect: number;
   maxSelect: number;
-  options: { priceDelta: number }[];
+  /** `maxQty` is how many times one portion may take the option; absent means once (#447). */
+  options: { priceDelta: number; maxQty?: number }[];
 }
 
 /**
  * The cheapest and the dearest a guest can pay for one of the dish, from its base price and the
  * first level of choices: required picks take the cheapest (or dearest) options, and optional picks
- * are added only when they lower (or raise) the price. Choices nested inside an option and ordering
- * one option several times are left out, so the dearest price is a floor for those menus.
+ * are added only when they lower (or raise) the price. An option may be taken as often as its `maxQty`
+ * says, up to the group's maximum (#526). Choices nested inside an option are left out, so the dearest
+ * price is a floor for those menus.
  */
 export function priceRange(basePrice: number, groups: readonly PricedGroup[]): { min: number; max: number } {
   let min = basePrice;
   let max = basePrice;
   for (const group of groups) {
-    const deltas = group.options.map((o) => o.priceDelta);
+    const deltas = group.options.flatMap((o) => Array.from({ length: Math.min(GUEST_OPTION_QTY_MAX, Math.max(1, o.maxQty ?? 1)) }, () => o.priceDelta));
     const take = Math.min(group.maxSelect, deltas.length);
     const must = Math.min(group.minSelect, take);
     const low = [...deltas].sort((a, b) => a - b);

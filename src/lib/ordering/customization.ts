@@ -169,9 +169,9 @@ export function optionTree(selected: readonly SelectedModifierOption[]): SentOpt
 
 /**
  * A placed order's option names as picks `PickedOptions` can draw: `parents[i]` is the index of the
- * option the i-th one was picked under, null at level 1. Ids are positions; only the shape matters.
+ * option the i-th one was picked under, null at level 1; `qtys[i]` is how often it was taken (#526). Ids are positions; only the shape matters.
  */
-export function placedPicks(names: readonly string[], parents: readonly (number | null)[] | undefined): SelectedModifierOption[] {
+export function placedPicks(names: readonly string[], parents: readonly (number | null)[] | undefined, qtys?: readonly number[]): SelectedModifierOption[] {
   const pathOf = (index: number, seen = new Set<number>()): string[] => {
     const parent = parents?.[index] ?? null;
     if (parent === null || seen.has(parent) || parent < 0 || parent >= names.length) return [];
@@ -187,6 +187,7 @@ export function placedPicks(names: readonly string[], parents: readonly (number 
       modifierOptionName: name,
       priceDeltaRupiah: 0,
       ...(path.length ? { parentOptionIds: path } : {}),
+      ...((qtys?.[index] ?? 1) > 1 ? { quantity: qtys![index] } : {}),
     };
   });
 }

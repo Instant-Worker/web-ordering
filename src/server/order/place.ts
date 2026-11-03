@@ -576,6 +576,11 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
           options: options.map((o) => o.name_snapshot),
           // Display only: which option each one was picked under, so nested picks read nested (#364).
           optionParents: options.map((o) => (o.parent_order_item_id ? (indexOf.get(o.parent_order_item_id) ?? null) : null)),
+          // How many of the option one unit of its parent takes: a stored quantity counts every dish on the line (#526).
+          optionQtys: options.map((o) => {
+            const parentQty = o.parent_order_item_id === item.id ? item.qty : (options.find((p) => p.id === o.parent_order_item_id)?.qty ?? item.qty);
+            return Math.max(1, Math.round(o.qty / Math.max(parentQty, 1)));
+          }),
           note: item.note,
           en: hasEnglish
             ? { name: item.name_en ?? item.name_snapshot, options: options.map((o) => o.name_en ?? o.name_snapshot) }
