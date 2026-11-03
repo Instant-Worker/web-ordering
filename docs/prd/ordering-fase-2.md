@@ -55,7 +55,7 @@ Menyatukan kanal WhatsApp ke Counter yang sama dan merapikan uang. Fase ini berh
 | 3 Nov | Kuota agen AI 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen. | PM CRM atas delegasi owner |
 | 3 Nov | Pesan masuk WhatsApp tidak membuktikan pengirim (ADR-091); nomor pemesan dicatat sebagai nomor yang diketik. | PM ordering dan PM CRM |
 | 3 Nov | Pembayaran Midtrans lunas lewat cek status server tanpa notifikasi tersimpan berstatus Cocok dengan keterangan. | PM ordering |
-| 3 Nov | Batas 5 PR terbuka dicabut; tetap kelompokkan per tujuan (sekitar 2.500 baris), QA uji cepat sebelum merge dan uji prod sesudahnya. | Owner |
+| 3 Nov | Batas 5 PR terbuka dicabut; tetap kelompokkan per tujuan (sekitar 2.500 baris), PR langsung di-merge saat CI hijau dan review Hermes terbaru APPROVED; tanpa uji cepat QA sebelum merge. QA uji prod sesudah merge dan temuan jadi issue. | Owner |
 | 3 Nov | Desain baru dibuat di Figcraft; setiap PRD memuat tautan Figcraft. | Owner |
 
 ## 6. Matriks progres per fitur
