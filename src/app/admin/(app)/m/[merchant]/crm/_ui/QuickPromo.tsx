@@ -141,6 +141,8 @@ export function QuickPromo({
   const vars = varsFor(!showEmail);
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
   const emailVars = varsFor(false);
+  // Nobody to email in "WhatsApp dan email": no email preview, subject or subject warning (#756).
+  const noEmailRecipients = both && group.both.email === 0;
   const emailPreview = both ? pieces(withoutMissingVoucher(emailStyle.body, emailVars), emailVars) : preview;
   const subject = showEmail && emailStyle.subject ? pieces(emailStyle.subject, emailVars) : null;
   // The subject that goes out, not the one saved: a saved subject that names a reward is replaced at send (#676).
@@ -448,7 +450,7 @@ export function QuickPromo({
                 </>
               )}
               {/* Nobody to email: no preview or subject, which would read as if an email goes out (#756). */}
-              {both && group.both.email === 0 ? (
+              {noEmailRecipients ? (
                 <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima email.</p>
               ) : (
                 /* The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076). */
@@ -473,7 +475,7 @@ export function QuickPromo({
             </p>
           )}
         </div>
-        {showEmail && !(both && group.both.email === 0) && outgoing?.word != null && (
+        {showEmail && !noEmailRecipients && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
             {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {wordNoun(outgoing.words)} itu di Isi pesan.
           </p>

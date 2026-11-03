@@ -127,7 +127,7 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email: saran h
       const send = (emailTemplateId: string, key: string) =>
         sendSuggestion(c, menu.merchantId, { suggestionId: suggestion.id, creationKey: key, templateId: texts.whatsapp.id, emailTemplateId, name: "Ajak" }, null, NOW);
       await expect(send(theirs.id, "saran-tetangga01")).rejects.toThrow(/tidak ditemukan/);
-      await expect(send(formal.id, "saran-gayabeda01")).rejects.toThrow(/satu gaya pesan/);
+      await expect(send(formal.id, "saran-gayabeda01")).rejects.toThrow(/teks email dari gaya yang sama/);
       // Nothing was made and the suggestion is still open.
       expect((await listSuggestions(c, menu.merchantId, NOW)).some((s) => s.id === suggestion.id)).toBe(true);
     });
