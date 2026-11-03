@@ -136,6 +136,7 @@ export async function updateMemberAction(slug: string, _state: ActionState, form
     updateMember(getDb(), actor, field(formData, "membershipId"), {
       roleId: field(formData, "roleId"),
       storeIds: formData.get("allStores") === "on" ? null : all(formData, "storeIds"),
+      phone: field(formData, "phone"),
     }),
   );
 }
