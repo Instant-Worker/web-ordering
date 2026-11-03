@@ -25,7 +25,10 @@ export type WinKind = (typeof WIN_KINDS)[number];
 export type WinCondition = (typeof WIN_CONDITIONS)[number];
 export type WinPrize = (typeof WIN_PRIZES)[number];
 
-/** Orders the guest placed on their own phone. Counter, kiosk and aggregator orders do not play. */
+/**
+ * Orders the guest placed on their own phone. Counter, kiosk and aggregator orders do not play, nor does an
+ * order from WhatsApp: its number is not proven (ADR-090), so it cannot win a prize.
+ */
 export const SELF_ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table"];
 /** How long after it was placed a paid order can still play, so an old order cannot join a later campaign. */
 export const DRAW_WINDOW_HOURS = 24;

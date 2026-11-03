@@ -67,7 +67,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-01 | Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a) | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
-| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -260,9 +260,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Rencana merged, kode belum mulai |
-| Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov (`4bfa76ad`). Migrasi indikatif 0129 dan 0130 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
-| Unit test | Belum | Daftar tes di rencana bagian "Tes yang diperlukan": `applyLines`, `quote`, `placeWhatsAppOrder`, tes penjaga yang memindai daftar `source`, pesanan uji, `cancelUnpaidWaOrder`. |
+| Status keseluruhan | Berjalan | Rencana merged; kode bagian a ada di PR #807 (terbuka) |
+| Progres kode | Ada di PR | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi 0129 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`, kedua CHECK NOT VALID) dan 0130 (VALIDATE). Kode di `src/server/order/wa/` (`startWaDraft`, `applyWaLines`, `confirmWaDraft`, `cancelUnpaidWaOrder`). Semua pembaca `orders.source` diperluas; kampanye undian sengaja tidak (nomor tidak terbukti). ADR-090. |
+| Unit test | Ada di PR | `tests/wa-order-draft.test.ts` (24 tes, PostgreSQL nyata): draf satu per nomor, tanpa harga, aturan kustomisasi dan stok dari database, BENAR sekali (serentak), versi usang, harga berubah, item habis, toko tutup, kanal mati, kasir sebagai jalur satu-satunya, pesanan uji, ganti dan batal tanpa bayar dua kali, ESB hanya setelah lunas, penjaga daftar `source` dan modul tanpa Midtrans, POS atau float. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
 | QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alur dari pesan pertama sampai bayar; «Fase 2» / Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir; «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang |
@@ -287,7 +287,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Mulai bagian a setelah CRM-WA bagian b (#769) merge; bagian a (#761) sudah merge, karena router dipakai bersama.
+- Bagian b (percakapan tanpa AI) memakai `startWaDraft`, `applyWaLines` dan `confirmWaDraft` dari bagian a; kode toko dan templat balasan dari desain dibangun di sana. Draf bagian a belum punya `channel_id` dan status `awaiting_choice`; keduanya ditambah bagian b bersama percakapan.
 - Cek nomor migrasi dan ADR di main dan PR terbuka tepat sebelum membuat berkas.
 
 **Pemilik.** Engineering; PM ordering untuk aturan.

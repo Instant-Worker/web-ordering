@@ -136,7 +136,7 @@ async function findGuestOrder(db: Kysely<DB>, merchantSlug: string, orderId: str
     .where("m.status", "=", "active")
     .where("m.deleted_at", "is", null)
     .where("o.id", "=", orderId)
-    .where("o.source", "in", ["web", "qr_table"])
+    .where("o.source", "in", ["web", "qr_table", "whatsapp"])
     .executeTakeFirst();
 }
 

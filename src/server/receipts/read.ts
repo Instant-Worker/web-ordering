@@ -107,7 +107,7 @@ export async function getReceipt(db: Kysely<DB>, merchantSlug: string, token: st
     };
   }
 
-  const order = await getGuestOrder(db, row.merchant_id, row.order_id, ["web", "qr_table", "console"]);
+  const order = await getGuestOrder(db, row.merchant_id, row.order_id, ["web", "qr_table", "console", "whatsapp"]);
   if (!order || order.isTest) return null;
   return { kind: "order", order, ...common };
 }
