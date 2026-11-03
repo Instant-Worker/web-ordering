@@ -1354,7 +1354,7 @@
   position: fixed;
   z-index: 70;
   left: 50%;
-  bottom: 16px;
+  bottom: calc(var(--studio-tabbar-h, 0px) + 16px);
   display: flex;
   gap: 14px;
   align-items: center;
@@ -1364,15 +1364,8 @@
   color: #fff;
   background: var(--studio-ink, #1d1c1a);
   border-radius: 16px;
-  box-shadow: var(--studio-shadow-md, 0 6px 18px -8px rgb(29 28 26 / 22%));
+  box-shadow: var(--studio-shadow-md, 0 6px 18px -8px rgb(29 28 26 / 22%), 0 1px 2px rgb(29 28 26 / 6%));
   transform: translateX(-50%);
-}
-
-/* Under <body>, so the shell's tab bar height is not inherited: above the bar below 960 px, as the shell sizes it. */
-@media (max-width: 959px) {
-  .crm-starter-toast {
-    bottom: calc(65px + env(safe-area-inset-bottom) + 16px);
-  }
 }
 
 .crm-starter-toast button {
@@ -1482,7 +1475,7 @@
   color: #fff;
   background: var(--studio-ink, #1d1c1a);
   border-radius: 16px;
-  box-shadow: var(--studio-shadow-lg, var(--crm-shadow));
+  box-shadow: var(--studio-shadow-lg, 0 18px 40px -16px rgb(29 28 26 / 30%));
   transform: translateX(-50%);
 }
 
