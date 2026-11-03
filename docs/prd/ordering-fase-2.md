@@ -287,7 +287,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Mulai bagian a setelah CRM-WA bagian a dan b merge (#761, #769), karena router dipakai bersama.
+- Mulai bagian a setelah CRM-WA bagian b (#769) merge; bagian a (#761) sudah merge, karena router dipakai bersama.
 - Cek nomor migrasi dan ADR di main dan PR terbuka tepat sebelum membuat berkas.
 
 **Pemilik.** Engineering; PM ordering untuk aturan.

@@ -188,7 +188,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu #761 dan #769 |
+| Status keseluruhan | Belum | Menunggu #769 (bagian b, chooseSender) |
 | Progres kode | Belum | Migrasi indikatif 0119 (`whatsapp_chat_states`, `crm_programs.wa_replies_on`); `replies.ts`; batas 300 per hari; `merchantsToStop`. **Jalur auth dan poin: perlu persetujuan owner.** |
 | Unit test | Belum | Kriteria 1, 2, 3, 7, 8, 9, 11, 12 di rencana. |
 | Automation / E2E | Belum | - |
@@ -208,7 +208,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Langkah berikutnya**
 
-- Mulai sesudah #769 merge.
+- Mulai sesudah #769 (bagian b) merge.
 
 **Pemilik.** Engineering; PM CRM.
 
