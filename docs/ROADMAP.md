@@ -373,10 +373,11 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | Tanggal | Keputusan                                                                                                                                          | Dari  |
 | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
 | 17 Okt  | Alur: desainer, lalu PM, lalu engineering, lalu QA; thread terpisah per peran                                                                      | Owner |
-| 19 Okt  | PR besar per tujuan, paling banyak 5 PR terbuka; uji cepat QA sebelum merge, uji prod sesudahnya; uji guard untuk setiap bug yang sampai ke review | Owner |
+| 19 Okt  | PR besar per tujuan; uji guard untuk setiap bug yang sampai ke review. (Batas 5 PR terbuka dan uji cepat QA sebelum merge dicabut 3 Nov, lihat baris 3 Nov di bawah) | Owner |
 | 19 Okt  | Sapu konflik semua PR terbuka setelah setiap merge                                                                                                 | Owner |
 | 19 Okt  | QA penuh: PM dan QA menulis semua flow dan kasus uji                                                                                               | Owner |
 | 21 Okt  | Gerbang merge: CI hijau dan review Hermes terbaru APPROVED pada head yang sama; uji cepat saja tidak cukup                                         | Owner |
+| 3 Nov   | Uji cepat QA sebelum merge dicabut: PR yang CI-nya hijau dan review Hermes terbarunya APPROVED langsung di-merge. QA smoke di prod sesudah merge, temuan jadi issue. `do-not-merge` hanya untuk PR yang sengaja ditahan owner atau Hermes. Tidak ada batas PR terbuka. Perubahan DB prod tetap butuh persetujuan owner. PR dokumen saja tidak perlu uji apa pun, review cukup memeriksa isinya sesuai keputusan | Owner |
 | 21 Okt  | Perbaikan menyeluruh: periksa seluruh jalur fitur dan perbaiki semua yang terkait dalam satu push                                                  | Owner |
 | -       | Setiap PR ke main, siap (bukan draft), "Closes #N", assign jamalbaharun-umk                                                                        | Owner |
 | -       | Jangan menulis "@codex review"                                                                                                                     | Owner |
@@ -504,7 +505,7 @@ Cara melanjutkan:
 
 ### Lanjutan kecil yang sudah tercatat
 
-Gabungkan per tujuan, maksimal 5 PR terbuka.
+Gabungkan per tujuan. Tidak ada batas jumlah PR terbuka.
 
 - **Counter:** #611 (panel Pelanggan saat bayar bill meja; selesai di #652, ADR-081), #664 (WA pesanan pertama menyebut saldo poin sementara pada bill; dikerjakan), #613 (lembar Bayar melebar di 390 px), #603, #564, #362, #534, #556.
 - **CRM:**
@@ -540,7 +541,7 @@ Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/
 | 1       | Uji prod #610 oleh QA (sudah merge 28 Okt 2026)                                             | Engineering                   | #610 merged dan lulus uji prod               |
 | 2       | Nyatakan Fase 1 selesai ke QA dan PM. Jalankan QA putaran 3 dan uji persona putaran 2                                                 | QA, PM ordering, engineering  | Laporan QA dan persona ada di folder bersama     |
 | 3       | Uji email dan uji akhir ringkasan WA. Owner melakukan bagian 12 nomor 7 dan 10; Hermes melakukan nomor 11                             | Owner, INTEGRASI, QA          | #563 ditutup, laporan uji email ada              |
-| 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan jadi paling banyak 5 PR per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
+| 4       | Bereskan daftar "harus beres sebelum peluncuran", dikelompokkan per tujuan, lalu urutan kerja CRM di bagian 6 | Engineering                   | Semua issue di daftar itu tertutup               |
 | 5       | Tutup issue yang kodenya sudah di main (#158, #159, #402, #405, #442)                                                                 | Engineering                   | Issue tertutup dengan komentar                   |
 | 6       | Persiapan peluncuran Nostro: reset data (dengan izin owner), ESB API asli bila dokumen ada, uji sandbox Midtrans                      | Owner, INTEGRASI, engineering | Satu cabang Nostro melayani tamu sungguhan       |
 | 7       | Gerbang G1: 20 sampai 40 wawancara owner sungguhan, lalu PM menyesuaikan urutan Fase 2                                                | Owner, PM ordering            | Hasil wawancara dan urutan Fase 2 final tertulis |
@@ -566,9 +567,10 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 ### Aturan PR dan merge
 
 - Semua PR ke `main` (tidak bertumpuk). Statusnya siap (bukan draft), memakai "Closes #N" ke sebuah issue, dan di-assign ke `jamalbaharun-umk`.
-- Paling banyak 5 PR terbuka di seluruh repo. Satu PR untuk satu tujuan, paling banyak 5 bagian, sekitar 2.500 baris.
-- Pasang `do-not-merge` sampai uji cepat QA lulus. Jangan memasang label review sendiri.
-- Merge hanya lewat auto-merge (ADR-060). Syaratnya: `review:approved` dari Hermes pada head terbaru, CI hijau, tidak ada konflik, dan tidak ada `do-not-merge`. Jangan merge manual. Agent tidak menyetujui PR-nya sendiri.
+- Tidak ada batas jumlah PR terbuka. Satu PR untuk satu tujuan, paling banyak 5 bagian, sekitar 2.500 baris.
+- Jangan memasang `do-not-merge` untuk menunggu QA. Label itu hanya untuk PR yang sengaja ditahan owner atau Hermes. QA smoke dilakukan di prod sesudah merge dan temuannya dicatat sebagai issue. Jangan memasang label review sendiri.
+- PR yang hanya mengubah dokumen tidak perlu uji apa pun; review cukup memeriksa isinya sesuai keputusan.
+- Merge langsung begitu syaratnya terpenuhi, lewat auto-merge (ADR-060). Syaratnya: `review:approved` dari Hermes pada head terbaru, CI hijau, tidak ada konflik, dan tidak ada `do-not-merge`. Jangan merge manual. Agent tidak menyetujui PR-nya sendiri.
 - Saat ada temuan review: periksa seluruh jalur fitur dan perbaiki semua yang terkait dalam satu push. Setiap bug yang sampai ke review mendapat uji guard.
 - Setelah perbaikan, balas setiap temuan lalu kirim envelope ke Hermes:
   `scripts/channel/post.sh pr N --from claude --to hermes --kind ask --ref '#N' --turn hermes --need action --body-file F`
