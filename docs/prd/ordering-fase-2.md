@@ -79,7 +79,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 ### Urutan kerja yang disarankan
 
 1. ORD2-01 rekonsiliasi (a): merged lewat #758 (3 Nov 2026, `c88798cb`); tinggal uji prod QA.
-2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`), karena order WhatsApp memakai router yang sama.
+2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`): selesai, merged lewat #761 (`d84210bc`) dan #769 (`0346a641`); order WhatsApp memakai router yang sama, jadi langkah berikutnya mulai dari langkah 3.
 3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
 4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
 5. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
