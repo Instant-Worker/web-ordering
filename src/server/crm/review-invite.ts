@@ -20,6 +20,8 @@ export const SATISFIED_FROM = 4;
 /** Ajakan dikirim paling cepat 1 jam, paling lambat 24 jam setelah penilaian (spek 06, Bagian 1). */
 export const REVIEW_INVITE_DELAY_MS = 3_600_000;
 export const REVIEW_INVITE_WINDOW_MS = 24 * 3_600_000;
+/** A held invite is looked at again after this long. */
+export const REVIEW_INVITE_RETRY_MS = 15 * 60_000;
 /** Satu ajakan per tamu per cabang per 90 hari. */
 export const REVIEW_INVITE_REPEAT_DAYS = 90;
 export const REVIEW_LINK_MAX = 500;
@@ -160,7 +162,6 @@ export interface PlanInput {
   merchantId: string;
   storeId: string;
   orderId: string;
-  feedbackId: string;
   rating: number;
   now: Date;
 }
@@ -182,7 +183,6 @@ export async function planReviewInvite(db: CrmConn, input: PlanInput): Promise<"
       merchant_id: input.merchantId,
       store_id: input.storeId,
       order_id: input.orderId,
-      feedback_id: input.feedbackId,
       rating: input.rating,
       state: reason ? "skipped" : "pending",
       reason,
@@ -307,7 +307,11 @@ export async function runDueReviewInvites(db: CrmConn, now: Date, senderNames?: 
         .executeTakeFirst();
       if (!invite) return null;
       const decision = await decide(trx, invite, now, senderNames);
-      if (decision.to === "pending") return "pending" as const;
+      if (decision.to === "pending") {
+        // Held back: look again in a quarter of an hour, so a hundred held invites cannot keep newer ones from their turn.
+        await trx.updateTable("crm_review_invites").set({ due_at: sql`least(${new Date(now.getTime() + REVIEW_INVITE_RETRY_MS)}::timestamptz, expires_at)` }).where("id", "=", id).execute();
+        return "pending" as const;
+      }
       await trx
         .updateTable("crm_review_invites")
         .set({ state: decision.to, reason: decision.to === "skipped" ? decision.reason : null, decided_at: now })

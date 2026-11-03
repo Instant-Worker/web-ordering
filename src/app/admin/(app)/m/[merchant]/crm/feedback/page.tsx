@@ -324,10 +324,14 @@ export default async function FeedbackPage({
             </p>
             <div>
               <strong>Pesan yang dikirim</strong>
-              <p className="admin-muted" style={{ whiteSpace: "pre-line" }}>
-                {REVIEW_INVITE_BODY.replace("{{nama}}", "Rani").replace("{{cabang}}", stores[0]?.name ?? "cabang Anda").replace("{{link}}", Object.values(reviewSettings.links)[0] ?? "https://g.page/r/…/review")}
-                {"\n"}Balas BERHENTI kalau tidak mau terima promo lagi.
-              </p>
+              {(stores.some((store) => reviewSettings.links[store.id]) ? stores.filter((store) => reviewSettings.links[store.id]) : stores.slice(0, 1)).map((store) => (
+                <p key={store.id} className="admin-muted" style={{ whiteSpace: "pre-line" }}>
+                  <small>Contoh untuk {store.name}</small>
+                  {"\n"}
+                  {REVIEW_INVITE_BODY.replace("{{nama}}", "Rani").replace("{{cabang}}", store.name).replace("{{link}}", reviewSettings.links[store.id] ?? "https://g.page/r/…/review")}
+                  {"\n"}Balas BERHENTI kalau tidak mau terima promo lagi.
+                </p>
+              ))}
             </div>
             <p className="admin-muted">
               Dikirim 1-24 jam setelah penilaian. Dihitung sebagai promo: hanya untuk tamu yang setuju terima promo, paling banyak 1 per 7 hari, pukul 09.00-20.00. Satu ajakan per pesanan, paling banyak satu per tamu per 90 hari.

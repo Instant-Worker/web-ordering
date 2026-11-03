@@ -199,7 +199,7 @@ export async function submitGuestFeedback(
   if (!saved) throw new FeedbackError("Penilaian untuk pesanan ini sudah terkirim.", "already_submitted");
   // The Google review invite (#406, ADR-094) is decided later by the CRM clock; a failure here never costs the guest their rating.
   try {
-    await planReviewInvite(crmDb(db), { merchantId: order.merchant_id, storeId: order.store_id, orderId: order.id, feedbackId: saved.id, rating: input.rating, now });
+    await planReviewInvite(crmDb(db), { merchantId: order.merchant_id, storeId: order.store_id, orderId: order.id, rating: input.rating, now });
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { step: "review_invite_plan", merchant_id: order.merchant_id } });
   }

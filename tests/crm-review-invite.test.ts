@@ -12,6 +12,7 @@ import {
   REVIEW_FORBIDDEN_WORDS,
   REVIEW_INVITE_BODY,
   REVIEW_INVITE_DELAY_MS,
+  REVIEW_INVITE_RETRY_MS,
   REVIEW_INVITE_WINDOW_MS,
   REVIEW_LINK_EMPTY_WHILE_ON_ERROR,
   REVIEW_LINK_ERROR,
@@ -169,7 +170,7 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
 
   const turnOn = (m: Menu, audience = "all") => saveReviewSettings(c, m.merchantId, { enabled: true, audience, links: { [m.storeIds[0]]: LINK } }, new Set(m.storeIds), at(-DAY));
   const rate = (m: Menu, orderId: string, rating: number, when = T0, storeIndex = 0) =>
-    planReviewInvite(c, { merchantId: m.merchantId, storeId: m.storeIds[storeIndex], orderId, feedbackId: crypto.randomUUID(), rating, now: when });
+    planReviewInvite(c, { merchantId: m.merchantId, storeId: m.storeIds[storeIndex], orderId, rating, now: when });
   const invite = (m: Menu, orderId: string) =>
     c.selectFrom("crm_review_invites").selectAll().where("merchant_id", "=", m.merchantId).where("order_id", "=", orderId).executeTakeFirstOrThrow();
   const messageOf = async (m: Menu, orderId: string) =>
@@ -395,6 +396,44 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect((await invite(menu, orderId)).state).toBe("pending");
       expect(await tick(at(13 * HOUR))).toBe(1);
       expect((await invite(menu, orderId)).state).toBe("queued");
+    });
+
+    it("does not let held invites starve a newer one: a held invite waits a quarter of an hour, never past its expiry (review 5754650341)", async () => {
+      await reset(menu);
+      await turnOn(menu);
+      const held = await guest(menu);
+      await c
+        .insertInto("crm_messages")
+        .values({
+          merchant_id: menu.merchantId,
+          customer_id: held.customerId,
+          template_id: await makeTemplate(menu),
+          channel: "whatsapp",
+          purpose: "marketing",
+          to_address: "+628100000002",
+          body: "promo tadi",
+          dedupe_key: `promo-tadi-${held.orderId}`,
+          status: "sent",
+          sent_at: at(-2 * DAY),
+          created_at: at(-2 * DAY),
+        })
+        .execute();
+      await rate(menu, held.orderId, 5, T0);
+      const fresh = await guest(menu);
+      await rate(menu, fresh.orderId, 5, new Date(T0.getTime() + 5 * 60_000));
+      // Room for one decision per run: the held invite is the older, so it goes first and is held.
+      const run = (when: Date) => runDueReviewInvites(c, when, async () => ({ fallback: "Nostro Cafe", byStore: {} }), 1);
+      const now = at(2 * HOUR);
+      expect(await run(now)).toBe(0);
+      const after = await invite(menu, held.orderId);
+      expect(after.state).toBe("pending");
+      expect(after.due_at.getTime()).toBe(now.getTime() + REVIEW_INVITE_RETRY_MS);
+      // The next run, still one at a time, reaches the newer invite.
+      expect(await run(now)).toBe(1);
+      expect((await invite(menu, fresh.orderId)).state).toBe("queued");
+      // Near the end of the window the wait is cut at the expiry, not pushed past it.
+      await run(new Date(after.expires_at.getTime() - 60_000));
+      expect((await invite(menu, held.orderId)).due_at.getTime()).toBeLessThanOrEqual(after.expires_at.getTime());
     });
 
     it("gives up with \"sudah dapat promo minggu ini\" when the cap outlasts the 24 hours (criterion 6)", async () => {

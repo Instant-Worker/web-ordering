@@ -28,7 +28,6 @@ CREATE TABLE crm_review_invites (
   merchant_id uuid        NOT NULL,
   store_id    uuid        NOT NULL,
   order_id    uuid        NOT NULL,
-  feedback_id uuid        NOT NULL,
   rating      int         NOT NULL CHECK (rating BETWEEN 1 AND 5),
   customer_id uuid,
   state       text        NOT NULL CHECK (state IN ('pending', 'queued', 'skipped')),
@@ -42,7 +41,7 @@ CREATE TABLE crm_review_invites (
   FOREIGN KEY (merchant_id, customer_id) REFERENCES crm_customers (merchant_id, id),
   -- Satu ajakan per pesanan, juga bila penilaian dikirim dua kali atau tulisnya diulang.
   UNIQUE (merchant_id, order_id),
-  CHECK (expires_at > due_at),
+  CHECK (expires_at >= due_at),
   CHECK ((state = 'skipped') = (reason IS NOT NULL))
 );
 -- Yang menunggu giliran dinilai ulang oleh jam CRM.

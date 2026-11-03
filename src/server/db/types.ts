@@ -603,7 +603,6 @@ export interface CrmReviewInvites {
   decided_at: Timestamp | null;
   due_at: Timestamp;
   expires_at: Timestamp;
-  feedback_id: string;
   id: Generated<string>;
   merchant_id: string;
   message_id: string | null;
