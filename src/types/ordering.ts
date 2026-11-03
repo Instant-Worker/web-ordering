@@ -85,6 +85,8 @@ export interface OrderEntry {
   canSwitchStore?: boolean;
   /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
   modeName?: string;
+  /** The order mode of the link, sent back with the cart so another tab's mode is caught (#487). */
+  modeId?: string;
   /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
   tableService?: TableServiceOptions;
   /**
@@ -351,6 +353,8 @@ export interface PlacedOrderItem {
    * Lets the success and status pages step nested picks in (#364). Absent from older pages: all level 1.
    */
   optionParents?: (number | null)[];
+  /** For each of `options`, how many of it one unit of its parent takes (3 for "3× A"); absent means 1 each (#526). */
+  optionQtys?: number[];
   note: string | null;
   /**
    * The same names in English, each falling back to the saved name, for a guest on EN; null when

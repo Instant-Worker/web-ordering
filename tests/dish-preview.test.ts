@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { UNNAMED_DISH, applyDishForm, guestItem, quickAddDraft, type DishDraft } from "@/lib/menu/dish-preview";
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import type { ReusableGroup } from "@/lib/menu/reusable-groups";
 
 /** Kopi Susu Gula Aren as seeded, with a required sugar choice and an optional extra shot. */
@@ -49,6 +50,20 @@ describe("guestItem", () => {
       ["Level gula", "Sugar level", 1, 1, ["Less sugar", "Normal"]],
       ["Tambahan", undefined, 0, 2, ["Extra shot"]],
     ]);
+  });
+
+  it("carries a default option and how often an option may be taken, capped like the guest page (#526)", () => {
+    const draft = kopiSusu();
+    draft.groups[1].options[0] = { ...draft.groups[1].options[0], isDefault: true, maxQty: 3 };
+    draft.groups[1].options[1] = { ...draft.groups[1].options[1], isActive: true, maxQty: 99 };
+    const [shot, oat] = guestItem(draft).modifierGroups![1].modifierOptions;
+    expect(shot).toMatchObject({ isDefault: true, maxQty: 3 });
+    expect(oat.isDefault).toBeUndefined();
+    expect(oat.maxQty).toBe(GUEST_OPTION_QTY_MAX);
+    // Once, and not default, is left unsaid, as on the guest page.
+    const plain = guestItem(kopiSusu()).modifierGroups![0].modifierOptions[0];
+    expect(plain.maxQty).toBeUndefined();
+    expect(plain.isDefault).toBeUndefined();
   });
 
   it("shows a dish without a photo or name in the plain layout, sold out when a required group cannot be filled", () => {

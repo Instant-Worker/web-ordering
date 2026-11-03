@@ -1,9 +1,10 @@
 "use client";
 
+import { distinctStoreNames } from "@/lib/stores/names";
 import { useState } from "react";
 
 interface StoreAccessFieldProps {
-  stores: { id: string; name: string }[];
+  stores: { id: string; name: string; code?: string }[];
   /** Null means every store. */
   value: string[] | null;
   /** False when the staff manager is limited to some stores and can only give those. */
@@ -19,6 +20,7 @@ interface StoreAccessFieldProps {
 /** Every store, or a chosen few. The store chips appear only for "Cabang tertentu". */
 export function StoreAccessField({ stores, value, allowAll, disabled, explicit = false }: StoreAccessFieldProps) {
   const [scope, setScope] = useState<"all" | "some" | null>(explicit ? (allowAll ? null : "some") : allowAll && value === null ? "all" : "some");
+  const labels = distinctStoreNames(stores.map((s) => ({ ...s, code: s.code ?? "" })));
   const chosen = new Set(explicit ? [] : (value ?? (stores.length === 1 ? [stores[0].id] : [])));
   return (
     <fieldset className="studio-store-access" disabled={disabled}>
@@ -48,7 +50,7 @@ export function StoreAccessField({ stores, value, allowAll, disabled, explicit =
           {stores.map((store) => (
             <label key={store.id} className="studio-check-chip">
               <input type="checkbox" name="storeIds" value={store.id} defaultChecked={chosen.has(store.id)} />
-              <span>{store.name}</span>
+              <span>{labels.get(store.id)}</span>
             </label>
           ))}
         </div>

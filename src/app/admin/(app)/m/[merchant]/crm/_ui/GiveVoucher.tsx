@@ -1,5 +1,6 @@
 "use client";
 
+import { CrmToast } from "./CrmToast";
 import { useEffect, useId, useState, useTransition } from "react";
 import { ResultMessage } from "./ResultMessage";
 import { cancelGivenVoucher, giveVoucherNow } from "../voucher-actions";
@@ -123,14 +124,14 @@ export function GiveVoucher({
         </ResultMessage>
       )}
       {toast && (
-        <div className="crm-starter-toast" role="status" aria-live="polite">
+        <CrmToast>
           <span>{toast.text}</span>
           {toast.voucherId && (
             <button type="button" onClick={() => undo(toast.voucherId!)} disabled={pending}>
               Batalkan
             </button>
           )}
-        </div>
+        </CrmToast>
       )}
     </div>
   );

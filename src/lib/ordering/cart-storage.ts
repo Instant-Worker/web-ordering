@@ -1,5 +1,5 @@
 import type { CartLine, CartState, MenuSnapshot, SelectedModifierOption, ServiceMode } from "@/types/ordering";
-import { mergeCartLine, repriceCartLines } from "./cart";
+import { lineMeetsGroupRules, mergeCartLine, repriceCartLines } from "./cart";
 import { findSelectedOption, optionMaxQty } from "./customization";
 
 /*
@@ -143,10 +143,12 @@ export function restoreCart(
       const item = line && items.get(line.menuItemId);
       if (!item) return false;
       // An option the menu no longer has there, or no longer lets be taken that often (#447), drops the line.
-      const fits = line.selectedModifierOptions.every((option) => {
-        const found = findSelectedOption(item.modifierGroups, option);
-        return found !== null && (option.quantity ?? 1) <= optionMaxQty(found.option);
-      });
+      // A group whose maximum was lowered, or whose minimum was raised, drops it too (#526).
+      const fits =
+        line.selectedModifierOptions.every((option) => {
+          const found = findSelectedOption(item.modifierGroups, option);
+          return found !== null && (option.quantity ?? 1) <= optionMaxQty(found.option);
+        }) && lineMeetsGroupRules(item, line.selectedModifierOptions);
       if (!fits) dropped.push(line.menuItemName);
       return fits;
     });

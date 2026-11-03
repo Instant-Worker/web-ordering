@@ -350,7 +350,7 @@ export function PosScreen() {
                     <option key={t.id} value={t.id}>
                       {t.code}
                       {t.area ? ` · ${t.area}` : ""}
-                      {t.session ? ` · bill ${rupiah(t.session.grandTotal)}` : ""}
+                      {t.session ? (t.session.status === "paid" ? " · bill lunas" : ` · bill ${rupiah(t.session.grandTotal)}`) : ""}
                     </option>
                   ))}
                 </select>

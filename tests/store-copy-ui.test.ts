@@ -83,7 +83,7 @@ describe("Salin dari: a removed row", () => {
       { key: "dish:roti:dine_in", label: "Roti (makan di tempat)", value: "Rp35.000, tersedia", fallback: "harga dasar Rp32.000, tersedia" },
     ];
     const result = diffRows(before, []);
-    expect(result.after).toEqual(["Kopi QA: mulai dijual, Tersedia", "Roti (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)"]);
+    expect(result.after).toEqual(["Kopi QA: mulai dijual, Tersedia", "Roti (makan di tempat): harga dasar Rp32.000, tersedia (aturan khusus cabang ini dihapus)"]);
     expect(result.after.join("\n")).not.toMatch(/dijual \(dihapus/);
   });
 });
