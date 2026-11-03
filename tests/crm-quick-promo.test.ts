@@ -660,6 +660,60 @@ describe.skipIf(!testDatabaseUrl)("one-screen promo against PostgreSQL (#400)", 
       ]);
     });
 
+    it("holds a voucher's expiry to the millisecond, on the queue and at the send (#580 S3)", async () => {
+      const { menu, promoTemplate, known } = await merchantWith("promo-tepat", 2, "08137700");
+      const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "tepat-0000001", templateId: promoTemplate, holdoutPercent: 0, rewardValidDays: 5 }), known, null, at(1));
+      const t = at(1, 1);
+      await runDueCampaigns(c, t);
+      const guard = cappedGuard();
+      // Held back by the daily limit every day, as the queue now spans days (ADR-071).
+      await spendToday(t);
+      const expiry = (await c.selectFrom("crm_vouchers").select("expires_at").where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow()).expires_at;
+
+      // One millisecond before the voucher ends: still waiting, and nothing is withdrawn yet.
+      await spendToday(plus(expiry, -1));
+      await dispatchDueMessages(c, new FakeMessageSender(), plus(expiry, -1), 100, { whatsAppGuard: guard });
+      expect(await statuses(campaignId)).toEqual([["queued", null], ["queued", null]]);
+      expect((await c.selectFrom("crm_vouchers").select("status").where("merchant_id", "=", menu.merchantId).execute()).every((v) => v.status === "active")).toBe(true);
+
+      // At the expiry instant itself: Kedaluwarsa, and the code is withdrawn so the till never sees it.
+      await spendToday(expiry);
+      await dispatchDueMessages(c, new FakeMessageSender(), expiry, 100, { whatsAppGuard: guard });
+      expect(await statuses(campaignId)).toEqual([["suppressed", "promo_expired"], ["suppressed", "promo_expired"]]);
+      expect((await c.selectFrom("crm_vouchers").select("status").where("merchant_id", "=", menu.merchantId).execute()).every((v) => v.status === "void")).toBe(true);
+      // Nothing else changed: the guest received nothing, and no row is left behind in the queue.
+      expect((await getCampaign(c, menu.merchantId, campaignId))!.counts).toMatchObject({ sent: 0, failed: 0, queued: 0, expired: 2 });
+    });
+
+    it("still sends one millisecond before the voucher ends, and stops one the sender already took (#580 S3)", async () => {
+      const roomy: WhatsAppGuard = { config: { ...waGuardConfig({}), dailyLimit: 100_000, warmup: [100_000] }, senderKey: "uji-sisa-hari-ini" };
+      const promo = async (slug: string, key: string) => {
+        const { menu, promoTemplate, known } = await merchantWith(slug, 1, slug === "promo-tepat-kirim" ? "08137750" : "08137760");
+        const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: key, templateId: promoTemplate, holdoutPercent: 0, rewardValidDays: 5 }), known, null, at(1));
+        await runDueCampaigns(c, at(1, 1));
+        const expiry = (await c.selectFrom("crm_vouchers").select("expires_at").where("merchant_id", "=", menu.merchantId).executeTakeFirstOrThrow()).expires_at;
+        return { campaignId, merchantId: menu.merchantId, expiry };
+      };
+
+      // The other side of the rule: alive one millisecond before it ends, so the promo goes out.
+      const alive = await promo("promo-tepat-kirim", "tepat-0000002");
+      const first = new FakeMessageSender();
+      await dispatchDueMessages(c, first, plus(alive.expiry, -1), 100, { whatsAppGuard: roomy });
+      expect(first.sent).toHaveLength(1);
+      expect(await statuses(alive.campaignId)).toEqual([["sent", null]]);
+
+      // A message the sender took a minute before the end, whose send waits past it: checked again at send.
+      const late = await promo("promo-tepat-ditahan", "tepat-0000003");
+      await c.updateTable("crm_messages").set({ claimed_at: plus(late.expiry, -60_000), send_after: new Date(T0.getTime() - day) }).where("campaign_id", "=", late.campaignId).execute();
+      // No guard this tick: the message was already taken, so it goes straight to the send check.
+      const second = new FakeMessageSender();
+      await dispatchDueMessages(c, second, late.expiry, 100);
+      // It does not go out, and is not recorded as a failure; its code is withdrawn.
+      expect(second.sent).toEqual([]);
+      expect(await statuses(late.campaignId)).toEqual([["suppressed", "promo_expired"]]);
+      expect((await c.selectFrom("crm_vouchers").select("status").where("merchant_id", "=", late.merchantId).execute()).map((v) => v.status)).toEqual(["void"]);
+    });
+
     it("stops a promo without a voucher 7 days after it was queued, not before", async () => {
       const { menu, promoTemplate, known } = await merchantWith("promo-tanpa", 2, "08137630");
       const { campaignId } = await createQuickPromo(c, menu.merchantId, base({ creationKey: "novoucher-00001", templateId: promoTemplate, holdoutPercent: 0, reward: { kind: "none" } }), known, null, at(1));
