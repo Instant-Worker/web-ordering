@@ -37,8 +37,10 @@ export const REPLY_OPTIONS: ReplyOptions = { redeem: false };
 
 /**
  * The most merchants one numbered list shows. It is 9, not the 5 lines of MAX_LIST_LINES, for a different
- * reason: a guest answers with ONE digit (the classifier reads "1" to "9"; "10" would be a second digit
- * to type and to parse), and the `options` check of whatsapp_chat_states allows 1 to 9. MAX_LIST_LINES
+ * reason: the message offers "Balas angka 1-9", and the `options` check of whatsapp_chat_states is
+ * BETWEEN 1 AND 9 (migration 0119). The classifier does read "10" as a number (NUMBER in keywords.ts
+ * takes one or two digits); it falls to the "outside the list" branch of answerNumber. Keeping the
+ * list at 9 means every number the message offers is one the guest can answer. MAX_LIST_LINES
  * (replies.ts) cuts the lines of one voucher message and keeps a single message short; this cuts the
  * choices of one question. A guest at more than 9 merchants sees the first 9; the rest are not offered.
  */

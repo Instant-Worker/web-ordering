@@ -265,7 +265,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await setMode(kopi, "points");
     });
 
-    it("offers at most 9 merchants in one list, because a guest answers with one digit", async () => {
+    it("offers at most 9 merchants in one list, because the message offers 1-9 and the table allows no more", async () => {
       const number = phone();
       for (let i = 0; i < 10; i++) {
         const m = await seedMerchant(db, `batas-${i}`);
