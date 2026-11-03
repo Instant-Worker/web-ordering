@@ -596,6 +596,7 @@ export interface CrmPrograms {
   stamps_per_card: Generated<number>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
+  wa_replies_on: Generated<boolean>;
 }
 
 export interface CrmSegmentMembers {
@@ -2420,6 +2421,16 @@ export interface WhatsappChannels {
   state_changed_at: Generated<Timestamp>;
 }
 
+export interface WhatsappChatStates {
+  channel_id: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  options: Json;
+  peer: string;
+}
+
 export interface WhatsappInboundEvents {
   channel_id: string | null;
   from_phone: string | null;
@@ -2606,5 +2617,6 @@ export interface DB {
   users: Users;
   webhook_events: WebhookEvents;
   whatsapp_channels: WhatsappChannels;
+  whatsapp_chat_states: WhatsappChatStates;
   whatsapp_inbound_events: WhatsappInboundEvents;
 }

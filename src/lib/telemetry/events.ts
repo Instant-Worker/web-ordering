@@ -303,7 +303,7 @@ type SystemEvents = {
   "crm.tick_skipped": { reason: "flag_off" };
   /** One call to the inbound WhatsApp webhook (ADR-065, ADR-073) and what it decided; never the message itself. */
   "crm.whatsapp_inbound": {
-    outcome: "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored" | "stale" | "rate_limited";
+    outcome: "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored" | "stale" | "rate_limited" | "keyword_answered" | "switch_off";
     status: number;
     /** Left out: OpenWA is the only sender. */
     provider?: "openwa";
