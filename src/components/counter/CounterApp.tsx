@@ -88,7 +88,9 @@ function Frame({ brandName, markUrl }: { brandName: string | null; markUrl: stri
 
   // The reservations tab appears once the store takes them, or still has bookings to work through.
   const hasReservations = Boolean(reservations && (reservations.enabled || reservations.today.length || reservations.upcoming.length));
-  const tabs = hasReservations ? TABS : TABS.filter((t) => t.id !== "reservations");
+  // Without order.create the server refuses every order, so a sell tab would only offer refusals (#688).
+  const canSell = snapshot.cashier.permissions.includes("order.create");
+  const tabs = TABS.filter((t) => (hasReservations || t.id !== "reservations") && (canSell || t.id !== "sell"));
   const waiting = reservations?.today.filter((r) => r.status === "booked").length ?? 0;
   const current = tabs.find((t) => t.id === tab) ?? tabs[0];
   const urgent = alerts.filter((a) => a.kind !== "warning");
