@@ -405,6 +405,7 @@ export interface CrmMessages {
   body: string | null;
   campaign_id: string | null;
   channel: string;
+  channel_id: string | null;
   claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
