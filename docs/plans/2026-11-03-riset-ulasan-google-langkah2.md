@@ -14,7 +14,7 @@ No UI. Papan `crm-c6-ulasan` (Langkah 2, rancangan masa depan) ada di halaman CR
 
 | Pertanyaan | Temuan | Sumber / status |
 | --- | --- | --- |
-| Akses API dan persetujuan | Proyek Google Cloud kami harus disetujui lewat formulir permintaan akses; "API is only visible in the Cloud console to accounts approved through the access request form". Tujuh API harus diaktifkan (My Business API, Account Management, Business Information, Lodging, Place Actions, Notifications, Verifications). Lama dan syarat persetujuan tidak disebut. | developers.google.com/my-business/content/basic-setup. Lama persetujuan: **ASUMSI** |
+| Akses API dan persetujuan | Proyek Google Cloud kami harus disetujui lewat formulir permintaan akses: "The Google My Business API is only visible in the Google Cloud console to users who submit and receive approval for their Google Account through the access request form." Syarat pemohon: mengelola Profil Bisnis Google (GBP) yang "verified and active for 60+ days", dan "a website representing the business listed on the GBP"; permintaan dikirim dari email yang tercatat sebagai owner atau manager GBP itu. Status persetujuan dicek lewat kuota di Cloud Console: 0 QPM berarti belum disetujui, 300 QPM berarti disetujui. Tujuh API harus diaktifkan (My Business API, Account Management, Business Information, Lodging, Place Actions, Notifications, Verifications). Lama pemrosesan formulir tidak disebut: **ASUMSI**. | developers.google.com/my-business/content/prereqs dan /basic-setup |
 | Akses merchant (OAuth) | Data non-publik butuh OAuth 2.0 dengan scope `https://www.googleapis.com/auth/business.manage`; "End users ... need to manually sign in to use it". Klien tidak boleh memakai akses otomatis lewat proyek kami. Jadi setiap owner login dan memberi izin sendiri, dan akun yang login harus pengelola Profil Bisnis lokasi itu. | basic-setup; policies (developers.google.com/my-business/content/policies). Jenis akun yang dibutuhkan (pemilik vs pengelola): **ASUMSI** |
 | Endpoint ulasan | Daftar ulasan: `GET /v4/accounts/{accountId}/locations/{locationId}/reviews`; banyak lokasi: `POST .../locations:batchGetReviews`. Balas: `PUT .../reviews/{reviewId}/reply` dengan `{"comment": ...}`; hapus balasan: `DELETE`. Balasan butuh Google Search/Maps diaktifkan untuk organisasi Workspace. | developers.google.com/my-business/content/review-data. Apakah v4 tetap didukung ke depan: **ASUMSI** |
 | Kuota dan batas laju | Halaman batas menyebut 300 QPM untuk API Account Management, Business Information dan lainnya, dan edit Business Information maksimal 10 per menit per profil. **Tidak ada angka untuk API ulasan (v4)** di halaman itu. | developers.google.com/my-business/content/limits. Kuota ulasan: **ASUMSI** |
@@ -27,7 +27,7 @@ No UI. Papan `crm-c6-ulasan` (Langkah 2, rancangan masa depan) ada di halaman CR
 
 ## Risiko
 
-1. **Persetujuan proyek** tidak di tangan kami; tanpa itu tidak ada integrasi. Satu proyek dipakai semua merchant, jadi pelanggaran satu merchant bisa mematikan semuanya.
+1. **Persetujuan proyek** tidak di tangan kami, dan merchant tanpa GBP berumur 60 hari dan situs web terdaftar tidak memenuhi syarat; tanpa itu tidak ada integrasi. Satu proyek dipakai semua merchant, jadi pelanggaran satu merchant bisa mematikan semuanya.
 2. **Review gating pada Langkah 1** adalah risiko kebijakan yang sudah ada, terlepas dari API. Lihat ADR-094 dan pertanyaan ke owner.
 3. **Penyimpanan 30 hari** bertabrakan dengan gagasan "kotak ulasan" yang permanen.
 4. **Dukungan:** token yang kedaluwarsa atau dicabut merchant harus ditangani (sambungkan ulang), seperti nomor WhatsApp terputus.
@@ -40,7 +40,7 @@ Tautan ulasan (Langkah 1) memberi nilai utama, ulasan bertambah, tanpa akses API
 
 | Bagian | Isi | Perkiraan |
 | --- | --- | --- |
-| 0. Prasyarat | Ajukan akses proyek ke Google, uji dengan satu lokasi Nostro | menunggu Google; 0,5 hari kami |
+| 0. Prasyarat | Pastikan GBP Nostro terverifikasi dan aktif 60+ hari dengan situs web terdaftar, ajukan akses proyek, cek kuota 300 QPM, uji dengan satu lokasi Nostro | menunggu 60 hari bila GBP belum cukup umur, ditambah waktu proses Google (**ASUMSI**); 0,5 hari kami |
 | 1. Sambung akun | OAuth per merchant, token terenkripsi, pilih lokasi per cabang, putus sambungan, status "perlu sambung ulang" | 3 sampai 4 hari |
 | 2. Baca ulasan | Tarik berkala, cache maksimal 30 hari, tampil di tab terpisah dari nilai internal | 2 sampai 3 hari |
 | 3. Balasan | Draf AI (lewat seam `src/server/ai`), tinjau dan kirim owner, catat persetujuan dan pemberitahuan | 3 sampai 4 hari |
