@@ -509,6 +509,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.placed_at",
       "o.is_test",
       "o.cancel_reason",
+      "o.table_session_id",
     ])
     .where("o.id", "=", orderId)
     .where("o.merchant_id", "=", merchantId)
@@ -537,11 +538,31 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     latestPaymentSession(db, merchantId, orderId),
     db
       .selectFrom("refunds as r")
-      .innerJoin("orders as ro", "ro.id", "r.order_id")
       .select((eb) => eb.fn.sum<string>("r.amount").as("amount"))
-      .where("r.order_id", "=", orderId)
-      .where("ro.merchant_id", "=", merchantId)
       .where("r.status", "=", "pending")
+      .where((eb) =>
+        eb.or([
+          // Case 1: refund linked to this order
+          eb.and([
+            eb("r.order_id", "=", orderId),
+            eb.exists(
+              db.selectFrom("orders as ro").select(sql`1`).where("ro.id", "=", eb.ref("r.order_id")).where("ro.merchant_id", "=", merchantId)
+            ),
+          ]),
+          // Case 2: refund linked to the table session (and not to a specific order)
+          eb.and([
+            eb("r.table_session_id", "=", order.table_session_id ?? ""),
+            eb("r.order_id", "is", null),
+            eb.exists(
+              db.selectFrom("table_sessions as ts")
+                .innerJoin("stores as s", "s.id", "ts.store_id")
+                .select(sql`1`)
+                .where("ts.id", "=", eb.ref("r.table_session_id"))
+                .where("s.merchant_id", "=", merchantId)
+            ),
+          ]),
+        ])
+      )
       .executeTakeFirst(),
   ]);
   const live = items.filter((item) => !item.voided_at);

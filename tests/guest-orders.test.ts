@@ -93,6 +93,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
     // The till takes cash, so orders paid at the counter can be placed (review 5566249844 of #201).
     await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'qris' FROM merchants ON CONFLICT DO NOTHING");
     // These suites are about the order, not the contact form: their takeaway guests leave the phone empty (#164 covers the requirement).
     await client.query("UPDATE merchant_settings SET require_phone = false");
     await client.end();
@@ -988,5 +989,115 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
       const { order: plain } = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, withAnswers(items, (await quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items }, NOON)).grandTotal, { room: "9" }), NOON);
       expect((await db.selectFrom("orders").select("form_answers").where("id", "=", plain.id).executeTakeFirstOrThrow()).form_answers).toBeNull();
     });
+
+
+  // Issue #488 / #70: Guest status - pending refund on a table bill's QRIS is shown
+  describe("Issue #488 / #70: table bill pending refunds on guest order page", () => {
+    beforeEach(async () => {
+      // Clean up any leftover test data
+      await db.deleteFrom("refunds").execute();
+      await db.deleteFrom("payments").execute();
+    });
+
+    it("shows a pending refund on the guest's order page when a table bill QRIS is paid after bill close", async () => {
+      await setChannel("dine_in", { payment_timing: "open_bill" });
+      const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      expect(quote.payment).toBe("bill");
+
+      const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+      expect(placed.paymentStatus).toBe("on_bill");
+
+      const orderRow = await db.selectFrom("orders").select(["id", "table_session_id", "grand_total"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+      const sessionId = orderRow.table_session_id!;
+      const grandTotal = Number(orderRow.grand_total);
+
+      // Request bill for the table session
+      await db.updateTable("table_sessions").set({ status: "bill_requested" }).where("id", "=", sessionId).execute();
+
+      // Create a QRIS payment for the table session (like counter does)
+      const paymentId = randomUUID();
+      await db.insertInto("payments").values({
+        id: paymentId,
+        table_session_id: sessionId,
+        merchant_payment_method_id: (await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow()).id,
+        amount: grandTotal,
+        status: "pending",
+        idempotency_key: `counter:${paymentId}`,
+        device_id: null,
+        device_created_at: null,
+        shift_id: null,
+        received_by: null,
+        created_at: NOON,
+        
+        synced_at: NOON,
+      }).execute();
+
+      // Simulate the gateway sending settlement for a QRIS that was paid after bill was closed
+      // This triggers flagRefund with table_session_id set and order_id null
+      await db.insertInto("refunds").values({
+        order_id: null,
+        table_session_id: sessionId,
+        payment_id: paymentId,
+        amount: grandTotal,
+        reason: "QRIS di kasir dibayar setelah tagihannya ditutup atau dibatalkan; kembalikan ke tamu.",
+        status: "pending",
+        created_at: NOON,
+      }).execute();
+
+      // Fetch the guest's order - this should show the pending refund
+      const guestOrder = await getGuestOrder(db, MERCHANT, placed.id);
+      expect(guestOrder).not.toBeNull();
+      expect(guestOrder!.refundPending).toBe(grandTotal);
+    });
+
+    it("shows a pending refund on the guest's order page when a table bill QRIS is paid after code expiry", async () => {
+      await setChannel("dine_in", { payment_timing: "open_bill" });
+      const cart = { channel: "dine_in" as const, items: [plainItem("Ice Americano")] };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", TABLE_1, cart, NOON);
+      expect(quote.payment).toBe("bill");
+
+      const { order: placed } = await placeGuestOrder(db, "nostro-cafe", TABLE_1, order(cart.items, quote.grandTotal, { channel: "dine_in" }), NOON);
+
+      const orderRow = await db.selectFrom("orders").select(["id", "table_session_id", "grand_total"]).where("id", "=", placed.id).executeTakeFirstOrThrow();
+      const sessionId = orderRow.table_session_id!;
+      const grandTotal = Number(orderRow.grand_total);
+
+      // Create a QRIS payment for the table session
+      const paymentId = randomUUID();
+      await db.insertInto("payments").values({
+        id: paymentId,
+        table_session_id: sessionId,
+        merchant_payment_method_id: (await db.selectFrom("merchant_payment_methods").select("id").where("merchant_id", "=", MERCHANT).where("payment_method_code", "=", "qris").executeTakeFirstOrThrow()).id,
+        amount: grandTotal,
+        status: "pending",
+        idempotency_key: `counter:${paymentId}`,
+        device_id: null,
+        device_created_at: null,
+        shift_id: null,
+        received_by: null,
+        created_at: NOON,
+        
+        synced_at: NOON,
+      }).execute();
+
+      // Simulate the gateway sending settlement for a QRIS that was paid after code expired
+      await db.insertInto("refunds").values({
+        order_id: null,
+        table_session_id: sessionId,
+        payment_id: paymentId,
+        amount: grandTotal,
+        reason: "QRIS di kasir dibayar setelah kodenya dibatalkan atau kedaluwarsa; kembalikan ke tamu.",
+        status: "pending",
+        created_at: NOON,
+      }).execute();
+
+      // Fetch the guest's order - this should show the pending refund
+      const guestOrder = await getGuestOrder(db, MERCHANT, placed.id);
+      expect(guestOrder).not.toBeNull();
+      expect(guestOrder!.refundPending).toBe(grandTotal);
+    });
+  });
+
   });
 });
