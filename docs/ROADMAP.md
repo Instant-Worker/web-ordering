@@ -427,6 +427,8 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan dan keduanya sudah digabung (28 Okt 2026). #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
 
+Owner mencabut perintah berhenti lagi pada 3 Nov 2026 21:28 UTC: pekerjaan lanjut, dan uji email boleh berjalan sekarang (tidak perlu menunggu 5 Nov 2026 09:00 WIB), hanya ke alamat uji owner; QA menjalankan semua template dan pemicu.
+
 ### PR terbaru (semuanya digabung, menunggu uji prod)
 
 | PR   | Isi                                                                                                                                                                                    | Head       | Label                                  | Yang belum selesai                                                                                                                                                                                                                                              |
@@ -520,7 +522,7 @@ Cara melanjutkan:
    - Owner menambahkan nomor ujinya sebagai penerima ringkasan di satu merchant.
    - Owner mengirim `AKTIFKAN RINGKASAN` ke nomor pengirim Servana.
    - Setelah lulus, tutup #563.
-8. Uji email di prod (#546, #555, #565, #594). Kuota Resend dijadwalkan pulih 24 Okt 2026 09:39 UTC, jadi uji ini tidak lagi terblokir kuota. Cek sisa kuota di dasbor Resend sebelum mulai.
+8. Uji email di prod (#546, #555, #565, #594). Kuota Resend dijadwalkan pulih 24 Okt 2026 09:39 UTC, jadi uji ini tidak lagi terblokir kuota. Sejak 3 Nov 2026 21:28 UTC (keputusan owner) uji ini boleh dijalankan sekarang, hanya ke alamat uji owner. Cek sisa kuota di dasbor Resend sebelum mulai.
 9. Uji sandbox refund dan cancel otomatis Midtrans (#489) sebelum dipakai di prod.
 10. Rotasi kunci yang pernah tertempel di chat: kunci AI (Kenari), `SENTRY_AUTH_TOKEN`, kunci admin OpenWA, dan password DB-nya. Owner melakukannya di Coolify atau lewat Hermes. Jangan menulis nilainya di mana pun.
 11. Buat login Studio untuk owner: Hermes menjalankan `npm run admin:create-user` di server.

@@ -4,7 +4,7 @@
 
 ## 1. Ringkasan
 
-CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #768, #778, dan #790 (bagian c) masih terbuka. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email dan WhatsApp nyata menunggu 5 Nov 2026.
+CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #768, #778, dan #790 (bagian c) masih terbuka. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner); WhatsApp nyata hanya ke nomor uji owner.
 
 ## 2. Tujuan dan hasil yang diukur
 
@@ -52,7 +52,7 @@ Tamu bisa mengecek poin dan menukar hadiah lewat WhatsApp, merchant mendapat ula
 | 3 Nov | Merchant memindai QR sendiri di Studio untuk menyambungkan nomor; kuota AI 5.000 per bulan. | Owner |
 | 3 Nov | Rekonsiliasi hanya QRIS lewat Midtrans; payment gateway belum disetujui sehingga bagian PG diparkir. | Owner |
 | 21 Okt | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. | Owner |
-| 3 Nov | Uji email tunggu 5 Nov 09:00 WIB; penerima uji jamalbhr@gmail.com, WhatsApp 087832132821. | Owner |
+| 3 Nov | Uji email boleh jalan sejak 21:28 UTC (menggantikan 5 Nov 09:00 WIB); penerima uji jamalbhr@gmail.com, WhatsApp 087832132821. | Owner |
 
 ## 6. Matriks progres per fitur
 
@@ -282,7 +282,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | STU-20: 38 kasus tertulis, belum dijalankan. Smoke #778 belum ada. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: Penilaian tamu, kartu Ulasan Google dan kolom Ajakan ulasan; «Fase 2» / Studio desktop: Penilaian tamu dengan Ulasan Google dan Ajakan ulasan |
-| Deploy dan uji prod | Belum | Belum merge. Tidak ada WhatsApp atau email nyata sebelum 5 Nov 2026. |
+| Deploy dan uji prod | Belum | Belum merge. Email nyata boleh diuji sejak 3 Nov 2026 21:28 UTC (keputusan owner), hanya ke alamat uji owner; WhatsApp nyata hanya ke nomor uji owner. |
 | Dokumen | Sebagian | ADR-094 ada di PR #778 (belum merge); rencana ulasan di PR yang sama, `/mnt/project-files/servana-crm/03-tambahan-dari-riset.md` |
 
 **Keputusan dan aturan produk**
@@ -351,7 +351,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), terbuka, head terbaru di PR: `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
 | Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (DB nyata), `crm-promo-remaining-dom.test.ts`; jumlah tes dan hasil suite penuh di PR. |
 | Automation / E2E | Belum | Tidak ada. |
-| QA manual | Sebagian | Smoke #768: LULUS, 3 temuan kecil (T2, T3 area sentuh dan fokus di 390 px). Pengiriman email nyata baru boleh diuji sesudah 5 Nov. |
+| QA manual | Sebagian | Smoke #768: LULUS, 3 temuan kecil (T2, T3 area sentuh dan fokus di 390 px). Pengiriman email nyata boleh diuji sejak 3 Nov 2026 21:28 UTC (keputusan owner). |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «CRM» / CRM HP: Ringkasan + saran siap kirim; «Email & WA» / Email: satu layout, warna brand merchant |
 | Deploy dan uji prod | Belum | Belum merge. Fondasi #736 sudah di prod: `uji-prod-736.md` LULUS dengan batas (kanal email 0 pada data uji). |
 | Dokumen | Sebagian | ADR-088 di main; ADR-093 dan `docs/plans/2026-11-03-737-promo-sisa.md` ada di PR #768 (belum merge) |
@@ -387,7 +387,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #765: LULUS tanpa bug pemblokir; 3 temuan kecil (F1 sampai F3, teks atau chip saat email `off`). |
 | Desain (Figcraft) | Sebagian | «Fase 2» / Studio HP: tamu minta staf (papan itu untuk kartu tamu minta staf; layar undangan staf memakai pola Studio yang ada) |
-| Deploy dan uji prod | Belum | Uji email nyata hanya setelah 5 Nov 2026, hanya ke alamat uji owner; butuh `CRM_UNSUBSCRIBE_SECRET`/Resend dan `STUDIO_BASE_URL` https di Coolify. |
+| Deploy dan uji prod | Belum | Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner), hanya ke alamat uji owner; butuh `CRM_UNSUBSCRIBE_SECRET`/Resend dan `STUDIO_BASE_URL` https di Coolify. |
 | Dokumen | Sebagian | ADR-092 di main (#765) |
 
 **Keputusan dan aturan produk**
@@ -400,7 +400,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Langkah berikutnya**
 
-- Selesaikan temuan F1 sampai F3, QA, merge; uji email nyata 5 Nov 09:00 WIB.
+- Selesaikan temuan F1 sampai F3, QA, merge; uji email nyata sekarang (boleh sejak 3 Nov 21:28 UTC).
 
 **Pemilik.** Engineering.
 
@@ -499,7 +499,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
 8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
 
-Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
 ## Riwayat perubahan
 
