@@ -728,7 +728,8 @@
 .crm-voucher[data-status="used"],
 .crm-voucher[data-status="expired"],
 .crm-voucher[data-status="void"] {
-  opacity: 0.6;
+  /* Muted colour, not opacity: fading the row put its text under 4.5:1 (#725). */
+  color: var(--crm-muted);
   background: var(--crm-soft);
   border-color: var(--crm-line);
 }
