@@ -148,7 +148,7 @@ describe.skipIf(!testDatabaseUrl)("BERHENTI from OpenWA's webhook", () => {
     // Not a stop: the consent stays, and the sentence gets the unknown-word notice, nothing about BERHENTI.
     expect(await reply(number, "jangan berhenti kirim promo ya", sender)).toEqual({ status: 200, outcome: "not_keyword", reply: "sent" });
     expect(await consent(kopi, customerId)).toMatchObject({ granted: true });
-    expect(sender.sent.map((m) => m.body)).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, dan BANTUAN."]);
+    expect(sender.sent.map((m) => m.body)).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
   });
 
   it("records a withdrawal even where no consent was ever given, if the merchant sent a promo", async () => {

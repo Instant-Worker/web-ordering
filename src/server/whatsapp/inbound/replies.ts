@@ -110,3 +110,34 @@ export const STOP_UNRECOGNISED_REPLY = "Kami belum bisa mengenali nomor ini. Hub
 export function pickMerchantReply(firstName: string | null, names: readonly string[]): string {
   return [`${hello(firstName)} Nomor ini terdaftar di ${names.length} tempat. Balas angka 1-${names.length} untuk pilih:`, ...names.map((n, i) => `${i + 1}. ${n}`)].join("\n");
 }
+
+// ---- TUKAR and LANJUT (part d1). The texts are the design's, f2-wa-2-tukar.
+
+export interface RewardLine {
+  name: string;
+  cost: number;
+}
+
+/** "10.58": the hour as the design writes it, in the branch's zone. */
+export function clockTime(date: Date): string {
+  return new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: ZONE }).format(date);
+}
+
+export const stampRedeemReply = (branch: string) => `Di ${branch} hadiah diambil lewat kartu stempel penuh. Tunjukkan nomor HP Kakak di kasir.`;
+
+export function rewardListReply(branch: string, points: number, rewards: readonly RewardLine[]): string {
+  return [`Hadiah yang bisa Kakak tukar di *${branch}* (poin Kakak *${points}*):`, ...rewards.map((r, i) => `${i + 1}. ${r.name}, ${r.cost} poin`), "Balas angka untuk memilih."].join("\n");
+}
+
+export const tooFewPointsReply = (cheapest: RewardLine, points: number) => `Belum ada hadiah yang cukup dengan poin Kakak. ${cheapest.name} butuh ${cheapest.cost} poin, poin Kakak ${points}.`;
+export const pointsChangedReply = (points: number, cost: number) => `Poin Kakak ${points}, hadiah ini butuh ${cost}.`;
+/** TEMPORARY: the design has no text for a branch with no reward at all; asked of PM CRM and design in the PR. */
+export const noRewardsReply = (branch: string) => `Belum ada hadiah yang bisa ditukar di ${branch}.`;
+
+export const confirmRedeemReply = (reward: RewardLine) => `Tukar *${reward.name}* dengan ${reward.cost} poin? Balas *LANJUT* dalam 10 menit untuk membuat kodenya. Poin baru dikurangi saat kode dipakai di kasir.`;
+
+export function codeReply(v: { code: string; reward: string; branch: string; until: Date; points: number; cost: number }): string {
+  return `Kode tukar Kakak: *${v.code}*. ${v.reward} di ${v.branch}. Berlaku 15 menit, sampai ${clockTime(v.until)}. Tunjukkan kode ini di kasir. Poin Kakak ${v.points}, berkurang ${v.cost} saat kode dipakai.`;
+}
+
+export const codeStillValidReply = (code: string, until: Date) => `Kode *${code}* masih berlaku sampai ${clockTime(until)}. Tunjukkan di kasir.`;

@@ -28,6 +28,7 @@ import { phoneResendState } from "@/server/owner-summary/settings";
 import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
+import { answerContinue, answerRedeem, answerRewardNumber } from "./handlers/redeem";
 import { classify, isStopFamily, type Classified } from "./keywords";
 import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
 
@@ -308,12 +309,17 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
   if (!activation) {
     if (!replying) return none("not_keyword");
     const ctx = { trx, channel, message, now, names };
+    const word = cls.kind === "keyword" ? cls.id : null;
     const answer =
-      cls.kind === "keyword" && cls.id !== "stop" && cls.id !== "stop_all"
-        ? await answerKeyword(ctx, cls.id)
-        : cls.kind === "number"
-          ? await answerNumber(ctx, cls.value)
-          : await answerOther(ctx);
+      word === "redeem"
+        ? await answerRedeem(ctx)
+        : word === "continue"
+          ? await answerContinue(ctx)
+          : word !== null && word !== "stop" && word !== "stop_all"
+            ? await answerKeyword(ctx, word)
+            : cls.kind === "number"
+              ? await answerNumber(ctx, cls.value, answerRewardNumber)
+              : await answerOther(ctx);
     return { outcome: answer.outcome, merchantId: answer.merchantId, recipientId: null, reply: answer.reply };
   }
 

@@ -142,7 +142,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       const id = randomUUID();
       expect(await say(number, "POIN", sender, { id })).toEqual({ status: 200, outcome: "keyword_answered", reply: "sent" });
       expect(sender.sent).toHaveLength(1);
-      expect(sender.sent[0]).toMatchObject({ to: number, channel: "whatsapp", purpose: "transactional", body: "Halo Kak Rani. Di *Kopi Tiga* poin Kakak *120* (senilai Rp12.000). Voucher aktif: 1." });
+      expect(sender.sent[0]).toMatchObject({ to: number, channel: "whatsapp", purpose: "transactional", body: "Halo Kak Rani. Di *Kopi Tiga* poin Kakak *120* (senilai Rp12.000). Voucher aktif: 1. Balas TUKAR untuk lihat hadiah." });
       // Only a first name, points and a count: no full number, no email, no surname, no voucher code.
       const body = sender.sent[0].body!;
       expect(body).not.toMatch(/Putri|@|\+62|62813|[A-Z0-9]{8}/);
@@ -157,7 +157,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await member(kopi, number, { points: 50, name: null });
       const sender = new Capture();
       await say(number, " Stempel! ", sender);
-      expect(sender.bodies).toEqual(["Halo Kak. Di *Kopi Tiga* poin Kakak *50* (senilai Rp5.000). Voucher aktif: 0."]);
+      expect(sender.bodies).toEqual(["Halo Kak. Di *Kopi Tiga* poin Kakak *50* (senilai Rp5.000). Voucher aktif: 0. Balas TUKAR untuk lihat hadiah."]);
     });
 
     it("answers a stamp card in stamp mode with the reward it ends in", async () => {
@@ -198,28 +198,27 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await member(kopi, number, { points: 10 });
       const sender = new Capture();
       expect(await say(number, "poin saya berapa ya", sender)).toMatchObject({ outcome: "not_keyword" });
-      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, dan BANTUAN."]);
+      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
     });
 
-    it("answers BANTUAN by mode, and never names TUKAR before it works", async () => {
+    it("answers BANTUAN by mode, and names TUKAR only in points mode", async () => {
       const number = phone();
       await member(kopi, number);
       const sender = new Capture();
       await say(number, "bantuan", sender);
-      expect(sender.bodies[0]).toBe("Kakak bisa kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo");
+      expect(sender.bodies[0]).toBe("Kakak bisa kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nTUKAR: tukar poin dengan hadiah\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo");
       await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", kopi.merchantId).execute();
       await say(number, "BANTUAN", sender, { at: minutes(1) });
       expect(sender.bodies[1]).toBe("Kakak bisa kirim:\nSTEMPEL: cek kartu stempel\nVOUCHER: lihat voucher aktif\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo");
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
     });
 
-    it("leaves TUKAR, LANJUT and YA to the parts that build them: they get the notice, not a promise", async () => {
+    it("leaves YA to part e: it gets the notice, not a promise", async () => {
       const number = phone();
       await member(kopi, number);
       const sender = new Capture();
-      for (const word of ["TUKAR", "LANJUT", "YA"]) expect(classifyOutcome(await say(number, word, sender, { at: minutes(sender.sent.length) }))).toBe("not_keyword");
-      expect(sender.bodies).toHaveLength(1);
-      expect(sender.bodies[0]).not.toContain("TUKAR");
+      expect(classifyOutcome(await say(number, "YA", sender))).toBe("not_keyword");
+      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
     });
   });
 
@@ -237,11 +236,11 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       expect(JSON.stringify(state)).not.toMatch(/Kopi|120/);
       const id = randomUUID();
       expect(await say(number, "2", sender, { at: minutes(1), id })).toMatchObject({ outcome: "keyword_answered", reply: "sent" });
-      expect(sender.bodies[1]).toBe("Halo Kak Rani. Di *Teh Dua* poin Kakak *30* (senilai Rp3.000). Voucher aktif: 0.");
+      expect(sender.bodies[1]).toBe("Halo Kak Rani. Di *Teh Dua* poin Kakak *30* (senilai Rp3.000). Voucher aktif: 0. Balas TUKAR untuk lihat hadiah.");
       expect(await eventOf(id)).toMatchObject({ merchant_id: teh.merchantId, reply_key: "points" });
       // Used up: the same number again has no list.
       await say(number, "2", sender, { at: minutes(2) });
-      expect(sender.bodies[2]).toBe("Tidak ada daftar yang sedang dibuka. Kirim POIN untuk mulai.");
+      expect(sender.bodies[2]).toBe("Tidak ada daftar yang sedang dibuka. Kirim POIN atau TUKAR untuk mulai.");
     });
 
     it("says STEMPEL in BANTUAN on the shared number only when every answering merchant is in stamp mode", async () => {
@@ -324,7 +323,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await say(number, "1", sender, { at: minutes(11) });
       expect(sender.bodies[2]).toBe("Pilihan tadi sudah tidak berlaku. Balas POIN untuk mulai lagi.");
       await say(number, "1", sender, { at: minutes(12) });
-      expect(sender.bodies[3]).toBe("Tidak ada daftar yang sedang dibuka. Kirim POIN untuk mulai.");
+      expect(sender.bodies[3]).toBe("Tidak ada daftar yang sedang dibuka. Kirim POIN atau TUKAR untuk mulai.");
       // A lapsed number is not an unknown word.
       expect(sender.bodies.some((b) => b.startsWith("Maaf"))).toBe(false);
     });
@@ -350,7 +349,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       const sender = new Capture();
       const id = randomUUID();
       await say(number, "2", sender, { id });
-      expect(sender.bodies).toEqual(["Tidak ada daftar yang sedang dibuka. Kirim POIN untuk mulai."]);
+      expect(sender.bodies).toEqual(["Tidak ada daftar yang sedang dibuka. Kirim POIN atau TUKAR untuk mulai."]);
       expect(await eventOf(id)).toMatchObject({ outcome: "keyword_answered", reply_key: "no_list" });
     });
 
@@ -440,7 +439,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       const sender = new Capture();
       await say(number, "POIN", sender);
       // One merchant left: no list, and no hint that another one exists.
-      expect(sender.bodies).toEqual(["Halo Kak Rani. Di *Kopi Tiga* poin Kakak *120* (senilai Rp12.000). Voucher aktif: 0."]);
+      expect(sender.bodies).toEqual(["Halo Kak Rani. Di *Kopi Tiga* poin Kakak *120* (senilai Rp12.000). Voucher aktif: 0. Balas TUKAR untuk lihat hadiah."]);
       await setSwitch(teh, true);
     });
 
@@ -460,7 +459,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       const sender = new Capture();
       expect(await say(number, "halo, buka jam berapa ya?", sender)).toEqual({ status: 200, outcome: "not_keyword", reply: "sent" });
       expect(await say(number, "jadi buka jam berapa?", sender, { at: minutes(1) })).toEqual({ status: 200, outcome: "not_keyword" });
-      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, dan BANTUAN."]);
+      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
       expect(await say(number, "halo?", sender, { at: hours(25) })).toMatchObject({ reply: "sent" });
       expect(sender.sent).toHaveLength(2);
     });
@@ -657,7 +656,7 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       const row = { channel_id: sharedChannelId, peer, kind: "pick_merchant_points", options: JSON.stringify([kopi.merchantId]), expires_at: minutes(10) };
       await db.insertInto("whatsapp_chat_states").values(row).execute();
       await expect(db.insertInto("whatsapp_chat_states").values(row).execute()).rejects.toThrow();
-      await expect(db.insertInto("whatsapp_chat_states").values({ ...row, peer: phone(), kind: "confirm_redeem" }).execute()).rejects.toThrow();
+      await expect(db.insertInto("whatsapp_chat_states").values({ ...row, peer: phone(), kind: "pick_anything" }).execute()).rejects.toThrow();
       await expect(db.insertInto("whatsapp_chat_states").values({ ...row, peer: phone(), options: JSON.stringify([]) }).execute()).rejects.toThrow();
       await expect(db.insertInto("whatsapp_chat_states").values({ ...row, peer: "08123" }).execute()).rejects.toThrow();
     });
