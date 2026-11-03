@@ -764,6 +764,7 @@ export interface CrmWaRedeemCodes {
   merchant_id: string;
   points_cost: number;
   program_id: string;
+  store_id: string | null;
   used_at: Timestamp | null;
   used_order_id: string | null;
 }

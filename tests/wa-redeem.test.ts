@@ -14,6 +14,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 
 vi.mock("server-only", () => ({}));
 const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
+const { pruneInboundEvents } = await import("@/server/owner-summary/reply");
 
 const T0 = new Date("2026-11-04T03:00:00Z");
 const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
@@ -106,6 +107,7 @@ describe.skipIf(!testDatabaseUrl)("TUKAR and LANJUT against PostgreSQL", () => {
     expect(sender.bodies[2]).toBe(`Kode tukar Kakak: *${code.code}*. Gratis 1 Kopi Susu di Kopi Tiga. Berlaku 15 menit, sampai 10.17. Tunjukkan kode ini di kasir. Poin Kakak 120, berkurang 50 saat kode dipakai.`);
     expect(code.code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     expect(code.points_cost).toBe(50);
+    expect(code.store_id).not.toBeNull();
     expect(Number(await balance(kopi, customerId))).toBe(120);
     // Nothing of the code is kept in the event rows.
     const events = await db.selectFrom("whatsapp_inbound_events").selectAll().execute();
@@ -234,5 +236,29 @@ describe.skipIf(!testDatabaseUrl)("TUKAR and LANJUT against PostgreSQL", () => {
     const keys = (await db.selectFrom("whatsapp_inbound_events").select("reply_key").where("reply_status", "=", "sent").execute()).map((r) => r.reply_key);
     expect(keys).toContain("redeem");
     expect(keys).toContain("redeem_code");
+  });
+
+  it("sweeps codes 7 days after they ended, and never a live one", async () => {
+    const number = phone();
+    const customerId = await joined(kopi, number, 120);
+    const sender = new Capture();
+    await say(number, "TUKAR", sender, T0);
+    await say(number, "1", sender, minutes(1));
+    await say(number, "LANJUT", sender, minutes(2));
+    await say(number, "TUKAR", sender, minutes(3));
+    await say(number, "TUKAR", sender, minutes(4));
+    await say(number, "2", sender, minutes(5));
+    await say(number, "LANJUT", sender, minutes(6)); // the first code is replaced, the second is live
+    const day = (n: number) => new Date(T0.getTime() + n * 86_400_000);
+    await pruneInboundEvents(db, day(6));
+    expect(await codes(kopi, customerId)).toHaveLength(2);
+    await pruneInboundEvents(db, day(8)); // replaced 8 days ago: gone; the live one lapsed 8 days ago too, so it goes with it
+    expect(await codes(kopi, customerId)).toHaveLength(0);
+    // A code still live is kept whatever the clock of the sweep says it is.
+    await say(number, "TUKAR", sender, day(8));
+    await say(number, "1", sender, new Date(day(8).getTime() + 60_000));
+    await say(number, "LANJUT", sender, new Date(day(8).getTime() + 120_000));
+    await pruneInboundEvents(db, new Date(day(8).getTime() + 180_000));
+    expect(await codes(kopi, customerId)).toHaveLength(1);
   });
 });
