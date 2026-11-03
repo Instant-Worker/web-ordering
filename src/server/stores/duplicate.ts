@@ -280,7 +280,7 @@ export function diffRows(before: readonly Row[], after: readonly Row[]): { befor
     }
     const label = (next ?? old)!.label;
     result.before.push(`${label}: ${old ? old.value : next!.fallback}`);
-    result.after.push(`${label}: ${next ? next.value : (old!.removed ?? `${old!.fallback} (dihapus dari toko ini)`)}`);
+    result.after.push(`${label}: ${next ? next.value : (old!.removed ?? `${old!.fallback} (aturan khusus cabang ini dihapus)`)}`);
   }
   if (same) {
     result.before.push(`${same} lainnya tetap sama`);
