@@ -341,6 +341,26 @@
   background: var(--crm-soft);
 }
 
+/* The channel of a message: icon and word, in the ink colour so the word keeps full contrast. */
+.crm-channel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--crm-ink);
+  white-space: nowrap;
+}
+
+.crm-channels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  vertical-align: middle;
+}
+
+.crm-channel svg {
+  flex: none;
+}
+
 .crm-num {
   font-variant-numeric: tabular-nums;
   text-align: right;

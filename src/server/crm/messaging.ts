@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { maskEmail, maskName, maskStaffPhone } from "./contact";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { emptyWithoutVoucher, fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
@@ -294,6 +295,11 @@ interface EnqueueInput {
   toAddress?: string;
   /** Due earlier than `now`, so it is taken ahead of the rows queued with it: a test copy (ADR-079). */
   sendAfter?: Date;
+  /**
+   * The voucher the guest's other message of the same "WhatsApp dan email" promo already carries: this
+   * message shows that code instead of issuing a second one (#540, ADR-088).
+   */
+  reuseVoucherId?: string | null;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -309,7 +315,7 @@ export async function promoCapDays(db: CrmConn, merchantId: string): Promise<num
  * True when the customer already has a promo queued or sent within the cap. Promos held back for a
  * control group, suppressed or failed do not count: the customer never received them.
  */
-export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId: string, days: number, now: Date): Promise<boolean> {
+export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId: string, days: number, now: Date, exceptCampaignId?: string | null): Promise<boolean> {
   if (days <= 0) return false;
   const recent = await db
     .selectFrom("crm_messages")
@@ -319,6 +325,8 @@ export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId
     .where("purpose", "=", "marketing")
     .where("status", "in", ["queued", "sent", "delivered", "read"])
     .where("created_at", ">", new Date(now.getTime() - days * 86_400_000))
+    // "WhatsApp dan email" is one promo: its two messages to a guest never cap each other (#540, ADR-088).
+    .$if(Boolean(exceptCampaignId), (q) => q.where(sql<boolean>`campaign_id IS DISTINCT FROM ${exceptCampaignId}`))
     .executeTakeFirst();
   return Boolean(recent);
 }
@@ -365,6 +373,47 @@ export async function requeueFailedMessage(trx: CrmConn, merchantId: string, mes
     .returning("id")
     .executeTakeFirst();
   return done ? "queued" : "blocked";
+}
+
+/** The guest's live voucher another message of the same promo carries; a dead one suppresses this message like an ended programme. */
+async function sharedVoucher(trx: CrmTx, merchantId: string, customerId: string, voucherId: string) {
+  const row = await trx
+    .selectFrom("crm_vouchers")
+    .select(["id", "code", "expires_at"])
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("id", "=", voucherId)
+    .where("status", "=", "active")
+    .executeTakeFirst();
+  if (!row) throw new CrmError("Voucher tidak ditemukan.", "not_found");
+  return { id: row.id, code: row.code, expiresAt: row.expires_at };
+}
+
+/**
+ * Withdraws vouchers of messages that will never go out, except one a sibling message of the same
+ * "WhatsApp dan email" promo still carries: that guest's other channel needs the code (#540, ADR-088).
+ */
+export async function voidUnusedVouchers(db: CrmConn, merchantId: string, voucherIds: readonly string[]): Promise<void> {
+  if (!voucherIds.length) return;
+  await db
+    .updateTable("crm_vouchers")
+    .set({ status: "void" })
+    .where("merchant_id", "=", merchantId)
+    .where("id", "in", voucherIds)
+    .where("status", "=", "active")
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom("crm_messages as m")
+            .select(sql`1`.as("one"))
+            .where("m.merchant_id", "=", merchantId)
+            .whereRef("m.voucher_id", "=", "crm_vouchers.id")
+            .where("m.status", "in", ["queued", "sent", "delivered", "read"]),
+        ),
+      ),
+    )
+    .execute();
 }
 
 /**
@@ -460,7 +509,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   if (template.purpose === "marketing") {
     if (!input.skipPromoCap) {
       const capDays = input.promoCapDays ?? (await promoCapDays(trx, input.merchantId));
-      if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now)) return suppress("promo_cap");
+      if (await hadRecentPromo(trx, input.merchantId, input.customerId, capDays, input.now, input.campaignId)) return suppress("promo_cap");
     }
   }
 
@@ -483,13 +532,15 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     if (!program?.isActive) return suppress("voucher_unavailable");
     let voucher: Awaited<ReturnType<typeof issueVoucher>>;
     try {
-      voucher = await issueVoucher(trx, {
-        merchantId: input.merchantId,
-        programId: input.voucherProgramId,
-        customerId: input.customerId,
-        reason: input.voucherReason ?? "campaign",
-        now: input.now,
-      });
+      voucher = input.reuseVoucherId
+        ? await sharedVoucher(trx, input.merchantId, input.customerId, input.reuseVoucherId)
+        : await issueVoucher(trx, {
+            merchantId: input.merchantId,
+            programId: input.voucherProgramId,
+            customerId: input.customerId,
+            reason: input.voucherReason ?? "campaign",
+            now: input.now,
+          });
     } catch (error) {
       // A program that has ended (or was switched off since) suppresses the message instead of
       // failing the whole batch; issueVoucher checks these before it writes anything.
@@ -550,6 +601,15 @@ export interface CampaignSummary extends CampaignInput {
   segmentName: string;
   templateName: string;
   channel: MessageChannel;
+  /**
+   * "WhatsApp dan email": one promo that went by both (#540, ADR-088). `channel` is then the WhatsApp text's;
+   * `byChannel` is each channel's own result, so the owner reads "WhatsApp terkirim 180, email terkirim 95".
+   * Its `counts` are both channels' messages added; the comparison group is counted once, in `counts.holdout`.
+   */
+  both: boolean;
+  /** "WhatsApp dan email" only: guests reached on either channel, guests with a message sent or waiting, and guests who still have one waiting; not messages. */
+  people: { reached: number; total: number; waiting: number } | null;
+  byChannel: Record<MessageChannel, { counts: CampaignSummary["counts"]; refusedBy: { reason: string; n: number }[] }>;
   /** The campaign this one sends again ("Kirim lagi"), or null. */
   sourceCampaignId: string | null;
   /**
@@ -616,6 +676,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       "c.started_at",
       "c.created_at",
       "c.source_campaign_id",
+      "c.email_template_id",
       "s.name as segment_name",
       "t.name as template_name",
       "t.channel",
@@ -629,6 +690,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .selectFrom("crm_messages")
         .select([
           "campaign_id",
+          "channel",
           "status",
           (eb) => eb.fn.countAll<string>().as("n"),
           sql<string>`count(*) filter (where suppressed_reason = 'promo_cap')`.as("capped"),
@@ -643,7 +705,23 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
           rows.map((r) => r.id),
         )
         .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
-        .groupBy(["campaign_id", "status"])
+        .groupBy(["campaign_id", "channel", "status"])
+        .execute()
+    : [];
+  const bothIds = rows.filter((r) => r.email_template_id !== null).map((r) => r.id);
+  const people = bothIds.length
+    ? await db
+        .selectFrom("crm_messages")
+        .select([
+          "campaign_id",
+          sql<string>`count(distinct customer_id) filter (where status in ('sent','delivered','read'))`.as("reached"),
+          sql<string>`count(distinct customer_id) filter (where status in ('queued','sent','delivered','read'))`.as("total"),
+          sql<string>`count(distinct customer_id) filter (where status = 'queued')`.as("waiting"),
+        ])
+        .where("merchant_id", "=", merchantId)
+        .where("campaign_id", "in", bothIds)
+        .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .groupBy("campaign_id")
         .execute()
     : [];
   const testCopies = rows.length
@@ -665,7 +743,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
   const refused = rows.length
     ? await db
         .selectFrom("crm_messages")
-        .select(["campaign_id", "suppressed_reason", (eb) => eb.fn.countAll<string>().as("n")])
+        .select(["campaign_id", "channel", "suppressed_reason", (eb) => eb.fn.countAll<string>().as("n")])
         .where("merchant_id", "=", merchantId)
         .where(
           "campaign_id",
@@ -675,7 +753,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .where("status", "=", "suppressed")
         .where("suppressed_reason", "not in", ["promo_cap", "promo_expired", "email_unconfirmed"])
         .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
-        .groupBy(["campaign_id", "suppressed_reason"])
+        .groupBy(["campaign_id", "channel", "suppressed_reason"])
         .execute()
     : [];
   const replaced = rows.length
@@ -696,18 +774,28 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .execute()
     : [];
   return rows.map((row) => {
-    const own = { ...EMPTY_COUNTS };
-    for (const c of counts) {
-      if (c.campaign_id !== row.id) continue;
-      const capped = c.status === "suppressed" ? toInt(c.capped) : 0;
-      const unconfirmed = c.status === "suppressed" ? toInt(c.unconfirmed) : 0;
-      own[c.status as keyof typeof EMPTY_COUNTS] = toInt(c.n) - capped - unconfirmed;
-      own.capped += capped;
-      own.unconfirmed += unconfirmed;
-      if (c.status === "queued") own.unclaimed = toInt(c.unclaimed);
-      // Still among "Tidak dikirim" (suppressed); counted apart so the status can say why (#587 item 6).
-      if (c.status === "suppressed") own.expired += toInt(c.expired);
-    }
+    /** The campaign's messages added up; `channel` narrows it to one channel's. */
+    const fold = (channel?: MessageChannel) => {
+      const own = { ...EMPTY_COUNTS };
+      for (const c of counts) {
+        if (c.campaign_id !== row.id || (channel && c.channel !== channel)) continue;
+        const capped = c.status === "suppressed" ? toInt(c.capped) : 0;
+        const unconfirmed = c.status === "suppressed" ? toInt(c.unconfirmed) : 0;
+        own[c.status as keyof typeof EMPTY_COUNTS] += toInt(c.n) - capped - unconfirmed;
+        own.capped += capped;
+        own.unconfirmed += unconfirmed;
+        if (c.status === "queued") own.unclaimed += toInt(c.unclaimed);
+        // Still among "Tidak dikirim" (suppressed); counted apart so the status can say why (#587 item 6).
+        if (c.status === "suppressed") own.expired += toInt(c.expired);
+      }
+      return own;
+    };
+    const refusedOf = (channel?: MessageChannel) => {
+      const byReason = new Map<string, number>();
+      for (const r of refused) if (r.campaign_id === row.id && (!channel || r.channel === channel)) byReason.set(r.suppressed_reason ?? "", (byReason.get(r.suppressed_reason ?? "") ?? 0) + toInt(r.n));
+      return [...byReason].map(([reason, n]) => ({ reason, n })).sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason));
+    };
+    const own = fold();
     return {
       id: row.id,
       name: row.name,
@@ -723,13 +811,13 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       segmentName: row.segment_name,
       templateName: row.template_name,
       channel: row.channel as MessageChannel,
+      both: row.email_template_id !== null,
+      people: row.email_template_id === null ? null : { reached: toInt(people.find((p) => p.campaign_id === row.id)?.reached ?? 0), total: toInt(people.find((p) => p.campaign_id === row.id)?.total ?? 0), waiting: toInt(people.find((p) => p.campaign_id === row.id)?.waiting ?? 0) },
+      byChannel: { whatsapp: { counts: fold("whatsapp"), refusedBy: refusedOf("whatsapp") }, email: { counts: fold("email"), refusedBy: refusedOf("email") } },
       sourceCampaignId: row.source_campaign_id,
       counts: own,
       testAddressesSent: toInt(testCopies.find((t) => t.campaign_id === row.id)?.n ?? 0),
-      refusedBy: refused
-        .filter((r) => r.campaign_id === row.id)
-        .map((r) => ({ reason: r.suppressed_reason ?? "", n: toInt(r.n) }))
-        .sort((a, b) => b.n - a.n || a.reason.localeCompare(b.reason)),
+      refusedBy: refusedOf(),
       subjectReplaced: replaced
         .filter((r) => r.campaign_id === row.id)
         .flatMap((r) => {
@@ -858,15 +946,7 @@ export async function cancelCampaign(db: CrmConn, merchantId: string, campaignId
       .execute();
     // Vouchers made for messages that will never go out are withdrawn with them.
     const voucherIds = withdrawn.map((m) => m.voucher_id).filter((v): v is string => Boolean(v));
-    if (voucherIds.length) {
-      await trx
-        .updateTable("crm_vouchers")
-        .set({ status: "void" })
-        .where("merchant_id", "=", merchantId)
-        .where("id", "in", voucherIds)
-        .where("status", "=", "active")
-        .execute();
-    }
+    await voidUnusedVouchers(trx, merchantId, voucherIds);
   });
 }
 
@@ -900,11 +980,14 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
       .set({ status: "sending", started_at: sql`coalesce(started_at, ${now})` })
       .where("id", "=", id)
       .where("status", "in", ["scheduled", "sending"])
-      .returning(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id", "started_at"])
+      .returning(["segment_id", "template_id", "email_template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id", "started_at"])
       .executeTakeFirst();
     if (!campaign) continue;
     const template = await getTemplate(db, merchantId, campaign.template_id);
     if (!template) continue;
+    // "WhatsApp dan email" (#540, ADR-088): the same promo's email text. Its messages sit beside the WhatsApp ones.
+    const emailTemplate = campaign.email_template_id ? await getTemplate(db, merchantId, campaign.email_template_id) : null;
+    if (campaign.email_template_id && !emailTemplate) continue;
     const sender = senderNames ? await senderNames(merchantId) : undefined;
     await refreshSegment(db, merchantId, campaign.segment_id, now);
     const capDays = await promoCapDays(db, merchantId);
@@ -913,22 +996,25 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     const seed = campaign.holdout_seed ?? id;
     // The comparison group is drawn once, before the first batch (#587 item 5). A campaign that started
     // queueing before the draw existed keeps the per-customer hash it started with.
-    const draw = await drawCampaignHoldout(db, merchantId, id, { seed, percent: campaign.holdout_percent, sourceCampaignId: campaign.source_campaign_id, segmentId: campaign.segment_id, template, capDays, skip, sender }, now);
+    const draw = await drawCampaignHoldout(db, merchantId, id, { seed, percent: campaign.holdout_percent, sourceCampaignId: campaign.source_campaign_id, segmentId: campaign.segment_id, template, emailTemplate, capDays, skip, sender }, now);
     if (draw === "busy") continue;
     // The owner's test customers who match the group (ADR-079): never in the group's snapshot, its
     // comparison group, its counts or the promo cap, but they get the same promo, queued with the first
     // batch and due just ahead of it, so QA sees it early even when the guests' queue spans days.
     // Delivery writes only to an address on the test list, under the number's daily limit and hours.
     const segment = await getSegment(db, merchantId, campaign.segment_id);
-    const tests = segment
-      ? await eligibleCustomerIds(db, merchantId, segment.rules, now, {
-          purpose: template.purpose === "marketing" ? "marketing" : "transactional",
-          channel: template.channel,
-          capDays: 0,
-          exclude: skip,
-          tests: true,
-        })
-      : [];
+    const purpose = template.purpose === "marketing" ? "marketing" : "transactional";
+    // Each channel's own test copies; with one template that is its channel alone.
+    const testsBy = async (tpl: Template) =>
+      segment ? await eligibleCustomerIds(db, merchantId, segment.rules, now, { purpose, channel: tpl.channel, capDays: 0, exclude: skip, tests: true }) : [];
+    const tests = await testsBy(template);
+    const emailTests = emailTemplate ? await testsBy(emailTemplate) : [];
+    // Held back once for both channels: a guest in the comparison group gets neither message.
+    const held = emailTemplate ? await heldOutIds(db, merchantId, id) : new Set<string>();
+    const keyOf = (tpl: Template, customerId: string) => `campaign:${id}:${customerId}${tpl === emailTemplate ? ":email" : ""}`;
+    /** The voucher already made for this guest's WhatsApp message: the email shows the same code. */
+    const carried = async (trx: CrmTx, customerId: string) =>
+      emailTemplate ? ((await trx.selectFrom("crm_messages").select("voucher_id").where("merchant_id", "=", merchantId).where("dedupe_key", "=", keyOf(template, customerId)).executeTakeFirst())?.voucher_id ?? null) : null;
     let after = "00000000-0000-0000-0000-000000000000";
     let complete = true;
     for (let first = true; ; first = false) {
@@ -941,45 +1027,40 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
         .orderBy("customer_id")
         .limit(200)
         .execute();
-      if (!members.length && !(first && tests.length)) break;
+      if (!members.length && !(first && (tests.length || emailTests.length))) break;
       const claimed = await inTransaction(db, async (trx) => {
         if (!(await claimMerchantMessaging(trx, merchantId))) return false;
         // Staff may cancel while a big audience is being queued; stop at the next batch.
         const current = await trx.selectFrom("crm_campaigns").select("status").where("id", "=", id).forUpdate().executeTakeFirst();
         if (current?.status !== "sending") return false;
-        for (const customerId of first ? tests : []) {
+        const queue = async (tpl: Template, customerId: string, extra: Partial<Parameters<typeof enqueueMessage>[1]>) => {
           const outcome = await enqueueMessage(trx, {
             merchantId,
             customerId,
-            template,
-            dedupeKey: `campaign:${id}:${customerId}`,
+            template: tpl,
+            dedupeKey: keyOf(tpl, customerId),
             now,
-            sendAfter: new Date(now.getTime() - 1),
             campaignId: id,
             voucherProgramId: campaign.voucher_program_id,
             voucherReason: "campaign",
-            skipPromoCap: true,
+            reuseVoucherId: tpl === emailTemplate ? await carried(trx, customerId) : null,
             sender,
+            ...extra,
           });
           if (outcome === "queued") queued++;
+        };
+        // Test copies are queued with the first batch, due just ahead of it (ADR-079).
+        const copy = { sendAfter: new Date(now.getTime() - 1), skipPromoCap: true };
+        if (first) {
+          for (const customerId of tests) await queue(template, customerId, copy);
+          for (const customerId of emailTests) await queue(emailTemplate!, customerId, copy);
         }
         for (const { customer_id: customerId } of members) {
-          if (skip.has(customerId)) continue;
-          const outcome = await enqueueMessage(trx, {
-            merchantId,
-            customerId,
-            template,
-            dedupeKey: `campaign:${id}:${customerId}`,
-            now,
-            campaignId: id,
-            voucherProgramId: campaign.voucher_program_id,
-            voucherReason: "campaign",
-            // Drawn: the held-out rows exist already, so this key finds them (duplicate).
-            holdout: draw === "legacy" ? inHoldout(seed, customerId, campaign.holdout_percent) : false,
-            promoCapDays: capDays,
-            sender,
-          });
-          if (outcome === "queued") queued++;
+          if (skip.has(customerId) || held.has(customerId)) continue;
+          // Drawn: the held-out rows exist already, so this key finds them (duplicate).
+          const holdout = draw === "legacy" ? inHoldout(seed, customerId, campaign.holdout_percent) : false;
+          await queue(template, customerId, { holdout, promoCapDays: capDays });
+          if (emailTemplate) await queue(emailTemplate, customerId, { promoCapDays: capDays });
         }
         return true;
       });
@@ -1010,7 +1091,7 @@ async function drawCampaignHoldout(
   db: CrmConn,
   merchantId: string,
   campaignId: string,
-  c: { seed: string; percent: number; sourceCampaignId: string | null; segmentId: string; template: Template; capDays: number; skip: ReadonlySet<string>; sender?: string | SenderNames },
+  c: { seed: string; percent: number; sourceCampaignId: string | null; segmentId: string; template: Template; emailTemplate?: Template | null; capDays: number; skip: ReadonlySet<string>; sender?: string | SenderNames },
   now: Date,
 ): Promise<"drawn" | "legacy" | "busy"> {
   return inTransaction(db, async (trx) => {
@@ -1026,14 +1107,18 @@ async function drawCampaignHoldout(
     if (segment && c.percent > 0) {
       const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
       // Drawn on the send's channel, as `reachRefusal` and the promo screen count it (#609).
-      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { purpose, channel: c.template.channel, capDays: c.capDays, exclude: c.skip });
+      // "WhatsApp dan email": one comparison group of the people either channel reaches, one held row each (#540, ADR-088).
+      const options = { purpose, capDays: c.capDays, exclude: c.skip } as const;
+      const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { ...options, channel: c.emailTemplate ? "both" : c.template.channel });
+      const onWhatsApp = c.emailTemplate ? new Set(await eligibleCustomerIds(trx, merchantId, segment.rules, now, { ...options, channel: "whatsapp" })) : null;
       const carried = c.sourceCampaignId ? await chainHoldoutIds(trx, merchantId, c.sourceCampaignId) : undefined;
       for (const customerId of drawHoldout(c.seed, eligible, c.percent, carried)) {
+        const emailOnly = c.emailTemplate && !onWhatsApp!.has(customerId);
         await enqueueMessage(trx, {
           merchantId,
           customerId,
-          template: c.template,
-          dedupeKey: `campaign:${campaignId}:${customerId}`,
+          template: emailOnly ? c.emailTemplate! : c.template,
+          dedupeKey: `campaign:${campaignId}:${customerId}${emailOnly ? ":email" : ""}`,
           now,
           campaignId,
           holdout: true,
@@ -1045,6 +1130,12 @@ async function drawCampaignHoldout(
     await trx.updateTable("crm_campaigns").set({ holdout_drawn_at: now }).where("id", "=", campaignId).where("merchant_id", "=", merchantId).execute();
     return "drawn";
   });
+}
+
+/** The guests a campaign held back (its comparison group). */
+async function heldOutIds(db: CrmConn, merchantId: string, campaignId: string): Promise<Set<string>> {
+  const rows = await db.selectFrom("crm_messages").select("customer_id").distinct().where("merchant_id", "=", merchantId).where("campaign_id", "=", campaignId).where("status", "=", "holdout").execute();
+  return new Set(rows.map((r) => r.customer_id));
 }
 
 async function campaignChain(db: CrmConn, merchantId: string, sourceCampaignId: string): Promise<{ chain: string[]; firstStartedAt: Date | null }> {
@@ -1163,8 +1254,25 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
   }
   const start = campaign.started_at;
   const end = new Date(start.getTime() + campaign.attribution_days * 86_400_000);
+  // One row per guest, whatever number of messages they got ("WhatsApp dan email" is two), so a guest and
+  // their order are counted once (#540, ADR-088).
   const rows = await db
-    .selectFrom("crm_messages as m")
+    .selectFrom((eb) =>
+      eb
+        .selectFrom("crm_messages as m")
+        .select([
+          "m.customer_id",
+          sql<string>`case when bool_or(m.status = 'holdout') then 'holdout' else 'treated' end`.as("grp"),
+          sql<string>`sum(m.cost)`.as("cost"),
+        ])
+        .where("m.merchant_id", "=", merchantId)
+        .where("m.campaign_id", "=", campaignId)
+        .where("m.status", "not in", ["suppressed"])
+        // The result measures guests: a test customer's copy is left out (ADR-079).
+        .where(notTestCustomer(merchantId, "m.customer_id"))
+        .groupBy("m.customer_id")
+        .as("p"),
+    )
     .leftJoin(
       (eb) =>
         eb
@@ -1176,21 +1284,16 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
           .where("ordered_at", "<", end)
           .groupBy("customer_id")
           .as("o"),
-      (join) => join.onRef("o.customer_id", "=", "m.customer_id"),
+      (join) => join.onRef("o.customer_id", "=", "p.customer_id"),
     )
     .select([
-      sql<string>`case when m.status = 'holdout' then 'holdout' else 'treated' end`.as("grp"),
+      "p.grp",
       (eb) => eb.fn.countAll<string>().as("customers"),
       sql<string>`count(o.customer_id)`.as("converted"),
       sql<string>`coalesce(sum(o.spend), 0)`.as("revenue"),
-      sql<string>`coalesce(sum(m.cost), 0)`.as("cost"),
+      sql<string>`coalesce(sum(p.cost), 0)`.as("cost"),
     ])
-    .where("m.merchant_id", "=", merchantId)
-    .where("m.campaign_id", "=", campaignId)
-    .where("m.status", "not in", ["suppressed"])
-    // The result measures guests: a test customer's copy is left out (ADR-079).
-    .where(notTestCustomer(merchantId, "m.customer_id"))
-    .groupBy(sql`1`)
+    .groupBy("p.grp")
     .execute();
   const group = (name: string): CampaignGroupResult => {
     const row = rows.find((r) => r.grp === name);
@@ -1204,7 +1307,8 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
   const vouchers = await db
     .selectFrom("crm_messages as m")
     .innerJoin("crm_vouchers as v", "v.id", "m.voucher_id")
-    .select([(eb) => eb.fn.countAll<string>().as("issued"), sql<string>`count(*) filter (where v.status = 'used')`.as("used")])
+    // A voucher shared by a guest's two messages counts once (#540, ADR-088).
+    .select([sql<string>`count(distinct v.id)`.as("issued"), sql<string>`count(distinct v.id) filter (where v.status = 'used')`.as("used")])
     .where("m.merchant_id", "=", merchantId)
     .where("m.campaign_id", "=", campaignId)
     .where(notTestCustomer(merchantId, "m.customer_id"))
@@ -1970,7 +2074,7 @@ export async function expireStalePromos(db: CrmConn, now: Date): Promise<number>
     const byMerchant = new Map<string, string[]>();
     for (const m of expired) if (m.voucher_id) byMerchant.set(m.merchant_id, [...(byMerchant.get(m.merchant_id) ?? []), m.voucher_id]);
     for (const [merchantId, voucherIds] of byMerchant) {
-      await trx.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", merchantId).where("id", "in", voucherIds).where("status", "=", "active").execute();
+      await voidUnusedVouchers(trx, merchantId, voucherIds);
     }
     return expired.length;
   });
@@ -2131,7 +2235,7 @@ export async function dispatchDueMessages(
       // An expired promo's voucher is withdrawn with it, as cancelling does; so is a test copy's that
       // is held for an address off the test list (ADR-079), so no live code is left on a message never sent.
       if ((blocked === "promo_expired" || blocked === "test_customer") && message.voucher_id) {
-        await db.updateTable("crm_vouchers").set({ status: "void" }).where("merchant_id", "=", message.merchant_id).where("id", "=", message.voucher_id).where("status", "=", "active").execute();
+        await voidUnusedVouchers(db, message.merchant_id, [message.voucher_id]);
       }
       // A guarded WhatsApp promo only comes here through the number's turn. A test copy held for an
       // address off the list never reached WhatsApp, so it gives the day's slot back (ADR-079).
@@ -2316,6 +2420,37 @@ export async function recordDeliveryStatus(
   if (current === -1 || DELIVERY_ORDER.indexOf(input.status) <= current) return false;
   await db.updateTable("crm_messages").set({ status: input.status }).where("id", "=", row.id).execute();
   return true;
+}
+
+/**
+ * The latest messages the automations sent or held, for Pesan otomatis: what each was, to whom, by which
+ * channel and where it stands. The channel is the row's own (`crm_messages.channel`), so a "WhatsApp, lalu
+ * email" occasion shows the channel it really went by (#540). Guests only: a test customer's copy is not
+ * a message to a guest (ADR-079).
+ */
+export async function listAutomationMessages(db: CrmConn, merchantId: string, limit = 15) {
+  const rows = await db
+    .selectFrom("crm_messages as m")
+    .innerJoin("crm_automations as a", (join) => join.onRef("a.id", "=", "m.automation_id").onRef("a.merchant_id", "=", "m.merchant_id"))
+    .innerJoin("crm_customers as c", (join) => join.onRef("c.id", "=", "m.customer_id").onRef("c.merchant_id", "=", "m.merchant_id"))
+    .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.created_at", "m.to_address", "a.name as automation_name", "c.full_name"])
+    .where("m.merchant_id", "=", merchantId)
+    .where("c.is_test", "=", false)
+    .orderBy("m.created_at", "desc")
+    .orderBy("m.id")
+    .limit(limit)
+    .execute();
+  return rows.map((r) => ({
+    id: r.id,
+    channel: r.channel as MessageChannel,
+    status: r.status,
+    suppressedReason: r.suppressed_reason,
+    createdAt: r.created_at,
+    automation: r.automation_name,
+    // Masked here, so the response never carries a name or address in full (#550, UU PDP).
+    customer: maskName(r.full_name),
+    address: r.to_address ? (r.channel === "email" ? maskEmail(r.to_address) : maskStaffPhone(r.to_address)) : null,
+  }));
 }
 
 export async function listCustomerMessages(db: CrmConn, merchantId: string, customerId: string, limit = 30) {

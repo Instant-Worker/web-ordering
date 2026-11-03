@@ -233,6 +233,7 @@ export interface CrmCampaigns {
   created_at: Generated<Timestamp>;
   created_by: string | null;
   creation_key: string | null;
+  email_template_id: string | null;
   holdout_drawn_at: Timestamp | null;
   holdout_percent: Generated<number>;
   holdout_seed: string | null;

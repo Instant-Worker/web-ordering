@@ -358,6 +358,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
      * what the row says (a cashier's tap, or the relay applying the order again), and checks the answer
      * and every side effect: the order's number, the receipt row and its token, the messages.
      */
+    // One test walks every row of the table (±300 lines of steps), so it outgrows the 30 s default on a slow CI runner (timed out twice on #736).
     it("gives each state and entry point the table's answer and side effect", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const KEY_PHONE = (n: number) => `0812999900${String(n).padStart(2, "0")}`;
@@ -662,7 +663,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
         rowsChecked.push(c.row.split(" ")[0]!);
       }
       expect(rowsChecked).toEqual(["G1", "G2", "G3", "G4", "G5", "G5b", "G6", "G6w", "G7", "G7b", "C1", "C2", "C3", "C4", "C4b", "C4c", "C5", "C6", "C7", "C8", "C9", "C10", "R1", "R2", "R3", "R4"]);
-    });
+    }, 90_000);
   });
 
   describe("the receipt page", () => {
