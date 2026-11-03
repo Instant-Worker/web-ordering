@@ -79,7 +79,37 @@
   margin-top: 12px;
 }
 
+.reports .recon-explain label {
+  display: grid;
+  gap: 6px;
+}
+
+.reports .recon-explain input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+}
+
+.reports .recon-explain .admin-button {
+  width: 100%;
+  min-height: 48px;
+}
+
+.reports .recon-error {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #fbe4e2;
+  color: #8c1d18;
+  font-weight: 600;
+}
+
 @media (min-width: 640px) {
+  .reports .recon-explain .admin-button {
+    width: auto;
+  }
+
   .reports .recon-explain {
     grid-template-columns: 1fr auto;
     align-items: end;

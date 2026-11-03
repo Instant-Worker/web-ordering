@@ -87,3 +87,35 @@ describe("Rekonsiliasi only reads (H-1)", () => {
     expect(read("src/server/recon/level1.ts")).toContain("ordersWhere(scope, range)");
   });
 });
+
+describe("Rekonsiliasi marks, dates and note field (smoke fixes)", () => {
+  it("writes who marked a row and when, with the time in WIB", async () => {
+    const { explainedLine } = await import("@/lib/recon/text");
+    // 17:30 UTC on 3 Nov is 00:30 on 4 Nov in Jakarta.
+    const line = explainedLine("Rina", new Date("2026-11-03T17:30:00Z"), "sudah dijelaskan owner");
+    expect(line).toMatch(/^Sudah dijelaskan oleh Rina pada 4 Nov 2026,? 00[.:]30 WIB: sudah dijelaskan owner$/);
+    expect(explainedLine(null, new Date("2026-11-03T03:05:00Z"), null)).toMatch(/oleh staf pada 3 Nov 2026,? 10[.:]05 WIB\.$/);
+    expect(read(`${PAGE_DIR}/page.tsx`)).toContain("explainedLine(r.explained.byName, r.explained.at, r.explained.note)");
+  });
+
+  it("refuses a reversed range with a message instead of swapping it (T-REK-41)", async () => {
+    const { isReversedRange, REVERSED_RANGE_MESSAGE } = await import("@/lib/recon/range");
+    expect(isReversedRange("2026-11-05", "2026-11-02")).toBe(true);
+    expect(isReversedRange("2026-11-02", "2026-11-02")).toBe(false);
+    expect(isReversedRange("2026-11-02", "2026-11-05")).toBe(false);
+    expect(isReversedRange(null, "2026-11-02")).toBe(false);
+    expect(isReversedRange("bukan-tanggal", "2026-11-02")).toBe(false);
+    expect(REVERSED_RANGE_MESSAGE).toContain("tidak boleh sebelum");
+    const page = read(`${PAGE_DIR}/page.tsx`);
+    expect(page).toContain("isReversedRange(first(query.from), first(query.to))");
+    // No list is read for a reversed range.
+    expect(page).toContain("reversed ? [] : await listLevel1(db, scope, filter)");
+    expect(page).toContain('role="alert"');
+  });
+
+  it("gives the note field the full width and a 48 px height at phone width", () => {
+    const css = read(`${PAGE_DIR}/recon.css`);
+    expect(css).toMatch(/\.recon-explain input \{[^}]*width: 100%;[^}]*min-height: 48px/);
+    expect(css).toMatch(/\.recon-explain \.admin-button \{[^}]*width: 100%/);
+  });
+});

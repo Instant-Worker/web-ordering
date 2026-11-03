@@ -1,7 +1,8 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
-import { reasonSentence, STATUS_TEXT, STATUS_TONE } from "@/lib/recon/text";
+import { isReversedRange, REVERSED_RANGE_MESSAGE } from "@/lib/recon/range";
+import { explainedLine, reasonSentence, STATUS_TEXT, STATUS_TONE } from "@/lib/recon/text";
 import { hasPermission } from "@/server/auth/policy";
 import { listLevel1, type ReconRow } from "@/server/recon/level1";
 import { filterQuery, parseReportFilter } from "@/server/reports/filters";
@@ -21,6 +22,7 @@ type View = keyof typeof VIEWS;
 /** A long list is cut here so the page stays light; the cards above count every row. */
 const SHOWN = 200;
 
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 const sum = (rows: readonly ReconRow[]) => rows.reduce((total, r) => total + r.amount, 0);
 const dateOf = (iso: string) => formatDate(new Date(`${iso}T00:00:00+07:00`));
 
@@ -39,7 +41,9 @@ export default async function ReconciliationPage({
   const view: View = typeof query.tampil === "string" && query.tampil in VIEWS ? (query.tampil as View) : "perhatian";
   const canMark = hasPermission(access, "recon.upload");
   // A store filter outside the viewer's stores lists nothing (listLevel1 narrows by the viewer's stores).
-  const rows = await listLevel1(db, scope, filter);
+  // Reversed dates are refused, not swapped (T-REK-41): the form stays, no list is read.
+  const reversed = isReversedRange(first(query.from), first(query.to));
+  const rows = reversed ? [] : await listLevel1(db, scope, filter);
 
   const matched = rows.filter((r) => r.status === "cocok");
   const open = rows.filter((r) => r.status !== "cocok" && !r.explained);
@@ -99,6 +103,14 @@ export default async function ReconciliationPage({
         </div>
       </form>
 
+      {reversed && (
+        <p className="recon-error" role="alert">
+          {REVERSED_RANGE_MESSAGE}
+        </p>
+      )}
+
+      {!reversed && (
+        <>
       <section className="recon-cards crm-rise" aria-label="Ringkasan" style={{ "--i": 2 } as CSSProperties}>
         <div className="crm-card">
           <span className="recon-card-label">Cocok</span>
@@ -122,8 +134,10 @@ export default async function ReconciliationPage({
           </Link>
         ))}
       </nav>
+        </>
+      )}
 
-      {shown.length === 0 ? (
+      {reversed ? null : shown.length === 0 ? (
         <section className="crm-card crm-empty crm-rise">
           <strong>
             {rows.length === 0
@@ -165,8 +179,7 @@ export default async function ReconciliationPage({
               <p>{reasonSentence(r, formatIdr)}</p>
               {r.explained && (
                 <p className="recon-explained">
-                  Sudah dijelaskan oleh {r.explained.byName ?? "staf"} pada {formatDate(r.explained.at)}
-                  {r.explained.note ? `: ${r.explained.note}` : "."}
+                  {explainedLine(r.explained.byName, r.explained.at, r.explained.note)}
                 </p>
               )}
               {canMark && r.status !== "cocok" && (
@@ -181,8 +194,8 @@ export default async function ReconciliationPage({
           ))}
         </ul>
       )}
-      {counts[view] > SHOWN && <p className="reports-note">Menampilkan {SHOWN} pertama dari {formatNumber(counts[view])}. Persempit rentang tanggal untuk melihat sisanya.</p>}
-      {!canMark && <p className="reports-note">Hanya pemilik yang bisa menandai selisih sudah dijelaskan.</p>}
+      {!reversed && counts[view] > SHOWN && <p className="reports-note">Menampilkan {SHOWN} pertama dari {formatNumber(counts[view])}. Persempit rentang tanggal untuk melihat sisanya.</p>}
+      {!canMark && !reversed && <p className="reports-note">Hanya pemilik yang bisa menandai selisih sudah dijelaskan.</p>}
     </div>
   );
 }

@@ -34,3 +34,10 @@ export function reasonSentence(row: { reason: ReconReason; amount: number; actua
       return "Midtrans mencatat pengembalian dana atau chargeback untuk pembayaran ini.";
   }
 }
+
+const WIB = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+/** Who marked a row explained, with date and time in WIB, and the note if there is one. */
+export function explainedLine(by: string | null, at: Date, note: string | null): string {
+  return `Sudah dijelaskan oleh ${by ?? "staf"} pada ${WIB.format(at)} WIB${note ? `: ${note}` : "."}`;
+}
