@@ -47,7 +47,7 @@ export function TablesScreen() {
                   }
                   aria-label={
                     table.session
-                      ? `Meja ${table.code}, bill ${rupiah(table.session.grandTotal)}`
+                      ? `Meja ${table.code}, bill ${table.session.status === "paid" ? "lunas" : rupiah(table.session.grandTotal)}`
                       : table.openOrders?.length
                         ? `Meja ${table.code}, pesanan ${table.openOrders.map((o) => orderRef(o.orderNo, earlierDay(o.businessDate, o.today))).join(", ")}`
                         : `Meja ${table.code}, kosong`
@@ -63,7 +63,7 @@ export function TablesScreen() {
                     </>
                   ) : table.session ? (
                     <>
-                      <span>{rupiah(table.session.grandTotal)}</span>
+                      <span>{table.session.status === "paid" ? "Lunas" : rupiah(table.session.grandTotal)}</span>
                       <small>
                         sejak {timeOf(table.session.openedAt, tz)}
                         {table.session.status === "bill_requested" ? " · minta bill" : ""}
