@@ -900,7 +900,7 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
     memberRedeems(db, [shiftId]),
     numberEarnings(db, [{ id: shiftId, store_id: row.store_id, merchant_id: scope.merchantId }]),
     numberReplacements(db, [shiftId]),
-    db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute() as Promise<{ phone: string }[]>,
+    db.selectFrom("cash_movements").select(["type", "amount", "reason", "created_at"]).where("shift_id", "=", shiftId).orderBy("created_at").execute(),
   ]);
   const n = (value: string | number | bigint | null) => (value === null ? null : Number(value));
   return {
@@ -1059,7 +1059,7 @@ export async function thresholdPanel(db: Kysely<DB>, merchantId: string) {
       .where("c.merchant_id", "=", merchantId)
       .orderBy("c.id", "desc")
       .limit(10)
-      .execute() as Promise<{ phone: string }[]>,
+      .execute(),
   ]);
   // Only the thresholds the owner sets; `void_in_window` keeps its fixed rule (#301).
   return {
