@@ -29,7 +29,7 @@ import { lookUpSendAgain } from "@/server/crm/send-again-source";
 import { ensureStyleTemplate, promoStyleKey } from "@/server/crm/styles";
 import { parseQuickPromoForm } from "@/server/crm/promo-form";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
-import { bothResultLine, promoChannelName } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { bothResultLine, campaignStatus, promoChannelName } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { promoAudienceNote, promoBothNote } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 import { refusedLine } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
@@ -164,6 +164,23 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, A
       const ours = sender.sent.filter((m) => mine.has(m.id));
       expect(ours.filter((m) => m.channel === "whatsapp")).toHaveLength(4);
       expect(ours.filter((m) => m.channel === "email")).toHaveLength(4);
+    });
+
+    it("states progress in guests, not messages: a guest reached on both channels counts once", async () => {
+      const menu = await seedMerchant(db, "dua-orang");
+      const t = await pair(menu);
+      const [a, b] = [await guest(menu), await guest(menu)];
+      await guest(menu);
+      const made = await createQuickPromo(c, menu.merchantId, quick(t), known, null, NOW, null);
+      await runDueCampaigns(c, later(60_000));
+      // A: both messages sent; B: only WhatsApp; the third guest still waits on both.
+      await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", made.campaignId).where("customer_id", "=", a.id).execute();
+      await c.updateTable("crm_messages").set({ status: "sent", sent_at: NOW }).where("campaign_id", "=", made.campaignId).where("customer_id", "=", b.id).where("channel", "=", "whatsapp").execute();
+      const campaign = (await getCampaign(c, menu.merchantId, made.campaignId))!;
+      expect(campaign.people).toEqual({ reached: 2, total: 3 });
+      expect(campaignStatus(campaign, true).label).toBe("Terkirim 2 dari 3 orang");
+      // One channel alone keeps counting messages, as before.
+      expect(campaignStatus({ ...campaign, people: null }, true).label).toBe("Terkirim 3 dari 6");
     });
 
     it("keeps the rules email already had: a subject without reward words, the unsubscribe footer, a confirmed address", async () => {

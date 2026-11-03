@@ -38,12 +38,13 @@ export function CampaignChannels({ channel, both }: { channel: string; both: boo
 export function AutomationMessages({ messages }: { messages: Awaited<ReturnType<typeof listAutomationMessages>> }) {
   if (messages.length === 0) return <p className="admin-muted">Belum ada pesan otomatis yang dikirim.</p>;
   return (
-    <div className="crm-table-scroll">
+    <div className="crm-table-scroll" role="region" aria-label="Pesan otomatis terkirim terakhir" tabIndex={0}>
       <table className="crm-table">
-        <caption className="admin-visually-hidden">Pesan otomatis terakhir: tanggal, penerima tersamarkan, kanal, dan status</caption>
+        <caption className="admin-visually-hidden">Pesan otomatis terakhir: tanggal, nama pesan, penerima tersamarkan, kanal, dan status</caption>
         <thead>
           <tr>
             <th scope="col">Tanggal</th>
+            <th scope="col">Pesan</th>
             <th scope="col">Penerima</th>
             <th scope="col">Kanal</th>
             <th scope="col">Status</th>
@@ -55,6 +56,7 @@ export function AutomationMessages({ messages }: { messages: Awaited<ReturnType<
             return (
               <tr key={m.id}>
                 <td>{formatDateTime(m.createdAt)}</td>
+                <td>{m.automation}</td>
                 <td>
                   {m.customer}
                   {m.address && <small className="admin-muted"> {m.address}</small>}

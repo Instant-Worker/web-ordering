@@ -96,6 +96,10 @@ describe.skipIf(!testDatabaseUrl)("Pesan otomatis: kolom kanal (#540)", () => {
     const html = renderToStaticMarkup(createElement(AutomationMessages, { messages: await listAutomationMessages(c, menu.merchantId) }));
     expect(html).toContain('<th scope="col">Kanal</th>');
     expect(html).toContain('<th scope="col">Tanggal</th>');
+    expect(html).toContain('<th scope="col">Pesan</th>');
+    expect(html).toContain("Ucapan ulang tahun");
+    // The scroll area at phone width is a named region the keyboard can reach (axe scrollable-region-focusable).
+    expect(html).toMatch(/<div class="crm-table-scroll" role="region" aria-label="[^"]+" tabindex="0">/);
     expect(html).toContain('<th scope="col">Penerima</th>');
     expect(html).toContain("<caption");
     // Each cell: a decorative icon and the channel's word.

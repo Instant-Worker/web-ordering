@@ -606,6 +606,8 @@ export interface CampaignSummary extends CampaignInput {
    * Its `counts` are both channels' messages added; the comparison group is counted once, in `counts.holdout`.
    */
   both: boolean;
+  /** "WhatsApp dan email" only: guests reached and guests with a message sent or waiting, not messages. */
+  people: { reached: number; total: number } | null;
   byChannel: Record<MessageChannel, { counts: CampaignSummary["counts"]; refusedBy: { reason: string; n: number }[] }>;
   /** The campaign this one sends again ("Kirim lagi"), or null. */
   sourceCampaignId: string | null;
@@ -705,6 +707,21 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
         .groupBy(["campaign_id", "channel", "status"])
         .execute()
     : [];
+  const bothIds = rows.filter((r) => r.email_template_id !== null).map((r) => r.id);
+  const people = bothIds.length
+    ? await db
+        .selectFrom("crm_messages")
+        .select([
+          "campaign_id",
+          sql<string>`count(distinct customer_id) filter (where status in ('sent','delivered','read'))`.as("reached"),
+          sql<string>`count(distinct customer_id) filter (where status in ('queued','sent','delivered','read'))`.as("total"),
+        ])
+        .where("merchant_id", "=", merchantId)
+        .where("campaign_id", "in", bothIds)
+        .where(notTestCustomer(merchantId, "crm_messages.customer_id"))
+        .groupBy("campaign_id")
+        .execute()
+    : [];
   const testCopies = rows.length
     ? await db
         .selectFrom("crm_messages as m")
@@ -793,6 +810,7 @@ export async function listCampaigns(db: CrmConn, merchantId: string, campaignId?
       templateName: row.template_name,
       channel: row.channel as MessageChannel,
       both: row.email_template_id !== null,
+      people: row.email_template_id === null ? null : { reached: toInt(people.find((p) => p.campaign_id === row.id)?.reached ?? 0), total: toInt(people.find((p) => p.campaign_id === row.id)?.total ?? 0) },
       byChannel: { whatsapp: { counts: fold("whatsapp"), refusedBy: refusedOf("whatsapp") }, email: { counts: fold("email"), refusedBy: refusedOf("email") } },
       sourceCampaignId: row.source_campaign_id,
       counts: own,
