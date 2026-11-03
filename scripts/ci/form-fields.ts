@@ -24,7 +24,8 @@ import ts from "typescript";
  *
  * A known exception is marked with a `form-fields-allow <reason>` comment on the reported line or the
  * line above it. The comment has to start the line or follow a `{`, `}` or `>`, so the marker inside a
- * string does not count, and it is not the visible text of an element (`<p>// form-fields-allow x</p>`). The reason is required: a bare `form-fields-allow` is ignored and the problem
+ * string does not count, and it is not the visible text of an element, on the tag's line or wrapped onto
+ * the next one (`<p>// form-fields-allow x</p>`). The reason is required: a bare `form-fields-allow` is ignored and the problem
  * stays.
  *
  * The scan reads one file at a time: fields a form gets from another component are not compared with it.
@@ -216,10 +217,9 @@ export function hasAllowReason(line: string): boolean {
   // The comment must start the line or follow a JSX brace or tag end, so a `//` inside a string does not count.
   const match = /(^|[{}>])\s*(\/\/|\/\*)\s*form-fields-allow\b(.*)$/.exec(line);
   if (!match) return false;
-  const [, anchor, opener, rest] = match;
+  const [, anchor, , rest] = match;
   // Straight after an opening tag it is the element's visible text, not a comment: `<p>// form-fields-allow …</p>`.
   if (anchor === ">" && /<[A-Za-z][^<>]*>$/.test(line.slice(0, match.index + 1))) return false;
-  if (opener === "//" && rest.includes("</")) return false;
   return /\w/.test(rest.replace(/\*\/.*$/, ""));
 }
 
@@ -241,7 +241,24 @@ export function scanFormFields(file: string, source: string): FormFieldProblem[]
   const forms: ts.JsxElement[] = [];
 
   const lines = source.split("\n");
-  const allowed = (line: number) => [lines[line - 1], lines[line - 2]].some((text) => text !== undefined && hasAllowReason(text));
+  // Text between tags is never a comment, however it is wrapped: `<td>` then `// form-fields-allow x` on the next line.
+  const inText = (position: number) => {
+    let found = false;
+    const find = (node: ts.Node) => {
+      if (position < node.getFullStart() || position >= node.getEnd()) return;
+      if (ts.isJsxText(node)) found = true;
+      else ts.forEachChild(node, find);
+    };
+    find(sf);
+    return found;
+  };
+  const allowed = (line: number) =>
+    [line, line - 1].some((n) => {
+      const text = lines[n - 1];
+      if (text === undefined || !hasAllowReason(text)) return false;
+      const start = lines.slice(0, n - 1).reduce((sum, l) => sum + l.length + 1, 0);
+      return !inText(start + text.indexOf("form-fields-allow"));
+    });
   const report = (problem: FormFieldProblem) => {
     if (!allowed(problem.line)) problems.push(problem);
   };

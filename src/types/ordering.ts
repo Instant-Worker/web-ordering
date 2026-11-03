@@ -353,6 +353,8 @@ export interface PlacedOrderItem {
    * Lets the success and status pages step nested picks in (#364). Absent from older pages: all level 1.
    */
   optionParents?: (number | null)[];
+  /** For each of `options`, how many of it one unit of its parent takes (3 for "3× A"); absent means 1 each (#526). */
+  optionQtys?: number[];
   note: string | null;
   /**
    * The same names in English, each falling back to the saved name, for a guest on EN; null when

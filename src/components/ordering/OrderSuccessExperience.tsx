@@ -129,7 +129,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents, item.optionQtys)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
@@ -252,7 +252,7 @@ export function CounterReceiptView({ order, storeName, timeZone, phoneMasked }: 
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents, item.optionQtys)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={order.nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />

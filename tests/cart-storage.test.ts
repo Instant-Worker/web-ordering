@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CART_MAX_AGE_MS, cartStorageKey, restoreCart, serializeCart } from "@/lib/ordering/cart-storage";
 import type { CartLine, CartState, MenuItem, MenuSnapshot } from "@/types/ordering";
@@ -53,6 +51,30 @@ describe("guest cart kept in the browser (#164)", () => {
     expect(restoreCart(serializeCart(fractional, null, NOW), context)).toBeNull();
   });
 
+  it("drops a line whose group now takes fewer or more picks, and keeps one that still fits (#526)", () => {
+    const pick = (optionId: string) => ({ modifierGroupId: "g", modifierGroupName: "Tambahan", modifierOptionId: optionId, modifierOptionName: optionId, priceDeltaRupiah: 1000 });
+    const two = { ...line("nasi", 28000), selectedModifierOptions: [pick("telur"), pick("kerupuk")] };
+    const one = { ...line("teh", 8000), selectedModifierOptions: [pick("es")] };
+    const stored = serializeCart({ ...cart, lines: [two, one] }, null, NOW);
+    const group = (id: string, min: number, max: number, ids: string[]) => ({
+      id: "g", name: "Tambahan", helperText: "", minSelections: min, maxSelections: max, modifierOptions: ids.map((o) => ({ id: o, name: o, priceDeltaRupiah: 1000 })),
+    });
+    // Studio lowered the group from "pilih 2" to "pilih 1": the two-pick line goes, the one-pick line stays.
+    const lowered = menu("m", [{ ...item("nasi", 28000), modifierGroups: [group("g", 0, 1, ["telur", "kerupuk"])] }, { ...item("teh", 8000), modifierGroups: [group("g", 0, 1, ["es"])] }]);
+    const restored = restoreCart(stored, { ...context, menuFor: () => lowered, keepEmpty: true });
+    expect(restored?.cart.lines.map((l) => l.menuItemId)).toEqual(["teh"]);
+    expect(restored?.dropped).toEqual(["nasi"]);
+    // The group still takes two: nothing is dropped, nothing is announced.
+    const same = menu("m", [{ ...item("nasi", 28000), modifierGroups: [group("g", 0, 2, ["telur", "kerupuk"])] }, { ...item("teh", 8000), modifierGroups: [group("g", 0, 2, ["es"])] }]);
+    const kept = restoreCart(stored, { ...context, menuFor: () => same, keepEmpty: true });
+    expect(kept?.cart.lines.map((l) => l.menuItemId)).toEqual(["nasi", "teh"]);
+    expect(kept?.dropped).toEqual([]);
+    // A group that became required drops a line saved without a pick.
+    const required = menu("m", [{ ...item("nasi", 28000), modifierGroups: [group("g", 1, 2, ["telur", "kerupuk"])] }, item("teh", 8000)]);
+    const bare = serializeCart({ ...cart, lines: [line("nasi", 28000)] }, null, NOW);
+    expect(restoreCart(bare, { ...context, menuFor: () => required, keepEmpty: true })?.dropped).toEqual(["nasi"]);
+  });
+
   it("moves a cart to the first service mode when its own is no longer offered", () => {
     const restored = restoreCart(serializeCart({ ...cart, serviceMode: "DINE_IN" }, null, NOW), { ...context, serviceModes: ["TAKEAWAY"] });
     expect(restored?.cart.serviceMode).toBe("TAKEAWAY");
@@ -97,9 +119,15 @@ describe("the ids a tab remembers (#514)", () => {
     expect(known).toHaveLength(KNOWN_IDS_MAX);
   });
 
-  it("names the trade-off where the cap is set", () => {
-    const source = readFileSync(join(process.cwd(), "src/lib/ordering/cart-storage.ts"), "utf8");
-    const doc = source.slice(0, source.indexOf("export const KNOWN_IDS_MAX"));
-    expect(doc.slice(doc.lastIndexOf("/**"))).toMatch(/trade-off/);
+  it("brings back a line the other tab removed long ago once its id fell off the cap, and a second removal takes it out again", async () => {
+    const { KNOWN_IDS_MAX, rememberLineIds } = await import("@/lib/ordering/cart-storage");
+    const { adoptOtherTabCart } = await import("@/lib/ordering/cart-storage");
+    const known = rememberLineIds(rememberLineIds([], ids(1)), ids(KNOWN_IDS_MAX, 1));
+    expect(known).not.toContain("line-0");
+    const stale = ids(1);
+    // The other tab removed line-0 but no longer remembers it: this tab's copy comes back (the named trade-off).
+    expect(adoptOtherTabCart(stale, [], new Set(known)).map((l) => l.id)).toEqual(["line-0"]);
+    // Removed here as well, it stays gone.
+    expect(adoptOtherTabCart([], [], new Set(known))).toEqual([]);
   });
 });

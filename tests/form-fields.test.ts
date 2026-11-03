@@ -300,6 +300,35 @@ describe("form fields", () => {
     expect(scanFormFields("Text.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
   });
 
+  it("does not take the allow marker written as visible text on its own line (#722 review)", () => {
+    const wrapped = `
+      export function Cell() {
+        return (
+          <form>
+            <input name="q" />
+            <td>
+              // form-fields-allow alasan
+              <input name="q" />
+            </td>
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Cell.tsx", wrapped)).toMatchObject([{ kind: "name", value: "q", line: 8, firstLine: 5 }]);
+    // A real comment on its own line, and a reason that mentions a closing tag, still count.
+    const comment = `
+      export function Cell() {
+        return (
+          <form>
+            <input name="q" />
+            {/* form-fields-allow ditutup oleh </td> di templat lama */}
+            <input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Cell.tsx", comment)).toEqual([]);
+    expect(hasAllowReason("// form-fields-allow ditutup oleh </td>")).toBe(true);
+  });
+
   it("allows the shapes the repo relies on (ConsentButtons, PerformanceCard, OrderControls)", () => {
     // ConsentButtons: two submit buttons answer one question under one name.
     const consent = `
