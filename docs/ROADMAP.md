@@ -425,7 +425,7 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 ### Penghentian sementara (dicabut 28 Okt dan 3 Nov 2026)
 
-Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan dan keduanya sudah digabung (28 Okt 2026). #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
+Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sampai 28 Okt tidak ada push, merge, deploy, atau PR baru untuk kode; yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan dan keduanya sudah digabung (28 Okt 2026). #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
 
 Owner mencabut perintah berhenti lagi pada 3 Nov 2026 21:28 UTC: pekerjaan lanjut, dan uji email boleh berjalan sekarang (tidak perlu menunggu 5 Nov 2026 09:00 WIB), hanya ke alamat uji owner; QA menjalankan semua template dan pemicu.
 

@@ -474,7 +474,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Bentuk pesan masuk OpenWA asli berbeda dari asumsi (grup, LID, `session.status`) | Minta fixture asli dari Hermes sebelum klaim kriteria 10 |
 | BERHENTI di nomor bersama mencabut izin terlalu luas | Himpunan sempit dibangun di bagian c; sementara perilaku lama berlaku |
 | Kebijakan Google soal ajakan ulasan selektif | Bawaan "semua tamu"; peringatan di pilihan 4 sampai 5 |
-| `docs/DECISIONS.md` dan ROADMAP bentrok antar PR | Merge main sebelum tiap push; urutan merge #761 > #769 |
+| `docs/DECISIONS.md` dan ROADMAP bentrok antar PR | Merge main sebelum tiap push; risiko bentrok kini #768, #778, dan #790 di `docs/DECISIONS.md` |
 | Nomor migrasi dan ADR bentrok | Lihat daftar di PRD Ordering Fase 2 bagian 9 |
 
 ## 10. Pertanyaan terbuka
