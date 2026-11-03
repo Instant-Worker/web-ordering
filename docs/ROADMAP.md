@@ -75,7 +75,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
 ### Desain (Figcraft)
 
-Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Link per layar menyusul dari desainer.
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Tautan hanya-lihat per halaman kanvas ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (memuat token, jangan disalin ke GitHub atau chat). Halaman: Fase 2, CRM, Email & WA, Fase 1, Alur inti, Motion & state, Prinsip & navigasi. Satu file per halaman; tiap papan dan skenario satu frame bernama "Judul papan / skenario".
 
 ## 3. Peta semua fase
 
