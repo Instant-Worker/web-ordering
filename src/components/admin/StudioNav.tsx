@@ -177,7 +177,7 @@ function TabBar({ groups, currentHref }: { groups: StudioNavGroup[]; currentHref
       <dialog
         ref={dialogRef}
         className="studio-nav-sheet"
-        aria-labelledby="studio-nav-sheet-title"
+        aria-label={group?.label ?? "Bagian"}
         onClose={() => setOpen(null)}
         // A tap on the dimmed area outside the sheet lands on the dialog itself.
         onClick={(event) => {
@@ -187,7 +187,7 @@ function TabBar({ groups, currentHref }: { groups: StudioNavGroup[]; currentHref
         {group && (
           <div className="studio-nav-sheet-body">
             <header>
-              <h2 id="studio-nav-sheet-title">{group.label}</h2>
+              <h2>{group.label}</h2>
               <button type="button" className="studio-nav-sheet-close" onClick={() => setOpen(null)} aria-label="Tutup">
                 <X size={20} aria-hidden="true" />
               </button>

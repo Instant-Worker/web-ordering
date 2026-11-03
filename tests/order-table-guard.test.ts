@@ -34,9 +34,9 @@ describe("the cart's table on the way to the server", () => {
       return new Response(JSON.stringify({ order: {}, quote: {} }), { status: 200 });
     });
     const storeId = randomUUID();
-    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId, tableId: TABLE_3, serviceMode: "DINE_IN", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
+    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId, tableId: TABLE_3, modeId: null, serviceMode: "DINE_IN", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
     await requestQuote("kedai", "DINE_IN", [line], { storeId, tableId: TABLE_3 });
-    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId, tableId: null, serviceMode: "TAKEAWAY", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
+    await sendOrder("kedai", { idempotencyKey: randomUUID(), storeId, tableId: null, modeId: null, serviceMode: "TAKEAWAY", lines: [line], customerName: "", customerPhone: "", expectedGrandTotal: 6_000 });
     await requestQuote("kedai", "TAKEAWAY", [line], { storeId, tableId: null });
     expect(sent.map((b) => ("tableId" in b ? b.tableId : "absent"))).toEqual([TABLE_3, TABLE_3, null, null]);
   });

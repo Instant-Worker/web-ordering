@@ -286,7 +286,7 @@ function ServerCheckout({
   const loadQuote = useCallback(async () => {
     if (!serviceMode) return;
     setQuoteState("loading");
-    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId, tableId: entry.table?.id ?? null });
+    const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { customerPhone: quotedPhone, voucherCode, storeId: entry.storeId, tableId: entry.table?.id ?? null, modeId: entry.modeId ?? null });
     if (result.ok) {
       applyQuote(result.value);
       setQuoteState("ready");
