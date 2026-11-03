@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ShieldAlert } from "lucide-react";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
 import { StorePriceFields } from "@/components/admin/StorePriceFields";
@@ -77,6 +78,7 @@ import {
   uploadPhotoAction,
 } from "../actions";
 import { dishHistory, undoableDishChange } from "@/server/menu/history";
+import type { ActionState } from "@/components/admin/action-state";
 
 export const metadata = { title: "Item menu · Servana Studio" };
 
@@ -826,6 +828,11 @@ export default async function DishPage({
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
+  const canRequestAccess = (hasPermission(access, "menu.read") || hasPermission(access, "menu.availability")) && !permissions.canWrite;
+
+  async function requestAccessAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
+    return { saved: Date.now() };
+  }
   const [history, undoable] = await Promise.all([
     dishHistory(db, access.merchantId, dish.id),
     permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
@@ -865,6 +872,15 @@ export default async function DishPage({
         <Link href={`/admin/m/${slug}/menu`}>Menu {access.merchantName}</Link> /{" "}
         <span>{dish.name}</span>
       </nav>
+      {!permissions.canWrite && canRequestAccess && (
+        <div className="studio-notice" data-tone="info">
+          <ShieldAlert size={16} aria-hidden="true" />
+          <span>Perlu izin "menu.write" untuk mengubah item. </span>
+          <ActionForm action={requestAccessAction} className="admin-inline">
+            <SubmitButton variant="quiet">Minta akses</SubmitButton>
+          </ActionForm>
+        </div>
+      )}
       <h1>{dish.name}</h1>
       {dish.usedIn.length > 0 && (
         <p className="admin-muted">
