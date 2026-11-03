@@ -36,11 +36,20 @@ export async function authenticate(
   now = new Date(),
 ): Promise<AuthenticateResult> {
   const email = normalizeEmail(rawEmail);
+  const ip = meta.ip ?? "unknown";
 
-  const recent = await db
+  let query = db
     .selectFrom("login_attempts")
     .select(["succeeded", "attempted_at"])
-    .where("email", "=", email)
+    .where("email", "=", email);
+
+  if (ip === "unknown") {
+    query = query.where("ip", "is", null);
+  } else {
+    query = query.where("ip", "=", ip);
+  }
+
+  const recent = await query
     .where("attempted_at", ">", new Date(now.getTime() - LOCKOUT_WINDOW_MS))
     .orderBy("attempted_at", "desc")
     .limit(LOCKOUT_MAX_FAILURES)
