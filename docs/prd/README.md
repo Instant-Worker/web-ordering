@@ -16,13 +16,21 @@ Fase 3 (jaringan besar) belum punya PRD; peta awalnya ada di `docs/ROADMAP.md` b
 
 ## Isi setiap PRD
 
-1. Ringkasan, 2. Tujuan dan metrik, 3. Persona, 4. Ruang lingkup (termasuk dan tidak), 5. Keputusan yang berlaku, 6. Matriks progres per fitur, 7. Desain di Figcraft, 8. Rincian per fitur, 9 dan seterusnya: risiko dan pertanyaan terbuka, lalu cara memperbarui dan riwayat perubahan.
+1. Ringkasan, 2. Tujuan dan metrik, 3. Persona, 4. Ruang lingkup (termasuk dan tidak), 5. Keputusan yang berlaku, 6. Matriks progres per fitur, 7. Desain di Figcraft, 8. Rincian per fitur, 9 dan seterusnya (nomornya dapat berbeda per fase): risiko, pertanyaan terbuka, dan bagian khusus fase, lalu cara memperbarui dan riwayat perubahan.
 
 Tiap fitur punya satu kartu dengan ID tetap (`ORD2-01`, `CRM1-03`, dst.) dan tabel dimensi: **status keseluruhan, progres kode (issue, PR, migrasi, ADR), unit test, automation/E2E, QA manual, desain (Figcraft), deploy dan uji prod, dokumen**. Di bawah tabel: keputusan produk, risiko, pertanyaan terbuka, langkah berikutnya, pemilik. Rujuk fitur lewat ID itu di PR, issue, dan pesan.
 
 ## Sumber status
 
 Status diambil dari: `origin/main`, PR dan issue di GitHub, berkas tes di `tests/` dan `e2e/`, laporan QA di `/mnt/project-files/servana-qa/` (`flow/00-daftar-flow.md`, `laporan/`), rencana di `docs/plans/`, ADR di `docs/DECISIONS.md`. Riset persona (1000 persona, **simulasi**, bukan survei nyata) di `/mnt/project-files/servana-prd/`. Selalu sebut "simulasi" saat mengutipnya.
+
+## Penanda tautan Figcraft
+
+Di bagian "Desain di Figcraft" ada penanda seperti `{{FIG:CRM}}`. Itu sengaja: nilainya adalah tautan hanya-lihat yang memuat token, dan nilai itu hanya ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (bagian dengan nama halaman yang sama) dan di salinan PRD `/mnt/project-files/servana-prd/prd/`, tempat penandanya sudah diganti tautan. Jangan menyalin tautan ke repo.
+
+## Status ditulis sebagai fakta
+
+Sel "Progres kode" memuat nomor PR, issue yang ditutup atau dirujuk, terbuka atau merge (dengan merge commit), dan head SHA saat baris ditulis. Label GitHub (`review:approved`, `do-not-merge`) tidak ditulis karena berubah beberapa kali sehari; cukup kata seperti "menunggu QA smoke". ADR yang baru ada di PR terbuka ditulis "ada di PR #N (belum merge)" dan selnya "Sebagian". Jalur berkas `servana-*` ada di `/mnt/project-files/`, bukan di repo.
 
 ## Desain
 

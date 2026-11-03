@@ -185,8 +185,8 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 **Status 3 Nov 2026:** Fase 2 berjalan, dimulai dari item 1 (rekonsiliasi QRIS). Gerbang G1 di bawah belum tercatat selesai; hasil wawancara masih bisa mengubah urutan.
 
 - **Rekonsiliasi (A12):** rencana merged lewat #744 (3 Nov 2026), hanya QRIS lewat Midtrans; bank ditunda. Bagian (a), tingkat 1 dari notifikasi Midtrans yang tersimpan (migrasi 0112, ADR-089, halaman Rekonsiliasi di Studio), sudah menjadi PR #758 (terbuka; smoke QA lulus dengan 3 temuan kecil). Rincian per fitur: `docs/prd/ordering-fase-2.md` (ORD2-01 sampai ORD2-03). Bagian (b), unggah laporan transaksi dan payout report Midtrans, sedang dikerjakan; belum ada cabangnya di origin. Nama kolom CSV masih ASUMSI sampai berkas contoh dari owner datang.
-- **Ulasan Google dan sisa CRM Fase 2:** ajakan ulasan Langkah 1 di PR #778 (migrasi 0128, ADR-094, review APPROVED, `do-not-merge` sampai QA smoke); riset Langkah 2 di PR #779 (rekomendasi: tunda); saran harian dan form kampanye "WhatsApp dan email" di PR #768 (ADR-093); hasil email undangan staf di PR #765 (migrasi 0116, ADR-092). Rincian: `docs/prd/crm-fase-2.md`.
-- **CRM lewat WhatsApp (tahap 6):** rencana teknis di issue #745 dan PR #760 (merged), ADR-091 (POIN, VOUCHER, TUKAR, YA, BANTUAN). Bagian (a) saluran dan pengaman pesan masuk: PR #761 (review APPROVED, migrasi 0114 dan 0115). Bagian (b) `chooseSender`: PR #769 (migrasi 0117 dan 0118, review diminta ulang). Bagian c sampai e belum ada kode. Rincian: `docs/prd/crm-fase-2.md` (CRM2-01 sampai CRM2-05). ADR-091 (pesan masuk membuktikan nomor hanya untuk membaca dan membuat kode tukar, mengubah ADR-064/067).
+- **Ulasan Google dan sisa CRM Fase 2:** ajakan ulasan Langkah 1 di PR #778 (terbuka, migrasi 0128, ADR-094, menunggu QA smoke); riset Langkah 2 di PR #779 (rekomendasi: tunda); saran harian dan form kampanye "WhatsApp dan email" di PR #768 (ADR-093); hasil email undangan staf di PR #765 (migrasi 0116, ADR-092). Rincian: `docs/prd/crm-fase-2.md`.
+- **CRM lewat WhatsApp (tahap 6):** rencana teknis di issue #745 dan PR #760 (merged), ADR-091 (POIN, VOUCHER, TUKAR, YA, BANTUAN). Bagian (a) saluran dan pengaman pesan masuk: PR #761 (merged 3 Nov 2026, `d84210bc`, migrasi 0114 dan 0115). Bagian (b) `chooseSender`: PR #769 (terbuka, migrasi 0117 dan 0118). Bagian c sampai e belum ada kode. Rincian: `docs/prd/crm-fase-2.md` (CRM2-01 sampai CRM2-05). ADR-091 (pesan masuk membuktikan nomor hanya untuk membaca dan membuat kode tukar, mengubah ADR-064/067).
 - **Order WhatsApp dengan agen AI (O5 + A5):** rencana teknis di PR #763 (merged, `docs/plans/2026-11-03-fase2-order-wa.md`, ADR-090), issue #764; belum ada kode (lima PR a sampai e). Rincian: `docs/prd/ordering-fase-2.md` (ORD2-04 sampai ORD2-08). Bayar di kasir jalur utama, tautan Snap sandbox saja, kuota 5.000 balasan AI per merchant per bulan WIB dengan peringatan 80 persen terpakai (bukan 100 dan 10 persen sisa seperti di spek awal). ADR-090 dan ADR-091 mendefinisikan satu router pesan masuk yang sama.
 
 **Gerbang G1 sebelum mulai:** 20 sampai 40 wawancara owner sungguhan memakai `servana-prd/kuesioner.md`. Semua angka riset sekarang hasil simulasi. Hasil wawancara bisa mengubah urutan di bawah.
@@ -412,9 +412,12 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 | 083            | Promo email berhenti sendiri bila bounce atau komplain hari terakhir terlalu tinggi (#674) |
 | 084            | Pesan otomatis lewat WhatsApp, email, atau WhatsApp lalu email, satu pesan per kejadian (#540) |
 | 085            | Link pendek sendiri di struk WA, mengarah ke halaman yang sama (#690)             |
+| 086, 087       | STOP SEMUA mematikan pesan akun juga, BERHENTI hanya promo (#740); nomor tamu yang dihapus meninggalkan penanda bergaram (#740) |
 | 088            | Kirim promo "WhatsApp dan email" dalam satu kiriman: satu promo, satu voucher, hasil per kanal (#540) |
+| 090            | Tamu memesan lewat WhatsApp lewat jalur pesanan yang sama; agen hanya mengembalikan pilihan terketik; bayar di kasir dulu; kuota AI bulanan per merchant (#763) |
+| 091            | Satu router WhatsApp masuk menjawab kata kunci per saluran; pesan ke nomor kami membuktikan nomor hanya untuk membaca dan meminta kode tukar (#760) |
 
-Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md`: 81.
+Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md` di main (3 Nov 2026): 85. ADR-089, 092, 093, dan 094 baru ada di PR terbuka (#758, #765, #768, #778) dan masuk indeks saat PR itu merge.
 
 ## 11. Progres saat ini (27 Okt 2026)
 

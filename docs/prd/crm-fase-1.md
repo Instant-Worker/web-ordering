@@ -101,7 +101,7 @@ Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu Fi
 | CRM HP: Kirim promo satu layar | CRM1-09 |
 | CRM HP: Daftar pelanggan | CRM1-10 |
 
-Tautan hanya-lihat: `{{FIG:CRM}}`
+Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «CRM»)
 
 **Halaman «Email & WA»**
 
@@ -117,7 +117,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}`
 | Email: satu layout, warna brand merchant | CRM1-08 |
 | WhatsApp: teks baru per pesan dan gaya | CRM1-09 |
 
-Tautan hanya-lihat: `{{FIG:Email & WA}}`
+Tautan hanya-lihat: `{{FIG:Email & WA}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Email & WA»)
 
 **Halaman «Fase 1»**
 
@@ -125,7 +125,7 @@ Tautan hanya-lihat: `{{FIG:Email & WA}}`
 | --- | --- |
 | F1 Ringkasan harian WhatsApp | CRM1-12 |
 
-Tautan hanya-lihat: `{{FIG:Fase 1}}`
+Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
 
 ## 8. Rincian per fitur
 
@@ -142,7 +142,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | QA manual | Sebagian | ORD-10 (5 lulus, 8 tidak teruji), STU-16 (10 lulus, 1 gagal #504, 14 tidak teruji) |
 | Desain (Figcraft) | Sebagian | Desain lama pra-#400; diganti oleh papan CRM di bawah. |
 | Deploy dan uji prod | Sebagian | Di prod; Nostro Cafe belum diluncurkan. |
-| Dokumen | Selesai | `servana-crm/01-fitur-crm-dan-fase-ordering.md` |
+| Dokumen | Selesai | `/mnt/project-files/servana-crm/01-fitur-crm-dan-fase-ordering.md` |
 
 **Keputusan dan aturan produk**
 
@@ -164,10 +164,10 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | Progres kode | Selesai | Issue #400 (ADR-069); lanjutan #559, #593, #604, #633 (#558 hadiah kopi 2 ketukan), #643. |
 | Unit test | Ada | `crm-tabs`, `crm-starter`, `crm-quick-promo`, `crm-promo-screen`, `crm-vocabulary`, `crm-persona-fixes`, `crm-program-form`, `crm-empty-card-dom` |
 | Automation / E2E | Belum | Uji klik oleh PM CRM dan QA (manual), belum otomatis. |
-| QA manual | Selesai | STU-16b: 15 lulus, 4 gagal (diperbaiki lewat #559, #593, #604), 4 butuh pengguna, 11 tidak teruji; uji persona 400 dan 544 ulang di `servana-crm/uji-persona/`; `laporan/uji-559-prod`, `uji-593-prod`, `uji-604-prod`, uji klik #633 lulus. |
+| QA manual | Selesai | STU-16b: 15 lulus, 4 gagal (diperbaiki lewat #559, #593, #604), 4 butuh pengguna, 11 tidak teruji; uji persona 400 dan 544 ulang di `/mnt/project-files/servana-crm/uji-persona/`; `laporan/uji-559-prod`, `uji-593-prod`, `uji-604-prod`, uji klik #633 lulus. |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Ringkasan + saran siap kirim; «CRM» / CRM HP: Daftar pelanggan; «CRM» / CRM HP: Detail pelanggan + beri voucher (3 klik); «CRM» / CRM HP: Poin & hadiah, paket awal (1 klik); «CRM» / CRM HP: Kirim pesan + "Mau kirim apa?"; «CRM» / CRM HP: Kirim promo satu layar (4 klik); «CRM» / CRM HP: Penilaian tamu; «CRM» / Menu HP: Saran tambahan (pindahan Rekomendasi); «CRM» / CRM desktop: Ringkasan + saran siap kirim; «CRM» / CRM desktop: Daftar pelanggan + detail; «CRM» / CRM desktop: Kirim promo satu layar; «CRM» / CRM desktop: Poin & hadiah, paket awal |
 | Deploy dan uji prod | Selesai | Terdeploy; uji prod lulus kecuali target klik yang diperbaiki #633. |
-| Dokumen | Selesai | `servana-crm/02-ui-crm-mudah.md`, `docs/plans/2026-10-19-400-crm-mudah.md`, `docs/manual/crm/akses.md` |
+| Dokumen | Selesai | `/mnt/project-files/servana-crm/02-ui-crm-mudah.md`, `docs/plans/2026-10-19-400-crm-mudah.md`, `docs/manual/crm/akses.md` |
 
 **Keputusan dan aturan produk**
 
@@ -287,7 +287,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | QA manual | Selesai | `uji-574-576-581-prod`, `uji-591-prod` |
 | Desain (Figcraft) | Selesai | «Email & WA» / OpenWA: kirim promo bertahap dan aman |
 | Deploy dan uji prod | Selesai | Hidup; pengirim Servana +62 878-9774-7283. Uji WA sungguhan hanya ke nomor uji owner 087832132821. |
-| Dokumen | Selesai | ADR-071, 073, `servana-crm/04-openwa-saja.md` |
+| Dokumen | Selesai | ADR-071, 073, `/mnt/project-files/servana-crm/04-openwa-saja.md` |
 
 **Keputusan dan aturan produk**
 
@@ -506,8 +506,8 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 
 1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
 2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
-3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA.
-4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, merge commit, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA. Tulis fakta (nomor PR, terbuka atau merge, head SHA saat ditulis), bukan label GitHub seperti `review:approved` atau `do-not-merge`, karena label berubah beberapa kali sehari. ADR yang masih di PR terbuka ditulis "ada di PR #N (belum merge)" dan sel Dokumen-nya Sebagian.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `/mnt/project-files/servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
 5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
 6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
@@ -519,4 +519,5 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

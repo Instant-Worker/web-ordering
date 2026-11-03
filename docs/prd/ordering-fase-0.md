@@ -76,7 +76,7 @@ Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu Fi
 | Prinsip, istilah, navigasi, token | ORD0-03 |
 | Prinsip, istilah, navigasi, token | ORD0-08 |
 
-Tautan hanya-lihat: `{{FIG:Prinsip & navigasi}}`
+Tautan hanya-lihat: `{{FIG:Prinsip & navigasi}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Prinsip & navigasi»)
 
 **Halaman «Alur inti»**
 
@@ -90,7 +90,7 @@ Tautan hanya-lihat: `{{FIG:Prinsip & navigasi}}`
 | 5.1 Counter: papan pesanan | ORD0-05 |
 | 5.2 Counter: detail pesanan | ORD0-05 |
 
-Tautan hanya-lihat: `{{FIG:Alur inti}}`
+Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Alur inti»)
 
 **Halaman «Motion & state»**
 
@@ -100,7 +100,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 | State Counter: offline, printer, pesanan baru | ORD0-05 |
 | Komponen dan state-nya | ORD0-08 |
 
-Tautan hanya-lihat: `{{FIG:Motion & state}}`
+Tautan hanya-lihat: `{{FIG:Motion & state}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Motion & state»)
 
 **Halaman «Fase 1»**
 
@@ -108,7 +108,7 @@ Tautan hanya-lihat: `{{FIG:Motion & state}}`
 | --- | --- |
 | F1 Counter: satu layar bayar + state | ORD0-06 |
 
-Tautan hanya-lihat: `{{FIG:Fase 1}}`
+Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
 
 ## 8. Rincian per fitur
 
@@ -122,7 +122,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | Progres kode | Selesai | ADR-015, 028, 038-041, 043, 046; perbaikan keranjang lintas tab (#417, #390, #376, #487, #520, #547), QR meja tidak aktif (#650, #663), link pendek struk (#694). |
 | Unit test | Ada | `order-*`, `cart*`, `checkout-*`, `guest-*`, `ordering-availability`, `pickup-picker`, `order-pricing`, `stale-table-qr` |
 | Automation / E2E | Sebagian | `e2e/order-to-crm.spec.ts` (hari penuh Nostro Tebet: pesan, bayar, status, toko dijeda, e-menu) |
-| QA manual | Sebagian | ORD-1 sampai ORD-4, ORD-7, ORD-11 (lihat `servana-qa/flow/00-daftar-flow.md`) |
+| QA manual | Sebagian | ORD-1 sampai ORD-4, ORD-7, ORD-11 (lihat `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`) |
 | Desain (Figcraft) | Selesai | «Prinsip & navigasi» / Prinsip, istilah, navigasi, token |
 | Deploy dan uji prod | Sebagian | Terdeploy di https://servana.jamalullail.id; belum diluncurkan ke tamu sungguhan. |
 | Dokumen | Selesai | ADR-015, 028, 038-043, 046 |
@@ -309,8 +309,8 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 
 1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
 2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
-3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA.
-4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, merge commit, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA. Tulis fakta (nomor PR, terbuka atau merge, head SHA saat ditulis), bukan label GitHub seperti `review:approved` atau `do-not-merge`, karena label berubah beberapa kali sehari. ADR yang masih di PR terbuka ditulis "ada di PR #N (belum merge)" dan sel Dokumen-nya Sebagian.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `/mnt/project-files/servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
 5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
 6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
@@ -322,4 +322,5 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

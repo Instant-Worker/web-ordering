@@ -124,7 +124,7 @@ Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu Fi
 | Studio HP: Pengaturan > WhatsApp | ORD2-08 |
 | Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus | ORD2-08 |
 
-Tautan hanya-lihat: `{{FIG:Fase 2}}`
+Tautan hanya-lihat: `{{FIG:Fase 2}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 2»)
 
 **Halaman «Fase 1»**
 
@@ -132,7 +132,7 @@ Tautan hanya-lihat: `{{FIG:Fase 2}}`
 | --- | --- |
 | F1 Ringkasan harian WhatsApp. | ORD2-03 |
 
-Tautan hanya-lihat: `{{FIG:Fase 1}}`
+Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
 
 **Halaman «Alur inti»**
 
@@ -140,7 +140,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | --- | --- |
 | 3.4 Mode tabel | ORD2-09 |
 
-Tautan hanya-lihat: `{{FIG:Alur inti}}`
+Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Alur inti»)
 
 ## 8. Rincian per fitur
 
@@ -151,13 +151,13 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR kode terbuka, belum merge |
-| Progres kode | Sebagian | PR #758 terbuka (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
+| Progres kode | Sebagian | PR #758 terbuka, ditulis terhadap head `e4f0da0d` (3 Nov 15:00 UTC) (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
 | Unit test | Ada di PR | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. Belum di main. |
 | Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` sesudah #758 merge: pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
-| QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
+| QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio desktop: Uang > Rekonsiliasi (QRIS Midtrans); «Fase 2» / Studio HP: Rekonsiliasi QRIS, daftar dan detail |
 | Deploy dan uji prod | Belum | Belum di main, belum di-deploy. Tangkapan layar 390 px belum ada; QA wajib cek. |
-| Dokumen | Selesai | `docs/plans/2026-11-03-fase2-rekonsiliasi.md`, ADR-089, `servana-fase2/02-rekonsiliasi-pembayaran.md`, `servana-integrasi/02-rekonsiliasi-midtrans.md` |
+| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 ada di PR #758 (belum merge), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
 
 **Keputusan dan aturan produk**
 
@@ -179,7 +179,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 
 **Langkah berikutnya**
 
-- Lepas label bila ada, jalankan CI, minta review Hermes pada head terbaru, perbaiki temuan F1 sampai F3, merge.
+- Jalankan CI, minta review Hermes pada head terbaru, perbaiki temuan F1 sampai F3, merge.
 - Sesudah merge: QA uji prod, perbarui baris ini dan `docs/ROADMAP.md` bagian 7.
 
 **Pemilik.** Engineering; PM ordering memutuskan aturan; QA menguji.
@@ -264,10 +264,10 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 | Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi indikatif 0122 dan 0123 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
 | Unit test | Belum | Daftar tes di rencana bagian "Tes yang diperlukan": `applyLines`, `quote`, `placeWhatsAppOrder`, tes penjaga yang memindai daftar `source`, pesanan uji, `cancelUnpaidWaOrder`. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
-| QA manual | Belum | ORD-12: 109 kasus tertulis (`servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
+| QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alur dari pesan pertama sampai bayar; «Fase 2» / Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir; «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | `docs/plans/2026-11-03-fase2-order-wa.md`, ADR-090, `servana-fase2/01-order-whatsapp-agen-ai.md`, `servana-fase2/03-jawaban-pm-untuk-qa.md`, `servana-fase2/jawaban-order-wa.md` |
+| Dokumen | Selesai | `docs/plans/2026-11-03-fase2-order-wa.md`, ADR-090, `/mnt/project-files/servana-fase2/01-order-whatsapp-agen-ai.md`, `/mnt/project-files/servana-fase2/03-jawaban-pm-untuk-qa.md`, `/mnt/project-files/servana-fase2/jawaban-order-wa.md` |
 
 **Keputusan dan aturan produk**
 
@@ -305,7 +305,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 | QA manual | Belum | ORD-12 (109 kasus), menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | Rencana #763, `servana-design/pesan/teks-balasan-wa.md` |
+| Dokumen | Selesai | Rencana #763, `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md` |
 
 **Keputusan dan aturan produk**
 
@@ -555,8 +555,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 
 1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
 2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
-3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA.
-4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, merge commit, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA. Tulis fakta (nomor PR, terbuka atau merge, head SHA saat ditulis), bukan label GitHub seperti `review:approved` atau `do-not-merge`, karena label berubah beberapa kali sehari. ADR yang masih di PR terbuka ditulis "ada di PR #N (belum merge)" dan sel Dokumen-nya Sebagian.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `/mnt/project-files/servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
 5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
 6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
@@ -568,4 +568,5 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

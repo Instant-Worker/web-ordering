@@ -87,7 +87,7 @@ Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu Fi
 | F1 Counter: tutup shift per cara bayar dan mesin EDC | ORD1-05 |
 | F1 Tambah item cepat dari HP | ORD1-06 |
 
-Tautan hanya-lihat: `{{FIG:Fase 1}}`
+Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
 
 **Halaman «Alur inti»**
 
@@ -109,7 +109,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}`
 | 4.3 Selesai + batalkan | ORD1-09 |
 | 5.1 Counter: papan pesanan | ORD1-11 |
 
-Tautan hanya-lihat: `{{FIG:Alur inti}}`
+Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Alur inti»)
 
 ## 8. Rincian per fitur
 
@@ -381,7 +381,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}`
 | Progres kode | N/A | - |
 | Unit test | N/A | - |
 | Automation / E2E | N/A | - |
-| QA manual | Sebagian | Putaran 1; putaran 2 belum. Hasil di `servana-prd/uji-persona/` dan `servana-qa/laporan/` |
+| QA manual | Sebagian | Putaran 1; putaran 2 belum. Hasil di `/mnt/project-files/servana-prd/uji-persona/` dan `/mnt/project-files/servana-qa/laporan/` |
 | Desain (Figcraft) | N/A | - |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Selesai | Issue #156 |
@@ -460,8 +460,8 @@ Kriteria terima peluncuran satu halaman: `docs/plans/2026-11-01-peluncuran-nostr
 
 1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
 2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
-3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA.
-4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, merge commit, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA. Tulis fakta (nomor PR, terbuka atau merge, head SHA saat ditulis), bukan label GitHub seperti `review:approved` atau `do-not-merge`, karena label berubah beberapa kali sehari. ADR yang masih di PR terbuka ditulis "ada di PR #N (belum merge)" dan sel Dokumen-nya Sebagian.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `/mnt/project-files/servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
 5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
 6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
@@ -473,4 +473,5 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |
