@@ -26,8 +26,8 @@ export const REVIEW_LINK_MAX = 500;
 
 export const REVIEW_AUDIENCES = ["satisfied", "all"] as const;
 export type ReviewAudience = (typeof REVIEW_AUDIENCES)[number];
-/** Bawaan aman: hanya tamu yang puas (4-5). "Semua yang menilai" dipilih owner per merchant (ADR-094). */
-export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "satisfied";
+/** Bawaan: semua yang menilai (keputusan owner 3 Nov 2026, ADR-094). "Nilai 4-5 saja" dipilih per merchant dan melanggar kebijakan Google bila memilih-milih. */
+export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "all";
 
 export const REVIEW_LINK_ERROR = "Link ini bukan link ulasan Google. Salin dari Google Business Profile, bagian Minta ulasan.";
 export const REVIEW_NEEDS_LINK_ERROR = "Isi link ulasan Google satu cabang dulu, baru saklar bisa dinyalakan.";
@@ -98,7 +98,7 @@ export async function getReviewSettings(db: CrmConn, merchantId: string): Promis
   ]);
   return {
     enabled: row?.is_enabled ?? false,
-    audience: row?.audience === "all" ? "all" : DEFAULT_REVIEW_AUDIENCE,
+    audience: REVIEW_AUDIENCES.find((a) => a === row?.audience) ?? DEFAULT_REVIEW_AUDIENCE,
     links: Object.fromEntries(links.map((link) => [link.store_id, link.url])),
   };
 }

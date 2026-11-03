@@ -315,12 +315,12 @@ export default async function FeedbackPage({
             <label>
               <span>Ajak siapa</span>
               <select name="reviewAudience" defaultValue={reviewSettings.audience}>
-                <option value="satisfied">Nilai 4-5 saja</option>
                 <option value="all">Semua yang menilai</option>
+                <option value="satisfied">Nilai 4-5 saja</option>
               </select>
             </label>
             <p className="admin-muted">
-              Bawaannya nilai 4-5 saja. Kebijakan Google melarang memilih-milih tamu yang diminta mengulas, jadi periksa pilihan ini dengan Servana sebelum dipakai untuk semua cabang. Nilai 1-3 tetap masuk &ldquo;Perlu ditindak&rdquo;.
+              Bawaannya semua yang menilai. Kebijakan Google melarang memilih-milih tamu yang diminta mengulas, jadi memilih nilai 4-5 saja berisiko melanggarnya. Nilai 1-3 tetap masuk &ldquo;Perlu ditindak&rdquo;.
             </p>
             <div>
               <strong>Pesan yang dikirim</strong>

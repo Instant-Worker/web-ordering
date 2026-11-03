@@ -79,8 +79,9 @@ describe("the invite text and its rules", () => {
     expect(() => validateTemplate({ name: "Ajakan ulasan Google", channel: "whatsapp", purpose: "marketing", subject: null, body: REVIEW_INVITE_BODY })).not.toThrow();
   });
 
-  it("invites only the satisfied by default, and the threshold is the one the guest's own screen uses (ADR-094)", () => {
-    expect(DEFAULT_REVIEW_AUDIENCE).toBe("satisfied");
+  it("invites every guest who rates by default (owner, 3 Nov 2026), and the 4-5 threshold is the one the guest's own screen uses (ADR-094)", () => {
+    expect(DEFAULT_REVIEW_AUDIENCE).toBe("all");
+    expect(readFileSync("db/migrations/0128_crm_review_invites.sql", "utf8")).toMatch(/audience\s+text\s+NOT NULL DEFAULT 'all'/);
     expect(SATISFIED_FROM).toBe(HIGH_RATING);
     expect(REVIEW_INVITE_DELAY_MS).toBe(HOUR);
     expect(REVIEW_INVITE_WINDOW_MS).toBe(24 * HOUR);
@@ -156,7 +157,7 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
     return orderId;
   }
 
-  const turnOn = (m: Menu, audience = "satisfied") => saveReviewSettings(c, m.merchantId, { enabled: true, audience, links: { [m.storeIds[0]]: LINK } }, new Set(m.storeIds), at(-DAY));
+  const turnOn = (m: Menu, audience = "all") => saveReviewSettings(c, m.merchantId, { enabled: true, audience, links: { [m.storeIds[0]]: LINK } }, new Set(m.storeIds), at(-DAY));
   const rate = (m: Menu, orderId: string, rating: number, when = T0, storeIndex = 0) =>
     planReviewInvite(c, { merchantId: m.merchantId, storeId: m.storeIds[storeIndex], orderId, feedbackId: crypto.randomUUID(), rating, now: when });
   const invite = (m: Menu, orderId: string) =>
@@ -173,9 +174,9 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
   };
 
   describe("the Ulasan Google card", () => {
-    it("starts off, asks for audience 4-5 only, and cannot be switched on without a link", async () => {
+    it("starts off, invites everyone, and cannot be switched on without a link", async () => {
       await reset(menu);
-      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "satisfied", links: {} });
+      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "all", links: {} });
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: {} }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: { [menu.storeIds[0]]: "  " } }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       expect((await getReviewSettings(c, menu.merchantId)).enabled).toBe(false);
@@ -187,7 +188,7 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       await expect(
         saveReviewSettings(c, menu.merchantId, { enabled: false, audience: "all", links: { [menu.storeIds[0]]: "https://g.page/r/baru", [menu.storeIds[1]]: "https://contoh.com/ulasan" } }, storeIds()),
       ).rejects.toThrow(REVIEW_LINK_ERROR);
-      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: true, audience: "satisfied", links: { [menu.storeIds[0]]: LINK } });
+      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: true, audience: "all", links: { [menu.storeIds[0]]: LINK } });
     });
 
     it("refuses to blank the last link while the switch is on, with the spec's sentence (Q-ULS-03)", async () => {
@@ -215,9 +216,9 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await c.selectFrom("crm_review_invites").select("id").where("merchant_id", "=", menu.merchantId).execute()).toEqual([]);
     });
 
-    it("by default plans 4 and 5, and records 1-3 as not invited (criteria 3 and 5)", async () => {
+    it("with \"Nilai 4-5 saja\" chosen, plans 4 and 5 and records 1-3 as not invited (criteria 3 and 5)", async () => {
       await reset(menu);
-      await turnOn(menu);
+      await turnOn(menu, "satisfied");
       const results: Record<number, string> = {};
       for (const rating of [1, 2, 3, 4, 5]) {
         const { orderId } = await guest(menu);
@@ -231,12 +232,16 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(results).toEqual({ 1: "skipped", 2: "skipped", 3: "skipped", 4: "pending", 5: "pending" });
     });
 
-    it("invites every rating when the merchant chose \"Semua yang menilai\"", async () => {
+    it("invites every rating by default, 1 to 5, and keeps a saved \"4-5 saja\" choice", async () => {
       await reset(menu);
       await turnOn(menu, "all");
-      const { orderId } = await guest(menu);
-      expect(await rate(menu, orderId, 2)).toBe("pending");
-      expect((await invite(menu, orderId)).state).toBe("pending");
+      for (const rating of [1, 2, 3, 4, 5]) {
+        const { orderId } = await guest(menu);
+        expect(await rate(menu, orderId, rating)).toBe("pending");
+        expect((await invite(menu, orderId)).state).toBe("pending");
+      }
+      await saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: {} }, storeIds());
+      expect((await getReviewSettings(c, menu.merchantId)).audience).toBe("satisfied");
     });
 
     it("records a branch without a link as not sent, not as an error (Q-ULS-03)", async () => {
@@ -509,7 +514,7 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
 
     it("plans exactly one invite when the rating is saved, and none for a second try", async () => {
       await reset(menu);
-      await turnOn(menu);
+      await turnOn(menu, "satisfied");
       const high = await completedOrder(menu);
       const low = await completedOrder(menu);
       await submitGuestFeedback(db, "ulasan-a", high, { rating: 5, comment: null, contact: null }, T0);

@@ -2,12 +2,12 @@
 -- CRM mengantre satu pesan WhatsApp berisi link ulasan cabang lewat antrean pesan yang sudah ada.
 -- Additive saja: versi aplikasi sebelumnya mengabaikan ketiga tabel ini.
 
--- Saklar dan "Ajak siapa" per merchant. Mati bawaan; bawaan audiens hanya nilai 4-5 (keputusan owner
--- belum final, ADR-094). Tidak ada baris = mati.
+-- Saklar dan "Ajak siapa" per merchant. Mati bawaan; bawaan audiens semua yang menilai (keputusan owner
+-- 3 Nov 2026, ADR-094). Tidak ada baris = mati.
 CREATE TABLE crm_review_settings (
   merchant_id uuid        PRIMARY KEY REFERENCES merchants(id),
   is_enabled  boolean     NOT NULL DEFAULT false,
-  audience    text        NOT NULL DEFAULT 'satisfied' CHECK (audience IN ('satisfied', 'all')),
+  audience    text        NOT NULL DEFAULT 'all' CHECK (audience IN ('satisfied', 'all')),
   updated_at  timestamptz NOT NULL DEFAULT now()
 );
 

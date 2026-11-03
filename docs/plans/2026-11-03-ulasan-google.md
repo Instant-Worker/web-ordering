@@ -12,14 +12,14 @@ Langkah 2 (ulasan Google tampil dan dibalas di Studio, draf balasan AI) tidak di
 
 ## Keputusan yang diambil di rencana ini
 
-1. **Ajak siapa: bawaan "Nilai 4-5 saja", bisa diganti per merchant ke "Semua yang menilai".** Owner belum memutuskan. Keputusan 19 Okt memilih 4-5; PM CRM merekomendasikan semua karena kebijakan kontribusi Google (dibaca engineering 3 Nov 2026, support.google.com/contributionpolicy/answer/7400114) melarang "selectively solicit positive reviews" dan imbalan untuk ulasan. Jadi 4-5 adalah keputusan owner, bukan pilihan yang disukai kebijakan Google; owner perlu memutuskan sebelum saklar dinyalakan. Bawaan 4-5 mengikuti keputusan yang sudah tertulis; risikonya ada di atas. Kartu menampilkan peringatan jujur di bawah pilihan itu. Pengaturannya `crm_review_settings.audience` (`satisfied` atau `all`); mengubah bawaan nanti cukup satu konstanta dan satu ADR. Tidak ada perubahan bawaan untuk merchant yang sudah ada (D9): saklar mati bawaan.
+1. **Ajak siapa: bawaan "Semua yang menilai" (keputusan owner, 3 Nov 2026); "Nilai 4-5 saja" bisa dipilih per merchant.** Owner memutuskan semua tamu, sesuai rekomendasi PM CRM dan kebijakan kontribusi Google (dibaca engineering 3 Nov 2026, support.google.com/contributionpolicy/answer/7400114) yang melarang "selectively solicit positive reviews" dan imbalan untuk ulasan. Keputusan 19 Okt (hanya 4-5) digantikan. Pilihan 4-5 tetap ada dan kartu memperingatkan bahwa itu berisiko melanggar kebijakan Google. Pengaturannya `crm_review_settings.audience` (`all` atau `satisfied`); nilai 1-3 tetap masuk "Perlu ditindak". Tidak ada perubahan untuk merchant yang sudah ada (D9): saklar mati bawaan, dan pilihan yang sudah disimpan tidak ditimpa.
 2. **Satu pintu keluar.** Ajakan hanya menulis baris `crm_messages` (promo WhatsApp, tanpa kampanye) dan membiarkan pengirim yang ada memproses: izin promo, batas 1 promo per 7 hari lintas kanal, jam 09.00-20.00, giliran dan kuota nomor, jeda otomatis, baris BERHENTI, dan pembatalan saat BERHENTI. `chooseSender` ada di PR #769 yang belum merge, jadi tidak disentuh; saat PR itu masuk, ajakan ikut karena ia hanya baris antrean. Tes menjaga bahwa berkas baru tidak mengirim sendiri.
 3. **Keputusan waktu diambil saat kirim, bukan saat dinilai.** Penilaian hanya mencatat baris `pending` (jatuh tempo +1 jam, hangus +24 jam). Jam CRM menilai aturan 1 jam kemudian, jadi izin yang dicabut, batas 7 hari yang berakhir di dalam jendela (Q-ULS-09) dan link yang dihapus dihitung dengan keadaan terbaru.
 4. **Ditunda dengan alasan:** "Kirim tes ke nomor uji" (kriteria 9) dan label "Sementara dikirim lewat nomor Servana". Tes ke nomor uji butuh jalur kirim langsung baru, dan itu pintu WhatsApp baru yang dilarang sampai `chooseSender` merge; sampai saat itu tidak ada kode yang bisa mengirim ajakan ke nomor selain tamu sendiri, dan pelanggan uji tidak pernah diajak (Q-ULS-11). Label nomor Servana bergantung pada `chooseSender` (#769). Teks ajakan bisa diedit ("Ubah teks") juga ditunda: teks bawaan tetap, tanpa hadiah, dijaga tes.
 
 ## Desain (Figcraft)
 
-Desain kartu "Ulasan Google" dan kolom "Ajakan ulasan" ada di halaman Figcraft Fase 2, papan `f2-ulasan-desk` dan `f2-ulasan-hp` (kartu kosong, terisi, link ditolak, kolom Ajakan ulasan, nomor toko terputus). Tautan per halaman ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (bagian "Fase 2"); tautan dan token tidak disalin ke repo. Papan `crm-c6-ulasan` adalah rancangan Langkah 2 dan tidak dibangun (Q-ULS-13). Yang berbeda dari papan: bawaan "Ajak siapa" adalah "Nilai 4-5 saja" (papan menyarankan "Semua"), dan tanpa tombol "Kirim tes" serta "Ubah teks" (butir 4 di atas). Prototipe bukan sumber perilaku; kode yang menentukan.
+Desain kartu "Ulasan Google" dan kolom "Ajakan ulasan" ada di halaman Figcraft Fase 2, papan `f2-ulasan-desk` dan `f2-ulasan-hp` (kartu kosong, terisi, link ditolak, kolom Ajakan ulasan, nomor toko terputus). Tautan per halaman ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (bagian "Fase 2"); tautan dan token tidak disalin ke repo. Papan `crm-c6-ulasan` adalah rancangan Langkah 2 dan tidak dibangun (Q-ULS-13). Yang berbeda dari papan: urutan pilihan "Ajak siapa" (papan menaruh "Nilai 4-5 saja" dulu; bawaan kini "Semua yang menilai") dan tanpa tombol "Kirim tes" serta "Ubah teks" (butir 4 di atas). Prototipe bukan sumber perilaku; kode yang menentukan.
 
 ## Ruang lingkup
 
@@ -38,7 +38,7 @@ Desain kartu "Ulasan Google" dan kolom "Ajakan ulasan" ada di halaman Figcraft F
 | 2. Link bukan Google ditolak dengan kalimat spek; hanya https (Q-ULS-01) | `parseGoogleReviewUrl` | "the review link" |
 | 3. Nilai 4-5 + izin promo + nomor terbukti: tepat satu ajakan, 1 jam sampai 24 jam, jam 09.00-20.00 | `planReviewInvite`, `decide`, pengirim yang ada | "when a guest rates", "the CRM clock" |
 | 4. Tanpa izin promo: tidak ada ajakan, alasan tertulis; nomor belum dikonfirmasi (Q-ULS-07) | `decide`, `enqueueMessage` | idem |
-| 5. Nilai 1-3: tidak ada ajakan (bawaan) | `planReviewInvite` | idem |
+| 5. Nilai 1-3: tidak ada ajakan hanya bila owner memilih "Nilai 4-5 saja" | `planReviewInvite` | idem |
 | 6. Sudah dapat promo 7 hari: tidak dikirim; boleh bila batas habis di dalam jendela (Q-ULS-09) | `decide` (`hadRecentPromo`) | dua tes batas 7 hari |
 | 7. Satu ajakan per pesanan, kirim ulang tetap satu | kunci unik + kunci pesan `review:<pesanan>` | "keeps one invite per order" |
 | 8. BERHENTI membatalkan yang antre | pengirim yang ada (`sendBlockedReason`) | "withdrawn consent" |
@@ -60,7 +60,7 @@ Satu PR (rencana + inti + Studio, di bawah 1.000 baris kode tanpa rencana, tipe,
 ## Definition of Done
 
 - [x] Kriteria 1 sampai 8 dan 10 dibuktikan tes; kriteria 9 dipenuhi dengan tidak adanya jalur kirim (butir 4).
-- [x] Bawaan "Nilai 4-5 saja" dan batas `SATISFIED_FROM` sama dengan `HIGH_RATING` dijaga tes.
+- [x] Bawaan "Semua yang menilai" (kolom dan konstanta) dan batas `SATISFIED_FROM` sama dengan `HIGH_RATING` dijaga tes.
 - [x] Tidak ada migrasi lama diubah; `npm run db:types` dijalankan.
 - [ ] QA smoke di build lokal PR ini sebelum label `do-not-merge` dilepas.
 
@@ -74,7 +74,7 @@ Migrasi `0128` additive (tiga tabel baru); versi lama mengabaikannya. Saklar mat
 
 ## Pertanyaan terbuka
 
-1. **Owner:** ajak semua tamu atau hanya 4-5? Bawaan di sini 4-5; PM CRM merekomendasikan semua. Perlu jawaban sebelum Nostro menyalakan saklar.
+1. ~~Owner: semua tamu atau hanya 4-5?~~ Dijawab 3 Nov 2026: semua tamu. Bawaan diubah.
 2. **PM CRM:** boleh "Kirim tes ke nomor uji" dan "Ubah teks" menyusul setelah `chooseSender` (#769) merge?
 3. **Diputuskan koordinator (3 Nov):** dua link dibiarkan terpisah dulu (`crm_review_links` per cabang dan `merchant_feedback_settings.public_review_url`, ADR-041). **Tindak lanjut:** satukan keduanya (mis. tombol di halaman status memakai link cabang) di PR lain; owner kini mengisi dua tempat.
 4. Riset Langkah 2 (#746): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`, PR terpisah.
