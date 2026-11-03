@@ -568,6 +568,21 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       });
     });
 
+    it("makes the switch off for a merchant that existed before the migration, whenever its programme row is made", async () => {
+      // An old merchant has no programme row until its first order; the row made then must not start on.
+      const old = await seedMerchant(db, "kedai-lama");
+      await db.updateTable("merchants").set({ created_at: new Date("2026-01-01T00:00:00Z") }).where("id", "=", old.merchantId).execute();
+      await ensureProgram(crm, old.merchantId);
+      expect(await waRepliesOn(db, old.merchantId)).toBe(false);
+      // A merchant made after it starts on.
+      const fresh = await seedMerchant(db, "kedai-baru");
+      await ensureProgram(crm, fresh.merchantId);
+      expect(await waRepliesOn(db, fresh.merchantId)).toBe(true);
+      // The owner's choice is an update, which the trigger never touches.
+      await setWaRepliesOn(db, old.merchantId, true);
+      expect(await waRepliesOn(db, old.merchantId)).toBe(true);
+    });
+
     it("keeps one open question per sender and only the kinds and sizes it knows", async () => {
       const peer = phone();
       const row = { channel_id: sharedChannelId, peer, kind: "pick_merchant_points", options: JSON.stringify([kopi.merchantId]), expires_at: minutes(10) };
