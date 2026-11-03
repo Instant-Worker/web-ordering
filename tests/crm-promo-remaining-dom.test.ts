@@ -165,6 +165,7 @@ describe("saran harian lewat WhatsApp dan email", () => {
     await click(radio("WhatsApp dan email"));
     const text = document.body.textContent!;
     expect(text).toContain("Lewat WhatsApp 2 orang, lewat email 2 orang.");
+    expect(text).toContain("Pelanggan yang punya kedua izin dapat pesan di kedua kanal (kode voucher sama).");
     expect(text).toContain("Halo Rani, WhatsApp.");
     expect(text).toContain("Subjek: Kabar dari Nostro Cafe");
     expect(text).toContain("Halo Rani, email.");

@@ -278,7 +278,7 @@ function PreviewSheet({
         </div>
         {both && (
           <p className="admin-muted crm-sheet-note">
-            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama. {promoEmailWindowNote(emailHours)}
+            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Pelanggan yang punya kedua izin dapat pesan di kedua kanal (kode voucher sama). {promoEmailWindowNote(emailHours)}
           </p>
         )}
         {/* The note counts WhatsApp's way (a number); "WhatsApp dan email" has its own count above. */}
