@@ -1099,7 +1099,8 @@ export const WA_CODE_REFUSAL = {
 export type WaCodeLookup =
   | { state: "off" }
   | { state: "none" }
-  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: boolean };
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false }
+  | { state: "code"; expired: true; expiresAt: string };
 
 /**
  * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
@@ -1140,7 +1141,7 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
         table_name: "crm_wa_redeem_codes",
         record_id: row.id,
         changed_by: actor.membershipId,
-        changed_via: "system",
+        changed_via: "counter",
         device_id: device.id,
         old_value: null,
         new_value: JSON.stringify({ reason: "wa_code_revealed", phone: maskPhone(phone), reward: row.name }) as unknown as Json,
@@ -1148,7 +1149,9 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
       })
       .execute();
   }
-  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: row.expires_at <= now };
+  // A lapsed code is told as lapsed and nothing more: its cost is not one the till can use (the screen says "hangus").
+  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString() };
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false };
 }
 
 /**
@@ -1195,6 +1198,8 @@ export async function redeemWaCode(ctx: CounterContext, input: { orderId: string
       { orderId: order.id, source: "proof", orderShiftId: order.shift_id, phoneMasked: maskPhone(phone), previousPhoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : null },
     );
   }
+  // One live proof per order, as attachOrderNumber leaves it: the old ones may name another member.
+  await db.deleteFrom("counter_member_proofs").where("merchant_id", "=", device.merchantId).where("store_id", "=", device.storeId).where("order_id", "=", order.id).execute();
   await db
     .insertInto("counter_member_proofs")
     .values({

@@ -205,6 +205,7 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect(await call("GET", `customers/wa-code?phone=${q}&reveal=1`)).toMatchObject({ state: "code", code });
     const audit = await db.selectFrom("settings_audit_log").select(["record_id", "new_value"]).where("table_name", "=", "crm_wa_redeem_codes").execute();
     expect(audit).toHaveLength(1);
+    expect((await db.selectFrom("settings_audit_log").select("changed_via").where("table_name", "=", "crm_wa_redeem_codes").executeTakeFirstOrThrow()).changed_via).toBe("counter");
     expect(JSON.stringify(audit[0].new_value)).not.toContain(code);
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(nextPhone())}`)).toEqual({ state: "none" });
   }, 60_000);
@@ -296,4 +297,24 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     const set = source.slice(source.indexOf("const ONLINE_PAYMENT_CHECK = new Set(["), source.indexOf("]);", source.indexOf("const ONLINE_PAYMENT_CHECK")));
     for (const type of ["order.discount", "order.member_voucher", "order.member_reward", "order.wa_code"]) expect(set, type).toContain(`"${type}"`);
   });
+
+  it("answers a lapsed code as lapsed with no cost, and leaves one proof on the order", async () => {
+    const phone = nextPhone();
+    const customerId = await member(phone, 120);
+    const q = encodeURIComponent(phone);
+    const code = await codeFor(customerId, { minutes: -1 });
+    const lapsed = await call("GET", `customers/wa-code?phone=${q}`);
+    expect(lapsed).toMatchObject({ state: "code", expired: true });
+    expect(lapsed).not.toHaveProperty("pointsCost");
+    expect(lapsed).not.toHaveProperty("reward");
+    await db.updateTable("crm_wa_redeem_codes").set({ cancelled_at: at(0) }).where("code", "=", code).execute();
+    // An older proof for another member sits on the order; the code's proof replaces it.
+    const other = await member(nextPhone(), 0);
+    const id = await newOrder();
+    await db.insertInto("counter_member_proofs").values({ merchant_id: MERCHANT, store_id: STORE, order_id: id, customer_id: other, method: "code", device_id: (await db.selectFrom("ordering_devices").select("id").executeTakeFirstOrThrow()).id, created_at: at(-1), expires_at: at(9) }).execute();
+    const live = await codeFor(customerId);
+    expect((await use(id, live)).status).toBe(200);
+    const proofs = await db.selectFrom("counter_member_proofs").select(["customer_id", "method"]).where("order_id", "=", id).execute();
+    expect(proofs).toEqual([{ customer_id: customerId, method: "wa_code" }]);
+  }, 60_000);
 });
