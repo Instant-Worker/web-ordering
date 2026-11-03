@@ -47,10 +47,10 @@ import { EmptyCard } from "../_ui/EmptyCard";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
-import { AutomationMessages } from "../_ui/AutomationMessages";
+import { AutomationMessages, CampaignChannels } from "../_ui/AutomationMessages";
 import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
-import { CHANNEL_NAME, bothResultLine, campaignMeterRows, campaignStatus, promoChannelName, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
+import { CHANNEL_NAME, bothResultLine, campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine, subjectReplacedNotes } from "../_ui/format";
@@ -183,7 +183,7 @@ function CampaignRow({
         <span className="crm-summary-main">
           <strong>{campaign.name}</strong>
           <span className="crm-summary-meta">
-            {plainGroupName(campaign.segmentName)} · {campaign.templateName} · {promoChannelName(campaign)}
+            {plainGroupName(campaign.segmentName)} · {campaign.templateName} · <CampaignChannels channel={campaign.channel} both={campaign.both} />
             {campaign.scheduledAt && ` · ${formatDateTime(campaign.scheduledAt)}`}
           </span>
         </span>

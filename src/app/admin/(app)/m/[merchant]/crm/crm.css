@@ -350,6 +350,13 @@
   white-space: nowrap;
 }
 
+.crm-channels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  vertical-align: middle;
+}
+
 .crm-channel svg {
   flex: none;
 }

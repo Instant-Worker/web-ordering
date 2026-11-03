@@ -72,11 +72,16 @@ describe.skipIf(!testDatabaseUrl)("Pesan otomatis: kolom kanal (#540)", () => {
     await queue(menu, a.id, testId, a.email, "oto-uji", NOW);
 
     const rows = await listAutomationMessages(c, menu.merchantId);
-    expect(rows.map((r) => [r.customer, r.channel, r.status])).toEqual([
-      [expect.stringContaining("Tamu Oto"), "email", "queued"],
-      [expect.stringContaining("Tamu Oto"), "whatsapp", "queued"],
+    expect(rows.map((r) => [r.channel, r.status])).toEqual([
+      ["email", "queued"],
+      ["whatsapp", "queued"],
     ]);
-    expect(rows.map((r) => r.automation)).toEqual(["Ucapan ulang tahun", "Ucapan ulang tahun"]);
+    // Recipients leave the server masked: no full name, number or address (#550).
+    const all = JSON.stringify(rows);
+    expect(all).not.toMatch(/Tamu Oto|oto\d+@|0817\d{8}/);
+    expect(rows.map((r) => r.customer)).toEqual(["Tam***", "Tam***"]);
+    expect(rows[0].address).toMatch(/^ot\*\*\*@contoh\.test$/);
+    expect(rows[1].address).toMatch(/^0817\*{4}\d{4}$/);
   });
 
   it("shows the channel as an icon and a word in a Kanal column, with a name for screen readers", async () => {
@@ -90,6 +95,8 @@ describe.skipIf(!testDatabaseUrl)("Pesan otomatis: kolom kanal (#540)", () => {
     const { AutomationMessages } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/AutomationMessages");
     const html = renderToStaticMarkup(createElement(AutomationMessages, { messages: await listAutomationMessages(c, menu.merchantId) }));
     expect(html).toContain('<th scope="col">Kanal</th>');
+    expect(html).toContain('<th scope="col">Tanggal</th>');
+    expect(html).toContain('<th scope="col">Penerima</th>');
     expect(html).toContain("<caption");
     // Each cell: a decorative icon and the channel's word.
     const cells = [...html.matchAll(/<span class="crm-channel" data-channel="(\w+)">(.*?)<\/span>/g)];
@@ -97,9 +104,20 @@ describe.skipIf(!testDatabaseUrl)("Pesan otomatis: kolom kanal (#540)", () => {
     expect(cells[0][2]).toMatch(/^<svg[^>]*aria-hidden="true"[^>]*>.*<\/svg>Email$/);
     expect(cells[1][2]).toMatch(/^<svg[^>]*aria-hidden="true"[^>]*>.*<\/svg>WhatsApp$/);
     // A guest with no name is not shown as a blank.
-    expect(html).toContain("Tanpa nama");
+    expect(html).toContain("Pelanggan");
     // Read-only: nothing to press.
     expect(html).not.toMatch(/<(button|select|input)/);
+  });
+
+  it("shows the channel in the promo history too: one tag, or both for WhatsApp dan email", async () => {
+    const { CampaignChannels } = await import("@/app/admin/(app)/m/[merchant]/crm/_ui/AutomationMessages");
+    const one = renderToStaticMarkup(createElement(CampaignChannels, { channel: "email", both: false }));
+    expect([...one.matchAll(/data-channel="(\w+)"/g)].map((m) => m[1])).toEqual(["email"]);
+    const two = renderToStaticMarkup(createElement(CampaignChannels, { channel: "whatsapp", both: true }));
+    expect([...two.matchAll(/data-channel="(\w+)"/g)].map((m) => m[1])).toEqual(["whatsapp", "email"]);
+    expect(two).toMatch(/aria-hidden="true"/);
+    expect(two).toContain("Kanal: ");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/messages/page.tsx", "utf8")).toContain("<CampaignChannels channel={campaign.channel} both={campaign.both} />");
   });
 
   it("says so when no automatic message was sent", async () => {

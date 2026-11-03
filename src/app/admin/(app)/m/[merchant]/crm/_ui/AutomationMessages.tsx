@@ -14,6 +14,23 @@ export function ChannelTag({ channel }: { channel: string }) {
   );
 }
 
+/** The channel column of a promo in the campaign history: one tag, or both for "WhatsApp dan email" (#540). */
+export function CampaignChannels({ channel, both }: { channel: string; both: boolean }) {
+  return (
+    <span className="crm-channels">
+      <span className="admin-visually-hidden">Kanal: </span>
+      {both ? (
+        <>
+          <ChannelTag channel="whatsapp" />
+          <ChannelTag channel="email" />
+        </>
+      ) : (
+        <ChannelTag channel={channel} />
+      )}
+    </span>
+  );
+}
+
 /**
  * "Pesan terkirim terakhir" on Pesan otomatis (#540): each automatic message with the channel it went by.
  * Read-only; the channel is what CRM recorded for the message, never a guess from the switch.
@@ -23,14 +40,13 @@ export function AutomationMessages({ messages }: { messages: Awaited<ReturnType<
   return (
     <div className="crm-table-scroll">
       <table className="crm-table">
-        <caption className="admin-visually-hidden">Pesan otomatis terakhir, dengan kanal pengirimannya</caption>
+        <caption className="admin-visually-hidden">Pesan otomatis terakhir: tanggal, penerima tersamarkan, kanal, dan status</caption>
         <thead>
           <tr>
-            <th scope="col">Pesan</th>
-            <th scope="col">Pelanggan</th>
+            <th scope="col">Tanggal</th>
+            <th scope="col">Penerima</th>
             <th scope="col">Kanal</th>
             <th scope="col">Status</th>
-            <th scope="col" className="crm-hide-sm">Waktu</th>
           </tr>
         </thead>
         <tbody>
@@ -38,8 +54,11 @@ export function AutomationMessages({ messages }: { messages: Awaited<ReturnType<
             const status = MESSAGE_STATUS[m.status] ?? { label: m.status, tone: "" };
             return (
               <tr key={m.id}>
-                <td>{m.automation}</td>
-                <td>{m.customer ?? "Tanpa nama"}</td>
+                <td>{formatDateTime(m.createdAt)}</td>
+                <td>
+                  {m.customer}
+                  {m.address && <small className="admin-muted"> {m.address}</small>}
+                </td>
                 <td>
                   <ChannelTag channel={m.channel} />
                 </td>
@@ -49,7 +68,6 @@ export function AutomationMessages({ messages }: { messages: Awaited<ReturnType<
                   </span>
                   {m.suppressedReason && <small className="admin-muted"> {suppressedReasonLabel(m.suppressedReason)}</small>}
                 </td>
-                <td className="crm-hide-sm">{formatDateTime(m.createdAt)}</td>
               </tr>
             );
           })}

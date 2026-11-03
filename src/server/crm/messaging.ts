@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { maskEmail, maskName, maskStaffPhone } from "./contact";
 import { sql } from "kysely";
 import { NO_REWARD_SENTENCE, formatDateId, rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import { emptyWithoutVoucher, fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
@@ -2397,7 +2398,7 @@ export async function listAutomationMessages(db: CrmConn, merchantId: string, li
     .selectFrom("crm_messages as m")
     .innerJoin("crm_automations as a", (join) => join.onRef("a.id", "=", "m.automation_id").onRef("a.merchant_id", "=", "m.merchant_id"))
     .innerJoin("crm_customers as c", (join) => join.onRef("c.id", "=", "m.customer_id").onRef("c.merchant_id", "=", "m.merchant_id"))
-    .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.created_at", "a.name as automation_name", "c.full_name"])
+    .select(["m.id", "m.channel", "m.status", "m.suppressed_reason", "m.created_at", "m.to_address", "a.name as automation_name", "c.full_name"])
     .where("m.merchant_id", "=", merchantId)
     .where("c.is_test", "=", false)
     .orderBy("m.created_at", "desc")
@@ -2411,7 +2412,9 @@ export async function listAutomationMessages(db: CrmConn, merchantId: string, li
     suppressedReason: r.suppressed_reason,
     createdAt: r.created_at,
     automation: r.automation_name,
-    customer: r.full_name,
+    // Masked here, so the response never carries a name or address in full (#550, UU PDP).
+    customer: maskName(r.full_name),
+    address: r.to_address ? (r.channel === "email" ? maskEmail(r.to_address) : maskStaffPhone(r.to_address)) : null,
   }));
 }
 
