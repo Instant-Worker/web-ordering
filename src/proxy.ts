@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PLATFORM_PATH_HEADER, REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getDb } from "@/server/db/client";
+import { isUuid } from "@/server/menu/validation";
 import { receiptNotFoundPage } from "@/lib/receipts/not-found-page";
 import { getReceipt } from "@/server/receipts/read";
 
@@ -28,6 +29,30 @@ export async function proxy(request: NextRequest) {
       // The page reports its own failure; a database hiccup must not hide a valid receipt.
     }
   }
+
+  // Studio order detail: a missing order must answer 404, not 200 with "Halaman tidak ditemukan" (#507).
+  // The page's loading.tsx streams the shell before notFound() runs, so the proxy must intercept.
+  const orderDetail = /^\/admin\/m\/([^/]+)\/orders\/([^/]+)\/?$/.exec(pathname);
+  if (orderDetail && process.env.DATABASE_URL) {
+    const [, merchantSlug, orderId] = orderDetail;
+    if (!isUuid(orderId)) {
+      return new NextResponse(null, { status: 404 });
+    }
+    try {
+      const db = getDb();
+      const merchant = await db.selectFrom("merchants").select("id").where("slug", "=", merchantSlug).executeTakeFirst();
+      if (!merchant) {
+        return new NextResponse(null, { status: 404 });
+      }
+      const order = await db.selectFrom("orders").select("id").where("id", "=", orderId).where("merchant_id", "=", merchant.id).executeTakeFirst();
+      if (!order) {
+        return new NextResponse(null, { status: 404 });
+      }
+    } catch {
+      // Database hiccup: let the page handle it (it will show its own error)
+    }
+  }
+
   return NextResponse.next({ request: { headers } });
 }
 
