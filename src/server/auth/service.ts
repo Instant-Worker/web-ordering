@@ -41,6 +41,9 @@ export async function authenticate(
     .selectFrom("login_attempts")
     .select(["succeeded", "attempted_at"])
     .where("email", "=", email)
+    // The lock counts per (email + address), so someone else's network cannot lock the owner out.
+    // A row with no trusted address matches only `is null`; `= null` matches nothing at all.
+    .where((eb) => (meta.ip === null ? eb("ip", "is", null) : eb("ip", "=", meta.ip)))
     .where("attempted_at", ">", new Date(now.getTime() - LOCKOUT_WINDOW_MS))
     .orderBy("attempted_at", "desc")
     .limit(LOCKOUT_MAX_FAILURES)
