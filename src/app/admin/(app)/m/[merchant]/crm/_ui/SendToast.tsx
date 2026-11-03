@@ -12,7 +12,7 @@ const CANCELLED = "Dibatalkan. Tidak ada pesan yang terkirim.";
  * `audience` is null when it is not known yet ("Kirim lagi" counts when it runs). `tests` is the owner's
  * test customers it also goes to: named only when no guest does (ADR-079), never "0 orang".
  */
-type Channel = "whatsapp" | "email";
+type Channel = "whatsapp" | "email" | "both";
 type Toast = { kind: "sending"; campaignId: string; audience: number | null; tests: number; channel: Channel; error?: string } | { kind: "done"; text: string };
 
 /**
@@ -21,7 +21,7 @@ type Toast = { kind: "sending"; campaignId: string; audience: number | null; tes
  * and an email promo waits for its send hours, so "Terkirim" here would claim more than is known.
  */
 export function startedText(recipients: string, channel: Channel): string {
-  return `Mulai dikirim lewat ${channel === "email" ? "email" : "WhatsApp"} ke ${recipients}. Hasilnya muncul di Kirim pesan.`;
+  return `Mulai dikirim lewat ${channel === "email" ? "email" : channel === "both" ? "WhatsApp dan email" : "WhatsApp"} ke ${recipients}. Hasilnya muncul di Kirim pesan.`;
 }
 
 /**

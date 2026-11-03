@@ -7,10 +7,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
-import { identifyCustomer, recordConsent } from "@/server/crm/customers";
+import { eraseCustomer, identifyCustomer, recordConsent } from "@/server/crm/customers";
 import { createOtp, guestLoyalty, hashOtp, OTP_MAX_ATTEMPTS, readGuestSession, recordOtpSend, startGuestSession, verifyOtp } from "@/server/crm/guest";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
+import { ERASED_NUMBER_MESSAGE } from "@/server/crm/erased-identities";
 import { adjustPoints } from "@/server/crm/points";
 import { ensureProgram, saveProgram, PROGRAM_DEFAULTS } from "@/server/crm/program";
 import { FakeMessageSender, ProviderError, type MessageSender } from "@/server/crm/sender";
@@ -265,6 +266,14 @@ describe.skipIf(!testDatabaseUrl)("guest loyalty against PostgreSQL", () => {
       // 20 per number in 15 minutes (a QR every minute while open), not per address.
       for (let i = 2; i < 20; i++) await issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON);
       expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "rate_limited" });
+    });
+
+    it("tells an erased guest why the QR is unavailable (#624)", async () => {
+      const phone = nextPhone();
+      const customerId = await member(phone, 10);
+      const token = await signIn(phone);
+      await eraseCustomer(crm, MERCHANT, customerId, null, NOON);
+      expect(await loyaltyError(issueGuestMemberQr(db, SLUG, TAKEAWAY, token, NOON))).toMatchObject({ code: "not_found", message: ERASED_NUMBER_MESSAGE });
     });
 
     it("refuses no session, a number typed without a code, a number with no member, and the programme off", async () => {

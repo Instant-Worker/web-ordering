@@ -3,6 +3,7 @@ import { promoNoneBeforeEnd } from "@/lib/crm/promo-spread";
 import { promoAudience, sendAgainOptions } from "./audience";
 import { inTransaction, type CrmConn } from "./db";
 import { emailPromoPaused } from "./email-pause";
+import type { SendChannel } from "./holdout";
 import { CrmError } from "./errors";
 import { getTemplate, markCampaignScheduled, promoCapDays } from "./messaging";
 import { getSegment, type SegmentRules } from "./segments";
@@ -36,7 +37,7 @@ export const isSendNow = (sendAt: Date, now: Date) => sendAt.getTime() <= now.ge
 
 export interface ReachInput {
   rules: SegmentRules;
-  channel: "whatsapp" | "email";
+  channel: SendChannel;
   purpose: "marketing" | "transactional";
   holdoutPercent: number;
   seed: string;

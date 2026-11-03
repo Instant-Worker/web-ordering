@@ -168,6 +168,6 @@ describe.skipIf(!testDatabaseUrl)("sendQuickPromo, called directly, applies the 
     expect(againChannel.channel).toBe("email");
 
     // A channel the form cannot name is refused.
-    expect(await sendQuickPromo("sk-email", form({ channel: "sms" }) as never)).toEqual({ ok: false, error: "Pilih kirim lewat WhatsApp atau email." });
+    expect(await sendQuickPromo("sk-email", form({ channel: "sms" }) as never)).toEqual({ ok: false, error: "Pilih kirim lewat WhatsApp, email, atau WhatsApp dan email." });
   });
 });

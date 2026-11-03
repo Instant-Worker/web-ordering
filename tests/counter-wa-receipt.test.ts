@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { orderPhoneReceipt, receiptField, receiptFieldStart } from "@/lib/counter/receipt";
+import { REFUSAL_TEXT } from "@/server/receipts/state";
 
 /*
  * "Kirim struk ke WA (no. HP)" on the Lunas screen (#402): one field for the receipt and the points,
@@ -84,4 +85,15 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
   for (const r of orderRows) {
     it(`#606 ${r.row}`, () => expect(orderPhoneReceipt(r.input)).toEqual(r.expected));
   }
+
+  // #603: the till shows the server's message as it is, so these five sentences are the app's texts.
+  it("says why a struk was refused, one sentence per reason (#603)", () => {
+    expect(REFUSAL_TEXT).toEqual({
+      test_order: "Pesanan uji tidak mengirim struk.",
+      not_paid: "Struk dikirim setelah pesanan lunas.",
+      refunded: "Pesanan ini sudah direfund penuh, struk tidak dikirim.",
+      cancelled: "Pesanan ini dibatalkan, struk tidak dikirim.",
+      expired: "Pesanan ini kedaluwarsa, struk tidak dikirim.",
+    });
+  });
 });

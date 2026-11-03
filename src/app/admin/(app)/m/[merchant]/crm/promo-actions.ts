@@ -51,7 +51,13 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const ready = await readyStyleKeys(crm, merchantId);
     // Every style is ready on both channels today, so this guards an unknown key only, and names no channel (Hermes on #673).
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini tidak tersedia. Pilih gaya lain.");
-    const [template, menu, stores] = await Promise.all([ensureStyleTemplate(crm, merchantId, key, channel), loadMenuIndex(db, merchantId), loadStoreNames(db, merchantId)]);
+    // "WhatsApp dan email": the style's two texts, sent as one promo (#540, ADR-088).
+    const [template, emailTemplate, menu, stores] = await Promise.all([
+      ensureStyleTemplate(crm, merchantId, key, channel === "email" ? "email" : "whatsapp"),
+      channel === "both" ? ensureStyleTemplate(crm, merchantId, key, "email") : null,
+      loadMenuIndex(db, merchantId),
+      loadStoreNames(db, merchantId),
+    ]);
     const rules = source ? source.rules : input.group.rules(now);
     const dishIds = new Set(menu.dishes.map((d) => d.id));
     const created = await createQuickPromo(
@@ -62,6 +68,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
         name: source ? sendAgainName(source.name) : input.group.label,
         rules,
         templateId: template.id,
+        emailTemplateId: emailTemplate?.id ?? null,
         reward: input.reward,
         rewardValidDays: input.validDays,
         holdoutPercent: input.holdoutPercent,

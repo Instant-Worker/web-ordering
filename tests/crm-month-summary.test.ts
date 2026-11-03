@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
@@ -126,5 +127,52 @@ describe.skipIf(!testDatabaseUrl)("Ringkasan month numbers against PostgreSQL (#
 
     const tebet = await monthNumbers(c, menu.merchantId, now, [menu.storeIds[0]]);
     expect(tebet.current).toMatchObject({ newMembers: 0, buyers: 1, returning: 1 });
+  });
+
+  /*
+   * Satu bill meja yang dibayar tiga ronde (bill_ref, #652/ADR-081) dihitung tiga kali di Ringkasan,
+   * jadi tamu yang baru sekali datang masuk hitungan "sudah pernah datang sebelumnya". Aturan yang sama
+   * dengan #667, yang memperbaiki total pelanggan saja. Kasus bertanda "sebelum" merah di origin/main
+   * sekarang — itu tujuannya (docs/principles/testing.md T2).
+   */
+
+  /** Satu ronde bill meja: satu Es Teh Lemon, Rp20.000 — bentuk yang ditulis counter. */
+  const round = (menu: Menu, billId: string, phone: string, at: string) =>
+    applyOrderSnapshot(c, { ...orderSnapshot(menu, { phone, lines: [{ dish: "Es Teh Lemon" }], at: new Date(at) }), billId }, new Date(at), { rewardOnSale: ALWAYS_ON_SALE });
+
+  it("satu bill tiga ronde = satu kunjungan, jadi bukan pelanggan kembali (sebelum: returning 1)", async () => {
+    const menu = await seedMerchant(db, "bulan-bill-tiga-ronde");
+    const bill = randomUUID();
+    for (const when of ["2026-10-04T05:00:00Z", "2026-10-04T05:05:00Z", "2026-10-04T05:10:00Z"]) await round(menu, bill, "081394100001", when);
+    const current = (await monthNumbers(c, menu.merchantId, now)).current;
+    expect(current).toMatchObject({ buyers: 1, returning: 0 });
+  });
+
+  it("dua bill terpisah tetap pelanggan kembali (sebelum: sama, 1)", async () => {
+    const menu = await seedMerchant(db, "bulan-dua-bill");
+    const phone = "081394100002";
+    for (const when of ["2026-10-04T05:00:00Z", "2026-10-04T05:05:00Z"]) await round(menu, randomUUID(), phone, when);
+    await round(menu, randomUUID(), phone, "2026-10-05T05:00:00Z");
+    const current = (await monthNumbers(c, menu.merchantId, now)).current;
+    expect(current).toMatchObject({ buyers: 1, returning: 1 });
+  });
+
+  it("tamu bulan lalu dengan bill tiga ronde bulan ini tetap pelanggan kembali (sebelum: sama, 1)", async () => {
+    const menu = await seedMerchant(db, "bulan-bill-tamu-lama");
+    const phone = "081394100003";
+    await order(menu, phone, "2026-09-10T05:00:00Z");
+    const bill = randomUUID();
+    for (const when of ["2026-10-06T05:00:00Z", "2026-10-06T05:05:00Z", "2026-10-06T05:10:00Z"]) await round(menu, bill, phone, when);
+    const current = (await monthNumbers(c, menu.merchantId, now)).current;
+    expect(current).toMatchObject({ buyers: 1, returning: 1 });
+  });
+
+  it("kunjungan lepas tanpa bill tetap dihitung per pesanan (sebelum: sama, 2)", async () => {
+    const menu = await seedMerchant(db, "bulan-lepas-tanpa-bill");
+    const phone = "081394100004";
+    await order(menu, phone, "2026-10-07T05:00:00Z");
+    await order(menu, phone, "2026-10-08T05:00:00Z");
+    const current = (await monthNumbers(c, menu.merchantId, now)).current;
+    expect(current).toMatchObject({ buyers: 1, returning: 1 });
   });
 });

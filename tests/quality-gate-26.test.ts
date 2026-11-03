@@ -28,8 +28,8 @@ function lint(...paths: string[]): string[] {
   );
 }
 
-// eslint memindai seluruh src/ (±20 detik); batas 30 detik bawaan vitest terlalu mepet saat suite berjalan paralel.
-const LINT_TEST_TIMEOUT = 120_000;
+// eslint memindai seluruh src/ (±20 detik di laptop, ±157 detik di runner CI yang lambat saat suite berjalan paralel); batas bawaan 30 detik terlalu mepet.
+const LINT_TEST_TIMEOUT = 300_000;
 
 describe("kualitas kode (#26)", () => {
   it("lint src/ bersih: 0 error dan 0 warning (sebelum: 1 warning di src/server/crm/styles.ts)", () => {

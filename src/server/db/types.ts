@@ -233,6 +233,7 @@ export interface CrmCampaigns {
   created_at: Generated<Timestamp>;
   created_by: string | null;
   creation_key: string | null;
+  email_template_id: string | null;
   holdout_drawn_at: Timestamp | null;
   holdout_percent: Generated<number>;
   holdout_seed: string | null;
@@ -338,6 +339,13 @@ export interface CrmEmailSuppressions {
   id: Generated<Int8>;
   merchant_id: string;
   reason: string;
+}
+
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
 }
 
 export interface CrmGuestSessions {
@@ -2435,6 +2443,7 @@ export interface DB {
   crm_email_events: CrmEmailEvents;
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
+  crm_erased_identities: CrmErasedIdentities;
   crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;

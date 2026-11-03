@@ -9,8 +9,8 @@ import type { DB } from "@/server/db/types";
 import type { SenderNames } from "@/server/crm/contracts";
 import type { CrmTx } from "@/server/crm/db";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
-import { isStopKeyword, stopReply } from "@/server/crm/wa-guard";
-import { stoppedSenderNames, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
+import { STOP_ALL_REPLY, isStopAllKeyword, isStopKeyword, stopReply } from "@/server/crm/wa-guard";
+import { stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
 import { isLocked, parseActivation } from "./activation";
 import { phoneResendState } from "./settings";
 
@@ -111,7 +111,7 @@ async function recordInbound(
       .execute();
     const stopped = decided.stopped ?? [];
     // The reply's text is settled with the consent it reports; it is sent after the commit.
-    const replyText = stopped.length && input.replyDeps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, input.replyDeps.senderNames)) : null;
+    const replyText = decided.stopAll && input.replyDeps ? STOP_ALL_REPLY : stopped.length && input.replyDeps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, input.replyDeps.senderNames)) : null;
     return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText && message ? { id: event.id, to: message.fromPhone, text: replyText } : null };
   });
   if (!recorded.reply || !input.replyDeps) return recorded.result;
@@ -140,6 +140,8 @@ interface Decision {
   recipientId: string | null;
   /** The customers whose WhatsApp promos a BERHENTI stopped. */
   stopped?: StoppedPromo[];
+  /** STOP SEMUA: account messages stop too, and the reply is the fixed text (#625). */
+  stopAll?: boolean;
 }
 
 async function decide(
@@ -155,9 +157,12 @@ async function decide(
   if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
   if (!activation && isStopKeyword(message.text)) {
-    const stopped = await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now);
+    const all = isStopAllKeyword(message.text);
+    const stopped = all
+      ? await withdrawAllWhatsAppByReply(trx as unknown as CrmTx, message.fromPhone, now)
+      : await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now);
     const merchants = [...new Set(stopped.map((s) => s.merchantId))];
-    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped };
+    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped, stopAll: all };
   }
   if (!activation) return none("not_keyword");
 
