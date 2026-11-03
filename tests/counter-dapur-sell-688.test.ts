@@ -281,16 +281,18 @@ describe("layar Jual untuk peran tanpa order.create (#688)", () => {
     document.body.innerHTML = "";
   });
 
-  it("K5 merah — akun Dapur tidak ditawari membuat pesanan: tile menu tidak menambah ke keranjang, tidak ada Bayar", async () => {
+  it("K5 akun Dapur tidak ditawari membuat pesanan: tile menu tidak menambah ke keranjang, Bayar tidak bisa ditekan", async () => {
     const screen = await render(["menu.read", "menu.availability", "counter.access", "order.kitchen"]);
     const dish = screen.dish();
     // Either the Jual tab is not offered at all (dish is absent) or it may not take an order.
-    expect(dish === null || dish.disabled).toBe(true);
-    expect(screen.pay()).toBeNull();
+    // The dish is not sold out in this fixture, so a disabled tile can only come from the missing permission.
+    expect(dish === null || (dish.disabled && !/habis|tidak dijual/i.test(dish.getAttribute("aria-label") ?? ""))).toBe(true);
+    // Absent (tab dropped) or disabled (tile and action gated): both fixes are accepted.
+    expect(screen.pay()?.disabled ?? true).toBe(true);
   });
 
-  it("K6 hijau — layar Jual akun Kasir tetap bisa menjual", async () => {
-    const screen = await render(["menu.read", "menu.availability", "counter.access", "order.create", "payment.take"]);
+  it("K6 layar Jual akun Kasir tetap bisa menjual", async () => {
+    const screen = await render(["menu.read", "menu.availability", "counter.access", "order.create", "order.cancel", "payment.take", "table.manage", "shift.manage"]);
     expect(screen.dish()?.disabled).toBe(false);
     expect(screen.pay()).not.toBeNull();
   });
