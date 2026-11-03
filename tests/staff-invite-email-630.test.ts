@@ -1,11 +1,10 @@
 /**
  * Kasus uji #630 bagian (c) — undangan staf Studio dikirim lewat email.
  *
- * Diukur di origin/main 9f247bae, 2 Nov 2026: `createInvite` menyimpan undangan dan `inviteAction`
- * mengembalikan tautannya untuk ditampilkan sekali, tetapi tidak satu pun email keluar
- * (`src/app/admin/(app)/m/[merchant]/staff/actions.ts` tidak memanggil pengirim mana pun), jadi pemilik
- * baru hanya menerima tautan kalau pengundang mengirimkannya sendiri. K1-K4 merah di main hari ini;
- * K5-K8 hijau dan harus tetap hijau.
+ * K1-K8 mengunci pengiriman dasar (#738). N1-N8 melengkapinya (#630 bagian c, ADR-092): hasil kirim dicatat
+ * dan ditampilkan ke pengundang, perpanjangan mengirim ke alamat undangan yang tersimpan (bukan isian
+ * formulir), tanpa alamat https publik tidak ada email dengan tautan relatif, dan email yang sama untuk
+ * tautan yang sama membawa id yang sama (kunci idempotensi penyedia).
  *
  * Kontrak yang dikunci di sini: undangan keluar lewat `configuredSender()` — pengirim yang sama dengan
  * seluruh aplikasi, jadi setelan email deployment (Resend) yang dipakai — ke alamat undangan yang sudah
@@ -13,13 +12,15 @@
  * daftar suppressi promo dan tanpa hak berhenti. Tautan di email sama dengan tautan yang ditampilkan
  * Studio. Tanpa pengirim, undangan tetap dibuat dan tautannya tetap ditampilkan.
  *
- * Tidak ada kode produksi yang diubah.
+ * Tidak ada email sungguhan: pengirimnya FakeMessageSender.
  */
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashSessionToken } from "@/server/auth/tokens";
+import { buildInviteEmail, inviteEmailId, sendInviteEmail } from "@/server/staff/invite-email";
+import { listInvites, readInvite, recordInviteEmail } from "@/server/staff/staff";
 import { FakeMessageSender } from "@/server/crm/sender";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
@@ -38,7 +39,7 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("@/server/db/client", () => ({ getDb: () => state.db }));
 vi.mock("@/server/auth/session", () => ({
   requireMerchant: async () => ({
-    access: { merchantId: state.merchantId, membershipId: state.membershipId, permissions: state.permissions },
+    access: { merchantId: state.merchantId, membershipId: state.membershipId, merchantName: "Nostro Cafe", permissions: state.permissions },
   }),
 }));
 vi.mock("@/server/telemetry/staff", async (original) => ({
@@ -107,6 +108,7 @@ describe.skipIf(!testDatabaseUrl)("undangan staf dikirim lewat email (#630 bagia
   });
 
   beforeEach(() => {
+    vi.stubEnv("STUDIO_BASE_URL", "https://studio.servana.test");
     sender = new FakeMessageSender();
     state.sender = sender;
     state.permissions = new Set(["staff.manage"]);
@@ -204,5 +206,84 @@ describe.skipIf(!testDatabaseUrl)("undangan staf dikirim lewat email (#630 bagia
         .execute(),
     ).toHaveLength(1);
     expect(await db.selectFrom("memberships").select("id").where("merchant_id", "=", merchantId).execute()).toHaveLength(1);
+  });
+  const statusOf = async (email: string) =>
+    db.selectFrom("staff_invites").select(["email_status", "emailed_at"]).where("merchant_id", "=", merchantId).where("email", "=", email).executeTakeFirstOrThrow();
+
+  it("N1 — email terkirim: hasil 'sent' dicatat, tampil di daftar, dan email memakai alamat https publik", async () => {
+    const res = await actions.inviteAction(slug, {}, form({ email: "n1@nostro.test" }));
+    expect(res.emailed).toBe("sent");
+    expect((await statusOf("n1@nostro.test")).email_status).toBe("sent");
+    expect((await listInvites(db, merchantId)).find((i) => i.email === "n1@nostro.test")?.emailStatus).toBe("sent");
+    expect(sender.sent[0].body).toContain(`https://studio.servana.test${res.link?.path}`);
+    expect(sender.sent[0].subject).toContain("Nostro Cafe");
+  });
+
+  it("N2 — penyedia menolak: undangan dan tautan tetap ada, hasil 'failed' dicatat, tanpa error ke pengundang", async () => {
+    sender.failNext = 1;
+    const res = await actions.inviteAction(slug, {}, form({ email: "n2@nostro.test" }));
+    expect(res.error).toBeUndefined();
+    expect(res.emailed).toBe("failed");
+    expect(res.link?.path).toMatch(/^\/admin\/invite\//);
+    expect((await statusOf("n2@nostro.test")).email_status).toBe("failed");
+  });
+
+  it("N3 — tanpa alamat https publik: tidak ada email dengan tautan relatif, hasil 'off'", async () => {
+    vi.stubEnv("STUDIO_BASE_URL", "");
+    vi.stubEnv("SITE_URL", "");
+    vi.stubEnv("ORDER_BASE_URL", "http://localhost:3000");
+    const res = await actions.inviteAction(slug, {}, form({ email: "n3@nostro.test" }));
+    expect(res.emailed).toBe("off");
+    expect(sender.sent).toHaveLength(0);
+    expect((await statusOf("n3@nostro.test")).email_status).toBe("off");
+  });
+
+  it("N4 — perpanjangan mengirim ke alamat undangan yang tersimpan, bukan ke isian formulir yang diubah", async () => {
+    await actions.inviteAction(slug, {}, form({ email: "n4@nostro.test" }));
+    const inviteId = (await invitesOf("n4@nostro.test"))[0].id;
+    sender.sent.length = 0;
+    await actions.renewInviteAction(slug, {}, form({ email: "penyerang@jahat.test", inviteId }));
+    expect(sender.sent).toHaveLength(1);
+    expect(sender.sent[0].to).toBe("n4@nostro.test");
+    expect(await invitesOf("penyerang@jahat.test")).toHaveLength(0);
+  });
+
+  it("N5 — perpanjangan: status email direset lalu dicatat untuk tautan baru, tautan lama mati", async () => {
+    const first = await actions.inviteAction(slug, {}, form({ email: "n5@nostro.test" }));
+    const inviteId = (await invitesOf("n5@nostro.test"))[0].id;
+    sender.failNext = 1;
+    const renewed = await actions.renewInviteAction(slug, {}, form({ inviteId }));
+    expect(renewed.emailed).toBe("failed");
+    expect((await statusOf("n5@nostro.test")).email_status).toBe("failed");
+    expect((await readInvite(db, tokenOf(first.link?.path ?? ""))).state).toBe("unknown");
+    expect((await readInvite(db, tokenOf(renewed.link?.path ?? ""))).state).toBe("open");
+  });
+
+  it("N6 — mencatat hasil dibatasi merchant, undangan terbuka, dan tautan yang dikirim", async () => {
+    const res = await actions.inviteAction(slug, {}, form({ email: "n6@nostro.test" }));
+    const inviteId = (await invitesOf("n6@nostro.test"))[0].id;
+    const hash = hashSessionToken(tokenOf(res.link?.path ?? ""));
+    await recordInviteEmail(db, "00000000-0000-4000-8000-000000000000", inviteId, hash, "failed");
+    await recordInviteEmail(db, merchantId, inviteId, hashSessionToken("tautan-lama-yang-sudah-diganti"), "failed");
+    expect((await statusOf("n6@nostro.test")).email_status).toBe("sent");
+  });
+
+  it("N7 — id email deterministik per tautan dan berbeda untuk tautan baru; penyedia menerimanya sebagai kunci idempotensi", async () => {
+    expect(inviteEmailId("i1", "h1")).toBe(inviteEmailId("i1", "h1"));
+    expect(inviteEmailId("i1", "h1")).not.toBe(inviteEmailId("i1", "h2"));
+    expect(inviteEmailId("i1", "h1")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+    const input = { inviteId: "i1", tokenHash: "h1", to: "N7@Nostro.test", merchantName: "Nostro Cafe", fullName: null, path: "/admin/invite/abc", expiresAt: new Date() };
+    await sendInviteEmail(sender, input, "https://studio.servana.test");
+    await sendInviteEmail(sender, input, "https://studio.servana.test");
+    expect(sender.sent.map((m) => m.id)).toEqual([inviteEmailId("i1", "h1"), inviteEmailId("i1", "h1")]);
+    expect(sender.sent[0].to).toBe("n7@nostro.test");
+  });
+
+  it("N8 — nama merchant di HTML di-escape dan email tidak memuat unsubscribe promo", () => {
+    const email = buildInviteEmail({ merchantName: "Kedai <script>x</script>", fullName: null, link: "https://studio.servana.test/admin/invite/abc", expiresAt: new Date("2026-11-10T00:00:00Z") });
+    expect(email.html).not.toContain("<script>x");
+    expect(email.html).toContain("https://studio.servana.test/admin/invite/abc");
+    expect(email.headers["List-Unsubscribe"]).toBeUndefined();
+    expect(email.text).toContain("hanya bisa dipakai sekali");
   });
 });

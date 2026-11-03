@@ -96,7 +96,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           <p className="studio-eyebrow">Tim {access.merchantName}</p>
           <h1>Staf</h1>
           <p>
-            Undang orang lewat link, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
+            Undang orang lewat email, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
             Servana Counter.
           </p>
         </div>
@@ -117,7 +117,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           </span>
           <div>
             <h2 id="judul-undang">Undang staf</h2>
-            <p>Link berlaku 7 hari dan hanya untuk email yang Anda isi.</p>
+            <p>Link berlaku 7 hari dan hanya untuk email yang Anda isi. Servana mengirim link itu ke emailnya; link yang sama tampil di sini sekali.</p>
           </div>
         </header>
         <InviteLinkForm
@@ -173,6 +173,11 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   <span className="studio-chip" data-tone={invite.expired ? "danger" : "warning"}>
                     {invite.expired ? "Kedaluwarsa" : `Sampai ${day(invite.expiresAt)}`}
                   </span>
+                  {invite.emailStatus && !invite.expired && (
+                    <span className="studio-chip" data-tone={invite.emailStatus === "sent" ? "success" : "danger"}>
+                      {invite.emailStatus === "sent" ? "Email terkirim" : "Email tidak terkirim"}
+                    </span>
+                  )}
                 </div>
                 <div className="studio-staff-actions">
                   <InviteLinkForm
