@@ -73,6 +73,10 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 | Standar kerja tim                                           | `docs/principles/` (ADR-037), skill `.claude/skills/`                                                               |
 | Istilah                                                     | `docs/GLOSSARY.md`                                                                                                  |
 
+### Desain (Figcraft)
+
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/ (di agen Hermes). Link per layar menyusul dari desainer.
+
 ## 3. Peta semua fase
 
 Fase PRD tidak memakai tanggal. Urutannya mengikuti ketergantungan antarfitur. Status: **Selesai**, **Hampir selesai**, **Berjalan**, **Belum mulai**.
