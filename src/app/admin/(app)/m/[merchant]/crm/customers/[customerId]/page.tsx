@@ -445,6 +445,13 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                 </div>
               );
             })}
+            {customer.accountStoppedAt ? (
+              <p className="admin-muted">
+                <strong>Pesan akun lewat WhatsApp (struk, poin, level): ditahan</strong>
+                <br />
+                <small>Tamu membalas STOP SEMUA pada {formatDate(customer.accountStoppedAt)}. Kode verifikasi yang diminta tamu tetap dikirim.</small>
+              </p>
+            ) : null}
             {messages.length === 0 ? (
               <p className="admin-muted">Belum ada pesan terkirim.</p>
             ) : (

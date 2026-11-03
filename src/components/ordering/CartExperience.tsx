@@ -286,7 +286,7 @@ function useCartQuote(): { quote: OrderQuote | null; unitPrices: ReadonlyMap<str
     if (!priced || !serviceMode || !cart.lines.length) return;
     let current = true;
     const timer = window.setTimeout(async () => {
-      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId, tableId: entry.table?.id ?? null });
+      const result = await requestQuote(tenant.slug, serviceMode, cart.lines, { storeId: entry.storeId, tableId: entry.table?.id ?? null, modeId: entry.modeId ?? null });
       // A failed quote (a sold-out dish, below the minimum) is explained at checkout; the cart just shows no promo.
       if (!current || !result.ok) return;
       const quote = result.value;
@@ -297,7 +297,7 @@ function useCartQuote(): { quote: OrderQuote | null; unitPrices: ReadonlyMap<str
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id]);
+  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id, entry.modeId]);
   return { quote: quoted && quoted.signature === signature ? quoted.quote : null, unitPrices: quoted?.unitPrices ?? NO_PRICES };
 }
 

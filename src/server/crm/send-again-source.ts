@@ -21,8 +21,8 @@ export interface SendAgainSource {
   kind: PromoKind;
   /** The style the promo was sent in, when its message was one of the styles. */
   style: PromoStyle | null;
-  /** The channel it went by; a send again goes the same way, to the same comparison group (ADR-082). */
-  channel: "whatsapp" | "email";
+  /** The channel it went by ("both": WhatsApp dan email, #540); a send again goes the same way, to the same comparison group (ADR-082). */
+  channel: "whatsapp" | "email" | "both";
 }
 
 /** Rules compared as values: keys in any order, undefined left out. */
@@ -73,7 +73,7 @@ export async function lookUpSendAgain(
     .selectFrom("crm_campaigns as k")
     .innerJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "k.template_id").onRef("t.merchant_id", "=", "k.merchant_id"))
-    .select(["k.id", "k.name", "k.status", "s.rules", "t.style_key", "t.channel"])
+    .select(["k.id", "k.name", "k.status", "k.email_template_id", "s.rules", "t.style_key", "t.channel"])
     .where("k.merchant_id", "=", merchantId)
     .where("k.id", "=", campaignId)
     .executeTakeFirst();
@@ -93,7 +93,7 @@ export async function lookUpSendAgain(
       // The message style the promo went out in names its kind; the rules decide only without one.
       kind: styled ? (styled[1] as PromoKind) : promoKindForRules(rules, now),
       style,
-      channel: row.channel === "email" ? "email" : "whatsapp",
+      channel: row.email_template_id ? "both" : row.channel === "email" ? "email" : "whatsapp",
     },
   };
 }

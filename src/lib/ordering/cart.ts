@@ -5,7 +5,7 @@ import type {
   MenuSnapshot,
   SelectedModifierOption,
 } from "@/types/ordering";
-import { choiceKey, choicesPriceRupiah, findSelectedOption, shownGroups, type Selections } from "./customization";
+import { choiceKey, choicesPriceRupiah, findSelectedOption, groupKey, shownGroups, type Selections } from "./customization";
 
 export function formatIdr(amountRupiah: number): string {
   if (!Number.isInteger(amountRupiah)) {
@@ -53,6 +53,26 @@ export function validateModifierSelections(
   }
 
   return errors;
+}
+
+/** A cart line's picks back as the item sheet keeps them: an option taken twice is listed twice (#447). */
+export function selectionsOfLine(selected: readonly SelectedModifierOption[]): Selections {
+  const selections: Selections = {};
+  for (const option of selected) {
+    const key = groupKey(option.parentOptionIds ?? [], option.modifierGroupId);
+    (selections[key] ??= []).push(...Array.from({ length: option.quantity ?? 1 }, () => option.modifierOptionId));
+  }
+  return selections;
+}
+
+/**
+ * Whether a saved line still satisfies the item's groups as the menu has them now: nothing short of a
+ * group's minimum and nothing beyond its maximum, at every level the guest can see (#526).
+ */
+export function lineMeetsGroupRules(menuItem: MenuItem, selected: readonly SelectedModifierOption[]): boolean {
+  const noText = () => "";
+  const errors = validateModifierSelections(menuItem, selectionsOfLine(selected), { chooseExactly: noText, chooseAtLeast: noText, chooseAtMost: noText });
+  return Object.keys(errors).length === 0;
 }
 
 /** The picked options at every level, parents before the options under them. */

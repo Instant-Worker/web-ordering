@@ -5,6 +5,7 @@
  */
 import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem, ModifierGroup } from "@/types/ordering";
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
 
 export interface PreviewOption {
@@ -12,6 +13,9 @@ export interface PreviewOption {
   name: string;
   nameEn: string | null;
   priceDelta: number;
+  /** Picked when the sheet opens ("Langsung terpilih") and how many times one portion may take it ("Boleh diambil berapa kali"), as on the guest page (#526). */
+  isDefault?: boolean;
+  maxQty?: number;
   /** Guests do not see an option whose dish is switched off. */
   isActive: boolean;
   /** The highest extra at any store or channel, when that differs from `priceDelta` (quick add's copied groups). */
@@ -73,6 +77,9 @@ export function guestItem(draft: DishDraft): MenuItem {
         name: option.name,
         nameEn: option.nameEn ?? undefined,
         priceDeltaRupiah: option.priceDelta,
+        // The same caps as `buildModifierTree`, so the preview matches the guest page.
+        ...(Math.min(option.maxQty ?? 1, GUEST_OPTION_QTY_MAX) > 1 ? { maxQty: Math.min(option.maxQty!, GUEST_OPTION_QTY_MAX) } : {}),
+        ...(option.isDefault ? { isDefault: true as const } : {}),
         ...(option.below?.groups.length ? { modifierGroups: option.below.groups } : {}),
       })),
   }));

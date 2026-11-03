@@ -1,3 +1,4 @@
+import { distinctStoreNames } from "@/lib/stores/names";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { queueAvailabilityNotices } from "@/server/counter/printing";
@@ -40,7 +41,7 @@ export async function getDishStorePrices(
     .leftJoin("store_dish_prices as p", (join) =>
       join.onRef("p.store_id", "=", "s.id").onRef("p.channel", "=", "sc.channel").on("p.dish_id", "=", dishId),
     )
-    .select(["s.id as storeId", "s.name as storeName", "sc.channel", "p.price", "p.is_available"])
+    .select(["s.id as storeId", "s.name as storeName", "s.code as storeCode", "sc.channel", "p.price", "p.is_available"])
     .where("s.merchant_id", "=", merchantId)
     .where("s.is_active", "=", true)
     .where("s.deleted_at", "is", null)
@@ -69,9 +70,10 @@ export async function getDishStorePrices(
     .orderBy("s.name")
     .orderBy("sc.channel")
     .execute();
+  const names = distinctStoreNames([...new Map(rows.map((r) => [r.storeId, { id: r.storeId, name: r.storeName, code: r.storeCode }])).values()]);
   return rows.map((row) => ({
     storeId: row.storeId,
-    storeName: row.storeName,
+    storeName: names.get(row.storeId) ?? row.storeName,
     channel: row.channel,
     price: row.price === null ? null : Number(row.price),
     isAvailable: row.is_available ?? true,

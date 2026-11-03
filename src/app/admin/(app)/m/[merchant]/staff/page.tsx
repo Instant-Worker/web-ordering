@@ -1,3 +1,4 @@
+import { distinctStoreNames } from "@/lib/stores/names";
 import Link from "next/link";
 import { KeyRound, MailPlus, ShieldCheck, Users } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
@@ -76,8 +77,8 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
     listStores(db, access.merchantId, null),
     listStores(db, access.merchantId, access.membershipId),
   ]);
-  const names = new Map(allStores.map((s) => [s.id, s.name]));
-  const stores = ownStores.map((s) => ({ id: s.id, name: s.name }));
+  const names = distinctStoreNames(allStores);
+  const stores = ownStores.map((s) => ({ id: s.id, name: s.name, code: s.code }));
   // Roles this manager may hand out: none stronger than their own.
   const grantable = roles.filter((role) => role.permissions.every((code) => hasPermission(access, code)));
   const manageable = (member: StaffMember) =>
@@ -250,6 +251,11 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <RoleSelect roles={grantable} value={member.roleId} />
                           </label>
                           <StoreAccessField stores={stores} value={member.storeIds} allowAll={!reach} />
+                          <label className="studio-field">
+                            Nomor HP (opsional)
+                            <input name="phone" type="tel" inputMode="tel" autoComplete="off" defaultValue={member.phone ?? ""} placeholder="0812 3456 7890" />
+                            <small>Dipakai untuk mengenali nomor staf di kasir. Kosongkan kalau tidak perlu.</small>
+                          </label>
                           <div className="studio-form-actions">
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>

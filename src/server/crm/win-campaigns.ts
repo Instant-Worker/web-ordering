@@ -2,6 +2,8 @@ import { randomInt } from "node:crypto";
 import { sql } from "kysely";
 import type { OrderSnapshot, OrderSource } from "./contracts";
 import { identifyCustomer, type ContactInput } from "./customers";
+import { ERASED_NUMBER_MESSAGE, isPhoneErased } from "./erased-identities";
+import { normalizePhone } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { addMonths, creditPoints } from "./points";
@@ -475,7 +477,11 @@ export async function claimWinPrize(db: CrmConn, snapshot: OrderSnapshot, contac
     if (draw.prize_status === "unclaimed") {
       if (!orderPaid(snapshot)) throw new CrmError("Pesanan ini dibatalkan, jadi hadiahnya tidak bisa diklaim.", "order_not_paid");
       const identified = await identifyCustomer(trx, merchantId, contact, now);
-      if (!identified) throw new CrmError("Nomor HP belum benar.", "invalid_contact");
+      if (!identified) {
+        const phone = normalizePhone(contact.phone);
+        if (phone && (await isPhoneErased(trx, merchantId, phone))) throw new CrmError(ERASED_NUMBER_MESSAGE, "invalid_contact");
+        throw new CrmError("Nomor HP belum benar.", "invalid_contact");
+      }
       await awardPrize(trx, { merchantId, drawId: draw.id, orderId, campaignId: draw.campaign_id, customerId: identified.customerId, now });
     }
     return (await getWinDraw(trx, merchantId, orderId))!;

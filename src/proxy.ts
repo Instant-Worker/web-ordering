@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PLATFORM_PATH_HEADER, REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getDb } from "@/server/db/client";
+import { receiptNotFoundPage } from "@/lib/receipts/not-found-page";
 import { getReceipt } from "@/server/receipts/read";
 
 /**
@@ -21,7 +22,7 @@ export async function proxy(request: NextRequest) {
   if (struk && process.env.DATABASE_URL) {
     try {
       if (!(await getReceipt(getDb(), struk[1], struk[2]))) {
-        return new NextResponse("Struk tidak ditemukan.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+        return new NextResponse(receiptNotFoundPage(struk[1]), { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
       }
     } catch {
       // The page reports its own failure; a database hiccup must not hide a valid receipt.
