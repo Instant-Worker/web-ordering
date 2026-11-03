@@ -16,7 +16,7 @@ The area files and numbered principles this change must meet (for example `data-
 
 ## Desain (Figcraft)
 
-Tautan ke desain di Figcraft (https://figcraft.instantserver.dev/), satu per layar bila ada. Tulis "tanpa UI" bila rencana ini tidak mengubah layar.
+Links to the design in Figcraft (https://figcraft.instantserver.dev/), one per screen where there is one. Write "no UI" when the plan changes no screen.
 
 ## Units
 
