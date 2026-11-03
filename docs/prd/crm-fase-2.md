@@ -61,14 +61,14 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ID | Fitur | Status | Kode | Unit | E2E | QA | Desain | Prod |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CRM2-01 | CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk | Selesai | Selesai | Ada | Belum | Sebagian | N/A | Belum |
-| CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
+| CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
 | CRM2-07 | Ulasan Google, Langkah 2: tampil dan balas di Penilaian tamu (#746) | Ditunda | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | CRM2-08 | "WhatsApp dan email" di saran harian dan form kampanye (#737, #756) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Selesai | Belum |
-| CRM2-09 | Undangan staf lewat email (#630 bagian c) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Sebagian | Belum |
+| CRM2-09 | Undangan staf lewat email (#630 bagian c) | Selesai | Selesai | Ada | Belum | Sebagian | Sebagian | Belum |
 | CRM2-10 | Penghapusan data pelanggan: penanda hapus dan nomor mentah di pesanan (#748, #754) | Belum | Belum | Belum | Belum | Belum | N/A | Belum |
 | CRM2-11 | Satu profil semua kanal (tahap 7, C9) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 
@@ -156,13 +156,13 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR terbuka, menunggu review ulang dan QA smoke |
-| Progres kode | Sebagian | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`), ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
-| Unit test | Ada di PR | `tests/wa-choose-sender.test.ts` (12 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
+| Status keseluruhan | Selesai | Merged 3 Nov 2026 (`0346a641`); smoke QA lulus; tinggal uji prod QA |
+| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`), ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Unit test | Ada | `tests/wa-choose-sender.test.ts` (12 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787. STU-19 menunggu. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus; «Email & WA» / OpenWA: kirim promo bertahap dan aman |
-| Deploy dan uji prod | Belum | Belum merge. |
+| Deploy dan uji prod | Belum | Sudah di main; deploy dan uji prod belum tercatat. #775 menunggu #769 terdeploy. |
 | Dokumen | Sebagian | ADR-091 di main; catatan bagian b ada di ADR-091 (#769 sudah merge). Rencana #760 |
 
 **Keputusan dan aturan produk**
@@ -381,9 +381,9 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR terbuka, menunggu review dan QA |
-| Progres kode | Sebagian | PR #765 (Closes #630), merged 3 Nov 2026 (`92815fd0`), ditulis terhadap head `ddbeeaca` (3 Nov 15:00 UTC): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
-| Unit test | Ada di PR | `tests/staff-invite-email-630.test.ts` (N1 sampai N8, PostgreSQL), `invite-link-words-630c.test.ts`. |
+| Status keseluruhan | Selesai | Merged 3 Nov 2026 (`92815fd0`); smoke QA lulus; tinggal uji prod QA |
+| Progres kode | Selesai | PR #765 (Closes #630), merged 3 Nov 2026 (`92815fd0`), ditulis terhadap head `ddbeeaca` (3 Nov 15:00 UTC): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
+| Unit test | Ada | `tests/staff-invite-email-630.test.ts` (N1 sampai N8, PostgreSQL), `invite-link-words-630c.test.ts`. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #765: LULUS tanpa bug pemblokir; 3 temuan kecil (F1 sampai F3, teks atau chip saat email `off`). |
 | Desain (Figcraft) | Sebagian | «Fase 2» / Studio HP: tamu minta staf (papan itu untuk kartu tamu minta staf; layar undangan staf memakai pola Studio yang ada) |
