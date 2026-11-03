@@ -5,6 +5,8 @@
  */
 export const SUPPRESSED_REASON_CODES = [
   "no_consent",
+  // The guest replied STOP SEMUA on WhatsApp: account messages (struk, poin, level) are held (#625).
+  "account_stopped",
   "no_address",
   "customer_inactive",
   "template_not_approved",
