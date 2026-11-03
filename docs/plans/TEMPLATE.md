@@ -14,6 +14,10 @@ What the code does today, with `file:line` evidence. Which of the issue's claims
 
 The area files and numbered principles this change must meet (for example `data-security.md` D2, D5; `testing.md` T3). `/team-work` follows this list and `/team-ship` reviews against it.
 
+## Desain (Figcraft)
+
+Links to the design in Figcraft (https://figcraft.instantserver.dev/), one per screen where there is one. Write "no UI" when the plan changes no screen.
+
 ## Units
 
 Each unit is one reviewable commit or one stacked PR.
