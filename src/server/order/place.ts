@@ -76,6 +76,7 @@ export type GuestOrderErrorCode =
   | "store_unavailable"
   | "store_changed"
   | "table_changed"
+  | "mode_changed"
   | "online_payment_unavailable"
   | "no_payment"
   | "payment_method_unavailable"
@@ -105,6 +106,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   store_unavailable: 409,
   store_changed: 409,
   table_changed: 409,
+  mode_changed: 409,
   online_payment_unavailable: 409,
   no_payment: 409,
   payment_method_unavailable: 409,
@@ -178,6 +180,12 @@ export interface GuestOrderInput {
    * Absent (undefined) from older pages, which are checked by the cookie alone.
    */
   tableId?: string | null;
+  /**
+   * The order mode the cart was filled under (null = no mode), from the page that sent it (#487). Another tab
+   * may since have opened another mode's link; the order is then refused, never placed under that mode.
+   * Absent (undefined) from older pages, which are checked by the cookie alone.
+   */
+  modeId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
 }
@@ -239,12 +247,12 @@ function parseOptions(value: unknown, field: string, depth: number): GuestOption
  * phone, when given and the guest has no session, decides member-only promos and per-guest promo
  * limits; the voucher code is priced for the guest session's member.
  */
-export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId" | "tableId"> & { customerPhone?: string | null; voucherCode?: string | null };
+export type GuestQuoteInput = Pick<GuestOrderInput, "channel" | "items" | "storeId" | "tableId" | "modeId"> & { customerPhone?: string | null; voucherCode?: string | null };
 
 /** Checks the request body's shape and sizes. Whether the dishes and choices are valid is decided later, against the menu. */
 export function parseGuestQuoteInput(body: unknown): GuestQuoteInput {
-  const { raw, channel, items, storeId, tableId } = parseCart(body);
-  return { channel, items, storeId, tableId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
+  const { raw, channel, items, storeId, tableId, modeId } = parseCart(body);
+  return { channel, items, storeId, tableId, modeId, customerPhone: optionalPhone(raw.customerPhone), voucherCode: optionalVoucherCode(raw.voucherCode) };
 }
 
 /** A voucher code as CRM writes them: letters, digits and dashes, compared in upper case. */
@@ -257,13 +265,14 @@ function optionalVoucherCode(value: unknown): string | null {
 }
 
 export function parseGuestOrderInput(body: unknown): GuestOrderInput {
-  const { raw, channel, items, storeId, tableId } = parseCart(body);
+  const { raw, channel, items, storeId, tableId, modeId } = parseCart(body);
   return {
     idempotencyKey: parse(uuid, raw.idempotencyKey, "idempotencyKey"),
     channel,
     items,
     storeId,
     tableId,
+    modeId,
     customerName: optionalText(raw.customerName, "customerName", GUEST_LIMITS.name),
     customerPhone: optionalPhone(raw.customerPhone),
     notes: optionalText(raw.notes, "notes", GUEST_LIMITS.orderNote),
@@ -301,7 +310,7 @@ function optionalPaymentChannel(value: unknown): PaymentChannel | null {
   return value as PaymentChannel;
 }
 
-function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null; tableId: string | null | undefined } {
+function parseCart(body: unknown): { raw: Record<string, unknown>; channel: GuestChannel; items: GuestItemInput[]; storeId: string | null; tableId: string | null | undefined; modeId: string | null | undefined } {
   if (typeof body !== "object" || body === null) throw invalid("Isi permintaan tidak valid.", "body");
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
@@ -321,7 +330,8 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
   const storeId = raw.storeId === undefined || raw.storeId === null ? null : parse(uuid, raw.storeId, "storeId");
   // Unlike the store, null is an answer here: the cart was filled away from a table.
   const tableId = raw.tableId === undefined ? undefined : raw.tableId === null ? null : parse(uuid, raw.tableId, "tableId");
-  return { raw, channel, items, storeId, tableId };
+  const modeId = raw.modeId === undefined ? undefined : raw.modeId === null ? null : parse(uuid, raw.modeId, "modeId");
+  return { raw, channel, items, storeId, tableId, modeId };
 }
 
 /** The guest's items with a server-made id on every line, as Counter's line builder takes them. */
@@ -667,6 +677,17 @@ export function checkCartStore(entryStoreId: string, cartStoreId: string | null 
 export function checkCartTable(entryTableId: string | null, cartTableId: string | null | undefined) {
   if (cartTableId !== undefined && cartTableId !== entryTableId) {
     throw new GuestOrderError("table_changed", "Meja pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.");
+  }
+}
+
+/**
+ * The same guard for the order mode (#487): a cart filled under one mode and sent while the entry cookie points
+ * at another mode, or at none, is refused. The mode decides the form, the channel and the pricing. A page that
+ * sends no mode (undefined) is checked by the cookie alone.
+ */
+export function checkCartMode(entryModeId: string | null, cartModeId: string | null | undefined) {
+  if (cartModeId !== undefined && cartModeId !== entryModeId) {
+    throw new GuestOrderError("mode_changed", "Cara pesananmu berganti di tab lain. Muat ulang halaman, lalu periksa keranjang sebelum mengirim.");
   }
 }
 
@@ -1185,6 +1206,7 @@ export async function quoteGuestOrder(
   const entry = await findEntry(db, merchant.id, entryRequest);
   checkCartStore(entry.storeId, cart.storeId);
   checkCartTable(entry.table?.id ?? null, cart.tableId);
+  checkCartMode(entry.mode?.id ?? null, cart.modeId);
   if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
@@ -1385,6 +1407,7 @@ async function placeNewGuestOrder(
   const storeId = entry.storeId;
   checkCartStore(entry.storeId, input.storeId);
   checkCartTable(entry.table?.id ?? null, input.tableId);
+  checkCartMode(entry.mode?.id ?? null, input.modeId);
 
   const test = await isTestCheckout(db, merchant.id, storeId, options.testToken, now);
   // A test order has no member, voucher or promo limits by phone: CRM never hears of it (ADR-058).

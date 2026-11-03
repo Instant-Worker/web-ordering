@@ -818,7 +818,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       canSwitchStore: entry.canSwitchStore,
       // Only a table QR knows which table is asking.
       tableService: entry.table ? tableServiceOptions(channelRows.find((row) => row.channel === "dine_in")) : undefined,
-      ...(entry.mode ? { modeName: entry.mode.name } : {}),
+      ...(entry.mode ? { modeName: entry.mode.name, modeId: entry.mode.id } : {}),
       ...(contact.maxQtyPerItem !== null ? { maxQtyPerItem: contact.maxQtyPerItem } : {}),
       ...(contact.itemNotes ? {} : { itemNotes: false }),
       ...(contact.whatsAppReceipt ? { whatsAppReceipt: true as const } : {}),

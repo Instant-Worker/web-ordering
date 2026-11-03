@@ -85,6 +85,8 @@ export interface OrderEntry {
   canSwitchStore?: boolean;
   /** The store's order mode the link opened, such as "Room Service"; it orders on its base channel. */
   modeName?: string;
+  /** The order mode of the link, sent back with the cart so another tab's mode is caught (#487). */
+  modeId?: string;
   /** At a table QR: what the guest may ask staff for from the table, set per store in Studio. */
   tableService?: TableServiceOptions;
   /**
