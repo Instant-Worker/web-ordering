@@ -76,7 +76,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
 ### Desain (Figcraft)
 
-Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Nama halaman dan frame per fitur ada di `docs/prd/`; tautan hanya-lihat memuat token, jadi hanya ada di `/mnt/project-files/servana-design/figcraft-tautan.md` dan salinan PRD di `/mnt/project-files/servana-prd/prd/`.
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Nama halaman dan frame per fitur ada di `docs/prd/`; tautan hanya-lihat memuat token, jadi hanya ada di `/mnt/project-files/servana-design/figcraft-tautan.md` dan salinan PRD di `/mnt/project-files/servana-prd/prd/`. Halaman: Fase 2, CRM, Email & WA, Fase 1, Alur inti, Motion & state, Prinsip & navigasi. Satu file per halaman; tiap papan dan skenario satu frame bernama "Judul papan / skenario".
 
 ## 3. Peta semua fase
 
@@ -218,7 +218,7 @@ CRM tahap 6 (CRM lewat WhatsApp) dan tahap 7 (satu profil lintas kanal) ikut Fas
 
 **Usulan urutan kerja Fase 2:**
 
-1. Rekonsiliasi QRIS dan bank, karena datanya sudah ada.
+1. Rekonsiliasi QRIS lewat Midtrans, karena datanya sudah ada (bank ditunda, keputusan owner 3 Nov 2026). Rencana: `docs/plans/2026-11-03-fase2-rekonsiliasi.md`, ADR-089. Bagian (a), tingkat 1 dari notifikasi Midtrans yang tersimpan, di branch `feat/fase2-rekonsiliasi-a` (migrasi 0112, Studio › Uang › Rekonsiliasi, izin `recon.read` dan `recon.upload` untuk Owner). Berikutnya (b) unggah laporan transaksi dan payout report, lalu (c) baris ringkasan harian dan peringatan.
 2. Order WhatsApp dengan agen AI.
 3. Ulasan.
 4. Edit massal.
