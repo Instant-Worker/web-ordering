@@ -161,3 +161,32 @@ describe("the guest's order status page", () => {
     expect("paymentStatus" in copy).toBe(false);
   });
 });
+
+describe("the guest's order status page names how often an option was taken (#526)", () => {
+  let root: Root | null = null;
+  let host: HTMLElement;
+  beforeEach(() => {
+    order.value = { tenant: getTenantBySlug("nostro-cafe")!, copy: getOrderingCopy("id"), locale: "id", clearPlacedOrder: () => undefined };
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root?.unmount());
+    root = null;
+    document.body.innerHTML = "";
+  });
+
+  const show = (initial: PlacedOrder) => act(() => root!.render(createElement(PlacedOrderStatus, { initial })));
+
+  it("writes 3× Telur and leaves a single Kerupuk as it was", () => {
+    show(placed({ items: [{ name: "Nasi Goreng", qty: 1, lineTotal: 55_000, options: ["Telur", "Kerupuk"], optionParents: [null, null], optionQtys: [3, 1], note: null }] }));
+    expect(host.querySelector(".success-card__items li")!.textContent).toContain("3× Telur, Kerupuk");
+  });
+
+  it("reads an order saved before this change as the names it has, no invented count", () => {
+    show(placed({ items: [{ name: "Nasi Goreng", qty: 1, lineTotal: 30_000, options: ["Telur"], note: null }] }));
+    expect(host.querySelector(".success-card__items li")!.textContent).toContain("Telur");
+    expect(host.querySelector(".success-card__items li")!.textContent).not.toContain("1× Telur");
+  });
+});
