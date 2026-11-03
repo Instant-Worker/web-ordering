@@ -185,7 +185,7 @@ Masih tercatat dari rencana awal: rekomendasi di sisi tamu belum merekam perilak
 
 - **Rekonsiliasi (A12):** rencana merged lewat #744 (3 Nov 2026), hanya QRIS lewat Midtrans; bank ditunda. Bagian (a), tingkat 1 dari notifikasi Midtrans yang tersimpan (migrasi 0112, ADR-089, halaman Rekonsiliasi di Studio), ada di cabang `feat/fase2-rekonsiliasi-a` (`4a61e617`), belum menjadi PR. Bagian (b), unggah laporan transaksi dan payout report Midtrans, sedang dikerjakan; belum ada cabangnya di origin. Nama kolom CSV masih ASUMSI sampai berkas contoh dari owner datang.
 - **CRM lewat WhatsApp (tahap 6):** rencana teknis di issue #745 (POIN, VOUCHER, TUKAR, YA, BANTUAN). Belum ada kode. Perlu ADR-091 (pesan masuk membuktikan nomor hanya untuk membaca dan membuat kode tukar, mengubah ADR-064/067).
-- **Order WhatsApp dengan agen AI (O5 + A5):** belum dimulai. ADR-090 dicadangkan. ADR-090 dan ADR-091 mendefinisikan satu router pesan masuk yang sama.
+- **Order WhatsApp dengan agen AI (O5 + A5):** rencana teknis di PR #763 (`docs/plans/2026-11-03-fase2-order-wa.md`, ADR-090), issue #764; belum ada kode. Bayar di kasir jalur utama, tautan Snap sandbox saja, kuota 5.000 balasan AI per merchant per bulan WIB dengan peringatan 80 persen terpakai (bukan 100 dan 10 persen sisa seperti di spek awal). ADR-090 dan ADR-091 mendefinisikan satu router pesan masuk yang sama.
 
 **Gerbang G1 sebelum mulai:** 20 sampai 40 wawancara owner sungguhan memakai `servana-prd/kuesioner.md`. Semua angka riset sekarang hasil simulasi. Hasil wawancara bisa mengubah urutan di bawah.
 
@@ -604,7 +604,7 @@ Coordinator project mengarahkan permintaan baru ke thread yang tepat.
 ### Penomoran
 
 - Main: migrasi sampai `0111` (#736, `crm_campaigns.email_template_id`); `0108` sampai `0110` dan `ADR-086`, `ADR-087` dari #740; `0107` (`membership_phone`); `0106` dari #694, `short_links`; `0105` dari #685; `0104` dari #680 (`crm_messages.subject_replaced_from`). ADR sampai `ADR-088` (#736, Kirim promo "WhatsApp dan email"); `ADR-085` dari #694; `ADR-084` dari #685 (diamandemen kecil oleh #693); `ADR-083` dari #678 (jeda otomatis promo email, tanpa migrasi). `ADR-082` dari #673 (promo email; juga diamandemen kecil oleh #693, kalimat subjek menyebut semua kata terlarang). Dari #610: 0098 dan 0099. Dari #640 (pelanggan uji, #639): `0100` dan `ADR-079`. Dari #649 (email opsional): `0101`, `0102` dan `ADR-080`. Dari #652 (bill meja): `0103` dan `ADR-081`.
-- Sudah dipakai di cabang, belum di main: `0112` (`recon_level1`) dan `ADR-089` oleh `feat/fase2-rekonsiliasi-a`. Dicadangkan: `ADR-090` (order WhatsApp dengan agen AI) dan `ADR-091` (CRM lewat WhatsApp, #745). Berikutnya bebas: migrasi `0113`, `ADR-092` (main dan PR terbuka dicek 3 Nov 2026). PR terbuka #741 dan #747 masih membawa `0107`, yang sudah dipakai main; keduanya harus ganti nomor sebelum merge.
+- Sudah dipakai di cabang, belum di main: `0112` (`recon_level1`) dan `ADR-089` oleh `feat/fase2-rekonsiliasi-a`. Dipakai di PR #763: `ADR-090` (order WhatsApp dengan agen AI, migrasi indikatif 0122 ke atas). Dicadangkan: `ADR-091` (CRM lewat WhatsApp, #745). Berikutnya bebas: migrasi `0113`, `ADR-092` (main dan PR terbuka dicek 3 Nov 2026). PR terbuka #741 dan #747 masih membawa `0107`, yang sudah dipakai main; keduanya harus ganti nomor sebelum merge.
 - Jangan mengubah migrasi yang sudah diterapkan. Cek main dan PR terbuka sebelum mengambil nomor.
 
 ### Menyiapkan worker engineering
