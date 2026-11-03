@@ -333,7 +333,12 @@ jobs:
         shell: bash
         run: |-
           set -o pipefail
-          npm run build 2>&1 | tee reports/build.log
+          # Two concurrent `next build`s peak at ~4.1 GB each; with ~7.5 GB of non-CI services that
+          # exceeds this 15.6 GB box and produced the GLOBAL oom-kills of 2026-11-03 (12:55, 13:27)
+          # that also killed the gateway. A lock on the shared runner filesystem serialises the build
+          # across runs without a `concurrency:` group, whose pending jobs GitHub cancels (which would
+          # fail CI Report on an unrelated run). flock releases on its own if the runner is killed.
+          flock /var/lock/webord-next-build -c 'npm run build' 2>&1 | tee reports/build.log
           touch reports/build.ran
 
       - name: Upload logs
