@@ -270,18 +270,6 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
   });
 
-  it("dedupes a provider message id per channel, not across channels, once the old constraint is dropped (QA F4)", async () => {
-    // The follow-up PR drops the old constraint after this release is deployed; the suite stands in for it here.
-    await db.schema.alterTable("whatsapp_inbound_events").dropConstraint("whatsapp_inbound_events_provider_provider_message_id_key").ifExists().execute();
-    const id = randomUUID();
-    const a = phone();
-    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword" });
-    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
-    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "not_keyword" });
-    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
-    expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", id).execute()).toHaveLength(2);
-  });
-
   it("writes nothing for a wrong signature, even from a known channel", async () => {
     const id = randomUUID();
     const body = delivery(phone(), "halo", { id });
@@ -326,5 +314,18 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await expect(db.insertInto("whatsapp_channels").values({ ...live, session_id: "live-2" }).execute()).rejects.toThrow();
     await expect(db.insertInto("whatsapp_channels").values({ ...live, session_id: "live-3", state: "disconnected" }).execute()).resolves.toBeDefined();
     await expect(db.insertInto("whatsapp_inbound_events").values({ provider: "openwa", provider_message_id: randomUUID(), outcome: "stale", reply_status: "wrong" }).execute()).rejects.toThrow();
+  });
+
+  // Last in the file: it drops the old constraint, as the follow-up release does, and the other tests run with it.
+  it("dedupes a provider message id per channel, not across channels, once the old constraint is dropped (QA F4)", async () => {
+    // The follow-up PR drops the old constraint after this release is deployed; the suite stands in for it here.
+    await db.schema.alterTable("whatsapp_inbound_events").dropConstraint("whatsapp_inbound_events_provider_provider_message_id_key").ifExists().execute();
+    const id = randomUUID();
+    const a = phone();
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", id).execute()).toHaveLength(2);
   });
 });

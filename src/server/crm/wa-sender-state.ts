@@ -144,7 +144,8 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
   // One pass over the queue, or one per merchant in the shared number's turn order; the scan budget is shared.
   const merchants: (string | null)[] = scope.kind === "all" ? [null] : scope.kind === "merchant" ? [scope.merchantId] : await sharedTurnOrder(trx, guard, now);
   let at = 0;
-  for (let scanned = 0; !picked && at < merchants.length && scanned < MAX_PROMO_SCAN; scanned += scan) {
+  // `scanned` counts rows read, not pages, so a merchant whose page is empty or all outside its hours does not eat the budget of the others.
+  for (let scanned = 0; !picked && at < merchants.length && scanned < MAX_PROMO_SCAN; ) {
     const only = merchants[at];
     const page: { id: string; merchant_id: string; customer_id: string; last_store_id: string | null }[] = await trx
       .selectFrom("crm_messages as m")
@@ -188,6 +189,7 @@ export async function takePromoTurn(trx: CrmTx, guard: WhatsAppGuard, now: Date,
       .orderBy("m.id")
       .limit(scan)
       .execute();
+    scanned += page.length;
     for (const message of page) {
       if (!zones.has(message.merchant_id)) zones.set(message.merchant_id, guard.timeZones ? guard.timeZones(message.merchant_id) : Promise.resolve(null));
       if (!inSendHours(config, now, branchTimeZone(message.last_store_id, await zones.get(message.merchant_id)!))) continue;

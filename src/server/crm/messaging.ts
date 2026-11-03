@@ -25,6 +25,7 @@ import { ProviderError, ProviderNotConfigured, type MessageChannel, type Message
 import { senderModes } from "./providers";
 import { OpenWaSessionDown, openWaConfig } from "./providers/openwa";
 import type { HttpTransport } from "./providers/http";
+import { PROMO_PAUSED } from "@/lib/crm/promo-texts";
 import { ownGuard, chooseSender, type Chosen } from "@/server/whatsapp/choose-sender";
 import { ownNumberUp, sharedChannelRow, upOwnChannels } from "@/server/whatsapp/channels";
 import { inSendHours, nextSendStart, waGuardConfig, withStopLine } from "./wa-guard";
@@ -2350,7 +2351,8 @@ export async function dispatchDueMessages(
           { shared: { sender, guard }, env, transport: email.transport },
         );
         // Neither number can carry it: it waits, no attempt used (the 24 hours of D15 are counted by the tick).
-        if (!chosen.ok) throw new ProviderNotConfigured("WhatsApp belum tersambung. Pesan menunggu sampai nomor pengirim tersambung.");
+        // A pause is not a missing connection: the owner reads this text in the message history.
+        if (!chosen.ok) throw new ProviderNotConfigured(chosen.reason === "paused" ? PROMO_PAUSED : "WhatsApp belum tersambung. Pesan menunggu sampai nomor pengirim tersambung.");
         via = chosen;
         await db.updateTable("crm_messages").set({ channel_id: chosen.channelId }).where("id", "=", message.id).execute();
       }

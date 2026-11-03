@@ -1,4 +1,4 @@
-import "server-only";
+// No `server-only` import (review of #769): CRM modules that tests load unmocked import this file. It is only called from server code; its OpenWA key never leaves `openWaConfig`.
 import { sql, type Kysely, type RawBuilder } from "kysely";
 import { openWaConfig, type OpenWaConfig } from "@/server/crm/providers/openwa";
 import type { DB } from "@/server/db/types";
@@ -32,7 +32,7 @@ export interface ChannelContext {
  * first time it is asked for, because a migration cannot read the environment. A session that is not
  * in the table stays unknown: a message to it is not ours to read.
  */
-export async function resolveChannel(db: Kysely<DB>, sessionId: string, env: Env = process.env): Promise<ChannelContext | null> {
+export async function resolveChannel(db: Kysely<DB>, sessionId: string, env: Env): Promise<ChannelContext | null> {
   const base = openWaConfig(env);
   if (!base) return null;
   const find = () => db.selectFrom("whatsapp_channels").selectAll().where("session_id", "=", sessionId).executeTakeFirst();

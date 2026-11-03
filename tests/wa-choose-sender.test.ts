@@ -185,6 +185,29 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     expect([fromA, shared.sent.length - fromA]).toEqual([2, 2]);
   });
 
+  it("still reaches the 23rd merchant in Servana's turn order when 22 before it have nothing to send (review of #769)", async () => {
+    let n = 0;
+    const idle = async () => {
+      const m = await seedMerchant(db, `idle-${++n}-${randomUUID().slice(0, 6)}`);
+      const template = await saveTemplate(crm, m.merchantId, null, { name: "Promo", channel: "whatsapp", purpose: "marketing", subject: null, body: "Halo {{nama}}", providerTemplateName: null });
+      await db.updateTable("crm_message_templates").set({ approval_status: "approved" }).where("id", "=", template).execute();
+      const phone = `+62812880${String(++seq).padStart(5, "0")}`;
+      const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, T0))!.customerId;
+      // Consented, queued, but the guest's branch is at midnight: the merchant's page has rows and none may go now.
+      await recordConsent(crm, m.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
+      await db.insertInto("crm_messages").values({ merchant_id: m.merchantId, customer_id: customerId, template_id: template, channel: "whatsapp", purpose: "marketing", dedupe_key: randomUUID(), to_address: phone, body: "Halo", send_after: new Date(T0.getTime() + seq) }).execute();
+    };
+    for (let i = 0; i < 22; i++) await idle();
+    const last = await queue(b, "marketing");
+    // b sent most recently on Servana's number, so it comes after the 22 that never sent.
+    await db.insertInto("crm_messages").values({ merchant_id: b.merchantId, customer_id: (await db.selectFrom("crm_messages").select("customer_id").where("id", "=", last).executeTakeFirstOrThrow()).customer_id, template_id: templates[b.merchantId].promo, channel: "whatsapp", purpose: "marketing", dedupe_key: randomUUID(), to_address: "+628128800000", body: "Halo", status: "sent", sent_at: at(-3600), send_after: at(-3700) }).execute();
+    const shared = new Scripted();
+    // Everyone but b is at midnight in their branch's zone (São Paulo), while b has none: Jakarta, ten in the morning.
+    const timeZones = async (merchantId: string): Promise<{ byStore: Record<string, string>; firstStoreId: string | null }> => (merchantId === b.merchantId ? { byStore: {}, firstStoreId: null } : { byStore: { s: "America/Sao_Paulo" }, firstStoreId: "s" });
+    await tick(shared, 1, { ...guard(), timeZones });
+    expect(shared.sent.map((m) => m.id)).toEqual([last]);
+  });
+
   it("leaves a message queued, without using an attempt, when neither number is connected", async () => {
     await db.updateTable("whatsapp_channels").set({ state: "disconnected" }).where("id", "=", sharedId).execute();
     const receipt = await queue(a, "transactional");
@@ -272,6 +295,10 @@ describe("one way out for WhatsApp (guard, QA T4)", () => {
   it("builds an OpenWA sender only in the provider factory and the picker", () => {
     const builders = files.filter((f) => /new OpenWaWhatsAppSender\(/.test(text(f))).sort();
     expect(builders).toEqual(["src/server/crm/providers/index.ts", "src/server/whatsapp/choose-sender.ts"]);
+  });
+
+  it("tells the owner a paused promo is paused, not disconnected (review of #769)", () => {
+    expect(text("src/server/crm/messaging.ts")).toMatch(/chosen\.reason === "paused" \? PROMO_PAUSED/);
   });
 
   it("lets the picker read no process-wide environment (review of #769)", () => {

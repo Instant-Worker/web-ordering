@@ -16,7 +16,8 @@ const CAMPAIGN_STATUS: Record<string, { label: string; tone: string }> = {
 
 export const WAITING_FOR_WHATSAPP = "Menunggu WhatsApp tersambung";
 /** The owner's sentence for a promo pause (04-openwa-saja.md, guard 6). */
-export const PROMO_PAUSED = "Pengiriman promo dijeda karena WhatsApp bermasalah. Pesan yang belum terkirim tidak hilang.";
+export { PROMO_PAUSED } from "@/lib/crm/promo-texts";
+import { PROMO_PAUSED } from "@/lib/crm/promo-texts";
 /** The PM CRM's sentence when the number was paused twice today (21 Oct). */
 export const PROMO_STOPPED_TODAY = "Pengiriman promo dihentikan sampai besok karena WhatsApp bermasalah dua kali hari ini. Pesan yang belum terkirim tidak hilang.";
 /** D13: shown while a merchant's own number is disconnected or blocked and Servana's carries its messages. */
