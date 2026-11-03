@@ -62,7 +62,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CRM2-01 | CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk | Selesai | Selesai | Ada | Belum | Sebagian | N/A | Belum |
 | CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
-| CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
 | CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
@@ -158,7 +158,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Merged 3 Nov 2026 (`0346a641`); smoke QA lulus; tinggal uji prod QA |
 | Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`), ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
-| Unit test | Ada | `tests/wa-choose-sender.test.ts` (12 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
+| Unit test | Ada | `tests/wa-choose-sender.test.ts` (19 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787. STU-19 menunggu. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus; «Email & WA» / OpenWA: kirim promo bertahap dan aman |
@@ -189,10 +189,10 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c di PR #790 (terbuka) |
-| Progres kode | Belum | Migrasi indikatif 0119 (`whatsapp_chat_states`, `crm_programs.wa_replies_on`); `replies.ts`; batas 300 per hari; `merchantsToStop`. **Jalur auth dan poin: perlu persetujuan owner.** |
-| Unit test | Belum | Kriteria 1, 2, 3, 7, 8, 9, 11, 12 di rencana. |
+| Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head `a8b08749`: migrasi 0119 (`whatsapp_replies`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
+| Unit test | Ada di PR | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
 | Automation / E2E | Belum | - |
-| QA manual | Belum | STU-19: 64 kasus, menunggu kode. |
+| QA manual | Belum | STU-19: 64 kasus, menunggu merge #790. |
 | Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: cek poin dan voucher (POIN); «Fase 2» / WhatsApp tamu: kata tak dikenal, batas, saklar mati, diabaikan; «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Selesai | Rencana #760, `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md`, `/mnt/project-files/servana-crm/fase2-jawaban-qa.md` |
