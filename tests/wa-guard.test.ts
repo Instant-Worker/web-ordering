@@ -3,12 +3,14 @@ import {
   PROMO_STOP_LINE,
   inSendHours,
   isStopKeyword,
+  isStopAllKeyword,
   localDay,
   nextSendStart,
   promoDailyLimit,
   promoGapMs,
   shouldPausePromos,
-  stopReply,
+  stopPromoReply,
+  stopAllReply,
   waGuardConfig,
   withStopLine,
 } from "@/server/crm/wa-guard";
@@ -135,23 +137,34 @@ describe("the BERHENTI line under every WhatsApp promo", () => {
   });
 });
 
-describe("the BERHENTI reply", () => {
+describe("the BERHENTI/STOP SEMUA replies", () => {
   it("accepts BERHENTI, STOP and STOP PROMO however they are typed", () => {
     for (const text of ["BERHENTI", "berhenti", "  Berhenti. ", "STOP", "stop!", "Stop promo", "STOP  PROMO", "berhenti 🙏"]) {
       expect(isStopKeyword(text), text).toBe(true);
     }
   });
 
-  it("does not read a sentence that only contains the word", () => {
-    for (const text of ["jangan berhenti kirim ya", "stop dulu besok lanjut", "AKTIFKAN RINGKASAN", "", "YA"]) {
-      expect(isStopKeyword(text), text).toBe(false);
+  it("accepts STOP SEMUA however it is typed", () => {
+    for (const text of ["STOP SEMUA", "stop semua", "  Stop Semua. ", "stop semua 🙏"]) {
+      expect(isStopAllKeyword(text), text).toBe(true);
     }
   });
 
-  it("answers with the PM's text", () => {
-    expect(stopReply("Kopi Tiga")).toBe("Baik, Anda tidak akan menerima promo lagi dari Kopi Tiga.");
-    expect(stopReply(["Kopi Tiga", "Teh Dua"])).toBe("Baik, Anda tidak akan menerima promo lagi dari Kopi Tiga dan Teh Dua.");
-    expect(stopReply(["A", "B", "C"])).toBe("Baik, Anda tidak akan menerima promo lagi dari A, B dan C.");
+  it("does not read a sentence that only contains the word", () => {
+    for (const text of ["jangan berhenti kirim ya", "stop dulu besok lanjut", "AKTIFKAN RINGKASAN", "", "YA", "stop semuanya"]) {
+      expect(isStopKeyword(text), text).toBe(false);
+      expect(isStopAllKeyword(text), text).toBe(false);
+    }
+  });
+
+  it("BERHENTI answers with the PM's text naming the merchant(s)", () => {
+    expect(stopPromoReply("Kopi Tiga")).toBe("Baik, Anda tidak akan menerima promo lagi dari Kopi Tiga.");
+    expect(stopPromoReply(["Kopi Tiga", "Teh Dua"])).toBe("Baik, Anda tidak akan menerima promo lagi dari Kopi Tiga dan Teh Dua.");
+    expect(stopPromoReply(["A", "B", "C"])).toBe("Baik, Anda tidak akan menerima promo lagi dari A, B dan C.");
+  });
+
+  it("STOP SEMUA answers with the PM's text (no merchant names)", () => {
+    expect(stopAllReply()).toBe("Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta.");
   });
 });
 

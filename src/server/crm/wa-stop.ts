@@ -43,6 +43,46 @@ export async function withdrawWhatsAppPromosByReply(trx: CrmTx, phone: string, n
   return stopped;
 }
 
+/**
+ * A guest replied STOP SEMUA (#625). Like `withdrawWhatsAppPromosByReply`, but also disables
+ * account messages (receipts, points earned, summaries) on WhatsApp for this number at every
+ * merchant where it has promo consent. OTP (verification codes) is never blocked — the check for
+ * that is in the sender, not here.
+ * Returns the customers whose promo consent was withdrawn and whose account messages were disabled.
+ */
+export async function withdrawWhatsAppAllByReply(trx: CrmTx, phone: string, now: Date): Promise<StoppedPromo[]> {
+  const granted = await trx
+    .selectFrom("crm_identities as i")
+    .innerJoin("crm_current_consents as c", (join) => join.onRef("c.customer_id", "=", "i.customer_id").onRef("c.merchant_id", "=", "i.merchant_id"))
+    .select(["i.merchant_id", "i.customer_id"])
+    .where("i.kind", "=", "phone")
+    .where("i.value", "=", phone)
+    .where("c.channel", "=", "whatsapp")
+    .where("c.purpose", "=", "marketing")
+    .where("c.granted", "=", true)
+    .orderBy("i.merchant_id")
+    .orderBy("i.customer_id")
+    .execute();
+  const stopped: StoppedPromo[] = [];
+  for (const row of granted) {
+    // The customer row is locked first, so a checkout recording consent at the same moment waits.
+    await sql`SELECT id FROM crm_customers WHERE merchant_id = ${row.merchant_id} AND id = ${row.customer_id} FOR UPDATE`.execute(trx);
+    await trx
+      .insertInto("crm_consents")
+      .values({ merchant_id: row.merchant_id, customer_id: row.customer_id, channel: "whatsapp", purpose: "marketing", granted: false, source: "unsubscribe", recorded_at: now })
+      .execute();
+    // Disable account messages (except OTP) for this customer at this merchant.
+    await trx
+      .updateTable("crm_customers")
+      .set({ account_messages_off_at: now })
+      .where("merchant_id", "=", row.merchant_id)
+      .where("id", "=", row.customer_id)
+      .execute();
+    stopped.push({ merchantId: row.merchant_id, customerId: row.customer_id });
+  }
+  return stopped;
+}
+
 /** {{cabang}} of each stopped merchant, alphabetical and without repeats, for the one reply. */
 export async function stoppedSenderNames(
   trx: CrmTx,

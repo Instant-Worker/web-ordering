@@ -238,10 +238,19 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     linkPriority: 1,
   };
 
+
+  // 3.5. Digratiskan: completed Rp0 orders (not cancelled, not test)
+  const digratiskan: Line = (facts.digratiskanCount ?? 0) > 0
+    ? {
+        text: `Digratiskan: ${facts.digratiskanCount} pesanan · nilai menu ${shortIdr(facts.digratiskanValue)}.`,
+        link: page(`sales?${range}&digratiskan=true`),
+        linkPriority: 4,
+      }
+    : { text: "", link: null, linkPriority: 0 };
   const suggestion: Line = { text: suggest(facts, { moved, silent }, labels), link: null, linkPriority: 0 };
 
   // A * in the merchant's name would end the header's bold early, so it is left out.
-  return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion], studio);
+  return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, digratiskan, shifts, stock, suggestion], studio);
 }
 
 function cleanFacts(facts: SummaryFacts): SummaryFacts {

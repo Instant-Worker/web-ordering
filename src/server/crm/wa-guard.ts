@@ -138,6 +138,9 @@ export function withStopLine(body: string): string {
 
 const STOP_WORDS = new Set(["BERHENTI", "STOP", "STOP PROMO"]);
 
+/** Stop keyword variant that also disables account messages (except OTP). */
+const STOP_ALL_WORDS = new Set(["STOP SEMUA"]);
+
 /** Whether a guest's reply asks to stop promos: the keyword alone, give or take case, spaces, punctuation and emoji. */
 export function isStopKeyword(text: string): boolean {
   const words = text
@@ -150,9 +153,26 @@ export function isStopKeyword(text: string): boolean {
   return STOP_WORDS.has(words);
 }
 
+/** Whether a guest's reply asks to stop ALL messages (promo + account, except OTP). */
+export function isStopAllKeyword(text: string): boolean {
+  const words = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .join(" ");
+  return STOP_ALL_WORDS.has(words);
+}
+
 /** The one reply to BERHENTI (system text), naming every merchant whose promos stopped. */
-export function stopReply(senders: string | readonly string[]): string {
+export function stopPromoReply(senders: string | readonly string[]): string {
   const names = typeof senders === "string" ? [senders] : [...senders];
   const joined = names.length > 1 ? `${names.slice(0, -1).join(", ")} dan ${names[names.length - 1]}` : (names[0] ?? "kami");
   return `Baik, Anda tidak akan menerima promo lagi dari ${joined}.`;
+}
+
+/** The one reply to STOP SEMUA (system text). */
+export function stopAllReply(): string {
+  return "Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta.";
 }

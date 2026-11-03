@@ -295,6 +295,7 @@ export interface CrmCustomers {
   status: Generated<string>;
   tier_id: string | null;
   total_spent: Generated<Int8>;
+  account_messages_off_at: Timestamp | null;
   updated_at: Generated<Timestamp>;
 }
 

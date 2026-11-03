@@ -455,6 +455,17 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
       .executeTakeFirst();
     if (!consent?.granted) return suppress("no_consent");
   }
+  // STOP SEMUA (#625): a WhatsApp transactional message (non-promo, non-OTP) is suppressed if the
+  // customer replied STOP SEMUA at this merchant. OTP (verification codes) is never blocked.
+  if (template.channel === "whatsapp" && template.purpose === "transactional") {
+    const accountOff = await trx
+      .selectFrom("crm_customers")
+      .select("account_messages_off_at")
+      .where("merchant_id", "=", input.merchantId)
+      .where("id", "=", input.customerId)
+      .executeTakeFirst();
+    if (accountOff?.account_messages_off_at) return suppress("account_messages_off");
+  }
   // Only a promo counts toward the cap and is held by it; an account message by email is not one.
   if (template.purpose === "marketing") {
     if (!input.skipPromoCap) {

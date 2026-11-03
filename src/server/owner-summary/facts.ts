@@ -6,7 +6,7 @@ import { cashierNumbers, listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
-import { AWAITING_PAYMENT, REACHED_TILL, salesReport } from "@/server/reports/sales";
+import { AWAITING_PAYMENT, REACHED_TILL, SOLD, salesReport } from "@/server/reports/sales";
 import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
@@ -70,12 +70,31 @@ export function studioBaseUrl(env: Record<string, string | undefined> = process.
   return env.NODE_ENV === "production" ? null : "http://localhost:3000";
 }
 
+
+/**
+ * Completed Rp0 orders (grand_total = 0, paid, not cancelled, not test).
+ * Returns count and sum of subtotals (menu value before discounts/vouchers).
+ *
+ * These are orders where the customer paid Rp0 because of vouchers, CRM gifts,
+ * or cashier discounts with manager PIN. The menu value (subtotal) goes to
+ * "Diskon voucher dan poin" in P&L.
+ */
+async function digratiskanOrders(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<{ count: number; value: number }> {
+  const { rows } = await sql<{ count: string; value: string }>`
+    SELECT count(*)::text AS count, coalesce(sum(o.subtotal), 0)::text AS value
+      FROM orders o
+     WHERE ${ordersWhere(scope, filter)}
+       AND ${SOLD}
+       AND o.grand_total = 0`;
+  return { count: Number(rows[0]?.count ?? 0), value: Number(rows[0]?.value ?? 0) };
+}
+
 export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date: string, baseUrl: string | null): Promise<SummaryFacts> {
   const scope: ReportScope = { merchantId, storeIds: null };
   const day: ReportFilter = { storeId: null, from: date, to: date, channel: null };
   const lastWeek: ReportFilter = { ...day, from: addDays(date, -7), to: addDays(date, -7) };
   const merchant = await db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow();
-  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid] = await Promise.all([
+  const [now, before, stores, closures, voids, digratiskan, flagged, food, soldOut, low, unpaid] = await Promise.all([
     salesReport(db, scope, day),
     salesReport(db, scope, lastWeek),
     db
@@ -94,6 +113,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
       .where(sql<boolean>`c.closed_on = ${date}::date`)
       .execute(),
     voidedItems(db, scope, day),
+    digratiskanOrders(db, scope, day),
     listFlaggedShifts(db, { merchantId, storeIds: null, from: date, to: date }),
     foodCostSummary(db, scope, day),
     soldOutDishes(db, merchantId),

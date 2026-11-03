@@ -19,6 +19,8 @@ export const SUPPRESSED_REASON_CODES = [
   "test_customer",
   // An email promo to an address the guest never confirmed (ADR-080, ADR-082).
   "email_unconfirmed",
+  // STOP SEMUA (#625): customer replied STOP SEMUA, account messages (receipts, points, summaries) disabled.
+  "account_messages_off",
 ] as const;
 
 export type SuppressedReason = (typeof SUPPRESSED_REASON_CODES)[number];

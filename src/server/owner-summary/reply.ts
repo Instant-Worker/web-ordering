@@ -9,8 +9,8 @@ import type { DB } from "@/server/db/types";
 import type { SenderNames } from "@/server/crm/contracts";
 import type { CrmTx } from "@/server/crm/db";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
-import { isStopKeyword, stopReply } from "@/server/crm/wa-guard";
-import { stoppedSenderNames, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
+import { isStopKeyword, isStopAllKeyword, stopPromoReply, stopAllReply } from "@/server/crm/wa-guard";
+import { stoppedSenderNames, withdrawWhatsAppPromosByReply, withdrawWhatsAppAllByReply, type StoppedPromo } from "@/server/crm/wa-stop";
 import { isLocked, parseActivation } from "./activation";
 import { phoneResendState } from "./settings";
 
@@ -21,16 +21,15 @@ export type InboundOutcome = "activated" | "promo_stopped" | "not_keyword" | "no
 export interface InboundResult {
   status: 200 | 401 | 503;
   outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured" | "ignored";
-  /** For a BERHENTI that stopped promos: whether its one reply went out (ADR-071). */
+  /** For a BERHENTI/STOP SEMUA that stopped promos: whether its one reply went out (ADR-071). */
   reply?: "sent" | "failed" | "no_sender";
 }
 
-/** How a BERHENTI is answered: the sender, and each merchant's {{cabang}} names. Absent, no reply is sent. */
+/** How a BERHENTI/STOP SEMUA is answered: the sender, and each merchant's {{cabang}} names. Absent, no reply is sent. */
 export interface StopReplyDeps {
   sender: MessageSender | null;
   senderNames: (merchantId: string) => Promise<SenderNames>;
 }
-
 
 /**
  * A delivery from OpenWA's webhook (ADR-073, #530), signed with HMAC-SHA256 over the raw body. Same
@@ -111,7 +110,14 @@ async function recordInbound(
       .execute();
     const stopped = decided.stopped ?? [];
     // The reply's text is settled with the consent it reports; it is sent after the commit.
-    const replyText = stopped.length && input.replyDeps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, input.replyDeps.senderNames)) : null;
+    let replyText: string | null = null;
+    if (stopped.length && input.replyDeps) {
+      if (decided.outcome === "all_stopped") {
+        replyText = stopAllReply();
+      } else {
+        replyText = stopPromoReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, input.replyDeps.senderNames));
+      }
+    }
     return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText && message ? { id: event.id, to: message.fromPhone, text: replyText } : null };
   });
   if (!recorded.reply || !input.replyDeps) return recorded.result;
@@ -119,7 +125,7 @@ async function recordInbound(
 }
 
 /**
- * The one answer to BERHENTI (system text, never a promo). It goes after the consent is stored, so a
+ * The one answer to BERHENTI/STOP SEMUA (system text, never a promo). It goes after the consent is stored, so a
  * failed send never undoes the withdrawal. A resent delivery is "duplicate" before this point, so the
  * guest is answered once; the event id is the provider's idempotency key for a retried send.
  */
@@ -129,16 +135,16 @@ async function sendStopReply(sender: MessageSender | null, reply: { id: string; 
     await sender.send({ id: reply.id, channel: "whatsapp", to: reply.to, subject: null, body: reply.text, purpose: "transactional", providerTemplateName: null });
     return "sent";
   } catch (error) {
-    console.error("BERHENTI reply was not sent", error instanceof ProviderError ? error.message : error);
+    console.error("STOP reply was not sent", error instanceof ProviderError ? error.message : error);
     return "failed";
   }
 }
 
 interface Decision {
-  outcome: InboundOutcome;
+  outcome: InboundOutcome | "all_stopped";
   merchantId: string | null;
   recipientId: string | null;
-  /** The customers whose WhatsApp promos a BERHENTI stopped. */
+  /** The customers whose WhatsApp promos a BERHENTI/STOP SEMUA stopped. */
   stopped?: StoppedPromo[];
 }
 
@@ -154,6 +160,11 @@ async function decide(
   // A message to another number on the same OpenWA gateway is not ours to read.
   if (message.channelId !== channelId) return none("other_channel");
   if (!message.fromCustomer) return none("not_customer");
+  if (!activation && isStopAllKeyword(message.text)) {
+    const stopped = await withdrawWhatsAppAllByReply(trx as unknown as CrmTx, message.fromPhone, now);
+    const merchants = [...new Set(stopped.map((s) => s.merchantId))];
+    return { outcome: "all_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped };
+  }
   if (!activation && isStopKeyword(message.text)) {
     const stopped = await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now);
     const merchants = [...new Set(stopped.map((s) => s.merchantId))];

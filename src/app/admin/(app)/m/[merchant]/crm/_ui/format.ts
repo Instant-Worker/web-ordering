@@ -11,7 +11,7 @@ export const formatNumber = (value: number) => number.format(value);
 export const formatPercent = (value: number, digits = 0) =>
   new Intl.NumberFormat("id-ID", { style: "percent", maximumFractionDigits: digits }).format(value);
 
-const dateFormat =new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+const dateFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
 const dateTimeFormat = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
 
 export const formatDate = (date: Date | null | undefined) => (date ? dateFormat.format(date) : "-");
@@ -28,10 +28,7 @@ export function formatAgo(date: Date | null | undefined, now = new Date()): stri
   return `${Math.floor(days / 365)} tahun lalu`;
 }
 
-/**
- * "Ringkasan orang ini" (#400 unit 9, design crm-3): one sentence of visits, last visit and spend.
- * The store is named only when the caller knows where the last visit was.
- */
+/** "Ringkasan orang ini" (#400 unit 9, design crm-3): one sentence of visits, last visit and spend. The store is named only when the caller knows where the last visit was. */
 export function customerSummary(
   facts: { orderCount: number; lastOrderAt: Date | null; lastStoreName: string | null; totalSpent: number },
   now = new Date(),
@@ -94,6 +91,7 @@ export const SUPPRESSED_REASONS: Record<SuppressedReason, string> = {
   promo_expired: "kedaluwarsa, tidak dikirim",
   test_customer: "pelanggan uji, alamat tidak ada di daftar uji",
   email_unconfirmed: "punya email tapi belum dikonfirmasi",
+  account_messages_off: "pesan akun dinonaktifkan (STOP SEMUA)",
 };
 
 /** The label for a stored reason; a value from before a reason was named shows as it is. */
