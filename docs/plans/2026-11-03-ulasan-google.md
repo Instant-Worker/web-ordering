@@ -76,7 +76,8 @@ Migrasi `0128` additive (tiga tabel baru); versi lama mengabaikannya. Saklar mat
 
 1. **Owner:** ajak semua tamu atau hanya 4-5? Bawaan di sini 4-5; PM CRM merekomendasikan semua. Perlu jawaban sebelum Nostro menyalakan saklar.
 2. **PM CRM:** boleh "Kirim tes ke nomor uji" dan "Ubah teks" menyusul setelah `chooseSender` (#769) merge?
-3. **Engineering/PM CRM:** link ulasan di sini per cabang di `crm_review_links`, terpisah dari `merchant_feedback_settings.public_review_url` (tombol "Tulis ulasan publik" di halaman status, ADR-041). Satukan nanti, atau biarkan dua?
+3. **Diputuskan koordinator (3 Nov):** dua link dibiarkan terpisah dulu (`crm_review_links` per cabang dan `merchant_feedback_settings.public_review_url`, ADR-041). **Tindak lanjut:** satukan keduanya (mis. tombol di halaman status memakai link cabang) di PR lain; owner kini mengisi dua tempat.
+4. Riset Langkah 2 (#746): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`, PR terpisah.
 
 ## Plan review
 
