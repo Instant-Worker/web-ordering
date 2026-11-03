@@ -296,7 +296,7 @@ function ServerCheckout({
       setFailure(result.error.code === "network" || result.error.code === "other" || result.error.code === "server_error" ? null : result.error);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId, entry.table?.id]);
+  }, [tenant.slug, serviceMode, signature, quotedPhone, voucherCode, entry.storeId, entry.table?.id, entry.modeId]);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => void loadQuote());
