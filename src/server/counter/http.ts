@@ -30,7 +30,7 @@ import { takeawayPickupSlots } from "@/server/order/schedule";
 import { configuredSender, otpSendingAvailable } from "@/server/crm/providers";
 import type { MessageSender } from "@/server/crm/sender";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import { lookupCustomer, memberView, sendMemberCode, verifyMember, type MemberTarget } from "./member";
+import { lookupCustomer, lookupWaCode, memberView, sendMemberCode, verifyMember, type MemberTarget } from "./member";
 
 /*
  * HTTP surface of the Counter API, version 1 (ADR-017). Mounted at /api/counter/v1 by a catch-all
@@ -236,6 +236,9 @@ route("POST", "approvals", async (env, _params, { device, actor }) => {
 route("GET", "customers/lookup", async (env, _params, { device, actor }) =>
   ok(await lookupCustomer(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
 );
+route("GET", "customers/wa-code", async (env, _params, { device, actor }) =>
+  ok(await lookupWaCode(env.db, device, actor, env.url.searchParams.get("phone") ?? undefined, env.now)),
+);
 // The same panel on a table bill (#611, ADR-081): one number, one proof and one voucher per payment.
 for (const [prefix, target] of [
   ["orders", (id: string): MemberTarget => ({ orderId: id })],
@@ -259,6 +262,7 @@ for (const [prefix, target] of [
 route("POST", "orders/:id/customer-phone", command("order.customer_phone", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-voucher", command("order.member_voucher", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "orders/:id/member-reward", command("order.member_reward", (body, [id]) => ({ ...body, orderId: id })));
+route("POST", "orders/:id/wa-code", command("order.wa_code", (body, [id]) => ({ ...body, orderId: id })));
 route("POST", "table-sessions/:id/customer-phone", command("table_session.customer_phone", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/member-voucher", command("table_session.member_voucher", (body, [id]) => ({ ...body, tableSessionId: id })));
 route("POST", "table-sessions/:id/member-reward", command("table_session.member_reward", (body, [id]) => ({ ...body, tableSessionId: id })));
