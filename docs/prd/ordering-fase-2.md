@@ -260,7 +260,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Rencana merged; kode bagian a ada di PR terbuka berlabel `do-not-merge` |
+| Status keseluruhan | Berjalan | Rencana merged; kode bagian a ada di PR #807 (terbuka, berlabel `do-not-merge`) |
 | Progres kode | Ada di PR | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi 0129 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`, kedua CHECK NOT VALID) dan 0130 (VALIDATE). Kode di `src/server/order/wa/` (`startWaDraft`, `applyWaLines`, `confirmWaDraft`, `cancelUnpaidWaOrder`). Semua pembaca `orders.source` diperluas; kampanye undian sengaja tidak (nomor tidak terbukti). ADR-090. |
 | Unit test | Ada di PR | `tests/wa-order-draft.test.ts` (24 tes, PostgreSQL nyata): draf satu per nomor, tanpa harga, aturan kustomisasi dan stok dari database, BENAR sekali (serentak), versi usang, harga berubah, item habis, toko tutup, kanal mati, kasir sebagai jalur satu-satunya, pesanan uji, ganti dan batal tanpa bayar dua kali, ESB hanya setelah lunas, penjaga daftar `source` dan modul tanpa Midtrans, POS atau float. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
