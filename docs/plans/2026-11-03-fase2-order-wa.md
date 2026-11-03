@@ -42,6 +42,10 @@ Bukti dari `origin/main` kecuali disebut lain.
 - **Pesan masuk.** `whatsapp_inbound_events` menyamarkan isi selain kata kunci (`0070_whatsapp_inbound_events.sql:10`), jadi tidak cukup untuk audit pemetaan menu (R-WA-09). Router ada di cabang `feat/fase2-crm-wa-a`: `src/server/whatsapp/inbound/router.ts:234-238` sudah menyisakan tempat untuk perintah order dan agen. Bagian itu belum di `main`.
 - **Tidak ada** modul WhatsApp untuk order, tabel draf, kuota AI, atau kode toko di teks awal di `main`.
 
+## Desain (Figcraft)
+
+Semua desain dibuat di Figcraft: https://figcraft.instantserver.dev/ (instruksi owner 3 Nov 2026; dikelola lewat agen Hermes). Link per layar (pengaturan WhatsApp, kartu "Tamu minta staf", layar Nomor WhatsApp, daftar siap-pakai) menyusul dari desainer dan ditambahkan di sini begitu ada. Teks balasan WA tetap bersumber dari `teks-balasan-wa.md`.
+
 ## Lampiran: sumber di luar repo dan kriteria terima
 
 Berkas spek tidak ada di repo. Ia ada di folder bersama proyek, `/mnt/project-files/servana-fase2/` (`01-order-whatsapp-agen-ai.md`, `03-jawaban-pm-untuk-qa.md`, `jawaban-order-wa.md`), dan teks balasan di `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md`. Agar tinjauan tidak butuh akses itu, kriteria terima yang menjadi dasar rencana disalin ringkas:
