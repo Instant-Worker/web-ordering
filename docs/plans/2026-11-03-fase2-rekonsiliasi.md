@@ -8,7 +8,7 @@ Owner belum bisa melihat apakah setiap rupiah QRIS dari penjualan sudah dicairka
 
 ## Desain (Figcraft)
 
-Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/ (di agen Hermes). Link per layar menyusul dari desainer.
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Link per layar menyusul dari desainer.
 
 ## Ruang lingkup
 

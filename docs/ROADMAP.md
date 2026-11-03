@@ -64,7 +64,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 | Rencana skema data                                          | https://claude.ai/artifact/AKz8FURUXvSTzN5Px1m6KK                                                                   |
 | Rencana CRM dan loyalitas                                   | https://claude.ai/artifact/Sqrs6HHQztuPkTR8QM8aPg, file `/mnt/project-files/servana-crm/01` sampai `05`             |
 | Riset pembayaran kartu, NFC, dan QRIS                       | https://claude.ai/artifact/WDka29jVeQKsZbCXsFfUgb                                                                   |
-| Desain UI/UX                                                | Canvas https://claude.ai/artifact/GxmRSsp7kX9PsuTe5gauYR, spesifikasi `/mnt/project-files/servana-design/README.md` |
+| Desain UI/UX                                                | Desain aktif di Figcraft: https://figcraft.instantserver.dev/. Arsip (desain sebelum 3 Nov 2026): canvas https://claude.ai/artifact/GxmRSsp7kX9PsuTe5gauYR, spesifikasi `/mnt/project-files/servana-design/README.md` |
 | Flow dan kasus uji QA                                       | `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`, laporan di `/mnt/project-files/servana-qa/laporan/`         |
 | Pihak ketiga (tanpa nilai rahasia)                          | `/mnt/project-files/servana-integrasi/01-daftar-pihak-ketiga.md`                                                    |
 | CI dan deploy                                               | `/mnt/project-files/servana-ci/rencana.md`                                                                          |
@@ -75,7 +75,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 
 ### Desain (Figcraft)
 
-Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/ (di agen Hermes). Link per layar menyusul dari desainer.
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Link per layar menyusul dari desainer.
 
 ## 3. Peta semua fase
 
