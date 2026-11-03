@@ -42,17 +42,60 @@ export async function readFormat(input: Uint8Array): Promise<string> {
   return format;
 }
 
+/** Otsu's method for automatic threshold selection on 8-bit greyscale images. */
+function otsuThreshold(data: Uint8Array): number {
+  const hist = new Array(256).fill(0);
+  for (let i = 0; i < data.length; i++) hist[data[i]]++;
+  const total = data.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = 0;
+  let threshold = 128; // fallback
+
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const varBetween = wB * wF * (mB - mF) ** 2;
+    if (varBetween > maxVar) {
+      maxVar = varBetween;
+      threshold = t;
+    }
+  }
+  return threshold;
+}
+
 export async function processBrandImage(input: Uint8Array, kind: BrandImageKind): Promise<ProcessedBrandImage> {
   await readFormat(input);
   try {
     const base = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
     if (kind === "receipt") {
-      const { data, info } = await base
+      // First pass: flatten, gentle trim (only pure white edges), resize, greyscale
+      const greyscale = await base
         .flatten({ background: "#ffffff" })
-        .trim({ threshold: 12 })
+        .trim({ threshold: 255 }) // only remove pure white margins, keep background for contrast
         .resize(RECEIPT_LOGO_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
         .greyscale()
-        .threshold(150)
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+      // Compute adaptive threshold via Otsu
+      const threshold = otsuThreshold(greyscale.data);
+
+      // Second pass: apply the computed threshold
+      const { data, info } = await base
+        .flatten({ background: "#ffffff" })
+        .trim({ threshold: 255 })
+        .resize(RECEIPT_LOGO_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
+        .greyscale()
+        .threshold(threshold)
         .png({ palette: true, colours: 2, compressionLevel: 9 })
         .toBuffer({ resolveWithObject: true });
       return { body: new Uint8Array(data), contentType: "image/png", extension: "png", width: info.width, height: info.height };
