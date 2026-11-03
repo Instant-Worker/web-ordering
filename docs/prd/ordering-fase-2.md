@@ -151,7 +151,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Bagian (a) merged 3 Nov 2026 (`c88798cb`); smoke QA lulus; tinggal uji prod QA. Bagian (b) dan (c) belum |
-| Progres kode | Selesai | PR #758 merged 3 Nov 2026 (`c88798cb`, cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
+| Progres kode | Selesai | PR #758 merged 3 Nov 2026 (`c88798cb`, cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov (`716ac930`). |
 | Unit test | Ada | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. |
 | Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` (#758 sudah merge): pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
 | QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
@@ -261,7 +261,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Rencana merged, kode belum mulai |
-| Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi indikatif 0129 dan 0130 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
+| Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov (`4bfa76ad`). Migrasi indikatif 0129 dan 0130 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
 | Unit test | Belum | Daftar tes di rencana bagian "Tes yang diperlukan": `applyLines`, `quote`, `placeWhatsAppOrder`, tes penjaga yang memindai daftar `source`, pesanan uji, `cancelUnpaidWaOrder`. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
 | QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
