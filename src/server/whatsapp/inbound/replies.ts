@@ -5,7 +5,9 @@
  * keyword is an account message (CRM spec, "Teks balasan").
  *
  * `redeem` says whether TUKAR works yet. It is false until part d of #745 lands; with it false the texts
- * do not name a word that gets no answer (the design names TUKAR in three of them).
+ * do not name TUKAR, LANJUT or YA, words that get no answer yet (the design names TUKAR in three of them).
+ * TEMPORARY: the texts without TUKAR are derived by us and approved by PM CRM (3 Nov); part d flips
+ * `REPLY_OPTIONS.redeem` and the design's own texts apply.
  */
 
 export type ReplyMode = "points" | "stamps";
@@ -25,6 +27,9 @@ const ZONE = "Asia/Jakarta";
 export function shortDate(date: Date): string {
   return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: ZONE }).format(date).replace(".", "");
 }
+
+/** "A, B dan C" for names, as the design writes two ("A dan B"). */
+const joinNames = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} dan ${names[names.length - 1]}` : (names[0] ?? "kami"));
 
 const hello = (firstName: string | null) => (firstName ? `Halo Kak ${firstName}.` : "Halo Kak.");
 
@@ -64,15 +69,14 @@ export interface VoucherLine {
 /** At most this many voucher lines in one message (D18). */
 export const MAX_LIST_LINES = 5;
 
-/** No code is shown: the cashier finds the voucher by the guest's number (D18). */
+/** No code is shown: the cashier finds the voucher by the guest's number (D18). The five shown expire first (design, f2-wa-4-voucher). */
 export function vouchersReply(branch: string, vouchers: readonly VoucherLine[]): string {
   if (vouchers.length === 0) return `Belum ada voucher aktif di ${branch}.`;
-  const line = (v: VoucherLine) => `${v.label}, berlaku sampai ${shortDate(v.until)}.`;
-  if (vouchers.length === 1) return `Voucher aktif di ${branch}: 1. ${line(vouchers[0])} Tunjukkan nomor HP Kakak di kasir.`;
-  const shown = vouchers.slice(0, MAX_LIST_LINES);
+  if (vouchers.length === 1) return `Voucher aktif di ${branch}: 1. ${vouchers[0].label}, berlaku sampai ${shortDate(vouchers[0].until)}. Tunjukkan nomor HP Kakak di kasir.`;
+  const shown = [...vouchers].sort((a, b) => a.until.getTime() - b.until.getTime()).slice(0, MAX_LIST_LINES);
   const more = vouchers.length - shown.length;
-  const lines = shown.map((v, i) => `${i + 1}. ${line(v)}`);
-  if (more > 0) lines.push(`Dan ${more} voucher lain.`);
+  const lines = shown.map((v, i) => `${i + 1}. ${v.label}, berlaku sampai ${shortDate(v.until)}`);
+  if (more > 0) lines.push(`Dan ${more} voucher lain, lihat di Poin saya.`);
   return [`Voucher aktif di ${branch}:`, ...lines, "Tunjukkan nomor HP Kakak di kasir."].join("\n");
 }
 
@@ -95,6 +99,10 @@ export function unknownWordReply(mode: ReplyMode, o: ReplyOptions): string {
 export const UNREGISTERED_REPLY = "Nomor ini belum terdaftar di toko mana pun yang kami layani.";
 export const LIST_EXPIRED_REPLY = "Pilihan tadi sudah tidak berlaku. Balas POIN untuk mulai lagi.";
 export const noListReply = (o: ReplyOptions) => `Tidak ada daftar yang sedang dibuka. Kirim POIN${o.redeem ? " atau TUKAR" : ""} untuk mulai.`;
+/** The one answer to STOP SEMUA on the shared number, naming each cabang (design, f2-wa-4-voucher). */
+export const stopAllReply = (branches: readonly string[]) =>
+  `Baik, Kakak tidak akan menerima pesan WhatsApp dari Servana untuk akun di ${joinNames(branches)} lagi (struk, poin, promo), kecuali kode verifikasi yang Kakak minta.`;
+
 /** BERHENTI from a number that maps to no merchant it was written to (D14, D8). */
 export const STOP_UNRECOGNISED_REPLY = "Kami belum bisa mengenali nomor ini. Hubungi toko langsung.";
 

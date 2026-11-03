@@ -171,3 +171,25 @@ Dihasilkan dari kode kanvas Fase 2 (v64+). Teks persis seperti di bubble. `*x*` 
 - (sistem) Dibalas sekali per 24 jam per nomor. Tidak ada promo yang dicabut, karena nomor tidak terpetakan ke profil.
 - Catatan: BERHENTI atau STOP dari nomor yang tidak terpetakan. Dibalas sekali per 24 jam.
 
+**Tanpa nama** (pengirim: Servana)
+- Tamu: `POIN`
+- Servana: Halo Kak. Di *Nostro Cafe Tebet* poin Kakak *120* (senilai Rp24.000). Voucher aktif: 1. Balas TUKAR untuk lihat hadiah.
+- Tamu: `STEMPEL`
+- Servana: Halo Kak. Di *Nostro Cafe Tebet* stempel Kakak *6 dari 9*, 3 lagi dapat Gratis 1 Kopi Susu Gula Aren. Voucher aktif: 0.
+- Catatan: Profil tanpa nama: sapaan "Halo Kak." tanpa nama, bukan "Halo Kak null" atau nomor HP. Berlaku untuk POIN dan STEMPEL. Balasan VOUCHER memang tanpa sapaan. Tanpa promo, nama depan saja bila ada. Angka contoh.
+
+**3 voucher** (pengirim: Servana)
+- Tamu: `VOUCHER`
+- Servana: Voucher aktif di Nostro Cafe Tebet: / 1. Diskon Rp10.000, berlaku sampai 15 Nov / 2. Gratis 1 Kopi Susu Gula Aren, berlaku sampai 20 Nov / 3. Diskon 10%, berlaku sampai 30 Nov / Tunjukkan nomor HP Kakak di kasir.
+- Catatan: Lebih dari satu voucher: daftar bernomor, tiap baris nama, nilai dan berlaku sampai. Tanpa kode voucher; kasir mencari lewat nomor HP. Angka contoh.
+
+**7 voucher** (pengirim: Servana)
+- Tamu: `VOUCHER`
+- Servana: Voucher aktif di Nostro Cafe Tebet: / 1. Diskon Rp10.000, berlaku sampai 15 Nov / 2. Gratis 1 Kopi Susu Gula Aren, berlaku sampai 20 Nov / 3. Diskon 10%, berlaku sampai 30 Nov / 4. Gratis 1 Almond Croissant, berlaku sampai 2 Des / 5. Diskon Rp5.000, berlaku sampai 5 Des / Dan 2 voucher lain, lihat di Poin saya. / Tunjukkan nomor HP Kakak di kasir.
+- Catatan: Lebih dari 5 voucher: lima pertama (berlaku paling cepat habis lebih dulu), lalu "Dan N voucher lain, lihat di Poin saya." N = sisa. Urutan 5 teratas: yang paling cepat berakhir. Angka contoh.
+
+**STOP SEMUA** (pengirim: Servana)
+- Tamu: `STOP SEMUA`
+- Servana: Baik, Kakak tidak akan menerima pesan WhatsApp dari Servana untuk akun di Nostro Cafe Tebet dan Kedai Contoh lagi (struk, poin, promo), kecuali kode verifikasi yang Kakak minta.
+- Catatan: STOP SEMUA di nomor Servana: menyebut tiap cabang/merchant yang sebelumnya mengirim ke tamu ini, dan bahwa struk, poin dan promo di WhatsApp berhenti (ADR-086); hanya kode verifikasi yang diminta tamu tetap datang; email tidak terpengaruh. Satu merchant: "untuk akun di {cabang}". Tidak pernah kena batas laju. Perilaku sudah ada; ini teks resminya.
+

@@ -20,7 +20,7 @@ import { handleOpenWaInbound } from "@/server/owner-summary/reply";
  * selain OTP; WA poin pesanan pertama tidak memuat penawaran. Ditulis sebelum kode: merah di main.
  */
 
-const STOP_ALL_REPLY = "Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta.";
+const STOP_ALL_REPLY = "Baik, Kakak tidak akan menerima pesan WhatsApp dari Servana untuk akun di Kopi Tiga dan Teh Dua lagi (struk, poin, promo), kecuali kode verifikasi yang Kakak minta.";
 const SECRET = "whk-0123456789abcdef0123456789";
 const SESSION = "servana";
 const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: SESSION, OPENWA_WEBHOOK_SECRET: SECRET };

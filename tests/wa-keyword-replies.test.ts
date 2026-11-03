@@ -91,15 +91,28 @@ describe("the answers, word for word as the design writes them", () => {
     const one = [{ label: "Diskon Rp10.000", until: day("2026-11-15") }];
     expect(R.vouchersReply("Nostro Cafe Tebet", one)).toBe(said("Voucher ada")[0]);
     expect(R.vouchersReply("Nostro Cafe Tebet", [])).toBe(said("Voucher kosong")[0]);
-    const many = Array.from({ length: 7 }, (_, n) => ({ label: `Diskon ${n + 1}%`, until: day("2026-12-01") }));
+    // Seven vouchers: the five that expire first, then how many are left (design, "7 voucher").
+    const many = [30, 15, 20, 25, 1, 40, 35].map((d, n) => ({ label: `Diskon ${n + 1}%`, until: new Date(day("2026-11-01").getTime() + d * 86_400_000) }));
     const text = R.vouchersReply("Nostro Cafe Tebet", many);
     expect(text.split("\n")).toEqual([
       "Voucher aktif di Nostro Cafe Tebet:",
-      ...Array.from({ length: 5 }, (_, n) => `${n + 1}. Diskon ${n + 1}%, berlaku sampai 1 Des.`),
-      "Dan 2 voucher lain.",
+      "1. Diskon 5%, berlaku sampai 2 Nov",
+      "2. Diskon 2%, berlaku sampai 16 Nov",
+      "3. Diskon 3%, berlaku sampai 21 Nov",
+      "4. Diskon 4%, berlaku sampai 26 Nov",
+      "5. Diskon 1%, berlaku sampai 1 Des",
+      "Dan 2 voucher lain, lihat di Poin saya.",
       "Tunjukkan nomor HP Kakak di kasir.",
     ]);
+    expect(said("7 voucher")[0].endsWith("Dan 2 voucher lain, lihat di Poin saya.\nTunjukkan nomor HP Kakak di kasir.")).toBe(true);
+    const three = [{ label: "Diskon Rp10.000", until: day("2026-11-15") }, { label: "Gratis 1 Kopi Susu Gula Aren", until: day("2026-11-20") }, { label: "Diskon 10%", until: day("2026-11-30") }];
+    expect(R.vouchersReply("Nostro Cafe Tebet", three)).toBe(said("3 voucher")[0]);
     expect(text.length).toBeLessThan(1000);
+  });
+
+  it("STOP SEMUA names each cabang", () => {
+    expect(R.stopAllReply(["Nostro Cafe Tebet", "Kedai Contoh"])).toBe(said("STOP SEMUA")[0]);
+    expect(R.stopAllReply(["Nostro Cafe Tebet"])).toBe("Baik, Kakak tidak akan menerima pesan WhatsApp dari Servana untuk akun di Nostro Cafe Tebet lagi (struk, poin, promo), kecuali kode verifikasi yang Kakak minta.");
   });
 
   it("BANTUAN lists the words of the mode", () => {

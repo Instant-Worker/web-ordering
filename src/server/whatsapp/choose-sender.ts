@@ -1,4 +1,4 @@
-import "server-only";
+// No `server-only` import (review of #769): CRM modules that tests load unmocked import this file. It is only called from server code; its OpenWA key never leaves `openWaConfig`.
 import { sql, type Kysely } from "kysely";
 import type { CrmConn } from "@/server/crm/db";
 import type { HttpTransport } from "@/server/crm/providers/http";

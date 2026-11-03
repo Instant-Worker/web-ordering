@@ -19,7 +19,7 @@ import type { SenderNames } from "@/server/crm/contracts";
 import { crmDb, type CrmTx } from "@/server/crm/db";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { queueEmailAfterWhatsApp } from "@/server/crm/messaging";
-import { STOP_ALL_REPLY, stopReply } from "@/server/crm/wa-guard";
+import { stopReply } from "@/server/crm/wa-guard";
 import { merchantsToStop, stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type CancelledPromo, type StopScope } from "@/server/crm/wa-stop";
 import type { DB } from "@/server/db/types";
 import { consumeRate, consumeRateOnce, type RateKind } from "@/server/limits";
@@ -29,7 +29,7 @@ import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
 import { classify, isStopFamily, type Classified } from "./keywords";
-import { STOP_UNRECOGNISED_REPLY } from "./replies";
+import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
 
 type Env = Record<string, string | undefined>;
 
@@ -295,8 +295,11 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
     const merchants = [...new Set(withdrawn.stopped.map((s) => s.merchantId))];
     // The reply's text is settled with the consent it reports; it is sent after the commit.
     let text: string | null = null;
-    if (replying && all) text = STOP_ALL_REPLY;
-    else if (replying && withdrawn.stopped.length && names) text = stopReply(await stoppedSenderNames(trx as unknown as CrmTx, withdrawn.stopped, names));
+    if (replying && all && names) {
+      // Every cabang of the set is named, also on a repeat that moved nothing (PM CRM and design, 3 Nov).
+      const customers = await trx.selectFrom("crm_identities").select(["merchant_id", "customer_id"]).where("kind", "=", "phone").where("value", "=", message.fromPhone).where("merchant_id", "in", merchantIds).orderBy("merchant_id").execute();
+      text = stopAllReply(await stoppedSenderNames(trx as unknown as CrmTx, customers.map((c) => ({ merchantId: c.merchant_id, customerId: c.customer_id })), names));
+    } else if (replying && withdrawn.stopped.length && names) text = stopReply(await stoppedSenderNames(trx as unknown as CrmTx, withdrawn.stopped, names));
     return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, reply: text ? { key: all ? "stop_all" : "stop", text, exempt: true } : null, cancelled: withdrawn.cancelled };
   }
   if (!activation) {
