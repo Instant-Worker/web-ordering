@@ -297,7 +297,7 @@ function useCartQuote(): { quote: OrderQuote | null; unitPrices: ReadonlyMap<str
       window.clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the signature stands for the cart lines
-  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id]);
+  }, [priced, tenant.slug, serviceMode, signature, entry.storeId, entry.table?.id, entry.modeId]);
   return { quote: quoted && quoted.signature === signature ? quoted.quote : null, unitPrices: quoted?.unitPrices ?? NO_PRICES };
 }
 

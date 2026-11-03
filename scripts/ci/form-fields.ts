@@ -17,13 +17,14 @@ import ts from "typescript";
  *
  * Radio buttons, checkboxes, submit and image buttons share a name by design (one value is sent, or the
  * checked ones make a list), and so does a <select multiple>, so they are left out of the name check. A
- * field rendered per row of a .map() repeats once per row by design: it is compared with the fields of
- * its own row and with fields outside any row, but not with the fields of another .map(). A literal id
+ * hidden field rendered per row of a .map() repeats once per row by design: it is compared with the fields
+ * of its own row and with fields outside any row, but not with the fields of another .map(). Visible fields
+ * in two lists are compared. `multiple` frees a name only on a <select>, bare or as `{true}`. A literal id
  * inside a .map() row repeats on every row and is reported on its own.
  *
  * A known exception is marked with a `form-fields-allow <reason>` comment on the reported line or the
  * line above it. The comment has to start the line or follow a `{`, `}` or `>`, so the marker inside a
- * string does not count. The reason is required: a bare `form-fields-allow` is ignored and the problem
+ * string does not count, and it is not the visible text of an element (`<p>// form-fields-allow x</p>`). The reason is required: a bare `form-fields-allow` is ignored and the problem
  * stays.
  *
  * The scan reads one file at a time: fields a form gets from another component are not compared with it.
@@ -55,11 +56,12 @@ function attribute(element: ts.JsxOpeningLikeElement, name: string): ts.JsxAttri
   return undefined;
 }
 
-/** A boolean attribute that is present and not `={false}`. */
+/** A boolean attribute written bare or as `={true}`: any other expression may be false when it renders. */
 function isSet(attr: ts.JsxAttribute | undefined): boolean {
   if (!attr) return false;
   const init = attr.initializer;
-  return !(init && ts.isJsxExpression(init) && init.expression?.kind === ts.SyntaxKind.FalseKeyword);
+  if (!init) return true;
+  return ts.isJsxExpression(init) && init.expression?.kind === ts.SyntaxKind.TrueKeyword;
 }
 
 function literalValue(attr: ts.JsxAttribute | undefined): string | null {
@@ -212,10 +214,13 @@ function isLogical(kind: ts.SyntaxKind): boolean {
 /** Whether a line carries `form-fields-allow` followed by a reason, inside a `//` or a block comment. */
 export function hasAllowReason(line: string): boolean {
   // The comment must start the line or follow a JSX brace or tag end, so a `//` inside a string does not count.
-  const match = /(?:^|[{}>])\s*(?:\/\/|\/\*)\s*form-fields-allow\b(.*)$/.exec(line);
+  const match = /(^|[{}>])\s*(\/\/|\/\*)\s*form-fields-allow\b(.*)$/.exec(line);
   if (!match) return false;
-  const reason = match[1].replace(/\*\/.*$/, "");
-  return /\w/.test(reason);
+  const [, anchor, opener, rest] = match;
+  // Straight after an opening tag it is the element's visible text, not a comment: `<p>// form-fields-allow …</p>`.
+  if (anchor === ">" && /<[A-Za-z][^<>]*>$/.test(line.slice(0, match.index + 1))) return false;
+  if (opener === "//" && rest.includes("</")) return false;
+  return /\w/.test(rest.replace(/\*\/.*$/, ""));
 }
 
 function openingOf(node: ts.Node): ts.JsxOpeningLikeElement | null {
@@ -278,12 +283,14 @@ export function scanFormFields(file: string, source: string): FormFieldProblem[]
         const name = literalValue(attribute(element, "name"));
         // A <button> submits by default, so it groups like type="submit" unless it says otherwise.
         const type = literalValue(attribute(element, "type")) ?? (tagName(element) === "button" ? "submit" : null);
-        // A <select multiple> sends a list under one name.
-        const grouped = (type !== null && GROUPED_TYPES.has(type)) || isSet(attribute(element, "multiple"));
+        // A <select multiple> sends a list under one name. Only a bare `multiple` or `multiple={true}` counts:
+        // `multiple={flag}` may be false, and an <input multiple> is not a list of its own.
+        const grouped = (type !== null && GROUPED_TYPES.has(type)) || (tagName(element) === "select" && isSet(attribute(element, "multiple")));
         if (name !== null && !grouped) {
           const seen = names.get(name) ?? [];
           names.set(name, seen);
-          record(seen, element, "name", name, rowCallbackOf(element));
+          // Only hidden fields repeat per row by design (#516); visible fields in two lists still collide.
+          record(seen, element, "name", name, type === "hidden" ? rowCallbackOf(element) : undefined);
         }
       }
       ts.forEachChild(node, walk);

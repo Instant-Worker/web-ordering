@@ -15,7 +15,7 @@ export function TodayCard({ slug, today }: { slug: string; today: DaySales }) {
         <strong>{formatIdr(today.net)}</strong>
         <span className="admin-muted">
           {todayOrdersText(today)}
-          {today.datesDiffer ? " · semua cabang, tiap cabang menurut tanggal usahanya" : ""}
+          {today.datesDiffer ? " · semua cabang, tiap cabang menurut tanggal usahanya; laporan dibuka 7 hari terakhir" : ""}
         </span>
       </span>
       <span className="home-today-go">
