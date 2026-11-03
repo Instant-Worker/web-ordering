@@ -44,7 +44,7 @@ Bukti dari `origin/main` kecuali disebut lain.
 
 ## Desain (Figcraft)
 
-Semua desain dibuat di Figcraft: https://figcraft.instantserver.dev/ (instruksi owner 3 Nov 2026; dikelola lewat agen Hermes). Link per layar (pengaturan WhatsApp, kartu "Tamu minta staf", layar Nomor WhatsApp, daftar siap-pakai) menyusul dari desainer dan ditambahkan di sini begitu ada. Teks balasan WA tetap bersumber dari `teks-balasan-wa.md`.
+Semua desain dibuat di Figcraft: https://figcraft.instantserver.dev/ (instruksi owner 3 Nov 2026; dikelola lewat agen Hermes). Tautan hanya-lihat per halaman kanvas ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (memuat token, jangan disalin ke GitHub atau chat). Halaman yang relevan: "Fase 2" dan "Email & WA" (cari frame pengaturan WhatsApp, kartu "Tamu minta staf", layar Nomor WhatsApp, daftar siap-pakai); bila frame tertentu belum ada, ia ditambahkan desainer di halaman itu. Teks balasan WA tetap bersumber dari `teks-balasan-wa.md`.
 
 ## Lampiran: sumber di luar repo dan kriteria terima
 
