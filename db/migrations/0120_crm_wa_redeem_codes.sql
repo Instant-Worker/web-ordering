@@ -9,7 +9,7 @@
 --    The code is never written to whatsapp_inbound_events or any log; it exists here and in the reply.
 ALTER TABLE whatsapp_chat_states DROP CONSTRAINT whatsapp_chat_states_kind_check;
 ALTER TABLE whatsapp_chat_states ADD CONSTRAINT whatsapp_chat_states_kind_check
-  CHECK (kind IN ('pick_merchant_points', 'pick_merchant_vouchers', 'pick_merchant_redeem', 'pick_reward', 'confirm_redeem'));
+  CHECK (kind IN ('pick_merchant_points', 'pick_merchant_vouchers', 'pick_merchant_redeem', 'pick_reward', 'confirm_redeem', 'redeem_warned'));
 
 CREATE TABLE crm_wa_redeem_codes (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -130,6 +130,7 @@ describe.skipIf(!testDatabaseUrl)("TUKAR and LANJUT against PostgreSQL", () => {
     const customerId = await joined(kopi, number, 200);
     const sender = new Capture();
     for (const [i, pick] of ["1", "2"].entries()) {
+      if (i === 1) await say(number, "TUKAR", sender, minutes(i * 3 - 0.5)); // the warning, not the list
       await say(number, "TUKAR", sender, minutes(i * 3));
       await say(number, pick, sender, minutes(i * 3 + 1));
       await say(number, "LANJUT", sender, minutes(i * 3 + 2));
@@ -139,6 +140,26 @@ describe.skipIf(!testDatabaseUrl)("TUKAR and LANJUT against PostgreSQL", () => {
     expect(all[0].cancelled_at).not.toBeNull();
     expect(all[1].cancelled_at).toBeNull();
     expect(all.filter((c) => c.cancelled_at === null && c.used_at === null)).toHaveLength(1);
+  });
+
+  it("shows a live code first on TUKAR (Q-CRM-22, S20), and the rewards only on the second TUKAR", async () => {
+    const number = phone();
+    const customerId = await joined(kopi, number, 120);
+    const sender = new Capture();
+    await say(number, "TUKAR", sender, T0);
+    await say(number, "1", sender, minutes(1));
+    await say(number, "LANJUT", sender, minutes(2));
+    const [code] = await codes(kopi, customerId);
+    await say(number, "TUKAR", sender, minutes(5));
+    expect(sender.bodies[3]).toBe(`Kakak masih punya kode tukar *${code.code}*, berlaku sampai 10.17 (sisa 12 menit). Kode baru membatalkan kode ini. Balas TUKAR sekali lagi untuk lihat hadiah.`);
+    expect(sender.bodies[3]).not.toContain("Balas angka");
+    await say(number, "TUKAR", sender, minutes(6));
+    expect(sender.bodies[4]).toContain("Balas angka untuk memilih.");
+    // The warning is not a list: a number after it finds none, and the code is untouched.
+    await say(number, "TUKAR", sender, minutes(7));
+    await say(number, "LANJUT", sender, minutes(8));
+    expect(sender.bodies.at(-1)).toBe(`Kode *${code.code}* masih berlaku sampai 10.17. Tunjukkan di kasir.`);
+    expect((await codes(kopi, customerId)).filter((c) => c.cancelled_at === null)).toHaveLength(1);
   });
 
   it("does not let a lapsed or unasked LANJUT make a code, and a number from another sender has no list", async () => {

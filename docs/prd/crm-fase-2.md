@@ -188,7 +188,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c (#790) merged; bagian d1 (TUKAR, LANJUT, kode tukar) di PR #813 (terbuka), d2 (Counter) dan e (YA, struk) belum mulai |
+| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c (#790) merged; bagian d1 (TUKAR, LANJUT, kode tukar; TUKAR dengan kode aktif menampilkan peringatan dulu, Q-CRM-22) di PR #813 (terbuka), d2 (Counter) dan e (YA, struk) belum mulai |
 | Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head terbaru di PR: migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
 | Unit test | Ada di PR | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
 | Automation / E2E | Belum | - |

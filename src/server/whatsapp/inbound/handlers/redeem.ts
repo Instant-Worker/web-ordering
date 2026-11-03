@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { guestLoyalty, type GuestReward } from "@/server/crm/guest";
 import { senderNameForCustomer } from "@/server/crm/sender-names";
 import { stampRewardOnSale } from "@/server/crm-bridge";
-import { LIST_EXPIRED_REPLY, UNREGISTERED_REPLY, codeReply, codeStillValidReply, confirmRedeemReply, noListReply, noRewardsReply, pointsChangedReply, rewardListReply, stampRedeemReply, tooFewPointsReply } from "../replies";
+import { LIST_EXPIRED_REPLY, UNREGISTERED_REPLY, codeReply, codeStillValidReply, liveCodeWarningReply, confirmRedeemReply, noListReply, noRewardsReply, pointsChangedReply, rewardListReply, stampRedeemReply, tooFewPointsReply } from "../replies";
 import {
   MAX_MERCHANTS,
   REPLY_OPTIONS,
@@ -37,7 +37,7 @@ const MAX_REWARDS = 5;
 export const CODE_MINUTES = 15;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
-const REDEEM_KINDS = new Set(["pick_merchant_redeem", "pick_reward", "confirm_redeem"]);
+const REDEEM_KINDS = new Set(["pick_merchant_redeem", "pick_reward", "confirm_redeem", "redeem_warned"]);
 
 const minutesFrom = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000);
 
@@ -68,7 +68,7 @@ async function viewOf(ctx: Ctx, member: Member): Promise<View | null> {
 
 const lines = (rewards: readonly GuestReward[]) => rewards.map((r) => ({ name: r.name, cost: r.pointsCost }));
 
-async function setState(ctx: Ctx, kind: "pick_reward" | "confirm_redeem", options: string[]): Promise<void> {
+async function setState(ctx: Ctx, kind: "pick_reward" | "confirm_redeem" | "redeem_warned", options: string[]): Promise<void> {
   const { trx, channel, message, now } = ctx;
   const expires = minutesFrom(now, LIST_MINUTES);
   const json = JSON.stringify(options);
@@ -103,6 +103,16 @@ export async function answerRedeem(ctx: Ctx): Promise<Answer> {
   if (resolved.kind === "off") return silent("switch_off");
   if (resolved.kind === "unregistered") return say("unregistered", UNREGISTERED_REPLY);
   const { members } = resolved;
+  // A live code is shown first (Q-CRM-22, S20); a second TUKAR within the list's time opens the rewards.
+  const state = await ctx.trx.selectFrom("whatsapp_chat_states").select(["kind", "expires_at"]).where("channel_id", "=", ctx.channel.channelId).where("peer", "=", ctx.message.fromPhone).forUpdate().executeTakeFirst();
+  const warned = state?.kind === "redeem_warned" && state.expires_at.getTime() > ctx.now.getTime();
+  if (!warned) {
+    const live = await liveCode(ctx, members);
+    if (live) {
+      await setState(ctx, "redeem_warned", [live.merchantId]);
+      return say("redeem", liveCodeWarningReply(live.code, live.expiresAt, ctx.now), live.merchantId);
+    }
+  }
   if (members.length === 1) return rewardList(ctx, members[0], true);
   const text = await openList(ctx, members.slice(0, MAX_MERCHANTS), "pick_merchant_redeem");
   return say("pick_merchant", text);
@@ -123,7 +133,7 @@ export async function answerRewardNumber(ctx: Ctx, state: OpenState, value: numb
     const member = members.find((m) => m.merchantId === chosen);
     return member ? rewardList(ctx, member, true) : say("list_expired", LIST_EXPIRED_REPLY);
   }
-  if (state.kind === "confirm_redeem") return say("no_list", noListReply(REPLY_OPTIONS));
+  if (state.kind === "confirm_redeem" || state.kind === "redeem_warned") return say("no_list", noListReply(REPLY_OPTIONS));
   // pick_reward: [merchant, program, program, ...]
   const [merchantId, ...programIds] = options;
   const member = members.find((m) => m.merchantId === merchantId);
@@ -207,7 +217,7 @@ export async function answerContinue(ctx: Ctx): Promise<Answer> {
     if (!member || !options[1]) return say("list_expired", LIST_EXPIRED_REPLY);
     return createCode(ctx, member, options[1]);
   }
-  if (!state) {
+  if (!state || state.kind === "redeem_warned") {
     const live = await liveCode(ctx, resolved.members);
     if (live) return say("redeem_code", codeStillValidReply(live.code, live.expiresAt), live.merchantId);
   }

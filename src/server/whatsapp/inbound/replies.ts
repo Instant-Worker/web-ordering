@@ -140,4 +140,7 @@ export function codeReply(v: { code: string; reward: string; branch: string; unt
   return `Kode tukar Kakak: *${v.code}*. ${v.reward} di ${v.branch}. Berlaku 15 menit, sampai ${clockTime(v.until)}. Tunjukkan kode ini di kasir. Poin Kakak ${v.points}, berkurang ${v.cost} saat kode dipakai.`;
 }
 
+export const liveCodeWarningReply = (code: string, until: Date, now: Date) =>
+  `Kakak masih punya kode tukar *${code}*, berlaku sampai ${clockTime(until)} (sisa ${Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 60_000))} menit). Kode baru membatalkan kode ini. Balas TUKAR sekali lagi untuk lihat hadiah.`;
+
 export const codeStillValidReply = (code: string, until: Date) => `Kode *${code}* masih berlaku sampai ${clockTime(until)}. Tunjukkan di kasir.`;
