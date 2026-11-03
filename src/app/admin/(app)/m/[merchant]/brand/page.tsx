@@ -1,3 +1,4 @@
+import { distinctStoreNames } from "@/lib/stores/names";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { ImageIcon, Layers, Palette, Store, Trash2 } from "lucide-react";
@@ -55,6 +56,7 @@ export default async function BrandPage({
   const imageFields = (slot: string) => ({ slot, brandId: brand.brandId ?? "" });
   const href = (b: Brand) => (b.brandId ? `${base}?brand=${b.brandId}` : base);
   const brandOfStore = (storeId: string) => pairing.get(storeId) ?? null;
+  const storeNames = distinctStoreNames(stores);
   const storesOf = (b: Brand) => stores.filter((store) => brandOfStore(store.id) === b.brandId);
   const isMain = brand.brandId === null;
   const several = brands.length > 1;
@@ -226,7 +228,7 @@ export default async function BrandPage({
             {stores.map((store) => (
               <label key={store.id} className="studio-store-brand">
                 <span>
-                  <strong>{store.name}</strong>
+                  <strong>{storeNames.get(store.id)}</strong>
                   {!store.isActive && <small>Nonaktif</small>}
                 </span>
                 <select name={`store:${store.id}`} defaultValue={brandOfStore(store.id) ?? "main"} disabled={!editable}>

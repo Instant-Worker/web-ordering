@@ -1,5 +1,6 @@
 "use client";
 
+import { CrmToast } from "./CrmToast";
 import Link from "next/link";
 import { ResultMessage, useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useState, useTransition } from "react";
@@ -161,7 +162,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
         </section>
       )}
       {toast && (
-        <div className="crm-starter-toast" role="status" aria-live="polite">
+        <CrmToast>
           <span>{toast.text}</span>
           {toast.messages && <Link href={messagesHref}>Matikan</Link>}
           {toast.runId && (
@@ -169,7 +170,7 @@ export function StarterPack({ slug, card, settingsHref }: { slug: string; card: 
               Batalkan
             </button>
           )}
-        </div>
+        </CrmToast>
       )}
     </>
   );
