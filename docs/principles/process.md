@@ -41,10 +41,9 @@ A PR gabungan carries the work of several source PRs to `main` in one PR (issue 
 - **Majors.** Every major finding that reaches review gets a guard test in the same PR.
 - **Risky paths.** A payment or migration path may share a bundle with UI only when the goal is the same, and then the bundle stays under about 1,500 lines.
 - **Description.** The PR body lists "PR asal → yang harus terlihat": each source PR, and what QA should see on screen because of it.
-- **QA smoke before merge.**
-  - The bundle opens with the `do-not-merge` label.
-  - QA runs a 15–20 minute smoke on a local build of the PR head, on the touched screens only: open, fill, save, reload, and check that the value persisted.
-  - QA removes the label when the smoke passes.
+- **QA smoke after merge.** Since the owner decision (3 Nov 2026, #811), a bundle no longer opens with `do-not-merge` waiting for a quick QA test: `do-not-merge` is only for a PR intentionally held by the owner or Hermes, and there is no cap on the number of open PRs.
+  - QA runs the smoke on production right after the deploy, on the touched screens only: open, fill, save, reload, and check that the value persisted.
+  - Findings are recorded as issues, not used to block the merge.
   
   `Auto merge` already holds a PR labelled `do-not-merge` (`git.md` P4), so ADR-060's flow is unchanged.
 - **After merge.** QA tests the UI changes on production right after the deploy.
