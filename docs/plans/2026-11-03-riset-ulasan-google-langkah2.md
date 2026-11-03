@@ -22,13 +22,13 @@ No UI. Papan `crm-c6-ulasan` (Langkah 2, rancangan masa depan) ada di halaman CR
 | Biaya | Halaman batas tidak menyebut biaya atau harga untuk Business Profile APIs. Biaya nol adalah **ASUMSI** sampai Google mengonfirmasi tertulis. | limits |
 | Penyimpanan token dan data (PDP) | Token OAuth per merchant harus dienkripsi dan dibatasi ke merchant itu (D1, D6). Isi ulasan: "stored temporarily for no more than 30 calendar days", tidak boleh "manipulated or aggregated in any way". Berarti ulasan tidak boleh jadi riwayat jangka panjang atau dihitung rata-ratanya di Penilaian tamu; hanya cache dan tampilan. Nama reviewer adalah data pribadi (UU PDP): dasar hukum dan masa simpan **ASUMSI**, perlu telaah. | policies. PDP: **ASUMSI** |
 | Balasan otomatis / AI | Kami tidak boleh "automate or trigger review replies ... without the user's prior specific and express consent". Draf AI yang ditinjau dan dikirim owner satu per satu memenuhi syarat; balasan otomatis tidak. Pemberitahuan ke klien dalam 48 jam setelah perubahan atas akun mereka juga disyaratkan. | policies. Apakah satu persetujuan umum cukup: **ASUMSI** (anggap tidak) |
-| Imbalan dan review gating | Merchant tidak boleh "offer incentives" untuk ulasan, dan tidak boleh "discourage or prohibit negative reviews, or selectively solicit positive reviews from customers". Mengajak hanya tamu 4-5 melanggar bunyi kalimat terakhir. Ajakan yang mewakili "a genuine experience" tanpa imbalan boleh. | support.google.com/contributionpolicy/answer/7400114 |
+| Imbalan dan review gating | Merchant tidak boleh "offer incentives" untuk ulasan, dan tidak boleh "discourage or prohibit negative reviews, or selectively solicit positive reviews from customers". Mengajak hanya tamu 4-5 melanggar bunyi kalimat terakhir; karena itu bawaan Langkah 1 kini "semua yang menilai" (keputusan owner 3 Nov 2026, ADR-094) dan "4-5 saja" hanya pilihan per merchant dengan peringatan. Ajakan yang mewakili "a genuine experience" tanpa imbalan boleh. | support.google.com/contributionpolicy/answer/7400114 |
 | Dampak ke Penilaian tamu | Ulasan Google bersama penilaian internal berarti dua sumber dengan aturan simpan berbeda (30 hari vs tanpa batas); ulasan Google tidak boleh dihitung ke rata-rata nilai Servana. Kolom "Ajakan ulasan" (Langkah 1) tidak berubah. | Penalaran dari kebijakan; bukan klaim Google |
 
 ## Risiko
 
 1. **Persetujuan proyek** tidak di tangan kami, dan merchant tanpa GBP berumur 60 hari dan situs web terdaftar tidak memenuhi syarat; tanpa itu tidak ada integrasi. Satu proyek dipakai semua merchant, jadi pelanggaran satu merchant bisa mematikan semuanya.
-2. **Review gating pada Langkah 1** adalah risiko kebijakan yang sudah ada, terlepas dari API. Lihat ADR-094 dan pertanyaan ke owner.
+2. **Review gating pada Langkah 1** tetap risiko bila merchant memilih "4-5 saja", terlepas dari API. Bawaan sudah "semua" (ADR-094).
 3. **Penyimpanan 30 hari** bertabrakan dengan gagasan "kotak ulasan" yang permanen.
 4. **Dukungan:** token yang kedaluwarsa atau dicabut merchant harus ditangani (sambungkan ulang), seperti nomor WhatsApp terputus.
 
@@ -50,7 +50,7 @@ Tautan ulasan (Langkah 1) memberi nilai utama, ulasan bertambah, tanpa akses API
 
 1. Bangun, tunda, atau tetap tautan saja (rekomendasi: tunda).
 2. Telaah PDP untuk nama reviewer dan token.
-3. Putuskan "Ajak siapa" di Langkah 1 (kebijakan di atas).
+3. ("Ajak siapa" di Langkah 1 sudah diputuskan owner: semua.)
 4. Persetujuan tertulis PM CRM di issue #746 sebelum ada kode.
 
 ## Definition of Done
