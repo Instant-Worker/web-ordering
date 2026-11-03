@@ -52,6 +52,8 @@ export interface StaffInvite {
   createdAt: Date;
   expiresAt: Date;
   expired: boolean;
+  /** What happened to the email with the latest link; null when none was tried (invites from before #630c). */
+  emailStatus: "sent" | "failed" | "off" | null;
 }
 
 export interface StaffRole {
@@ -141,7 +143,7 @@ export async function listInvites(
   const rows = await db
     .selectFrom("staff_invites as i")
     .innerJoin("roles as r", "r.id", "i.role_id")
-    .select(["i.id", "i.email", "i.full_name", "i.role_id", "r.name as role_name", "i.store_ids", "i.created_at", "i.expires_at"])
+    .select(["i.id", "i.email", "i.full_name", "i.role_id", "r.name as role_name", "i.store_ids", "i.created_at", "i.expires_at", "i.email_status"])
     .where("i.merchant_id", "=", merchantId)
     .where("i.accepted_at", "is", null)
     .where("i.revoked_at", "is", null)
@@ -158,6 +160,7 @@ export async function listInvites(
     createdAt: new Date(r.created_at),
     expiresAt: new Date(r.expires_at),
     expired: new Date(r.expires_at) <= now,
+    emailStatus: r.email_status as StaffInvite["emailStatus"],
   }));
 }
 
@@ -397,7 +400,7 @@ export async function createInvite(db: Kysely<DB>, actor: Actor, input: InviteIn
       role: role.name,
       store_ids: storeIds,
     });
-    return { inviteId: invite.id, token, expiresAt };
+    return { inviteId: invite.id, token, expiresAt, email: input.email, fullName: input.fullName };
   });
 }
 
@@ -427,12 +430,33 @@ export async function renewInvite(db: Kysely<DB>, actor: Actor, inviteId: string
     const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
     await trx
       .updateTable("staff_invites")
-      .set({ token_hash: hashSessionToken(token), expires_at: expiresAt })
+      // The new link has not been emailed yet.
+      .set({ token_hash: hashSessionToken(token), expires_at: expiresAt, email_status: null, emailed_at: null })
       .where("id", "=", invite.id)
       .execute();
     await audit(trx, actor, "staff_invites", invite.id, { expires_at: invite.expires_at }, { expires_at: expiresAt, renewed: true });
-    return { token, expiresAt };
+    return { inviteId: invite.id, token, expiresAt, email: invite.email, fullName: invite.full_name };
   });
+}
+
+/** Notes what happened to the email with an invite's latest link. Only this merchant's open invite, and only for the link that was sent. */
+export async function recordInviteEmail(
+  db: Db,
+  merchantId: string,
+  inviteId: string,
+  tokenHash: string,
+  status: "sent" | "failed" | "off",
+  now: Date,
+): Promise<void> {
+  await db
+    .updateTable("staff_invites")
+    .set({ email_status: status, emailed_at: now })
+    .where("id", "=", inviteId)
+    .where("merchant_id", "=", merchantId)
+    .where("token_hash", "=", tokenHash)
+    .where("accepted_at", "is", null)
+    .where("revoked_at", "is", null)
+    .execute();
 }
 
 export async function revokeInvite(db: Kysely<DB>, actor: Actor, inviteId: string, now = new Date()): Promise<void> {
