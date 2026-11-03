@@ -219,7 +219,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian c |
-| Progres kode | Belum | Migrasi indikatif 0120 dan 0121 (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`). **Jalur uang dan poin.** |
+| Progres kode | Belum | Migrasi indikatif 0120 sampai 0122 (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`). **Jalur uang dan poin.** |
 | Unit test | Belum | Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19, menunggu kode. |
