@@ -283,6 +283,39 @@ describe("form fields", () => {
     expect(scanFormFields("Rows.tsx", fixture)).toMatchObject([{ kind: "name", value: "qty", line: 6, firstLine: 5 }]);
   });
 
+  it("still compares visible fields of two sibling lists inside one outer row (#532)", () => {
+    const fixture = `
+      export function Rows({ rows, a, b }: { rows: { id: string }[]; a: string[]; b: string[] }) {
+        return (
+          <form>
+            {rows.map((r) => (
+              <div key={r.id}>
+                {a.map((v) => <input key={v} name="qty" />)}
+                {b.map((w) => <input key={w} name="qty" />)}
+              </div>
+            ))}
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Rows.tsx", fixture)).toMatchObject([{ kind: "name", value: "qty", line: 8, firstLine: 7 }]);
+    // The hidden per-row shapes the outer exception was written for stay free.
+    const hidden = fixture.replaceAll('<input key={v} name="qty" />', '<input key={v} type="hidden" name="qty" />').replaceAll('<input key={w} name="qty" />', '<input key={w} type="hidden" name="qty" />');
+    expect(scanFormFields("Rows.tsx", hidden)).toEqual([]);
+  });
+
+  it("reports a select with multiple written as an empty string (#532)", () => {
+    const fixture = `
+      export function Size() {
+        return (
+          <form>
+            <select name="size" multiple=""><option>s</option></select>
+            <select name="size"><option>l</option></select>
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Size.tsx", fixture)).toMatchObject([{ kind: "name", value: "size", line: 6, firstLine: 5 }]);
+  });
+
   it("does not take the allow marker written as visible text (#532)", () => {
     expect(hasAllowReason("<p>// form-fields-allow alasan</p>")).toBe(false);
     expect(hasAllowReason("<p>{/* form-fields-allow alasan */}</p>")).toBe(true);
@@ -298,6 +331,16 @@ describe("form fields", () => {
         );
       }`;
     expect(scanFormFields("Text.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
+    const attribute = `
+      export function Text() {
+        return (
+          <form>
+            <input name="q" />
+            <p title="a>b">// form-fields-allow alasan</p><input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Text.tsx", attribute)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
   });
 
   it("does not take the allow marker written as visible text on its own line (#722 review)", () => {
