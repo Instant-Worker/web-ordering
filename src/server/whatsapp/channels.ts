@@ -1,5 +1,4 @@
-import "server-only";
-import type { Kysely } from "kysely";
+import { sql, type Kysely, type RawBuilder } from "kysely";
 import { openWaConfig, type OpenWaConfig } from "@/server/crm/providers/openwa";
 import type { DB } from "@/server/db/types";
 
@@ -52,4 +51,31 @@ export async function resolveChannel(db: Kysely<DB>, sessionId: string, env: Env
     config: { ...base, sessionId: row.session_id },
     senderKey: row.session_id,
   };
+}
+
+/**
+ * SQL for "the merchant's own number can send now" (ADR-091): a connected channel whose session has
+ * not dropped. `merchantColumn` is the merchant id column of the query it goes into, such as
+ * `m.merchant_id`. The promo turn, the expiry rule and the sender picker all ask this one question.
+ */
+export function ownNumberUp(merchantColumn: string, now: Date): RawBuilder<boolean> {
+  return sql<boolean>`EXISTS (SELECT 1 FROM whatsapp_channels own_wc WHERE own_wc.merchant_id = ${sql.ref(merchantColumn)} AND own_wc.state = 'connected'
+    AND NOT EXISTS (SELECT 1 FROM crm_whatsapp_senders s WHERE s.sender_key = own_wc.session_id AND s.paused_reason = 'session_down' AND s.paused_until > ${now}))`;
+}
+
+/** The merchants' own numbers that can send now, one row each. */
+export async function upOwnChannels(db: Kysely<DB>, now: Date): Promise<{ id: string; merchantId: string; sessionId: string }[]> {
+  const rows = await db
+    .selectFrom("whatsapp_channels as wc")
+    .select(["wc.id", "wc.merchant_id", "wc.session_id"])
+    .where("wc.merchant_id", "is not", null)
+    .where(ownNumberUp("wc.merchant_id", now))
+    .orderBy("wc.merchant_id")
+    .execute();
+  return rows.map((r) => ({ id: r.id, merchantId: r.merchant_id!, sessionId: r.session_id }));
+}
+
+/** The shared number's row, if it has one: rows are made when the number is first used. */
+export function sharedChannelRow(db: Kysely<DB>, sessionId: string) {
+  return db.selectFrom("whatsapp_channels").select(["id", "state"]).where("merchant_id", "is", null).where("session_id", "=", sessionId).executeTakeFirst();
 }

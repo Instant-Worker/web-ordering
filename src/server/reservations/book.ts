@@ -11,6 +11,7 @@ import { captureServerError } from "@/server/telemetry/posthog";
 import { reservationConfirmation } from "./messages";
 import { fromRow, readReservationHours, SETTINGS_COLUMNS, type ReservationSettings } from "./settings";
 import { bookingDates, cancelUntil, freeTimes, slotTimes, type SeatTable } from "./slots";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 
 /*
  * Guests booking a table from Servana Order (ADR-046). The page and the booking ask `timesFor` the same
@@ -400,7 +401,9 @@ export async function bookReservation(db: Kysely<DB>, merchantSlug: string, inpu
   if (result.created && options.sender) {
     const link = options.link?.(token) ?? null;
     try {
-      await options.sender.send({
+      const chosen = await chooseSender(db, { merchantId: result.merchantId, purpose: "transactional", kind: "reservation", now }, { shared: { sender: options.sender, guard: null } });
+      if (!chosen.ok) throw new Error("no connected WhatsApp number");
+      await chosen.sender.send({
         id: result.id,
         channel: "whatsapp",
         to: row.guest_phone,

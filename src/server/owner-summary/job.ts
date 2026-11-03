@@ -10,6 +10,7 @@ import {
 } from "@/lib/owner-summary/content";
 import { dueBusinessDate } from "@/lib/owner-summary/schedule";
 import { ProviderError, ProviderNotConfigured, senderModes, type MessageSender, type ProviderLog, type SendResult } from "@/server/crm/messaging";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { crmDb } from "@/server/crm/db";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import type { DB } from "@/server/db/types";
@@ -199,7 +200,7 @@ export async function dispatchOwnerSummaryMessages(
   const due = await db.transaction().execute(async (trx) => {
     let query = trx
       .selectFrom("owner_summary_messages")
-      .select(["id", "kind", "to_phone", "body", "variables", "attempts"])
+      .select(["id", "merchant_id", "kind", "to_phone", "body", "variables", "attempts"])
       .where("status", "=", "queued")
       .where("send_after", "<=", now)
       .orderBy("send_after")
@@ -222,12 +223,16 @@ export async function dispatchOwnerSummaryMessages(
     const variables = storedVariables(message.variables);
     const order = message.kind === "consent" ? CONSENT_TEMPLATE_VARIABLES : SUMMARY_TEMPLATE_VARIABLES;
     let sent: SendResult;
+    let numberGuard = guard;
     try {
       // OpenWA sends the rendered text and needs no approved template (ADR-073 as amended), so there is
       // no template to wait for: the message goes as soon as its variables are filled.
       const empty = order.find((key) => !variables[key]?.trim());
       if (empty) throw new ProviderNotConfigured(`Isi {{${empty}}} kosong; pesan menunggu sampai bisa diisi.`);
-      sent = await sender.send({
+      const chosen = await chooseSender(db, { merchantId: message.merchant_id, purpose: "transactional", kind: "summary", now }, { shared: { sender, guard }, env });
+      if (!chosen.ok) throw new ProviderNotConfigured("WhatsApp belum tersambung. Pesan menunggu sampai nomor pengirim tersambung.");
+      numberGuard = chosen.guard;
+      sent = await chosen.sender.send({
         id: message.id,
         channel: "whatsapp",
         to: message.to_phone,
@@ -237,10 +242,10 @@ export async function dispatchOwnerSummaryMessages(
         // No provider template and no numbered parameters: OpenWA sends the rendered text.
         variables,
       });
-      if (guard) await recordWhatsAppOutcome(crmDb(db), guard, "sent", now);
+      if (numberGuard) await recordWhatsAppOutcome(crmDb(db), numberGuard, "sent", now);
     } catch (error) {
-      if (guard && !(error instanceof ProviderNotConfigured)) {
-        await recordWhatsAppOutcome(crmDb(db), guard, "failed", now);
+      if (numberGuard && !(error instanceof ProviderNotConfigured)) {
+        await recordWhatsAppOutcome(crmDb(db), numberGuard, "failed", now);
       }
       if (error instanceof ProviderNotConfigured) {
         await db

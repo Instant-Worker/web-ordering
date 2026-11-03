@@ -50,8 +50,9 @@ import { AutomationSwitches } from "../_ui/AutomationSwitches";
 import { AutomationMessages, CampaignChannels } from "../_ui/AutomationMessages";
 import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
-import { CHANNEL_NAME, bothResultLine, campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
+import { CHANNEL_NAME, SHARED_NUMBER_NOTE, bothResultLine, campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
+import { numberView } from "@/server/whatsapp/choose-sender";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine, subjectReplacedNotes } from "../_ui/format";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
@@ -161,6 +162,7 @@ function CampaignRow({
   senderReady,
   gate,
   emailHours,
+  via,
   index,
 }: {
   slug: string;
@@ -172,11 +174,12 @@ function CampaignRow({
   senderReady: boolean;
   gate: PromoGate | null;
   emailHours: EmailHoursView;
+  via: "merchant" | "shared" | null;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, senderReady, gate, emailHours);
+  const status = campaignStatus(campaign, senderReady, gate, emailHours, via);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
@@ -308,6 +311,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
+  const numbers = await numberView(getDb(), merchantId, new Date());
   const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause, autoMessages] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
@@ -316,7 +320,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listVoucherPrograms(crm, merchantId, storeScope),
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
     // In the branches' own time, as the dispatcher sends (Hermes on #576).
-    merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones), emailSendHours(new Date(), zones)] as const),
+    merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones, process.env, numbers.senderKey), emailSendHours(new Date(), zones)] as const),
     // Automatic emails wait with the merchant's email promos (#678, ADR-084); Pesan otomatis says so.
     emailPromoPaused(crm, merchantId, new Date()),
     // Customers of every store, so staff limited to some stores do not see who got what.
@@ -436,6 +440,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             </div>
           </details>
         )}
+        {numbers.fellBack && <p className="crm-hint">{SHARED_NUMBER_NOTE}</p>}
         {campaigns.length === 0 ? (
           <EmptyCard
             title="Belum ada promo"
@@ -443,7 +448,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             canAct={canSend}
           />
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={c.both ? modes.whatsapp !== "off" || modes.email !== "off" : modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={c.both ? modes.whatsapp !== "off" || modes.email !== "off" : modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} via={numbers.via} index={i} />)
         )}
       </section>
 

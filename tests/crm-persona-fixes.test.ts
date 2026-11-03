@@ -176,7 +176,7 @@ describe("honest copy (#544 points 7 to 10)", () => {
     const give = read(`${CRM_UI}/_ui/GiveVoucher.tsx`);
     expect(give).toContain('"Voucher tersimpan. Tamu bisa memakainya setelah WhatsApp tersambung."');
     expect(give).toContain("guestCanUse ? GIVEN : GIVEN_WAITING");
-    expect(read(`${CRM_UI}/customers/[customerId]/page.tsx`)).toContain("guestCanUse={otpSendingAvailable()}");
+    expect(read(`${CRM_UI}/customers/[customerId]/page.tsx`)).toContain("guestCanUse={(await numberView(getDb(), access.merchantId, new Date())).via !== null}");
   });
 
   it("reads the points badge from the saved programme, and folds Hadiah lainnya", () => {

@@ -133,6 +133,8 @@ describe("CRM screen vocabulary (#400, spec §5)", () => {
       for (const file of statSync(root).isDirectory() ? files(root) : [root]) {
         for (const { line, text } of visibleText(file, SERVER_ROOTS.includes(root))) {
           for (const { word, use } of RETIRED) {
+            // The owner's label for a disconnected number, word for word from the design (D13, 3 Nov): "toko" stays.
+            if (text.includes("Nomor WhatsApp toko terputus")) continue;
             if (word.test(text)) hits.push(`${path.relative(".", file)}:${line} "${text.trim().slice(0, 80)}" → ${use}`);
           }
         }

@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import type { Kysely, Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import type { HttpTransport } from "@/server/crm/providers/http";
 import { openWaConfig } from "@/server/crm/providers/openwa";
 import {
@@ -24,6 +24,7 @@ import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { isLocked, parseActivation } from "@/server/owner-summary/activation";
 import { phoneResendState } from "@/server/owner-summary/settings";
+import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 
 type Env = Record<string, string | undefined>;
@@ -94,13 +95,14 @@ export async function handleOpenWaInbound(
   if (!isRecord(body) || body.event !== "message.received") return { status: 200, outcome: "ignored" };
   const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim().slice(0, 200) : "";
   const channel = sessionId ? await resolveChannel(db, sessionId, env) : null;
-  return routeMessage(db, channel, { body, raw: request.raw }, { now, replyDeps, transport, maxAgeMs });
+  return routeMessage(db, channel, { body, raw: request.raw }, { now, replyDeps, transport, env, maxAgeMs });
 }
 
 interface RouteOptions {
   now: Date;
   replyDeps?: StopReplyDeps;
   transport?: HttpTransport;
+  env?: Env;
   maxAgeMs: number;
 }
 
@@ -125,7 +127,7 @@ async function insertEvent(q: Kysely<DB> | Transaction<DB>, row: EventRow, outco
       channel_id: row.channelId,
       received_at: row.now,
     })
-    .onConflict((oc) => oc.columns(["provider", "provider_message_id"]).doNothing())
+    .onConflict((oc) => oc.expression(sql`provider, provider_message_id, (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid))`).doNothing())
     .returning("id")
     .executeTakeFirst();
   return event?.id;
@@ -153,6 +155,8 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   if (!row.message && !lid) return end("unrecognised");
   // Our own sends, echoed back, never count as a guest. OpenWA sends no `direction` (#596), so only `fromMe` or an outgoing one vetoes.
   if (data.fromMe === true || data.direction === "outgoing") return end("not_customer");
+  // A blocked or never-scanned number is not read (QA F3 on #761); BERHENTI is still applied, as a guest's right, and answered from the other number.
+  if ((channel.state === "blocked" || channel.state === "pending") && !stopFamily) return end("ignored");
   if (!openWaDirectTextChat(body) || (row.message && row.message.fromPhone === channel.phone)) return end("ignored");
 
   // A signed body can be captured and sent again; the age stops it. Withdrawing consent is safe to repeat, so it is still applied, but not answered.
@@ -161,7 +165,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   if (stale && !stopFamily) return end("stale");
 
   // A resend must not spend the sender's rate; the unique key still decides at the insert below.
-  const seen = await db.selectFrom("whatsapp_inbound_events").select("id").where("provider", "=", "openwa").where("provider_message_id", "=", row.providerMessageId).executeTakeFirst();
+  const seen = await db.selectFrom("whatsapp_inbound_events").select("id").where("provider", "=", "openwa").where("provider_message_id", "=", row.providerMessageId).where(sql<boolean>`channel_id IS NOT DISTINCT FROM ${row.channelId}`).executeTakeFirst();
   if (seen) return { status: 200, outcome: "duplicate" };
 
   // Counted per (channel, sender) before a LID is looked up, so a flood from LIDs does not each wait for OpenWA.
@@ -196,10 +200,11 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
     const replyText = decided.stopAll && deps ? STOP_ALL_REPLY : stopped.length && deps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, deps.senderNames)) : null;
     return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText ? { id, to: message.fromPhone, text: replyText, key: decided.stopAll ? "stop_all" : "stop" } : null };
   });
-  // A merchant's own number is answered through the sender picker (ADR-091, next part); until then only the shared number replies.
   if (!recorded.reply || !options.replyDeps) return recorded.result;
-  const sender = channel.scope.kind === "shared" ? options.replyDeps.sender : null;
-  const status = await sendStopReply(sender, recorded.reply);
+  // The answer goes back on the number the guest wrote to when it is up, else on Servana's (ADR-091).
+  const merchantId = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
+  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "keyword_reply", now, replyTo: channel.channelId }, { shared: { sender: options.replyDeps.sender, guard: null }, env: options.env, transport: options.transport });
+  const status = await sendStopReply(chosen.ok ? chosen.sender : null, recorded.reply);
   await db.updateTable("whatsapp_inbound_events").set({ reply_key: recorded.reply.key, reply_status: status }).where("id", "=", recorded.reply.id).execute();
   return { ...recorded.result, reply: status };
 }
