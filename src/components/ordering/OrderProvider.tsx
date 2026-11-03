@@ -449,7 +449,7 @@ export function OrderProvider({
       }
     }
     return result;
-  }, [cart, cartKey, entry.storeId, entry.table?.id, tenant.serviceModes, tenant.slug, voucherCode]);
+  }, [cart, cartKey, entry.modeId, entry.storeId, entry.table?.id, tenant.serviceModes, tenant.slug, voucherCode]);
 
   const clearPlacedOrder = useCallback(() => setPlacedOrder(null), []);
 
