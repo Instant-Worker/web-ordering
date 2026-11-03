@@ -423,7 +423,7 @@ Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068,
 
 ## 11. Progres saat ini (3 Nov 2026)
 
-### Penghentian sementara (dicabut 28 Okt 2026)
+### Penghentian sementara (dicabut 28 Okt dan 3 Nov 2026)
 
 Owner meminta "stop dulu" pada 21 Okt 2026 22:40 UTC. Sejak itu tidak ada push, merge, deploy, atau PR baru untuk kode. Yang dikerjakan sejak 27 Okt hanya dokumen ini dan dua cabang WIP. Owner mencabut penghentian itu pada 28 Okt 2026 09:10 UTC, jadi #609 dan #610 dilanjutkan dan keduanya sudah digabung (28 Okt 2026). #610 dilanjutkan dari cabang WIP (digabung ke cabang PR dengan merge).
 
