@@ -347,7 +347,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR terbuka, menunggu QA |
+| Status keseluruhan | Berjalan | PR terbuka, 3 temuan kecil dari smoke #768 |
 | Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), terbuka, head terbaru di PR: `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
 | Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (DB nyata), `crm-promo-remaining-dom.test.ts`; jumlah tes dan hasil suite penuh di PR. |
 | Automation / E2E | Belum | Tidak ada. |
