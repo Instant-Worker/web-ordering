@@ -27,11 +27,12 @@ No UI. Papan `crm-c6-ulasan` (Langkah 2, rancangan masa depan) ada di halaman CR
 
 ## Risiko
 
-1. **Persetujuan proyek** tidak di tangan kami, dan merchant tanpa GBP berumur 60 hari dan situs web terdaftar tidak memenuhi syarat; tanpa itu tidak ada integrasi. Satu proyek dipakai semua merchant (pola yang dibolehkan untuk pemakaian otomatis oleh kami sendiri, lihat catatan "Automated use" di atas; merchant tetap login sendiri), jadi pelanggaran satu merchant bisa mematikan semuanya.
+1. **Persetujuan proyek** tidak di tangan kami, dan merchant tanpa GBP berumur 60 hari dan situs web terdaftar tidak memenuhi syarat; tanpa itu tidak ada integrasi. Satu proyek dipakai semua merchant (**ASUMSI** bahwa satu proyek Servana boleh melayani semua merchant; belum terbukti, lihat dua kalimat di bawah), jadi pelanggaran satu merchant bisa mematikan semuanya.
 2. **Review gating pada Langkah 1** tetap risiko bila merchant memilih "4-5 saja", terlepas dari API. Bawaan menjadi "semua" setelah #778 merge (ADR-094).
-3. **Pemberitahuan 48 jam.** Perubahan apa pun atas akun klien (contoh di policies: menambah manager baru) wajib diberitahukan ke klien dalam 48 jam: "provide notice to the end-client of the change within 48 hours after the change is made." Tidak berlaku untuk membalas ulasan; berlaku bila nanti Servana menambah manager atau memutus akun.
-4. **Penyimpanan 30 hari** bertabrakan dengan gagasan "kotak ulasan" yang permanen.
-5. **Dukungan:** token yang kedaluwarsa atau dicabut merchant harus ditangani (sambungkan ulang), seperti nomor WhatsApp terputus.
+3. **Satu proyek untuk semua merchant: ASUMSI, bertentangan di permukaan.** Policies, bagian "Automated use of your Business Profile project", menyatakan: "Any automatic or programmatic use of Business Profile by agencies or end-clients requires them to use their own Business Profile project." Bagian "Supplemental Business Profile projects" (di bawah "Prohibited practices") menyatakan: "If you provide the Business Profile APIs to end-clients or other third-party clients, you cannot require them to apply for their own Business Profile project" (kalimat lanjutannya: Google menolak permohonan proyek tambahan dari klien akhir). Catatan "This policy doesn't restrict your own use" melindungi pemakaian oleh kami sendiri, tetapi apakah Servana, yang bertindak atas nama merchant lewat login OAuth mereka, dihitung "pemakaian sendiri" atau "pemakaian oleh klien akhir" tidak dijawab halaman itu. **Harus dipastikan ke Google secara tertulis sebelum Langkah 2 dibangun.**
+4. **Pemberitahuan 48 jam.** Perubahan apa pun atas akun klien (contoh di policies: menambah manager baru) wajib diberitahukan ke klien dalam 48 jam: "provide notice to the end-client of the change within 48 hours after the change is made." Tidak berlaku untuk membalas ulasan; berlaku bila nanti Servana menambah manager atau memutus akun.
+5. **Penyimpanan 30 hari** bertabrakan dengan gagasan "kotak ulasan" yang permanen.
+6. **Dukungan:** token yang kedaluwarsa atau dicabut merchant harus ditangani (sambungkan ulang), seperti nomor WhatsApp terputus.
 
 ## Alternatif yang sudah ada
 
