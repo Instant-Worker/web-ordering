@@ -1,0 +1,34 @@
+import type { ReconReason, ReconStatus } from "./level1";
+
+/** Plain words for staff, no accounting terms (R-REK, design of Fase 2). */
+export const STATUS_TEXT: Record<ReconStatus, string> = {
+  cocok: "Cocok",
+  selisih_jumlah: "Selisih",
+  perlu_dicek: "Perlu dicek",
+  refund_chargeback: "Dikembalikan",
+};
+
+export const STATUS_TONE: Record<ReconStatus, "good" | "bad" | "warn" | "accent"> = {
+  cocok: "good",
+  selisih_jumlah: "bad",
+  perlu_dicek: "warn",
+  refund_chargeback: "accent",
+};
+
+/** One sentence per row; the database keeps only the reason code. `rp` formats whole rupiah. */
+export function reasonSentence(row: { reason: ReconReason; amount: number; actual: number | null; diff: number }, rp: (n: number) => string): string {
+  switch (row.reason) {
+    case "sesuai":
+      return "Jumlah di notifikasi Midtrans sama dengan pesanan.";
+    case "jumlah_beda":
+      return `Pesanan ${rp(row.amount)}, Midtrans mencatat ${rp(row.actual ?? 0)}. Selisih ${rp(Math.abs(row.diff))}.`;
+    case "jumlah_tidak_terbaca":
+      return "Ada notifikasi Midtrans, tetapi jumlahnya tidak bisa dibaca.";
+    case "tanpa_notifikasi":
+      return "Pesanan tercatat lunas, tetapi tidak ada notifikasi pembayaran Midtrans yang tersimpan untuknya.";
+    case "refund_berhasil":
+      return "Ada pengembalian dana yang berhasil untuk pembayaran ini.";
+    case "status_refund_midtrans":
+      return "Midtrans mencatat pengembalian dana atau chargeback untuk pembayaran ini.";
+  }
+}
