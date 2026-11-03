@@ -88,6 +88,17 @@ describe("guest price range", () => {
     expect(priceRange(1_000, [noCup])).toEqual({ min: 0, max: 1_000 });
   });
 
+  it("counts an option taken more than once, up to the group's maximum (#526)", () => {
+    const extra = { minSelect: 0, maxSelect: 3, options: [{ priceDelta: 5_000, maxQty: 2 }, { priceDelta: 1_500, maxQty: 3 }] };
+    // Three picks at most: the dearest option twice and the next once.
+    expect(priceRange(20_000, [extra])).toEqual({ min: 20_000, max: 31_500 });
+    const once = { minSelect: 0, maxSelect: 3, options: [{ priceDelta: 5_000 }, { priceDelta: 1_500 }] };
+    expect(priceRange(20_000, [once])).toEqual({ min: 20_000, max: 26_500 });
+    // A required group of two can be filled with the same cheap option twice.
+    const required = { minSelect: 2, maxSelect: 2, options: [{ priceDelta: 1_000, maxQty: 2 }, { priceDelta: 4_000 }] };
+    expect(priceRange(10_000, [required])).toEqual({ min: 12_000, max: 15_000 });
+  });
+
   it("does not ask for more picks than a group has options", () => {
     const short = { minSelect: 3, maxSelect: 3, options: [{ priceDelta: 2_000 }] };
     expect(priceRange(10_000, [short])).toEqual({ min: 12_000, max: 12_000 });

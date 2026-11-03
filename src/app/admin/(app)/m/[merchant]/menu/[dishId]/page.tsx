@@ -105,6 +105,8 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
         name: option.childName,
         nameEn: option.childNameEn,
         priceDelta: option.priceDelta,
+        isDefault: option.isDefault,
+        maxQty: option.maxQty,
         isActive: option.childIsActive,
         // The option's own groups, from level 2, as guests would get them (#364).
         below: belowOption(option.childDishId, rows),

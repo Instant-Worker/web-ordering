@@ -728,7 +728,8 @@
 .crm-voucher[data-status="used"],
 .crm-voucher[data-status="expired"],
 .crm-voucher[data-status="void"] {
-  opacity: 0.6;
+  /* Muted colour, not opacity: fading the row put its text under 4.5:1 (#725). */
+  color: var(--crm-muted);
   background: var(--crm-soft);
   border-color: var(--crm-line);
 }
@@ -1364,7 +1365,7 @@
   color: #fff;
   background: var(--studio-ink, #1d1c1a);
   border-radius: 16px;
-  box-shadow: var(--crm-shadow);
+  box-shadow: var(--studio-shadow-md, 0 6px 18px -8px rgb(29 28 26 / 22%), 0 1px 2px rgb(29 28 26 / 6%));
   transform: translateX(-50%);
 }
 
@@ -1475,7 +1476,7 @@
   color: #fff;
   background: var(--studio-ink, #1d1c1a);
   border-radius: 16px;
-  box-shadow: var(--studio-shadow-lg, var(--crm-shadow));
+  box-shadow: var(--studio-shadow-lg, 0 18px 40px -16px rgb(29 28 26 / 30%));
   transform: translateX(-50%);
 }
 

@@ -237,6 +237,98 @@ describe("form fields", () => {
     expect(hasAllowReason('<input name="q" /> {/* form-fields-allow alasan */}')).toBe(true);
   });
 
+  it("frees a name only for a bare or {true} multiple on a select (#532)", () => {
+    const dynamic = `
+      export function Size({ multi }: { multi: boolean }) {
+        return (
+          <form>
+            <select name="size" multiple={multi}><option>s</option></select>
+            <select name="size"><option>l</option></select>
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Size.tsx", dynamic)).toMatchObject([{ kind: "name", value: "size", line: 6, firstLine: 5 }]);
+    const inputs = `
+      export function Files() {
+        return (
+          <form>
+            <input name="file" type="file" multiple />
+            <input name="file" type="file" multiple />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Files.tsx", inputs)).toMatchObject([{ kind: "name", value: "file", line: 6, firstLine: 5 }]);
+    const literal = `
+      export function Tags() {
+        return (
+          <form>
+            <select name="tags" multiple={true}><option>a</option></select>
+            <select name="tags" multiple={true}><option>b</option></select>
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Tags.tsx", literal)).toEqual([]);
+  });
+
+  it("compares visible fields of two different .map() lists (#532)", () => {
+    const fixture = `
+      export function Rows({ a, b }: { a: string[]; b: string[] }) {
+        return (
+          <form>
+            {a.map((v) => <input key={v} name="qty" />)}
+            {b.map((v) => <input key={v} name="qty" />)}
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Rows.tsx", fixture)).toMatchObject([{ kind: "name", value: "qty", line: 6, firstLine: 5 }]);
+  });
+
+  it("does not take the allow marker written as visible text (#532)", () => {
+    expect(hasAllowReason("<p>// form-fields-allow alasan</p>")).toBe(false);
+    expect(hasAllowReason("<p>{/* form-fields-allow alasan */}</p>")).toBe(true);
+    expect(hasAllowReason("<span>{/* form-fields-allow alasan */}</span>")).toBe(true);
+    expect(hasAllowReason("const f = () => // form-fields-allow alasan")).toBe(true);
+    const fixture = `
+      export function Text() {
+        return (
+          <form>
+            <input name="q" />
+            <p>// form-fields-allow alasan</p><input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Text.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 6, firstLine: 5 }]);
+  });
+
+  it("does not take the allow marker written as visible text on its own line (#722 review)", () => {
+    const wrapped = `
+      export function Cell() {
+        return (
+          <form>
+            <input name="q" />
+            <td>
+              // form-fields-allow alasan
+              <input name="q" />
+            </td>
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Cell.tsx", wrapped)).toMatchObject([{ kind: "name", value: "q", line: 8, firstLine: 5 }]);
+    // A real comment on its own line, and a reason that mentions a closing tag, still count.
+    const comment = `
+      export function Cell() {
+        return (
+          <form>
+            <input name="q" />
+            {/* form-fields-allow ditutup oleh </td> di templat lama */}
+            <input name="q" />
+          </form>
+        );
+      }`;
+    expect(scanFormFields("Cell.tsx", comment)).toEqual([]);
+    expect(hasAllowReason("// form-fields-allow ditutup oleh </td>")).toBe(true);
+  });
+
   it("allows the shapes the repo relies on (ConsentButtons, PerformanceCard, OrderControls)", () => {
     // ConsentButtons: two submit buttons answer one question under one name.
     const consent = `

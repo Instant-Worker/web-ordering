@@ -294,7 +294,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.after).toContain("Butter Croissant: tidak dijual di cabang ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
-    expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (dihapus dari toko ini)");
+    expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (aturan khusus cabang ini dihapus)");
     expect(prices.before).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp6.000 (harga semua toko)");
     expect(prices.after).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp7.000");
 
@@ -477,7 +477,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     const preview = await duplicate.previewStoreCopy(db, owner, all, request(["settings"], tebet, rspi), now);
     const settings = group(preview, "settings");
     expect(settings.before).toContain("Jumlah maksimal per item: 5");
-    expect(settings.after).toContain("Jumlah maksimal per item: ikut semua toko (20) (dihapus dari toko ini)");
+    expect(settings.after).toContain("Jumlah maksimal per item: ikut semua toko (20) (aturan khusus cabang ini dihapus)");
     expect(settings.after).toContain("Batas waktu bayar: 45 menit");
     await duplicate.copyStoreConfig(db, owner, all, { ...request(["settings"], tebet, rspi), fingerprint: preview.fingerprint }, now);
     expect((await config.getStoreSettings(db, owner.merchantId, rspi)).overrides).not.toHaveProperty("max_qty_per_item");
@@ -728,7 +728,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
       await setCharge(a);
       await db.insertInto("charge_rules").values({ merchant_id: owner.merchantId, store_id: b, type: "tax", code: "lain", name: "Lain", sequence: 50, base: "subtotal", rate: "1" }).execute();
       const replaced = await preview("charges");
-      expect(replaced.after).toContain("Lain (lain): ikut aturan semua toko (dihapus dari toko ini)");
+      expect(replaced.after).toContain("Lain (lain): ikut aturan semua toko (aturan khusus cabang ini dihapus)");
       await copy(owner, all, request(["charges"], a, b));
       expect(await ruleOf(b, "lain")).toBeUndefined();
     });

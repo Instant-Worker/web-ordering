@@ -263,7 +263,7 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
-    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1, datesDiffer: false });
   });
 
   it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
@@ -271,6 +271,8 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T20:30:00Z`));
     // Tebet's sale of TODAY counts, although Canggu, listed first, has moved on.
     expect(home?.today).toMatchObject({ orders: 1, net: 500000 });
+    // No single date describes that total, so the card's link must not claim one (#262).
+    expect(home?.today.datesDiffer).toBe(true);
   });
 
   it("reads each store's week on its own business date when the stores' days differ (#140)", async () => {

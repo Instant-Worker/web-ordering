@@ -28,6 +28,13 @@ describe("nested picks on the placed order (#364)", () => {
     expect(render([])).toBe("");
   });
 
+  it("writes an option taken more than once as 3× A, and one taken once as before (#526)", () => {
+    const withQtys = (names: string[], parents: (number | null)[], qtys: number[]) =>
+      renderToStaticMarkup(createElement(PickedOptions, { options: placedPicks(names, parents, qtys), as: "small" }));
+    expect(withQtys(["Boba", "Jelly"], [null, null], [3, 1])).toBe("<small>3× Boba, Jelly</small>");
+    expect(withQtys(["Boba"], [null], [])).toBe("<small>Boba</small>");
+  });
+
   it("treats a parent index it cannot follow as level 1 rather than loop or drop the pick", () => {
     expect(render(["A", "B"], [1, 0])).toContain("A");
     expect(render(["A"], [5])).toBe("<small>A</small>");
