@@ -33,10 +33,10 @@ Bukti dari `origin/main` kecuali disebut lain.
 - **Satu jalur pesanan tamu.** `placeGuestOrder` (`src/server/order/place.ts:1373`) menerima slug merchant, permintaan masuk (kode toko, kanal), isi pesanan, dan satu kunci idempoten. Kunci unik per `(store_id, idempotency_key)` dijaga kunci penasihat transaksi (`place.ts:1480`); pengulangan mengembalikan pesanan yang sama (`existingOrder`). Harga dihitung ulang dari database di `prepareGuestOrder`; `totalHolds` menolak dengan `price_changed` bila total yang dilihat tamu berbeda. Batas jumlah dan kedalaman: `GUEST_LIMITS` (`place.ts:194`). Ini jalur yang dipakai pesanan WA; tidak ada jalur kedua.
 - **Bayar di kasir sudah jadi.** `payment_status` = `pending` (online), `on_bill`, atau `pay_at_counter` (`place.ts:1466`). Pesanan bayar-di-kasir disimpan dengan `kitchen_awaits_payment`; dapur, stok, dan POS menunggu sampai Counter mencatat lunas penuh (kepala berkas `place.ts:57-64`, R-ORD-5-04, #442). `enqueueOrderPush` (`src/server/pos/jobs.ts`) dipanggil setelah itu, bukan dari kode pesanan.
 - **Sandbox di produksi sudah dianggap tanpa gateway.** `gateway.ts:85-87` (#336): akun sandbox pada build produksi mengembalikan `reason: "sandbox"`, dan `effectiveTiming` (`src/lib/stores/channel-rules.ts:29`) mengubah "bayar tiap pesan" jadi bayar di kasir. Jadi K2 sebagian sudah dijaga; rencana menambah saklar eksplisit di atasnya.
-- **Halaman status membuka Snap.** `OrderStatusExperience.tsx:93-98` membuka Snap dari `payment.token` untuk pesanan yang masih menunggu bayar. Tautan struk pendek `/order/<slug>/s/<kode>` (`src/server/receipts/short-links.ts`, ADR-085) mengarah ke halaman itu, jadi tautan bayar WA memakainya tanpa tabel baru. Contoh `/b/x7Kq2` di teks desain bersifat ilustrasi (Pertanyaan terbuka 11).
+- **Halaman status membuka Snap.** `OrderStatusExperience.tsx:93-98` membuka Snap dari `payment.token` untuk pesanan yang masih menunggu bayar. Tautan struk pendek `/order/<slug>/s/<kode>` (`src/server/receipts/short-links.ts`, ADR-085) mengarah ke halaman itu, jadi tautan bayar WA memakainya tanpa tabel baru. Contoh `/b/x7Kq2` di teks desain bersifat ilustrasi (diputuskan PM: tautan struk pendek).
 - **Pembayaran telat.** `late-payment.ts` memeriksa ulang toko, kanal, dan harga sebelum menghidupkan pesanan kedaluwarsa; `auto-refund.ts` (ADR-074) mengembalikan pembayaran untuk pesanan yang pembayarannya sudah berakhir (`PAYMENT_ENDED`). BATAL dan GANTI memakai ini, bukan jalur baru.
 - **`source` pesanan belum punya WhatsApp.** `orders.source` ber-CHECK `web, qr_table, kiosk, console, aggregator, pos` (`0001_initial_schema.sql:685`). Spek menyebut "kanal `whatsapp`", tetapi `channel` di kode adalah `dine_in`/`takeaway` (glosarium). Yang baru adalah `source = 'whatsapp'`. Pembacanya, yang harus ikut: `place.ts:482`, `receipts/due.ts:16`, `receipts/read.ts:110`, `feedback/feedback.ts:139`, `crm/win-campaigns.ts:29`, `crm/contracts.ts:8`, `crm/segments.ts:68`, `OrderBoard.tsx:32`, `OrdersScreen.tsx:56`, `lib/reports/labels.ts:18`. Struk WA dan ulasan tidak akan terkirim untuk pesanan WA bila daftar `["web","qr_table"]` tidak diperluas.
-- **Asal nomor di pesanan.** `orders.customer_phone_origin` ber-CHECK `guest_typed, guest_proven, cashier, counter_proven` (`0099_order_phone_origin.sql:15`); `PROVEN_ORIGINS` (`counter/member-events.ts:76`) dan `crm-bridge/index.ts:184` memakainya untuk menandai nomor terverifikasi. ADR-091 menyatakan pesan masuk tidak membuktikan pengirim. Lihat Pertanyaan terbuka 1.
+- **Asal nomor di pesanan.** `orders.customer_phone_origin` ber-CHECK `guest_typed, guest_proven, cashier, counter_proven` (`0099_order_phone_origin.sql:15`); `PROVEN_ORIGINS` (`counter/member-events.ts:76`) dan `crm-bridge/index.ts:184` memakainya untuk menandai nomor terverifikasi. ADR-091 menyatakan pesan masuk tidak membuktikan pengirim. Diputuskan PM ordering (keputusan 1).
 - **Pesanan uji.** `testOrderColumns` (`order/test-orders.ts:101`, ADR-058) membuat pesanan yang tersisih dari laporan, CRM, dan stok. Daftar pelanggan uji milik CRM (ADR-079) dipakai untuk R-WA-10.
 - **Lapisan AI.** `src/server/ai/anthropic.ts` memakai SDK Anthropic dengan `tool_choice` dipaksa, URL dasar dari `AI_ANTHROPIC_BASE_URL`, dan `getMenuAssistant()` mengembalikan `null` tanpa `ANTHROPIC_API_KEY`. ADR-016 membatasi bantuan AI CRM per merchant per hari; itu batas lain dan tidak disentuh.
 - **Pesan masuk.** `whatsapp_inbound_events` menyamarkan isi selain kata kunci (`0070_whatsapp_inbound_events.sql:10`), jadi tidak cukup untuk audit pemetaan menu (R-WA-09). Router ada di cabang `feat/fase2-crm-wa-a`: `src/server/whatsapp/inbound/router.ts:234-238` sudah menyisakan tempat untuk perintah order dan agen. Bagian itu belum di `main`.
@@ -62,7 +62,7 @@ OpenWA webhook -> router (ADR-091): tanda tangan, saluran, umur, dedupe, laju
 
 Router tidak membaca database order. Ia memanggil satu fungsi, `orderStateOf(channelId, peer)`, yang membaca satu baris ringkas `{ draft, unpaidOrder, needsStaff }`. Dua langkah baru masuk ke `decide` setelah "angka" dan sebelum "kata tak dikenal" (ADR-091 sudah menyiapkan tempatnya):
 
-6a. **Perintah order.** STAF selalu cocok bila seluruh pesan = STAF (huruf besar-kecil, spasi, dan tanda baca di ujung diabaikan; D17 CRM). BENAR, GANTI, TAMBAH, BATAL cocok hanya bila `orderStateOf` menemukan draf terbuka atau pesanan belum dibayar; bila tidak, pesan jatuh ke 6b seperti kalimat bebas. Daftar kata hidup di `keywords.ts` CRM sebagai entri `{ words, handler: "order" }` tanpa mengubah entri CRM; tes menolak kata terdaftar dua kali.
+6a. **Perintah order.** STAF selalu cocok bila seluruh pesan = STAF (huruf besar-kecil, spasi, dan tanda baca di ujung diabaikan; D17 CRM). BENAR, GANTI, TAMBAH, BATAL cocok hanya bila `orderStateOf` menemukan draf terbuka atau pesanan belum dibayar; bila tidak, pesan jatuh ke 6b seperti kalimat bebas. Alias English CONFIRM, CHANGE, ADD, CANCEL, STAFF setara BENAR, GANTI, TAMBAH, BATAL, STAF, kata penuh dan dengan syarat keadaan yang sama; tidak ada "yes" (YA tetap CRM). Daftar kata hidup di `keywords.ts` CRM sebagai entri `{ words, handler: "order" }` tanpa mengubah entri CRM; tes menolak kata terdaftar dua kali.
 
 6b. **Agen order.** Menerima semua sisanya. Urutan penjaga, semuanya deterministik dan tanpa model sampai langkah 7: saklar order mati (satu balasan per 24 jam per nomor berisi tautan menu web, Q-ORD-16); pesan lebih dari 500 karakter (Q-ORD-08); percakapan "perlu staf" (agen diam); kode toko di teks awal; toko tutup (jam buka, tanpa pesanan); kata penunjuk alergi/bahan (balasan "tanya staf"); kuota; baru panggilan model.
 
@@ -86,7 +86,7 @@ Satu **draf pesanan WA** per (merchant, cabang, nomor) yang terbuka (R-WA-03: un
 
 Penambahan baris lewat satu fungsi, `applyLines(draft, interpretation)`, yang memakai `loadCatalog` dan `buildOrderLines` (`counter/orders`) seperti keranjang web. Server menolak, dengan alasan singkat dan nama dari database: menu atau opsi yang bukan milik cabang itu, menu habis atau di luar jadwal (`catalogStock`, `offScheduleLine`, `shortStock`), pilihan wajib yang kosong, melebihi `max`, di bawah `min`, jumlah per item dan item per pesanan di atas batas keranjang web (satu fungsi yang sama, Q-ORD-13). Pilihan wajib yang kurang ditanyakan satu hal sekali, dengan nama opsi dari database (teks `Pilihan wajib`). Pesanan dengan pilihan wajib tidak pernah mencapai `awaiting_confirm` tanpa pilihan itu (kriteria 2).
 
-Draf kedaluwarsa setelah 30 menit tanpa pesan (ASUMSI B6, bisa diubah). Draf tidak pernah menjadi reservasi: stok tidak ditahan.
+Draf kedaluwarsa setelah 30 menit tanpa pesan (keputusan 4; angka dari konfigurasi). Pesanan kasir belum dibayar tetap menerima BATAL, GANTI, TAMBAH selama 2 jam. Draf tidak pernah menjadi reservasi: stok tidak ditahan.
 
 Uang: semua jumlah integer rupiah. Teks "Rp88.000" dibuat dari integer oleh pemformat yang sudah dipakai web; tidak ada float di jalur ini. Tes membandingkan setiap angka di ringkasan dengan `grand_total` pesanan yang dibuat (kriteria 3).
 
@@ -100,7 +100,7 @@ Sebelum `placeGuestOrder` dipanggil, dan lagi di dalamnya, harga dan ketersediaa
 - Item habis atau toko tutup: pesanan tidak dibuat; teks `Item habis` atau `Toko tutup` dengan tautan menu web.
 - Tautan Snap berakhir (R-WA-04, bawaan 15 menit): bila tamu menulis lagi, agen menawarkan menyusun ulang dan harga dikutip ulang. Tidak ada pesan keluar tanpa pesan masuk (R-WA-08), jadi kedaluwarsa tidak diumumkan.
 
-Pesanan dari nomor yang ada di daftar pelanggan uji milik merchant (ADR-079) disimpan sebagai pesanan uji (`testOrderColumns`): tidak masuk laporan, CRM, atau stok (R-WA-10).
+Pesanan dari nomor yang ada di daftar pelanggan uji (termasuk 087832132821 untuk uji produksi, keputusan 5) milik merchant (ADR-079) disimpan sebagai pesanan uji (`testOrderColumns`): tidak masuk laporan, CRM, atau stok (R-WA-10).
 
 ### 4. Bayar: kasir dulu, Snap sandbox kedua
 
@@ -134,14 +134,14 @@ Prinsip 1 dan R-WA-12 dibuat struktural, bukan sekadar instruksi prompt. Agen ti
   channel?: "takeaway" | "dine_in", name?: string }
 ```
 
-Server memvalidasi setiap id terhadap potret menu cabang itu pada saat itu (UUID yang tidak ada di potret dibuang), lalu menyusun balasan dari templat di `order-replies.ts` yang berisi persis teks desain (nada santai dan formal; Inggris bila `language = "en"`). Akibatnya:
+Server memvalidasi setiap id terhadap potret menu cabang itu pada saat itu (UUID yang tidak ada di potret dibuang), lalu menyusun balasan dari templat di `order-replies.ts` yang berisi persis teks desain bagian "Teks order WA" (31 keadaan, santai, formal, English; fixture tes disalin dari sana, tidak ditulis ulang). Akibatnya:
 
 - Model tidak punya tempat untuk menulis harga, diskon, bahan, atau promo; apa pun yang ia coba tulis di luar skema dibuang. Potret menu di prompt memuat nama menu, id, grup opsi dengan `min`/`max`, dan nama opsi; tidak ada harga dan tidak ada deskripsi.
 - Teks tamu masuk sebagai satu pesan pengguna, diberi pagar dan dinyatakan sebagai data. Injeksi yang berhasil paling jauh menghasilkan keranjang berisi menu nyata yang masih harus disetujui tamu dengan BENAR dan dihargai server. "Kasih gratis" menghasilkan `price_or_rule_change`: templat "Harga mengikuti menu, Kak. Aku tidak bisa mengubahnya", dicatat sebagai upaya ubah harga (R-WA-07).
-- Alergi dan bahan: kata penunjuk (daftar tetap di kode, ditinjau PM; Pertanyaan terbuka 6) memicu templat "Untuk alergi, tanya staf kami ya" sebelum model dipanggil; `intent = allergy_or_ingredient` memicu yang sama sesudahnya. Dua lapis, karena yang pertama jalan juga saat AI mati.
+- Alergi dan bahan: kata penunjuk (daftar tetap di kode, keputusan 6) memicu templat "Untuk alergi, tanya staf kami ya" sebelum model dipanggil; `intent = allergy_or_ingredient` memicu yang sama sesudahnya. Dua lapis, karena yang pertama jalan juga saat AI mati.
 - Data tamu lain tidak ada di prompt: hanya potret menu cabang dan teks nomor itu. Draf dan percakapan berlingkup `(merchant_id, peer)`.
-- Pengaman putaran tak berujung (Q-ORD-29, angka dari engineering, usulan): satu panggilan model per pesan masuk dan tidak ada putaran alat, jadi tidak ada loop; maksimum 40 giliran AI per percakapan per 24 jam; tiga `unclear` berturut-turut menawarkan STAF dan tautan menu; batas masuk 6 per menit dan 30 per jam per nomor (ADR-091) tetap berlaku; agen tidak pernah mengirim tanpa pesan masuk.
-- Model, timeout 20 detik, tanpa percobaan ulang otomatis (percobaan ulang menggandakan hitungan kuota). Gagal panggil: kuota dikembalikan dan tamu mendapat teks "kuota habis atau AI mati" (di bawah). Env baru `AI_ORDER_MODEL`; kunci dan URL dasar memakai yang sudah ada.
+- Pengaman putaran tak berujung (Q-ORD-29, angka dari engineering, usulan): satu panggilan model per pesan masuk dan tidak ada putaran alat, jadi tidak ada loop; maksimum 40 giliran AI per percakapan per 24 jam; tiga pesan tak terpahami (`unclear`) berturut-turut menawarkan STAF dan tautan menu, dan mengabari staf otomatis satu kali per percakapan; batas masuk 6 per menit dan 30 per jam per nomor (ADR-091) tetap berlaku; agen tidak pernah mengirim tanpa pesan masuk.
+- Model, timeout 20 detik, tanpa percobaan ulang otomatis (percobaan ulang menggandakan hitungan kuota). Gagal panggil sesaat: kuota dikembalikan, tamu mendapat teks kegagalan sesaat dari desain, dan staf tidak dikabari. Kuota habis atau AI mati memakai teks di bawah dan mengabari staf. Env baru `AI_ORDER_MODEL`; kunci dan URL dasar memakai yang sudah ada.
 
 **Teks AI mati atau kuota habis** (Q-ORD-07, Q-ORD-34): "Pesan lewat chat sedang tidak tersedia. Staf <cabang> sudah kami kabari otomatis. Silakan pesan lewat <tautan menu web>, atau balas STAF." Staf dikabari satu kali per percakapan sampai dikembalikan ke agen. Teks ini dan semua templat lain tidak memakai kuota. Draf yang sudah ada tetap bisa diselesaikan dengan BENAR, BATAL, STAF karena ketiganya tidak butuh model.
 
@@ -158,7 +158,7 @@ Satu baris `wa_ai_quota` per merchant: `period_start` (tanggal 1 bulan berjalan 
 
 ### 7. Handoff ke staf
 
-- **Memicu.** STAF (kapan saja), niat `ask_staff`, kata penunjuk alergi/bahan, kuota habis, AI mati, dan dua `unclear` berturut-turut menjelang batas. Satu fungsi, `requestStaff(conversation, reason)`.
+- **Memicu.** STAF (kapan saja), niat `ask_staff`, kata penunjuk alergi/bahan, kuota habis, AI mati, dan tiga pesan tak terpahami berturut-turut. Kegagalan model sesaat bukan pemicu. Satu fungsi, `requestStaff(conversation, reason)`.
 - **Efek.** `wa_order_conversations.agent_state = 'needs_staff'`; agen diam di percakapan itu (kata STAF dan perintah order tetap dilayani router). Kembali ke `active` oleh tombol "Kembalikan ke agen" di Studio, atau bila 12 jam lewat tanpa pesan baru dari tamu (Q-ORD-04, usulan; dihitung malas saat pesan berikutnya masuk, tanpa pekerja).
 - **Mengabari staf.** WA transaksi lewat `chooseSender` jenis `staff_notice` ke nomor staf cabang (`wa_staff_contacts`), kalau kosong ke penerima ringkasan harian yang berstatus `active` (`owner_summary_recipients`, R-WA-05). Isinya nomor tamu dan satu tautan `wa.me` ke nomor itu supaya staf menjawab dari WhatsApp HP-nya; staf berhak melihat nomor itu untuk menjawab. Satu kabar per percakapan sampai dikembalikan, kunci idempoten `staff:<conversation>:<needs_staff_since>`. Tidak ada nomor staf dan tidak ada penerima: tamu mendapat teks Q-ORD-05 ("Saat ini kami belum bisa menyambungkan ke staf. Silakan hubungi cabang di <telepon cabang>") dan daftar siap-pakai menandai "Nomor staf belum diisi".
 - **Studio.** Kartu "Tamu minta staf" di Hari ini (Q-ORD-38): nomor, ringkas pesan terakhir (80 karakter pertama, dihapus saat dikembalikan), tombol ke WhatsApp, "Kembalikan ke agen". Bukan kotak masuk; tidak ada riwayat percakapan.
@@ -177,7 +177,7 @@ Semua pesan keluar memanggil `chooseSender` (ADR-091), tidak ada jalur lain; tes
 
 ### 10. Bukti nomor
 
-R-WA-01 menyebut pesan masuk "setara OTP". ADR-091 menetapkan HMAC hanya membuktikan POST berasal dari instance OpenWA kita; pemegang rahasia bisa memalsukan `from`. Rencana ini memakai asal nomor baru `wa_inbound` (migrasi bagian a), yang **tidak** masuk `PROVEN_ORIGINS`: pesanan tercatat atas nomor itu dan poin dan stempel masuk seperti pesanan web dengan nomor yang diketik; nomor tidak diberi `verified_at`, tidak membuka sesi "Poin saya", dan tidak memakai atau memotong poin atau voucher. Pesanan WA tidak membawa voucher atau poin. Kerugian terburuk pemalsu berrahasia: pesanan bayar-di-kasir atas nama korban, yang menunggu pembayaran di Counter dan tidak pernah sampai dapur atau ESB sebelum lunas, dibatasi 1 pesanan terbuka per nomor per cabang dan batas laju `guest_order_store`. Perbedaan dengan R-WA-01 dibawa ke Pertanyaan terbuka 1.
+R-WA-01 menyebut pesan masuk "setara OTP". ADR-091 menetapkan HMAC hanya membuktikan POST berasal dari instance OpenWA kita; pemegang rahasia bisa memalsukan `from`. Rencana ini memakai asal nomor baru `wa_inbound` (migrasi bagian a), yang **tidak** masuk `PROVEN_ORIGINS`: pesanan tercatat atas nomor itu dan poin dan stempel masuk seperti pesanan web dengan nomor yang diketik; nomor tidak diberi `verified_at`, tidak membuka sesi "Poin saya", dan tidak memakai atau memotong poin atau voucher. Pesanan WA tidak membawa voucher atau poin. Kerugian terburuk pemalsu berrahasia: pesanan bayar-di-kasir atas nama korban, yang menunggu pembayaran di Counter dan tidak pernah sampai dapur atau ESB sebelum lunas, dibatasi 1 pesanan terbuka per nomor per cabang dan batas laju `guest_order_store`. R-WA-01 diubah PM ordering mengikuti ini (keputusan 1); PM CRM mengonfirmasi.
 
 ## Model data
 
@@ -246,7 +246,7 @@ PostgreSQL nyata untuk semua suite DB (T6), data berbentuk Nostro (T5), tes penj
 - [ ] Semua teks balasan sama dengan `teks-balasan-wa.md`, termasuk nada formal; tidak ada teks yang dikarang di kode.
 - [ ] ADR-090 di `docs/DECISIONS.md` diperbarui di setiap bagian yang mengubah aturannya.
 - [ ] Persetujuan owner untuk PR di jalur berisiko (migrasi, `src/server/order`, `src/server/ai`, izin).
-- [ ] Pertanyaan terbuka 1 dan 4 dijawab sebelum bagian (a) dibuka; 10 sebelum (b); 6 sebelum (c).
+- [ ] PM CRM mengonfirmasi keputusan 1 sebelum bagian (a) dibuka.
 
 ## Verification
 
@@ -258,7 +258,7 @@ PostgreSQL nyata untuk semua suite DB (T6), data berbentuk Nostro (T5), tes penj
 - **Env.** Baru: `AI_ORDER_MODEL` (nama model Kenari) dan `WA_PAY_LINK` (tidak diset di produksi). `ANTHROPIC_API_KEY` dan `AI_ANTHROPIC_BASE_URL` dipakai ulang. Tidak ada rahasia baru. Kunci AI yang pernah tertempel di chat harus sudah dirotasi sebelum agen dinyalakan (`docs/ROADMAP.md:508`).
 - **Saklar.** `wa_order_settings.enabled` mati untuk semua merchant saat deploy; tidak ada yang berubah perilakunya. Owner menyalakannya untuk Nostro setelah QA. `pay_link_enabled` tetap mati.
 - **Pembatalan.** Matikan `enabled` (tamu mendapat satu tautan menu per 24 jam, Q-ORD-16; kata kunci CRM tetap jalan), lalu kembalikan PR lewat PR baru. Migrasi tidak dibalik; tabel baru tidak berbahaya bila tidak dibaca.
-- **Langkah manual setelah merge.** Owner: isi `AI_ORDER_MODEL` di Coolify, rotasi kunci AI, setujui PR berisiko, putuskan Pertanyaan terbuka 5. Hermes: fixture OpenWA untuk bagian (e). PM ordering: tinjau teks dan uji klik setelah deploy. QA: smoke 15 sampai 20 menit pada layar yang disentuh (aturan PR berlabel `do-not-merge` di `process.md`).
+- **Langkah manual setelah merge.** Owner: isi `AI_ORDER_MODEL` di Coolify, rotasi kunci AI, setujui PR berisiko. Hermes: fixture OpenWA untuk bagian (e). PM ordering: tinjau teks dan uji klik setelah deploy. QA: smoke 15 sampai 20 menit pada layar yang disentuh (aturan PR berlabel `do-not-merge` di `process.md`).
 
 ## Asumsi tentang OpenWA, model, dan data
 
@@ -271,7 +271,7 @@ Semua di bawah ini **ASUMSI** sampai dibuktikan. Rencana tidak memakai endpoint 
 | B3 | Potret menu satu cabang (sampai sekitar 150 menu) muat dalam satu prompt; menu lebih besar disaring dulu dengan kemiripan nama | Penafsir | Menu Nostro kecil; menu besar belum ada | Ukur di (c); bila tidak muat, saring |
 | B4 | OpenWA tidak menegakkan jendela 24 jam; itu kebijakan kita | Hanya membalas | Kajian 03 tidak menyebut jendela | Tidak perlu diuji; kebijakan |
 | B5 | `message.received` membawa `from`, `chatId`, `type`, dan teks; nama tampil (pushName) tidak dipakai | Nama pemesan | Fixture CRM mencatat `from`, `chatId`, `type`, `isLidSender` | Fixture nyata (CRM) |
-| B6 | Draf yang menganggur 30 menit dianggap ditinggalkan; pesanan kasir belum dibayar tetap terbuka untuk perintah 2 jam | Kedaluwarsa | Tebakan; tidak ada data | Ukur setelah pemakaian; angka dari konfigurasi |
+| B6 | (Diputuskan PM, bukan lagi asumsi.) Angka 30 menit dan 2 jam cocok dengan perilaku tamu | Kedaluwarsa | Keputusan 4 | Ukur setelah pemakaian; angka dari konfigurasi |
 | B7 | Bentuk `POST /api/sessions`, `.../start`, `GET .../qr`, webhook per sesi, dan status `session.status` seperti di kajian 03; masa berlaku QR tidak tertulis | Bagian (e) | Kajian 03 dari openapi, belum diuji | Fixture dan satu sesi uji sebelum (e) |
 | B8 | Mesin OpenWA dan RAM VPS cukup untuk beberapa sesi | Batas sesi | Belum diketahui (tanya Hermes, #168) | Hermes |
 | B9 | Sandbox Midtrans berperilaku seperti produksi untuk Snap dan notifikasi | Tautan bayar | Hanya sandbox yang diuji (K2) | Tidak dibuktikan ke produksi; diterima owner |
@@ -286,27 +286,29 @@ Semua di bawah ini **ASUMSI** sampai dibuktikan. Rencana tidak memakai endpoint 
 - **Pembaca `source` terlewat.** Pesanan WA tanpa struk atau tanpa ulasan bila satu pembaca tertinggal. Tes penjaga yang memindai `src` untuk daftar sumber adalah mitigasinya (bagian a).
 - **Ukuran bagian (b) dan (e).** (b) memuat router, mesin keadaan, templat, dan antrean; (e) memuat banyak asumsi OpenWA. Bila salah satu melewati 1.000 baris, dipecah, dan batas lima bagian butuh persetujuan owner.
 - **Ketergantungan pada rencana CRM.** Bagian (b) menunggu CRM a dan b (router dan `chooseSender`) merge; perubahan di sana (misalnya urutan penangan) mengubah bagian ini. Rencana CRM sudah menjaga tempat untuk ADR-090 (`router.ts:234-238`).
-- **Teks hilang dari desain.** Beberapa keadaan belum punya teks (Pertanyaan terbuka 10). Tanpa itu bagian (b) tidak boleh menulis sendiri.
-- **Pesanan kasir menggantung.** Tamu memesan lewat WA dan tidak datang; pesanan menunggu di Counter. Sama dengan pesanan web bayar-di-kasir; tidak ada aturan kedaluwarsa baru (Pertanyaan terbuka 4).
+- **Teks.** Teks lengkap ada di desain; bagian (b) dan (c) hanya merujuknya. Bila keadaan baru muncul, bagian itu berhenti dan meminta teks, tidak menulis sendiri.
+- **Pesanan kasir menggantung.** Tamu memesan lewat WA dan tidak datang; pesanan menunggu di Counter. Sama dengan pesanan web bayar-di-kasir; tidak ada aturan kedaluwarsa baru selain jendela 2 jam untuk perintah order (keputusan 4).
 
-## Pertanyaan terbuka
+## Keputusan PM ordering atas 14 pertanyaan (3 Nov 2026)
 
-Untuk PM ordering kecuali disebut lain. Diurut menurut kapan menghambat.
+Jawaban lengkap di `servana-fase2/jawaban-order-wa.md`. Pertanyaan terbuka versi pertama rencana ini sudah dijawab dan menjadi keputusan; tidak ada yang tersisa di bawah kecuali satu konfirmasi.
 
-1. **Bukti nomor (PM CRM dan PM ordering).** R-WA-01 menulis pesan masuk "setara OTP" dan poin berjalan "tanpa kode lagi"; ADR-091 melarang pesan masuk membuktikan pengirim. Rekomendasi: asal `wa_inbound` di luar `PROVEN_ORIGINS`, poin masuk (seperti nomor diketik di web), tidak ada memakai poin atau voucher lewat pesanan WA. Setuju?
-2. **Pesanan ke meja.** Spek menyebut "meja bila ada". Kode meja di teks awal ("PESAN NOSTRO-KEMANG M12") berarti memvalidasi meja dan membuka bill. Rekomendasi: di luar tahap ini; tahap ini ambil sendiri dan makan di tempat di toko dengan mode kasir (tanpa meja).
-3. **Nama pemesan.** Rekomendasi: nama depan dari profil CRM bila ada; kalau tidak, tanya sekali ("Atas nama siapa, Kak?"). Tidak memakai pushName WhatsApp (B5). Setuju, dan boleh satu pesan tambahan di hitungan enam pesan?
-4. **Kedaluwarsa.** Draf menganggur 30 menit dan pesanan kasir belum dibayar yang masih bisa di-BATAL/GANTI/TAMBAH selama 2 jam (B6): sesuai? Sesudahnya BATAL dan sejenisnya jatuh ke agen.
-5. **Uji produksi dan ESB (owner).** Kriteria 7 memakai 087832132821 tanpa uang sungguhan. Pesanan dari nomor uji menjadi pesanan uji dan tidak ke ESB. Mengujinya sampai ESB butuh satu pesanan nyata Rp berapa saja atau ESB staging. Mana yang diizinkan?
-6. **Daftar kata penunjuk alergi dan bahan (PM ordering, desain).** Usul: alergi, alergen, allergic, allergy, kandungan, bahan, gluten, laktosa, lactose, kacang, nut, halal, vegan, vegetarian. Tinjau; kata yang tidak ada di sini hanya terjaring oleh niat model.
-7. **Staf melihat nomor tamu penuh di WA kabar dan di kartu.** Dibutuhkan agar staf menjawab dari HP-nya. Setuju, atau tersamar dengan tombol "buka WhatsApp"?
-8. **STAF saat order WA dimatikan.** Rekomendasi: tetap dikenali, mengabari staf atau memberi teks Q-ORD-05. Bukan percakapan baru, hanya permintaan bantuan. Setuju?
-9. **Kuota habis dan draf berjalan.** Rekomendasi: draf yang sudah ada boleh diselesaikan (BENAR/BATAL/STAF tanpa model). Setuju?
-10. **Teks dari desain yang belum ada.** Kegagalan model sesaat (berbeda dari kuota habis), perintah tak dikenali saat draf terbuka, BENAR saat hanya ada pesanan belum dibayar, GANTI/TAMBAH tanpa baris baru ("tulis pesanannya"), "pesanan yang tadi sudah dibayar", ringkasan ulang setelah harga berubah di jalur kasir, tiga `unclear` berturut-turut, jalur nomor staf kosong versi formal, **versi Inggris dari semua templat** (R-WA-11 butuh balasan Inggris; desain hanya punya satu contoh), dan versi formal dari semua teks edge (`f2-order-2-tepi` hanya santai).
-11. **Bentuk tautan bayar (desain).** Teks contoh memakai `servana.jamalullail.id/b/x7Kq2`; rencana memakai tautan struk pendek yang ada (`/order/<slug>/s/<kode>`, ADR-085) karena sudah mengarah ke halaman yang membuka Snap. Cukup, atau tautan `/b/` baru?
-12. **Nama izin (engineering, Q-ORD-14).** Usul: satu izin untuk pengaturan, nomor, dan kuota (bawaan Owner) dan kartu "Tamu minta staf" memakai izin pesanan cabang yang ada. Final di bagian (d) setelah membaca `src/server/auth`.
-13. **Bagian keenam bila (e) membengkak.** Boleh memisahkan daftar siap-pakai ke PR sendiri (owner)?
-14. **Dokumen yang perlu diselaraskan oleh pemiliknya.** `docs/ROADMAP.md:184` dan `:603` menyebut order WA "belum dimulai" dan ADR-090 "dicadangkan"; spek `01` masih menulis "kuota awal 100" di Q-ORD-06 dan "10 persen" di Q-ORD-27, yang diganti R-WA-06 (5.000, 80 persen terpakai). Rencana ini tidak mengubahnya. Perlu issue implementasi untuk order WA; saat ini hanya #745 (CRM).
+1. **Bukti nomor.** Asal `wa_inbound` di luar `PROVEN_ORIGINS`; poin masuk seperti nomor yang diketik di web; tidak ada pemakaian poin atau voucher lewat pesanan WA; melihat poin atau menukar tetap perlu kode atau bukti CRM. R-WA-01 diubah begitu. Tersisa: PM CRM mengonfirmasi (spek 06 sempat menulis "setara OTP").
+2. **Meja.** Di luar tahap ini: ambil sendiri dan makan di tempat tanpa meja, di toko dengan mode kasir.
+3. **Nama pemesan.** Nama depan dari profil CRM; bila tidak ada, tanya sekali ("Atas nama siapa, Kak?"). Tanpa pushName. Pesan tambahan itu tidak dihitung dalam batas enam pesan.
+4. **Kedaluwarsa.** Draf menganggur 30 menit. Pesanan kasir belum dibayar masih bisa di-BATAL, GANTI, atau TAMBAH selama 2 jam; sesudahnya perintah itu jatuh ke agen. (Angka ini bukan lagi asumsi B6; tetap konfigurasi.)
+5. **Uji produksi.** Pesanan dari 087832132821 menjadi pesanan uji dan tidak sampai ESB. Pemetaan ESB diuji dengan adaptor palsu dan tes yang ada. Pesanan nyata ke ESB tidak diperlukan.
+6. **Kata alergi dan bahan.** alergi, alergen, allergic, allergy, kandungan, bahan, gluten, laktosa, lactose, kacang, nut, halal, vegan, vegetarian, ditambah telur, egg, seafood, udang, susu, milk, kedelai, soy, gandum, wheat, MSG, babi, pork, alkohol. Jawaban: "Untuk alergi dan bahan, tanya staf kami". Selebihnya terjaring niat model.
+7. **Nomor tamu di WA kabar dan kartu staf.** Nomor penuh, hanya untuk yang berhak melihat pesanan cabang.
+8. **STAF saat order WA mati.** Tetap dikenali; mengabari staf atau memberi teks Q-ORD-05; bukan percakapan baru.
+9. **Kuota habis dan draf berjalan.** Draf yang ada boleh diselesaikan dengan BENAR, BATAL, STAF tanpa model.
+10. **Teks.** Seluruh teks order WA (31 keadaan, santai, formal, English) sudah ada di `servana-design/pesan/teks-balasan-wa.md`, bagian "Teks order WA". Bagian (b) dan (c) merujuknya sebagai fixture dan tidak menulis ulang.
+11. **Tautan bayar.** Tautan struk pendek yang ada (`/order/<slug>/s/<kode>`, ADR-085); tidak ada tautan `/b/`.
+12. **Izin.** Satu izin untuk pengaturan, nomor, dan kuota (bawaan Owner); kartu "Tamu minta staf" memakai izin pesanan cabang yang ada. Nama final di bagian (d).
+13. **Bagian keenam.** Boleh: daftar siap-pakai (R-WA-18) menjadi PR sendiri bila bagian (e) melewati 1.000 baris.
+14. **Dokumen.** Spek 01 dan 03 sudah diselaraskan ke 5.000 dan 80 persen; ROADMAP baris 184 dan 603 diperbarui di PR ini.
+
+Tambahan dari PM: alias English CONFIRM, CHANGE, ADD, CANCEL, STAFF setara BENAR, GANTI, TAMBAH, BATAL, STAF (kata penuh, dengan syarat keadaan yang sama; tidak ada "yes"). Tiga pesan tak terpahami berturut-turut mengabari staf otomatis satu kali per percakapan. Kegagalan model sesaat tidak mengabari staf.
 
 ## Plan review
 
