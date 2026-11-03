@@ -10,6 +10,7 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { monthStart } from "./time";
 import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
 import { liveStampsOf } from "./live-stamps";
+import { isPhoneErased, markPhonesErased } from "./erased-identities";
 
 export interface ContactInput {
   phone?: string | null;
@@ -54,6 +55,8 @@ export async function identifyCustomer(
     for (const key of [phone && `phone:${phone}`, email && `email:${email}`].filter(Boolean) as string[]) {
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:${merchantId}:${key}`}, 0))`.execute(trx);
     }
+    // An erased guest's number does not make a profile again; their orders stay in sales reports (#624).
+    if (phone && (await isPhoneErased(trx, merchantId, phone))) return null;
     const values = [phone, email].filter(Boolean) as string[];
     const matched = await trx
       .selectFrom("crm_identities as i")
@@ -631,6 +634,15 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
       .forUpdate()
       .executeTakeFirst();
     if (!row || row.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+    // Keep only a salted hash of each phone, so the same number cannot come back as a profile (#624).
+    const phones = await trx
+      .selectFrom("crm_identities")
+      .select("value")
+      .where("merchant_id", "=", merchantId)
+      .where("customer_id", "=", customerId)
+      .where("kind", "=", "phone")
+      .execute();
+    await markPhonesErased(trx, merchantId, phones.map((p) => p.value), now);
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     // Email requests from Poin saya hold the address typed (#630); the consent rows stay as the record.

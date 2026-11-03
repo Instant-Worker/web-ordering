@@ -903,6 +903,15 @@ We did not let an inactive store row fall back to the merchant rule: an inactive
 - **Verification codes.** A code is sent straight to the guest and never queued, so it still arrives after STOP SEMUA.
 - **Not covered.** Turning account messages back on has no path yet; a guest who wants them again asks the cashier, and Studio can record a granted 'account' row later.
 - **Numbering.** Takes migrations 0108 and 0109 and ADR-086; PR for #712, #630 and #612 takes 0107. Check main before merging.
+### ADR-087: An erased guest's number leaves a salted marker so it cannot rebuild a profile
+
+**Status:** accepted (PM CRM, 2026-10-28, issue #624; engineer's choice of storage, recommended by the engineer on the owner's request of 2026-11-03). Migration 0110. Extends the erasure in ADR-035 (UU PDP).
+
+- **Practice followed.** Erasure systems (GDPR/UU PDP "right to erasure", mailing-list suppression) keep a one-way, minimal record of what was erased so the data is not collected again by the next transaction. The record holds no name, number or email.
+- **Marker.** `crm_erased_identities (merchant_id, kind, value_hash, erased_at)`, one row per erased phone, written in the same transaction as `eraseCustomer`. `value_hash` is HMAC-SHA256 of the E.164 number under `CRM_UNSUBSCRIBE_SECRET` with its own context string, not a plain SHA-256: Indonesian numbers are few enough to enumerate. In production an erasure without the secret fails rather than storing a guessable hash; rotating the secret stops old markers matching, so it is rotated only on a leak.
+- **Effect.** `identifyCustomer` returns no profile for a number with a marker at that merchant. An order from that number is still recorded in `crm_orders` without an owner, so sales reports stay whole; late refunds of the erased profile's orders still update their figures as before. Another merchant's customer with the same number is unaffected (markers are per merchant).
+- **Not covered.** An email-only guest is not blocked (a separate decision). A guest who later agrees to a new profile has no path yet; that needs its own consent flow and a way to remove the marker.
+- **Numbering.** Takes migration 0110 and ADR-087 (0107 is on main; 0108 and 0109 and ADR-086 are in the same PR).
 
 ## Delivery roadmap
 

@@ -352,6 +352,13 @@ export interface CrmGuestSessions {
   verified_at: Timestamp | null;
 }
 
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
+}
+
 export interface CrmIdentities {
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -2395,6 +2402,7 @@ export interface DB {
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
   crm_guest_sessions: CrmGuestSessions;
+  crm_erased_identities: CrmErasedIdentities;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;
