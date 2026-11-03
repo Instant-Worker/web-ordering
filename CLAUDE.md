@@ -40,7 +40,7 @@ Every change follows the written standard in `docs/principles/` (ADR-037): read 
 
 ## Documentation discipline
 
-Before changing an architectural decision, update `docs/DECISIONS.md`. Keep unknown third-party details explicitly marked as assumptions and do not invent ESB endpoints or payment credentials.
+Before changing an architectural decision, update `docs/DECISIONS.md`. Product status per feature lives in `docs/prd/` (start at `docs/prd/README.md`; each feature has an ID such as `ORD2-01` or `CRM1-03`): update its card and `docs/ROADMAP.md` together when a PR opens, merges, or a decision changes, and put the ID in the issue and PR title. Keep unknown third-party details explicitly marked as assumptions and do not invent ESB endpoints or payment credentials.
 
 ## Talking to the other agents
 
