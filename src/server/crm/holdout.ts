@@ -43,7 +43,7 @@ export function drawHoldout(seed: string, eligible: readonly string[], percent: 
   return new Set(ranked.slice(0, size));
 }
 
-/** How a send reaches people; "both" is "WhatsApp dan email" in one send (#540, ADR-086). */
+/** How a send reaches people; "both" is "WhatsApp dan email" in one send (#540, ADR-088). */
 export type SendChannel = "whatsapp" | "email" | "both";
 
 export interface EligibleOptions {

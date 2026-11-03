@@ -12,7 +12,7 @@ Sisa #540 setelah #685: (1) daftar pesan di layar Pesan otomatis belum menunjukk
 - Grup pembanding: `drawCampaignHoldout` menulis satu baris `holdout` per tamu; loop kirim memakai kunci yang sama, jadi untuk dua kanal tamu yang ditahan akan tetap menerima pesan email.
 - Hasil: `campaignReport` menghitung `countAll` per pesan, `listCampaigns` menjumlah pesan semua kanal, `promoSendState` menghitung pesan; semuanya dobel untuk tamu dengan dua pesan.
 - Kolom kanal: `crm_messages.channel` sudah ada. Layar Pesan otomatis hanya punya saklar (`AutomationSwitches`), belum ada daftar pesan.
-- Nomor: main di migrasi 0106 dan ADR-085, PR terbuka tidak menambah keduanya. Ambil 0107 dan ADR-086.
+- Nomor: main di migrasi 0111 dan ADR-085; PR terbuka #741 dan #740 memakai 0107 sampai 0110 dan ADR-086, ADR-087. Ambil 0111 dan ADR-088.
 
 ## Principles that apply
 
@@ -20,11 +20,11 @@ Sisa #540 setelah #685: (1) daftar pesan di layar Pesan otomatis belum menunjukk
 
 ## Units
 
-1. **Data dan penghitungan**: migrasi 0107 (`crm_campaigns.email_template_id`), `channel: "both"` di `eligibleRows` dan `promoAudience` (orang dihitung sekali, plus hitungan per kanal), `hadRecentPromo` mengecualikan kampanye sendiri. Uji: batas lintas kanal dua arah, hitungan.
+1. **Data dan penghitungan**: migrasi 0111 (`crm_campaigns.email_template_id`), `channel: "both"` di `eligibleRows` dan `promoAudience` (orang dihitung sekali, plus hitungan per kanal), `hadRecentPromo` mengecualikan kampanye sendiri. Uji: batas lintas kanal dua arah, hitungan.
 2. **Kirim dan hasil**: `runDueCampaigns` mengantre dua pesan per tamu (kunci `:email`), satu grup pembanding, satu voucher (`reuseVoucherId`, `voidUnusedVouchers`), laporan per tamu, hasil per kanal. Uji: voucher, grup pembanding, idempoten, pembatalan, hasil jujur.
 3. **Layar Kirim promo**: chip "WhatsApp dan email", hitungan dan dua pratinjau, "Kirim lagi" lewat kedua kanal, hasil per kanal di Kirim pesan. Uji DOM.
 4. **Kolom kanal di Pesan otomatis**: `listAutomationMessages` dan tabel "Pesan terkirim terakhir". Uji: kanal tercatat, isolasi merchant dan pelanggan uji, ikon dan kata.
-5. **Docs**: ADR-086, ROADMAP, GLOSSARY.
+5. **Docs**: ADR-088, ROADMAP, GLOSSARY.
 
 ## Definition of Done
 
@@ -41,7 +41,7 @@ Sisa #540 setelah #685: (1) daftar pesan di layar Pesan otomatis belum menunjukk
 
 ## Rollout
 
-Migrasi 0107 aditif (kolom nullable), berjalan saat start (ADR-031). Tanpa env baru. Promo lama tidak berubah. Rollback lewat revert PR; kolom tetap, kode lama mengabaikannya.
+Migrasi 0111 aditif (kolom nullable), berjalan saat start (ADR-031). Tanpa env baru. Promo lama tidak berubah. Rollback lewat revert PR; kolom tetap, kode lama mengabaikannya.
 
 ## Plan review
 

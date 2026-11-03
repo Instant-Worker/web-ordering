@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /*
- * Kirim promo's third choice, "WhatsApp dan email" (#540, ADR-086): one promo on two channels, people counted
+ * Kirim promo's third choice, "WhatsApp dan email" (#540, ADR-088): one promo on two channels, people counted
  * once with what each channel carries, both previews, and "both" sent to the server.
  */
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

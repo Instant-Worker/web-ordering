@@ -41,7 +41,7 @@ export async function sendAgainOptions(db: CrmConn, merchantId: string, sourceCa
  * (`runDueCampaigns`), so the number on the screen does not change each time it is opened (#587 item 5).
  * For "both" the group is drawn from the people either channel reaches, and `byChannel` says how many
  * of those who get the promo each channel carries (a person with both is in both): "WhatsApp 180,
- * email 95" (#540, ADR-086).
+ * email 95" (#540, ADR-088).
  */
 export async function promoAudience(
   db: CrmConn,

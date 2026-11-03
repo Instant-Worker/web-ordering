@@ -1,5 +1,5 @@
 /**
- * Kirim promo "WhatsApp dan email" in one send (#540, ADR-086) against PostgreSQL: who each channel
+ * Kirim promo "WhatsApp dan email" in one send (#540, ADR-088) against PostgreSQL: who each channel
  * reaches, one promo for the 7-day cap across channels, one voucher shown on both, an honest result per
  * channel, the comparison group once per guest, and idempotent sending. Nothing is really sent: the
  * sender is a recorder.
@@ -51,7 +51,7 @@ class Capture implements MessageSender {
   }
 }
 
-describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, ADR-086)", () => {
+describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, ADR-088)", () => {
   let db: Kysely<DB>;
   let c: CrmDb;
   let seq = 0;

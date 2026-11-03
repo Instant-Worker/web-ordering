@@ -110,7 +110,7 @@ export function QuickPromo({
 
   const group = again ? again.group : (screen.groups.find((g) => g.key === groupKey) ?? firstGroup);
   const email = channel === "email";
-  // "WhatsApp dan email": one promo on two channels (#540, ADR-086). Its texts are the email's and the WhatsApp's.
+  // "WhatsApp dan email": one promo on two channels (#540, ADR-088). Its texts are the email's and the WhatsApp's.
   const both = channel === "both";
   const showEmail = email || both;
   // Who the picked group reaches on the picked channel; the group's own fields are WhatsApp's.

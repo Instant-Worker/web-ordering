@@ -172,7 +172,7 @@ export function promoUnconfirmedNote(unconfirmed: number): string | null {
 }
 
 /**
- * What "WhatsApp dan email" reaches, channel by channel (#540, ADR-086): "WhatsApp 180, email 95". A guest
+ * What "WhatsApp dan email" reaches, channel by channel (#540, ADR-088): "WhatsApp 180, email 95". A guest
  * who agreed to both is in both numbers and gets two messages with one voucher; a guest who agreed to one
  * is in that one only; a guest who agreed to neither is left out.
  */

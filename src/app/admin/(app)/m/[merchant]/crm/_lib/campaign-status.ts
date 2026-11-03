@@ -124,7 +124,7 @@ export function campaignMeterRows(
 }
 
 /**
- * The honest one-liner of a "WhatsApp dan email" promo (#540, ADR-086), each channel on its own count of
+ * The honest one-liner of a "WhatsApp dan email" promo (#540, ADR-088), each channel on its own count of
  * what the service took: "WhatsApp terkirim 180, email terkirim 95". Reached is sent, delivered or read.
  */
 export function bothResultLine(by: Record<"whatsapp" | "email", { counts: { sent: number; delivered: number; read: number } }>): string {

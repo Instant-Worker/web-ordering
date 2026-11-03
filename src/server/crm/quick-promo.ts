@@ -60,7 +60,7 @@ export interface QuickPromoInput {
    */
   sourceCampaignId?: string | null;
   /**
-   * "WhatsApp dan email" (#540, ADR-086): `templateId` is the WhatsApp text and this the same style's email
+   * "WhatsApp dan email" (#540, ADR-088): `templateId` is the WhatsApp text and this the same style's email
    * text. One promo, one voucher per guest shown on both channels, one holdout group and one cap slot.
    */
   emailTemplateId?: string | null;
@@ -289,7 +289,7 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const counts = await db
     .selectFrom("crm_messages")
     .select([
-      // People, not messages: "WhatsApp dan email" sends a guest two (#540, ADR-086).
+      // People, not messages: "WhatsApp dan email" sends a guest two (#540, ADR-088).
       sql<string>`count(distinct customer_id) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
       sql<string>`count(*) filter (where claimed_at is not null)`.as("claimed"),
       sql<string>`count(*) filter (where status = 'queued' and claimed_at is null)`.as("unclaimed"),

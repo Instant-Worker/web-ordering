@@ -104,7 +104,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | segment | segmen | A saved group of members defined by rules (spend, orders, recency, tier, store, source). | `crm_segments` | audience list |
 | campaign | kampanye | A one-off WhatsApp or email promo to a segment, with a holdout share to measure lift. | `crm_campaigns` | blast, broadcast |
 | automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |
-| message channel | kanal pesan | How a CRM message reaches a customer: WhatsApp or email. A promo can go by one or by both in one send ("WhatsApp dan email", one promo, one voucher; ADR-086). Not the order channel above. | `crm_messages.channel` | channel (that is the order channel) |
+| message channel | kanal pesan | How a CRM message reaches a customer: WhatsApp or email. A promo can go by one or by both in one send ("WhatsApp dan email", one promo, one voucher; ADR-088). Not the order channel above. | `crm_messages.channel` | channel (that is the order channel) |
 | consent | izin promo | A member's recorded yes or no to promotional messages on one channel. | `crm_consents` | opt-in |
 | offer rule | aturan penawaran | A merchant rule that suggests a dish or upsize when a dish or category is in the cart. | `crm_offer_rules` | upsell rule |
 | guest feedback | feedback tamu / penilaian | A guest's 1–5 rating and optional comment on one completed order, given from its status link (ADR-041). | `order_feedback` | review (that is the public one on Google Maps), survey |

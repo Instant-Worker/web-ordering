@@ -206,7 +206,7 @@ function CampaignRow({
         {showResults && campaign.status !== "draft" && !campaign.both && (
           <Meters rows={campaignMeterRows(campaign.channel, c).map((row) => ({ label: row.label, value: row.value, display: formatNumber(row.value), color: METER_COLOR[row.key] }))} />
         )}
-        {/* "WhatsApp dan email": each channel's own result and what it skipped and why, then the comparison group once (#540, ADR-086). */}
+        {/* "WhatsApp dan email": each channel's own result and what it skipped and why, then the comparison group once (#540, ADR-088). */}
         {showResults && campaign.status !== "draft" && campaign.both && (
           <>
             {(["whatsapp", "email"] as const).map((channel) => (

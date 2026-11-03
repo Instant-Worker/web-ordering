@@ -1,4 +1,4 @@
--- Kirim promo can go by "WhatsApp dan email" in one send (#540, ADR-086). template_id stays the
+-- Kirim promo can go by "WhatsApp dan email" in one send (#540, ADR-088). template_id stays the
 -- WhatsApp text; email_template_id is the same style's email text, set only on such a send. A promo
 -- with no email_template_id goes by template_id's own channel, as every promo did before. Existing
 -- promos keep NULL, so nothing changes for them.

@@ -62,7 +62,7 @@ export interface PromoScreenGroup extends PromoGroupReach {
   note: string;
   email: PromoGroupReach;
   /**
-   * "WhatsApp dan email" (#540, ADR-086): the people either channel reaches, each once, with the
+   * "WhatsApp dan email" (#540, ADR-088): the people either channel reaches, each once, with the
    * comparison group drawn from them, and how many of those who get the promo each channel carries.
    */
   both: { audience: number; heldOut: number; tests: number; whatsapp: number; email: number };

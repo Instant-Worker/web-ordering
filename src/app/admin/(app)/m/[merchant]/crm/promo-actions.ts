@@ -51,7 +51,7 @@ export async function sendQuickPromo(slug: string, form: QuickPromoForm): Promis
     const ready = await readyStyleKeys(crm, merchantId);
     // Every style is ready on both channels today, so this guards an unknown key only, and names no channel (Hermes on #673).
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini tidak tersedia. Pilih gaya lain.");
-    // "WhatsApp dan email": the style's two texts, sent as one promo (#540, ADR-086).
+    // "WhatsApp dan email": the style's two texts, sent as one promo (#540, ADR-088).
     const [template, emailTemplate, menu, stores] = await Promise.all([
       ensureStyleTemplate(crm, merchantId, key, channel === "email" ? "email" : "whatsapp"),
       channel === "both" ? ensureStyleTemplate(crm, merchantId, key, "email") : null,

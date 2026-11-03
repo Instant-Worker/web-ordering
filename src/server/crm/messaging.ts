@@ -297,7 +297,7 @@ interface EnqueueInput {
   sendAfter?: Date;
   /**
    * The voucher the guest's other message of the same "WhatsApp dan email" promo already carries: this
-   * message shows that code instead of issuing a second one (#540, ADR-086).
+   * message shows that code instead of issuing a second one (#540, ADR-088).
    */
   reuseVoucherId?: string | null;
 }
@@ -325,7 +325,7 @@ export async function hadRecentPromo(db: CrmConn, merchantId: string, customerId
     .where("purpose", "=", "marketing")
     .where("status", "in", ["queued", "sent", "delivered", "read"])
     .where("created_at", ">", new Date(now.getTime() - days * 86_400_000))
-    // "WhatsApp dan email" is one promo: its two messages to a guest never cap each other (#540, ADR-086).
+    // "WhatsApp dan email" is one promo: its two messages to a guest never cap each other (#540, ADR-088).
     .$if(Boolean(exceptCampaignId), (q) => q.where(sql<boolean>`campaign_id IS DISTINCT FROM ${exceptCampaignId}`))
     .executeTakeFirst();
   return Boolean(recent);
@@ -391,7 +391,7 @@ async function sharedVoucher(trx: CrmTx, merchantId: string, customerId: string,
 
 /**
  * Withdraws vouchers of messages that will never go out, except one a sibling message of the same
- * "WhatsApp dan email" promo still carries: that guest's other channel needs the code (#540, ADR-086).
+ * "WhatsApp dan email" promo still carries: that guest's other channel needs the code (#540, ADR-088).
  */
 export async function voidUnusedVouchers(db: CrmConn, merchantId: string, voucherIds: readonly string[]): Promise<void> {
   if (!voucherIds.length) return;
@@ -601,7 +601,7 @@ export interface CampaignSummary extends CampaignInput {
   templateName: string;
   channel: MessageChannel;
   /**
-   * "WhatsApp dan email": one promo that went by both (#540, ADR-086). `channel` is then the WhatsApp text's;
+   * "WhatsApp dan email": one promo that went by both (#540, ADR-088). `channel` is then the WhatsApp text's;
    * `byChannel` is each channel's own result, so the owner reads "WhatsApp terkirim 180, email terkirim 95".
    * Its `counts` are both channels' messages added; the comparison group is counted once, in `counts.holdout`.
    */
@@ -984,7 +984,7 @@ export async function runDueCampaigns(db: CrmConn, now: Date, senderNames?: Send
     if (!campaign) continue;
     const template = await getTemplate(db, merchantId, campaign.template_id);
     if (!template) continue;
-    // "WhatsApp dan email" (#540, ADR-086): the same promo's email text. Its messages sit beside the WhatsApp ones.
+    // "WhatsApp dan email" (#540, ADR-088): the same promo's email text. Its messages sit beside the WhatsApp ones.
     const emailTemplate = campaign.email_template_id ? await getTemplate(db, merchantId, campaign.email_template_id) : null;
     if (campaign.email_template_id && !emailTemplate) continue;
     const sender = senderNames ? await senderNames(merchantId) : undefined;
@@ -1106,7 +1106,7 @@ async function drawCampaignHoldout(
     if (segment && c.percent > 0) {
       const purpose = c.template.purpose === "marketing" ? "marketing" : "transactional";
       // Drawn on the send's channel, as `reachRefusal` and the promo screen count it (#609).
-      // "WhatsApp dan email": one comparison group of the people either channel reaches, one held row each (#540, ADR-086).
+      // "WhatsApp dan email": one comparison group of the people either channel reaches, one held row each (#540, ADR-088).
       const options = { purpose, capDays: c.capDays, exclude: c.skip } as const;
       const eligible = await eligibleCustomerIds(trx, merchantId, segment.rules, now, { ...options, channel: c.emailTemplate ? "both" : c.template.channel });
       const onWhatsApp = c.emailTemplate ? new Set(await eligibleCustomerIds(trx, merchantId, segment.rules, now, { ...options, channel: "whatsapp" })) : null;
@@ -1254,7 +1254,7 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
   const start = campaign.started_at;
   const end = new Date(start.getTime() + campaign.attribution_days * 86_400_000);
   // One row per guest, whatever number of messages they got ("WhatsApp dan email" is two), so a guest and
-  // their order are counted once (#540, ADR-086).
+  // their order are counted once (#540, ADR-088).
   const rows = await db
     .selectFrom((eb) =>
       eb
@@ -1306,7 +1306,7 @@ export async function campaignReport(db: CrmConn, merchantId: string, campaignId
   const vouchers = await db
     .selectFrom("crm_messages as m")
     .innerJoin("crm_vouchers as v", "v.id", "m.voucher_id")
-    // A voucher shared by a guest's two messages counts once (#540, ADR-086).
+    // A voucher shared by a guest's two messages counts once (#540, ADR-088).
     .select([sql<string>`count(distinct v.id)`.as("issued"), sql<string>`count(distinct v.id) filter (where v.status = 'used')`.as("used")])
     .where("m.merchant_id", "=", merchantId)
     .where("m.campaign_id", "=", campaignId)
