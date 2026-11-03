@@ -157,8 +157,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Merged 3 Nov 2026 (`0346a641`); smoke QA lulus; tinggal uji prod QA |
-| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`), ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
-| Unit test | Ada | `tests/wa-choose-sender.test.ts` (19 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
+| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Unit test | Ada | `tests/wa-choose-sender.test.ts` (19 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh lulus saat merge. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787. STU-19 menunggu. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus; «Email & WA» / OpenWA: kirim promo bertahap dan aman |
@@ -189,7 +189,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c di PR #790 (terbuka) |
-| Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head `a8b08749`: migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
+| Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head terbaru di PR: migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
 | Unit test | Ada di PR | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19: 64 kasus, menunggu merge #790. |
@@ -277,8 +277,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR terbuka, menunggu QA smoke |
-| Progres kode | Sebagian | PR #778 (Closes #406), terbuka, ditulis terhadap head `04f7bb2e` (3 Nov 15:00 UTC): migrasi 0128 (`crm_review_settings`, `crm_review_links`, `crm_review_invites`), `src/server/crm/review-invite.ts`, kartu Studio, ADR-094. Rencana `docs/plans/2026-11-03-ulasan-google.md`. |
-| Unit test | Ada di PR | `tests/crm-review-invite.test.ts` (32 tes, PostgreSQL lokal, pengirim palsu); `telemetry`, `guest-feedback`, `form-fields`, `db-migrations`, `crm-cron` lulus. |
+| Progres kode | Sebagian | PR #778 (Closes #406), terbuka, head terbaru di PR: migrasi 0128 (`crm_review_settings`, `crm_review_links`, `crm_review_invites`), `src/server/crm/review-invite.ts`, kartu Studio, ADR-094. Rencana `docs/plans/2026-11-03-ulasan-google.md`. |
+| Unit test | Ada di PR | `tests/crm-review-invite.test.ts` (PostgreSQL lokal, pengirim palsu; jumlah tes di PR); `telemetry`, `guest-feedback`, `form-fields`, `db-migrations`, `crm-cron` lulus. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | STU-20: 38 kasus tertulis, belum dijalankan. Smoke #778 belum ada. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: Penilaian tamu, kartu Ulasan Google dan kolom Ajakan ulasan; «Fase 2» / Studio desktop: Penilaian tamu dengan Ulasan Google dan Ajakan ulasan |
@@ -314,7 +314,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Ditunda | Riset selesai, rekomendasi: tunda |
-| Progres kode | Belum | Tidak ada kode integrasi. PR #779 (Refs #746, dokumen) merged 3 Nov 2026 (`3d4e0bd0`), head `fe8c3c56` (3 Nov 15:00 UTC): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`. |
+| Progres kode | Belum | Tidak ada kode integrasi. PR #779 (Refs #746, dokumen) merged 3 Nov 2026 (`3d4e0bd0`): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -348,8 +348,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR terbuka, menunggu QA |
-| Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), terbuka, ditulis terhadap head `da0f3fd3` (3 Nov 15:00 UTC): `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
-| Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (9, DB nyata), `crm-promo-remaining-dom.test.ts` (10); suite penuh 3.945 lulus. |
+| Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), terbuka, head terbaru di PR: `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
+| Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (DB nyata), `crm-promo-remaining-dom.test.ts`; jumlah tes dan hasil suite penuh di PR. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #768: LULUS, 3 temuan kecil (T2, T3 area sentuh dan fokus di 390 px). Pengiriman email nyata baru boleh diuji sesudah 5 Nov. |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «CRM» / CRM HP: Ringkasan + saran siap kirim; «Email & WA» / Email: satu layout, warna brand merchant |
@@ -382,7 +382,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Merged 3 Nov 2026 (`92815fd0`); smoke QA lulus; tinggal uji prod QA |
-| Progres kode | Selesai | PR #765 (Closes #630), merged 3 Nov 2026 (`92815fd0`), ditulis terhadap head `ddbeeaca` (3 Nov 15:00 UTC): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
+| Progres kode | Selesai | PR #765 (Closes #630), merged 3 Nov 2026 (`92815fd0`): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
 | Unit test | Ada | `tests/staff-invite-email-630.test.ts` (N1 sampai N8, PostgreSQL), `invite-link-words-630c.test.ts`. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #765: LULUS tanpa bug pemblokir; 3 temuan kecil (F1 sampai F3, teks atau chip saat email `off`). |

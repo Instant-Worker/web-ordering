@@ -151,7 +151,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Bagian (a) merged 3 Nov 2026 (`c88798cb`); smoke QA lulus; tinggal uji prod QA. Bagian (b) dan (c) belum |
-| Progres kode | Selesai | PR #758 merged 3 Nov 2026 (`c88798cb`), ditulis terhadap head `e4f0da0d` (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
+| Progres kode | Selesai | PR #758 merged 3 Nov 2026 (`c88798cb`, cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
 | Unit test | Ada | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. |
 | Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` (#758 sudah merge): pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
 | QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
@@ -537,7 +537,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
 | Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
 | Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
-| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Sekarang terpakai: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769), 0128 (#778); dicadangkan 0119 (CRM-WA c, #790), 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
 
 ## 10. Pertanyaan terbuka
 
