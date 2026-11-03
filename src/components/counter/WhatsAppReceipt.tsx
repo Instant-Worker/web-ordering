@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { CounterApiError, newUuid } from "@/lib/counter/api";
-import { orderPhoneReceipt, receiptField, receiptFieldStart, type ReceiptOutcome } from "@/lib/counter/receipt";
+import { orderPhoneReceipt, receiptField, receiptFieldStart, type ReceiptOutcome, type ReceiptRefusal } from "@/lib/counter/receipt";
 import { useCounter } from "./CounterProvider";
 
 /**
@@ -37,11 +37,12 @@ function OrderPhoneReceipt({ orderId, masked, onOther }: { orderId: string; mask
   const { snapshot, client, online } = useCounter();
   const available = snapshot?.whatsappReceipt?.available ?? false;
   const [outcome, setOutcome] = useState<ReceiptOutcome | undefined>(undefined);
+  const [reason, setReason] = useState<ReceiptRefusal | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const key = useRef<string | null>(null);
   const id = useId();
-  const field = orderPhoneReceipt({ masked, available, online, outcome });
+  const field = orderPhoneReceipt({ masked, available, online, outcome, reason });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -49,12 +50,19 @@ function OrderPhoneReceipt({ orderId, masked, onOther }: { orderId: string; mask
     key.current ??= newUuid();
     setBusy(true);
     setError(null);
+    setReason(undefined);
     try {
       const answer = await client.send<{ phone: string; receipt: ReceiptOutcome }>("POST", `orders/${orderId}/receipt`, { orderPhone: true }, key.current);
       setOutcome(answer.receipt);
       if (answer.receipt === "failed") key.current = null;
     } catch (e) {
-      setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
+      if (e instanceof CounterApiError && !e.isNetwork) {
+        setError(e.message);
+        const reason = e.details?.reason;
+        if (typeof reason === "string") setReason(reason as ReceiptRefusal);
+      } else {
+        setError("Belum terkirim. Periksa internet lalu tekan lagi.");
+      }
     } finally {
       setBusy(false);
     }
@@ -87,6 +95,7 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
   const [typed, setTyped] = useState(() => receiptFieldStart(initialPhone));
   // The server's answer per number this screen sent to, so going back to one shows what happened to it.
   const [outcomes, setOutcomes] = useState<ReadonlyMap<string, ReceiptOutcome>>(new Map());
+  const [reasons, setReasons] = useState<ReadonlyMap<string, ReceiptRefusal>>(new Map());
   // The numbers the order kept its own over (proved by the guest, or already earned): the note says so.
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -101,7 +110,14 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
   }, [focus]);
   const typedPhone = receiptField({ typed, available, online }).phone;
   // The answer is shown only while the field holds the number it was for.
-  const field = receiptField({ typed, available, online, outcome: typedPhone ? outcomes.get(typedPhone) : undefined, numberKept: typedPhone ? kept.has(typedPhone) : false });
+  const field = receiptField({
+    typed,
+    available,
+    online,
+    outcome: typedPhone ? outcomes.get(typedPhone) : undefined,
+    reason: typedPhone ? reasons.get(typedPhone) : undefined,
+    numberKept: typedPhone ? kept.has(typedPhone) : false,
+  });
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -116,7 +132,13 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
       // A failed try is a stored answer under its key: the next tap needs a new one to reach the server.
       if (answer.receipt === "failed") key.current = null;
     } catch (e) {
-      setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
+      if (e instanceof CounterApiError && !e.isNetwork) {
+        setError(e.message);
+        const reason = e.details?.reason;
+        if (typeof reason === "string" && field.phone) setReasons((current) => new Map(current).set(field.phone, reason as ReceiptRefusal));
+      } else {
+        setError("Belum terkirim. Periksa internet lalu tekan lagi.");
+      }
     } finally {
       setBusy(false);
     }
