@@ -10,7 +10,7 @@ import { FakeMessageSender, type MessageSender, type OutgoingMessage } from "@/s
 import { MESSAGE_STYLES } from "@/server/crm/styles";
 import { PROMO_STOP_LINE, isStopKeyword } from "@/server/crm/wa-guard";
 import { identifyGuest } from "@/server/order/loyalty";
-import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { freshDatabase, seedMerchant, seedPromo, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 import { handleOpenWaInbound } from "@/server/owner-summary/reply";
@@ -76,6 +76,8 @@ describe.skipIf(!testDatabaseUrl)("STOP SEMUA lewat webhook OpenWA (#625)", () =
   const member = async (m: Menu, phone: string) => {
     const customerId = (await identifyCustomer(crm, m.merchantId, { phone }, T0))!.customerId;
     await recordConsent(crm, m.merchantId, customerId, "whatsapp", true, "checkout", null, T0);
+    // A stop reaches the merchants that wrote to this number over Servana's (ADR-091, D14).
+    await seedPromo(db, { merchantId: m.merchantId, customerId, phone });
     return customerId;
   };
   const consent = async (m: Menu, customerId: string) =>

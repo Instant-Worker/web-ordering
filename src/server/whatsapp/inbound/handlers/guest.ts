@@ -1,0 +1,304 @@
+import type { Transaction } from "kysely";
+import type { SenderNames } from "@/server/crm/contracts";
+import type { CrmTx } from "@/server/crm/db";
+import { guestLoyalty, memberIdForPhone } from "@/server/crm/guest";
+import { senderNameFor, senderNameForCustomer } from "@/server/crm/sender-names";
+import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
+import { stampRewardOnSale } from "@/server/crm-bridge";
+import type { DB } from "@/server/db/types";
+import type { ChannelContext } from "../../channels";
+import type { KeywordId } from "../keywords";
+import {
+  LIST_EXPIRED_REPLY,
+  UNREGISTERED_REPLY,
+  helpReply,
+  noListReply,
+  pickMerchantReply,
+  pointsReply,
+  rupiah,
+  unknownWordReply,
+  vouchersReply,
+  type PointsView,
+  type ReplyMode,
+  type ReplyOptions,
+  type VoucherLine,
+} from "../replies";
+
+/*
+ * What a guest gets for POIN, STEMPEL, VOUCHER, BANTUAN, a number from an open list, and a message that
+ * is none of these (ADR-091, #745 part c). The number proves nothing (D1): the answer goes back to the
+ * number that wrote and holds a first name, points and vouchers, no full number or email, no code. The
+ * phone is looked up across merchants only on the shared number, on purpose as ADR-065 does for
+ * AKTIFKAN RINGKASAN; every read after it is scoped to the merchant of the row.
+ */
+
+/** Part d (TUKAR) turns this on; until then no text names TUKAR. */
+export const REPLY_OPTIONS: ReplyOptions = { redeem: false };
+
+/** The most merchants one numbered list shows. */
+const MAX_MERCHANTS = 9;
+
+/** How long a numbered list of merchants stays open. */
+export const LIST_MINUTES = 10;
+
+export type Names = ((merchantId: string) => Promise<SenderNames>) | undefined;
+
+export interface Answer {
+  outcome: "keyword_answered" | "switch_off" | "not_keyword";
+  merchantId: string | null;
+  reply: { key: string; text: string; /** Spent from a once-a-day allowance, not from the daily cap. */ once?: "wa_unknown_word" } | null;
+}
+
+export interface Ctx {
+  trx: Transaction<DB>;
+  channel: ChannelContext;
+  message: InboundWhatsAppMessage;
+  now: Date;
+  names: Names;
+}
+
+interface Member {
+  merchantId: string;
+  customerId: string;
+  on: boolean;
+  mode: ReplyMode;
+}
+
+const crm = (trx: Transaction<DB>) => trx as unknown as CrmTx;
+const silent = (outcome: "switch_off" | "not_keyword", merchantId: string | null = null): Answer => ({ outcome, merchantId, reply: null });
+const say = (key: string, text: string, merchantId: string | null = null): Answer => ({ outcome: "keyword_answered", merchantId, reply: { key, text } });
+
+/** The merchant whose number this is, or null on the shared one. */
+const only = (channel: ChannelContext) => (channel.scope.kind === "merchant" ? channel.scope.merchantId : null);
+
+/**
+ * The merchants where this number is an active customer, with each one's switch and mode. Merged
+ * customers are followed (`memberIdForPhone`); a merchant whose points programme is off has nothing to
+ * tell and is left out.
+ */
+async function membershipsOf(ctx: Ctx): Promise<Member[]> {
+  const { trx, message } = ctx;
+  const merchantId = only(ctx.channel);
+  const rows = await trx
+    .selectFrom("crm_identities as i")
+    .innerJoin("merchants as m", "m.id", "i.merchant_id")
+    .leftJoin("crm_programs as p", "p.merchant_id", "i.merchant_id")
+    .select(["i.merchant_id", "m.name", "p.wa_replies_on", "p.mode", "p.is_active"])
+    .where("i.kind", "=", "phone")
+    .where("i.value", "=", message.fromPhone)
+    .where("m.deleted_at", "is", null)
+    .$if(merchantId !== null, (qb) => qb.where("i.merchant_id", "=", merchantId!))
+    .orderBy("m.name")
+    .orderBy("i.merchant_id")
+    .execute();
+  const members: Member[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.merchant_id) || row.is_active === false) continue;
+    seen.add(row.merchant_id);
+    const customerId = await memberIdForPhone(crm(trx), row.merchant_id, message.fromPhone);
+    if (!customerId) continue;
+    const customer = await trx.selectFrom("crm_customers").select("status").where("merchant_id", "=", row.merchant_id).where("id", "=", customerId).executeTakeFirst();
+    if (customer?.status !== "active") continue;
+    members.push({ merchantId: row.merchant_id, customerId, on: row.wa_replies_on === true, mode: row.mode === "stamps" ? "stamps" : "points" });
+  }
+  return members;
+}
+
+/** The switch and mode of the merchant a number belongs to, for a sender that is not its customer. */
+async function ownProgram(ctx: Ctx, merchantId: string): Promise<{ on: boolean; mode: ReplyMode }> {
+  const row = await ctx.trx.selectFrom("crm_programs").select(["wa_replies_on", "mode"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  return { on: row?.wa_replies_on === true, mode: row?.mode === "stamps" ? "stamps" : "points" };
+}
+
+type Resolved =
+  | { kind: "off" }
+  | { kind: "unregistered"; mode: ReplyMode }
+  | { kind: "members"; members: Member[]; mode: ReplyMode };
+
+/**
+ * Who the keyword is about. A merchant's own number serves that merchant only; the shared one serves
+ * every merchant whose customer this number is and whose switch is on (Q-CRM-15). A switch that is off
+ * means silence (D6), never "not registered", so a guest cannot read the switch from the answer.
+ */
+async function resolve(ctx: Ctx): Promise<Resolved> {
+  const members = await membershipsOf(ctx);
+  const merchantId = only(ctx.channel);
+  if (merchantId !== null) {
+    const program = await ownProgram(ctx, merchantId);
+    if (!program.on) return { kind: "off" };
+    return members.length === 0 ? { kind: "unregistered", mode: program.mode } : { kind: "members", members, mode: program.mode };
+  }
+  if (members.length === 0) return { kind: "unregistered", mode: "points" };
+  const enabled = members.filter((m) => m.on);
+  if (enabled.length === 0) return { kind: "off" };
+  return { kind: "members", members: enabled, mode: enabled.every((m) => m.mode === "stamps") ? "stamps" : "points" };
+}
+
+/** The branch a points answer is about: the store of the guest's last order, else the first active one (PM CRM, Q8). */
+async function storeOf(ctx: Ctx, member: Member): Promise<string | null> {
+  const { trx } = ctx;
+  const last = await trx
+    .selectFrom("crm_orders")
+    .select("store_id")
+    .where("merchant_id", "=", member.merchantId)
+    .where("customer_id", "=", member.customerId)
+    .where("store_id", "is not", null)
+    .orderBy("ordered_at", "desc")
+    .limit(1)
+    .executeTakeFirst();
+  if (last?.store_id) return last.store_id;
+  const first = await trx
+    .selectFrom("stores")
+    .select("id")
+    .where("merchant_id", "=", member.merchantId)
+    .where("is_active", "=", true)
+    .where("deleted_at", "is", null)
+    .orderBy("created_at")
+    .orderBy("id")
+    .limit(1)
+    .executeTakeFirst();
+  return first?.id ?? null;
+}
+
+const discountLabel = (v: { name: string; discountType: string; value: number }) =>
+  v.discountType === "percent" ? `Diskon ${v.value}%` : v.discountType === "amount" ? `Diskon ${rupiah(v.value)}` : v.name.trim();
+
+/** Points or vouchers of one member, as the guest reads them in "Poin saya", cut down to the small form (kriteria 12). */
+async function memberAnswer(ctx: Ctx, member: Member, id: Exclude<KeywordId, "stop" | "stop_all" | "help">): Promise<Answer> {
+  const { trx, message, now } = ctx;
+  const storeId = await storeOf(ctx, member);
+  if (!storeId) return say("unregistered", UNREGISTERED_REPLY);
+  const loyalty = await guestLoyalty(crm(trx), { merchantId: member.merchantId, storeId, phone: message.fromPhone, now, rewardOnSale: stampRewardOnSale(trx, member.merchantId, storeId) });
+  if (!loyalty.member) return say("unregistered", UNREGISTERED_REPLY);
+  const names = ctx.names ? await ctx.names(member.merchantId) : undefined;
+  const branch = await senderNameForCustomer(crm(trx), member.merchantId, member.customerId, names);
+  const guest = loyalty.member;
+  if (id === "vouchers") {
+    const lines: VoucherLine[] = guest.vouchers.map((v) => ({ label: discountLabel(v), until: v.expiresAt }));
+    return say("vouchers", vouchersReply(branch, lines), member.merchantId);
+  }
+  const stamps = loyalty.mode === "stamps" && guest.stampCard !== null;
+  let rewardName: string | null = null;
+  if (stamps) {
+    const reward = await trx
+      .selectFrom("crm_programs as p")
+      .innerJoin("crm_voucher_programs as v", (join) => join.onRef("v.merchant_id", "=", "p.merchant_id").onRef("v.id", "=", "p.stamp_reward_program_id"))
+      .select("v.name")
+      .where("p.merchant_id", "=", member.merchantId)
+      .executeTakeFirst();
+    rewardName = reward?.name ?? null;
+  }
+  const expiring = stamps && guest.nextExpiry && guest.nextExpiry.expiresAt.getTime() - now.getTime() <= 30 * 86_400_000 ? { stamps: guest.nextExpiry.points, on: guest.nextExpiry.expiresAt } : null;
+  const view: PointsView = {
+    firstName: guest.firstName,
+    branch,
+    mode: stamps ? "stamps" : "points",
+    points: guest.points,
+    pointsValue: guest.pointsValue,
+    vouchers: guest.vouchers.length,
+    card: stamps ? { filled: guest.stampCard!.filled, perCard: guest.stampCard!.perCard, rewardName, expiring } : null,
+  };
+  return say(stamps ? "stamps" : "points", pointsReply(view, REPLY_OPTIONS), member.merchantId);
+}
+
+type Pick = Extract<KeywordId, "points" | "stamps" | "vouchers">;
+
+/** The numbered list as the guest reads it: the merchants' names, and the first name of the first one's customer. */
+async function listText(ctx: Ctx, members: readonly Member[]): Promise<string> {
+  const labels: string[] = [];
+  for (const m of members) labels.push(ctx.names ? senderNameFor(await ctx.names(m.merchantId), null) : "kami");
+  const first = await ctx.trx.selectFrom("crm_customers").select("full_name").where("merchant_id", "=", members[0].merchantId).where("id", "=", members[0].customerId).executeTakeFirst();
+  return pickMerchantReply(first?.full_name?.trim().split(/\s+/)[0] || null, labels);
+}
+
+/** Opens the list for this sender, for 10 minutes; a new list replaces the old one (one open question per sender). */
+async function openList(ctx: Ctx, members: readonly Member[], kind: "pick_merchant_points" | "pick_merchant_vouchers"): Promise<string> {
+  const { trx, channel, message, now } = ctx;
+  const expires = new Date(now.getTime() + LIST_MINUTES * 60_000);
+  const options = JSON.stringify(members.map((m) => m.merchantId));
+  await trx
+    .insertInto("whatsapp_chat_states")
+    .values({ channel_id: channel.channelId, peer: message.fromPhone, kind, options, expires_at: expires, created_at: now })
+    .onConflict((oc) => oc.columns(["channel_id", "peer"]).doUpdateSet({ kind, options, expires_at: expires, created_at: now }))
+    .execute();
+  return listText(ctx, members);
+}
+
+const clearList = (ctx: Ctx) => ctx.trx.deleteFrom("whatsapp_chat_states").where("channel_id", "=", ctx.channel.channelId).where("peer", "=", ctx.message.fromPhone).execute();
+
+/** POIN, STEMPEL, VOUCHER, BANTUAN. */
+export async function answerKeyword(ctx: Ctx, id: Pick | "help"): Promise<Answer> {
+  const resolved = await resolve(ctx);
+  if (resolved.kind === "off") return silent("switch_off");
+  // BANTUAN is about a merchant when the number is its own or the guest belongs to one only; otherwise to none.
+  if (id === "help") return say("help", helpReply(resolved.mode, REPLY_OPTIONS), only(ctx.channel) ?? (resolved.kind === "members" && resolved.members.length === 1 ? resolved.members[0].merchantId : null));
+  if (resolved.kind === "unregistered") return say("unregistered", UNREGISTERED_REPLY);
+  const { members } = resolved;
+  if (members.length === 1) {
+    await clearList(ctx);
+    return memberAnswer(ctx, members[0], id);
+  }
+  // Capped so one message stays short (D18) and within the table's check.
+  const shown = members.slice(0, MAX_MERCHANTS);
+  const text = await openList(ctx, shown, id === "vouchers" ? "pick_merchant_vouchers" : "pick_merchant_points");
+  return say("pick_merchant", text);
+}
+
+/**
+ * Whether the merchant's switch keeps this sender from being answered (D6): a merchant's own number with
+ * its switch off, or the shared number for a sender whose every merchant has it off.
+ */
+async function switchedOff(ctx: Ctx): Promise<boolean> {
+  const merchantId = only(ctx.channel);
+  if (merchantId !== null) return !(await ownProgram(ctx, merchantId)).on;
+  const members = await membershipsOf(ctx);
+  return members.length > 0 && members.every((m) => !m.on);
+}
+
+/** A number: the choice from the list this sender has open, once. */
+export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
+  const { trx, channel, message, now } = ctx;
+  if (await switchedOff(ctx)) return silent("switch_off");
+  const state = await trx.selectFrom("whatsapp_chat_states").selectAll().where("channel_id", "=", channel.channelId).where("peer", "=", message.fromPhone).forUpdate().executeTakeFirst();
+  if (!state) return say("no_list", noListReply(REPLY_OPTIONS));
+  if (state.expires_at.getTime() <= now.getTime()) {
+    await clearList(ctx);
+    return say("list_expired", LIST_EXPIRED_REPLY);
+  }
+  const options = Array.isArray(state.options) ? state.options.filter((o): o is string => typeof o === "string") : [];
+  const chosen = options[value - 1];
+  // A number outside the list leaves it open and shows it again.
+  if (!chosen) {
+    const resolved = await resolve(ctx);
+    if (resolved.kind !== "members") return silent("switch_off");
+    const members = options.map((id) => resolved.members.find((m) => m.merchantId === id)).filter((m): m is Member => m !== undefined);
+    if (members.length === 0) {
+      await clearList(ctx);
+      return say("list_expired", LIST_EXPIRED_REPLY);
+    }
+    // Shown again as it was: it does not live longer for being asked twice.
+    return say("pick_merchant", await listText(ctx, members));
+  }
+  await clearList(ctx);
+  // The merchant is read again: the switch may have been turned off, or the programme, since the list was shown.
+  const resolved = await resolve(ctx);
+  if (resolved.kind === "off") return silent("switch_off");
+  const member = resolved.kind === "members" ? resolved.members.find((m) => m.merchantId === chosen) : undefined;
+  if (!member) return say("list_expired", LIST_EXPIRED_REPLY);
+  return memberAnswer(ctx, member, state.kind === "pick_merchant_vouchers" ? "vouchers" : member.mode === "stamps" ? "stamps" : "points");
+}
+
+/**
+ * A message that is no keyword. The shared number says so once a day to one sender (it is a notice, not
+ * a conversation); a merchant's own number says nothing, because staff may be chatting there (PM CRM, Q3).
+ * Nothing when every merchant this number belongs to has the switch off (D6).
+ */
+export async function answerOther(ctx: Ctx): Promise<Answer> {
+  if (only(ctx.channel) !== null) return silent("not_keyword");
+  const members = await membershipsOf(ctx);
+  if (members.length > 0 && members.every((m) => !m.on)) return silent("switch_off");
+  const enabled = members.filter((m) => m.on);
+  const mode: ReplyMode = enabled.length > 0 && enabled.every((m) => m.mode === "stamps") ? "stamps" : "points";
+  return { outcome: "not_keyword", merchantId: null, reply: { key: "unknown_word", text: unknownWordReply(mode, REPLY_OPTIONS), once: "wa_unknown_word" } };
+}

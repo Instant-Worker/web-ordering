@@ -139,7 +139,8 @@ export function withStopLine(body: string): string {
 const STOP_WORDS = new Set(["BERHENTI", "STOP", "STOP PROMO"]);
 const STOP_ALL_WORDS = new Set(["STOP SEMUA"]);
 
-function keywordOf(text: string): string {
+/** A message reduced to what a keyword is compared on: upper case, punctuation and emoji gone, one space between words. */
+export function keywordOf(text: string): string {
   return text
     .normalize("NFKC")
     .toUpperCase()
