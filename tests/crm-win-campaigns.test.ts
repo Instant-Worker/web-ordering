@@ -4,6 +4,7 @@ import { Kysely, PostgresDialect, sql } from "kysely";
 import { Pool } from "pg";
 import type { DB } from "@/server/db/types";
 import { crmDb, toInt, type CrmDb } from "@/server/crm/db";
+import { ERASED_NUMBER_MESSAGE, markPhonesErased } from "@/server/crm/erased-identities";
 import { CrmError } from "@/server/crm/errors";
 import { saveProgram, ensureProgram } from "@/server/crm/program";
 import { saveVoucherProgram, type VoucherProgramInput } from "@/server/crm/vouchers";
@@ -359,6 +360,14 @@ describe.skipIf(!testDatabaseUrl)("self-order prize campaigns against PostgreSQL
       expect(results.filter((r) => r === null || r.outcome === "lost")).toHaveLength(9);
       expect((await listWinCampaigns(crm, menu.merchantId)).find((c) => c.id === id)).toMatchObject({ prizesWon: 3, awarded: 3 });
       expect(await findWinOffer(crm, paid(), T0)).toBeNull();
+    });
+
+    it("refuses a claim from an erased number with the erased message, not 'invalid number' (#624)", async () => {
+      await create({ prizeType: "voucher", voucherProgramId: voucherId });
+      const order = paid({ phone: null });
+      await drawForOrder(crm, order, { now: T0, roll: win });
+      await markPhonesErased(crm, menu.merchantId, ["+6281270000555"], T0);
+      await expect(claimWinPrize(crm, order, { phone: "0812-7000-0555" }, T0)).rejects.toThrow(ERASED_NUMBER_MESSAGE);
     });
 
     it("keeps a win for a guest without a phone as unclaimed, counted in the quota, and pays it when they give one", async () => {
