@@ -218,6 +218,8 @@ export interface DaySales {
   net: number;
   /** Orders still to be paid (`AWAITING_PAYMENT`), as Laporan's `unpaidOrders` (review 5575155018 of #398). */
   unpaidOrders: number;
+  /** True when the branches are on different business dates, so no single date describes the figures. */
+  datesDiffer?: boolean;
 }
 
 /** Orders and net sales so far on one business date, counted like the sales report for the same day. */
@@ -249,6 +251,7 @@ export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: rea
     orders: parts.reduce((sum, p) => sum + p.orders, 0),
     net: parts.reduce((sum, p) => sum + p.net, 0),
     unpaidOrders: parts.reduce((sum, p) => sum + p.unpaidOrders, 0),
+    datesDiffer: byDate.size > 1,
   };
 }
 
