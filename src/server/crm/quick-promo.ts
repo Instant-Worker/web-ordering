@@ -10,6 +10,7 @@ import { saveVoucherProgram } from "./vouchers";
 import { liveWhatsAppGuard, type WhatsAppGuard } from "./wa-sender-state";
 import { SEND_GRACE_MS, reachRefusal } from "./send-reach";
 import { notTestCustomer } from "./test-customers";
+import type { SendChannel } from "./holdout";
 import { senderModes } from "./providers";
 import { emailPublicBaseUrl } from "./email-envelope";
 import { unsubscribeSecret } from "./unsubscribe-token";
@@ -58,6 +59,11 @@ export interface QuickPromoInput {
    * out who that chain brought back or who still holds its voucher, and keeps its comparison group.
    */
   sourceCampaignId?: string | null;
+  /**
+   * "WhatsApp dan email" (#540, ADR-086): `templateId` is the WhatsApp text and this the same style's email
+   * text. One promo, one voucher per guest shown on both channels, one holdout group and one cap slot.
+   */
+  emailTemplateId?: string | null;
 }
 
 export interface QuickPromoKnown {
@@ -98,7 +104,9 @@ export function validateQuickPromo(input: QuickPromoInput): void {
  * unsubscribe link (an https page and `CRM_UNSUBSCRIBE_SECRET`): without it the promo would wait in the
  * queue (ADR-076), so the screen says so before anything is queued.
  */
-export function promoChannelOff(channel: "whatsapp" | "email", env: Record<string, string | undefined> = process.env): string | null {
+export function promoChannelOff(channel: SendChannel, env: Record<string, string | undefined> = process.env): string | null {
+  // "WhatsApp dan email" needs both ready: it promises both, so it is refused rather than quietly sent by one.
+  if (channel === "both") return promoChannelOff("whatsapp", env) ?? promoChannelOff("email", env);
   if (senderModes(env)[channel] === "off") return `${channel === "email" ? "Email" : "WhatsApp"} belum tersambung. Hubungi tim Servana untuk menyambungkannya.`;
   if (channel === "email" && !(emailPublicBaseUrl(env) && unsubscribeSecret(env))) return "Promo email belum bisa dikirim: tautan berhenti langganan belum diatur. Hubungi tim Servana.";
   return null;
@@ -145,19 +153,23 @@ async function marketingTemplate(trx: CrmTx, merchantId: string, templateId: str
  * The group of the promo sent again, from the source campaign itself, never from the chip the screen
  * had picked (#593 review 5600304483): a suggestion card's group matches no chip.
  */
-async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string, channel: string): Promise<SegmentRules> {
+async function sourceRules(trx: CrmTx, merchantId: string, sourceId: string, channel: SendChannel): Promise<SegmentRules> {
   const source = await trx
     .selectFrom("crm_campaigns as k")
     .leftJoin("crm_segments as s", (join) => join.onRef("s.id", "=", "k.segment_id").onRef("s.merchant_id", "=", "k.merchant_id"))
     .leftJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "k.template_id").onRef("t.merchant_id", "=", "k.merchant_id"))
-    .select(["k.status", "s.rules", "t.channel"])
+    .select(["k.status", "k.email_template_id", "s.rules", "t.channel"])
     .where("k.merchant_id", "=", merchantId)
     .where("k.id", "=", sourceId)
     .executeTakeFirst();
   if (!source) throw new CrmError("Promo tidak ditemukan.", "not_found");
   if (source.status !== "sent") throw new CrmError("Promo ini belum selesai terkirim, jadi belum bisa dikirim lagi.");
   // A send again goes by its source's channel, so its comparison group and skips stay one measure (ADR-082).
-  if (source.channel !== channel) throw new CrmError(source.channel === "email" ? "Promo ini dikirim lewat email, jadi dikirim lagi lewat email." : "Promo ini dikirim lewat WhatsApp, jadi dikirim lagi lewat WhatsApp.");
+  const sourceChannel = source.email_template_id ? "both" : source.channel;
+  if (sourceChannel !== channel) {
+    const named = sourceChannel === "both" ? "WhatsApp dan email" : sourceChannel === "email" ? "email" : "WhatsApp";
+    throw new CrmError(`Promo ini dikirim lewat ${named}, jadi dikirim lagi lewat ${named}.`);
+  }
   if (source.rules == null) throw new CrmError("Kelompok promo ini sudah tidak ada, jadi belum bisa dikirim lagi.", "not_found");
   return parseSegmentRules(source.rules);
 }
@@ -188,9 +200,15 @@ export async function createQuickPromo(
     const existing = await campaignByKey(trx, merchantId, input.creationKey);
     if (existing) return { campaignId: existing, created: false };
     const template = await marketingTemplate(trx, merchantId, input.templateId);
+    const emailTemplate = input.emailTemplateId ? await marketingTemplate(trx, merchantId, input.emailTemplateId) : null;
+    // The pair is one style on its two channels; anything else would send a guest two different promos.
+    if (emailTemplate && (template.channel !== "whatsapp" || emailTemplate.channel !== "email" || template.styleKey !== emailTemplate.styleKey)) {
+      throw new CrmError("Pilih satu gaya pesan untuk WhatsApp dan email.");
+    }
+    const channel: SendChannel = emailTemplate ? "both" : template.channel;
 
     const name = input.name.trim();
-    const rules = sourceId ? await sourceRules(trx, merchantId, sourceId, template.channel) : input.rules;
+    const rules = sourceId ? await sourceRules(trx, merchantId, sourceId, channel) : input.rules;
     const segmentId = await saveSegment(
       trx,
       merchantId,
@@ -208,6 +226,7 @@ export async function createQuickPromo(
         name,
         segment_id: segmentId,
         template_id: input.templateId,
+        email_template_id: emailTemplate?.id ?? null,
         voucher_program_id: voucherProgramId,
         holdout_percent: input.holdoutPercent,
         holdout_seed: input.holdoutSeed ?? null,
@@ -227,7 +246,7 @@ export async function createQuickPromo(
     // The throw rolls back the group, the voucher programme and the promo.
     const refused = await reachRefusal(trx, merchantId, {
       rules,
-      channel: template.channel,
+      channel,
       purpose: "marketing",
       holdoutPercent: input.holdoutPercent,
       seed: input.holdoutSeed ?? row.id,
@@ -270,7 +289,8 @@ export async function promoSendState(db: CrmConn, merchantId: string, campaignId
   const counts = await db
     .selectFrom("crm_messages")
     .select([
-      sql<string>`count(*) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
+      // People, not messages: "WhatsApp dan email" sends a guest two (#540, ADR-086).
+      sql<string>`count(distinct customer_id) filter (where status in ('queued','sent','delivered','read'))`.as("recipients"),
       sql<string>`count(*) filter (where claimed_at is not null)`.as("claimed"),
       sql<string>`count(*) filter (where status = 'queued' and claimed_at is null)`.as("unclaimed"),
     ])

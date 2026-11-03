@@ -43,10 +43,16 @@ export function drawHoldout(seed: string, eligible: readonly string[], percent: 
   return new Set(ranked.slice(0, size));
 }
 
+/** How a send reaches people; "both" is "WhatsApp dan email" in one send (#540, ADR-086). */
+export type SendChannel = "whatsapp" | "email" | "both";
+
 export interface EligibleOptions {
   purpose: "marketing" | "transactional";
-  /** The channel the send goes by: a number and WhatsApp consent, or an email address and email consent. Always named. */
-  channel: "whatsapp" | "email";
+  /**
+   * The channel the send goes by: a number and WhatsApp consent, or an email address and email consent.
+   * Always named. "both" reaches a person who can get either, so each person counts once.
+   */
+  channel: SendChannel;
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   /** Left out before the comparison group is drawn ("Kirim lagi" skips who came back or holds the voucher). */
@@ -100,35 +106,41 @@ export async function eligibleWithTests(db: CrmConn, merchantId: string, rules: 
 
 async function eligibleRows(db: CrmConn, merchantId: string, rules: SegmentRules, now: Date, options: EligibleOptions): Promise<{ id: string; is_test: boolean }[]> {
   const marketing = options.purpose === "marketing";
-  const channel = options.channel;
   const since = new Date(now.getTime() - Math.max(0, options.capDays) * 86_400_000);
+  const channels = options.channel === "both" ? (["whatsapp", "email"] as const) : ([options.channel] as const);
   const rows = await db
     .selectFrom("crm_customers as c")
     .select(["c.id", "c.is_test"])
     .where(segmentCondition(rules, merchantId, now, null, options.tests === "both" ? null : (options.tests ?? false)))
-    .$if(channel === "whatsapp", (q) =>
-      q.where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("crm_identities as i")
-            .select(sql`1`.as("one"))
-            .where("i.merchant_id", "=", merchantId)
-            .whereRef("i.customer_id", "=", "c.id")
-            .where("i.kind", "=", "phone"),
-        ),
-      ),
-    )
-    .$if(channel === "email", (q) => q.where(emailReachable(merchantId, marketing)))
-    .$if(marketing, (q) =>
-      q.where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("crm_current_consents as cc")
-            .select(sql`1`.as("one"))
-            .whereRef("cc.customer_id", "=", "c.id")
-            .where("cc.channel", "=", channel)
-            .where("cc.purpose", "=", "marketing")
-            .where("cc.granted", "=", true),
+    // Reachable on a channel: its address, and for a promo that channel's own consent.
+    .where((eb) =>
+      eb.or(
+        channels.map((channel) =>
+          eb.and([
+            channel === "email"
+              ? emailReachable(merchantId, marketing)
+              : eb.exists(
+                  eb
+                    .selectFrom("crm_identities as i")
+                    .select(sql`1`.as("one"))
+                    .where("i.merchant_id", "=", merchantId)
+                    .whereRef("i.customer_id", "=", "c.id")
+                    .where("i.kind", "=", "phone"),
+                ),
+            ...(marketing
+              ? [
+                  eb.exists(
+                    eb
+                      .selectFrom("crm_current_consents as cc")
+                      .select(sql`1`.as("one"))
+                      .whereRef("cc.customer_id", "=", "c.id")
+                      .where("cc.channel", "=", channel)
+                      .where("cc.purpose", "=", "marketing")
+                      .where("cc.granted", "=", true),
+                  ),
+                ]
+              : []),
+          ]),
         ),
       ),
     )

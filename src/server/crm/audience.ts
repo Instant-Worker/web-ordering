@@ -2,7 +2,7 @@ import { sql, type ExpressionBuilder } from "kysely";
 import type { DB } from "@/server/db/types";
 import type { CrmConn } from "./db";
 import { chainHoldoutIds, sendAgainSkips } from "./messaging";
-import { drawHoldout, eligibleWithTests } from "./holdout";
+import { drawHoldout, eligibleWithTests, type SendChannel } from "./holdout";
 import { segmentCondition, type SegmentRules } from "./segments";
 
 /**
@@ -12,8 +12,8 @@ import { segmentCondition, type SegmentRules } from "./segments";
 
 export interface AudienceOptions {
   purpose: "marketing" | "transactional";
-  /** The send's channel, always named (Hermes on #609): an email send is counted on email addresses and consent. */
-  channel: "whatsapp" | "email";
+  /** The send's channel, always named (Hermes on #609): an email send is counted on email addresses and consent. "both": either one, each person once. */
+  channel: SendChannel;
   /** Days of the promo cap; 0 or less switches it off. Ignored for account messages. */
   capDays: number;
   holdoutPercent: number;
@@ -39,6 +39,9 @@ export async function sendAgainOptions(db: CrmConn, merchantId: string, sourceCa
  * the comparison group keeps back: the same filters `enqueueMessage` applies, and the same group size
  * the send draws (`holdoutSize`, none under 20 people). The draw itself happens once, at send
  * (`runDueCampaigns`), so the number on the screen does not change each time it is opened (#587 item 5).
+ * For "both" the group is drawn from the people either channel reaches, and `byChannel` says how many
+ * of those who get the promo each channel carries (a person with both is in both): "WhatsApp 180,
+ * email 95" (#540, ADR-086).
  */
 export async function promoAudience(
   db: CrmConn,
@@ -46,11 +49,17 @@ export async function promoAudience(
   rules: SegmentRules,
   now: Date,
   options: AudienceOptions,
-): Promise<{ audience: number; heldOut: number; tests: number }> {
+): Promise<{ audience: number; heldOut: number; tests: number; byChannel?: { whatsapp: number; email: number } }> {
   // The owner's test customers a send would also queue (ADR-079): never in `audience`, which is guests.
   const { real: kept, tests } = await eligibleWithTests(db, merchantId, rules, now, options);
-  const heldOut = drawHoldout(options.seed, kept, options.holdoutPercent, options.heldOutIds).size;
-  return { audience: kept.length - heldOut, heldOut, tests: tests.length };
+  const held = drawHoldout(options.seed, kept, options.holdoutPercent, options.heldOutIds);
+  const counted = { audience: kept.length - held.size, heldOut: held.size, tests: tests.length };
+  if (options.channel !== "both") return counted;
+  const [wa, email] = await Promise.all(
+    (["whatsapp", "email"] as const).map(async (channel) => new Set((await eligibleWithTests(db, merchantId, rules, now, { ...options, channel })).real)),
+  );
+  const getting = kept.filter((id) => !held.has(id));
+  return { ...counted, byChannel: { whatsapp: getting.filter((id) => wa.has(id)).length, email: getting.filter((id) => email.has(id)).length } };
 }
 
 /**
