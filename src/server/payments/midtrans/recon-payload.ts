@@ -1,4 +1,4 @@
-import { parseRupiah } from "@/lib/recon/money";
+import { parseMidtransGrossAmount } from "./money";
 import type { NotificationFacts } from "@/lib/recon/level1";
 
 /*
@@ -13,6 +13,6 @@ export function readNotificationFacts(value: unknown): NotificationFacts | null 
   return {
     status: s,
     fraud: typeof f === "string" && f.length <= 40 ? f : null,
-    gross: typeof g === "string" ? parseRupiah(g, { thousands: null, decimal: "." }) : null,
+    gross: parseMidtransGrossAmount(g),
   };
 }

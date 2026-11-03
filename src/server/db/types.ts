@@ -1931,7 +1931,6 @@ export interface ReconLateRules {
 export interface ReconMatches {
   actual_amount: Int8 | null;
   business_date: Timestamp;
-  computed_version: Generated<number>;
   diff_amount: Generated<Int8>;
   expected_amount: Int8;
   id: Generated<string>;

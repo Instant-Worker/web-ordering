@@ -4,7 +4,7 @@
 
 INSERT INTO permissions (code, module, description) VALUES
   ('recon.read', 'report', 'Lihat rekonsiliasi pembayaran'),
-  ('recon.upload', 'report', 'Unggah laporan Midtrans dan tandai selisih rekonsiliasi sudah dijelaskan');
+  ('recon.upload', 'report', 'Tandai selisih rekonsiliasi sudah dijelaskan (unggah laporan Midtrans menyusul di bagian b)');
 
 -- Fitur baru: hanya Owner yang punya secara bawaan. Peran lain, termasuk Manajer toko, tidak diubah (D9).
 INSERT INTO role_permissions (role_id, permission_code)
@@ -29,7 +29,6 @@ CREATE TABLE recon_matches (
   -- NULL = tidak ada angka dari sumber, bukan nol
   actual_amount    bigint,
   diff_amount      bigint NOT NULL DEFAULT 0,
-  computed_version integer NOT NULL DEFAULT 1,
   matched_at       timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (merchant_id, store_id) REFERENCES stores (merchant_id, id),
   UNIQUE (merchant_id, level, payment_id)

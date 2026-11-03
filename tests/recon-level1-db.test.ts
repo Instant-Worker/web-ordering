@@ -179,6 +179,25 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
     expect(await count()).toBe(7);
   });
 
+  it("writes nothing when the range is opened again and nothing changed", async () => {
+    await listLevel1(db, scopeA, FILTER);
+    const stamps = async () => (await sql<{ s: string }>`SELECT string_agg(payment_id::text || matched_at::text, ',' ORDER BY payment_id) AS s FROM recon_matches WHERE merchant_id = ${a.merchant} AND level = 1`.execute(db)).rows[0]!.s;
+    const first = await stamps();
+    await listLevel1(db, scopeA, FILTER);
+    expect(await stamps()).toBe(first);
+  });
+
+  it("keeps one note when the same row is marked twice at the same time", async () => {
+    const owner = { merchantId: a.merchant, storeIds: null, membershipId: a.staff };
+    const target = byKey(await listLevel1(db, scopeA, FILTER)).selisih;
+    await undoExplained(db, owner, target.matchKey, null);
+    const count = async () => Number((await one(sql<{ n: string }>`SELECT count(*) AS n FROM recon_resolutions WHERE merchant_id = ${a.merchant} AND match_key = ${target.matchKey}`)).n);
+    const before = await count();
+    await Promise.all([explainMatch(db, owner, target.matchKey, "satu"), explainMatch(db, owner, target.matchKey, "dua")]);
+    expect(await count()).toBe(before + 1);
+    await undoExplained(db, owner, target.matchKey, null);
+  });
+
   it("marks a row explained with who and when, undoes it, and keeps the history (R-REK-06)", async () => {
     const owner = { merchantId: a.merchant, storeIds: null, membershipId: a.staff };
     const target = byKey(await listLevel1(db, scopeA, FILTER)).selisih;

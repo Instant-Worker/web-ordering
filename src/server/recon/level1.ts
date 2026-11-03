@@ -98,32 +98,59 @@ export async function listLevel1(db: Kysely<DB>, scope: ReportScope, filter: Rep
     return { row, amount, result: classifyLevel1({ amount, refunded: row.refunded, statusChecked: row.statusChecked, notifications }) };
   });
 
+  // A page view writes only what changed: the stored rows of the range are read once, a payment whose result
+  // is the same is left alone, and rows of payments no longer in the range result are removed. An unchanged
+  // range therefore writes nothing, however often it is opened or however wide it is.
   await db.transaction().execute(async (trx) => {
-    let wipe = trx
-      .deleteFrom("recon_matches")
+    let stored = trx
+      .selectFrom("recon_matches")
+      .select(["payment_id", "store_id", sql<string>`business_date::text`.as("business_date"), "status", "reason_code", "expected_amount", "actual_amount", "diff_amount"])
       .where("merchant_id", "=", scope.merchantId)
       .where("level", "=", LEVEL)
       .where(sql<boolean>`business_date BETWEEN ${range.from}::date AND ${range.to}::date`);
-    if (stores) wipe = wipe.where("store_id", "in", [...stores]);
-    await wipe.execute();
-    for (let i = 0; i < computed.length; i += INSERT_CHUNK) {
+    if (stores) stored = stored.where("store_id", "in", [...stores]);
+    const before = new Map((await stored.execute()).map((r) => [r.payment_id, r]));
+
+    const values = computed.map(({ row, result }) => ({
+      merchant_id: scope.merchantId,
+      store_id: row.storeId,
+      level: LEVEL,
+      payment_id: row.paymentId,
+      order_id: row.orderId,
+      business_date: row.businessDate,
+      status: result.status,
+      reason_code: result.reason,
+      expected_amount: String(result.expected),
+      actual_amount: result.actual === null ? null : String(result.actual),
+      diff_amount: String(result.diff),
+    }));
+    const changed = values.filter((v) => {
+      const old = before.get(v.payment_id);
+      return (
+        !old ||
+        old.store_id !== v.store_id ||
+        old.business_date !== v.business_date ||
+        old.status !== v.status ||
+        old.reason_code !== v.reason_code ||
+        String(old.expected_amount) !== v.expected_amount ||
+        (old.actual_amount === null ? null : String(old.actual_amount)) !== v.actual_amount ||
+        String(old.diff_amount) !== v.diff_amount
+      );
+    });
+    const keep = new Set(values.map((v) => v.payment_id));
+    const gone = [...before.keys()].filter((id): id is string => id !== null && !keep.has(id));
+    for (let i = 0; i < gone.length; i += INSERT_CHUNK) {
+      await trx
+        .deleteFrom("recon_matches")
+        .where("merchant_id", "=", scope.merchantId)
+        .where("level", "=", LEVEL)
+        .where("payment_id", "in", gone.slice(i, i + INSERT_CHUNK))
+        .execute();
+    }
+    for (let i = 0; i < changed.length; i += INSERT_CHUNK) {
       await trx
         .insertInto("recon_matches")
-        .values(
-          computed.slice(i, i + INSERT_CHUNK).map(({ row, result }) => ({
-            merchant_id: scope.merchantId,
-            store_id: row.storeId,
-            level: LEVEL,
-            payment_id: row.paymentId,
-            order_id: row.orderId,
-            business_date: row.businessDate,
-            status: result.status,
-            reason_code: result.reason,
-            expected_amount: String(result.expected),
-            actual_amount: result.actual === null ? null : String(result.actual),
-            diff_amount: String(result.diff),
-          })),
-        )
+        .values(changed.slice(i, i + INSERT_CHUNK))
         .onConflict((oc) =>
           oc.columns(["merchant_id", "level", "payment_id"]).doUpdateSet((eb) => ({
             store_id: eb.ref("excluded.store_id"),
@@ -186,15 +213,18 @@ async function recordAction(db: Kysely<DB>, actor: ReconActor, matchKey: string,
   if (!payment) throw new ReconError("Baris tidak ditemukan.");
   if (text && text.length > EXPLAIN_NOTE_MAX) throw new ReconError(`Catatan paling banyak ${EXPLAIN_NOTE_MAX} huruf.`);
   // The key comes from the browser: it must name a stored result of this merchant, in a store the actor may see.
-  let match = db.selectFrom("recon_matches").select("status").where("merchant_id", "=", actor.merchantId).where("level", "=", LEVEL).where("payment_id", "=", payment);
-  if (actor.storeIds) match = match.where("store_id", "in", actor.storeIds.length ? [...actor.storeIds] : [randomZeroUuid]);
-  const found = await match.executeTakeFirst();
-  if (!found) throw new ReconError("Baris tidak ditemukan.");
-  if (action === "explained" && found.status === "cocok") throw new ReconError("Baris yang cocok tidak perlu ditandai.");
-  const current = await currentExplanations(db, actor.merchantId, [matchKey]);
-  // A second tap on the same state writes nothing, so a double click leaves one note.
-  if (current.has(matchKey) === (action === "explained")) return;
-  await db.insertInto("recon_resolutions").values({ merchant_id: actor.merchantId, match_key: matchKey, action, note: text, acted_by: actor.membershipId }).execute();
+  // The row is locked for the check and the insert, so two taps at once are handled one after the other.
+  await db.transaction().execute(async (trx) => {
+    let match = trx.selectFrom("recon_matches").select("status").where("merchant_id", "=", actor.merchantId).where("level", "=", LEVEL).where("payment_id", "=", payment);
+    if (actor.storeIds) match = match.where("store_id", "in", actor.storeIds.length ? [...actor.storeIds] : [randomZeroUuid]);
+    const found = await match.forUpdate().executeTakeFirst();
+    if (!found) throw new ReconError("Baris tidak ditemukan.");
+    if (action === "explained" && found.status === "cocok") throw new ReconError("Baris yang cocok tidak perlu ditandai.");
+    const current = await currentExplanations(trx, actor.merchantId, [matchKey]);
+    // A second tap on the same state writes nothing, so a double click leaves one note.
+    if (current.has(matchKey) === (action === "explained")) return;
+    await trx.insertInto("recon_resolutions").values({ merchant_id: actor.merchantId, match_key: matchKey, action, note: text, acted_by: actor.membershipId }).execute();
+  });
 }
 
 const randomZeroUuid = "00000000-0000-0000-0000-000000000000";
