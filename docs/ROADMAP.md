@@ -421,7 +421,7 @@ Disalin dari `servana-crm/05-roadmap-crm.md` (PM CRM, 27 Okt 2026).
 
 Rentang di tabel ini tidak berarti nomornya berurutan. Nomor 045, 047, 063, 068, dan 072 tidak pernah dipakai; 063 sempat dicadangkan lalu dilepas (lihat status ADR-064). Jumlah ADR di `docs/DECISIONS.md` di main (3 Nov 2026): 87. ADR-093 dan 094 baru ada di PR terbuka (#768, #778) dan masuk indeks saat PR itu merge.
 
-## 11. Progres saat ini (27 Okt 2026)
+## 11. Progres saat ini (3 Nov 2026)
 
 ### Penghentian sementara (dicabut 28 Okt 2026)
 
