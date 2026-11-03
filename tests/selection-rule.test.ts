@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRange, guestRuleHint, guestRuleSentence, priceRange, rangeFromRule, ruleFromRange, ruleProblem } from "@/lib/menu/selection-rule";
+import { describeRange, guestRuleHint, guestRuleSentence, priceRange, rangeFromRule, ruleFromRange, ruleProblem, type PricedGroup } from "@/lib/menu/selection-rule";
 import { parsePieces } from "@/lib/menu/pieces";
 
 const copy = {
@@ -101,25 +101,25 @@ describe("guest price range", () => {
 
   // Sisa #526 dari review #723 (temuan 1): ringkasan harga Studio masih menghitung pilihan yang
   // menunya dimatikan. Tamu tidak pernah melihatnya (`buildModifierTree` membuang `is_available ===
-  // false`), jadi rentang yang dijanjikan ke staf tidak bisa dicapai tamu. Dua kasus ini gagal di
-  // origin/main (dibuktikan di badan PR draft) dan dinyalakan oleh perbaikannya; `isActive` adalah
+  // false`), jadi rentang yang dijanjikan ke staf tidak bisa dicapai tamu. Kasus pertama gagal di
+  // origin/main (keluarannya di badan PR draft) dan dinyalakan oleh perbaikannya; `isActive` adalah
   // `childIsActive` pada `CustomizationGroup.options` (src/server/menu/service.ts:346).
+  // The cast goes when `PricedGroup` carries `isActive` (#526).
+  const priced = (list: unknown[]) => list as PricedGroup[];
+
   it.skip("ignores a switched-off option when pricing the guest range (#526)", () => {
-    const off = { minSelect: 0, maxSelect: 1, options: [{ priceDelta: -3_000, maxQty: 1, isActive: false }] } as never;
     // A discount nobody can pick must not lower the low end.
-    expect(priceRange(20_000, [off])).toEqual({ min: 20_000, max: 20_000 });
-    const mixed = {
-      minSelect: 0,
-      maxSelect: 2,
-      options: [{ priceDelta: 5_000, maxQty: 2, isActive: false }, { priceDelta: 1_000, maxQty: 1, isActive: true }],
-    } as never;
+    const off = priced([{ minSelect: 0, maxSelect: 1, options: [{ priceDelta: -3_000, maxQty: 1, isActive: false }] }]);
+    expect(priceRange(20_000, off)).toEqual({ min: 20_000, max: 20_000 });
     // The dearest switched-off extra is out; the one a guest can pick is still counted.
-    expect(priceRange(20_000, [mixed])).toEqual({ min: 20_000, max: 21_000 });
+    const mixed = priced([{ minSelect: 0, maxSelect: 2, options: [{ priceDelta: 5_000, maxQty: 2, isActive: false }, { priceDelta: 1_000, maxQty: 1, isActive: true }] }]);
+    expect(priceRange(20_000, mixed)).toEqual({ min: 20_000, max: 21_000 });
   });
 
   it("leaves an option with no isActive in the range, as before (#526)", () => {
-    const plain = { minSelect: 0, maxSelect: 2, options: [{ priceDelta: 5_000, maxQty: 1 }, { priceDelta: 1_500, maxQty: 1 }] } as never;
-    expect(priceRange(20_000, [plain])).toEqual({ min: 20_000, max: 26_500 });
+    // Nothing else changes: an option that says nothing about being switched off still counts.
+    const plain = priced([{ minSelect: 0, maxSelect: 2, options: [{ priceDelta: 5_000, maxQty: 1 }, { priceDelta: 1_500, maxQty: 1 }] }]);
+    expect(priceRange(20_000, plain)).toEqual({ min: 20_000, max: 26_500 });
   });
 
   it("does not ask for more picks than a group has options", () => {
