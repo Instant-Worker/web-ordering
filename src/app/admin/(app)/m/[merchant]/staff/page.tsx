@@ -159,7 +159,9 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
             </div>
           </header>
           <ul className="studio-staff-list">
-            {invites.map((invite) => (
+            {invites.map((invite) => {
+              const chip = invite.expired ? null : chipFor(invite.emailStatus);
+              return (
               <li key={invite.id} className="studio-staff" data-status={invite.expired ? "expired" : "invited"}>
                 <div className="studio-staff-head">
                   <span className="studio-avatar" aria-hidden="true">
@@ -175,9 +177,9 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   <span className="studio-chip" data-tone={invite.expired ? "danger" : "warning"}>
                     {invite.expired ? "Kedaluwarsa" : `Sampai ${day(invite.expiresAt)}`}
                   </span>
-                  {!invite.expired && chipFor(invite.emailStatus) && (
-                    <span className="studio-chip" data-tone={chipFor(invite.emailStatus)!.tone === "neutral" ? undefined : chipFor(invite.emailStatus)!.tone}>
-                      {chipFor(invite.emailStatus)!.label}
+                  {chip && (
+                    <span className="studio-chip" data-tone={chip.tone === "neutral" ? undefined : chip.tone}>
+                      {chip.label}
                     </span>
                   )}
                 </div>
@@ -203,7 +205,8 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   </ActionForm>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       )}

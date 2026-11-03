@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { emailedWords } from "@/components/admin/InviteLink";
 
+vi.mock("server-only", () => ({}));
 vi.mock("@/components/motion/ServingLoader", () => ({ ServingSpinner: () => null }));
 
 describe("emailedWords", () => {
@@ -20,7 +21,6 @@ describe("emailedWords", () => {
 
 describe("F1/F2 (QA smoke #765): 'off' tidak tampil sebagai kegagalan dan tidak menjanjikan email", () => {
   it("chip: sent hijau, failed merah, off netral dengan teks manual, tanpa status tanpa chip", async () => {
-    vi.mock("server-only", () => ({}));
     const { inviteEmailChip } = await import("@/server/staff/invite-email");
     expect(inviteEmailChip("sent")).toEqual({ tone: "success", label: "Email terkirim" });
     expect(inviteEmailChip("failed")?.tone).toBe("danger");
