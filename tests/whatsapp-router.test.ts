@@ -262,7 +262,17 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await db.updateTable("whatsapp_channels").set({ state: "connected" }).where("session_id", "=", OWN).execute();
   });
 
-  it("dedupes a provider message id per channel, not across channels (QA F4)", async () => {
+  it("answers a provider id reused on another channel as a duplicate while the old constraint still stands, and never fails (0118 expand step)", async () => {
+    const id = randomUUID();
+    const a = phone();
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
+  });
+
+  it("dedupes a provider message id per channel, not across channels, once the old constraint is dropped (QA F4)", async () => {
+    // The follow-up PR drops the old constraint after this release is deployed; the suite stands in for it here.
+    await db.schema.alterTable("whatsapp_inbound_events").dropConstraint("whatsapp_inbound_events_provider_provider_message_id_key").ifExists().execute();
     const id = randomUUID();
     const a = phone();
     expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword" });

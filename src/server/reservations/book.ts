@@ -334,6 +334,8 @@ export interface BookOptions {
   sender?: MessageSender | null;
   /** The guest's cancel page for a token, for the message. */
   link?: (token: string) => string | null;
+  /** Where the OpenWA config is read from; the process environment when the caller says nothing. */
+  env?: Record<string, string | undefined>;
 }
 
 export interface BookResult {
@@ -401,7 +403,7 @@ export async function bookReservation(db: Kysely<DB>, merchantSlug: string, inpu
   if (result.created && options.sender) {
     const link = options.link?.(token) ?? null;
     try {
-      const chosen = await chooseSender(db, { merchantId: result.merchantId, purpose: "transactional", kind: "reservation", now }, { shared: { sender: options.sender, guard: null } });
+      const chosen = await chooseSender(db, { merchantId: result.merchantId, purpose: "transactional", kind: "reservation", now }, { shared: { sender: options.sender, guard: null }, env: options.env ?? process.env });
       if (!chosen.ok) throw new Error("no connected WhatsApp number");
       await chosen.sender.send({
         id: result.id,

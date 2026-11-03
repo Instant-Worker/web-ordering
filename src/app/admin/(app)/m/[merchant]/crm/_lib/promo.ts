@@ -208,7 +208,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
-    sharedNumber: (await numberView(db, merchantId, now)).fellBack,
+    sharedNumber: (await numberView(db, merchantId, now, process.env)).fellBack,
     emailOff: promoChannelOff("email"),
     emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     sendWindow: await promoSendWindow(crm, now),

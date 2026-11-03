@@ -362,7 +362,7 @@ export default async function CustomerPage({ params, searchParams }: { params: P
                     dishes={dishes}
                     defaultDishId={favouriteDish}
                     validDays={GIVE_VOUCHER_DAYS}
-                    guestCanUse={(await numberView(getDb(), access.merchantId, new Date())).via !== null}
+                    guestCanUse={(await numberView(getDb(), access.merchantId, new Date(), process.env)).via !== null}
                   />
                   {issuable.length > 0 && (
                     <details className="crm-details" style={{ marginTop: 12 }}>

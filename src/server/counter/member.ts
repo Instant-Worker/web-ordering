@@ -259,6 +259,7 @@ export async function sendMemberCode(
   sender: MessageSender | null,
   guard: WhatsAppGuard | null,
   now: Date,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<{ state: "code_sent"; phone: string; expiresAt: Date }> {
   requirePermission(actor, "order.create");
   const phone = phoneOf(input.phone);
@@ -281,7 +282,7 @@ export async function sendMemberCode(
   // The number's limit is the one the guest's own page uses, so the till cannot add codes on top.
   await limit(db, "otp_send_phone", `${device.merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali ke nomor ini. Tunggu 15 menit lalu minta lagi.");
   const otp = await createOtp(c, { merchantId: device.merchantId, phone, now, ttlSeconds: COUNTER_CODE_MINUTES * 60 });
-  const chosen = await chooseSender(db, { merchantId: device.merchantId, purpose: "transactional", kind: "counter_code", now }, { shared: { sender, guard } });
+  const chosen = await chooseSender(db, { merchantId: device.merchantId, purpose: "transactional", kind: "counter_code", now }, { shared: { sender, guard }, env });
   if (!chosen.ok) throw new CounterError("unavailable", "Kode WhatsApp belum aktif di toko ini. Pakai QR member dari HP tamu.", { reason: "verification_unavailable" });
   try {
     const result = await chosen.sender.send({

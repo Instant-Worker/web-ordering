@@ -311,7 +311,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const numbers = await numberView(getDb(), merchantId, new Date());
+  const numbers = await numberView(getDb(), merchantId, new Date(), process.env);
   const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause, autoMessages] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),

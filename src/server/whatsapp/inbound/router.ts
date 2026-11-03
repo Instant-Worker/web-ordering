@@ -102,7 +102,7 @@ interface RouteOptions {
   now: Date;
   replyDeps?: StopReplyDeps;
   transport?: HttpTransport;
-  env?: Env;
+  env: Env;
   maxAgeMs: number;
 }
 
@@ -127,7 +127,8 @@ async function insertEvent(q: Kysely<DB> | Transaction<DB>, row: EventRow, outco
       channel_id: row.channelId,
       received_at: row.now,
     })
-    .onConflict((oc) => oc.expression(sql`provider, provider_message_id, (coalesce(channel_id, '00000000-0000-0000-0000-000000000000'::uuid))`).doNothing())
+    // No target: it holds for the per-channel index (0118) and, until it is dropped, the old two-column constraint.
+    .onConflict((oc) => oc.doNothing())
     .returning("id")
     .executeTakeFirst();
   return event?.id;

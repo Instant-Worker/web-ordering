@@ -39,7 +39,8 @@ export interface SharedNumber {
 
 export interface ChooseDeps {
   shared: SharedNumber;
-  env?: Env;
+  /** The environment the OpenWA config is read from: the caller passes its own, the picker reads no process-wide one. */
+  env: Env;
   transport?: HttpTransport;
 }
 
@@ -84,6 +85,8 @@ async function ownRoute(q: Q, merchantId: string | null, now: Date, hasBase: boo
     .select(["id", "session_id", "state"])
     .select(ownNumberUp("whatsapp_channels.merchant_id", now).as("up"))
     .where("merchant_id", "=", merchantId)
+    // Not redundant with `up`: the query has no state filter, because a disconnected or blocked row is what
+    // gives the reason ("terputus" label). A connected row must still win over a newer one that is not.
     .orderBy(sql`state = 'connected'`, "desc")
     .orderBy("created_at", "desc")
     .limit(1)
@@ -95,7 +98,7 @@ async function ownRoute(q: Q, merchantId: string | null, now: Date, hasBase: boo
 
 export async function chooseSender(db: Q | CrmConn, input: ChooseInput, deps: ChooseDeps): Promise<Chosen> {
   const q = db as unknown as Q;
-  const env = deps.env ?? process.env;
+  const { env } = deps;
   const base = openWaConfig(env);
   const { shared } = deps;
   const own = (row: ChannelRow, reason: SenderReason): Chosen => ({
@@ -148,7 +151,7 @@ export interface NumberView {
   senderKey?: string;
 }
 
-export async function numberView(db: Q | CrmConn, merchantId: string, now: Date, env: Env = process.env): Promise<NumberView> {
+export async function numberView(db: Q | CrmConn, merchantId: string, now: Date, env: Env): Promise<NumberView> {
   const q = db as unknown as Q;
   const route = await ownRoute(q, merchantId, now, openWaConfig(env) !== null);
   if (route.row) return { via: "merchant", fellBack: false, senderKey: route.row.session_id };

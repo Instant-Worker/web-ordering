@@ -228,6 +228,13 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     expect(await pick(a, "keyword_reply", "transactional", new Scripted(), { replyTo: channel.id })).toMatchObject({ via: "shared", reason: "reply_channel_down" });
   });
 
+  it("keeps a connected channel ahead of a newer one that is not, so the order of the route is not redundant (review of #769)", async () => {
+    const old = await own(a, "connected", "own-live");
+    await db.updateTable("whatsapp_channels").set({ created_at: at(-3600) }).where("id", "=", old.id).execute();
+    await db.insertInto("whatsapp_channels").values({ merchant_id: a.merchantId, session_id: "own-replaced", state: "disconnected", created_at: at(60) }).execute();
+    expect(await pick(a, "otp", "transactional")).toMatchObject({ via: "merchant", senderKey: "own-live" });
+  });
+
   it("gives a merchant with two connected channels one turn, on the newest (review of #769)", async () => {
     const old = await own(a, "connected", "own-old");
     await db.updateTable("whatsapp_channels").set({ created_at: at(-3600) }).where("id", "=", old.id).execute();
@@ -241,14 +248,9 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     await db.updateTable("whatsapp_channels").set({ state: "disconnected" }).where("id", "=", sharedId).execute();
     const { sendStyleTest } = await import("@/server/crm/style-test");
     const spend = vi.fn(async () => ({ allowed: true }));
-    // The picker reads the process environment here, as in production.
-    vi.stubEnv("OPENWA_BASE_URL", ENV.OPENWA_BASE_URL);
-    vi.stubEnv("OPENWA_API_KEY", ENV.OPENWA_API_KEY);
-    vi.stubEnv("OPENWA_SESSION_ID", SHARED);
     await expect(
-      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend }),
+      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
     ).rejects.toThrow("belum tersambung");
-    vi.unstubAllEnvs();
     expect(spend).not.toHaveBeenCalled();
   });
 
@@ -270,6 +272,10 @@ describe("one way out for WhatsApp (guard, QA T4)", () => {
   it("builds an OpenWA sender only in the provider factory and the picker", () => {
     const builders = files.filter((f) => /new OpenWaWhatsAppSender\(/.test(text(f))).sort();
     expect(builders).toEqual(["src/server/crm/providers/index.ts", "src/server/whatsapp/choose-sender.ts"]);
+  });
+
+  it("lets the picker read no process-wide environment (review of #769)", () => {
+    expect(text("src/server/whatsapp/choose-sender.ts")).not.toMatch(/process\.env/);
   });
 
   it("asks chooseSender in every file that sends a message", () => {

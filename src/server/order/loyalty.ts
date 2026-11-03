@@ -287,6 +287,7 @@ export async function identifyGuest(
   sender: MessageSender | null,
   now: Date = new Date(),
   guard: WhatsAppGuard | null = null,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<IdentifyResult> {
   const shared = guard;
   const verify = input.verify === true;
@@ -307,7 +308,7 @@ export async function identifyGuest(
   await limit(db, "otp_send_phone", `${merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali. Tunggu 15 menit lalu minta lagi.");
   const otp = await createOtp(crm, { merchantId, phone, now });
   // The merchant's own number when it is connected, else Servana's (ADR-091).
-  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "otp", now }, { shared: { sender, guard: shared } });
+  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "otp", now }, { shared: { sender, guard: shared }, env });
   if (!chosen.ok) throw new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
   try {
     const result = await chosen.sender.send({
