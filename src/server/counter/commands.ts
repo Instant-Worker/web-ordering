@@ -558,6 +558,7 @@ const ONLINE_PAYMENT_CHECK = new Set([
   "order.remove_discount",
   "order.member_voucher",
   "order.member_reward",
+  "order.wa_code",
   "order.cancel",
   // Changes no total, but a guest who paid online in time has completed the order, which locks its
   // number (Hermes 5606931757, 2): ask the gateway first so the refusal is the true one.

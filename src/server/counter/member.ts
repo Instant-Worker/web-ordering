@@ -1116,9 +1116,11 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
   const row = await crm(db)
     .selectFrom("crm_wa_redeem_codes as w")
     .innerJoin("crm_voucher_programs as p", (join) => join.onRef("p.id", "=", "w.program_id").onRef("p.merchant_id", "=", "w.merchant_id"))
-    .select(["w.id", "w.code", "w.points_cost", "w.expires_at", "p.name"])
+    .select(["w.id", "w.code", "w.expires_at", "p.points_cost", "p.name"])
     .where("w.merchant_id", "=", device.merchantId)
     .where("w.customer_id", "=", customerId)
+    // This branch only: a code made at another one is redeemed nowhere here, so the guest sends TUKAR again (as redeemWaCode refuses).
+    .where((eb) => eb.or([eb("w.store_id", "is", null), eb("w.store_id", "=", device.storeId)]))
     .where("w.used_at", "is", null)
     .where("w.cancelled_at", "is", null)
     .where("w.expires_at", ">", new Date(now.getTime() - 60 * 60_000))
@@ -1146,7 +1148,7 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
       })
       .execute();
   }
-  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost, expiresAt: row.expires_at.toISOString(), expired: row.expires_at <= now };
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: row.expires_at <= now };
 }
 
 /**

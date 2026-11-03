@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
@@ -277,4 +278,22 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     await member(phone, 120, otherMerchant);
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(phone)}`)).toEqual({ state: "none" });
   }, 60_000);
+
+  it("shows the live reward cost, not the cost the code was made with, and only this branch's codes", async () => {
+    const phone = nextPhone();
+    const customerId = await member(phone, 120);
+    const code = await codeFor(customerId);
+    const q = encodeURIComponent(phone);
+    await db.updateTable("crm_voucher_programs").set({ points_cost: 65 }).where("id", "=", programId).execute();
+    expect(await call("GET", `customers/wa-code?phone=${q}`)).toMatchObject({ state: "code", pointsCost: 65 });
+    await db.updateTable("crm_voucher_programs").set({ points_cost: 50 }).where("id", "=", programId).execute();
+    await db.updateTable("crm_wa_redeem_codes").set({ store_id: otherStore }).where("code", "=", code).execute();
+    expect(await call("GET", `customers/wa-code?phone=${q}`)).toEqual({ state: "none" });
+  }, 60_000);
+
+  it("asks the gateway first for every command that discounts an order (ONLINE_PAYMENT_CHECK)", () => {
+    const source = readFileSync(path.join(process.cwd(), "src/server/counter/commands.ts"), "utf8");
+    const set = source.slice(source.indexOf("const ONLINE_PAYMENT_CHECK = new Set(["), source.indexOf("]);", source.indexOf("const ONLINE_PAYMENT_CHECK")));
+    for (const type of ["order.discount", "order.member_voucher", "order.member_reward", "order.wa_code"]) expect(set, type).toContain(`"${type}"`);
+  });
 });
