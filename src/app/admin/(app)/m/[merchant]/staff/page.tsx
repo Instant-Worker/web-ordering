@@ -11,7 +11,7 @@ import { listInvites, listRoles, listStaff, type StaffMember, type StaffRole } f
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import { configuredSender } from "@/server/crm/providers";
-import { inviteEmailAvailable, inviteEmailChip as chipFor, inviteIntro } from "@/server/staff/invite-email";
+import { inviteEmailAvailable, inviteEmailChip as chipFor, inviteIntro, staffPageIntro } from "@/server/staff/invite-email";
 import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
 
 export const metadata = { title: "Staf · Servana Studio" };
@@ -69,6 +69,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
     return <p className="admin-error">Akun Anda tidak punya izin mengatur staf {access.merchantName}.</p>;
   }
   const db = getDb();
+  const emailOn = inviteEmailAvailable(configuredSender());
   const now = new Date();
   const reach = await accessibleStoreIds(db, access.merchantId, access.membershipId);
   // A manager of some stores sees the people and invites of those stores, not the whole merchant's.
@@ -97,10 +98,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
         <div>
           <p className="studio-eyebrow">Tim {access.merchantName}</p>
           <h1>Staf</h1>
-          <p>
-            Undang orang lewat email, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
-            Servana Counter.
-          </p>
+          <p>{staffPageIntro(emailOn)}</p>
         </div>
       </header>
       <div className="studio-toolbar">
@@ -119,7 +117,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           </span>
           <div>
             <h2 id="judul-undang">Undang staf</h2>
-            <p>{inviteIntro(inviteEmailAvailable(configuredSender()))}</p>
+            <p>{inviteIntro(emailOn)}</p>
           </div>
         </header>
         <InviteLinkForm

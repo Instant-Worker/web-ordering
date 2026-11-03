@@ -28,6 +28,11 @@ export function inviteEmailChip(status: InviteEmailStatus | null): { tone: "succ
   return null;
 }
 
+/** The page's opening line; it names email as the way in only when email can go. */
+export function staffPageIntro(available: boolean): string {
+  return `Undang orang lewat ${available ? "email" : "link"}, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan Servana Counter.`;
+}
+
 /** The line under "Undang staf"; it promises email only when email can go. */
 export function inviteIntro(available: boolean): string {
   return available
@@ -71,8 +76,8 @@ export async function sendInviteEmail(
   const baseUrl = emailPublicBaseUrl();
   // A relative link in an email goes nowhere, so without a public https origin nothing is sent.
   if (!sender || !baseUrl || !inviteEmailAvailable(sender, baseUrl)) return "off";
-  const email = buildInviteEmail({ merchantName: input.merchantName, fullName: input.fullName, link: `${baseUrl}${input.path}`, expiresAt: input.expiresAt });
   try {
+    const email = buildInviteEmail({ merchantName: input.merchantName, fullName: input.fullName, link: `${baseUrl}${input.path}`, expiresAt: input.expiresAt });
     await sender.send({
       id: inviteEmailId(input.inviteId, input.tokenHash),
       channel: "email",

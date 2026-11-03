@@ -37,3 +37,19 @@ describe("F1/F2 (QA smoke #765): 'off' tidak tampil sebagai kegagalan dan tidak 
     expect(inviteEmailAvailable(null, "https://studio.test")).toBe(false);
   });
 });
+
+describe("Hermes #765: kalimat halaman Staf dan pembuatan email", () => {
+  it("kalimat pembuka menyebut email hanya bila email bisa keluar", async () => {
+    const { staffPageIntro } = await import("@/server/staff/invite-email");
+    expect(staffPageIntro(true)).toContain("lewat email");
+    expect(staffPageIntro(false)).not.toMatch(/email,/);
+    expect(staffPageIntro(false)).toContain("lewat link");
+  });
+  it("kegagalan menyusun email (nama merchant aneh, tanggal rusak) jadi 'failed', tidak melempar", async () => {
+    const { sendInviteEmail } = await import("@/server/staff/invite-email");
+    vi.stubEnv("STUDIO_BASE_URL", "https://studio.test");
+    const sender = { channels: ["email"], send: async () => ({ providerMessageId: "x" }) } as never;
+    const status = await sendInviteEmail(sender, { inviteId: "i", tokenHash: "h", to: "a@b.test", merchantName: "Kedai", fullName: null, path: "/p", expiresAt: new Date("invalid") });
+    expect(status).toBe("failed");
+  });
+});

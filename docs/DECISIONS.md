@@ -979,7 +979,7 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **Idempotency.** The provider key is a UUID derived from the invite id and the token hash, so one link is one email even if the send is repeated, and a new link is a new email. Two invites for one address in a row replace each other (ADR-024), so only the latest link works.
 - **Not covered.** Sending is in the request, not a queue, and is not retried: "Buat link baru" is the retry. Owner, platform admin and password-reset links are still shared by hand (ADR-024, ADR-033). Real delivery is tested on production only after 5 Nov 2026 and only to jamalbhr@gmail.com; the suite uses `FakeMessageSender`.
 - **Tests.** `tests/staff-invite-email-630.test.ts` (PostgreSQL): the outcome per case, the stored address on renewal, scoped recording, no relative link, the idempotency key, an escaped HTML name; `tests/invite-link-words-630c.test.ts`: the three sentences.
-- **Numbering.** Main was at migration 0115 and ADR-088; open PRs take ADR-089 and ADR-091. This takes migration 0116 and ADR-092.
+- **Numbering.** Main's last migration is 0111 and its last ADR is 091 (0112 to 0115 and ADR-089 wait in open PRs). This takes migration 0116 and ADR-092.
 
 ### ADR-090: A guest orders by WhatsApp through the same order path, an agent that only returns typed choices, payment at the counter first, and a monthly AI quota per merchant
 

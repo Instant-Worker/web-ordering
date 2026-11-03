@@ -84,7 +84,10 @@ async function runLink(
       path,
       expiresAt,
     });
-    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed, attemptedAt).catch(() => undefined);
+    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed, attemptedAt).catch((error) => {
+      // Only the invite id and the error's name: no token, address or message text.
+      console.warn(`staff invite ${inviteId}: email outcome "${emailed}" was not recorded (${error instanceof Error ? error.name : "error"})`);
+    });
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
     return { link: { path, email, expiresAt: expiresAt.toISOString() }, emailed, saved: Date.now() };
   } catch (error) {
