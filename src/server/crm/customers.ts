@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sql, type Expression, type SqlBool } from "kysely";
 import { maskStaffEmail, maskStaffPhone, normalizeEmail, normalizePhone, type ContactView } from "./contact";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
@@ -10,6 +11,12 @@ import type { SuppressedReason } from "./suppressed-reasons";
 import { monthStart } from "./time";
 import { fillStampCardsAfterVerification, type RewardOnSale } from "./stamps";
 import { liveStampsOf } from "./live-stamps";
+
+
+/** Salted SHA-256 of a normalized phone number (E.164), used as an erasure marker (Issue #624). */
+function hashErasedPhone(merchantId: string, phone: string): string {
+  return createHash("sha256").update(`${merchantId}:${phone}`).digest("hex");
+}
 
 export interface ContactInput {
   phone?: string | null;
@@ -43,11 +50,24 @@ export async function identifyCustomer(
    * customer the other value names, or stays unidentified, and the test profile is left as it was.
    */
   options: { realOnly?: boolean } = {},
-): Promise<IdentifyResult | null> {
+) : Promise<IdentifyResult | null> {
   const phone = normalizePhone(contact.phone);
   const email = normalizeEmail(contact.email);
   if (!phone && !email) return null;
   const name = contact.name?.trim().slice(0, 80) || null;
+
+  // If this phone was previously erased, refuse to create a new profile (Issue #624).
+  // The guest must explicitly agree to start fresh; we return null so the order stays unidentified.
+  if (phone) {
+    const phoneHash = hashErasedPhone(merchantId, phone);
+    const erased = await db
+      .selectFrom("crm_erased_phones")
+      .select("phone_hash")
+      .where("merchant_id", "=", merchantId)
+      .where("phone_hash", "=", phoneHash)
+      .executeTakeFirst();
+    if (erased) return null;
+  }
 
   return inTransaction(db, async (trx) => {
     // One lock per merchant and value, so two orders from the same new number cannot make two profiles.
@@ -625,12 +645,28 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
   await inTransaction(db, async (trx) => {
     const row = await trx
       .selectFrom("crm_customers")
-      .select("status")
+      .select(["status", "full_name"])
       .where("merchant_id", "=", merchantId)
       .where("id", "=", customerId)
       .forUpdate()
       .executeTakeFirst();
     if (!row || row.status !== "active") throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
+    // Store salted hashes of phone numbers before deleting identities (Issue #624).
+    const phones = await trx
+      .selectFrom("crm_identities")
+      .select("value")
+      .where("merchant_id", "=", merchantId)
+      .where("customer_id", "=", customerId)
+      .where("kind", "=", "phone")
+      .execute();
+    for (const { value } of phones) {
+      const phoneHash = hashErasedPhone(merchantId, value);
+      await trx
+        .insertInto("crm_erased_phones")
+        .values({ merchant_id: merchantId, phone_hash: phoneHash, erased_at: now })
+        .onConflict((oc) => oc.columns(["merchant_id", "phone_hash"]).doNothing())
+        .execute();
+    }
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     // Email requests from Poin saya hold the address typed (#630); the consent rows stay as the record.
