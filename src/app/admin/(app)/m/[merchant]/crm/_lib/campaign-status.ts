@@ -120,6 +120,18 @@ export function campaignMeterRows(
 }
 
 /**
+ * The honest one-liner of a "WhatsApp dan email" promo (#540, ADR-086), each channel on its own count of
+ * what the service took: "WhatsApp terkirim 180, email terkirim 95". Reached is sent, delivered or read.
+ */
+export function bothResultLine(by: Record<"whatsapp" | "email", { counts: { sent: number; delivered: number; read: number } }>): string {
+  const reached = ({ counts: c }: (typeof by)["email"]) => count(c.sent + c.delivered + c.read);
+  return `WhatsApp terkirim ${reached(by.whatsapp)}, email terkirim ${reached(by.email)}.`;
+}
+
+/** The channel a promo is called by on Kirim pesan: "WhatsApp dan email" when it went by both. */
+export const promoChannelName = (campaign: { channel: string; both?: boolean }): string => (campaign.both ? "WhatsApp dan email" : (CHANNEL_NAME[campaign.channel] ?? campaign.channel));
+
+/**
  * Why a promo on `channel` cannot be sent now, or null when its sender is connected. Every send path
  * asks the promo's own channel, so an email promo is never refused for WhatsApp (review of #559).
  */

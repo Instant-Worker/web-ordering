@@ -58,9 +58,9 @@ export function promoRecipientsText(audience: number, tests: number): string {
  * count is today's, not the send's, so it says the count is taken again at the send time instead of
  * promising a number or a cap window it would not keep (review 5588763881).
  */
-export function promoAudienceNote(state: { audience: number; heldOut: number; capDays: number; measure: boolean; scheduled: boolean; channel?: "whatsapp" | "email" }): string {
+export function promoAudienceNote(state: { audience: number; heldOut: number; capDays: number; measure: boolean; scheduled: boolean; channel?: "whatsapp" | "email" | "both" }): string {
   // Email counts only an address the guest confirmed (ADR-082); the cap counts promos on either channel.
-  const address = state.channel === "email" ? "punya email yang sudah dikonfirmasi" : "punya nomor";
+  const address = state.channel === "both" ? "punya nomor atau email yang sudah dikonfirmasi" : state.channel === "email" ? "punya email yang sudah dikonfirmasi" : "punya nomor";
   if (state.scheduled) {
     const cap = state.capDays > 0 ? `, dan belum dapat promo ${state.capDays} hari sebelum waktu kirim` : "";
     const held = state.measure ? " Sebagian sengaja tidak dikirimi untuk mengukur hasil." : "";
@@ -169,4 +169,13 @@ export function promoConsentNote(noConsent: number, canRecord = true, channel: "
 export function promoUnconfirmedNote(unconfirmed: number): string | null {
   if (unconfirmed <= 0) return null;
   return `${count(unconfirmed)} pelanggan ${EMAIL_UNCONFIRMED_SKIP}. Pelanggan mengonfirmasinya sendiri di Poin saya.`;
+}
+
+/**
+ * What "WhatsApp dan email" reaches, channel by channel (#540, ADR-086): "WhatsApp 180, email 95". A guest
+ * who agreed to both is in both numbers and gets two messages with one voucher; a guest who agreed to one
+ * is in that one only; a guest who agreed to neither is left out.
+ */
+export function promoBothNote(both: { whatsapp: number; email: number }): string {
+  return `Lewat WhatsApp ${count(both.whatsapp)} orang, lewat email ${count(both.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama.`;
 }
