@@ -1,0 +1,112 @@
+/*
+ * The text of every answer to a guest keyword (ADR-091). Pure functions, no database: each string is the
+ * one in the design file `servana-design/pesan/teks-balasan-wa.md`, and tests/wa-keyword-replies.test.ts
+ * compares them with a copy of it. Nothing here is written in the voice of an offer: an answer to a
+ * keyword is an account message (CRM spec, "Teks balasan").
+ *
+ * `redeem` says whether TUKAR works yet. It is false until part d of #745 lands; with it false the texts
+ * do not name TUKAR, LANJUT or YA, words that get no answer yet (the design names TUKAR in three of them).
+ * TEMPORARY: the texts without TUKAR are derived by us and approved by PM CRM (3 Nov); part d flips
+ * `REPLY_OPTIONS.redeem` and the design's own texts apply.
+ */
+
+export type ReplyMode = "points" | "stamps";
+
+export interface ReplyOptions {
+  redeem: boolean;
+}
+
+/** Whole rupiah as the design writes it: "Rp24.000" (no space). Integer only, as everywhere. */
+export function rupiah(amount: number): string {
+  if (!Number.isInteger(amount)) throw new Error("IDR amounts must be integer rupiah");
+  return `Rp${amount.toLocaleString("id-ID")}`;
+}
+
+const ZONE = "Asia/Jakarta";
+/** "15 Nov": day and short month in the branch's zone. */
+export function shortDate(date: Date): string {
+  return new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", timeZone: ZONE }).format(date).replace(".", "");
+}
+
+/** "A, B dan C" for names, as the design writes two ("A dan B"). */
+const joinNames = (names: readonly string[]) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} dan ${names[names.length - 1]}` : (names[0] ?? "kami"));
+
+const hello = (firstName: string | null) => (firstName ? `Halo Kak ${firstName}.` : "Halo Kak.");
+
+/** "A, B, dan C" as the design writes the list of words / "A dan B" / "A". */
+const joinWords = (words: readonly string[]) => (words.length > 2 ? `${words.slice(0, -1).join(", ")}, dan ${words[words.length - 1]}` : words.join(" dan "));
+
+export interface PointsView {
+  firstName: string | null;
+  branch: string;
+  mode: ReplyMode;
+  /** Points, or live stamps on the card in stamp mode. */
+  points: number;
+  /** Rupiah the points are worth (points mode). */
+  pointsValue: number;
+  vouchers: number;
+  /** Stamp mode: the card, the reward it ends in, and stamps that expire inside 30 days. */
+  card: { filled: number; perCard: number; rewardName: string | null; expiring: { stamps: number; on: Date } | null } | null;
+}
+
+export function pointsReply(v: PointsView, o: ReplyOptions): string {
+  if (v.mode === "stamps" && v.card) {
+    const left = v.card.perCard - v.card.filled;
+    const toGo = left > 0 && v.card.rewardName ? `, ${left} lagi dapat ${v.card.rewardName}` : "";
+    const expiring = v.card.expiring ? ` ${v.card.expiring.stamps} stempel hangus ${shortDate(v.card.expiring.on)}.` : "";
+    return `${hello(v.firstName)} Di *${v.branch}* stempel Kakak *${v.card.filled} dari ${v.card.perCard}*${toGo}. Voucher aktif: ${v.vouchers}.${expiring}`;
+  }
+  const next = o.redeem ? " Balas TUKAR untuk lihat hadiah." : "";
+  return `${hello(v.firstName)} Di *${v.branch}* poin Kakak *${v.points}* (senilai ${rupiah(v.pointsValue)}). Voucher aktif: ${v.vouchers}.${next}`;
+}
+
+export interface VoucherLine {
+  /** "Diskon Rp10.000", "Diskon 10%" or the item's own name. */
+  label: string;
+  until: Date;
+}
+
+/** At most this many voucher lines in one message (D18). Not the same limit as MAX_MERCHANTS in handlers/guest.ts, which caps a list of choices at one digit. */
+export const MAX_LIST_LINES = 5;
+
+/** No code is shown: the cashier finds the voucher by the guest's number (D18). The five shown expire first (design, f2-wa-4-voucher). */
+export function vouchersReply(branch: string, vouchers: readonly VoucherLine[]): string {
+  if (vouchers.length === 0) return `Belum ada voucher aktif di ${branch}.`;
+  if (vouchers.length === 1) return `Voucher aktif di ${branch}: 1. ${vouchers[0].label}, berlaku sampai ${shortDate(vouchers[0].until)}. Tunjukkan nomor HP Kakak di kasir.`;
+  const shown = [...vouchers].sort((a, b) => a.until.getTime() - b.until.getTime()).slice(0, MAX_LIST_LINES);
+  const more = vouchers.length - shown.length;
+  const lines = shown.map((v, i) => `${i + 1}. ${v.label}, berlaku sampai ${shortDate(v.until)}`);
+  if (more > 0) lines.push(`Dan ${more} voucher lain, lihat di Poin saya.`);
+  return [`Voucher aktif di ${branch}:`, ...lines, "Tunjukkan nomor HP Kakak di kasir."].join("\n");
+}
+
+export function helpReply(mode: ReplyMode, o: ReplyOptions): string {
+  const lines = ["Kakak bisa kirim:"];
+  if (mode === "stamps") lines.push("STEMPEL: cek kartu stempel");
+  else lines.push("POIN: cek poin dan voucher");
+  lines.push("VOUCHER: lihat voucher aktif");
+  if (o.redeem && mode === "points") lines.push("TUKAR: tukar poin dengan hadiah");
+  lines.push("BANTUAN: daftar ini", "BERHENTI: berhenti terima promo");
+  return lines.join("\n");
+}
+
+/** Said once a day to a message that is no keyword. */
+export function unknownWordReply(mode: ReplyMode, o: ReplyOptions): string {
+  const words = [mode === "stamps" ? "STEMPEL" : "POIN", "VOUCHER", ...(o.redeem && mode === "points" ? ["TUKAR"] : []), "BANTUAN"];
+  return `Maaf, kami hanya mengerti ${joinWords(words)}.`;
+}
+
+export const UNREGISTERED_REPLY = "Nomor ini belum terdaftar di toko mana pun yang kami layani.";
+export const LIST_EXPIRED_REPLY = "Pilihan tadi sudah tidak berlaku. Balas POIN untuk mulai lagi.";
+export const noListReply = (o: ReplyOptions) => `Tidak ada daftar yang sedang dibuka. Kirim POIN${o.redeem ? " atau TUKAR" : ""} untuk mulai.`;
+/** The one answer to STOP SEMUA on the shared number, naming each cabang (design, f2-wa-4-voucher). */
+export const stopAllReply = (branches: readonly string[]) =>
+  `Baik, Kakak tidak akan menerima pesan WhatsApp dari Servana untuk akun di ${joinNames(branches)} lagi (struk, poin, promo), kecuali kode verifikasi yang Kakak minta.`;
+
+/** BERHENTI from a number that maps to no merchant it was written to (D14, D8). */
+export const STOP_UNRECOGNISED_REPLY = "Kami belum bisa mengenali nomor ini. Hubungi toko langsung.";
+
+/** The numbered list of merchants a number is registered at. */
+export function pickMerchantReply(firstName: string | null, names: readonly string[]): string {
+  return [`${hello(firstName)} Nomor ini terdaftar di ${names.length} tempat. Balas angka 1-${names.length} untuk pilih:`, ...names.map((n, i) => `${i + 1}. ${n}`)].join("\n");
+}

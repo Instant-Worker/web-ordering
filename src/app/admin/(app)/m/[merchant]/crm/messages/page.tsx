@@ -47,6 +47,8 @@ import { EmptyCard } from "../_ui/EmptyCard";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
+import { WaRepliesSwitch } from "../_ui/WaRepliesSwitch";
+import { waRepliesOn } from "@/server/whatsapp/inbound/settings";
 import { AutomationMessages, CampaignChannels } from "../_ui/AutomationMessages";
 import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
@@ -312,7 +314,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
   const numbers = await numberView(getDb(), merchantId, new Date(), process.env);
-  const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause, autoMessages] = await Promise.all([
+  const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause, autoMessages, repliesOn] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
@@ -325,6 +327,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     emailPromoPaused(crm, merchantId, new Date()),
     // Customers of every store, so staff limited to some stores do not see who got what.
     storeScope ? [] : listAutomationMessages(crm, merchantId),
+    waRepliesOn(getDb(), merchantId),
   ]);
   const reports = new Map(
     storeScope
@@ -458,6 +461,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
         <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} emailPaused={emailPause !== null} />
+        <WaRepliesSwitch slug={slug} on={repliesOn} canEdit={canSend} />
         {!storeScope && (
           <>
             <h3 className="crm-texts-own">Pesan terkirim terakhir</h3>

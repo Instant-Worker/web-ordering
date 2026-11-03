@@ -431,7 +431,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Bug order tamu #417 #409 #390 #376 #487 #520 #547, izin #399, input harga #418 | Issue sudah ditutup di GitHub; tinggal uji ulang di QA putaran 3 | Engineering, QA |
 | Izin: #415 aksi tanpa izin jadi jalan buntu | Terbuka | Engineering |
 | Uji akhir ringkasan WA oleh owner | Menunggu owner | Owner |
-| Uji email di prod | Menunggu 5 Nov 2026 09:00 WIB | QA |
+| Uji email di prod | Boleh dijalankan sejak 3 Nov 2026 21:28 UTC (keputusan owner) | QA |
 | Uji sandbox refund dan cancel otomatis Midtrans (#489) | Menunggu payment gateway | INTEGRASI |
 | Rotasi kunci yang pernah tertempel di chat | Owner memutuskan 3 Nov tidak akan merotasi; kunci yang ada tetap dipakai | Owner |
 | Login Studio untuk owner | Hermes menjalankan `npm run admin:create-user` | Hermes |
@@ -467,7 +467,7 @@ Kriteria terima peluncuran satu halaman: `docs/plans/2026-11-01-peluncuran-nostr
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
 8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
 
-Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
 ## Riwayat perubahan
 
