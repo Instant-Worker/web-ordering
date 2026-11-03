@@ -29,6 +29,21 @@ Layar Counter (hasil pencarian nomor dengan kode aktif; kolom kode cadangan) bel
 4. **Baris struk "Balas POIN"** hanya bila bagian (e) sudah memeriksa titik rakit struk; bila belum, ikut (e), bukan (d).
 5. Pembaruan ADR-091 (catatan bagian d), pembalikan `REPLY_OPTIONS.redeem`, `tests/loyalty-privacy-guard.test.ts`.
 
+## Syarat PM CRM (disetujui 3 Nov)
+
+PM CRM menyetujui rencana ini dengan syarat berikut. Semuanya mengikat unit di atas.
+
+1. Poin hanya berkurang saat kode dipakai di Counter, dengan saldo dicek ulang saat itu. Membuat kode tidak mengubah poin.
+2. Satu kode aktif per tamu per merchant. Kode baru membatalkan yang lama.
+3. Mode stempel tidak mendapat kode.
+4. TUKAR menampilkan daftar 5 hadiah terjangkau, kedaluwarsa 10 menit, sekali pakai.
+5. LANJUT hanya milik nomor pengirim (peer) yang membuka daftar.
+6. Migrasi 0120 sampai 0122 dicek ulang terhadap main sebelum merge.
+7. (d2) Counter memakai board desainer `f2-counter-tukar`: kode aktif tampil di hasil cari nomor HP, tombol "Pakai tukar ini" dengan 2 ketukan dan saldo dicek ulang, keadaan "Poin berubah" dan "Kode berakhir". Tanpa panel baru. Ini menggantikan pertanyaan layar di bawah.
+8. Baris struk "Balas POIN" dan "Balas YA" ditunda ke bagian (e); (d) tidak menyentuh struk (unit 4 dicoret).
+
+**Pembagian PR.** (d1) sisi WhatsApp dan data (unit 1 dan 2) dan (d2) Counter (unit 3) dibuka dari main setelah #790 merge, bukan ditumpuk di atas #790. Kode (d) belum dimulai.
+
 ## Ukuran dan migrasi
 
 Sekitar 450 baris sesuai rencana induk, kemungkinan 600 sampai 750 karena layar Counter; tetap di bawah 1.000. Disarankan dua PR bertumpuk: (1+2) sisi WhatsApp dan data, lalu (3) Counter. Migrasi: 0120, 0121, 0122. Bagian (e) kemudian memakai 0123 dan 0124 (hindari 0128 milik #778); periksa ulang main dan PR terbuka sebelum menulis.
