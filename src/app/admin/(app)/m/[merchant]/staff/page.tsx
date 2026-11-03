@@ -251,6 +251,11 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <RoleSelect roles={grantable} value={member.roleId} />
                           </label>
                           <StoreAccessField stores={stores} value={member.storeIds} allowAll={!reach} />
+                          <label className="studio-field">
+                            Nomor HP (opsional)
+                            <input name="phone" type="tel" inputMode="tel" autoComplete="off" defaultValue={member.phone ?? ""} placeholder="0812 3456 7890" />
+                            <small>Dipakai untuk mengenali nomor staf di kasir. Kosongkan kalau tidak perlu.</small>
+                          </label>
                           <div className="studio-form-actions">
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>

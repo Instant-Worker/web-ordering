@@ -233,6 +233,7 @@ export interface CrmCampaigns {
   created_at: Generated<Timestamp>;
   created_by: string | null;
   creation_key: string | null;
+  email_template_id: string | null;
   holdout_drawn_at: Timestamp | null;
   holdout_percent: Generated<number>;
   holdout_seed: string | null;
@@ -350,6 +351,13 @@ export interface CrmGuestSessions {
   revoked_at: Timestamp | null;
   token_hash: string;
   verified_at: Timestamp | null;
+}
+
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
 }
 
 export interface CrmIdentities {
@@ -1236,6 +1244,7 @@ export interface Memberships {
   id: Generated<string>;
   is_platform_support: Generated<boolean>;
   merchant_id: string;
+  phone: string | null;
   pin_failed_count: Generated<number>;
   pin_hash: string | null;
   pin_locked_until: Timestamp | null;
@@ -2394,6 +2403,7 @@ export interface DB {
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
   crm_guest_sessions: CrmGuestSessions;
+  crm_erased_identities: CrmErasedIdentities;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;

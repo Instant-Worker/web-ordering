@@ -56,3 +56,38 @@ export async function stoppedSenderNames(
   }
   return names.sort((a, b) => a.localeCompare(b, "id"));
 }
+
+/**
+ * STOP SEMUA (#625): promos as BERHENTI does, and the account messages (receipts, points, levels) of every
+ * merchant where this number is a customer. Account messages are held at enqueue and again at dispatch
+ * from a consent row with purpose 'account' and granted = false. A verification code is sent straight to
+ * the guest and is never held. Returns the customers whose promo consent moved, as BERHENTI does.
+ */
+export async function withdrawAllWhatsAppByReply(trx: CrmTx, phone: string, now: Date): Promise<StoppedPromo[]> {
+  const stopped = await withdrawWhatsAppPromosByReply(trx, phone, now);
+  const customers = await trx
+    .selectFrom("crm_identities as i")
+    .select(["i.merchant_id", "i.customer_id"])
+    .where("i.kind", "=", "phone")
+    .where("i.value", "=", phone)
+    .orderBy("i.merchant_id")
+    .orderBy("i.customer_id")
+    .execute();
+  for (const row of customers) {
+    await sql`SELECT id FROM crm_customers WHERE merchant_id = ${row.merchant_id} AND id = ${row.customer_id} FOR UPDATE`.execute(trx);
+    const current = await trx
+      .selectFrom("crm_current_consents")
+      .select("granted")
+      .where("merchant_id", "=", row.merchant_id)
+      .where("customer_id", "=", row.customer_id)
+      .where("channel", "=", "whatsapp")
+      .where("purpose", "=", "account")
+      .executeTakeFirst();
+    if (current && !current.granted) continue;
+    await trx
+      .insertInto("crm_consents")
+      .values({ merchant_id: row.merchant_id, customer_id: row.customer_id, channel: "whatsapp", purpose: "account", granted: false, source: "unsubscribe", recorded_at: now })
+      .execute();
+  }
+  return stopped;
+}

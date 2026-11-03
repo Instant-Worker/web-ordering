@@ -40,7 +40,7 @@ const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
  * failed is "Gagal terkirim", and one where some failed is "Sebagian gagal": never a green "Terkirim".
  */
 export function campaignStatus(
-  campaign: { status: string; channel?: string; counts: { queued: number; sent: number; delivered: number; read: number; failed?: number; expired?: number } },
+  campaign: { status: string; channel?: string; people?: { reached: number; total: number; waiting: number } | null; counts: { queued: number; sent: number; delivered: number; read: number; failed?: number; expired?: number } },
   senderReady: boolean,
   gate: PromoGate | null = null,
   emailHours: EmailHoursView | null = null,
@@ -48,6 +48,10 @@ export function campaignStatus(
   const c = campaign.counts;
   const failed = c.failed ?? 0;
   const reached = c.sent + c.delivered + c.read;
+  // "WhatsApp dan email" counts guests, not their two messages. A guest counts as reached once either channel
+  // went, so those who still wait on the other channel are said apart (#540).
+  const progress = () => (campaign.people ? `Terjangkau ${count(campaign.people.reached)} dari ${count(campaign.people.total)} orang` : `Terkirim ${count(reached)} dari ${count(reached + c.queued)}`);
+  const waitingNote = campaign.people && campaign.people.waiting > 0 ? ` ${count(campaign.people.waiting)} orang masih punya pesan yang menunggu dikirim, di salah satu kanal.` : "";
   // Cancelling stops only what the dispatcher has not taken (ADR-069). Messages it took are sent or
   // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
   if (campaign.status === "cancelled" && reached + c.queued > 0) return { label: "Dihentikan, sebagian terkirim", tone: "warn" };
@@ -58,7 +62,7 @@ export function campaignStatus(
     const expired = c.expired ?? 0;
     if (expired > 0 && c.queued === 0) {
       if (reached === 0) return { label: PROMO_EXPIRED, tone: "warn", detail: "Sisa promo ini tidak dikirim: WhatsApp terputus lebih dari 24 jam, vouchernya habis, atau sudah 7 hari. Kirim promo baru kalau masih perlu." };
-      return { label: `Terkirim ${count(reached)}, ${count(expired)} kedaluwarsa`, tone: "warn" };
+      return { label: campaign.people ? `Terjangkau ${count(campaign.people.reached)} orang, ${count(expired)} pesan kedaluwarsa` : `Terkirim ${count(reached)}, ${count(expired)} kedaluwarsa`, tone: "warn" };
     }
     if (c.queued > 0) {
       if (!senderReady && reached === 0) return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
@@ -66,8 +70,8 @@ export function campaignStatus(
       if (campaign.channel === "email" && senderReady && emailHours && !emailHours.inHours) {
         const from = `mulai ${emailHours.resumeTomorrow ? "besok " : ""}${emailHours.resumeAt}`;
         if (reached === 0) return { label: "Menunggu jam kirim", tone: "warn", detail: `Menunggu jam kirim. ${from[0]!.toUpperCase()}${from.slice(1)}.` };
-        const label = `Terkirim ${count(reached)} dari ${count(reached + c.queued)}`;
-        return { label, tone: "accent", detail: `${label}. Sisanya dikirim ${from}.` };
+        const label = progress();
+        return { label, tone: "accent", detail: `${label}. Sisanya dikirim ${from}.${waitingNote}` };
       }
       // Only WhatsApp promos wait for the number's guards; email has none.
       const guarded = campaign.channel !== "email" && senderReady ? gate : null;
@@ -79,8 +83,8 @@ export function campaignStatus(
         return later ? { label: "Menunggu dikirim", tone: "warn", detail: `Dikirim ${later}.` } : { label: "Menunggu dikirim", tone: "warn" };
       }
       // Never a bare "Terkirim" while some still wait (guard 10): say how many went, of how many.
-      const label = `Terkirim ${count(reached)} dari ${count(reached + c.queued)}`;
-      return later ? { label, tone: "accent", detail: `${label}. Sisanya dikirim ${later}.` } : { label, tone: "accent" };
+      const label = progress();
+      return later ? { label, tone: "accent", detail: `${label}. Sisanya dikirim ${later}.${waitingNote}` } : { label, tone: "accent", ...(waitingNote ? { detail: `${label}.${waitingNote}` } : {}) };
     }
   }
   return CAMPAIGN_STATUS[campaign.status] ?? { label: campaign.status, tone: "" };
@@ -118,6 +122,18 @@ export function campaignMeterRows(
   ];
   return rows;
 }
+
+/**
+ * The honest one-liner of a "WhatsApp dan email" promo (#540, ADR-088), each channel on its own count of
+ * what the service took: "WhatsApp terkirim 180, email terkirim 95". Reached is sent, delivered or read.
+ */
+export function bothResultLine(by: Record<"whatsapp" | "email", { counts: { sent: number; delivered: number; read: number } }>): string {
+  const reached = ({ counts: c }: (typeof by)["email"]) => count(c.sent + c.delivered + c.read);
+  return `WhatsApp terkirim ${reached(by.whatsapp)}, email terkirim ${reached(by.email)}.`;
+}
+
+/** The channel a promo is called by on Kirim pesan: "WhatsApp dan email" when it went by both. */
+export const promoChannelName = (campaign: { channel: string; both?: boolean }): string => (campaign.both ? "WhatsApp dan email" : (CHANNEL_NAME[campaign.channel] ?? campaign.channel));
 
 /**
  * Why a promo on `channel` cannot be sent now, or null when its sender is connected. Every send path

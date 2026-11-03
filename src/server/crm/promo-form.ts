@@ -21,7 +21,7 @@ export interface QuickPromoForm {
   holdoutSeed: string;
   /** "Kirim lagi": the promo this one sends again, when its group is still the one picked. */
   sourceCampaignId?: string | null;
-  /** "Lewat": WhatsApp or email (#605). A send again goes by its source's channel whatever this says. */
+  /** "Lewat": WhatsApp, email or "both" (#605, #540). A send again goes by its source's channel whatever this says. */
   channel?: string;
 }
 
@@ -33,7 +33,7 @@ export function parseQuickPromoForm(form: QuickPromoForm, canReward: boolean, no
   if (!(String(form.style) in STYLE_LABELS)) throw new CrmError("Pilih gaya pesan.");
   if (!UUID.test(String(form.holdoutSeed))) throw new CrmError("Muat ulang halaman, lalu kirim lagi.");
   const channel = form.channel ?? "whatsapp";
-  if (channel !== "whatsapp" && channel !== "email") throw new CrmError("Pilih kirim lewat WhatsApp atau email.");
+  if (channel !== "whatsapp" && channel !== "email" && channel !== "both") throw new CrmError("Pilih kirim lewat WhatsApp, email, atau WhatsApp dan email.");
   const r = form.reward ?? { kind: "none" };
   let reward: PromoReward;
   const minSpend = Number(form.minSpend);
@@ -62,7 +62,7 @@ export function parseQuickPromoForm(form: QuickPromoForm, canReward: boolean, no
     creationKey: String(form.creationKey),
     sendAt,
     sourceCampaignId: source,
-    channel: channel as "whatsapp" | "email",
+    channel: channel as "whatsapp" | "email" | "both",
   };
 }
 
