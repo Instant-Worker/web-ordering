@@ -222,6 +222,36 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     expect(await pick(a, "keyword_reply", "transactional", new Scripted(), { replyTo: channel.id })).toMatchObject({ via: "shared", reason: "reply_channel_down" });
   });
 
+  it("answers a keyword on the shared number when the own session was reported down, though its state still says connected (review of #769)", async () => {
+    const channel = await own(a, "connected");
+    await db.insertInto("crm_whatsapp_senders").values({ sender_key: channel.session_id, paused_until: at(3600), paused_reason: "session_down", paused_at: at(0) }).execute();
+    expect(await pick(a, "keyword_reply", "transactional", new Scripted(), { replyTo: channel.id })).toMatchObject({ via: "shared", reason: "reply_channel_down" });
+  });
+
+  it("gives a merchant with two connected channels one turn, on the newest (review of #769)", async () => {
+    const old = await own(a, "connected", "own-old");
+    await db.updateTable("whatsapp_channels").set({ created_at: at(-3600) }).where("id", "=", old.id).execute();
+    await db.insertInto("whatsapp_channels").values({ merchant_id: a.merchantId, session_id: "own-new", state: "connected", created_at: at(60) }).execute();
+    const { upOwnChannels } = await import("@/server/whatsapp/channels");
+    const mine = (await upOwnChannels(db, at(1))).filter((c) => c.merchantId === a.merchantId);
+    expect(mine.map((c) => c.sessionId)).toEqual(["own-new"]);
+  });
+
+  it("does not spend a style-test allowance when no number can send (review of #769)", async () => {
+    await db.updateTable("whatsapp_channels").set({ state: "disconnected" }).where("id", "=", sharedId).execute();
+    const { sendStyleTest } = await import("@/server/crm/style-test");
+    const spend = vi.fn(async () => ({ allowed: true }));
+    // The picker reads the process environment here, as in production.
+    vi.stubEnv("OPENWA_BASE_URL", ENV.OPENWA_BASE_URL);
+    vi.stubEnv("OPENWA_API_KEY", ENV.OPENWA_API_KEY);
+    vi.stubEnv("OPENWA_SESSION_ID", SHARED);
+    await expect(
+      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend }),
+    ).rejects.toThrow("belum tersambung");
+    vi.unstubAllEnvs();
+    expect(spend).not.toHaveBeenCalled();
+  });
+
   it("names the number a waiting promo waits for, and keeps the Studio texts the owner wrote", () => {
     const campaign = { status: "sent", channel: "whatsapp", counts: { queued: 2, sent: 0, delivered: 0, read: 0 } };
     expect(campaignStatus(campaign, false, null, null, "shared")).toMatchObject({ label: "Menunggu WhatsApp tersambung", detail: "Menunggu WhatsApp tersambung. Pengirim: nomor Servana." });

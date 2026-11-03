@@ -99,9 +99,9 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     if (input.channel === "whatsapp") {
       // A promo goes with the line the owner cannot remove, so the test shows it too.
       if (style.purpose === "marketing") body = withStopLine(body);
-      await spend();
       const chosen = await chooseSender(db, { merchantId: input.merchantId, purpose: "transactional", kind: "style_test", now: input.now }, { shared: { sender, guard: null } });
       if (!chosen.ok) throw new CrmError("WhatsApp belum tersambung. Kirim tes bisa dipakai setelah tersambung.");
+      await spend();
       await chosen.sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
       return;
     }

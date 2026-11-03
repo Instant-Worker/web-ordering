@@ -203,6 +203,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   if (!recorded.reply || !options.replyDeps) return recorded.result;
   // The answer goes back on the number the guest wrote to when it is up, else on Servana's (ADR-091).
   const merchantId = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
+  // No guard on a keyword reply: it is one transactional message per keyword, and the daily cap holds it (ADR-091). Count it if replies ever grow.
   const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "keyword_reply", now, replyTo: channel.channelId }, { shared: { sender: options.replyDeps.sender, guard: null }, env: options.env, transport: options.transport });
   const status = await sendStopReply(chosen.ok ? chosen.sender : null, recorded.reply);
   await db.updateTable("whatsapp_inbound_events").set({ reply_key: recorded.reply.key, reply_status: status }).where("id", "=", recorded.reply.id).execute();

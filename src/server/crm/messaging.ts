@@ -2021,7 +2021,11 @@ function offlineSecondsSince(now: Date) {
   )`;
 }
 
-/** The expiry rule above, on `crm_messages as m`. */
+/**
+ * The expiry rule above, on `crm_messages as m`. The offline periods are the shared number's, so the
+ * 24-hour rule applies only while the merchant's own number is not up either (ADR-091, D15): a merchant
+ * whose own number is connected keeps its promos waiting for the shared number.
+ */
 function promoExpiredCondition(now: Date) {
   return sql<boolean>`(
     (m.voucher_id IS NULL AND m.created_at <= ${new Date(now.getTime() - PROMO_NO_VOUCHER_DAYS * 86_400_000)})

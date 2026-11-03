@@ -1,3 +1,4 @@
+import "server-only";
 import { sql, type Kysely, type RawBuilder } from "kysely";
 import { openWaConfig, type OpenWaConfig } from "@/server/crm/providers/openwa";
 import type { DB } from "@/server/db/types";
@@ -63,14 +64,17 @@ export function ownNumberUp(merchantColumn: string, now: Date): RawBuilder<boole
     AND NOT EXISTS (SELECT 1 FROM crm_whatsapp_senders s WHERE s.sender_key = own_wc.session_id AND s.paused_reason = 'session_down' AND s.paused_until > ${now}))`;
 }
 
-/** The merchants' own numbers that can send now, one row each. */
+/** The merchants' own numbers that can send now: the newest connected channel of each merchant, as `chooseSender` picks it. */
 export async function upOwnChannels(db: Kysely<DB>, now: Date): Promise<{ id: string; merchantId: string; sessionId: string }[]> {
   const rows = await db
     .selectFrom("whatsapp_channels as wc")
     .select(["wc.id", "wc.merchant_id", "wc.session_id"])
+    .distinctOn("wc.merchant_id")
     .where("wc.merchant_id", "is not", null)
+    .where("wc.state", "=", "connected")
     .where(ownNumberUp("wc.merchant_id", now))
     .orderBy("wc.merchant_id")
+    .orderBy("wc.created_at", "desc")
     .execute();
   return rows.map((r) => ({ id: r.id, merchantId: r.merchant_id!, sessionId: r.session_id }));
 }

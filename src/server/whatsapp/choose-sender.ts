@@ -1,3 +1,4 @@
+import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { CrmConn } from "@/server/crm/db";
 import type { HttpTransport } from "@/server/crm/providers/http";
@@ -71,6 +72,10 @@ const paused = async (q: Q, senderKey: string, now: Date) => {
   return Boolean(row?.paused_until && row.paused_until > now);
 };
 
+/**
+ * One live number per merchant is a Studio rule, not a schema one (decided with the review of #769): if two
+ * channel rows are ever connected, the newest carries the merchant's messages here and in `upOwnChannels`.
+ */
 /** Where a merchant's messages go before the shared number's own state is asked: its own number, or the reason it does not. */
 async function ownRoute(q: Q, merchantId: string | null, now: Date, hasBase: boolean): Promise<{ row: ChannelRow | null; reason: SenderReason }> {
   if (!merchantId || !hasBase) return { row: null, reason: "merchant_none" };
@@ -107,8 +112,14 @@ export async function chooseSender(db: Q | CrmConn, input: ChooseInput, deps: Ch
   // 1. An answer goes back on the number the guest wrote to, when that number is up.
   let reason: SenderReason | null = null;
   if (input.kind === "keyword_reply" && input.replyTo && base) {
-    const ch = await q.selectFrom("whatsapp_channels").select(["id", "session_id", "state", "merchant_id"]).where("id", "=", input.replyTo).executeTakeFirst();
-    if (ch?.merchant_id && ch.state === "connected") return own(ch, "reply_channel");
+    const ch = await q
+      .selectFrom("whatsapp_channels")
+      .select(["id", "session_id", "state", "merchant_id"])
+      .select(ownNumberUp("whatsapp_channels.merchant_id", input.now).as("up"))
+      .where("id", "=", input.replyTo)
+      .executeTakeFirst();
+    // `up` also drops a number whose session was reported down, as every other path does.
+    if (ch?.merchant_id && ch.state === "connected" && ch.up) return own(ch, "reply_channel");
     if (ch && !ch.merchant_id) reason = "reply_channel";
     else if (ch) reason = "reply_channel_down";
   }

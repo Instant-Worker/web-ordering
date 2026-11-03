@@ -371,11 +371,13 @@ export async function promoBacklog(db: CrmConn): Promise<number> {
 export function liveWhatsAppGuard(env: Record<string, string | undefined> = process.env, timeZones?: StoreTimeZonesLookup): WhatsAppGuard | null {
   if (senderModes(env).whatsapp !== "live") return null;
   const openWa = openWaConfig(env);
+  // Live without a valid OpenWA config sends nothing, so there is no number to guard.
+  if (!openWa) return null;
   return {
     config: waGuardConfig(env),
-    senderKey: openWa?.sessionId ?? "whatsapp",
+    senderKey: openWa.sessionId,
     timeZones,
-    sessionReady: openWa ? () => openWaSessionReady(openWa) : undefined,
+    sessionReady: () => openWaSessionReady(openWa),
   };
 }
 
