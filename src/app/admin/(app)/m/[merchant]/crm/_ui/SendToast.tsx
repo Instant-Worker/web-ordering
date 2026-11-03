@@ -1,5 +1,6 @@
 "use client";
 
+import { CrmToast } from "./CrmToast";
 import { useEffect, useState, useTransition } from "react";
 import { cancelReadySend, readySendState } from "../suggestion-actions";
 import { promoRecipientsText } from "../_lib/promo-send-block";
@@ -60,7 +61,7 @@ export function useSendToast(slug: string) {
     });
 
   const element = toast && (
-    <div className="crm-ready-toast" role="status" aria-live="polite">
+    <CrmToast className="crm-ready-toast">
       {toast.kind === "sending" ? (
         <>
           <span>
@@ -74,7 +75,7 @@ export function useSendToast(slug: string) {
       ) : (
         <span>{toast.text}</span>
       )}
-    </div>
+    </CrmToast>
   );
 
   return {

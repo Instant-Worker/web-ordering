@@ -10,11 +10,11 @@ const subscribe = () => () => {};
  * (the content column, a revealed card) becomes the containing block of `position: fixed`, so on a tablet or
  * desktop the toast sat 900 px wide off the right edge and "Batalkan" could not be reached.
  */
-export function CrmToast({ children }: { children: ReactNode }) {
+export function CrmToast({ children, className = "crm-starter-toast" }: { children: ReactNode; className?: string }) {
   const mounted = useSyncExternalStore(subscribe, () => true, () => false);
   if (!mounted) return null;
   return createPortal(
-    <div className="crm-starter-toast" role="status" aria-live="polite">
+    <div className={className} role="status" aria-live="polite">
       {children}
     </div>,
     document.body,
