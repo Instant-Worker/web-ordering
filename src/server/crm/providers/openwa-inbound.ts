@@ -112,6 +112,9 @@ const present = (value: unknown) => (typeof value === "string" && value.trim() !
 const TEXT_TYPES = new Set(["text", "chat"]);
 const CHAT_ID = /^[0-9]{8,15}@c\.us$/;
 
+/** Message types already logged as unread, so a flood of stickers writes one line. */
+const unknownTypes = new Set<string>();
+
 /**
  * Whether the body is a one-to-one text chat (ADR-091): `chatId` is there and equals `from`, both a
  * phone (`<digits>@c.us`) or a LID, the type is text, and nothing marks a group (`isGroup`, `author`,
@@ -119,13 +122,22 @@ const CHAT_ID = /^[0-9]{8,15}@c\.us$/;
  * first test. ASSUMPTION A2: the group fields are not yet seen on a real OpenWA 0.25.0 group message, so
  * the group cases in the tests are synthetic. `type` is "text" in the spec and "chat" in production
  * bodies (tests/wa-stop-reply.test.ts); anything else (image, sticker, voice) is not read.
+ * Both values come from hand-written fixtures, not a captured body (the #563 trap), so a type outside
+ * the list is logged once per type: if 0.25.0 names text differently, the log shows it.
  */
 export function openWaDirectTextChat(body: unknown): boolean {
   if (!isRecord(body) || !isRecord(body.data)) return false;
   const data = body.data;
   const from = text(data.from, 64);
   if (!from || from !== text(data.chatId, 64) || !(CHAT_ID.test(from) || LID.test(from))) return false;
-  if (data.type !== undefined && data.type !== null && !TEXT_TYPES.has(String(data.type).toLowerCase())) return false;
+  if (data.type !== undefined && data.type !== null && !TEXT_TYPES.has(String(data.type).toLowerCase())) {
+    const type = String(data.type).slice(0, 40);
+    if (!unknownTypes.has(type) && unknownTypes.size < 20) {
+      unknownTypes.add(type);
+      console.warn("openwa message type not read", { type });
+    }
+    return false;
+  }
   return data.isGroup !== true && data.isGroupMsg !== true && !present(data.author) && !present(data.participant);
 }
 

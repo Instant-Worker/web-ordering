@@ -158,6 +158,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   if (data.fromMe === true || data.direction === "outgoing") return end("not_customer");
   // A blocked or never-scanned number is not read (QA F3 on #761); BERHENTI is still applied, as a guest's right, and answered from the other number.
   if ((channel.state === "blocked" || channel.state === "pending") && !stopFamily) return end("ignored");
+  // shortcut: channel.phone is written by no code yet (sessions sync, a later part), so the echo test is inert until then.
   if (!openWaDirectTextChat(body) || (row.message && row.message.fromPhone === channel.phone)) return end("ignored");
 
   // A signed body can be captured and sent again; the age stops it. Withdrawing consent is safe to repeat, so it is still applied, but not answered.
@@ -169,6 +170,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   const seen = await db.selectFrom("whatsapp_inbound_events").select("id").where("provider", "=", "openwa").where("provider_message_id", "=", row.providerMessageId).where(sql<boolean>`channel_id IS NOT DISTINCT FROM ${row.channelId}`).executeTakeFirst();
   if (seen) return { status: 200, outcome: "duplicate" };
 
+  // Known: a minute token stays spent when the hour refuses, so a sender at the hourly limit loses one minute's allowance per retry.
   // Counted per (channel, sender) before a LID is looked up, so a flood from LIDs does not each wait for OpenWA.
   if (!stopFamily) {
     const subject = `${channel.channelId}:${String(data.from)}`;
