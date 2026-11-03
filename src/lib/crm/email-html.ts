@@ -238,9 +238,10 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
   ].join("");
 
   return `<!doctype html>
-<html lang="id">
+<html lang="id" xml:lang="id" dir="ltr">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="content-language" content="id">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <meta name="supported-color-schemes" content="light dark">
@@ -258,7 +259,7 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 }
 </style>
 </head>
-<body class="em-page" style="margin:0;padding:0;background:${LIGHT.page}">
+<body lang="id" class="em-page" style="margin:0;padding:0;background:${LIGHT.page}">
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${preheader}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-page" style="background:${LIGHT.page}"><tr><td align="center" style="padding:22px 0">
 <table role="presentation" width="${EMAIL_WIDTH}" cellpadding="0" cellspacing="0" border="0" class="em-card" style="width:${EMAIL_WIDTH}px;max-width:100%;background:${LIGHT.card};border-radius:16px;overflow:hidden;font-family:${FONT};color:${LIGHT.text}">

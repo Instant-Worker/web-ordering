@@ -11,6 +11,8 @@ import { withStopLine } from "./wa-guard";
 import { fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import type { StyleTextChannel } from "@/lib/crm/style-text";
+import { formatIdr } from "@/lib/ordering/cart";
+import { receiptBaseUrl, shortReceiptLink } from "@/server/receipts/links";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
 
 /*
@@ -28,6 +30,16 @@ const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDis
 export const SAMPLE_CODE = "CONTOH-123";
 
 /**
+ * The order number, total and receipt link a struk text shows (#402). The sample fills them like the
+ * real send does, so a test never reads "Struk pesanan () bisa dilihat di  ya." The link is the short
+ * form of the real one, /order/<slug>/s/<code>, on the merchant's own slug and the configured address
+ * (a placeholder host where none is set); the code is not a real one.
+ */
+export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
+  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? "https://contoh.example", merchantSlug, "CONTOH123") };
+}
+
+/**
  * The provider's idempotency key for one test: the editor keeps one nonce per open text until the
  * server answers, so a double click or a retry after a lost answer sends once.
  */
@@ -38,6 +50,8 @@ export function styleTestId(merchantId: string, nonce: string): string {
 
 export interface StyleTestInput {
   merchantId: string;
+  /** The merchant's public slug, for the sample receipt link. */
+  merchantSlug: string;
   key: string;
   channel: StyleTextChannel;
   /** The staff member's own address: E.164 phone for WhatsApp, email address for email. */
@@ -80,6 +94,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   const senderName = input.emailSender ? senderNameFor(input.emailSender.names, input.emailSender.firstStoreId) : "kami";
   const voucher = { code: SAMPLE_CODE, expiresAt: new Date(input.now.getTime() + 7 * 86_400_000) };
   const vars: Record<string, string> = {
+    ...sampleReceiptVars(input.merchantSlug, input.env ?? process.env),
     nama: firstNameOrKak(input.firstName),
     cabang: senderName,
     poin: "1.250",
