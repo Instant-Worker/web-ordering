@@ -10,6 +10,8 @@ import { getDb } from "@/server/db/client";
 import { listInvites, listRoles, listStaff, type StaffMember, type StaffRole } from "@/server/staff/staff";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
+import { configuredSender } from "@/server/crm/providers";
+import { inviteEmailAvailable, inviteEmailChip as chipFor, inviteIntro } from "@/server/staff/invite-email";
 import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
 
 export const metadata = { title: "Staf · Servana Studio" };
@@ -117,7 +119,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           </span>
           <div>
             <h2 id="judul-undang">Undang staf</h2>
-            <p>Link berlaku 7 hari dan hanya untuk email yang Anda isi. Servana mengirim link itu ke emailnya; link yang sama tampil di sini sekali.</p>
+            <p>{inviteIntro(inviteEmailAvailable(configuredSender()))}</p>
           </div>
         </header>
         <InviteLinkForm
@@ -173,9 +175,9 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   <span className="studio-chip" data-tone={invite.expired ? "danger" : "warning"}>
                     {invite.expired ? "Kedaluwarsa" : `Sampai ${day(invite.expiresAt)}`}
                   </span>
-                  {invite.emailStatus && !invite.expired && (
-                    <span className="studio-chip" data-tone={invite.emailStatus === "sent" ? "success" : "danger"}>
-                      {invite.emailStatus === "sent" ? "Email terkirim" : "Email tidak terkirim"}
+                  {!invite.expired && chipFor(invite.emailStatus) && (
+                    <span className="studio-chip" data-tone={chipFor(invite.emailStatus)!.tone === "neutral" ? undefined : chipFor(invite.emailStatus)!.tone}>
+                      {chipFor(invite.emailStatus)!.label}
                     </span>
                   )}
                 </div>

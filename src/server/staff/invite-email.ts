@@ -15,6 +15,26 @@ export type InviteEmailStatus = "sent" | "failed" | "off";
 const longDate = (date: Date) =>
   new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" }).format(date);
 
+/** Whether an invite email can leave at all: an email sender and a public https address for the link. */
+export function inviteEmailAvailable(sender: MessageSender | null, baseUrl: string | null = emailPublicBaseUrl()): boolean {
+  return Boolean(sender?.channels.includes("email") && baseUrl);
+}
+
+/** The chip on a pending invite. 'off' tried nothing, so it is neutral, not a failure. */
+export function inviteEmailChip(status: InviteEmailStatus | null): { tone: "success" | "danger" | "neutral"; label: string } | null {
+  if (status === "sent") return { tone: "success", label: "Email terkirim" };
+  if (status === "failed") return { tone: "danger", label: "Email tidak terkirim" };
+  if (status === "off") return { tone: "neutral", label: "Email tidak aktif, bagikan link manual" };
+  return null;
+}
+
+/** The line under "Undang staf"; it promises email only when email can go. */
+export function inviteIntro(available: boolean): string {
+  return available
+    ? "Link berlaku 7 hari dan hanya untuk email yang Anda isi. Servana mengirim link itu ke emailnya; link yang sama tampil di sini sekali."
+    : "Link berlaku 7 hari dan hanya untuk email yang Anda isi. Link tampil di sini sekali; bagikan sendiri lewat WhatsApp atau chat.";
+}
+
 export function buildInviteEmail(input: { merchantName: string; fullName: string | null; link: string; expiresAt: Date }) {
   const subject = `Undangan staf ${input.merchantName} di Servana Studio`;
   const body = [
@@ -50,7 +70,7 @@ export async function sendInviteEmail(
 ): Promise<InviteEmailStatus> {
   const baseUrl = emailPublicBaseUrl();
   // A relative link in an email goes nowhere, so without a public https origin nothing is sent.
-  if (!sender?.channels.includes("email") || !baseUrl) return "off";
+  if (!sender || !baseUrl || !inviteEmailAvailable(sender, baseUrl)) return "off";
   const email = buildInviteEmail({ merchantName: input.merchantName, fullName: input.fullName, link: `${baseUrl}${input.path}`, expiresAt: input.expiresAt });
   try {
     await sender.send({
