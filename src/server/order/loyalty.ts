@@ -23,6 +23,7 @@ import {
 } from "@/server/crm/guest";
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
+import { ERASED_NUMBER_MESSAGE, isPhoneErased } from "@/server/crm/erased-identities";
 import { redeemReward } from "@/server/crm/vouchers";
 import { issueMemberToken } from "@/server/crm/members";
 import { loadEmailSender, loadSenderNames, loadTestList, stampRewardOnSale } from "@/server/crm-bridge";
@@ -265,7 +266,7 @@ export async function stopGuestEmailPromo(db: Kysely<DB>, merchantSlug: string, 
   const crm = crmDb(db);
   const session = await requireSession(crm, merchantId, token, now);
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   await stopEmailPromo(crm, merchantId, customerId, now);
 }
 
@@ -372,7 +373,7 @@ export async function redeemGuestReward(
   const crm = crmDb(db);
   const session = await requireSession(crm, merchantId, token, now);
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   try {
     const reward = await redeemReward(crm, { merchantId, customerId, programId: input.programId, storeId, idempotencyKey: input.idempotencyKey, now });
     return { code: reward.code, pointsSpent: reward.pointsSpent, expiresAt: reward.expiresAt, duplicate: reward.duplicate };
@@ -403,7 +404,7 @@ export async function issueGuestMemberQr(
   // Per number, not per address: Poin saya asks every minute while the QR is open (#403).
   await limit(db, "member_qr_phone", `${merchantId}:${session.phone}`, now, "Terlalu banyak QR dibuat. Tutup lalu buka lagi sebentar lagi.");
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   const issued = await issueMemberToken(crm, merchantId, customerId, now);
   return { token: issued.token, expiresAt: issued.expiresAt, refreshInSeconds: MEMBER_QR_REFRESH_SECONDS };
 }
@@ -439,4 +440,10 @@ export async function signOutGuest(db: Kysely<DB>, merchantSlug: string, token: 
     throw error;
   });
   if (merchant) await endGuestSession(crmDb(db), merchant.id, token, now);
+}
+
+/** A number with no member row: erased guests read why, everyone else reads how to earn points. */
+async function noMemberError(crm: ReturnType<typeof crmDb>, merchantId: string, phone: string): Promise<GuestLoyaltyError> {
+  const erased = await isPhoneErased(crm, merchantId, phone);
+  return new GuestLoyaltyError("not_found", erased ? ERASED_NUMBER_MESSAGE : "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
 }
