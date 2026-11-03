@@ -2,7 +2,7 @@
 
 Dasar: issue #406 dan #746, spek PM CRM `servana-crm/06-spesifikasi-fase2-crm.md` (Bagian 1, "Langkah 1" dan kriteria penerimaan 1 sampai 10), jawaban PM CRM `servana-crm/fase2-jawaban-qa.md` (Q-ULS-01 sampai -14), cek kode `servana-crm/fase2-cek-kode.md`. Keputusan: ADR-094. Migrasi: `0128`.
 
-**Nomor yang dipakai (dicek 3 Nov 2026, `origin/main` 4bfa76ad dan semua PR serta cabang terbuka).** Migrasi tertinggi di main `0111`; terbuka: `0112` (#758), `0114`/`0115` (#761), `0116` (#765), `0117`/`0118` (#769). Rencana CRM-WA mencadangkan `0119` sampai `0121`, rencana order WA (sudah di main lewat #763) mencadangkan `0122` sampai `0127`. Maka PR ini memakai **`0128`**. ADR tertinggi: `ADR-093` (#768). PR ini memakai **ADR-094**. Tidak ada cabang atau PR yang membawa `0128` atau `ADR-094`. Cek ulang sebelum merge.
+**Nomor yang dipakai (dicek 3 Nov 2026, `origin/main` 4bfa76ad dan semua PR serta cabang terbuka).** Migrasi tertinggi di main `0111`; terbuka: `0112` (#758), `0114`/`0115` (#761), `0116` (#765), `0117`/`0118` (#769). Keputusan penomoran 3 Nov 2026: CRM-WA bagian (d) memakai `0120` sampai `0122`, bagian (e) `0123` dan `0124`, order WA mulai `0129`. Maka PR ini memakai **`0128`**. ADR tertinggi: `ADR-093` (#768). PR ini memakai **ADR-094**. Tidak ada cabang atau PR yang membawa `0128` atau `ADR-094`. Cek ulang sebelum merge.
 
 ## Problem
 
