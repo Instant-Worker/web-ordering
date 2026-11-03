@@ -2042,6 +2042,8 @@ export interface StaffInvites {
   accepted_by: string | null;
   created_at: Generated<Timestamp>;
   email: string;
+  email_status: string | null;
+  emailed_at: Timestamp | null;
   expires_at: Timestamp;
   full_name: string | null;
   id: Generated<string>;
