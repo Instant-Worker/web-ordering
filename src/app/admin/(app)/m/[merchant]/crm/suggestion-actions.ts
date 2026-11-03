@@ -83,7 +83,8 @@ export async function sendReadySuggestion(
       now,
     );
     // People, not messages: a guest who gets both is one.
-    return { campaignId: sent.campaignId, audience: both ? (await suggestionBothReach(crm, merchantId, suggestion, now)).audience : suggestion.audience };
+    const audience = both ? (await suggestionBothReach(crm, merchantId, suggestion, now)).audience : suggestion.audience;
+    return { campaignId: sent.campaignId, audience };
   });
 }
 

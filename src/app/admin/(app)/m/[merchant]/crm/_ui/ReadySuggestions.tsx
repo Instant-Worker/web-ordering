@@ -5,7 +5,7 @@ import { ResultMessage } from "./ResultMessage";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { sendReadySuggestion, switchOnReminder } from "../suggestion-actions";
 import { useSendToast } from "./SendToast";
-import { promoEmailWindowNote } from "../_lib/promo-send-block";
+import { BOTH_CHANNELS_NOTE, promoEmailWindowNote } from "../_lib/promo-send-block";
 import { WhatsAppFilled } from "./WhatsAppText";
 
 /** A piece of a message preview; `filled` pieces are highlighted. */
@@ -278,7 +278,7 @@ function PreviewSheet({
         </div>
         {both && (
           <p className="admin-muted crm-sheet-note">
-            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Pelanggan yang punya kedua izin dapat pesan di kedua kanal (kode voucher sama). {promoEmailWindowNote(emailHours)}
+            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. {BOTH_CHANNELS_NOTE} {promoEmailWindowNote(emailHours)}
           </p>
         )}
         {/* The note counts WhatsApp's way (a number); "WhatsApp dan email" has its own count above. */}

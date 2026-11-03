@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * #737 and #756 on screen: the suggestion sheet and the campaign form get "WhatsApp dan email" (ADR-093), and
  * Kirim promo no longer previews an email nobody will get when the email count is 0.
  */
+import { BOTH_CHANNELS_NOTE } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-send-block";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const readySendState = vi.fn(async (): Promise<{ ok: true; state: string; recipients: number }> => ({ ok: true, state: "waiting", recipients: 0 }));
@@ -165,7 +166,7 @@ describe("saran harian lewat WhatsApp dan email", () => {
     await click(radio("WhatsApp dan email"));
     const text = document.body.textContent!;
     expect(text).toContain("Lewat WhatsApp 2 orang, lewat email 2 orang.");
-    expect(text).toContain("Pelanggan yang punya kedua izin dapat pesan di kedua kanal (kode voucher sama).");
+    expect(text).toContain(BOTH_CHANNELS_NOTE);
     expect(text).toContain("Halo Rani, WhatsApp.");
     expect(text).toContain("Subjek: Kabar dari Nostro Cafe");
     expect(text).toContain("Halo Rani, email.");
