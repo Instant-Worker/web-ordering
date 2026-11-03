@@ -539,6 +539,7 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
       firstName: context.user.fullName,
       nonce,
       now: new Date(),
+      env: process.env,
       emailSender: await loadEmailSender(db, merchantId),
       // Spent only when the send is attempted: "belum tersambung" or an unknown text costs nothing, and
       // a retry with the same nonce counts once (QA on #600).

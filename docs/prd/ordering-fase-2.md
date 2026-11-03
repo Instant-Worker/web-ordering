@@ -1,0 +1,572 @@
+# PRD Servana Order dan Studio, Fase 2: semua kanal
+
+*Diperbarui 3 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
+
+## 1. Ringkasan
+
+Fase 2 dimulai **3 Nov 2026** atas keputusan owner, tanpa menunggu gerbang G1 (20 sampai 40 wawancara owner sungguhan); wawancara berjalan paralel dan bisa mengubah urutan item berikutnya. Isi: rekonsiliasi pembayaran QRIS, order lewat WhatsApp dengan agen AI, ulasan Google (lihat PRD CRM Fase 2), edit menu massal, template tema, dan laporan PB1. **Payment gateway belum disetujui owner**, jadi bagian yang butuh uang sungguhan diparkir dan jalur bayar di kasir menjadi jalur utama order WhatsApp.
+
+## 2. Tujuan dan hasil yang diukur
+
+Menyatukan kanal WhatsApp ke Counter yang sama dan merapikan uang. Fase ini berhasil bila order WhatsApp masuk Counter tanpa diketik ulang dan settlement QRIS tercocokkan.
+
+| Metrik | Cara ukur |
+| --- | --- |
+| Order WhatsApp yang masuk Counter tanpa diketik ulang | Sumber order di tabel `orders` (`source = whatsapp`) |
+| Hari sampai settlement tercocokkan | Laporan rekonsiliasi |
+| Persentase balasan AI yang memakai kuota dan jumlah pesanan yang diserahkan ke staf | Tabel `wa_ai_quota_events` |
+
+## 3. Persona
+
+| Persona | Kebutuhan |
+| --- | --- |
+| Owner satu outlet (G01) | Warung atau kafe kecil, hanya HP, tanpa POS atau POS dasar (mis. Bayu, Winda). Tidak mau belajar; butuh hasil dalam hitungan klik. |
+| Owner jaringan 2 sampai 100 outlet (G05) | Laptop dan HP, punya manajer toko (mis. Sari, Irfan). Butuh salin menu, izin per cabang, laporan lintas cabang. |
+| Staf operasional jaringan 100+ (G11, G12) | Menu massal, hak akses per cabang, audit. Bukan fokus Fase 1 dan 2 (484 dari 1000 persona simulasi punya 1 sampai 5 outlet). |
+| Kasir baru, 19 tahun | Belum pernah memakai POS; memakai Servana Counter di tablet. |
+| Manajer toko | Mengelola satu cabang; izin terbatas (bukan harga, staf, pembayaran, promosi). |
+| Tamu | Memesan dari QR meja, QR bawa pulang, e-menu, atau WhatsApp; satu tangan, tanpa akun. |
+
+## 4. Ruang lingkup
+
+**Termasuk**
+
+- Rekonsiliasi QRIS lewat Midtrans (tahap pertama) dan peringatan di ringkasan harian.
+- Order WhatsApp dengan agen AI, nomor WhatsApp per merchant, kuota AI.
+- Satu router pesan masuk bersama CRM (lihat PRD CRM Fase 2).
+- Edit menu massal, template tema, PB1 (belum direncanakan).
+
+**Tidak termasuk**
+
+- Pesanan ojol satu layar (backlog, owner 18 Okt).
+- Pencocokan mutasi bank dan unggah CSV bank (ditunda sampai tahap berikutnya).
+- Pesanan WhatsApp ke meja (tahap ini tanpa pesanan ke meja).
+- Pemakaian poin dan voucher lewat pesanan WhatsApp (pesan masuk tidak membuktikan pengirim).
+- Fase 3 (jaringan besar).
+
+## 5. Keputusan yang berlaku
+
+| Tanggal | Keputusan | Dari |
+| --- | --- | --- |
+| 3 Nov | Fase 2 dimulai; urutan kerja: diskusi atau spesifikasi PM, desain, kasus uji, lalu engineering. | Owner |
+| 3 Nov | Rekonsiliasi tahap pertama hanya QRIS lewat Midtrans; "Pakai QR aja, nanti PG menyusul". | Owner |
+| 3 Nov | Payment gateway belum disetujui: pekerjaan bergantung PG diparkir (rekonsiliasi b dan c, uji uang sungguhan); order WhatsApp jalan dengan bayar di kasir sebagai jalur utama, tautan Snap sandbox saja, refund otomatis sandbox saja. | Owner |
+| 3 Nov | Satu nomor WhatsApp Servana dulu; model data dan konfigurasi per merchant disiapkan sekarang; pesan keluar merchant memakai nomor merchant bila aktif, kalau tidak nomor Servana. | Owner |
+| 3 Nov | Kuota agen AI 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen. | PM CRM atas delegasi owner |
+| 3 Nov | Pesan masuk WhatsApp tidak membuktikan pengirim (ADR-091); nomor pemesan dicatat sebagai nomor yang diketik. | PM ordering dan PM CRM |
+| 3 Nov | Pembayaran Midtrans lunas lewat cek status server tanpa notifikasi tersimpan berstatus Cocok dengan keterangan. | PM ordering |
+| 3 Nov | Batas 5 PR terbuka dicabut; tetap kelompokkan per tujuan (sekitar 2.500 baris), QA uji cepat sebelum merge dan uji prod sesudahnya. | Owner |
+| 3 Nov | Desain baru dibuat di Figcraft; setiap PRD memuat tautan Figcraft. | Owner |
+
+## 6. Matriks progres per fitur
+
+Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ada** (artefak ada di main), **Ada di PR** (ada tetapi PR belum merge), **Sebagian**, **Berjalan** (sedang dikerjakan), **Belum**, **Ditunda** (sengaja diparkir, ada syaratnya), **N/A**. Jangan menulis status tanpa bukti: nomor PR, nama berkas tes, atau nama laporan QA.
+
+| ID | Fitur | Status | Kode | Unit | E2E | QA | Desain | Prod |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| ORD2-01 | Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Selesai | Belum |
+| ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
+| ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+
+### Urutan kerja yang disarankan
+
+1. ORD2-01 rekonsiliasi (a): merge #758.
+2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`), karena order WhatsApp memakai router yang sama.
+3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
+4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
+5. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
+
+### Kandidat Fase 2 yang belum diputuskan (butuh keputusan owner atau PM ordering)
+
+- U2 seret-lepas urutan menu
+- U19 pesan ulang satu ketukan
+- U21 tombol kasir besar per kategori
+- O4 pesan antar sendiri dengan kurir
+- A1 tanya-jawab data bisnis
+- A3 menu engineering
+- A4 foto menu jadi menu digital penuh
+- Midtrans refund otomatis di prod
+- Xendit sebagai PG kedua
+- Cashlez untuk kartu
+
+## 7. Desain di Figcraft
+
+Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu File > Join live session, tempel tautan halaman). Satu file per halaman kanvas; tiap papan adalah satu frame bernama "Judul papan". Tautan hanya-lihat per halaman memuat token, jadi **tidak ditulis di repo**: lihat `/mnt/project-files/servana-design/figcraft-tautan.md` atau salinan PRD ini di `/mnt/project-files/servana-prd/prd/`, yang memuat tautan lengkap. Kanvas Claude lama (arsip, tetap ada sampai owner setuju) memuat papan yang sama.
+
+**Halaman «Fase 2»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| Studio desktop: Uang > Rekonsiliasi | ORD2-01 |
+| Studio HP: Rekonsiliasi QRIS, daftar dan detail | ORD2-01 |
+| Studio HP: unggah laporan Midtrans | ORD2-02 |
+| Order lewat WhatsApp: alur dari pesan pertama sampai bayar | ORD2-04 |
+| Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir | ORD2-04 |
+| Order lewat WhatsApp: alergi, staf, penolakan, kuota habis | ORD2-04 |
+| Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang | ORD2-04 |
+| Order WA | ORD2-05 |
+| Order lewat WhatsApp: alergi, staf, penolakan, kuota habis | ORD2-06 |
+| Servana Admin: reset kuota AI merchant | ORD2-06 |
+| Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan | ORD2-07 |
+| Studio HP: Pengaturan > WhatsApp | ORD2-07 |
+| Studio HP: Pengaturan > WhatsApp, tautan pesan dan QR per cabang | ORD2-07 |
+| Studio HP: tamu minta staf | ORD2-07 |
+| Servana Admin: reset kuota AI merchant | ORD2-07 |
+| Tujuh status nomor WhatsApp: kalimat dan langkah berikutnya | ORD2-08 |
+| Studio HP: Pengaturan > WhatsApp | ORD2-08 |
+| Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus | ORD2-08 |
+
+Tautan hanya-lihat: `{{FIG:Fase 2}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 2»)
+
+**Halaman «Fase 1»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| F1 Ringkasan harian WhatsApp. | ORD2-03 |
+
+Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
+
+**Halaman «Alur inti»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| 3.4 Mode tabel | ORD2-09 |
+
+Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Alur inti»)
+
+## 8. Rincian per fitur
+
+### ORD2-01. Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a)
+
+**Tujuan.** Owner melihat pembayaran QRIS Midtrans mana yang cocok dengan notifikasi bertanda tangan yang sudah kita simpan, dan mana yang selisih atau perlu dicek, tanpa mencocokkan manual.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR kode terbuka, belum merge |
+| Progres kode | Sebagian | PR #758 terbuka, ditulis terhadap head `e4f0da0d` (3 Nov 15:00 UTC) (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
+| Unit test | Ada di PR | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. Belum di main. |
+| Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` sesudah #758 merge: pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
+| QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
+| Desain (Figcraft) | Selesai | «Fase 2» / Studio desktop: Uang > Rekonsiliasi (QRIS Midtrans); «Fase 2» / Studio HP: Rekonsiliasi QRIS, daftar dan detail |
+| Deploy dan uji prod | Belum | Belum di main, belum di-deploy. Tangkapan layar 390 px belum ada; QA wajib cek. |
+| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 ada di PR #758 (belum merge), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
+
+**Keputusan dan aturan produk**
+
+- Tahap pertama hanya QRIS lewat Midtrans; pencocokan mutasi bank ditunda (owner 3 Nov: "Pakai QR aja, nanti PG menyusul").
+- Pembayaran lunas yang terkonfirmasi lewat cek status server tanpa notifikasi tersimpan berstatus **Cocok** dengan keterangan kecil; **Perlu dicek** hanya bila tidak ada notifikasi dan tidak ada hasil cek status (PM ordering 3 Nov).
+- Layar harus jujur: tanpa mutasi bank, rekonsiliasi membuktikan uang sudah dicairkan Midtrans, bukan sudah tiba di rekening.
+- Pesanan uji tidak ikut. Uang integer rupiah. Semua query berkunci `merchant_id`.
+
+**Risiko**
+
+- Pembayaran tagihan meja belum ikut dicocokkan.
+- Tampilan 390 px belum diperiksa.
+
+**Pertanyaan terbuka**
+
+- Berkas contoh laporan transaksi dan payout Midtrans dari owner (untuk bagian b).
+- CSV saja atau juga Excel.
+- Jadwal pencairan per metode dari PIC Midtrans.
+
+**Langkah berikutnya**
+
+- Jalankan CI, minta review Hermes pada head terbaru, perbaiki temuan F1 sampai F3, merge.
+- Sesudah merge: QA uji prod, perbarui baris ini dan `docs/ROADMAP.md` bagian 7.
+
+**Pemilik.** Engineering; PM ordering memutuskan aturan; QA menguji.
+
+### ORD2-02. Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b)
+
+**Tujuan.** Mencocokkan pembayaran dengan laporan settlement dan payout Midtrans yang diunggah owner, termasuk MDR dan status belum dicairkan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Ditunda | Menunggu payment gateway disetujui |
+| Progres kode | Belum | Cabang `feat/fase2-rekonsiliasi-b` (migrasi 0113) diparkir, belum ada PR. Rencana: `recon_uploads`, `recon_settlement_lines`, `recon_column_maps`, pembaca CSV, `parseRupiah`, pencocokan tingkat 2, batas terlambat per metode. |
+| Unit test | Belum | Daftar tes di rencana: idempotensi berkas dan baris, baris rusak, biaya kosong. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | Kasus STU-18 yang bergantung unggahan menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: unggah laporan Midtrans |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #744, bagian "Format CSV Midtrans (ASUMSI)" |
+
+**Keputusan dan aturan produk**
+
+- Midtrans tidak punya API laporan; unggah berkas adalah satu-satunya jalur. Payout report memuat MDR; `payments.fee_amount` bukan MDR.
+- Pengguna dengan izin unggah (bawaan Owner) mengunduh dan mengekstrak laporan sendiri. Studio mengingatkan bila 7 hari tanpa unggahan.
+- Berkas mentah tidak disimpan; hanya baris yang dinormalisasi dan sidik berkas. Biaya kosong bila tidak ada laporan.
+- Owner 3 Nov: payment gateway belum disetujui, jadi pekerjaan yang bergantung PG dilewati dulu dan ditambal nanti.
+
+**Risiko**
+
+- Nama kolom CSV Midtrans masih ASUMSI sampai ada berkas contoh. Jangan menebak.
+
+**Pertanyaan terbuka**
+
+- Kapan payment gateway disetujui owner.
+- Berkas contoh asli.
+
+**Langkah berikutnya**
+
+- Tunggu keputusan PG dan berkas contoh; sesudah itu buka PR (b) dari cabang yang diparkir.
+
+**Pemilik.** Engineering (diparkir); INTEGRASI menyediakan berkas contoh.
+
+### ORD2-03. Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2)
+
+**Tujuan.** Ringkasan WhatsApp harian ke owner menambah baris ketujuh bersyarat bila ada selisih settlement, tanpa pesan terpisah.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Ditunda | Bergantung ORD2-02 |
+| Progres kode | Belum | Belum ada cabang. Rencana: `recon_alerts` (satu baris per kejadian), kolom ambang di `recon_settings`. |
+| Unit test | Belum | Daftar tes di rencana: baris hanya saat ada selisih, tetap enam baris tanpa selisih, 1.024 karakter, satu peringatan per kejadian, tick ulang tidak mengirim ganda. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Belum | Tidak ada papan khusus; baris ikut papan «Fase 1» / F1 Ringkasan harian WhatsApp. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #744 bagian (c) |
+
+**Keputusan dan aturan produk**
+
+- Hanya satu baris tambahan, tidak ada pesan WA baru.
+
+**Risiko**
+
+- Bergantung pada data unggahan; tanpa ORD2-02 baris ini tidak bisa terisi.
+
+**Pertanyaan terbuka**
+
+- Ambang selisih bawaan.
+
+**Langkah berikutnya**
+
+- Mulai setelah ORD2-02 merge.
+
+**Pemilik.** Engineering.
+
+### ORD2-04. Order WhatsApp, bagian a: draf dan pesanan di server
+
+**Tujuan.** Fondasi server order lewat WhatsApp tanpa WhatsApp dan tanpa AI: draf pesanan, validasi harga dan kustomisasi dari database, pesanan `source = whatsapp`.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Rencana merged, kode belum mulai |
+| Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi indikatif 0122 dan 0123 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
+| Unit test | Belum | Daftar tes di rencana bagian "Tes yang diperlukan": `applyLines`, `quote`, `placeWhatsAppOrder`, tes penjaga yang memindai daftar `source`, pesanan uji, `cancelUnpaidWaOrder`. |
+| Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
+| QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alur dari pesan pertama sampai bayar; «Fase 2» / Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir; «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | `docs/plans/2026-11-03-fase2-order-wa.md`, ADR-090, `/mnt/project-files/servana-fase2/01-order-whatsapp-agen-ai.md`, `/mnt/project-files/servana-fase2/03-jawaban-pm-untuk-qa.md`, `/mnt/project-files/servana-fase2/jawaban-order-wa.md` |
+
+**Keputusan dan aturan produk**
+
+- Pesan masuk tidak membuktikan pengirim: nomor pemesan dicatat sebagai nomor yang diketik, poin masuk, tidak ada pemakaian poin atau voucher lewat pesanan WA (PM ordering 3 Nov).
+- Semua harga, stok, dan aturan kustomisasi dari database; AI tidak pernah mengarang harga, menu, atau alergi.
+- Revalidasi ketersediaan dan harga tepat sebelum pesanan dibuat; pesanan ke ESB hanya setelah lunas.
+- Tahap ini tanpa pesanan ke meja.
+
+**Risiko**
+
+- Menyentuh `src/server/order` dan migrasi (jalur berisiko).
+- Semua pembaca `orders.source` harus diperluas; ada tes penjaga.
+
+**Pertanyaan terbuka**
+
+- Nama izin baru (Q-ORD-14), diputuskan di bagian d.
+
+**Langkah berikutnya**
+
+- Mulai bagian a setelah CRM-WA bagian b (#769) merge; bagian a (#761) sudah merge, karena router dipakai bersama.
+- Cek nomor migrasi dan ADR di main dan PR terbuka tepat sebelum membuat berkas.
+
+**Pemilik.** Engineering; PM ordering untuk aturan.
+
+### ORD2-05. Order WhatsApp, bagian b: percakapan tanpa AI
+
+**Tujuan.** Mesin percakapan deterministik: kode toko `PESAN <kode>`, pilih cabang, perintah BENAR, GANTI, TAMBAH, BATAL, STAF, jalur bayar di kasir dan tautan Snap sandbox.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian a |
+| Progres kode | Belum | Migrasi indikatif 0124 (`wa_order_settings`, `wa_order_conversations`, `wa_order_messages`, `wa_staff_contacts`, antrean percakapan). Memakai `chooseSender` jenis `order_reply` dari ORD/CRM-WA bagian b. |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | ORD-12 (109 kasus), menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #763, `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md` |
+
+**Keputusan dan aturan produk**
+
+- Kata konfirmasi: BENAR, GANTI, TAMBAH, BATAL, STAF. YA dan LANJUT milik router CRM.
+- Bayar di kasir adalah jalur utama; tautan Snap hanya sandbox karena payment gateway belum disetujui.
+- Satu router kata kunci untuk CRM dan agen (ADR-090 dan ADR-091). BERHENTI dan STOP SEMUA tidak pernah ditangani agen.
+- Balasan pesanan dan CRM tidak kena jeda promo dan batas 200 per hari.
+
+**Risiko**
+
+- OpenWA bukan jalur resmi; ada risiko blokir nomor (ADR-071).
+
+**Pertanyaan terbuka**
+
+- Bahasa dan gaya default per merchant (santai, formal, English sudah ada desainnya).
+
+**Langkah berikutnya**
+
+- Mulai setelah bagian a.
+
+**Pemilik.** Engineering.
+
+### ORD2-06. Order WhatsApp, bagian c: agen AI dan kuota
+
+**Tujuan.** Penafsir model memetakan kalimat tamu ke menu dengan skema alat terketik; kuota 5.000 balasan AI per merchant per bulan (WIB), peringatan 80 persen.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian a |
+| Progres kode | Belum | `src/server/ai/order-agent.ts`, `order-prompt.ts`; migrasi indikatif 0125 (`wa_ai_quota`, `wa_ai_quota_events`). |
+| Unit test | Belum | Rencana: manipulasi dan di luar topik, alergi, kuota atomik di batas WIB, transport model palsu. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | ORD-12, menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Servana Admin: reset kuota AI merchant |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #763 |
+
+**Keputusan dan aturan produk**
+
+- Kuota 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100).
+- Kuota habis atau AI mati: agen mengirim tautan menu web dan staf dikabari. Balasan router CRM tidak memakai kuota.
+- Agen menyerahkan ke manusia saat diminta, ada keluhan, atau keyakinan rendah. Alergi selalu diserahkan ke staf.
+- Jalur berisiko: `src/server/ai` dan migrasi.
+
+**Risiko**
+
+- Biaya AI per merchant; hitung sejak awal.
+- Manipulasi prompt oleh tamu.
+
+**Pertanyaan terbuka**
+
+- Satuan kuota per merchant adalah asumsi PM (R-WA-06).
+
+**Langkah berikutnya**
+
+- Mulai setelah bagian a; boleh bersamaan dengan d tetapi dikirim berurutan.
+
+**Pemilik.** Engineering; PM CRM untuk kuota.
+
+### ORD2-07. Order WhatsApp, bagian d: Studio dan staf
+
+**Tujuan.** Pengaturan > WhatsApp di Studio (saklar order, saklar AI, nomor staf per cabang, tautan `wa.me` per cabang), kartu "Tamu minta staf", reset kuota di admin Servana.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian a dan b |
+| Progres kode | Belum | Migrasi indikatif 0126 (izin baru). Jalur berisiko: auth dan izin. |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | ORD-12, menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: Pengaturan > WhatsApp, tautan pesan dan QR per cabang; «Fase 2» / Studio HP: tamu minta staf; «Fase 2» / Servana Admin: reset kuota AI merchant |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #763 |
+
+**Keputusan dan aturan produk**
+
+- Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin.
+- Tangkapan layar 390 px wajib di PR.
+
+**Risiko**
+
+- Isolasi antar merchant pada nomor staf dan kuota.
+
+**Pertanyaan terbuka**
+
+- Nama izin baru.
+
+**Langkah berikutnya**
+
+- Mulai setelah bagian b.
+
+**Pemilik.** Engineering; desainer.
+
+### ORD2-08. Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai
+
+**Tujuan.** Merchant memasukkan nomor, memindai QR di Studio, dan memakai nomornya sendiri untuk pesan keluar; tujuh status nomor; daftar siap-pakai.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian d |
+| Progres kode | Belum | Migrasi indikatif 0127. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | ORD-12, menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Tujuh status nomor WhatsApp: kalimat dan langkah berikutnya; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #763 (R-WA-13 sampai 18) |
+
+**Keputusan dan aturan produk**
+
+- Mulai dengan satu nomor Servana bersama; model data dan konfigurasi per merchant sudah sekarang (owner 3 Nov).
+- Pesan keluar merchant memakai nomor merchant bila aktif, kalau tidak nomor Servana. Saat nomor merchant terputus, semua pesan termasuk promo jatuh ke nomor Servana, tidak ditahan.
+- OTP dan struk selalu lewat nomor Servana. Batas anti-blokir berlaku per nomor pengirim.
+- Merchant memindai QR sendiri di Studio; software OpenWA https://github.com/rmyndharis/OpenWA, RAM server cukup dan bisa ditambah (owner).
+
+**Risiko**
+
+- Beberapa sesi OpenWA menambah beban RAM server.
+- Status nomor harus disegarkan dari OpenWA (belum ada).
+
+**Pertanyaan terbuka**
+
+- Hasil tes API sesi sementara OpenWA dan RAM server dari Hermes (#168).
+
+**Langkah berikutnya**
+
+- Tunggu hasil Hermes, lalu bagian e setelah d.
+
+**Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
+
+### ORD2-09. Edit menu massal seperti spreadsheet (U1)
+
+**Tujuan.** Dua mode editor untuk data yang sama: kartu atau form untuk HP, tabel untuk jaringan besar; perubahan AI selalu jadi draf.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
+| Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | ROADMAP bagian 7 |
+
+**Keputusan dan aturan produk**
+
+- Perubahan AI jadi draf yang diperiksa owner.
+
+**Risiko**
+
+- Fokus bisa tertarik ke enterprise; 484 dari 1000 persona simulasi punya 1 sampai 5 outlet.
+
+**Pertanyaan terbuka**
+
+- Urutan terhadap ulasan dan PB1 setelah wawancara G1.
+
+**Langkah berikutnya**
+
+- Buat issue dan `/team-plan` saat giliran.
+
+**Pemilik.** PM ordering.
+
+### ORD2-10. Template tema per jenis usaha (U14)
+
+**Tujuan.** Branding bertingkat: logo dan dua warna, lalu font dan cover, lalu tema, lalu white-label.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | P1, belum direncanakan |
+| Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | ROADMAP bagian 7 |
+
+**Keputusan dan aturan produk**
+
+- Hanya foto asli milik merchant; AI tidak membuat foto makanan.
+
+**Pertanyaan terbuka**
+
+- Prioritas terhadap item lain.
+
+**Langkah berikutnya**
+
+- Rencana dan desain saat giliran.
+
+**Pemilik.** PM ordering; desainer.
+
+### ORD2-11. Laporan pajak PB1 (B10)
+
+**Tujuan.** Laporan pajak PB1 per cabang sesuai aturan pajak yang diatur merchant.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | P1, belum direncanakan |
+| Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Belum | Belum ada papan. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | ROADMAP bagian 7 |
+
+**Risiko**
+
+- Salah dasar pajak berakibat kepatuhan.
+
+**Pertanyaan terbuka**
+
+- Dasar pajak setelah diskon voucher perlu dipastikan.
+
+**Langkah berikutnya**
+
+- Putuskan dasar pajak dengan owner/akuntan, lalu rencana.
+
+**Pemilik.** PM ordering.
+
+## 9. Risiko lintas fitur
+
+| Risiko | Mitigasi |
+| --- | --- |
+| Hasil simulasi dianggap fakta | Gerbang G1 berjalan paralel; selalu sebut "simulasi" saat mengutip riset |
+| OpenWA tidak resmi, nomor bisa diblokir | Pengaman ADR-071; batas per nomor; saran dua nomor |
+| Biaya AI melebihi harga paket kecil | Kuota 5.000 per bulan, peringatan 80 persen, reset oleh admin |
+| Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
+| Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
+| Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Sekarang terpakai: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769), 0128 (#778); dicadangkan 0119-0127 untuk CRM-WA c-e dan order WA; ADR-089 sampai 094 |
+
+## 10. Pertanyaan terbuka
+
+| Pertanyaan | Siapa |
+| --- | --- |
+| Kapan payment gateway disetujui dan PG apa | Owner |
+| Berkas contoh laporan transaksi dan payout Midtrans | Owner, INTEGRASI |
+| Hasil tes API sesi sementara OpenWA, RAM server, pesan masuk (Hermes #168) | Hermes |
+| Nama izin baru untuk pengaturan WhatsApp (Q-ORD-14) | Engineering |
+| Urutan U1, U14, B10 sesudah wawancara G1; siapa dan dari segmen mana yang diwawancarai | Owner, PM ordering |
+| Dasar pajak PB1 setelah diskon voucher | Owner |
+| Batas biaya AI per merchant selain kuota | Owner |
+
+## Cara memperbarui dokumen ini (untuk Hermes, Codex, Claude, dan agent lain)
+
+1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
+2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, merge commit, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA. Tulis fakta (nomor PR, terbuka atau merge, head SHA saat ditulis), bukan label GitHub seperti `review:approved` atau `do-not-merge`, karena label berubah beberapa kali sehari. ADR yang masih di PR terbuka ditulis "ada di PR #N (belum merge)" dan sel Dokumen-nya Sebagian.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `/mnt/project-files/servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
+6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
+7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
+8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
+
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+
+## Riwayat perubahan
+
+| Tanggal | Perubahan |
+| --- | --- |
+| 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
+| 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |
