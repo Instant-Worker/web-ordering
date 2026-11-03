@@ -598,7 +598,7 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
   if (membershipId === actor.membershipId) throw new StaffError("Anda tidak bisa mengubah akses Anda sendiri. Minta pemilik lain.");
   const member = await trx
     .selectFrom("memberships")
-    .select((eb) => ["id", "role_id", "status", eb.ref("phone")])
+    .select(["id", "role_id", "status", "phone"])
     .where("id", "=", membershipId)
     .where("merchant_id", "=", actor.merchantId)
     .where("is_platform_support", "=", false)
