@@ -2,9 +2,9 @@
 /**
  * Kasus uji #659 — baris "Digratiskan: N pesanan · nilai menu Rp X" di Laporan dan Ringkasan hari ini.
  *
- * Diukur di origin/main 9f247bae, 2 Nov 2026: kata "Digratiskan" tidak ada sama sekali di Laporan
+ * Diukur di origin/main, 3 Nov 2026: kata "Digratiskan" tidak ada sama sekali di Laporan
  * (`src/app/admin/(app)/m/[merchant]/sales/page.tsx`) maupun di Ringkasan hari ini
- * (`_home/TodayCard.tsx`), dan tidak ada satu pun query yang menghitung pesanan Rp0: pesanan Rp0 keluar
+ * (`_home/TodayCard.tsx`, kartu "Penjualan hari ini"), dan tidak ada satu pun query yang menghitung pesanan Rp0: pesanan Rp0 keluar
  * dari `SOLD` maupun dari `AWAITING_PAYMENT` (`src/server/reports/sales.ts`), jadi sehari penuh pesanan
  * yang digratiskan tidak terlihat di mana pun (#564 butir 3). K1, K2, K4 dan K6 merah di main hari ini;
  * K3 dan K5 hijau dan harus tetap hijau.
@@ -17,13 +17,16 @@
  * `nothingDue` tidak berubah; nilai menu yang digratiskan sudah masuk baris potongan "Diskon" di laba rugi,
  * tanpa baris baru.
  *
- * Yang diukur adalah teks halaman yang dirender, bukan nama fungsi atau field di dalamnya: engineer bebas
- * memilih berkas, fungsi, dan bentuk datanya, dan tes ini tidak ikut mengunci pilihan itu. Rincian per
+ * Yang diukur adalah teks yang dirender, bukan nama fungsi atau field di dalamnya: engineer bebas memilih
+ * berkas, fungsi, dan bentuk datanya, dan tes ini tidak ikut mengunci pilihan itu. Kartu Ringkasan
+ * dirender sendiri dengan angka yang server berikan (`todaySales`), karena halaman berandanya memuat
+ * komponen async yang tidak bisa ditunggu oleh render sinkron — halaman itu bukan yang diuji di sini. Rincian per
  * penyebab (voucher/hadiah CRM vs diskon kasir) dan daftar pesanannya belum punya nama rute, jadi yang
  * dikunci hanya bahwa barisnya bisa diketuk (K6), bukan isi halaman tujuannya.
  *
  * Tidak ada kode produksi yang diubah.
  */
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -34,6 +37,7 @@ import { pnlRows, profitAndLoss } from "@/server/pnl/report";
 import { addDays, parseOrderFilter } from "@/server/reports/filters";
 import { listStudioOrders } from "@/server/reports/orders";
 import { salesReport } from "@/server/reports/sales";
+import { todaySales } from "@/server/reports/performance";
 import { listReportStores, type ReportScope } from "@/server/reports/scope";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
@@ -61,7 +65,7 @@ vi.mock("@/app/admin/(app)/m/[merchant]/_reports/access", () => ({
 }));
 
 const { default: SalesReportPage } = await import("@/app/admin/(app)/m/[merchant]/sales/page");
-const { default: MerchantHome } = await import("@/app/admin/(app)/m/[merchant]/page");
+const { TodayCard } = await import("@/app/admin/(app)/m/[merchant]/_home/TodayCard");
 
 const SLUG = "nostro-gratis";
 
@@ -125,7 +129,10 @@ describe.skipIf(!testDatabaseUrl)("baris Digratiskan di Laporan dan Ringkasan ha
   const filterOf = (date: string) => ({ storeId: null, channel: null, from: date, to: date });
   const renderSales = async (date: string) =>
     renderToStaticMarkup(await SalesReportPage({ params: Promise.resolve({ merchant: SLUG }), searchParams: Promise.resolve({ from: date, to: date }) }));
-  const renderHome = async () => renderToStaticMarkup(await MerchantHome({ params: Promise.resolve({ merchant: SLUG }) }));
+  // The card itself, with the figures the server hands it: the whole Studio home page renders async
+  // children that a synchronous render cannot wait for, and that is not what this case is about.
+  const renderHome = async () =>
+    renderToStaticMarkup(createElement(TodayCard, { slug: SLUG, today: await todaySales(db, scope, state.stores as Parameters<typeof todaySales>[2], new Date()) }));
 
   beforeAll(async () => {
     db = await freshDatabase();
