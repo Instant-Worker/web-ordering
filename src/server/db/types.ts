@@ -341,6 +341,13 @@ export interface CrmEmailSuppressions {
   reason: string;
 }
 
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
+}
+
 export interface CrmGuestSessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
@@ -351,13 +358,6 @@ export interface CrmGuestSessions {
   revoked_at: Timestamp | null;
   token_hash: string;
   verified_at: Timestamp | null;
-}
-
-export interface CrmErasedIdentities {
-  erased_at: Generated<Timestamp>;
-  kind: string;
-  merchant_id: string;
-  value_hash: string;
 }
 
 export interface CrmIdentities {
@@ -594,6 +594,37 @@ export interface CrmPrograms {
   stamp_reward_program_id: string | null;
   stamps_per_card: Generated<number>;
   tier_window_months: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface CrmReviewInvites {
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  decided_at: Timestamp | null;
+  due_at: Timestamp;
+  expires_at: Timestamp;
+  feedback_id: string;
+  id: Generated<string>;
+  merchant_id: string;
+  message_id: string | null;
+  order_id: string;
+  rating: number;
+  reason: string | null;
+  state: string;
+  store_id: string;
+}
+
+export interface CrmReviewLinks {
+  merchant_id: string;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  url: string;
+}
+
+export interface CrmReviewSettings {
+  audience: Generated<string>;
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
   updated_at: Generated<Timestamp>;
 }
 
@@ -2402,8 +2433,8 @@ export interface DB {
   crm_email_events: CrmEmailEvents;
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
-  crm_guest_sessions: CrmGuestSessions;
   crm_erased_identities: CrmErasedIdentities;
+  crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
   crm_item_affinities: CrmItemAffinities;
@@ -2419,6 +2450,9 @@ export interface DB {
   crm_point_lots: CrmPointLots;
   crm_point_transactions: CrmPointTransactions;
   crm_programs: CrmPrograms;
+  crm_review_invites: CrmReviewInvites;
+  crm_review_links: CrmReviewLinks;
+  crm_review_settings: CrmReviewSettings;
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
   crm_setup_runs: CrmSetupRuns;

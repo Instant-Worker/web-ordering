@@ -8,7 +8,11 @@ import { loadStoreNames } from "@/server/crm-bridge";
 import { storesInScope } from "@/server/crm/scope";
 import { getDb } from "@/server/db/client";
 import { NEEDS_ACTION, contactLink, feedbackSummary, getFeedbackSettings, listFeedback, parseFeedbackQuery, type FeedbackQuery } from "@/server/feedback/feedback";
-import { saveFeedbackSettingsAction } from "../actions";
+import { saveFeedbackSettingsAction, saveReviewInviteSettingsAction } from "../actions";
+import { isOwner } from "@/server/anomaly/shifts";
+import { crmDb } from "@/server/crm/db";
+import { getReviewSettings, invitesForOrders, invitesSentSince, REVIEW_INVITE_BODY, type InviteView } from "@/server/crm/review-invite";
+import { monthStart } from "@/server/crm/time";
 import { Meters } from "../_ui/Charts";
 import { CountUp } from "../_ui/CountUp";
 import { formatDateTime, formatNumber, formatPercent } from "../_ui/format";
@@ -37,14 +41,23 @@ export default async function FeedbackPage({
   // The page opens on what needs a reply: ratings 1-3 (#400). "Semua nilai" sends an empty rating.
   const { filter, values } = parseFeedbackQuery(query.rating === undefined ? { ...query, rating: NEEDS_ACTION } : query, allowed);
   const page = Math.max(1, Math.min(10_000, Math.trunc(Number(query.page)) || 1));
-  const [summary, list, settings] = await Promise.all([
+  const c = crmDb(db);
+  const [summary, list, settings, reviewSettings, invitesSent, owner] = await Promise.all([
     feedbackSummary(db, access.merchantId, filter, storeScope),
     // The guest's own contact, in full for their branch's manager only (#550, `feedbackContact`).
     listFeedback(db, access.merchantId, filter, storeScope, { page, pageSize: PAGE_SIZE }, contactView(access)),
     getFeedbackSettings(db, access.merchantId),
+    getReviewSettings(c, access.merchantId),
+    invitesSentSince(c, access.merchantId, monthStart(new Date()), storeScope),
+    access.membershipId ? isOwner(db, access.merchantId, access.membershipId) : false,
   ]);
+  // The invite of each rating on this page (#406), looked up by order.
+  const invites = reviewSettings.enabled || list.items.length ? await invitesForOrders(c, access.merchantId, list.items.map((row) => row.orderId)) : new Map<string, InviteView>();
+  const showInvites = reviewSettings.enabled || invites.size > 0;
   // The switch and the review link apply to every store, so staff limited to some stores only view them.
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
+  // Only the Owner sets the "Ulasan Google" card (spec 06, Q-ULS-12); a manager reads the column for their branches.
+  const canSetReview = owner && canWrite;
   // Staff who can read reports open the order in Studio; others get the guest's view of it.
   const canOpenOrder = hasPermission(access, "report.read");
   const base = `/admin/m/${slug}/crm/feedback`;
@@ -96,6 +109,12 @@ export default async function FeedbackPage({
           <span className="crm-kpi-note">{summary.count ? `${formatPercent(low / summary.count)} dari semua penilaian` : "belum ada penilaian"}</span>
         </article>
       </div>
+
+      {showInvites && (
+        <p className="admin-muted crm-rise" style={{ "--i": 4 } as CSSProperties}>
+          Ajakan ulasan terkirim bulan ini: <strong>{formatNumber(invitesSent)}</strong>
+        </p>
+      )}
 
       <section className="crm-card crm-section crm-rise" style={{ "--i": 4 } as CSSProperties}>
         <header>
@@ -178,6 +197,7 @@ export default async function FeedbackPage({
                 <th scope="col" className="crm-hide-sm">
                   Waktu
                 </th>
+                {showInvites && <th scope="col">Ajakan ulasan</th>}
               </tr>
             </thead>
             <tbody>
@@ -220,6 +240,11 @@ export default async function FeedbackPage({
                     <small className="feedback-meta feedback-show-sm">{formatDateTime(row.createdAt)}</small>
                   </td>
                   <td className="crm-hide-sm">{formatDateTime(row.createdAt)}</td>
+                  {showInvites && (
+                    <td>
+                      <InviteCell invite={invites.get(row.orderId) ?? null} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -264,6 +289,70 @@ export default async function FeedbackPage({
           </fieldset>
         </ActionForm>
       </section>
+      <section className="crm-card crm-section crm-rise" style={{ "--i": 8 } as CSSProperties} aria-labelledby="review-invite-title">
+        <header>
+          <h2 id="review-invite-title">Ulasan Google</h2>
+          <span className="crm-status" data-tone={reviewSettings.enabled ? "good" : "warn"}>
+            {reviewSettings.enabled ? "Mengajak tamu" : "Mati"}
+          </span>
+        </header>
+        <p className="admin-muted">Ajak tamu menulis ulasan di Google Maps cabang Anda.</p>
+        {!canSetReview && <p className="admin-muted">Hanya owner yang bisa mengubah pengaturan ini.</p>}
+        <ActionForm action={saveReviewInviteSettingsAction.bind(null, slug)} className="admin-form">
+          <fieldset disabled={!canSetReview} style={{ border: 0, padding: 0, margin: 0 }}>
+            <label className="admin-check">
+              <input type="checkbox" name="reviewInviteOn" defaultChecked={reviewSettings.enabled} /> Ajak tamu ulas di Google
+            </label>
+            <div className="crm-fields">
+              {stores.map((store) => (
+                <label key={store.id}>
+                  <span>Link ulasan Google · {store.name}</span>
+                  <input name={`link:${store.id}`} type="url" inputMode="url" defaultValue={reviewSettings.links[store.id] ?? ""} placeholder="https://g.page/r/…/review" maxLength={500} />
+                </label>
+              ))}
+            </div>
+            <p className="admin-muted">Salin dari Google Business Profile, bagian Minta ulasan. Saklar bisa dinyalakan setelah paling sedikit satu link terisi; cabang tanpa link tidak mengajak.</p>
+            <label>
+              <span>Ajak siapa</span>
+              <select name="reviewAudience" defaultValue={reviewSettings.audience}>
+                <option value="satisfied">Nilai 4-5 saja</option>
+                <option value="all">Semua yang menilai</option>
+              </select>
+            </label>
+            <p className="admin-muted">
+              Bawaannya nilai 4-5 saja. Kebijakan Google melarang memilih-milih tamu yang diminta mengulas, jadi periksa pilihan ini dengan Servana sebelum dipakai untuk semua cabang. Nilai 1-3 tetap masuk &ldquo;Perlu ditindak&rdquo;.
+            </p>
+            <div>
+              <strong>Pesan yang dikirim</strong>
+              <p className="admin-muted" style={{ whiteSpace: "pre-line" }}>
+                {REVIEW_INVITE_BODY.replace("{{nama}}", "Rani").replace("{{cabang}}", stores[0]?.name ?? "cabang Anda").replace("{{link}}", Object.values(reviewSettings.links)[0] ?? "https://g.page/r/…/review")}
+                {"\n"}Balas BERHENTI kalau tidak mau terima promo lagi.
+              </p>
+            </div>
+            <p className="admin-muted">
+              Dikirim 1-24 jam setelah penilaian. Dihitung sebagai promo: hanya untuk tamu yang setuju terima promo, paling banyak 1 per 7 hari, pukul 09.00-20.00. Satu ajakan per pesanan, paling banyak satu per tamu per 90 hari.
+              Tanpa hadiah untuk ulasan.
+            </p>
+            {canSetReview && <SubmitButton>Simpan</SubmitButton>}
+          </fieldset>
+        </ActionForm>
+      </section>
+    </>
+  );
+}
+
+const INVITE_LABEL: Record<InviteView["status"], string> = { sent: "Terkirim", waiting: "Belum", skipped: "Tidak dikirim", expired: "Hangus" };
+const INVITE_TONE: Record<InviteView["status"], string> = { sent: "good", waiting: "warn", skipped: "warn", expired: "bad" };
+
+/** One rating's invite, in the words of the spec: status first, then why. */
+function InviteCell({ invite }: { invite: InviteView | null }) {
+  if (!invite) return <span className="admin-muted">–</span>;
+  return (
+    <>
+      <span className="crm-status" data-tone={INVITE_TONE[invite.status]}>
+        {INVITE_LABEL[invite.status]}
+      </span>
+      <small className="feedback-meta">{invite.status === "sent" && invite.sentAt ? `dikirim ${formatDateTime(invite.sentAt)}` : invite.note}</small>
     </>
   );
 }
