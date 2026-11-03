@@ -37,10 +37,13 @@ export async function authenticate(
 ): Promise<AuthenticateResult> {
   const email = normalizeEmail(rawEmail);
 
+  // The lockout counts per (email, IP): a stranger who knows the owner's email cannot lock the owner out
+  // from another network. Without an IP, only attempts that also had no IP count.
   const recent = await db
     .selectFrom("login_attempts")
     .select(["succeeded", "attempted_at"])
     .where("email", "=", email)
+    .where((eb) => (meta.ip === null ? eb("ip", "is", null) : eb("ip", "=", meta.ip)))
     .where("attempted_at", ">", new Date(now.getTime() - LOCKOUT_WINDOW_MS))
     .orderBy("attempted_at", "desc")
     .limit(LOCKOUT_MAX_FAILURES)
