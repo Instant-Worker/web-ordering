@@ -66,7 +66,7 @@ export interface VoucherLine {
   until: Date;
 }
 
-/** At most this many voucher lines in one message (D18). */
+/** At most this many voucher lines in one message (D18). Not the same limit as MAX_MERCHANTS in handlers/guest.ts, which caps a list of choices at one digit. */
 export const MAX_LIST_LINES = 5;
 
 /** No code is shown: the cashier finds the voucher by the guest's number (D18). The five shown expire first (design, f2-wa-4-voucher). */

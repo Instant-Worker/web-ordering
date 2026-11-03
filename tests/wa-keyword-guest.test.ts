@@ -244,6 +244,42 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       expect(sender.bodies[2]).toBe("Tidak ada daftar yang sedang dibuka. Kirim POIN untuk mulai.");
     });
 
+    it("says STEMPEL in BANTUAN on the shared number only when every answering merchant is in stamp mode", async () => {
+      const number = phone();
+      await member(kopi, number);
+      await member(teh, number);
+      const sender = new Capture();
+      const setMode = (m: Menu, mode: "points" | "stamps") => db.updateTable("crm_programs").set({ mode }).where("merchant_id", "=", m.merchantId).execute();
+      await setMode(kopi, "stamps");
+      await say(number, "BANTUAN", sender);
+      expect(sender.bodies[0]).toContain("POIN: cek poin dan voucher");
+      await setMode(teh, "stamps");
+      await say(number, "BANTUAN", sender, { at: minutes(1) });
+      expect(sender.bodies[1]).toContain("STEMPEL: cek kartu stempel");
+      // A points merchant whose switch is off does not count: only the answering ones decide.
+      await setMode(teh, "points");
+      await setSwitch(teh, false);
+      await say(number, "BANTUAN", sender, { at: minutes(2) });
+      expect(sender.bodies[2]).toContain("STEMPEL: cek kartu stempel");
+      await setSwitch(teh, true);
+      await setMode(kopi, "points");
+    });
+
+    it("offers at most 9 merchants in one list, because a guest answers with one digit", async () => {
+      const number = phone();
+      for (let i = 0; i < 10; i++) {
+        const m = await seedMerchant(db, `batas-${i}`);
+        await ensureProgram(crm, m.merchantId);
+        await member(m, number);
+      }
+      const sender = new Capture();
+      await say(number, "POIN", sender);
+      expect(sender.bodies[0]).toContain("Balas angka 1-9 untuk pilih:");
+      expect(sender.bodies[0]).not.toContain("10.");
+      const state = await db.selectFrom("whatsapp_chat_states").select("options").where("peer", "=", number).executeTakeFirstOrThrow();
+      expect(state.options as string[]).toHaveLength(9);
+    });
+
     it("lets a list lapse after 10 minutes, and shows it again for a number outside it", async () => {
       const number = phone();
       await member(kopi, number);

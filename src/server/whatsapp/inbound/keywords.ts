@@ -9,6 +9,11 @@ import { keywordOf } from "@/server/crm/wa-guard";
  * The order agent (ADR-090) adds its entries here without touching the CRM ones.
  */
 
+/**
+ * Every id the classifier can return. Not every id reaches every handler: "stop" and "stop_all" go to the
+ * BERHENTI path in the router and never to `answerKeyword`, which takes "points", "stamps", "vouchers"
+ * and "help" only (its `Pick` type). A new id needs a handler in `decide`, or it falls to the notice.
+ */
 export type KeywordId = "stop" | "stop_all" | "points" | "stamps" | "vouchers" | "help";
 
 export interface KeywordEntry {

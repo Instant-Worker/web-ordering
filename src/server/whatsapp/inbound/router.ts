@@ -275,6 +275,9 @@ interface DecideInput {
  * keywords, and one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
  * TAMBAH and BATAL only while the guest's number has an open draft or an unpaid order, otherwise they
  * pass on) before the notice. YA and LANJUT stay CRM's.
+ *
+ * TODO(#745 part d): TUKAR and LANJUT are planned in docs/plans/2026-11-03-745d-wa-tukar-kode.md
+ * (TUKAR with the keywords, LANJUT before the numbers, YA in part e); until then they get the notice.
  */
 async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, input: DecideInput): Promise<Decision> {
   const { cls, activation, now, replying, names } = input;

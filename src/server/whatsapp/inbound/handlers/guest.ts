@@ -35,7 +35,13 @@ import {
 /** Part d (TUKAR) turns this on; until then no text names TUKAR. */
 export const REPLY_OPTIONS: ReplyOptions = { redeem: false };
 
-/** The most merchants one numbered list shows. */
+/**
+ * The most merchants one numbered list shows. It is 9, not the 5 lines of MAX_LIST_LINES, for a different
+ * reason: a guest answers with ONE digit (the classifier reads "1" to "9"; "10" would be a second digit
+ * to type and to parse), and the `options` check of whatsapp_chat_states allows 1 to 9. MAX_LIST_LINES
+ * (replies.ts) cuts the lines of one voucher message and keeps a single message short; this cuts the
+ * choices of one question. A guest at more than 9 merchants sees the first 9; the rest are not offered.
+ */
 const MAX_MERCHANTS = 9;
 
 /** How long a numbered list of merchants stays open. */
@@ -132,6 +138,10 @@ async function resolve(ctx: Ctx): Promise<Resolved> {
   if (members.length === 0) return { kind: "unregistered", mode: "points" };
   const enabled = members.filter((m) => m.on);
   if (enabled.length === 0) return { kind: "off" };
+  // The mode only picks the words of BANTUAN here (POIN or STEMPEL), since each merchant's own answer
+  // is built from its own mode. Across merchants the shared number says STEMPEL only when every
+  // merchant that answers is in stamp mode; one points merchant, or a mix, says POIN (STEMPEL is an
+  // alias of POIN, so the word works either way). Written in ADR-091, part c.
   return { kind: "members", members: enabled, mode: enabled.every((m) => m.mode === "stamps") ? "stamps" : "points" };
 }
 
@@ -227,7 +237,11 @@ async function openList(ctx: Ctx, members: readonly Member[], kind: "pick_mercha
 
 const clearList = (ctx: Ctx) => ctx.trx.deleteFrom("whatsapp_chat_states").where("channel_id", "=", ctx.channel.channelId).where("peer", "=", ctx.message.fromPhone).execute();
 
-/** POIN, STEMPEL, VOUCHER, BANTUAN. */
+/**
+ * POIN, STEMPEL, VOUCHER, BANTUAN. The router sends only these ids here (the BERHENTI family, AKTIFKAN
+ * RINGKASAN and numbers are handled before or beside it), so `id` is "points", "stamps", "vouchers" or
+ * "help"; "stop" and "stop_all" never arrive, which `Pick` expresses in the type.
+ */
 export async function answerKeyword(ctx: Ctx, id: Pick | "help"): Promise<Answer> {
   const resolved = await resolve(ctx);
   if (resolved.kind === "off") return silent("switch_off");
