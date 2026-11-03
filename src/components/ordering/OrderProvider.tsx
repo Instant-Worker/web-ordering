@@ -426,6 +426,7 @@ export function OrderProvider({
       idempotencyKey: attemptRef.current.key,
       storeId: entry.storeId,
       tableId: entry.table?.id ?? null,
+      modeId: entry.modeId ?? null,
       serviceMode,
       lines: cart.lines,
       customerName: input.customerName,
