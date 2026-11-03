@@ -342,11 +342,11 @@ export interface NumberEarning {
 /**
  * The store's own numbers and its staff's (#608, PM on #610): the store's phone, and each staff
  * member's WhatsApp number on the daily summary (`owner_summary_recipients`, the number Servana knows
- * for a staff member, as "Kirim tes" reads it, #539) when they may work at the store. ASSUMPTION:
- * staff have no phone field of their own, so a cashier who is not a summary recipient is not known.
+ * for a staff member, as "Kirim tes" reads it, #539) when they may work at the store. Staff
+ * with a phone on the staf page count too (#612).
  */
 async function staffNumbers(db: Kysely<DB>, merchantId: string, storeId: string): Promise<Set<string>> {
-  const [store, recipients] = await Promise.all([
+  const [store, recipients, members] = await Promise.all([
     db.selectFrom("stores").select("phone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
     db
       .selectFrom("owner_summary_recipients as r")
@@ -362,8 +362,23 @@ async function staffNumbers(db: Kysely<DB>, merchantId: string, storeId: string)
         ]),
       )
       .execute(),
+    // Staff who have a phone number of their own on the staf page (#612), when they may work at the store.
+    db
+      .selectFrom("memberships as m")
+      .select("m.phone")
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.phone", "is not", null)
+      .where("m.status", "=", "active")
+      .where("m.is_platform_support", "=", false)
+      .where((eb) =>
+        eb.or([
+          eb.not(eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "m.id"))),
+          eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "m.id").where("ms.store_id", "=", storeId)),
+        ]),
+      )
+      .execute(),
   ]);
-  return new Set([store?.phone, ...recipients.map((r) => r.phone)].map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
+  return new Set([store?.phone, ...recipients.map((r) => r.phone), ...members.map((m) => m.phone)].map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
 }
 
 /**

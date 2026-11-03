@@ -23,6 +23,7 @@ import { withUnconfirmedEmail, withoutPromoConsent } from "@/server/crm/audience
 import { getDb } from "@/server/db/client";
 import { liveWhatsAppGuard, promoBacklog, promoCapacity, promoGateView, type PromoCapacityDay } from "@/server/crm/wa-sender-state";
 import type { CrmConn } from "@/server/crm/db";
+import { numberView } from "@/server/whatsapp/choose-sender";
 
 const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
 
@@ -61,6 +62,11 @@ export interface PromoScreenGroup extends PromoGroupReach {
   label: string;
   note: string;
   email: PromoGroupReach;
+  /**
+   * "WhatsApp dan email" (#540, ADR-088): the people either channel reaches, each once, with the
+   * comparison group drawn from them, and how many of those who get the promo each channel carries.
+   */
+  both: { audience: number; heldOut: number; tests: number; whatsapp: number; email: number };
   /** A first name from this group for the preview, or null when it has nobody named (#587 item 8). */
   sampleName: string | null;
 }
@@ -80,6 +86,8 @@ export interface PromoScreen {
   /** A first name from the merchant's customers for the preview, and the sender name. */
   sample: { nama: string; cabang: string };
   whatsAppReady: boolean;
+  /** The merchant's own number is down and Servana's carries its promos: Studio says so (D13). */
+  sharedNumber: boolean;
   /** Why email promos cannot go now (`promoChannelOff`), or null (#605). */
   emailOff: string | null;
   /** The promo send hours email keeps too (ADR-082), as Studio writes them. */
@@ -98,7 +106,7 @@ export interface PromoScreen {
    * promo's name in place of the chips. Its count leaves out who the promo brought back or who still
    * holds its voucher, and keeps its comparison group; the send always carries the promo as source.
    */
-  again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null; channel: "whatsapp" | "email" } | null;
+  again: { campaignId: string; group: PromoScreenGroup; style: PromoStyle | null; channel: "whatsapp" | "email" | "both" } | null;
   /**
    * "Kirim lagi" was tapped but the promo cannot be sent again: the sentence that says why
    * (SEND_AGAIN_REFUSALS), so the screen never opens silently on another group. Null otherwise.
@@ -148,6 +156,10 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
       }),
     };
   };
+  const bothReach = async (rules: SegmentRules, extra: Partial<AudienceOptions>): Promise<PromoScreenGroup["both"]> => {
+    const counted = await promoAudience(crm, merchantId, rules, now, { ...counting, channel: "both", ...extra });
+    return { audience: counted.audience, heldOut: counted.heldOut, tests: counted.tests, whatsapp: counted.byChannel?.whatsapp ?? 0, email: counted.byChannel?.email ?? 0 };
+  };
   const screenGroup = async (
     group: { key: PromoKind; label: string; note: string },
     rules: SegmentRules,
@@ -158,6 +170,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     note: group.note,
     ...(await reach(group.key, rules, "whatsapp", extra)),
     email: await reach(group.key, rules, "email", extra),
+    both: await bothReach(rules, extra),
     sampleName: await previewName(crm, merchantId, rules, now),
   });
   // "Kirim lagi": the source promo's own group, never a chip it may or may not match.
@@ -195,6 +208,7 @@ export async function loadPromoScreen(access: MerchantAccess, storeScope: StoreS
     holdoutPercent: SUGGESTION_HOLDOUT_PERCENT,
     sample: { nama: (await previewName(crm, merchantId, {}, now)) ?? "Kak", cabang: senderNameFor(names, null) },
     whatsAppReady: mode !== "off",
+    sharedNumber: (await numberView(db, merchantId, now, process.env)).fellBack,
     emailOff: promoChannelOff("email"),
     emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     sendWindow: await promoSendWindow(crm, now),

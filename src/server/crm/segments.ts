@@ -228,6 +228,7 @@ export function segmentCondition(rules: SegmentRules, merchantId: string, now: D
             .select(sql`1`.as("one"))
             .whereRef("cc.customer_id", "=", "c.id")
             .where("cc.channel", "=", rules.consentChannel)
+            .where("cc.purpose", "=", "marketing")
             .where("cc.granted", "=", true),
         ),
       );

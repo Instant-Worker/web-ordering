@@ -10,6 +10,8 @@ import { getDb } from "@/server/db/client";
 import { listInvites, listRoles, listStaff, type StaffMember, type StaffRole } from "@/server/staff/staff";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
+import { configuredSender } from "@/server/crm/providers";
+import { inviteEmailAvailable, inviteEmailChip as chipFor, inviteIntro, staffPageIntro } from "@/server/staff/invite-email";
 import { clearPinAction, inviteAction, memberActiveAction, renewInviteAction, revokeInviteAction, updateMemberAction } from "./actions";
 
 export const metadata = { title: "Staf · Servana Studio" };
@@ -67,6 +69,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
     return <p className="admin-error">Akun Anda tidak punya izin mengatur staf {access.merchantName}.</p>;
   }
   const db = getDb();
+  const emailOn = inviteEmailAvailable(configuredSender());
   const now = new Date();
   const reach = await accessibleStoreIds(db, access.merchantId, access.membershipId);
   // A manager of some stores sees the people and invites of those stores, not the whole merchant's.
@@ -95,10 +98,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
         <div>
           <p className="studio-eyebrow">Tim {access.merchantName}</p>
           <h1>Staf</h1>
-          <p>
-            Undang orang lewat link, pilih perannya dan cabang tempat mereka bekerja. Staf masuk dengan email dan password di Studio dan
-            Servana Counter.
-          </p>
+          <p>{staffPageIntro(emailOn)}</p>
         </div>
       </header>
       <div className="studio-toolbar">
@@ -117,7 +117,7 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
           </span>
           <div>
             <h2 id="judul-undang">Undang staf</h2>
-            <p>Link berlaku 7 hari dan hanya untuk email yang Anda isi.</p>
+            <p>{inviteIntro(emailOn)}</p>
           </div>
         </header>
         <InviteLinkForm
@@ -157,7 +157,9 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
             </div>
           </header>
           <ul className="studio-staff-list">
-            {invites.map((invite) => (
+            {invites.map((invite) => {
+              const chip = invite.expired ? null : chipFor(invite.emailStatus);
+              return (
               <li key={invite.id} className="studio-staff" data-status={invite.expired ? "expired" : "invited"}>
                 <div className="studio-staff-head">
                   <span className="studio-avatar" aria-hidden="true">
@@ -173,6 +175,11 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   <span className="studio-chip" data-tone={invite.expired ? "danger" : "warning"}>
                     {invite.expired ? "Kedaluwarsa" : `Sampai ${day(invite.expiresAt)}`}
                   </span>
+                  {chip && (
+                    <span className="studio-chip" data-tone={chip.tone === "neutral" ? undefined : chip.tone}>
+                      {chip.label}
+                    </span>
+                  )}
                 </div>
                 <div className="studio-staff-actions">
                   <InviteLinkForm
@@ -196,7 +203,8 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                   </ActionForm>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         </section>
       )}
@@ -251,6 +259,11 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <RoleSelect roles={grantable} value={member.roleId} />
                           </label>
                           <StoreAccessField stores={stores} value={member.storeIds} allowAll={!reach} />
+                          <label className="studio-field">
+                            Nomor HP (opsional)
+                            <input name="phone" type="tel" inputMode="tel" autoComplete="off" defaultValue={member.phone ?? ""} placeholder="0812 3456 7890" />
+                            <small>Dipakai untuk mengenali nomor staf di kasir. Kosongkan kalau tidak perlu.</small>
+                          </label>
                           <div className="studio-form-actions">
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>

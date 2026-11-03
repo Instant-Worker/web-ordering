@@ -23,11 +23,13 @@ import {
 } from "@/server/crm/guest";
 import { PROGRAM_DEFAULTS, readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
+import { ERASED_NUMBER_MESSAGE, isPhoneErased } from "@/server/crm/erased-identities";
 import { redeemReward } from "@/server/crm/vouchers";
 import { issueMemberToken } from "@/server/crm/members";
 import { loadEmailSender, loadSenderNames, loadTestList, stampRewardOnSale } from "@/server/crm-bridge";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { consumeRate } from "@/server/limits";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 import type { EntryRequest } from "./menu";
 import { findEntry, findMerchant, GuestOrderError } from "./place";
 
@@ -265,7 +267,7 @@ export async function stopGuestEmailPromo(db: Kysely<DB>, merchantSlug: string, 
   const crm = crmDb(db);
   const session = await requireSession(crm, merchantId, token, now);
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   await stopEmailPromo(crm, merchantId, customerId, now);
 }
 
@@ -285,7 +287,9 @@ export async function identifyGuest(
   sender: MessageSender | null,
   now: Date = new Date(),
   guard: WhatsAppGuard | null = null,
+  env: Record<string, string | undefined> = process.env,
 ): Promise<IdentifyResult> {
+  const shared = guard;
   const verify = input.verify === true;
   const { merchantId, storeId } = await place(db, merchantSlug, entryRequest);
   const crm = crmDb(db);
@@ -303,8 +307,11 @@ export async function identifyGuest(
   await limit(db, "otp_send_ip", input.ip, now, "Terlalu banyak permintaan kode dari jaringan ini. Coba lagi sebentar lagi.");
   await limit(db, "otp_send_phone", `${merchantId}:${phone}`, now, "Kode sudah dikirim beberapa kali. Tunggu 15 menit lalu minta lagi.");
   const otp = await createOtp(crm, { merchantId, phone, now });
+  // The merchant's own number when it is connected, else Servana's (ADR-091).
+  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "otp", now }, { shared: { sender, guard: shared }, env });
+  if (!chosen.ok) throw new GuestLoyaltyError("verification_unavailable", "Verifikasi nomor belum tersedia. Tanyakan poin ke kasir.");
   try {
-    const result = await sender.send({
+    const result = await chosen.sender.send({
       id: otp.id,
       channel: "whatsapp",
       to: phone,
@@ -316,11 +323,11 @@ export async function identifyGuest(
     });
     await recordOtpSend(crm, merchantId, otp.id, { ok: true, providerMessageId: result.providerMessageId, log: result.log }, now);
     // Counted in the number's hour, so a number failing its codes pauses promos (ADR-071).
-    if (guard) await recordWhatsAppOutcome(crm, guard, "sent", now);
+    if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "sent", now);
   } catch (error) {
     const reason = error instanceof Error ? error.message : "send failed";
     await recordOtpSend(crm, merchantId, otp.id, { ok: false, error: reason, log: error instanceof ProviderError ? error.log : undefined }, now);
-    if (guard) await recordWhatsAppOutcome(crm, guard, "failed", now);
+    if (chosen.guard) await recordWhatsAppOutcome(crm, chosen.guard, "failed", now);
     console.error(`verification code for merchant ${merchantId} was not sent`, reason);
     throw new GuestLoyaltyError("send_failed", "Kode belum terkirim ke WhatsApp. Coba lagi sebentar lagi.");
   }
@@ -372,7 +379,7 @@ export async function redeemGuestReward(
   const crm = crmDb(db);
   const session = await requireSession(crm, merchantId, token, now);
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   try {
     const reward = await redeemReward(crm, { merchantId, customerId, programId: input.programId, storeId, idempotencyKey: input.idempotencyKey, now });
     return { code: reward.code, pointsSpent: reward.pointsSpent, expiresAt: reward.expiresAt, duplicate: reward.duplicate };
@@ -403,7 +410,7 @@ export async function issueGuestMemberQr(
   // Per number, not per address: Poin saya asks every minute while the QR is open (#403).
   await limit(db, "member_qr_phone", `${merchantId}:${session.phone}`, now, "Terlalu banyak QR dibuat. Tutup lalu buka lagi sebentar lagi.");
   const customerId = await memberIdForPhone(crm, merchantId, session.phone);
-  if (!customerId) throw new GuestLoyaltyError("not_found", "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
+  if (!customerId) throw await noMemberError(crm, merchantId, session.phone);
   const issued = await issueMemberToken(crm, merchantId, customerId, now);
   return { token: issued.token, expiresAt: issued.expiresAt, refreshInSeconds: MEMBER_QR_REFRESH_SECONDS };
 }
@@ -439,4 +446,10 @@ export async function signOutGuest(db: Kysely<DB>, merchantSlug: string, token: 
     throw error;
   });
   if (merchant) await endGuestSession(crmDb(db), merchant.id, token, now);
+}
+
+/** A number with no member row: erased guests read why, everyone else reads how to earn points. */
+async function noMemberError(crm: ReturnType<typeof crmDb>, merchantId: string, phone: string): Promise<GuestLoyaltyError> {
+  const erased = await isPhoneErased(crm, merchantId, phone);
+  return new GuestLoyaltyError("not_found", erased ? ERASED_NUMBER_MESSAGE : "Nomor ini belum punya poin. Poin masuk setelah pesanan pertama.");
 }

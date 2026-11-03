@@ -101,14 +101,14 @@ describe("the promo screen counts guests, and says the test customers apart (QA 
     expect(screen).toMatch(/audience: counted\.audience,/);
     expect(screen).toMatch(/tests: counted\.tests,/);
     const sheet = readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/QuickPromo.tsx", "utf8");
-    expect(sheet).toMatch(/const audience = measure \? reach\.audience : reach\.audience \+ reach\.heldOut;/);
-    expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ reach\.tests,/);
-    expect(sheet).toMatch(/\{reach\.tests > 0 && <p[^>]*>\{promoTestNote\(reach\.tests, audience\)\}<\/p>\}/);
+    expect(sheet).toMatch(/const audience = measure \? counts\.audience : counts\.audience \+ counts\.heldOut;/);
+    expect(sheet).toMatch(/promoSendBlock\(\{[^}]*audience: audience \+ counts\.tests,/);
+    expect(sheet).toMatch(/\{counts\.tests > 0 && <p[^>]*>\{promoTestNote\(counts\.tests, audience\)\}<\/p>\}/);
     expect(promoTestNote(2, 5)).toBe("Juga dikirim ke 2 pelanggan uji, tidak ikut dihitung. Pesannya hanya sampai ke alamat di daftar uji.");
     // No guest matches: plain words for a send that still goes, never "Tidak ada penerima" over "ke 0 orang" (#640).
     expect(promoTestNote(2, 0)).toBe("Belum ada tamu yang cocok. Salinan uji tetap dikirim ke 2 pelanggan uji, hanya ke alamat di daftar uji.");
-    expect(sheet).toMatch(/\{!\(reach\.tests > 0 && audience === 0 && !sendAt\) && \(/);
-    expect(sheet).toMatch(/: promoSendNowLabel\(audience, reach\.tests\)\}/);
+    expect(sheet).toMatch(/\{!\(counts\.tests > 0 && audience === 0 && !sendAt\) && \(/);
+    expect(sheet).toMatch(/: promoSendNowLabel\(audience, counts\.tests\)\}/);
     expect(promoSendNowLabel(0, 2)).toBe("Kirim sekarang ke 2 pelanggan uji");
     // The toast after Kirim names the test copies too, never "0 orang" (Hermes on #640).
     expect(promoRecipientsText(0, 2)).toBe("2 pelanggan uji");

@@ -10,6 +10,10 @@ For any customer-facing page, component, visual system, or UX-flow work, use the
 
 For customer-facing copy, product prose, or documentation, use the installed `no-ai-slop` skill and follow `docs/CONTENT_STANDARDS.md`. Preserve merchant-provided wording where it carries brand voice or factual meaning. Never invent taste claims, ingredients, allergens, provenance, popularity, or urgency.
 
+## Product status
+
+Feature status (code, tests, E2E, QA, design, production test) lives in `docs/prd/`; read `docs/prd/README.md` first. Update the feature card, with the ID (`ORD2-01`, `CRM1-03`, ...) in the issue and PR title, and `docs/ROADMAP.md` together when a PR opens, merges, or a decision changes. Record facts (PR number, open or merged with the merge commit, head SHA), not review labels.
+
 ## Smallest complete change
 
 Write the smallest change that fully solves the task: follow `docs/principles/ponytail.md` (the ponytail ruleset, ADR-078). The rules in `CLAUDE.md` and `docs/principles/` win where they ask for more, such as tests and fixing the whole path of a finding.

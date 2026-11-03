@@ -198,7 +198,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
   const found = await query.executeTakeFirst();
   if (!found) return null;
 
-  const [order, history, methods, doubleUsed, afterKitchen] = await Promise.all([
+  const [order, history, methods, doubleUsed, afterKitchen, numberEvents] = await Promise.all([
     getOrder(db, found.store_id, orderId),
     db
       .selectFrom("order_status_history as h")
@@ -232,6 +232,26 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .where("v.store_id", "=", found.store_id)
       .where("v.after_kitchen", "=", true)
       .execute(),
+
+    // Number events: who attached/replaced a phone number on this order at the till (#623).
+    db
+      .selectFrom("counter_customer_number_events as cne")
+      .innerJoin("memberships as m", "m.id", "cne.membership_id")
+      .innerJoin("users as u", "u.id", "m.user_id")
+      .innerJoin("ordering_devices as d", "d.id", "cne.device_id")
+      .select([
+        "cne.source",
+        "cne.phone_masked",
+        "cne.previous_phone_masked",
+        "u.full_name as actor_name",
+        "d.code as device_code",
+        "cne.created_at",
+      ])
+      .where("cne.order_id", "=", orderId)
+      .where("cne.merchant_id", "=", scope.merchantId)
+      .orderBy("cne.created_at")
+      .orderBy("cne.seq")
+      .execute(),
   ]);
   const doubleUsedIds = new Set(doubleUsed.map((d) => d.id));
   const methodName = new Map(methods.map((m) => [m.code, m.display_name]));
@@ -247,6 +267,14 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     voidedAfterKitchen: [...new Set(afterKitchen.filter((v) => v.in_kitchen).map((v) => v.order_item_id))],
     /** Voided past the 2-minute window although the kitchen never showed it had it ("Lewat 2 menit"). */
     voidedAfterWindow: [...new Set(afterKitchen.filter((v) => !v.in_kitchen).map((v) => v.order_item_id))],
+    numberEvents: numberEvents.map((e) => ({
+      source: e.source,
+      phoneMasked: e.phone_masked,
+      previousPhoneMasked: e.previous_phone_masked,
+      actorName: e.actor_name,
+      deviceCode: e.device_code,
+      at: new Date(e.created_at),
+    })),
     history: history.map((h) => ({
       id: String(h.id),
       fromStatus: h.from_status,

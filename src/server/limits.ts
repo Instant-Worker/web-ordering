@@ -20,6 +20,11 @@ export type RateKind =
   | "payment_notification_ip"
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
+  | "wa_inbound_minute"
+  | "wa_inbound_hour"
+  | "wa_reply_day"
+  | "wa_unknown_word"
+  | "wa_unknown_stop"
   | "email_webhook_ip"
   | "unsubscribe_token"
   | "unsubscribe_ip"
@@ -81,6 +86,16 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // A provider may send every inbound WhatsApp message from its own few addresses, so
   // this is only a backstop against a flood before the secret is checked (ADR-065).
   if (kind === "whatsapp_inbound_ip") return { limit: 6000, windowMs: 60 * 1000 };
+  // One guest writing to one of our numbers (ADR-091): 6 a minute and 30 an hour per (channel, sender),
+  // counted before a LID is resolved. Past it the message is dropped without a reply, because a "too
+  // many" answer could itself bring a message back. BERHENTI and its family are never counted.
+  if (kind === "wa_inbound_minute") return { limit: 6, windowMs: 60 * 1000 };
+  if (kind === "wa_inbound_hour") return { limit: 30, windowMs: HOUR };
+  // The answers a number sends to keywords: 300 a day per sending number, ASSUMPTION of the CRM spec, to be
+  // reviewed after 30 days of data. BERHENTI's answer is not counted. The two notices go once a day to one
+  // sender: the unknown-word notice, and "Kami belum bisa mengenali nomor ini" to a BERHENTI with nothing to stop.
+  if (kind === "wa_reply_day") return { limit: 300, windowMs: 24 * HOUR };
+  if (kind === "wa_unknown_word" || kind === "wa_unknown_stop") return { limit: 1, windowMs: 24 * HOUR };
   // Resend calls from its own few addresses for every merchant: a backstop before the signature (#535).
   if (kind === "email_webhook_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // One-click unsubscribes, per verified token (a SHA-256 of it): Gmail and Yahoo post them from their own

@@ -5,6 +5,8 @@ import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
+import { configuredSender } from "@/server/crm/providers";
+import { hashSessionToken } from "@/server/auth/tokens";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import {
@@ -15,12 +17,14 @@ import {
   deleteRole,
   parseInviteInput,
   parseRoleInput,
+  recordInviteEmail,
   renewInvite,
   revokeInvite,
   setMemberActive,
   updateMember,
   updateRole,
 } from "@/server/staff/staff";
+import { sendInviteEmail } from "@/server/staff/invite-email";
 import type { StudioAction } from "@/lib/telemetry/events";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 
@@ -55,20 +59,37 @@ async function run(action: StudioAction, slug: string, change: (actor: Actor) =>
   return { saved: Date.now() };
 }
 
-/** Invite changes that hand back a link, shown once. */
+/** Invite changes that hand back a link, shown once, and email it to the invited address (#630 part c). */
 async function runLink(
   action: StudioAction,
   slug: string,
-  email: string,
-  change: (actor: Actor) => Promise<{ token: string; expiresAt: Date }>,
+  change: (actor: Actor) => Promise<{ inviteId: string; token: string; expiresAt: Date; email: string; fullName: string | null }>,
 ): Promise<InviteLinkState> {
   const staff = await actorFor(action, slug);
   if (!staff) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   try {
-    const { token, expiresAt } = await change(staff.actor);
+    const { inviteId, token, expiresAt, email, fullName } = await change(staff.actor);
     trackStaffAction("studio", action, staff.context);
+    const path = `/admin/invite/${token}`;
+    const tokenHash = hashSessionToken(token);
+    // The address comes from the stored invite, never from the form. The email is best effort: whatever
+    // happens, the link is shown below, so the inviter can pass it on.
+    const attemptedAt = new Date();
+    const emailed = await sendInviteEmail(configuredSender(), {
+      inviteId,
+      tokenHash,
+      to: email,
+      merchantName: staff.context.access.merchantName,
+      fullName,
+      path,
+      expiresAt,
+    });
+    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed, attemptedAt).catch((error) => {
+      // Only the invite id and the error's name: no token, address or message text.
+      console.warn(`staff invite ${inviteId}: email outcome "${emailed}" was not recorded (${error instanceof Error ? error.name : "error"})`);
+    });
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
-    return { link: { path: `/admin/invite/${token}`, email, expiresAt: expiresAt.toISOString() }, saved: Date.now() };
+    return { link: { path, email, expiresAt: expiresAt.toISOString() }, emailed, saved: Date.now() };
   } catch (error) {
     if (error instanceof StaffError) {
       trackStaffActionRejected(action, staff.context, "rule");
@@ -92,11 +113,11 @@ export async function inviteAction(slug: string, _state: InviteLinkState, formDa
     if (error instanceof StaffError) return { error: error.message };
     throw error;
   }
-  return runLink("staff_invited", slug, input.email, (actor) => createInvite(getDb(), actor, input));
+  return runLink("staff_invited", slug, (actor) => createInvite(getDb(), actor, input));
 }
 
 export async function renewInviteAction(slug: string, _state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
-  return runLink("staff_invite_renewed", slug, field(formData, "email"), (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
+  return runLink("staff_invite_renewed", slug, (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
 }
 
 export async function revokeInviteAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {
@@ -108,6 +129,7 @@ export async function updateMemberAction(slug: string, _state: ActionState, form
     updateMember(getDb(), actor, field(formData, "membershipId"), {
       roleId: field(formData, "roleId"),
       storeIds: formData.get("allStores") === "on" ? null : all(formData, "storeIds"),
+      phone: field(formData, "phone"),
     }),
   );
 }

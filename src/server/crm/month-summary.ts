@@ -59,7 +59,7 @@ async function figures(db: CrmConn, merchantId: string, from: Date, to: Date, sc
       .executeTakeFirstOrThrow(),
     sql<{ buyers: string; returning: string }>`
       WITH per AS (
-        SELECT o.customer_id, count(*) AS n, min(o.ordered_at) AS first_in
+        SELECT o.customer_id, count(DISTINCT coalesce(o.bill_ref, o.id)) AS n, min(o.ordered_at) AS first_in
           FROM crm_orders o
          WHERE o.merchant_id = ${merchantId} AND o.customer_id IS NOT NULL AND o.counted_spend > 0
            AND o.ordered_at >= ${from} AND o.ordered_at < ${to} AND ${storeInScope}

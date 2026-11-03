@@ -12,6 +12,7 @@ import {
   AUTOMATION_TRIGGERS,
   TEMPLATE_VARIABLES,
   campaignReport,
+  listAutomationMessages,
   listCampaigns,
   listTemplates,
   type CampaignReport,
@@ -46,10 +47,14 @@ import { EmptyCard } from "../_ui/EmptyCard";
 import { SendAgain } from "../_ui/SendAgain";
 import { StyleTextEditor, type EditorSample, type SystemText } from "../_ui/StyleTextEditor";
 import { AutomationSwitches } from "../_ui/AutomationSwitches";
+import { WaRepliesSwitch } from "../_ui/WaRepliesSwitch";
+import { waRepliesOn } from "@/server/whatsapp/inbound/settings";
+import { AutomationMessages, CampaignChannels } from "../_ui/AutomationMessages";
 import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
-import { campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
+import { CHANNEL_NAME, SHARED_NUMBER_NOTE, bothResultLine, campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
+import { numberView } from "@/server/whatsapp/choose-sender";
 import { TemplateEditor } from "../_ui/TemplateEditor";
 import { formatDate, formatDateTime, formatIdr, formatNumber, formatPercent, accountPurposeLabel, liftSentence, refusedLine, subjectReplacedNotes } from "../_ui/format";
 import { HOLDOUT_MIN_GROUP } from "@/lib/crm/promo-copy";
@@ -159,6 +164,7 @@ function CampaignRow({
   senderReady,
   gate,
   emailHours,
+  via,
   index,
 }: {
   slug: string;
@@ -170,23 +176,24 @@ function CampaignRow({
   senderReady: boolean;
   gate: PromoGate | null;
   emailHours: EmailHoursView;
+  via: "merchant" | "shared" | null;
   index: number;
 }) {
   const c = campaign.counts;
   const reached = c.sent + c.delivered + c.read;
-  const status = campaignStatus(campaign, senderReady, gate, emailHours);
+  const status = campaignStatus(campaign, senderReady, gate, emailHours, via);
   return (
     <details className="crm-details crm-rise" style={{ "--i": index } as CSSProperties}>
       <summary>
         <span className="crm-summary-main">
           <strong>{campaign.name}</strong>
           <span className="crm-summary-meta">
-            {plainGroupName(campaign.segmentName)} · {campaign.templateName} · {campaign.channel === "whatsapp" ? "WhatsApp" : "Email"}
+            {plainGroupName(campaign.segmentName)} · {campaign.templateName} · <CampaignChannels channel={campaign.channel} both={campaign.both} />
             {campaign.scheduledAt && ` · ${formatDateTime(campaign.scheduledAt)}`}
           </span>
         </span>
         <span className="crm-summary-meta">
-          {showResults && campaign.status !== "draft" && <span>{formatNumber(reached)} terkirim</span>}
+          {showResults && campaign.status !== "draft" && <span>{campaign.both ? bothResultLine(campaign.byChannel) : `${formatNumber(reached)} terkirim`}</span>}
           <span className={`crm-status${campaign.status === "sending" ? " crm-live" : ""}`} data-tone={status.tone}>
             {status.label}
           </span>
@@ -201,12 +208,29 @@ function CampaignRow({
         {!showResults && campaign.status !== "draft" && (
           <p className="admin-muted">Hasil promo mencakup pelanggan semua cabang, jadi hanya tampil untuk akun yang mengelola semua cabang.</p>
         )}
-        {showResults && campaign.status !== "draft" && (
+        {showResults && campaign.status !== "draft" && !campaign.both && (
           <Meters rows={campaignMeterRows(campaign.channel, c).map((row) => ({ label: row.label, value: row.value, display: formatNumber(row.value), color: METER_COLOR[row.key] }))} />
         )}
-        {showResults && campaign.status !== "draft" && refusedLine(campaign.refusedBy) && <p className="admin-muted">{refusedLine(campaign.refusedBy)}</p>}
+        {/* "WhatsApp dan email": each channel's own result and what it skipped and why, then the comparison group once (#540, ADR-088). */}
+        {showResults && campaign.status !== "draft" && campaign.both && (
+          <>
+            {(["whatsapp", "email"] as const).map((channel) => (
+              <section key={channel} aria-label={`Hasil ${CHANNEL_NAME[channel]}`}>
+                <h4>{CHANNEL_NAME[channel]}</h4>
+                <Meters
+                  rows={campaignMeterRows(channel, campaign.byChannel[channel].counts)
+                    .filter((row) => row.key !== "holdout")
+                    .map((row) => ({ label: row.label, value: row.value, display: formatNumber(row.value), color: METER_COLOR[row.key] }))}
+                />
+                {refusedLine(campaign.byChannel[channel].refusedBy) && <p className="admin-muted">{refusedLine(campaign.byChannel[channel].refusedBy)}</p>}
+              </section>
+            ))}
+            {c.holdout > 0 && <p className="admin-muted">Sengaja tidak dikirimi (kedua kanal): {formatNumber(c.holdout)} orang.</p>}
+          </>
+        )}
+        {showResults && campaign.status !== "draft" && !campaign.both && refusedLine(campaign.refusedBy) && <p className="admin-muted">{refusedLine(campaign.refusedBy)}</p>}
         {showResults && campaign.status !== "draft" && subjectReplacedNotes(campaign.subjectReplaced).map((note) => <p key={note} className="admin-muted">{note}</p>)}
-        {showResults && campaign.status !== "draft" && campaign.channel === "email" && <p className="admin-muted">Email tidak mencatat siapa yang membuka pesan.</p>}
+        {showResults && campaign.status !== "draft" && (campaign.channel === "email" || campaign.both) && <p className="admin-muted">Email tidak mencatat siapa yang membuka pesan.</p>}
         {/* Test copies are not guests: kept out of every number above and said apart (ADR-079). */}
         {campaign.testAddressesSent > 0 && <p className="admin-muted">Salinan uji terkirim ke {formatNumber(campaign.testAddressesSent)} alamat uji</p>}
         {showResults && report && campaign.startedAt && <ReportView report={report} />}
@@ -289,7 +313,8 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
   const { access, storeScope } = session;
   const crm = crmDb(getDb());
   const merchantId = access.merchantId;
-  const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause] = await Promise.all([
+  const numbers = await numberView(getDb(), merchantId, new Date(), process.env);
+  const [templates, campaigns, switches, segments, programs, [gate, emailHours], emailPause, autoMessages, repliesOn] = await Promise.all([
     listTemplates(crm, merchantId),
     listCampaigns(crm, merchantId),
     listAutomationSwitches(crm, merchantId),
@@ -297,9 +322,12 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
     listVoucherPrograms(crm, merchantId, storeScope),
     // Where the WhatsApp number stands, so a promo held by the guards says why (ADR-071).
     // In the branches' own time, as the dispatcher sends (Hermes on #576).
-    merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones), emailSendHours(new Date(), zones)] as const),
+    merchantTimeZones(getDb(), merchantId).then(async (zones) => [await promoGate(crm, new Date(), zones, process.env, numbers.senderKey), emailSendHours(new Date(), zones)] as const),
     // Automatic emails wait with the merchant's email promos (#678, ADR-084); Pesan otomatis says so.
     emailPromoPaused(crm, merchantId, new Date()),
+    // Customers of every store, so staff limited to some stores do not see who got what.
+    storeScope ? [] : listAutomationMessages(crm, merchantId),
+    waRepliesOn(getDb(), merchantId),
   ]);
   const reports = new Map(
     storeScope
@@ -415,6 +443,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             </div>
           </details>
         )}
+        {numbers.fellBack && <p className="crm-hint">{SHARED_NUMBER_NOTE}</p>}
         {campaigns.length === 0 ? (
           <EmptyCard
             title="Belum ada promo"
@@ -422,7 +451,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             canAct={canSend}
           />
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={c.both ? modes.whatsapp !== "off" || modes.email !== "off" : modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} via={numbers.via} index={i} />)
         )}
       </section>
 
@@ -432,6 +461,13 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           <span className="admin-muted">Terkirim sendiri saat terjadi, satu kali per kejadian.</span>
         </header>
         <AutomationSwitches slug={slug} switches={switches} canSend={canSend} offChannels={offChannels} emailPaused={emailPause !== null} />
+        <WaRepliesSwitch slug={slug} on={repliesOn} canEdit={canSend} />
+        {!storeScope && (
+          <>
+            <h3 className="crm-texts-own">Pesan terkirim terakhir</h3>
+            <AutomationMessages messages={autoMessages} />
+          </>
+        )}
         {canSend && templates.length > 0 && (
           <details className="crm-details crm-new" style={{ marginTop: 10 }}>
             <summary>+ Pesan otomatis baru</summary>

@@ -233,6 +233,7 @@ export interface CrmCampaigns {
   created_at: Generated<Timestamp>;
   created_by: string | null;
   creation_key: string | null;
+  email_template_id: string | null;
   holdout_drawn_at: Timestamp | null;
   holdout_percent: Generated<number>;
   holdout_seed: string | null;
@@ -340,6 +341,13 @@ export interface CrmEmailSuppressions {
   reason: string;
 }
 
+export interface CrmErasedIdentities {
+  erased_at: Generated<Timestamp>;
+  kind: string;
+  merchant_id: string;
+  value_hash: string;
+}
+
 export interface CrmGuestSessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
@@ -397,6 +405,7 @@ export interface CrmMessages {
   body: string | null;
   campaign_id: string | null;
   channel: string;
+  channel_id: string | null;
   claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
@@ -587,6 +596,7 @@ export interface CrmPrograms {
   stamps_per_card: Generated<number>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
+  wa_replies_on: Generated<boolean>;
 }
 
 export interface CrmSegmentMembers {
@@ -1236,6 +1246,7 @@ export interface Memberships {
   id: Generated<string>;
   is_platform_support: Generated<boolean>;
   merchant_id: string;
+  phone: string | null;
   pin_failed_count: Generated<number>;
   pin_hash: string | null;
   pin_locked_until: Timestamp | null;
@@ -1913,6 +1924,46 @@ export interface RecipeLines {
   sort_order: Generated<number>;
 }
 
+export interface ReconLateRules {
+  late_days: number;
+  merchant_id: string;
+  payment_group: string;
+}
+
+export interface ReconMatches {
+  actual_amount: Int8 | null;
+  business_date: Timestamp;
+  diff_amount: Generated<Int8>;
+  expected_amount: Int8;
+  id: Generated<string>;
+  level: number;
+  matched_at: Generated<Timestamp>;
+  merchant_id: string;
+  order_id: string | null;
+  payment_id: string | null;
+  reason_code: string;
+  status: string;
+  store_id: string;
+}
+
+export interface ReconResolutions {
+  acted_at: Generated<Timestamp>;
+  acted_by: string;
+  action: string;
+  id: Generated<string>;
+  match_key: string;
+  merchant_id: string;
+  note: string | null;
+}
+
+export interface ReconSettings {
+  alert_amount: Generated<Int8>;
+  alert_days: Generated<number>;
+  late_days_default: Generated<number>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface RefundItems {
   amount: Int8;
   order_item_id: string;
@@ -2031,6 +2082,8 @@ export interface StaffInvites {
   accepted_by: string | null;
   created_at: Generated<Timestamp>;
   email: string;
+  email_status: string | null;
+  emailed_at: Timestamp | null;
   expires_at: Timestamp;
   full_name: string | null;
   id: Generated<string>;
@@ -2357,7 +2410,29 @@ export interface WebhookEvents {
   signature_valid: boolean;
 }
 
+export interface WhatsappChannels {
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  merchant_id: string | null;
+  phone: string | null;
+  provider: Generated<string>;
+  session_id: string;
+  state: Generated<string>;
+  state_changed_at: Generated<Timestamp>;
+}
+
+export interface WhatsappChatStates {
+  channel_id: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  options: Json;
+  peer: string;
+}
+
 export interface WhatsappInboundEvents {
+  channel_id: string | null;
   from_phone: string | null;
   id: Generated<string>;
   merchant_id: string | null;
@@ -2367,6 +2442,8 @@ export interface WhatsappInboundEvents {
   provider_message_id: string;
   received_at: Generated<Timestamp>;
   recipient_id: string | null;
+  reply_key: string | null;
+  reply_status: string | null;
 }
 
 export interface DB {
@@ -2393,6 +2470,7 @@ export interface DB {
   crm_email_events: CrmEmailEvents;
   crm_email_optins: CrmEmailOptins;
   crm_email_suppressions: CrmEmailSuppressions;
+  crm_erased_identities: CrmErasedIdentities;
   crm_guest_sessions: CrmGuestSessions;
   crm_identities: CrmIdentities;
   crm_inbound_events: CrmInboundEvents;
@@ -2501,6 +2579,10 @@ export interface DB {
   receipt_images: ReceiptImages;
   receipt_templates: ReceiptTemplates;
   recipe_lines: RecipeLines;
+  recon_late_rules: ReconLateRules;
+  recon_matches: ReconMatches;
+  recon_resolutions: ReconResolutions;
+  recon_settings: ReconSettings;
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;
@@ -2534,5 +2616,7 @@ export interface DB {
   user_sessions: UserSessions;
   users: Users;
   webhook_events: WebhookEvents;
+  whatsapp_channels: WhatsappChannels;
+  whatsapp_chat_states: WhatsappChatStates;
   whatsapp_inbound_events: WhatsappInboundEvents;
 }
