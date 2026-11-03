@@ -2449,6 +2449,11 @@ details[open] > :not(summary) {
 }
 
 @media (max-width: 959px) {
+  /* On the page too, for what is drawn under <body> (the CRM undo toasts, #724). */
+  :root:has(.studio-shell[data-tabbar]) {
+    --studio-tabbar-h: calc(65px + env(safe-area-inset-bottom));
+  }
+
   .studio-shell[data-tabbar] {
     --studio-tabbar-h: calc(65px + env(safe-area-inset-bottom));
     padding-bottom: var(--studio-tabbar-h);

@@ -226,7 +226,7 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
     expect(created).toBe(true);
     expect(placed).toMatchObject({ status: "placed", paymentStatus: "pay_at_counter", channel: "takeaway", tableCode: null, grandTotal: quote.grandTotal });
     expect(placed.orderNo).toMatch(/\d{3}$/);
-    expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"] });
+    expect(placed.items[0]).toMatchObject({ name: "Kopi Susu Gula Aren", qty: 2, lineTotal: 86_000, options: ["Less sugar", "Oat milk", "Extra shot", "Extra oat"], optionQtys: [1, 1, 2, 1] });
     // Paid at the counter: nothing reaches the kitchen, stock or ingredients until Counter has the money (#442).
     expect(kitchen.calls).toEqual([]);
 
@@ -877,6 +877,26 @@ describe.skipIf(!testDatabaseUrl)("Servana Order guest orders against PostgreSQL
           .returning("id")
           .executeTakeFirstOrThrow()
       ).id;
+    });
+
+    it("refuses a cart filled under another order mode or none, and saves nothing (#487)", async () => {
+      const items = [plainItem("Ice Americano")];
+      const answers = { room: "1205", wing: "a" };
+      const quote = await quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items, modeId }, NOON);
+      expect(quote.grandTotal).toBeGreaterThan(0);
+      // The cookie points at the mode while the tab holds a cart filled under no mode or another one.
+      for (const cartMode of [null, randomUUID()]) {
+        expect((await errorOf(quoteGuestOrder(db, "nostro-cafe", modeEntry(modeId), { channel: "takeaway", items, modeId: cartMode }, NOON)))?.code).toBe("mode_changed");
+      }
+      // A mode's cart sent after the cookie fell back to the plain takeaway link.
+      expect((await errorOf(quoteGuestOrder(db, "nostro-cafe", TAKEAWAY, { channel: "takeaway", items, modeId }, NOON)))?.code).toBe("mode_changed");
+      const before = await ordersCount();
+      const input = { ...withAnswers(items, quote.grandTotal, answers), modeId: randomUUID() };
+      expect((await errorOf(placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), input, NOON)))?.code).toBe("mode_changed");
+      expect(await ordersCount()).toBe(before);
+      // The same cart sent under its own mode goes through.
+      const { order: placed } = await placeGuestOrder(db, "nostro-cafe", modeEntry(modeId), { ...withAnswers(items, quote.grandTotal, answers), modeId }, NOON);
+      expect((await db.selectFrom("orders").select("order_mode_id").where("id", "=", placed.id).executeTakeFirstOrThrow()).order_mode_id).toBe(modeId);
     });
 
     it("refuses the order when the attached form cannot be read, instead of skipping its questions (fail closed)", async () => {

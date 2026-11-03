@@ -364,7 +364,7 @@ function CloseShift({ shift, text, setText }: { shift: ShiftSummary; text: strin
       ) : null}
       <label className="c-field">
         <span>Catatan</span>
-        <input className="c-input" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder={difference !== 0 && text ? "Jelaskan selisihnya" : "Opsional"} />
+        <input className="c-input" value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder={difference !== 0 && text ? "Jelaskan selisihnya" : "Opsional"} />
       </label>
       <label className="c-switch">
         <input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} />
