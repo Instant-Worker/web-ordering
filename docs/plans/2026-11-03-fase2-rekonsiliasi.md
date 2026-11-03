@@ -1,16 +1,16 @@
-# Rekonsiliasi QRIS dan bank, Fase 2 item 1 (#742)
+# Rekonsiliasi QRIS lewat Midtrans, Fase 2 item 1 (#742)
 
-Dasar: spek PM ordering `servana-fase2/02-rekonsiliasi-pembayaran.md` (R-REK-01 sampai R-REK-10, tujuh kriteria terima, pecahan bagian a sampai d). Rencana ini tidak menulis ulang spek; ia menambahkan apa yang dibutuhkan engineering. ADR yang dicadangkan: **ADR-087**. Ini rencana teknis, belum ada kode.
+Dasar: spek PM ordering `servana-fase2/02-rekonsiliasi-pembayaran.md` (R-REK-01 sampai R-REK-10, tujuh kriteria terima) dan keputusan owner 3 Nov 2026: "Pakai QR aja, nanti PG menyusul." Tahap pertama hanya QRIS lewat Midtrans; pencocokan dengan mutasi bank ditunda (bagian "Ditunda"). Rencana ini tidak menulis ulang spek; ia menambahkan apa yang dibutuhkan engineering. ADR yang dicadangkan: **ADR-087**. Ini rencana teknis, belum ada kode.
 
 ## Problem
 
-Owner belum bisa melihat apakah setiap rupiah QRIS dan transfer dari penjualan sudah masuk rekening, kapan, dan berapa potongannya (ROADMAP bagian 7, A12; PRD A12 dan A13 baris 2). Hasil yang dilihat: di Studio › Uang tab "Rekonsiliasi" berisi hitungan cocok dan belum cocok, daftar yang perlu ditindaklanjuti, dan satu baris di ringkasan harian WhatsApp saat ada settlement yang belum cocok. Rekonsiliasi hanya membaca: tidak mengubah pesanan, pembayaran, atau Laporan.
+Owner belum bisa melihat apakah setiap rupiah QRIS dari penjualan sudah dicairkan Midtrans, kapan, dan berapa potongannya (ROADMAP bagian 7, A12; PRD A12 dan A13 baris 2). Hasil yang dilihat: di Studio › Uang tab "Rekonsiliasi" berisi hitungan cocok dan belum cocok, daftar yang perlu ditindaklanjuti, dan satu baris di ringkasan harian WhatsApp saat ada pencairan yang belum cocok. Rekonsiliasi hanya membaca: tidak mengubah pesanan, pembayaran, atau Laporan. **Batas yang harus jujur di layar:** tanpa mutasi bank, rekonsiliasi membuktikan uang sudah dicairkan oleh Midtrans (payout report), bukan bahwa uangnya sudah tiba di rekening.
 
 ## Ruang lingkup
 
-Masuk: pembayaran Midtrans (QRIS, e-wallet, virtual account) dan mutasi masuk di rekening merchant. Tiga tingkat seperti spek: pesanan ke transaksi Midtrans, transaksi ke settlement Midtrans, settlement ke mutasi bank.
+Masuk (tahap pertama): pembayaran QRIS lewat Midtrans. E-wallet dan virtual account Midtrans ikut bila laporannya sama bentuk. Dua tingkat pencocokan: (1) pesanan ke transaksi Midtrans, dari notifikasi yang sudah tersimpan; (2) transaksi ke laporan transaksi dan payout report Midtrans yang diunggah.
 
-Tidak dicakup: tunai dan EDC, settlement ojol (menyusul lewat unggah file), refund otomatis (ADR-074 sudah ada), API bank, API laporan settlement Midtrans (tidak ada di dokumentasi publik; unggah CSV adalah satu-satunya jalur, thread INTEGRASI 3 Nov 2026), perubahan status pesanan atau pembayaran, impor ke akuntansi, pencocokan banyak settlement ke satu mutasi gabungan (lihat pertanyaan terbuka).
+Tidak dicakup: tunai dan EDC, settlement ojol, refund otomatis (ADR-074 sudah ada), API laporan Midtrans (tidak ada di dokumentasi publik; unggah CSV adalah satu-satunya jalur, thread INTEGRASI 3 Nov 2026), perubahan status pesanan atau pembayaran, impor ke akuntansi. **Ditunda, bukan dibuang:** pencocokan dengan mutasi bank (tingkat 3), unggah CSV bank, rekening bank, API bank, dan payment gateway lain (Xendit dan seterusnya). Alasan: keputusan owner 3 Nov; bank pertama dan format mutasinya belum diketahui; QRIS lewat Midtrans sudah punya semua data di sisi kita. Model data di bawah dirancang supaya sumber settlement baru ditambahkan tanpa mengubah tabel hasil.
 
 ## Research (data yang sudah ada)
 
@@ -25,7 +25,7 @@ Tidak dicakup: tunai dan EDC, settlement ojol (menyusul lewat unggah file), refu
 
 ## Principles that apply
 
-`data-security.md` (query berlingkup merchant, data bank pribadi, redaksi, retensi), `testing.md` (uji PostgreSQL nyata, guard diuji dengan merusaknya), `code.md`, `frontend.md` (tabel `th scope`, kata membawa makna, ikon dekoratif), `process.md` (jalur berisiko: uang dan migrasi, rencana wajib, PR di bawah ukuran). CLAUDE.md: rupiah integer, validasi di setiap batas, simpan peristiwa mentah dengan redaksi, idempotensi, tidak ada ketergantungan UI ke SDK Midtrans (format laporan settlement dibaca di `src/server/payments/midtrans/`, pencocokan netral).
+`data-security.md` (query berlingkup merchant, redaksi, retensi), `testing.md` (uji PostgreSQL nyata, guard diuji dengan merusaknya), `code.md`, `frontend.md` (tabel `th scope`, kata membawa makna, ikon dekoratif), `process.md` (jalur berisiko: uang dan migrasi, rencana wajib, PR di bawah ukuran). CLAUDE.md: rupiah integer, validasi di setiap batas, simpan peristiwa mentah dengan redaksi, idempotensi, tidak ada ketergantungan UI ke SDK Midtrans (format laporan Midtrans dibaca di `src/server/payments/midtrans/`, pencocokan netral).
 
 ## Model data usulan
 
@@ -33,30 +33,28 @@ Nomor migrasi: main sudah di **0107** (`0107_membership_phone.sql`); PR terbuka 
 
 Semua tabel membawa `merchant_id`; yang berlingkup toko membawa `store_id`, dengan foreign key komposit `(merchant_id, store_id)` seperti pola tabel lain. Semua jumlah `bigint` rupiah dengan `CHECK` (tidak ada `numeric` atau float).
 
-1. `recon_uploads`: satu baris per berkas. `merchant_id`, `kind` (`midtrans_settlement` atau `bank_statement`), `store_id` null, `integration_id` null (Midtrans), `bank_account_id` null (bank), `file_sha256`, `byte_size`, `row_count`, `ok_count`, `error_count`, `column_map jsonb` (pemetaan yang dipakai), `uploaded_by` (membership), `created_at`, `raw_expires_at`, `raw_deleted_at`. `UNIQUE (merchant_id, kind, file_sha256)`: unggah ulang berkas yang sama mengembalikan unggahan lama, tidak menambah apa pun.
-2. `recon_bank_accounts`: rekening yang dipakai merchant. `merchant_id`, `label`, `bank_name`, `account_last4` (hanya empat digit terakhir; nomor lengkap tidak disimpan, R-REK-09), `column_map jsonb` (pemetaan terakhir, dapat diubah), `is_active`.
-3. `recon_settlement_lines`: baris laporan Midtrans (laporan transaksi atau payout report; kolom `source` membedakan) yang dinormalisasi. `merchant_id`, `upload_id`, `row_no`, `row_hash`, `provider_order_id`, `provider_transaction_id`, `payment_type`, `gross_amount`, `fee_amount` **NULL bila laporan tidak memuatnya** (bukan 0, R-REK-10), `net_amount`, `settled_on date`, `status_raw`. `UNIQUE (merchant_id, row_hash)` dengan `row_hash` = sha256 dari bidang yang dinormalisasi (tanpa `row_no`), jadi baris yang sama di berkas lain (periode tumpang tindih) tidak ganda.
-4. `recon_bank_lines`: mutasi masuk yang dinormalisasi. `merchant_id`, `bank_account_id`, `upload_id`, `row_no`, `row_hash`, `posted_on date`, `amount` (kredit saja; debit dilewati dan dihitung), `description_masked`, `reference`. Unik `(merchant_id, bank_account_id, row_hash)`. Dua mutasi sungguhan yang identik (sama tanggal, jumlah, deskripsi) harus tetap dua baris: `row_hash` memasukkan nomor urut kemunculan di dalam berkas (`occurrence`), bukan `row_no`, supaya unggah ulang tetap idempoten dan dua mutasi kembar tidak digabung.
-5. `recon_matches`: hasil pencocokan, satu baris per satuan yang dicocokkan di setiap tingkat. `merchant_id`, `store_id`, `level` (1, 2, 3), `payment_id` null, `settlement_line_id` null, `bank_line_id` null, `status` (`cocok`, `selisih_jumlah`, `belum_masuk_bank`, `tidak_dikenal`, `refund_chargeback`, `dikecualikan`), `expected_amount`, `actual_amount`, `diff_amount`, `reason_code`, `matched_at`, `computed_version`. Hasil adalah turunan dan dapat dihitung ulang; kunci unik per sumber (misalnya `(merchant_id, level, payment_id)`) membuat penghitungan ulang menimpa, bukan menggandakan.
+1. `recon_uploads`: satu baris per berkas. `merchant_id`, `source` (teks, bebas diperluas: sekarang `midtrans`; kelak `bank:<id>` atau `xendit`, tanpa mengubah tipe), `report_kind` (`transaction_report` atau `payout_report` untuk Midtrans), `store_id` null, `integration_id` null (gateway), `file_sha256`, `byte_size`, `row_count`, `ok_count`, `error_count`, `column_map jsonb` (pemetaan yang dipakai), `uploaded_by` (membership), `created_at`. `UNIQUE (merchant_id, source, report_kind, file_sha256)`: unggah ulang berkas yang sama mengembalikan unggahan lama, tidak menambah apa pun.
+2. `recon_settlement_lines`: baris laporan sumber settlement yang dinormalisasi, **netral sumber** (Midtrans sekarang; gateway lain atau bank kelak menulis ke tabel yang sama dengan `source` berbeda). Kolom `source`/`report_kind` membedakan laporan transaksi dan payout report. `merchant_id`, `upload_id`, `row_no`, `row_hash`, `provider_order_id`, `provider_transaction_id`, `payment_type`, `gross_amount`, `fee_amount` **NULL bila laporan tidak memuatnya** (bukan 0, R-REK-10), `net_amount`, `settled_on date`, `status_raw`. `UNIQUE (merchant_id, row_hash)` dengan `row_hash` = sha256 dari bidang yang dinormalisasi (tanpa `row_no`), jadi baris yang sama di berkas lain (periode tumpang tindih) tidak ganda.
+3. `recon_matches`: hasil pencocokan, satu baris per pembayaran atau baris sumber. `merchant_id`, `store_id`, `level` (1 atau 2 sekarang; `3` dicadangkan untuk bank, tanpa `CHECK` yang menutupnya), `payment_id` null, `settlement_line_id` null, `source_line_id` null untuk sumber lain kelak, `status` (`cocok`, `selisih_jumlah`, `belum_dicairkan`, `tidak_dikenal`, `refund_chargeback`, `dikecualikan`), `expected_amount`, `actual_amount`, `diff_amount`, `reason_code`, `matched_at`, `computed_version`. Hasil adalah turunan dan dapat dihitung ulang; kunci unik per sumber (misalnya `(merchant_id, level, payment_id)`) membuat penghitungan ulang menimpa, bukan menggandakan.
 6. `recon_resolutions`: tandai-selesai manual (R-REK-06). `merchant_id`, `match_key`, `note`, `resolved_by`, `resolved_at`. Hanya menyembunyikan dari daftar "perlu perhatian"; tidak mengubah `status` atau angka.
-7. `recon_alerts`: peringatan terkirim (R-REK-08). `merchant_id`, `match_key`, `sent_at`; `UNIQUE (merchant_id, match_key)` menjamin satu kali per kejadian.
+7. `recon_alerts`: kejadian yang sudah masuk ringkasan harian (R-REK-08). `merchant_id`, `match_key`, `included_at`; `UNIQUE (merchant_id, match_key)` menjamin satu kali per kejadian. Peringatan hanya baris di ringkasan, bukan pesan terpisah.
 8. `recon_settings` (satu baris per merchant, dan `recon_late_rules` untuk batas per metode; dipastikan saat membangun): **batas terlambat settlement adalah pengaturan, tidak di-hardcode** (R-REK-02): `late_days_default` (bawaan 3 hari kerja, kode hanya menyediakan nilai bawaan ini saat baris dibuat) dan satu baris `recon_late_rules (merchant_id, payment_group, late_days)` per kelompok metode bila merchant ingin beda (QRIS, e-wallet, virtual account, kartu; kelompok dari `payment_type`). Juga `alert_amount` (bawaan 50.000) dan `alert_days` (bawaan 5), diubah di layar oleh `recon.upload`/Owner. Penghitungan ulang memakai nilai pengaturan saat itu dan menyimpan `computed_version`. Bawaan hanya untuk merchant yang membuka fitur; tidak ada merchant lama yang berubah.
 
-Cakupan toko: tingkat 1 dan 2 punya `store_id` dari pesanan. Tingkat 3 (bank) berlingkup merchant karena satu rekening bisa menampung banyak toko; layar menyaring per toko lewat settlement yang sudah terhubung ke pesanan.
+Cakupan toko: tingkat 1 dan 2 punya `store_id` dari pesanan.
 
 ### Idempotensi unggahan
 
 Dua lapis, sesuai R-REK-04. Per berkas: `file_sha256` pada `recon_uploads`; unggahan ulang menjawab "berkas ini sudah diunggah pada <tanggal>" tanpa menulis apa pun. Per baris: `row_hash` unik, jadi berkas berbeda yang tumpang tindih tidak menggandakan. Seluruh impor satu transaksi dengan `pg_advisory_xact_lock` per merchant dan jenis, supaya dua unggahan bersamaan tidak berlomba. Baris rusak masuk laporan per baris (nomor baris, alasan) dan tidak menggagalkan berkas; laporan itu disimpan di `recon_uploads` (ringkas, maksimal 200 baris contoh) supaya bisa dibuka lagi.
 
-## Format CSV (ASUMSI, bukan format bank tertentu)
+## Format CSV Midtrans (ASUMSI)
 
-Tidak ada format bank atau laporan settlement Midtrans yang dipastikan. Rencana ini tidak mengarang kolom satu bank pun. Yang dibangun adalah **pemetaan kolom yang dapat diatur**:
+Tidak ada format laporan Midtrans yang dipastikan (dokumentasi tidak mencantumkan nama kolom). Rencana ini tidak mengarang kolom. Yang dibangun adalah **pemetaan kolom yang dapat diatur**, dengan pembaca dan pemetaan yang tidak tahu sumbernya, sehingga sumber lain memakai mesin yang sama:
 
-- Pembaca CSV generik: pemisah koma atau titik koma (terdeteksi dari baris pertama), UTF-8 dengan atau tanpa BOM, baris judul dipilih pengguna ("mulai dari baris ke-N"), kutip ganda standar. Format `.xlsx` tidak didukung di bagian ini.
-- Pemetaan: pengguna memilih untuk tiap bidang wajib kolom mana di berkasnya. Bank: tanggal, jumlah kredit (atau kolom kredit dan debit terpisah, atau satu kolom bertanda), deskripsi, referensi (opsional). Settlement Midtrans: order id, jumlah kotor, biaya (opsional), jumlah bersih, tanggal settlement, tipe pembayaran (opsional), id transaksi (opsional).
+- Pembaca CSV generik: pemisah koma atau titik koma (terdeteksi dari baris pertama), UTF-8 dengan atau tanpa BOM, baris judul dipilih pengguna ("mulai dari baris ke-N"), kutip ganda standar. Format `.xlsx` tidak didukung di bagian ini (lihat pertanyaan terbuka 2).
+- Pemetaan: pengguna memilih untuk tiap bidang wajib kolom mana di berkasnya. Midtrans: order id, jumlah kotor, biaya MDR dan biaya transaksi (opsional), jumlah bersih, tanggal settlement, tipe pembayaran (opsional), id transaksi (opsional). Pemetaan disimpan per `source` + `report_kind`.
 - Pengaturan format angka dan tanggal per pemetaan: pemisah ribuan dan desimal (titik atau koma; "1.234.567" dan "1,234,567.00" sama-sama ada di ekspor Indonesia), format tanggal (`DD/MM/YYYY`, `YYYY-MM-DD`, `DD-MMM-YYYY`). Pemetaan disimpan di `recon_bank_accounts.column_map` dan dipakai lagi; pratinjau lima baris pertama ditampilkan sebelum impor dimulai.
 - Konversi uang: satu fungsi murni `parseRupiah(text, {thousands, decimal})` yang bekerja pada string, menolak pecahan selain `,00`/`.00`, menolak tanda mata uang ganda, tidak pernah memakai `Number` atau `parseFloat`. "Rp 1.234.567,00" menjadi `1234567`; "1234567.50" ditolak sebagai baris rusak (rupiah tidak punya sen, R-REK-01). Pola ini mengikuti `parseMidtransGrossAmount` di `src/server/payments/midtrans/money.ts`, yang bisa dipakai ulang bila cocok.
-- Bank pertama dan nama kolom laporan Midtrans ditentukan dari berkas contoh asli yang diminta ke owner. Sampai berkas datang, semua nama kolom di rencana ini ASUMSI dan pengguna memetakan sendiri; setelah datang, bagian (b) dan (c) menambah **preset** pemetaan (data, bukan kode) yang ditulis dari berkas asli dan diuji dengan berkas itu (data disamarkan) sebagai fixture.
+- Nama kolom laporan Midtrans ditentukan dari berkas contoh asli yang sedang diminta ke owner (laporan transaksi dan payout report). Sampai berkas datang, semua nama kolom di rencana ini ASUMSI dan pengguna memetakan sendiri; setelah datang, bagian (b) menambah **preset** pemetaan (data, bukan kode), diuji dengan berkas itu (data disamarkan) sebagai fixture.
 - Unggahan Midtrans menerima laporan transaksi dan payout report; keduanya dipetakan ke baris yang sama. Payout report adalah sumber biaya (MDR dan biaya transaksi); bila hanya laporan transaksi yang diunggah dan tanpa kolom biaya, biaya kosong dan tertulis.
 
 ## Algoritma pencocokan
@@ -74,45 +72,33 @@ Pesanan dengan `payments.status = paid` tanpa notifikasi (mungkin dibayar lewat 
 **Tingkat 2, transaksi ke settlement Midtrans** (bagian b). Kunci pencocokan utama `provider_order_id` = `payments.id`. Cadangan bila kolom id order tidak ada di laporan: `provider_transaction_id` = `payments.provider_ref`. Tanpa kunci, tidak ada tebakan dari jumlah saja untuk tingkat ini.
 - `cocok`: jumlah kotor settlement = `payments.amount`.
 - `selisih_jumlah`: jumlah kotor berbeda. Rumus biaya: bila `fee_amount` ada, `gross - fee` harus sama dengan `net`; bila tidak sama, `selisih_jumlah` dengan alasan "bersih tidak sama dengan kotor dikurangi biaya". Toleransi biaya MDR hanya berlaku untuk perbandingan **bersih terhadap perkiraan**, dan hanya bila merchant mengisi persentase atau tarif tetap per metode (lihat pertanyaan terbuka): `|net - (gross - perkiraan_biaya)| <= toleransi` dengan toleransi bawaan **Rp 0** (R-REK-01: tidak ada pembulatan diam-diam). Tanpa tarif, biaya yang dilaporkan Midtrans dipakai apa adanya, dan bila laporan tidak memuat biaya kolom "potongan" kosong dan tertulis "tidak ada di laporan".
-- `belum_masuk_bank` bukan status tingkat 2. Pembayaran lunas tanpa baris settlement setelah batas hari (H+3 hari kerja, R-REK-02, `late_days_default`/`recon_late_rules`) berstatus `belum_masuk_bank`; sebelum batas, tetap "menunggu" (bukan masalah, tidak tampil di daftar perhatian).
-- `tidak_dikenal`: baris settlement yang `provider_order_id` dan `provider_transaction_id`-nya tidak ada di `payments` merchant. Baris settlement ganda untuk satu pembayaran (dua baris, bukan hasil `row_hash` sama) ditandai `selisih_jumlah` dengan alasan "tercatat dua kali".
-- Hari kerja: Senin sampai Jumat dikurangi hari libur yang tersimpan; ASUMSI bahwa libur nasional ditangani sederhana (kalender libur nasional bisa belum ada; bila belum, akhir pekan saja dan tertulis).
+- `belum_dicairkan` (bukan masalah tingkat 1): pembayaran lunas yang belum ada di payout report setelah batas terlambat (R-REK-02, pengaturan per merchant dan per metode, bawaan H+3 hari kerja) berstatus `belum_dicairkan`; sebelum batas, tetap "menunggu" (tidak tampil di daftar perhatian). Artinya "belum ada di payout report Midtrans", bukan "belum masuk rekening".
+- `tidak_dikenal`: baris laporan yang `provider_order_id` dan `provider_transaction_id`-nya tidak ada di `payments` merchant. Baris ganda untuk satu pembayaran (dua baris, bukan hasil `row_hash` sama) ditandai `selisih_jumlah` dengan alasan "tercatat dua kali".
+- Hari kerja: Senin sampai Jumat; hari libur nasional belum dihitung (keputusan PM, asumsi sampai ada pemakaian nyata), dan itu tertulis di pengaturan.
 
-**Tingkat 3, settlement ke mutasi bank** (bagian c). Midtrans mentransfer total per periode, jadi unit yang dicocokkan adalah satu **kelompok settlement** = baris tingkat 2 dengan `settled_on` yang sama (atau satu payout bila berkas contoh asli ternyata punya id payout atau tanggal transfer; ASUMSI sampai berkas ada), jumlah bersih dijumlahkan. Mutasi bank dicari:
-1. Jumlah kredit sama persis dengan jumlah bersih kelompok.
-2. `posted_on` dalam jendela `settled_on` sampai `settled_on` ditambah batas terlambat (pengaturan merchant, per metode) dalam hari kerja (jendela dimulai dari `settled_on`, bukan sebelum).
-3. Deskripsi/referensi mengandung penanda Midtrans bila pemetaan menyediakan kata kunci (opsional, dipakai hanya untuk memilih di antara kandidat sama-jumlah).
-Satu mutasi hanya boleh dipakai satu kelompok. Bila ada beberapa kandidat sama-jumlah, pilih yang tanggalnya terdekat setelah `settled_on`, lalu yang referensinya cocok, lalu yang baris berkasnya paling awal; hasil dipilih dengan urutan tetap sehingga penghitungan ulang menghasilkan hal yang sama.
-- `cocok`: tepat satu mutasi, jumlah sama.
-- `selisih_jumlah`: ada mutasi dalam jendela dengan deskripsi Midtrans tetapi jumlahnya berbeda; selisihnya (integer, bertanda) ditampilkan.
-- `belum_masuk_bank`: tidak ada mutasi dalam jendela dan hari ini sudah lewat batas.
-- `tidak_dikenal`: mutasi kredit yang deskripsinya memuat penanda Midtrans tetapi tidak cocok dengan kelompok mana pun. Kredit bank lain yang bukan Midtrans diabaikan, bukan masalah (rekening juga menerima uang lain).
-- Satu mutasi gabungan untuk beberapa hari settlement tidak dicocokkan di fase ini; muncul sebagai `tidak_dikenal` dan `belum_masuk_bank`, dan ini pertanyaan terbuka.
-
-Status gabungan satu pembayaran di daftar adalah yang terburuk dari tiga tingkatnya, dengan urutan: `selisih_jumlah` / `tidak_dikenal` / `refund_chargeback` / `belum_masuk_bank` / `cocok`. Setiap baris menyimpan alasan sebagai kode; kalimat satu baris dibuat di layar, bukan di basis data.
+Status gabungan satu pembayaran di daftar adalah yang terburuk dari dua tingkatnya, dengan urutan: `selisih_jumlah` / `tidak_dikenal` / `refund_chargeback` / `belum_dicairkan` / `cocok`. Setiap baris menyimpan alasan sebagai kode; kalimat satu baris dibuat di layar, bukan di basis data.
 
 ## Layar Studio
 
 Nav: entri "Rekonsiliasi" di grup **Uang** (`src/lib/studio/nav.ts`), sesudah "Laporan", berikon dekoratif dengan kata; `when: reports` (izin lihat). Halaman `/studio/.../reconciliation`:
 
-1. Kartu ringkas: "Cocok", "Belum cocok", "Nilai belum masuk" (rupiah). Rentang tanggal dan toko di atasnya.
-2. "Perlu perhatian": daftar dengan alasan satu kalimat ("Masuk Rp 98.000, seharusnya Rp 100.000" / "Belum masuk bank, sudah 4 hari kerja"), tombol "Tandai sudah dijelaskan" (mencatat siapa dan kapan).
-3. "Unggah berkas": dua blok (settlement Midtrans, mutasi bank), petunjuk di mana mengunduh, pemilih pemetaan kolom dengan pratinjau, hasil per baris (diterima, rusak, ganda dilewati). Blok bank tersembunyi untuk yang tak punya izin unggah.
-4. Kata sederhana, bukan istilah akuntansi: "uang masuk", "potongan", "belum masuk rekening". Desain lengkap menunggu desainer (urutan serah 2); rencana ini hanya menetapkan data yang layar butuhkan.
+1. Kartu ringkas: "Cocok", "Belum cocok", "Nilai belum dicairkan" (rupiah). Rentang tanggal dan toko di atasnya. Teks di bawahnya jujur: "Dicocokkan dengan laporan pencairan Midtrans. Belum dicek ke rekening bank."
+2. "Perlu perhatian": daftar dengan alasan satu kalimat ("Dicairkan Rp 98.000, seharusnya Rp 100.000" / "Belum dicairkan Midtrans, sudah 4 hari kerja"), tombol "Tandai sudah dijelaskan" (mencatat siapa dan kapan).
+3. "Unggah berkas": satu blok Midtrans (laporan transaksi dan payout report), petunjuk di mana mengunduh dan mengekstrak 7zip, pemilih pemetaan kolom dengan pratinjau, hasil per baris (diterima, rusak, ganda dilewati). Tersembunyi untuk yang tak punya izin unggah. Di atasnya: "Data terakhir masuk: <tanggal>" dan pengingat bila tidak ada unggahan 7 hari (dihitung dari `recon_uploads.created_at`, tanpa pekerjaan terjadwal).
+4. Kata sederhana, bukan istilah akuntansi: "uang masuk", "potongan", "belum dicairkan". Desain lengkap menunggu desainer (urutan serah 2); rencana ini hanya menetapkan data yang layar butuhkan.
 
-Tingkat 1 tampil sejak bagian (a) tanpa unggahan; blok unggah menyusul di (b) dan (c).
+Tingkat 1 tampil sejak bagian (a) tanpa unggahan; blok unggah menyusul di (b).
 
-**Ringkasan harian** (bagian d): satu baris ketujuh bersyarat di `content.ts`, hanya bila ada settlement yang belum cocok: "Settlement belum cocok: 3, Rp 412.000." Tanpa selisih, baris itu tidak ada dan pesan tetap enam baris (R-REK-07). Ia ditaruh sebelum "Saran" dan jadi kandidat pangkas pertama di batas 1.024 karakter bersama tautan bila perlu; ia tidak menggeser enam baris yang ada. Fakta dari `facts.ts`, merchant seluruh toko. **Peringatan** (R-REK-08): selisih di atas ambang atau terlambat lewat ambang dikirim sekali per kejadian (`recon_alerts` unik), lewat jalur dan jam ringkasan yang sama (tidak ada pesan terpisah di luar jam kirim).
+**Ringkasan harian** (bagian c): satu baris ketujuh bersyarat di `content.ts`, hanya bila ada settlement yang belum cocok: "Settlement belum cocok: 3, Rp 412.000." Tanpa selisih, baris itu tidak ada dan pesan tetap enam baris (R-REK-07). Ia ditaruh sebelum "Saran" dan jadi kandidat pangkas pertama di batas 1.024 karakter bersama tautan bila perlu; ia tidak menggeser enam baris yang ada. Fakta dari `facts.ts`, merchant seluruh toko. **Peringatan** (R-REK-08): selisih di atas ambang atau terlambat lewat ambang muncul sekali per kejadian (`recon_alerts` unik) sebagai baris di ringkasan harian; tidak ada pesan terpisah (keputusan PM).
 
 ## Izin peran
 
-Dua izin baru di `src/server/staff/roles.ts`, sebagai tambahan, bukan menggantikan: `recon.read` (lihat Rekonsiliasi; diberikan ke peran yang sudah punya `report.read` di semua toko: Owner, admin merek), dan `recon.upload` (unggah dan hapus berkas, ubah pemetaan, tandai selesai; Owner saja secara bawaan, sempit karena berkas bank sensitif, R-REK-05). Cek di server function dan halaman (pola `payment.config`), 404 untuk yang tak punya. Manajer toko dengan `report.read` terbatas tidak melihat tingkat 3 (rekening berlingkup merchant), mirip aturan ringkasan harian. Nama izin final dikonfirmasi saat membangun.
+Dua izin baru di `src/server/staff/roles.ts`, sebagai tambahan, bukan menggantikan: `recon.read` (lihat Rekonsiliasi; peran dengan `report.read`: Owner dan admin merek melihat semua, manajer toko hanya baris pesanan tokonya dan statusnya, tanpa total tingkat merchant dan tanpa unggah), dan `recon.upload` (unggah dan hapus berkas, ubah pemetaan, tandai selesai; Owner saja secara bawaan, sempit karena laporan keuangan sensitif, R-REK-05). Cek di server function dan halaman (pola `payment.config`), 404 untuk yang tak punya. Staf dengan `report.read` terbatas ke beberapa toko hanya melihat tokonya sendiri. Nama izin final dikonfirmasi saat membangun.
 
 ## Keamanan
 
 - **Validasi unggahan** di server: batas ukuran 5 MB (diterapkan pada aliran, bukan header), maksimal 50.000 baris, ekstensi `.csv` dan tipe teks, deteksi UTF-8 (BOM dibuang; encoding lain ditolak dengan pesan), penolakan byte NUL, panjang kolom dibatasi, penolakan sel yang mulai `=`, `+`, `-`, `@` hanya saat nanti diekspor (kita tidak mengekspor di fase ini; tetap dicatat). Pembatasan laju unggah per merchant.
-- **Penyimpanan mentah dengan redaksi**: isi berkas mentah tidak disimpan sebagai blob di basis data. Yang disimpan hanya baris yang dinormalisasi; deskripsi bank disamarkan (nomor panjang disamarkan kecuali empat digit terakhir, nama orang tidak dipakai untuk pencocokan). Bila owner butuh berkas mentah untuk audit, disimpan terenkripsi (pola `PAYMENT_SECRETS_KEY`, ADR-034) dengan `raw_expires_at`; **default tidak menyimpan** sampai retensi diputuskan (pertanyaan terbuka). Log tidak pernah memuat isi baris, nomor rekening, atau header otorisasi.
-- **Nomor rekening**: hanya `account_last4`; tampil sebagai `••••1234`.
+- **Penyimpanan mentah dengan redaksi**: isi berkas mentah tidak disimpan sebagai blob di basis data. Yang disimpan hanya baris yang dinormalisasi. **Berkas mentah tidak disimpan** (keputusan PM); hanya `file_sha256` untuk mendeteksi unggah ulang. Log tidak pernah memuat isi baris atau header otorisasi.
 - **Lingkup merchant**: setiap query memakai `merchant_id` dari sesi, tidak pernah dari parameter; `upload_id`/`match_key` dari klien diperiksa terhadap merchant sebelum dipakai.
 - Rekonsiliasi hanya membaca tabel pesanan dan pembayaran; kode di `src/server/recon/` tidak memanggil fungsi tulis pesanan/pembayaran, dijaga uji (impor tidak boleh menyentuh modul tulis).
 - Tidak ada ketergantungan ke SDK Midtrans; pembaca format settlement Midtrans ada di `src/server/payments/midtrans/`, mesin pencocokan netral.
@@ -122,16 +108,15 @@ Dua izin baru di `src/server/staff/roles.ts`, sebagai tambahan, bukan menggantik
 Empat bagian (maksimal 5; ini sesuai pecahan a sampai d di spek). Masing-masing satu PR ke `main`, dibuka berurutan, tidak ditumpuk (git.md P4). Perkiraan baris kode tanpa tes dan tipe: sekitar 2.300 total; bagian yang menyentuh migrasi tetap di bawah 1.500 (process.md).
 
 1. **(a) Tingkat 1 dari data yang ada** (~600 baris). Migrasi `recon_matches`, `recon_resolutions`, pengaturan batas; `src/lib/recon/level1.ts` (murni); `src/server/recon/level1.ts` (baca `payments`, `webhook_events`, `refunds`, saring `is_test`); izin `recon.read`; halaman Rekonsiliasi dengan kartu ringkas dan daftar; entri nav. Uji: konversi rupiah dari `gross_amount`, status per kasus, pesanan uji tak masuk, isolasi merchant, DB nyata.
-2. **(b) Unggah settlement Midtrans** (~700 baris). Migrasi `recon_uploads`, `recon_settlement_lines`; pembaca CSV generik dan `parseRupiah`; pemetaan kolom dan pratinjau; layanan impor idempoten; pencocokan tingkat 2; `recon.upload`; layar pengaturan batas terlambat per metode. Uji: idempotensi berkas dan baris, baris rusak, biaya kosong bukan nol, selisih ditanam.
-3. **(c) Unggah mutasi bank** (~600 baris). Migrasi `recon_bank_accounts`, `recon_bank_lines`; impor bank memakai pembaca yang sama; pencocokan tingkat 3; penyamaran rekening; preset bank menyusul sebagai data. Uji: dua mutasi kembar, jendela tanggal, `tidak_dikenal`, `belum_masuk_bank`.
-4. **(d) Ringkasan dan peringatan** (~400 baris). Baris ketujuh bersyarat di ringkasan harian; `recon_alerts` dan pengirim sekali per kejadian; ambang bisa diatur. Uji: baris hanya saat ada, tetap enam baris tanpa selisih, 1.024 karakter, satu peringatan per kejadian, tick ulang tidak mengirim ganda.
+2. **(b) Unggah laporan transaksi dan payout report Midtrans** (~750 baris). Migrasi `recon_uploads`, `recon_settlement_lines`; pembaca CSV generik dan `parseRupiah`; pemetaan kolom dan pratinjau; layanan impor idempoten; pencocokan tingkat 2 (termasuk `belum_dicairkan`); `recon.upload`; layar pengaturan batas terlambat per metode. Uji: idempotensi berkas dan baris, baris rusak, biaya kosong bukan nol, selisih ditanam.
+3. **(c) Ringkasan dan peringatan** (~400 baris). Baris ketujuh bersyarat di ringkasan harian; `recon_alerts` (satu baris per kejadian, supaya baris peringatan di ringkasan muncul sekali; tanpa pesan terpisah); ambang bisa diatur. Uji: baris hanya saat ada, tetap enam baris tanpa selisih, 1.024 karakter, satu peringatan per kejadian, tick ulang tidak mengirim ganda.
 
-Docs: ADR-087 di bagian (a) (diperbarui di tiap bagian bila rancangan berubah), ROADMAP bagian 7 dan GLOSSARY ("rekonsiliasi", "settlement", "mutasi").
+Tiga bagian PR, sekitar 1.750 baris kode (tanpa tes, tipe, dan docs), masing-masing satu PR ke `main` berurutan; bagian yang menyentuh migrasi tetap di bawah 1.500 baris. Docs: ADR-087 di bagian (a) (diperbarui di tiap bagian bila rancangan berubah), ROADMAP bagian 7 dan GLOSSARY ("rekonsiliasi", "pencairan", "payout report").
 
 ## Definition of Done
 
 - [ ] 100 persen pesanan online lunas (non-uji) pada rentang uji muncul dengan status tingkat 1 yang benar.
-- [ ] Selisih tertanam (jumlah, hilang di bank, ganda, tidak dikenal, refund) semuanya terdeteksi dengan status tepat.
+- [ ] Selisih tertanam (jumlah, belum dicairkan, ganda, tidak dikenal, refund) semuanya terdeteksi dengan status tepat.
 - [ ] Unggah berkas yang sama dua kali, dan berkas tumpang tindih, tidak mengubah hasil maupun jumlah baris.
 - [ ] Pesanan uji tidak pernah masuk di tingkat mana pun.
 - [ ] Tidak ada `number`/float di jalur uang; `parseRupiah` dan konversi `gross_amount` punya uji.
@@ -148,27 +133,44 @@ Docs: ADR-087 di bagian (a) (diperbarui di tiap bagian bila rancangan berubah), 
 - **Idempotensi**: berkas sama dua kali, berkas tumpang tindih, dua mutasi kembar tetap dua, dua unggahan bersamaan (kunci), penghitungan ulang pencocokan menghasilkan baris yang sama, peringatan sekali per kejadian.
 - **Isolasi merchant**: dua merchant dengan `order_id`, jumlah, dan hash berkas yang sama tidak saling mencocokkan atau menolak; `upload_id` merchant lain ditolak.
 - **DB nyata**: seluruh suite PostgreSQL, termasuk batas unik dan `CHECK`; guard diuji dengan merusaknya (hapus saringan `is_test`, hapus `merchant_id`, ubah `row_hash`).
-- **Data selisih tertanam**: satu set berkas contoh (settlement dan bank sintetis, bukan format bank nyata) dengan jumlah salah, hilang di bank, baris ganda, tidak dikenal, refund.
+- **Data selisih tertanam**: satu set berkas contoh (laporan transaksi dan payout report sintetis, atau berkas asli yang disamarkan bila sudah ada) dengan jumlah salah, belum dicairkan, baris ganda, tidak dikenal, refund.
 - **Layar**: DOM (kata, `th scope`, ikon dekoratif, tombol tandai-selesai hanya untuk yang berizin), tangkapan layar lebar telepon.
 - **Uji production** setelah merge dengan data nyata merchant uji; tidak ada uang sungguhan dipindahkan.
 
 ## Rollout
 
-Migrasi aditif, jalan saat start (ADR-031), urutan berkas. Tanpa env baru (enkripsi berkas mentah, bila dipilih, memakai `PAYMENT_SECRETS_KEY` yang ada). Fitur tersembunyi di balik izin baru yang hanya Owner punya secara bawaan; tidak ada perubahan untuk merchant yang belum membukanya. Rollback lewat revert PR; tabel tetap, kode lama mengabaikannya. Tanpa pekerjaan terjadwal baru di (a) sampai (c); (d) memakai tick ringkasan harian yang ada.
+Migrasi aditif, jalan saat start (ADR-031), urutan berkas. Tanpa env baru. Fitur tersembunyi di balik izin baru yang hanya Owner punya secara bawaan; tidak ada perubahan untuk merchant yang belum membukanya. Rollback lewat revert PR; tabel tetap, kode lama mengabaikannya. Tanpa pekerjaan terjadwal baru di (a) dan (b); (c) memakai tick ringkasan harian yang ada.
 
-## Pertanyaan terbuka untuk PM ordering
+## Keputusan PM ordering (3 Nov 2026) dan yang masih terbuka
 
-0. **Berkas contoh asli** (laporan transaksi, payout report, mutasi bank, data disamarkan) sudah diminta ke owner; kapan datang menentukan pemetaan bawaan, dan apakah payout report punya id atau tanggal transfer (menentukan unit tingkat 3).
-1. **Bank pertama** dan contoh mutasi (diminta dari owner, dengan nomor rekening dihapus). Tanpa itu preset tidak dibuat dan pengguna memetakan kolom sendiri.
-2. **Jadwal settlement per metode** (QRIS, e-wallet, VA): Midtrans tidak menerbitkannya; perlu satu pertanyaan ke PIC Midtrans Nostro (hari kerja, libur, jam batas). Akses laporan sudah jelas: tidak ada API, hanya unduhan dashboard. Siapa yang mengunduh tiap pekan (batas 30 hari dan 1 bulan terakhir) dan mengekstrak 7zip berpassword: staf Nostro atau Servana?
-3. **Tarif MDR**: cukup memakai biaya yang dilaporkan Midtrans, atau perlu tarif per metode yang diisi merchant untuk menilai "biaya wajar"? Rencana: hanya biaya dilaporkan; toleransi bawaan Rp 0.
-4. **Satu mutasi bank untuk beberapa settlement** (bank menggabung payout beberapa hari): didukung di fase ini atau ditunda? Rencana: ditunda, muncul sebagai belum cocok.
-5. **Pembayaran QRIS di Counter** (`payments` dengan `device_id`, ADR di baris 449): ikut direkonsiliasi (settlement-nya lewat Midtrans yang sama) atau dikecualikan seperti tunai? Rencana: ikut, karena lewat Midtrans.
-6. **Retensi berkas mentah**: tidak menyimpan sama sekali (bawaan rencana) atau simpan terenkripsi sekian hari untuk audit?
-7. **Ambang peringatan** (Rp 50.000 atau H+5) dan **batas keterlambatan** (H+3 hari kerja): pakai asumsi spek? Hari libur nasional: akhir pekan saja dulu?
-8. **Izin**: setuju `recon.read` mengikuti `report.read` semua toko dan `recon.upload` hanya Owner? Perlukah Manajer toko melihat sebagian (tingkat 1 per toko, tanpa bank)?
-9. **Pesan peringatan**: lewat ringkasan harian saja (jam sama), atau perlu pesan terpisah segera untuk selisih besar?
+Jawaban PM atas pertanyaan engineering (di `servana-fase2/02-rekonsiliasi-pembayaran.md`), sekarang keputusan:
+
+1. **Bank dan satu mutasi untuk banyak settlement ditunda** (bagian "Ditunda").
+2. **Pengunduhan**: Servana tidak mengunduh dari dashboard Midtrans. Orang berizin unggah (bawaan Owner) mengunduh, mengekstrak 7zip berpassword sendiri, lalu mengunggah. Studio menampilkan pengingat bila tidak ada unggahan 7 hari dan tanggal data terakhir yang masuk.
+3. **Batas terlambat** per merchant dan per metode, bawaan H+3 hari kerja (pengaturan, bukan konstanta).
+4. **Biaya hanya dari laporan Midtrans**; tidak ada tabel tarif MDR; kosong dan tertulis bila tidak ada; `payments.fee_amount` tidak dipakai sebagai MDR. Toleransi biaya Rp 0.
+5. **QRIS Counter** ikut bila lewat Midtrans (laporan yang sama); QRIS statis atau EDC di luar Midtrans tidak ikut.
+6. **Berkas mentah tidak disimpan.** Disimpan hanya baris ternormalisasi dan `file_sha256` untuk mendeteksi unggah ulang. Tidak ada kolom `raw_*`, tidak ada enkripsi berkas, tidak ada env baru.
+7. **Peringatan**: selisih di atas Rp 50.000 atau terlambat lebih dari 5 hari kerja; hanya akhir pekan yang dikecualikan, hari libur nasional belum (pengaturan per merchant boleh diubah; asumsi sampai ada pemakaian nyata). Peringatan hanya sebagai baris di ringkasan harian, satu kali per kejadian; pesan terpisah ditinjau setelah ada pemakaian nyata.
+8. **Manajer toko** melihat baris tokonya sendiri (pesanan dan statusnya), tidak mengunggah, tidak melihat total tingkat merchant. Owner melihat semua.
+9. **Nama kolom tidak dikunci di kode**: pemetaan bisa diubah; kolom id atau tanggal transfer payout report adalah asumsi sampai ada berkas.
+
+**Masih terbuka:**
+
+1. **Berkas contoh asli** (laporan transaksi dan payout report Midtrans Nostro, data disamarkan) menunggu owner. Menentukan preset pemetaan dan apakah payout report memuat order id per transaksi (kunci tingkat 2).
+2. **Excel**: PM menyebut "CSV atau Excel", sedangkan payout report Excel kedaluwarsa cepat dan rencana (b) hanya membaca CSV. Menambah `.xlsx` berarti dependensi baru; disarankan CSV dulu dan owner mengekspor CSV (dashboard menyediakan keduanya). Setuju?
+3. **Jadwal pencairan per metode** dari PIC Midtrans Nostro: hanya mengisi bawaan pengaturan, tidak memblokir pembangunan.
+
+## Ditunda (bukan dibuang)
+
+Tahap berikutnya setelah QRIS lewat Midtrans jalan, atas keputusan owner 3 Nov 2026. Tidak dibangun sekarang; model data di atas sudah memberi tempat (`source` bebas diperluas, `level` 3 tidak ditutup `CHECK`).
+
+- **Tingkat 3, settlement ke mutasi bank.** Unit: kelompok pencairan (baris tingkat 2 dengan tanggal settlement atau tanggal transfer yang sama; Midtrans mentransfer total per periode, jadi dicocokkan lewat jumlah bersih dan tanggal, bukan order id). Jendela tanggal dari tanggal pencairan sampai batas terlambat. Satu mutasi hanya untuk satu kelompok; kandidat sama-jumlah dipilih dengan urutan tetap. Status: `cocok`, `selisih_jumlah`, `belum_masuk_bank`, `tidak_dikenal` (kredit bank berpenanda Midtrans tanpa kelompok). Mutasi gabungan beberapa pencairan belum diputuskan.
+- **Unggah CSV bank.** Tabel `recon_bank_accounts` (hanya empat digit terakhir rekening, tampil `••••1234`) dan `recon_bank_lines` (kredit saja, deskripsi disamarkan, `row_hash` dengan nomor kemunculan supaya dua mutasi kembar tetap dua baris), pembaca dan pemetaan kolom yang sama dengan Midtrans, preset dari satu berkas contoh. Bank pertama dan formatnya belum diketahui; tidak ada format bank yang dikarang. Perlu izin unggah yang sempit dan retensi berkas bank.
+- **Payment gateway lain** (Xendit dan seterusnya) dan **settlement ojol**: baris laporan masuk ke `recon_settlement_lines` dengan `source` sendiri, pembaca dan pemetaan yang sama.
+- Pertanyaan yang menunggu tahap ini: bank pertama dan contoh mutasi, mutasi gabungan, penyamaran deskripsi bank.
+
 
 ## Rencana review
 
-Satu kali tinjau: (1) `payments.fee_amount` default 0 mudah dikira "tanpa biaya"; rencana melarang membacanya sebagai MDR (R-REK-10). (2) `row_hash` tanpa nomor kemunculan akan menggabungkan dua mutasi kembar yang sah; ditambah `occurrence`. (3) Mencocokkan tingkat 2 dari jumlah saja menimbulkan salah cocok; dibatasi ke kunci order id atau id transaksi. (4) Berkas bank adalah data pribadi; bawaan tidak menyimpan mentah dan hanya empat digit rekening. (5) Penomoran: main sudah di 0107 dan PR terbuka mengambil 0107 sampai 0110, jadi nomor tidak dipilih di rencana ini. Temuan sampingan: migrasi #736 masih 0107 dan bentrok dengan main.
+Satu kali tinjau: (1) `payments.fee_amount` default 0 mudah dikira "tanpa biaya"; rencana melarang membacanya sebagai MDR (R-REK-10). (2) `row_hash` baris laporan memakai bidang yang dinormalisasi tanpa nomor baris, supaya unggahan tumpang tindih tidak ganda. (3) Mencocokkan tingkat 2 dari jumlah saja menimbulkan salah cocok; dibatasi ke kunci order id atau id transaksi. (4) Keputusan owner 3 Nov: tahap pertama hanya QRIS lewat Midtrans, bank ditunda; `source` dan `level` dibiarkan terbuka agar bank dan PG lain tidak mengubah model, dan status "belum masuk bank" menjadi "belum dicairkan" supaya layar tidak menjanjikan yang tidak diperiksa. (5) Penomoran: main sudah di 0107 dan PR terbuka mengambil 0107 sampai 0110, jadi nomor tidak dipilih di rencana ini. Temuan sampingan: migrasi #736 masih 0107 dan bentrok dengan main.
