@@ -4,7 +4,7 @@ import { sql, type Kysely } from "kysely";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import type { HttpRequest, HttpTransport } from "@/server/crm/providers/http";
-import { forgetResolvedLids, openWaEventId, openWaLidSender, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
+import { LID_HIT_TTL_MS, LID_MISS_TTL_MS, forgetResolvedLids, openWaEventId, openWaLidSender, parseOpenWaInbound, redactOpenWaInbound, resolveOpenWaLid, verifyOpenWaSignature } from "@/server/crm/providers/openwa-inbound";
 import { MASKED } from "@/server/crm/providers/whatsapp-inbound";
 import { freshDatabase, testDatabaseUrl } from "./crm-fixtures";
 
@@ -42,6 +42,9 @@ const delivery = (phone: string, words = "AKTIFKAN RINGKASAN", overrides: { key?
     ...overrides.data,
   },
 });
+
+/** The delivery as if sent at `when`: the router drops a message older than 5 minutes (ADR-091). */
+const sentAt = <T extends { data: Record<string, unknown> }>(body: T, when: Date): T => ({ ...body, timestamp: when.toISOString(), data: { ...body.data, timestamp: Math.floor(when.getTime() / 1000) } });
 
 describe("OpenWA webhook: signature and shape", () => {
   it("accepts only the HMAC of the raw body with the secret", () => {
@@ -178,8 +181,21 @@ describe("OpenWA webhook: a sender addressed by LID (#563)", () => {
     expect(await resolveOpenWaLid(CONFIG, LID, contacts("152823694114987@lid").transport)).toBeNull();
     expect(await resolveOpenWaLid(CONFIG, LID, async () => ({ status: 200, body: "<html>" }))).toBeNull();
     expect(await resolveOpenWaLid(CONFIG, LID, async () => Promise.reject(new Error("timeout")))).toBeNull();
-    // A miss is not kept: the next message asks again.
-    expect(await resolveOpenWaLid(CONFIG, LID, contacts("6287832132821").transport)).toBe("6287832132821");
+    // A miss is kept 60 seconds, so a run of messages does not each wait for OpenWA; then it asks again.
+    const later = contacts("6287832132821");
+    expect(await resolveOpenWaLid(CONFIG, LID, later.transport)).toBeNull();
+    expect(later.calls).toHaveLength(0);
+    expect(await resolveOpenWaLid(CONFIG, LID, later.transport, Date.now() + LID_MISS_TTL_MS + 1)).toBe("6287832132821");
+  });
+
+  it("forgets a resolved LID after 6 hours", async () => {
+    const api = contacts("6287832132821");
+    const t0 = 1_000_000;
+    await resolveOpenWaLid(CONFIG, LID, api.transport, t0);
+    await resolveOpenWaLid(CONFIG, LID, api.transport, t0 + LID_HIT_TTL_MS - 1);
+    expect(api.calls).toHaveLength(1);
+    await resolveOpenWaLid(CONFIG, LID, api.transport, t0 + LID_HIT_TTL_MS);
+    expect(api.calls).toHaveLength(2);
   });
 });
 
@@ -248,7 +264,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     return row.id;
   }
 
-  const send = (body: unknown, signature?: string | null, env: Record<string, string | undefined> = ENV) => {
+  const send = (sent: unknown, signature?: string | null, env: Record<string, string | undefined> = ENV) => {
+    // Bodies with a `data` get the test clock as their time; the unreadable one stays as it is.
+    const body = typeof sent === "object" && sent !== null && "data" in sent && "idempotencyKey" in sent ? sentAt(sent as { data: Record<string, unknown> }, at(200)) : sent;
     const raw = JSON.stringify(body);
     return handleOpenWaInbound(db, { signature: signature === undefined ? sign(raw) : signature, body, raw }, env, at(200));
   };
@@ -297,9 +315,10 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
   it("activates a number WhatsApp addressed by LID, once OpenWA resolves it (#563)", async () => {
     forgetResolvedLids();
     const id = await locked("+6287832132821");
-    const lidSend = (body: unknown, transport: HttpTransport) => {
+    const lidSend = (sent: ReturnType<typeof lidDelivery>, transport: HttpTransport, later = 0) => {
+      const body = sentAt(sent, new Date(at(200).getTime() + later));
       const raw = JSON.stringify(body);
-      return handleOpenWaInbound(db, { signature: sign(raw), body, raw }, ENV, at(200), undefined, transport);
+      return handleOpenWaInbound(db, { signature: sign(raw), body, raw }, ENV, new Date(at(200).getTime() + later), undefined, transport);
     };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     // OpenWA has not learned the mapping yet: stored as today, the LID kept, nothing changed, one trace.
@@ -310,7 +329,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary: the activation keyword from Op
     expect(warn.mock.calls[0][1]).toEqual({ sessionId: SESSION, lid: LID });
     expect(JSON.stringify(warn.mock.calls[0])).not.toContain("AKTIFKAN");
     const api = contacts("6287832132821");
-    expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-2"), api.transport)).toEqual({ status: 200, outcome: "activated" });
+    expect(await lidSend(lidDelivery("AKTIFKAN RINGKASAN", "idem-lid-2"), api.transport, LID_MISS_TTL_MS + 1)).toEqual({ status: 200, outcome: "activated" });
     // A resolved LID leaves no trace.
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();

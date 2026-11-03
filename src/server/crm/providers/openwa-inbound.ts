@@ -60,19 +60,32 @@ export function openWaLidSender(body: unknown): string | null {
   return from && LID.test(from) ? from : null;
 }
 
-/** Resolved LIDs per session for the life of the process; a LID does not change its phone. Only hits are kept. */
-const lidPhones = new Map<string, string>();
+/**
+ * Resolved LIDs per session, kept for the life of the process. A hit is kept 6 hours and a miss 60
+ * seconds, so a run of messages from a LID OpenWA cannot map yet does not make each one wait for the
+ * lookup (ADR-091).
+ */
+const lidPhones = new Map<string, { phone: string | null; until: number }>();
 const MAX_CACHED_LIDS = 5_000;
+export const LID_HIT_TTL_MS = 6 * 3_600_000;
+export const LID_MISS_TTL_MS = 60_000;
+
+function rememberLid(key: string, phone: string | null, now: number): string | null {
+  // Oldest first: a Map keeps insertion order.
+  if (lidPhones.size >= MAX_CACHED_LIDS && !lidPhones.has(key)) lidPhones.delete(lidPhones.keys().next().value!);
+  lidPhones.set(key, { phone, until: now + (phone ? LID_HIT_TTL_MS : LID_MISS_TTL_MS) });
+  return phone;
+}
 
 /**
  * The phone digits behind a LID, asked of OpenWA. Never throws: a failed or empty lookup is null, and
  * the message is then stored as unrecognised with the LID kept in its payload. A throw here would turn
  * the webhook into a 500 and OpenWA would redeliver a message that was already handled.
  */
-export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transport: HttpTransport = fetchTransport(5_000)): Promise<string | null> {
+export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transport: HttpTransport = fetchTransport(5_000), now = Date.now()): Promise<string | null> {
   const key = `${config.sessionId}:${lid}`;
   const cached = lidPhones.get(key);
-  if (cached) return cached;
+  if (cached && cached.until > now) return cached.phone;
   try {
     const response = await transport({
       method: "GET",
@@ -80,22 +93,57 @@ export async function resolveOpenWaLid(config: OpenWaConfig, lid: string, transp
       headers: { "x-api-key": config.apiKey, accept: "application/json" },
       body: null,
     });
-    if (response.status !== 200) return null;
+    if (response.status !== 200) return rememberLid(key, null, now);
     const json: unknown = JSON.parse(response.body);
     const phone = isRecord(json) && typeof json.phone === "string" ? json.phone.replace(/^\+/, "").replace(/@c\.us$/, "") : null;
-    if (!phone || !PHONE_DIGITS.test(phone)) return null;
-    // Oldest first: a Map keeps insertion order.
-    if (lidPhones.size >= MAX_CACHED_LIDS) lidPhones.delete(lidPhones.keys().next().value!);
-    lidPhones.set(key, phone);
-    return phone;
+    return rememberLid(key, phone && PHONE_DIGITS.test(phone) ? phone : null, now);
   } catch {
-    return null;
+    return rememberLid(key, null, now);
   }
 }
 
 /** Empties the LID cache. For tests. */
 export function forgetResolvedLids(): void {
   lidPhones.clear();
+}
+
+/** A non-empty string or number: what a group message carries in `author` or `participant`. */
+const present = (value: unknown) => (typeof value === "string" && value.trim() !== "") || typeof value === "number";
+const TEXT_TYPES = new Set(["text", "chat"]);
+const CHAT_ID = /^[0-9]{8,15}@c\.us$/;
+
+/**
+ * Whether the body is a one-to-one text chat (ADR-091): `chatId` is there and equals `from`, both a
+ * phone (`<digits>@c.us`) or a LID, the type is text, and nothing marks a group (`isGroup`, `author`,
+ * `participant`). Groups, broadcasts, status posts and newsletters end in other suffixes and fail the
+ * first test. ASSUMPTION A2: the group fields are not yet seen on a real OpenWA 0.25.0 group message, so
+ * the group cases in the tests are synthetic. `type` is "text" in the spec and "chat" in production
+ * bodies (tests/wa-stop-reply.test.ts); anything else (image, sticker, voice) is not read.
+ */
+export function openWaDirectTextChat(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.data)) return false;
+  const data = body.data;
+  const from = text(data.from, 64);
+  if (!from || from !== text(data.chatId, 64) || !(CHAT_ID.test(from) || LID.test(from))) return false;
+  if (data.type !== undefined && data.type !== null && !TEXT_TYPES.has(String(data.type).toLowerCase())) return false;
+  return data.isGroup !== true && data.isGroupMsg !== true && !present(data.author) && !present(data.participant);
+}
+
+const toDate = (value: unknown): Date | null => {
+  if (typeof value === "string" && value.trim() && Number.isFinite(Number(value))) return toDate(Number(value));
+  const date = typeof value === "number" && value > 0 ? new Date(value < 1e11 ? value * 1000 : value) : typeof value === "string" ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+
+/**
+ * When the message was sent: `data.timestamp` (unix seconds, or milliseconds when it is that large),
+ * else the body's own `timestamp` (ISO in the fixtures). ASSUMPTION A1: neither is yet proved to be
+ * the message time rather than the delivery time (which a redelivery would change); the age window is
+ * a parameter of the router for that reason. Null when there is none, which the router treats as stale.
+ */
+export function openWaMessageTime(body: unknown): Date | null {
+  if (!isRecord(body)) return null;
+  return toDate(isRecord(body.data) ? body.data.timestamp : undefined) ?? toDate(body.timestamp);
 }
 
 /**

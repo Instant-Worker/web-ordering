@@ -16,14 +16,16 @@ export interface StoppedPromo {
  * does for AKTIFKAN RINGKASAN, and each write stays inside its own merchant. Queued promos are not
  * touched here; the dispatcher checks consent again before each one leaves and suppresses it.
  * Returns the customers whose consent moved; a number with none to withdraw changes nothing.
+ * A reply to a merchant's own number (`onlyMerchantId`, ADR-091) withdraws that merchant only.
  */
-export async function withdrawWhatsAppPromosByReply(trx: CrmTx, phone: string, now: Date): Promise<StoppedPromo[]> {
+export async function withdrawWhatsAppPromosByReply(trx: CrmTx, phone: string, now: Date, onlyMerchantId: string | null = null): Promise<StoppedPromo[]> {
   const granted = await trx
     .selectFrom("crm_identities as i")
     .innerJoin("crm_current_consents as c", (join) => join.onRef("c.customer_id", "=", "i.customer_id").onRef("c.merchant_id", "=", "i.merchant_id"))
     .select(["i.merchant_id", "i.customer_id"])
     .where("i.kind", "=", "phone")
     .where("i.value", "=", phone)
+    .$if(onlyMerchantId !== null, (qb) => qb.where("i.merchant_id", "=", onlyMerchantId!))
     .where("c.channel", "=", "whatsapp")
     .where("c.purpose", "=", "marketing")
     .where("c.granted", "=", true)
@@ -63,13 +65,14 @@ export async function stoppedSenderNames(
  * from a consent row with purpose 'account' and granted = false. A verification code is sent straight to
  * the guest and is never held. Returns the customers whose promo consent moved, as BERHENTI does.
  */
-export async function withdrawAllWhatsAppByReply(trx: CrmTx, phone: string, now: Date): Promise<StoppedPromo[]> {
-  const stopped = await withdrawWhatsAppPromosByReply(trx, phone, now);
+export async function withdrawAllWhatsAppByReply(trx: CrmTx, phone: string, now: Date, onlyMerchantId: string | null = null): Promise<StoppedPromo[]> {
+  const stopped = await withdrawWhatsAppPromosByReply(trx, phone, now, onlyMerchantId);
   const customers = await trx
     .selectFrom("crm_identities as i")
     .select(["i.merchant_id", "i.customer_id"])
     .where("i.kind", "=", "phone")
     .where("i.value", "=", phone)
+    .$if(onlyMerchantId !== null, (qb) => qb.where("i.merchant_id", "=", onlyMerchantId!))
     .orderBy("i.merchant_id")
     .orderBy("i.customer_id")
     .execute();
