@@ -63,6 +63,10 @@ const setup = (status: StorePreviewSetup["status"]): StorePreviewSetup => ({
 
 const CLOSED = "Cabang sedang tutup";
 
+/** A wrapper component, so the layout's `children` stays a child and not a prop. */
+const Tree = ({ status }: { status: StorePreviewSetup["status"] }) =>
+  createElement(StorePreviewLayout, { setup: setup(status) } as Parameters<typeof StorePreviewLayout>[0], createElement("p", null, "form cabang"));
+
 const screen = () => (document.querySelector(".studio-guest-phone")?.textContent ?? "").replace(/\s+/g, " ");
 
 describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
@@ -70,14 +74,11 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    const tree = (status: StorePreviewSetup["status"]) =>
-      createElement(StorePreviewLayout, { setup: setup(status), children: createElement("p", null, "form cabang") });
-
-    act(() => root.render(tree("outside_hours")));
+    act(() => root.render(createElement(Tree, { status: "outside_hours" })));
     expect(screen(), screen()).toContain(CLOSED);
 
     // "Hapus semua jam" disimpan: the page sends the store's new state, open because it has no hours.
-    act(() => root.render(tree("open")));
+    act(() => root.render(createElement(Tree, { status: "open" })));
     expect(screen(), screen()).not.toContain(CLOSED);
 
     act(() => root.unmount());
@@ -88,14 +89,14 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    act(() => root.render(createElement(StorePreviewLayout, { setup: setup("open"), children: createElement("p", null, "form cabang") })));
+    act(() => root.render(createElement(Tree, { status: "open" })));
 
     const libur = [...document.querySelectorAll<HTMLInputElement>("input[name=preview-status]")].find((input) => input.value === "closed_day")!;
     act(() => libur.click());
     expect(screen(), screen()).toContain("Cabang tutup hari ini");
 
     // The page re-renders with the same saved status: the hand-picked one must stay.
-    act(() => root.render(createElement(StorePreviewLayout, { setup: setup("open"), children: createElement("p", null, "form cabang") })));
+    act(() => root.render(createElement(Tree, { status: "open" })));
     expect(screen(), screen()).toContain("Cabang tutup hari ini");
 
     act(() => root.unmount());
