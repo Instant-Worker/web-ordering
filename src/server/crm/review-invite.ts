@@ -71,11 +71,12 @@ export function parseGoogleReviewUrl(raw: string): string {
   }
   const host = url.hostname.toLowerCase();
   const path = url.pathname.toLowerCase();
+  // Each form names a place: a bare host or /maps (a map, a route, a search) is not a review link.
   const isGoogle =
-    host === "g.page" ||
-    host === "maps.app.goo.gl" ||
-    ((host === "www.google.com" || host === "google.com") && (path === "/maps" || path.startsWith("/maps/"))) ||
-    (host === "search.google.com" && path.startsWith("/local/writereview"));
+    (host === "g.page" && path.length > 1) ||
+    (host === "maps.app.goo.gl" && path.length > 1) ||
+    ((host === "www.google.com" || host === "google.com") && (path.startsWith("/maps/place/") || (path === "/maps" && url.searchParams.has("cid")))) ||
+    (host === "search.google.com" && path.startsWith("/local/writereview") && url.searchParams.has("placeid"));
   if (url.protocol !== "https:" || url.username || url.password || url.port || !isGoogle || url.href.length > REVIEW_LINK_MAX) {
     throw new CrmError(REVIEW_LINK_ERROR);
   }
