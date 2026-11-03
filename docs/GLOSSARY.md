@@ -78,6 +78,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
 | counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
 | counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
+| WhatsApp order | pesanan WhatsApp | An order placed from a WhatsApp conversation through the guest order path: `orders.source = 'whatsapp'`, `channel` still `dine_in` or `takeaway`. Paid at the counter first. | `orders` | whatsapp channel |
+| WhatsApp draft | draf pesanan WA | The one open draft per number and branch that a WhatsApp order is built in: ids, quantities and notes, never a price. BENAR confirms only the version the guest read. | `wa_order_drafts` | cart, basket |
+| `wa_inbound` | nomor dari WhatsApp | The origin of a number taken from a WhatsApp message. Not a proven origin: no `verified_at`, no "Poin saya" session, no points or voucher spent. | `orders.customer_phone_origin` | verified number |
 
 ## Integrations
 

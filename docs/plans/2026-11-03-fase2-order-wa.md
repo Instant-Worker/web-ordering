@@ -1,6 +1,6 @@
 # Order lewat WhatsApp dengan agen AI: draf pesanan, validasi server, handoff staf, kuota, dan nomor per merchant (Refs #745)
 
-Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Belum ada kode. ADR: **ADR-090**.
+Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Kode: bagian (a) sudah dikerjakan (PR order WhatsApp bagian a, Refs #764); bagian b sampai e belum. ADR: **ADR-090**.
 
 **Nomor yang dipakai (dicek 3 Nov 2026 di `origin/main`, PR terbuka #758, #760, #761, dan semua cabang `feat/fase2-*`).** `origin/main` (18073b37) berhenti di migrasi 0111 dan ADR-088. `feat/fase2-rekonsiliasi-a` (#758) membawa 0112 dan ADR-089, `feat/fase2-rekonsiliasi-b` menambah 0113. `feat/fase2-crm-wa-a` (#761) membawa 0114, 0115 dan ADR-091; rencana CRM menjatah 0114 sampai 0121. ADR-090 belum ada di cabang mana pun dan memang dicadangkan untuk pekerjaan ini. Rencana ini memakai **ADR-090** dan migrasi **0122 ke atas** (indikatif). Tidak ada issue untuk order WhatsApp; PR ini mengacu #745 karena router-nya dipakai bersama. Tiap PR kode memeriksa ulang `origin/main` dan PR terbuka sebelum memilih nomor. Ketiga ADR menambah baris di ujung `docs/DECISIONS.md`, jadi PR yang masuk belakangan akan konflik di sana; selesaikan dengan menyimpan kedua entri.
 
@@ -203,7 +203,7 @@ Indikatif; PR kode memilih nomor bebas pertama setelah memeriksa ulang `origin/m
 
 | Bagian | Nomor | Isi |
 |---|---|---|
-| a | 0122, 0123 | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
+| a | 0129, 0130 (dikerjakan; nomor b sampai e menyusul setelah cek `origin/main` dan PR terbuka) | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
 | b | 0124 | `wa_order_settings`; `wa_order_conversations`; `wa_order_messages`; `wa_staff_contacts`; antrean pekerjaan percakapan (kolom `run_after`, `claimed_at`, `attempts` pada `wa_order_messages` atau tabel kecil `wa_order_jobs`, diputuskan di PR). |
 | c | 0125 | `wa_ai_quota`, `wa_ai_quota_events`. |
 | d | 0126 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |

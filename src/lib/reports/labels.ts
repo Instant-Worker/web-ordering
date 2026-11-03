@@ -20,6 +20,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   console: "Kasir",
   aggregator: "Ojol",
   pos: "POS",
+  whatsapp: "WhatsApp",
 };
 
 export const channelLabel = (code: string) => CHANNEL_LABELS[code] ?? code;

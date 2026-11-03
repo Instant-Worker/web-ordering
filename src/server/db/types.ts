@@ -2397,6 +2397,25 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface WaOrderDrafts {
+  created_at: Generated<Timestamp>;
+  customer_name: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  lines: Generated<Json>;
+  merchant_id: string;
+  order_channel: string;
+  order_id: string | null;
+  peer: string;
+  quote_hash: string | null;
+  replaces_order_id: string | null;
+  shown_total: Int8 | null;
+  status: Generated<string>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface WebhookEvents {
   error: string | null;
   event_type: string;
@@ -2604,6 +2623,7 @@ export interface DB {
   test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
+  wa_order_drafts: WaOrderDrafts;
   webhook_events: WebhookEvents;
   whatsapp_channels: WhatsappChannels;
   whatsapp_inbound_events: WhatsappInboundEvents;
