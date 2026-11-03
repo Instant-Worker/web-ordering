@@ -346,7 +346,7 @@ export interface NumberEarning {
  * staff have no phone field of their own, so a cashier who is not a summary recipient is not known.
  */
 async function staffNumbers(db: Kysely<DB>, merchantId: string, storeId: string): Promise<Set<string>> {
-  const [store, recipients] = await Promise.all([
+  const [store, recipients, staffPhones] = await Promise.all([
     db.selectFrom("stores").select("phone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
     db
       .selectFrom("owner_summary_recipients as r")
@@ -362,9 +362,28 @@ async function staffNumbers(db: Kysely<DB>, merchantId: string, storeId: string)
         ]),
       )
       .execute(),
+    db
+      .selectFrom("memberships")
+      .select((eb) => [eb.ref("phone").as("phone")])
+      .where("merchant_id", "=", merchantId)
+      .where("is_platform_support", "=", false)
+      .where("status", "=", "active")
+      .where("phone", "is not", null)
+      .where((eb) =>
+        eb.or([
+          eb.not(eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "memberships.id"))),
+          eb.exists(eb.selectFrom("membership_stores as ms").select("ms.store_id").whereRef("ms.membership_id", "=", "memberships.id").where("ms.store_id", "=", storeId)),
+        ]),
+      )
+      .execute(),
   ]);
-  return new Set([store?.phone, ...recipients.map((r) => r.phone)].map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
+  return new Set([
+    store?.phone,
+    ...recipients.map((r) => r.phone),
+    ...staffPhones.map((s) => s.phone),
+  ].map((p) => normalizePhone(p)).filter((p): p is string => p !== null));
 }
+
 
 /**
  * Completed orders that earn (the CRM programme is on) whose number the cashier gave them in the

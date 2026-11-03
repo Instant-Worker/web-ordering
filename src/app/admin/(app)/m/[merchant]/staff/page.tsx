@@ -250,6 +250,18 @@ export default async function StaffPage({ params }: { params: Promise<{ merchant
                             <RoleSelect roles={grantable} value={member.roleId} />
                           </label>
                           <StoreAccessField stores={stores} value={member.storeIds} allowAll={!reach} />
+                          <label className="studio-field">
+                            Nomor HP (opsional)
+                            <input
+                              name="phone"
+                              type="tel"
+                              maxLength={20}
+                              placeholder="+62 812-3456-7890"
+                              defaultValue={member.phone ?? ""}
+                              autoComplete="tel"
+                            />
+                            <p className="studio-hint">Digunakan untuk sinyal anomali perolehan poin. Kosongkan untuk menghapus.</p>
+                          </label>
                           <div className="studio-form-actions">
                             <SubmitButton>Simpan akses</SubmitButton>
                           </div>

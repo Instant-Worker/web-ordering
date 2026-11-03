@@ -37,6 +37,7 @@ export interface StaffMember {
   lastActiveAt: Date | null;
   /** They set an approval PIN for Counter (#158). */
   pinSet: boolean;
+  phone: string | null;
 }
 
 export interface StaffInvite {
@@ -97,6 +98,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
         "ms.status",
         "seen.last_seen_at",
         sql<boolean>`ms.pin_hash IS NOT NULL`.as("pin_set"),
+        sql`ms.phone`.as("phone"),
       ])
       .where("ms.merchant_id", "=", merchantId)
       // Platform admins' support access is not staff (ADR-033).
@@ -122,6 +124,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
       storeIds: own.length ? own.sort() : null,
       lastActiveAt: m.last_seen_at ? new Date(m.last_seen_at as string | Date) : null,
       pinSet: m.pin_set,
+      phone: (m.phone as string | null) ?? null,
     };
   });
 }
@@ -595,7 +598,7 @@ async function lockMember(trx: Transaction<DB>, actor: Actor, r: Reach, membersh
   if (membershipId === actor.membershipId) throw new StaffError("Anda tidak bisa mengubah akses Anda sendiri. Minta pemilik lain.");
   const member = await trx
     .selectFrom("memberships")
-    .select(["id", "role_id", "status"])
+    .select((eb) => ["id", "role_id", "status", eb.ref("phone")])
     .where("id", "=", membershipId)
     .where("merchant_id", "=", actor.merchantId)
     .where("is_platform_support", "=", false)
@@ -637,7 +640,7 @@ export async function updateMember(
   db: Kysely<DB>,
   actor: Actor,
   membershipId: string,
-  input: { roleId: string; storeIds: string[] | null },
+  input: { roleId: string; storeIds: string[] | null; phone?: string | null },
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
     const r = await reach(trx, actor);
@@ -645,7 +648,21 @@ export async function updateMember(
     const role = await lockRole(trx, actor, input.roleId);
     assertWithin(r, await rolePermissions(trx, role.id), "Anda tidak bisa memberi peran dengan izin yang tidak Anda punya.");
     const storeIds = await checkStores(trx, actor, r, input.storeIds);
-    await trx.updateTable("memberships").set({ role_id: role.id }).where("id", "=", member.id).execute();
+    // Handle phone update
+    const { normalizePhone } = await import("@/lib/contact");
+    const phone = input.phone ?? undefined;
+    let normalizedPhone: string | null | undefined = undefined;
+    if (phone !== undefined) {
+      normalizedPhone = normalizePhone(phone);
+      if (phone && !normalizedPhone) {
+        throw new StaffError("Nomor HP tidak valid.");
+      }
+    }
+    const updateData: { role_id: string; phone?: string | null } = { role_id: role.id };
+    if (normalizedPhone !== undefined) {
+      updateData.phone = normalizedPhone;
+    }
+    await trx.updateTable("memberships").set(updateData).where("id", "=", member.id).execute();
     await replaceMemberStores(trx, actor.merchantId, member.id, storeIds);
     // A narrower role or fewer stores takes effect on the cashier at once.
     await trx
@@ -659,8 +676,8 @@ export async function updateMember(
       actor,
       "memberships",
       member.id,
-      { role_id: member.role_id, store_ids: member.storeIds },
-      { role_id: role.id, store_ids: storeIds },
+      { role_id: member.role_id, store_ids: member.storeIds, phone: member.phone },
+      { role_id: role.id, store_ids: storeIds, phone: normalizedPhone ?? member.phone },
     );
   });
 }
