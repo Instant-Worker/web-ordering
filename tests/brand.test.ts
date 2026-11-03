@@ -336,3 +336,61 @@ describe.skipIf(!testDatabaseUrl)("brand against PostgreSQL", () => {
     expect(page!.tenant.brand?.coverUrl).toMatch(/^https:\/\/files\.test\//);
   });
 });
+
+describe("receipt logo dithering (issue #410)", () => {
+  // Orange circle (#d89245, luminance ~160) on white - should not disappear
+  const orangeOnWhite = async () =>
+    new Uint8Array(await sharp({
+      create: { width: 800, height: 300, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 1 } }
+    })
+    .composite([{
+      input: await sharp({ create: { width: 200, height: 200, channels: 4, background: { r: 216, g: 146, b: 69, alpha: 1 } } }).png().toBuffer(),
+      gravity: "centre"
+    }])
+    .png().toBuffer());
+
+  // Red background (#c83c3c) with blue text (#1e1ec8) - should not become solid black
+  const redBlue = async () =>
+    new Uint8Array(await sharp({
+      create: { width: 800, height: 300, channels: 4, background: { r: 200, g: 60, b: 60, alpha: 1 } }
+    })
+    .composite([{
+      input: await sharp({ create: { width: 400, height: 100, channels: 4, background: { r: 30, g: 30, b: 200, alpha: 1 } } }).png().toBuffer(),
+      gravity: "centre"
+    }])
+    .png().toBuffer());
+
+  it("preserves medium-brightness colours (orange circle) instead of losing them to fixed threshold", async () => {
+    const out = await processBrandImage(await orangeOnWhite(), "receipt");
+    expect(out.contentType).toBe("image/png");
+    expect(out.width).toBeLessThanOrEqual(RECEIPT_LOGO_WIDTH);
+    const { data, info } = await sharp(out.body).greyscale().raw().toBuffer({ resolveWithObject: true });
+    // Should have both black and white pixels (not all white)
+    const unique = new Set(data);
+    expect(unique.size).toBeLessThanOrEqual(2);
+    expect(unique.has(0)).toBe(true);  // has black pixels
+    expect(unique.has(255)).toBe(true); // has white pixels
+    // Orange circle should produce some black pixels (not disappear)
+    const blackRatio = [...data].filter(v => v === 0).length / data.length;
+    expect(blackRatio).toBeGreaterThan(0.01); // at least 1% black
+    expect(blackRatio).toBeLessThan(0.99); // not all black
+    expect(info.height).toBeLessThanOrEqual(160);
+  });
+
+  it("preserves contrast in red/blue logo instead of becoming solid black", async () => {
+    const out = await processBrandImage(await redBlue(), "receipt");
+    expect(out.contentType).toBe("image/png");
+    expect(out.width).toBeLessThanOrEqual(RECEIPT_LOGO_WIDTH);
+    const { data, info } = await sharp(out.body).greyscale().raw().toBuffer({ resolveWithObject: true });
+    // Should have both black and white pixels (not all black)
+    const unique = new Set(data);
+    expect(unique.size).toBeLessThanOrEqual(2);
+    expect(unique.has(0)).toBe(true);  // has black pixels
+    expect(unique.has(255)).toBe(true); // has white pixels
+    // Should not be solid black
+    const blackRatio = [...data].filter(v => v === 0).length / data.length;
+    expect(blackRatio).toBeGreaterThan(0.01);
+    expect(blackRatio).toBeLessThan(0.99);
+    expect(info.height).toBeLessThanOrEqual(160);
+  });
+});
