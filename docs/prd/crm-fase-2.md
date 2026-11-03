@@ -1,0 +1,508 @@
+# PRD Servana CRM, Fase 2: tahap 4 sampai 7
+
+*Diperbarui 3 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
+
+## 1. Ringkasan
+
+CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Pekerjaan sekarang ada di enam PR terbuka: #761 (review APPROVED), #769 dan #765 (review diminta ulang, `do-not-merge`), #768 dan #778 (APPROVED, `do-not-merge` sampai QA smoke), dan #779 (dokumen riset). PR rekonsiliasi #758 ada di PRD ordering. Uji email dan WhatsApp nyata menunggu 5 Nov 2026.
+
+## 2. Tujuan dan hasil yang diukur
+
+Tamu bisa mengecek poin dan menukar hadiah lewat WhatsApp, merchant mendapat ulasan Google tanpa melanggar kebijakan, dan semua pesan keluar melewati satu pintu dengan pengaman anti-blokir.
+
+| Metrik | Cara ukur |
+| --- | --- |
+| Order WhatsApp dan CRM lewat WA tidak memicu blokir nomor | Tingkat gagal kirim dan jeda otomatis |
+| Ajakan ulasan terkirim per bulan | Kartu "Ulasan Google" di Penilaian tamu |
+| Tamu yang menukar hadiah lewat WhatsApp | Tabel `crm_wa_redeem_codes` (setelah bagian d) |
+
+## 3. Persona
+
+| Persona | Kebutuhan |
+| --- | --- |
+| Owner kafe atau resto kecil | Tidak paham CRM; setiap tugas paling banyak 5 klik. Menginginkan win-back otomatis (78 persen), struk WA (78), tukar poin di kasir (73), ulasan Google (69), saran AI (68); kartu stempel 84 persen untuk kafe kecil (semua angka dari riset 1000 persona **simulasi**). |
+| Manajer toko | Melihat pelanggan cabangnya dengan HP dan email disamarkan. |
+| Kasir | Mencari pelanggan dan menukar poin atau voucher dengan bukti nomor. |
+| Tamu | Mengumpulkan poin dan stempel lewat nomor HP; memberi izin promo; bisa berhenti kapan saja. |
+| Operator Servana | Membuat sesi OpenWA, mereset kuota AI. |
+
+## 4. Ruang lingkup
+
+**Termasuk**
+
+- CRM lewat WhatsApp (POIN, STEMPEL, VOUCHER, TUKAR, YA, BANTUAN, BERHENTI).
+- Saluran WhatsApp per merchant dan `chooseSender`.
+- Ajakan ulasan Google Langkah 1; riset Langkah 2.
+- Sisa promo email dan kanal ganda, undangan staf lewat email.
+
+**Tidak termasuk**
+
+- Referral, membership berbayar, gift card, saldo (minat di bawah 10 sampai 16 persen, saldo butuh izin BI).
+- Memakai poin atau voucher lewat pesanan WhatsApp.
+- Berbagi poin antar brand atau waralaba (Fase 3, butuh keputusan owner).
+
+## 5. Keputusan yang berlaku
+
+| Tanggal | Keputusan | Dari |
+| --- | --- | --- |
+| 3 Nov | Pesan masuk dari sebuah nomor tidak membuktikan pengirim; POIN, STEMPEL, VOUCHER, TUKAR tetap jalan dengan balasan hanya ke nomor yang sama (ADR-091). | PM CRM dan PM ordering |
+| 3 Nov | Nomor merchant terputus: semua pesan keluar termasuk promo lewat nomor Servana; kuota 200 per hari dibagi bergiliran antar toko dan tetap 200. | Owner |
+| 3 Nov | BERHENTI di nomor Servana mencabut izin promo dari semua toko dalam 30 hari. | Owner |
+| 3 Nov | Ajakan ulasan: semua tamu yang menilai (bukan hanya 4 sampai 5); pilihan 4 sampai 5 tetap ada dengan peringatan. | Owner |
+| 3 Nov | Merchant memindai QR sendiri di Studio untuk menyambungkan nomor; kuota AI 5.000 per bulan. | Owner |
+| 3 Nov | Rekonsiliasi hanya QRIS lewat Midtrans; payment gateway belum disetujui sehingga bagian PG diparkir. | Owner |
+| 21 Okt | WhatsApp hanya lewat OpenWA; kode Qontak dan Meta dihapus. | Owner |
+| 3 Nov | Uji email tunggu 5 Nov 09:00 WIB; penerima uji jamalbhr@gmail.com, WhatsApp 087832132821. | Owner |
+
+## 6. Matriks progres per fitur
+
+Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ada** (artefak ada di main), **Ada di PR** (ada tetapi PR belum merge), **Sebagian**, **Berjalan** (sedang dikerjakan), **Belum**, **Ditunda** (sengaja diparkir, ada syaratnya), **N/A**. Jangan menulis status tanpa bukti: nomor PR, nama berkas tes, atau nama laporan QA.
+
+| ID | Fitur | Status | Kode | Unit | E2E | QA | Desain | Prod |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| CRM2-01 | CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | N/A | Belum |
+| CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
+| CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
+| CRM2-07 | Ulasan Google, Langkah 2: tampil dan balas di Penilaian tamu (#746) | Ditunda | Belum | Belum | Belum | Belum | Sebagian | Belum |
+| CRM2-08 | "WhatsApp dan email" di saran harian dan form kampanye (#737, #756) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Selesai | Belum |
+| CRM2-09 | Undangan staf lewat email (#630 bagian c) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Sebagian | Belum |
+| CRM2-10 | Penghapusan data pelanggan: penanda hapus dan nomor mentah di pesanan (#748, #754) | Belum | Belum | Belum | Belum | Belum | N/A | Belum |
+| CRM2-11 | Satu profil semua kanal (tahap 7, C9) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+
+## 7. Desain di Figcraft
+
+Semua desain aktif ada di Figcraft: https://figcraft.instantserver.dev/ (menu File > Join live session, tempel tautan halaman). Satu file per halaman kanvas; tiap papan adalah satu frame bernama "Judul papan". Tautan hanya-lihat per halaman memuat token, jadi **tidak ditulis di repo**: lihat `/mnt/project-files/servana-design/figcraft-tautan.md` atau salinan PRD ini di `/mnt/project-files/servana-prd/prd/`, yang memuat tautan lengkap. Kanvas Claude lama (arsip, tetap ada sampai owner setuju) memuat papan yang sama.
+
+**Halaman «Fase 2»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus | CRM2-02 |
+| WhatsApp tamu: cek poin dan voucher | CRM2-03 |
+| WhatsApp tamu: kata tak dikenal, batas, saklar mati, diabaikan | CRM2-03 |
+| Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan | CRM2-03 |
+| WhatsApp tamu: tukar hadiah, YA, BANTUAN | CRM2-04 |
+| WhatsApp tamu: voucher, tukar lanjutan, kasus khusus | CRM2-04 |
+| Counter: cari nomor HP, lihat kode tukar aktif, pakai | CRM2-04 |
+| WhatsApp tamu: tukar hadiah, YA, BANTUAN | CRM2-05 |
+| Studio HP: Penilaian tamu, kartu Ulasan Google dan kolom Ajakan ulasan | CRM2-06 |
+| Studio desktop: Penilaian tamu dengan Ulasan Google dan Ajakan ulasan | CRM2-06 |
+| Studio HP: tamu minta staf | CRM2-09 |
+
+Tautan hanya-lihat: `{{FIG:Fase 2}}`
+
+**Halaman «Email & WA»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| OpenWA: kirim promo bertahap dan aman | CRM2-02 |
+| Email: satu layout, warna brand merchant | CRM2-08 |
+
+Tautan hanya-lihat: `{{FIG:Email & WA}}`
+
+**Halaman «CRM»**
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| RANCANGAN LANGKAH 2, BELUM DIBANGUN: ulasan Google + draf balasan AI | CRM2-07 |
+| CRM HP: Kirim promo satu layar | CRM2-08 |
+| CRM HP: Ringkasan + saran siap kirim | CRM2-08 |
+
+Tautan hanya-lihat: `{{FIG:CRM}}`
+
+## 8. Rincian per fitur
+
+### CRM2-01. CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk
+
+**Tujuan.** Pesan masuk OpenWA masuk lewat satu router yang aman: saluran per sesi, umur maksimal 5 menit, dedupe, jatah laju, BERHENTI hanya berlaku di saluran yang benar.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR terbuka, review APPROVED |
+| Progres kode | Sebagian | PR #761 (Refs #745), label `review:approved`: tabel `whatsapp_channels`, `resolveChannel`, router `inbound/router.ts`, `wa-stop.ts`; migrasi 0114 dan 0115; ADR-091. Rencana #760 merged. |
+| Unit test | Ada di PR | `tests/whatsapp-router.test.ts` (14 tes); suite penuh 3.941 lulus; guard dirusak dan terbukti gagal. |
+| Automation / E2E | Belum | Tidak ada. Webhook diuji lewat HMAC sintetis, bukan OpenWA nyata. |
+| QA manual | Sebagian | Smoke #761 (`servana-qa/laporan/smoke-761.md`): 177 dari 177 pemeriksaan lulus. Batas bukti: fixture OpenWA asli (grup, `session.status`, LID) belum ada; bentuk itu sintetis (asumsi A1, A2, A4, A5 ADR-091); kriteria 10 belum terbukti. STU-19: 64 kasus. |
+| Desain (Figcraft) | N/A | Tanpa UI baru. |
+| Deploy dan uji prod | Belum | Belum merge. |
+| Dokumen | Selesai | `docs/plans/2026-11-03-fase2-crm-wa.md`, ADR-091, `servana-crm/06-spesifikasi-fase2-crm.md` |
+
+**Keputusan dan aturan produk**
+
+- Pesan masuk dari sebuah nomor **tidak** membuktikan pengirim (ADR-091, PM ordering dan PM CRM 3 Nov): CRM lewat WA hanya membaca dan membuat kode tukar; poin dipotong hanya saat kode dipakai di Counter.
+- BERHENTI/AKTIFKAN di saluran milik merchant hanya berlaku untuk merchant itu. Di nomor Servana bersama BERHENTI mencabut izin promo dari semua toko dalam 30 hari (owner).
+
+**Risiko**
+
+- Menyentuh jalur BERHENTI dan izin tamu.
+- `docs/DECISIONS.md` bentrok dengan PR lain; selesaikan dengan merge main.
+
+**Pertanyaan terbuka**
+
+- Fixture asli OpenWA dari Hermes (#168).
+
+**Langkah berikutnya**
+
+- Merge setelah CI hijau dan Hermes APPROVED di head terbaru (sekarang approved). Lalu PR #769 mengikuti.
+
+**Pemilik.** Engineering; PM CRM.
+
+### CRM2-02. CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim
+
+**Tujuan.** Satu pintu keluar untuk semua pesan WhatsApp: nomor merchant bila tersambung, kalau tidak nomor Servana, dengan penjaga anti-blokir per nomor.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR terbuka, review diminta ulang |
+| Progres kode | Sebagian | PR #769 (Refs #745), labels `review:re-requested` dan `do-not-merge`: `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Diff sementara memuat commit #761. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Unit test | Ada di PR | `tests/wa-choose-sender.test.ts` (12 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
+| Automation / E2E | Belum | Tidak ada. |
+| QA manual | Belum | Belum ada smoke #769. STU-19 menunggu. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus; «Email & WA» / OpenWA: kirim promo bertahap dan aman |
+| Deploy dan uji prod | Belum | Belum merge. |
+| Dokumen | Selesai | ADR-091 (catatan bagian b), rencana #760 |
+
+**Keputusan dan aturan produk**
+
+- Nomor merchant terputus: semua pesan keluar termasuk promo lewat nomor Servana, tidak ditahan; label "Sementara dikirim lewat nomor Servana" di Studio (owner 3 Nov).
+- Anti-blokir per nomor: 200 per hari dengan pemanasan 30, 100, 200; 09.00 sampai 20.00; jeda acak 30 sampai 90 detik; OTP, struk, dan pesan akun didahulukan dan tidak dihitung. Kuota Servana dibagi bergiliran per merchant.
+- Jeda otomatis di nomor merchant menahan promo merchant itu; pesan transaksi tetap keluar.
+
+**Risiko**
+
+- Menyentuh `src/server/order/loyalty.ts` (satu baris panggilan, jalur berisiko).
+- Penyegaran status saluran dari OpenWA belum ada; `activation.ts` masih membaca env.
+
+**Langkah berikutnya**
+
+- Merge #761 dulu, perbarui #769 dari main, lepas `do-not-merge` setelah QA smoke, tunggu Hermes APPROVED di head terbaru.
+
+**Pemilik.** Engineering.
+
+### CRM2-03. CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar
+
+**Tujuan.** Tamu mengecek poin, stempel, dan voucher lewat WhatsApp; kata tak dikenal dibalas sekali per 24 jam dengan daftar kata kunci.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu #761 dan #769 |
+| Progres kode | Belum | Migrasi indikatif 0119 (`whatsapp_chat_states`, `crm_programs.wa_replies_on`); `replies.ts`; batas 300 per hari; `merchantsToStop`. **Jalur auth dan poin: perlu persetujuan owner.** |
+| Unit test | Belum | Kriteria 1, 2, 3, 7, 8, 9, 11, 12 di rencana. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | STU-19: 64 kasus, menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: cek poin dan voucher (POIN); «Fase 2» / WhatsApp tamu: kata tak dikenal, batas, saklar mati, diabaikan; «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #760, `servana-design/pesan/teks-balasan-wa.md`, `servana-crm/fase2-jawaban-qa.md` |
+
+**Keputusan dan aturan produk**
+
+- Balasan hanya ke nomor yang sama; berisi nama depan, poin atau stempel, voucher aktif.
+- Maksimal 6 pesan per menit per pengirim; keluarga BERHENTI dikecualikan dari batas.
+
+**Risiko**
+
+- Privasi: jangan bocorkan saldo ke nomor lain (tes penjaga privasi diperluas).
+
+**Langkah berikutnya**
+
+- Mulai sesudah #769 merge.
+
+**Pemilik.** Engineering; PM CRM.
+
+### CRM2-04. CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter
+
+**Tujuan.** Tamu menukar hadiah lewat WhatsApp menjadi kode tukar yang dipakai kasir tanpa mengetik kode.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian c |
+| Progres kode | Belum | Migrasi indikatif 0120 dan 0121 (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`). **Jalur uang dan poin.** |
+| Unit test | Belum | Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | STU-19, menunggu kode. |
+| Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: tukar hadiah, YA, BANTUAN; «Fase 2» / WhatsApp tamu: voucher, tukar lanjutan, kasus khusus; «Fase 2» / Counter: cari nomor HP, lihat kode tukar aktif, pakai (tanpa mengetik kode) |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #760 |
+
+**Keputusan dan aturan produk**
+
+- Poin tidak berubah saat kode dibuat; berkurang sekali saat kode dipakai di Counter.
+
+**Risiko**
+
+- Saldo berubah di tengah jalan; idempotensi.
+
+**Langkah berikutnya**
+
+- Sesudah bagian c.
+
+**Pemilik.** Engineering.
+
+### CRM2-05. CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk
+
+**Tujuan.** Izin promo lewat balasan "YA" pada struk WhatsApp.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu bagian c |
+| Progres kode | Belum | Migrasi indikatif `crm_messages.consent_ask`, `crm_consents.channel_id`, `message_id`; baris di tiga jenis struk. |
+| Unit test | Belum | Kriteria 6: YA 20 jam sesudah struk tercatat dengan id struk; tanpa struk atau lewat 24 jam dibalas BANTUAN; nomor penerima salah tidak mencatat. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | STU-19. |
+| Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: tukar hadiah, YA, BANTUAN |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Rencana #760 |
+
+**Keputusan dan aturan produk**
+
+- Struk tidak memuat promo; ajakan izin hanya sebagai baris "Balas YA" sesuai keputusan PM.
+
+**Risiko**
+
+- Dua merchant dengan struk berdekatan: jangan menebak.
+
+**Langkah berikutnya**
+
+- Sesudah bagian c.
+
+**Pemilik.** Engineering.
+
+### CRM2-06. Ajakan ulasan Google Maps, Langkah 1 (#406)
+
+**Tujuan.** Tamu yang menilai pesanan diajak mengulas di Google Maps lewat WhatsApp, melalui antrean pesan CRM yang sama (izin promo, batas 7 hari, jam 09.00 sampai 20.00).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR terbuka, review APPROVED, menunggu QA smoke |
+| Progres kode | Sebagian | PR #778 (Closes #406), labels `review:approved` dan `do-not-merge`: migrasi 0128 (`crm_review_settings`, `crm_review_links`, `crm_review_invites`), `src/server/crm/review-invite.ts`, kartu Studio, ADR-094. Rencana `docs/plans/2026-11-03-ulasan-google.md`. |
+| Unit test | Ada di PR | `tests/crm-review-invite.test.ts` (32 tes, PostgreSQL lokal, pengirim palsu); `telemetry`, `guest-feedback`, `form-fields`, `db-migrations`, `crm-cron` lulus. |
+| Automation / E2E | Belum | Tidak ada. |
+| QA manual | Belum | STU-20: 38 kasus tertulis, belum dijalankan. Smoke #778 belum ada. |
+| Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: Penilaian tamu, kartu Ulasan Google dan kolom Ajakan ulasan; «Fase 2» / Studio desktop: Penilaian tamu dengan Ulasan Google dan Ajakan ulasan |
+| Deploy dan uji prod | Belum | Belum merge. Tidak ada WhatsApp atau email nyata sebelum 5 Nov 2026. |
+| Dokumen | Selesai | ADR-094, rencana ulasan, `servana-crm/03-tambahan-dari-riset.md` |
+
+**Keputusan dan aturan produk**
+
+- Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
+- Satu ajakan per pesanan, satu per tamu per cabang per 90 hari, hangus bila belum terkirim 24 jam setelah penilaian, batal bila BERHENTI. Teks tanpa hadiah, diskon, atau imbalan.
+- Penilaian rendah (1 sampai 3) tetap masuk "Perlu ditindak".
+
+**Risiko**
+
+- Kebijakan Google soal solisitasi selektif.
+- "Kirim tes" dan "Ubah teks" ditunda sampai `chooseSender` (#769) merge.
+
+**Pertanyaan terbuka**
+
+- PM CRM: apakah "Kirim tes" dan "Ubah teks" menyusul setelah #769.
+- Menyatukan link per cabang dan `public_review_url` (ADR-041) sebagai tindak lanjut.
+
+**Langkah berikutnya**
+
+- QA smoke 15 sampai 20 menit di build lokal, lepas `do-not-merge`, merge saat CI hijau dan Hermes APPROVED.
+
+**Pemilik.** Engineering; PM CRM.
+
+### CRM2-07. Ulasan Google, Langkah 2: tampil dan balas di Penilaian tamu (#746)
+
+**Tujuan.** Ulasan Google tampil dan bisa dibalas dari Studio dengan draf balasan AI yang selalu ditinjau owner.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Ditunda | Riset selesai, rekomendasi: tunda |
+| Progres kode | Belum | Tidak ada kode integrasi. PR #779 (Refs #746, dokumen) terbuka dengan `do-not-merge`: `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`. |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | «CRM» / RANCANGAN LANGKAH 2, BELUM DIBANGUN: ulasan Google + draf balasan AI (RANCANGAN, belum dibangun) |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | Riset di PR #779 (sumber Google dibaca 3 Nov 2026) |
+
+**Keputusan dan aturan produk**
+
+- Rekomendasi riset: tunda Langkah 2, pertahankan Langkah 1.
+- Akses API harus disetujui Google per proyek; balasan otomatis dilarang tanpa persetujuan khusus; isi ulasan hanya boleh disimpan sementara (30 hari).
+
+**Risiko**
+
+- Semua yang belum terbukti ditandai ASUMSI; kuota ulasan tidak tercantum di halaman batas Google.
+
+**Pertanyaan terbuka**
+
+- PM CRM menyetujui atau menolak rekomendasi secara tertulis di #746.
+
+**Langkah berikutnya**
+
+- Tunggu keputusan PM CRM; baca ulang sumber sebelum membuat rencana kode.
+
+**Pemilik.** PM CRM (keputusan).
+
+### CRM2-08. "WhatsApp dan email" di saran harian dan form kampanye (#737, #756)
+
+**Tujuan.** Sisa #540: saran harian dan form kampanye bisa mengirim lewat dua kanal; pratinjau tanpa penerima diganti catatan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR terbuka, review APPROVED, menunggu QA |
+| Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), labels `review:approved` dan `do-not-merge`: `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
+| Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (9, DB nyata), `crm-promo-remaining-dom.test.ts` (10); suite penuh 3.945 lulus. |
+| Automation / E2E | Belum | Tidak ada. |
+| QA manual | Sebagian | Smoke #768: LULUS, 3 temuan kecil (T2, T3 area sentuh dan fokus di 390 px). Pengiriman email nyata baru boleh diuji sesudah 5 Nov. |
+| Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «CRM» / CRM HP: Ringkasan + saran siap kirim; «Email & WA» / Email: satu layout, warna brand merchant |
+| Deploy dan uji prod | Belum | Belum merge. Fondasi #736 sudah di prod: `uji-prod-736.md` LULUS dengan batas (kanal email 0 pada data uji). |
+| Dokumen | Selesai | ADR-088, ADR-093, `docs/plans/2026-11-03-737-promo-sisa.md` |
+
+**Keputusan dan aturan produk**
+
+- Satu promo dihitung sekali untuk batas 1 per 7 hari, satu voucher untuk dua kanal, hasil jujur per kanal.
+- Lift tetap satu kelompok pembanding, tidak dipecah per kanal; PM CRM boleh membuka lagi.
+
+**Risiko**
+
+- Kanal ganda memperbesar risiko salah hitung penerima.
+
+**Pertanyaan terbuka**
+
+- Lift per kanal: PM CRM (#737 `needs-decision`).
+
+**Langkah berikutnya**
+
+- Perbaiki T2, T3 bila Hermes meminta, lepas `do-not-merge`, merge.
+
+**Pemilik.** Engineering; PM CRM.
+
+### CRM2-09. Undangan staf lewat email (#630 bagian c)
+
+**Tujuan.** Pengundang tahu apakah email undangan terkirim; email bermerek, tombol "Terima undangan", idempoten per tautan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR terbuka, review diminta ulang |
+| Progres kode | Sebagian | PR #765 (Closes #630), labels `review:re-requested` dan `do-not-merge`: migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
+| Unit test | Ada di PR | `tests/staff-invite-email-630.test.ts` (N1 sampai N8, PostgreSQL), `invite-link-words-630c.test.ts`. |
+| Automation / E2E | Belum | Tidak ada. |
+| QA manual | Sebagian | Smoke #765: LULUS tanpa bug pemblokir; 3 temuan kecil (F1 sampai F3, teks atau chip saat email `off`). |
+| Desain (Figcraft) | Sebagian | «Fase 2» / Studio HP: tamu minta staf (papan itu untuk kartu tamu minta staf; layar undangan staf memakai pola Studio yang ada) |
+| Deploy dan uji prod | Belum | Uji email nyata hanya setelah 5 Nov 2026, hanya ke alamat uji owner; butuh `CRM_UNSUBSCRIBE_SECRET`/Resend dan `STUDIO_BASE_URL` https di Coolify. |
+| Dokumen | Selesai | ADR-092 |
+
+**Keputusan dan aturan produk**
+
+- Token sekali pakai, kedaluwarsa 7 hari, hanya hash tersimpan. Tanpa pengirim atau alamat https publik: tidak ada email, hasil `off`, tautan tetap tampil. Undangan tidak pernah gagal karena email.
+
+**Risiko**
+
+- Email transaksional tidak boleh lewat jalur CRM promo.
+
+**Langkah berikutnya**
+
+- Selesaikan temuan F1 sampai F3, QA, merge; uji email nyata 5 Nov 09:00 WIB.
+
+**Pemilik.** Engineering.
+
+### CRM2-10. Penghapusan data pelanggan: penanda hapus dan nomor mentah di pesanan (#748, #754)
+
+**Tujuan.** Memutuskan bagaimana penanda hapus bisa dicabut dan nomor mentah di pesanan diperlakukan.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu keputusan |
+| Progres kode | Belum | PR #767 (hash bergaram nomor yang dihapus) ditutup tanpa merge. Issue #748 dan #754 berlabel `needs-decision`. |
+| Unit test | Belum | Ada `crm-erase-panel-dom`, `crm-erased-guest-624` untuk perilaku sekarang. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | N/A | - |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | Issue #748, #754 |
+
+**Keputusan dan aturan produk**
+
+- Sekarang: data tamu yang dihapus menyisakan penanda berisi hash nomor; pesanan lama tidak menghidupkan profil lagi.
+
+**Risiko**
+
+- UU PDP: hak hapus vs jejak audit.
+
+**Pertanyaan terbuka**
+
+- Jawaban user atas #748 (belum ada).
+
+**Langkah berikutnya**
+
+- Tunggu keputusan user.
+
+**Pemilik.** User/PM CRM.
+
+### CRM2-11. Satu profil semua kanal (tahap 7, C9)
+
+**Tujuan.** Pesanan dari ESB atau POS lain masuk CRM sehingga satu pelanggan satu profil.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Belum | Menunggu ESB asli |
+| Progres kode | Belum | Issue #62 (ESB masih fake, butuh dokumen API OMS). |
+| Unit test | Belum | - |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Belum | - |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | `servana-crm/05-roadmap-crm.md` |
+
+**Risiko**
+
+- Tidak boleh menebak endpoint ESB.
+
+**Pertanyaan terbuka**
+
+- Dokumen API ESB dari owner.
+
+**Langkah berikutnya**
+
+- Tunggu #62.
+
+**Pemilik.** Engineering/INTEGRASI.
+
+## 9. Risiko lintas fitur
+
+| Risiko | Mitigasi |
+| --- | --- |
+| Nomor WhatsApp diblokir (OpenWA tidak resmi) | ADR-071, `chooseSender`, batas per nomor, kuota bergiliran |
+| Bentuk pesan masuk OpenWA asli berbeda dari asumsi (grup, LID, `session.status`) | Minta fixture asli dari Hermes sebelum klaim kriteria 10 |
+| BERHENTI di nomor bersama mencabut izin terlalu luas | Himpunan sempit dibangun di bagian c; sementara perilaku lama berlaku |
+| Kebijakan Google soal ajakan ulasan selektif | Bawaan "semua tamu"; peringatan di pilihan 4 sampai 5 |
+| `docs/DECISIONS.md` dan ROADMAP bentrok antar PR | Merge main sebelum tiap push; urutan merge #761 > #769 |
+| Nomor migrasi dan ADR bentrok | Lihat daftar di PRD Ordering Fase 2 bagian 9 |
+
+## 10. Pertanyaan terbuka
+
+| Pertanyaan | Siapa |
+| --- | --- |
+| Google review: undang semua atau 4 sampai 5 bintang (dijawab owner 3 Nov: semua); Langkah 2 ditunda? | PM CRM |
+| Berbagi poin antar brand | Owner, PM CRM |
+| #748 dan #754 (penghapusan data) | User |
+| #756 minor (selesai di PR #768) | PM CRM |
+| CRM-via-WA bagian c menyentuh jalur auth dan poin: perlu persetujuan owner | Owner |
+| Hasil tes API sesi sementara OpenWA dan pesan masuk (Hermes #168) | Hermes |
+
+## Cara memperbarui dokumen ini (untuk Hermes, Codex, Claude, dan agent lain)
+
+1. **Saat memulai** sebuah fitur: ubah baris "Status keseluruhan" menjadi Berjalan, isi nomor issue dan PR di "Progres kode".
+2. **Saat PR dibuka**: isi sel "Unit test" dengan nama berkas tes yang ikut PR dan sel "Automation / E2E" bila ada spec.
+3. **Saat PR merge**: ubah "Progres kode" menjadi Selesai dengan nomor PR, migrasi, dan ADR; pindahkan "Langkah berikutnya" ke QA.
+4. **Saat QA selesai**: isi "QA manual" dengan nama laporan di `servana-qa/laporan/` dan hasil (lulus, gagal, tidak teruji).
+5. **Saat deploy dan uji prod**: isi "Deploy dan uji prod".
+6. **Saat desain berubah**: perbarui "Desain (Figcraft)" dengan nama halaman dan frame. Papan baru dibuat langsung di Figcraft.
+7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
+8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
+
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+
+## Riwayat perubahan
+
+| Tanggal | Perubahan |
+| --- | --- |
+| 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

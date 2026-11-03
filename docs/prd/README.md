@@ -1,0 +1,29 @@
+# PRD Servana
+
+PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent (Hermes, Codex, Claude). `docs/ROADMAP.md` tetap satu tempat untuk peta semua fase, keputusan, dan nomor ADR; PRD di sini memuat rincian per fitur. Keduanya diperbarui bersama pada setiap progres atau keputusan.
+
+## Daftar
+
+| Berkas | Isi | Status fase |
+| --- | --- | --- |
+| [ordering-fase-2.md](ordering-fase-2.md) | Rekonsiliasi QRIS, order WhatsApp dengan agen AI, edit massal, tema, PB1 | Berjalan sejak 3 Nov 2026 |
+| [crm-fase-2.md](crm-fase-2.md) | CRM lewat WhatsApp, `chooseSender`, ulasan Google, kanal ganda, undangan staf lewat email | Berjalan |
+| [ordering-fase-1.md](ordering-fase-1.md) | Resep, laba rugi, anomali, ringkasan WA, bayar di kasir, PIN manajer, onboarding, cabang; daftar sebelum peluncuran | Hampir selesai |
+| [crm-fase-1.md](crm-fase-1.md) | CRM 5 tab, struk WA, kasir cari pelanggan, stempel, OpenWA, email | Selesai, tinggal uji email dan prod |
+| [ordering-fase-0.md](ordering-fase-0.md) | Fondasi Order, Studio, Counter, pembayaran, ESB | Selesai |
+
+Fase 3 (jaringan besar) belum punya PRD; peta awalnya ada di `docs/ROADMAP.md` bagian 8.
+
+## Isi setiap PRD
+
+1. Ringkasan, 2. Tujuan dan metrik, 3. Persona, 4. Ruang lingkup (termasuk dan tidak), 5. Keputusan yang berlaku, 6. Matriks progres per fitur, 7. Desain di Figcraft, 8. Rincian per fitur, 9 dan seterusnya: risiko dan pertanyaan terbuka, lalu cara memperbarui dan riwayat perubahan.
+
+Tiap fitur punya satu kartu dengan ID tetap (`ORD2-01`, `CRM1-03`, dst.) dan tabel dimensi: **status keseluruhan, progres kode (issue, PR, migrasi, ADR), unit test, automation/E2E, QA manual, desain (Figcraft), deploy dan uji prod, dokumen**. Di bawah tabel: keputusan produk, risiko, pertanyaan terbuka, langkah berikutnya, pemilik. Rujuk fitur lewat ID itu di PR, issue, dan pesan.
+
+## Sumber status
+
+Status diambil dari: `origin/main`, PR dan issue di GitHub, berkas tes di `tests/` dan `e2e/`, laporan QA di `/mnt/project-files/servana-qa/` (`flow/00-daftar-flow.md`, `laporan/`), rencana di `docs/plans/`, ADR di `docs/DECISIONS.md`. Riset persona (1000 persona, **simulasi**, bukan survei nyata) di `/mnt/project-files/servana-prd/`. Selalu sebut "simulasi" saat mengutipnya.
+
+## Desain
+
+Semua desain aktif di Figcraft (https://figcraft.instantserver.dev/). Setiap PRD memuat nama halaman dan frame per fitur. Tautan hanya-lihat memuat token, jadi hanya ada di `/mnt/project-files/servana-design/figcraft-tautan.md` dan salinan PRD di `/mnt/project-files/servana-prd/prd/`, bukan di repo.
