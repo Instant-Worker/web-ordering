@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
-import { identifyCustomer, recordConsent } from "@/server/crm/customers";
+import { getCustomer, identifyCustomer, recordConsent } from "@/server/crm/customers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
 import { PROGRAM_DEFAULTS, ensureProgram, saveProgram } from "@/server/crm/program";
 import { FakeMessageSender, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
@@ -132,6 +132,20 @@ describe.skipIf(!testDatabaseUrl)("STOP SEMUA lewat webhook OpenWA (#625)", () =
     await dispatchDueMessages(crm, sender, new Date(T0.getTime() + 60_000));
     expect(sender.sent.find((m) => m.id === receipt)).toBeUndefined();
     expect((await statusOf(receipt)).status).toBe("suppressed");
+    expect(await db.selectFrom("crm_messages").select("suppressed_reason").where("id", "=", receipt).executeTakeFirstOrThrow()).toEqual({ suppressed_reason: "account_stopped" });
+  });
+
+  it("Studio: kartu persetujuan promo tidak membaca baris pesan akun, dan penahanan pesan akun terlihat (review #740)", async () => {
+    const number = phone();
+    const customerId = await member(kopi, number);
+    await reply(number, "STOP SEMUA", new Capture());
+    // The owner records promo consent again in Studio; the card must show that, not the account row.
+    await recordConsent(crm, kopi.merchantId, customerId, "whatsapp", true, "studio", null, new Date(T0.getTime() + 5 * 60_000));
+    const card = await getCustomer(crm, kopi.merchantId, customerId, new Date(T0.getTime() + 10 * 60_000));
+    const promo = card!.consents.filter((c) => c.channel === "whatsapp");
+    expect(promo).toHaveLength(1);
+    expect(promo[0]).toMatchObject({ granted: true, source: "studio" });
+    expect(card!.accountStoppedAt).not.toBeNull();
   });
 
   it("tetap mengirim kode verifikasi setelah STOP SEMUA", async () => {

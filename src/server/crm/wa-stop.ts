@@ -78,6 +78,7 @@ export async function withdrawAllWhatsAppByReply(trx: CrmTx, phone: string, now:
     const current = await trx
       .selectFrom("crm_current_consents")
       .select("granted")
+      .where("merchant_id", "=", row.merchant_id)
       .where("customer_id", "=", row.customer_id)
       .where("channel", "=", "whatsapp")
       .where("purpose", "=", "account")

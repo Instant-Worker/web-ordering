@@ -445,7 +445,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     if (blocked) return suppress(blocked);
   }
 
-  if (await accountMessagesStopped(trx, input.merchantId, input.customerId, template.channel, template.purpose)) return suppress("no_consent");
+  if (await accountMessagesStopped(trx, input.merchantId, input.customerId, template.channel, template.purpose)) return suppress("account_stopped");
   if (optIn) {
     const consent = await trx
       .selectFrom("crm_current_consents")
@@ -1835,7 +1835,7 @@ async function sendBlockedReason(
       .executeTakeFirst();
     if (!voucher || voucher.status !== "active" || voucher.expires_at <= now) return "voucher_unavailable";
   }
-  if (await accountMessagesStopped(db, message.merchant_id, message.customer_id, message.channel, message.purpose)) return "no_consent";
+  if (await accountMessagesStopped(db, message.merchant_id, message.customer_id, message.channel, message.purpose)) return "account_stopped";
   if (optIn) {
     const consent = await db
       .selectFrom("crm_current_consents")

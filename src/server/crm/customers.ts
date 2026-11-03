@@ -442,7 +442,10 @@ export interface CustomerDetail {
   firstOrderAt: Date | null;
   lastOrderAt: Date | null;
   identities: { id: string; kind: "phone" | "email"; value: string; verifiedAt: Date | null }[];
+  /** Promo consent per channel (purpose marketing). */
   consents: { channel: ConsentChannel; granted: boolean; source: string; recordedAt: Date }[];
+  /** STOP SEMUA on WhatsApp: account messages (struk, poin, level) are held from this time (#625); null when not stopped. */
+  accountStoppedAt: Date | null;
   nextExpiry: { points: number; expiresAt: Date } | null;
 }
 
@@ -479,7 +482,7 @@ export async function getCustomer(
       .execute(),
     db
       .selectFrom("crm_current_consents")
-      .select(["channel", "granted", "source", "recorded_at"])
+      .select(["channel", "purpose", "granted", "source", "recorded_at"])
       .where("merchant_id", "=", merchantId)
       .where("customer_id", "=", customerId)
       .execute(),
@@ -534,12 +537,15 @@ export async function getCustomer(
       value: contact === "full" ? i.value : i.kind === "phone" ? maskStaffPhone(i.value) : maskStaffEmail(i.value),
       verifiedAt: i.verified_at,
     })),
-    consents: consents.map((c) => ({
-      channel: c.channel as ConsentChannel,
-      granted: Boolean(c.granted),
-      source: c.source!,
-      recordedAt: c.recorded_at!,
-    })),
+    consents: consents
+      .filter((c) => c.purpose === "marketing")
+      .map((c) => ({
+        channel: c.channel as ConsentChannel,
+        granted: Boolean(c.granted),
+        source: c.source!,
+        recordedAt: c.recorded_at!,
+      })),
+    accountStoppedAt: consents.find((c) => c.purpose === "account" && c.channel === "whatsapp" && !c.granted)?.recorded_at ?? null,
     nextExpiry: expiry ? { points: toInt(expiry.points), expiresAt: expiry.expires_at } : null,
   };
 }
