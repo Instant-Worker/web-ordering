@@ -77,6 +77,7 @@ export function parseGoogleReviewUrl(raw: string): string {
   const isGoogle =
     (host === "g.page" && path.length > 1) ||
     (host === "maps.app.goo.gl" && path.length > 1) ||
+    (host === "g.co" && path.startsWith("/kgs/") && path.length > 5) ||
     ((host === "www.google.com" || host === "google.com") && (path.startsWith("/maps/place/") || (path === "/maps" && url.searchParams.has("cid")))) ||
     (host === "search.google.com" && path.startsWith("/local/writereview") && url.searchParams.has("placeid"));
   if (url.protocol !== "https:" || url.username || url.password || url.port || !isGoogle || url.href.length > REVIEW_LINK_MAX) {
