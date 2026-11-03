@@ -1914,6 +1914,15 @@ export interface RecipeLines {
   sort_order: Generated<number>;
 }
 
+export interface ReconColumnMaps {
+  map: Json;
+  merchant_id: string;
+  report_kind: string;
+  source: string;
+  updated_at: Generated<Timestamp>;
+  updated_by: string;
+}
+
 export interface ReconLateRules {
   late_days: number;
   merchant_id: string;
@@ -1953,6 +1962,42 @@ export interface ReconSettings {
   late_days_default: Generated<number>;
   merchant_id: string;
   updated_at: Generated<Timestamp>;
+}
+
+export interface ReconSettlementLines {
+  created_at: Generated<Timestamp>;
+  fee_amount: Int8 | null;
+  gross_amount: Int8;
+  id: Generated<string>;
+  merchant_id: string;
+  net_amount: Int8 | null;
+  payment_type: string | null;
+  provider_order_id: string | null;
+  provider_transaction_id: string | null;
+  report_kind: string;
+  row_hash: string;
+  row_no: number;
+  settled_on: Timestamp | null;
+  source: string;
+  status_raw: string | null;
+  upload_id: string;
+}
+
+export interface ReconUploads {
+  byte_size: number;
+  column_map: Json;
+  created_at: Generated<Timestamp>;
+  duplicate_count: Generated<number>;
+  error_count: Generated<number>;
+  errors: Generated<Json>;
+  file_sha256: string;
+  id: Generated<string>;
+  merchant_id: string;
+  ok_count: Generated<number>;
+  report_kind: string;
+  row_count: number;
+  source: string;
+  uploaded_by: string;
 }
 
 export interface RefundItems {
@@ -2543,10 +2588,13 @@ export interface DB {
   receipt_images: ReceiptImages;
   receipt_templates: ReceiptTemplates;
   recipe_lines: RecipeLines;
+  recon_column_maps: ReconColumnMaps;
   recon_late_rules: ReconLateRules;
   recon_matches: ReconMatches;
   recon_resolutions: ReconResolutions;
   recon_settings: ReconSettings;
+  recon_settlement_lines: ReconSettlementLines;
+  recon_uploads: ReconUploads;
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;

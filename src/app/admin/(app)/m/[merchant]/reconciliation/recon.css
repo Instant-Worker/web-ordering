@@ -85,3 +85,38 @@
     align-items: end;
   }
 }
+
+.reports .recon-upload,
+.reports .recon-late {
+  display: grid;
+  gap: 12px;
+}
+
+.reports .recon-map {
+  display: grid;
+  gap: 12px;
+}
+
+.reports .recon-upload fieldset {
+  margin: 0;
+  padding: 12px;
+  border: 1.5px solid var(--crm-line);
+  border-radius: 12px;
+}
+
+.reports .recon-upload-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reports .recon-result ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
+@media (min-width: 640px) {
+  .reports .recon-map {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

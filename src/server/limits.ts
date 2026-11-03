@@ -38,7 +38,8 @@ export type RateKind =
   | "member_qr_phone"
   | "email_optin_phone"
   | "style_test_user"
-  | "short_link_miss_ip";
+  | "short_link_miss_ip"
+  | "recon_upload_merchant";
 
 export interface RateRule {
   limit: number;
@@ -134,6 +135,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // "Kirim tes" in Isi pesan (#539) reaches the staff member's own inbox or phone and costs a send:
   // enough to try every style, not a way to send in bulk (subject: merchant and user).
   if (kind === "style_test_user") return { limit: 10, windowMs: HOUR };
+  // Report uploads are rare and heavy (up to 50,000 rows): ten a day per merchant is generous (ADR-089).
+  if (kind === "recon_upload_merchant") return { limit: 10, windowMs: 24 * HOUR };
   // Unknown short codes from one address (#690). A guest opens a code from their own message, so a
   // miss is a typo at most; only misses count, and past the limit every code answers as unknown.
   if (kind === "short_link_miss_ip") return { limit: 30, windowMs: 15 * 60 * 1000 };

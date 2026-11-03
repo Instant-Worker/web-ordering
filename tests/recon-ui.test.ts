@@ -78,12 +78,71 @@ describe("Rekonsiliasi only reads (H-1)", () => {
       expect(code, file).not.toMatch(/(insertInto|updateTable|deleteFrom)\(\s*"(orders|order_items|payments|refunds|webhook_events|order_discounts)"/);
       expect(code, file).not.toMatch(/(INSERT INTO|UPDATE|DELETE FROM)\s+(orders|order_items|payments|refunds|webhook_events)\b/i);
       for (const [, from] of code.matchAll(/from "(@\/server\/[^"]+)"/g)) {
-        expect(from, file).not.toMatch(/@\/server\/(order|payments|counter|pos)(\/|$)(?!midtrans\/recon-payload)/);
+        expect(from, file).not.toMatch(/@\/server\/(order|payments|counter|pos)(\/|$)(?!midtrans\/recon-(payload|presets))/);
       }
     }
   });
 
   it("takes test orders out through the report filter every report uses", () => {
     expect(read("src/server/recon/level1.ts")).toContain("ordersWhere(scope, range)");
+  });
+});
+
+describe("Rekonsiliasi upload (part b)", () => {
+  const page = () => read(`${PAGE_DIR}/page.tsx`);
+  const actions = () => read(`${PAGE_DIR}/actions.ts`);
+
+  it("refuses a reversed range with a message instead of swapping it silently (T-REK-41)", () => {
+    expect(page()).toContain("isReversedRange(");
+    expect(page()).toMatch(/\{reversed && \(\s*<p className="admin-error" role="alert">/);
+    expect(page()).toContain("reversed ? [] : await listLevel1");
+  });
+
+  it("shows the payout cards only when there is data behind them", () => {
+    expect(page()).toMatch(/\{l2\?\.hasData && \(\s*<div className="crm-card">\s*<span className="recon-card-label">Belum dicairkan/);
+    expect(page()).toMatch(/\{withFee\.length > 0 && \(\s*<div className="crm-card">\s*<span className="recon-card-label">Potongan Midtrans/);
+    expect(page()).not.toMatch(/Rp ?0\b|Rp0/);
+  });
+
+  it("asks recon.read and recon.upload on the upload action, limits the rate, and takes only .csv", () => {
+    const upload = actions().slice(actions().indexOf("export async function uploadAction"));
+    expect(upload).toContain('hasPermission(access, "recon.read") || !hasPermission(access, "recon.upload")');
+    expect(upload).toContain('consumeRate(db, "recon_upload_merchant", access.merchantId)');
+    expect(upload).toContain("\\.csv$");
+    expect(upload).toContain("access.merchantId");
+    expect(upload).not.toMatch(/formData\.get\("merchant/);
+    // The late-limit action goes through `run`, which asks both permissions as well.
+    expect(actions()).toContain('return run("recon_late_saved"');
+  });
+
+  it("shows the upload form and the late limit only to people who may upload", () => {
+    expect(page()).toMatch(/\{maps && \(\s*<>/);
+    expect(page()).toContain("const maps = canUpload");
+  });
+
+  it("adds no dependency for spreadsheets or CSV", () => {
+    const pkg = read("package.json");
+    for (const name of ["xlsx", "exceljs", "papaparse", "csv-parse", "fast-csv", "sheetjs"]) expect(pkg).not.toContain(`"${name}"`);
+  });
+
+  it("labels the form, names both buttons, and says the starting map is an assumption", async () => {
+    const { UploadForm } = await import("@/app/admin/(app)/m/[merchant]/reconciliation/UploadForm");
+    const { MIDTRANS_PRESETS } = await import("@/server/payments/midtrans/recon-presets");
+    const html = renderToStaticMarkup(
+      createElement(UploadForm, { action: async () => ({}), maps: MIDTRANS_PRESETS, saved: { transaction_report: false, payout_report: false }, assumed: true }),
+    );
+    expect(html).toContain("Berkas CSV");
+    expect(html).toMatch(/value="preview"[^>]*name="intent"/);
+    expect(html).toMatch(/value="import"[^>]*name="intent"/);
+    expect(html).toContain("Pemetaan awal ini asumsi");
+    expect(html).toContain("Kolom potongan");
+    expect(html).toContain("Kosongkan bila laporan tidak memuat potongan");
+  });
+
+  it("the Midtrans column names live in one data file, not in the matching or the page", () => {
+    for (const file of ["src/lib/recon/settlement.ts", "src/lib/recon/level2.ts", "src/server/recon/upload.ts", "src/server/recon/level2.ts", `${PAGE_DIR}/page.tsx`]) {
+      expect(read(file), file).not.toMatch(/"settlement_date"|"order_id"|"mdr"/);
+    }
+    expect(read("src/server/payments/midtrans/recon-presets.ts")).toContain("ASSUMPTION");
   });
 });

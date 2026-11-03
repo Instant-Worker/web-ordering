@@ -206,7 +206,7 @@ CRM tahap 6 (CRM lewat WhatsApp) dan tahap 7 (satu profil lintas kanal) ikut Fas
 
 **Usulan urutan kerja Fase 2:**
 
-1. Rekonsiliasi QRIS lewat Midtrans, karena datanya sudah ada (bank ditunda, keputusan owner 3 Nov 2026). Rencana: `docs/plans/2026-11-03-fase2-rekonsiliasi.md`, ADR-089. Bagian (a), tingkat 1 dari notifikasi Midtrans yang tersimpan, di branch `feat/fase2-rekonsiliasi-a` (migrasi 0112, Studio › Uang › Rekonsiliasi, izin `recon.read` dan `recon.upload` untuk Owner). Berikutnya (b) unggah laporan transaksi dan payout report, lalu (c) baris ringkasan harian dan peringatan.
+1. Rekonsiliasi QRIS lewat Midtrans, karena datanya sudah ada (bank ditunda, keputusan owner 3 Nov 2026). Rencana: `docs/plans/2026-11-03-fase2-rekonsiliasi.md`, ADR-089. Bagian (a), tingkat 1 dari notifikasi Midtrans yang tersimpan, di branch `feat/fase2-rekonsiliasi-a` (migrasi 0112, Studio › Uang › Rekonsiliasi, izin `recon.read` dan `recon.upload` untuk Owner). Bagian (b), unggah CSV laporan transaksi dan payout report dengan pemetaan kolom (preset asumsi sampai berkas asli datang), pencocokan tingkat 2 dan batas terlambat, di branch `feat/fase2-rekonsiliasi-b` (migrasi 0113). Berikutnya (c) baris ringkasan harian dan peringatan; tandai-selesai untuk baris tingkat 2 belum ada.
 2. Order WhatsApp dengan agen AI.
 3. Ulasan.
 4. Edit massal.
