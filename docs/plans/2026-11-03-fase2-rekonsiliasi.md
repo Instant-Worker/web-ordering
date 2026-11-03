@@ -1,6 +1,6 @@
 # Rekonsiliasi QRIS lewat Midtrans, Fase 2 item 1 (#742)
 
-Dasar: spek PM ordering `servana-fase2/02-rekonsiliasi-pembayaran.md` (R-REK-01 sampai R-REK-10, tujuh kriteria terima) dan keputusan owner 3 Nov 2026: "Pakai QR aja, nanti PG menyusul." Tahap pertama hanya QRIS lewat Midtrans; pencocokan dengan mutasi bank ditunda (bagian "Ditunda"). Rencana ini tidak menulis ulang spek; ia menambahkan apa yang dibutuhkan engineering. ADR yang dicadangkan: **ADR-087**. Ini rencana teknis, belum ada kode.
+Dasar: spek PM ordering `servana-fase2/02-rekonsiliasi-pembayaran.md` (R-REK-01 sampai R-REK-10, tujuh kriteria terima) dan keputusan owner 3 Nov 2026: "Pakai QR aja, nanti PG menyusul." Tahap pertama hanya QRIS lewat Midtrans; pencocokan dengan mutasi bank ditunda (bagian "Ditunda"). Rencana ini tidak menulis ulang spek; ia menambahkan apa yang dibutuhkan engineering. ADR yang dicadangkan: **ADR-089**. Ini rencana teknis, belum ada kode.
 
 ## Problem
 
@@ -29,7 +29,7 @@ Tidak dicakup: tunai dan EDC, settlement ojol, refund otomatis (ADR-074 sudah ad
 
 ## Model data usulan
 
-Nomor migrasi: main sudah di **0107** (`0107_membership_phone.sql`); PR terbuka mengambil 0107 (dua PR: #736, #741), 0108 sampai 0110 (#740). Rencana ini tidak mengambil nomor: PR kode memilih nomor bebas pertama mulai 0108 setelah memverifikasi `origin/main` dan PR terbuka (kemungkinan 0111 atau lebih). Catatan untuk pemilik #736: migrasinya masih 0107 dan bentrok dengan main. ADR-086 dipakai #736, ADR-087 dicadangkan untuk ini. Migrasi tidak pernah mengubah migrasi terapan; selesai migrasi jalankan `npm run db:types`.
+Nomor migrasi dan ADR (dicek 3 Nov 2026): main sudah di migrasi **0107**; PR terbuka mengambil 0107 sampai 0111. Rencana ini tidak mengambil nomor migrasi: PR kode memilih nomor bebas pertama, **0112 atau lebih**, setelah memverifikasi ulang `origin/main` dan PR terbuka. ADR-086 dan ADR-087 dipakai #740, ADR-088 dipakai #736; rekonsiliasi memakai **ADR-089** (order WA + agen AI ADR-090, CRM lewat WhatsApp ADR-091). Migrasi tidak pernah mengubah migrasi terapan; selesai migrasi jalankan `npm run db:types`.
 
 Semua tabel membawa `merchant_id`; yang berlingkup toko membawa `store_id`, dengan foreign key komposit `(merchant_id, store_id)` seperti pola tabel lain. Semua jumlah `bigint` rupiah dengan `CHECK` (tidak ada `numeric` atau float).
 
@@ -112,7 +112,7 @@ Tiga bagian (di bawah batas 5; pecahan a sampai c setelah bank ditunda). Masing-
 2. **(b) Unggah laporan transaksi dan payout report Midtrans** (~750 baris). Migrasi `recon_uploads`, `recon_settlement_lines`, `recon_column_maps`; pembaca CSV generik dan `parseRupiah`; pemetaan kolom dan pratinjau; layanan impor idempoten; pencocokan tingkat 2 (termasuk `belum_dicairkan`); `recon.upload`; layar pengaturan batas terlambat per metode. Uji: idempotensi berkas dan baris, baris rusak, biaya kosong bukan nol, selisih ditanam.
 3. **(c) Ringkasan dan peringatan** (~400 baris). Baris ketujuh bersyarat di ringkasan harian; `recon_alerts` (satu baris per kejadian, supaya baris peringatan di ringkasan muncul sekali; tanpa pesan terpisah); kolom ambang di `recon_settings` dan layarnya. Uji: baris hanya saat ada, tetap enam baris tanpa selisih, 1.024 karakter, satu peringatan per kejadian, tick ulang tidak mengirim ganda.
 
-Tiga bagian PR, sekitar 1.750 baris kode (tanpa tes, tipe, dan docs), masing-masing satu PR ke `main` berurutan; bagian yang menyentuh migrasi tetap di bawah 1.500 baris. Docs: ADR-087 di bagian (a) (diperbarui di tiap bagian bila rancangan berubah), ROADMAP bagian 7 dan GLOSSARY ("rekonsiliasi", "pencairan", "payout report").
+Tiga bagian PR, sekitar 1.750 baris kode (tanpa tes, tipe, dan docs), masing-masing satu PR ke `main` berurutan; bagian yang menyentuh migrasi tetap di bawah 1.500 baris. Docs: ADR-089 di bagian (a) (diperbarui di tiap bagian bila rancangan berubah), ROADMAP bagian 7 dan GLOSSARY ("rekonsiliasi", "pencairan", "payout report").
 
 ## Definition of Done
 
@@ -175,4 +175,4 @@ Tahap berikutnya setelah QRIS lewat Midtrans jalan, atas keputusan owner 3 Nov 2
 
 ## Rencana review
 
-Satu kali tinjau: (1) `payments.fee_amount` default 0 mudah dikira "tanpa biaya"; rencana melarang membacanya sebagai MDR (R-REK-10). (2) `row_hash` baris laporan memakai bidang yang dinormalisasi tanpa nomor baris, supaya unggahan tumpang tindih tidak ganda. (3) Mencocokkan tingkat 2 dari jumlah saja menimbulkan salah cocok; dibatasi ke kunci order id atau id transaksi. (4) Keputusan owner 3 Nov: tahap pertama hanya QRIS lewat Midtrans, bank ditunda; `source` dan `level` dibiarkan terbuka agar bank dan PG lain tidak mengubah model, dan status "belum masuk bank" menjadi "belum dicairkan" supaya layar tidak menjanjikan yang tidak diperiksa. (5) Penomoran: main sudah di 0107 dan PR terbuka mengambil 0107 sampai 0110, jadi nomor tidak dipilih di rencana ini. Temuan sampingan: migrasi #736 masih 0107 dan bentrok dengan main.
+Satu kali tinjau: (1) `payments.fee_amount` default 0 mudah dikira "tanpa biaya"; rencana melarang membacanya sebagai MDR (R-REK-10). (2) `row_hash` baris laporan memakai bidang yang dinormalisasi tanpa nomor baris, supaya unggahan tumpang tindih tidak ganda. (3) Mencocokkan tingkat 2 dari jumlah saja menimbulkan salah cocok; dibatasi ke kunci order id atau id transaksi. (4) Keputusan owner 3 Nov: tahap pertama hanya QRIS lewat Midtrans, bank ditunda; `source` dan `level` dibiarkan terbuka agar bank dan PG lain tidak mengubah model, dan status "belum masuk bank" menjadi "belum dicairkan" supaya layar tidak menjanjikan yang tidak diperiksa. (5) Penomoran: main sudah di 0107 dan PR terbuka mengambil sampai 0111, jadi nomor tidak dipilih di rencana ini (0112 atau lebih, diverifikasi ulang saat PR kode).
