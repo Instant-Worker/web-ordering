@@ -47,8 +47,8 @@ export function inviteEmailId(inviteId: string, tokenHash: string): string {
 export async function sendInviteEmail(
   sender: MessageSender | null,
   input: { inviteId: string; tokenHash: string; to: string; merchantName: string; fullName: string | null; path: string; expiresAt: Date },
-  baseUrl: string | null = emailPublicBaseUrl(),
 ): Promise<InviteEmailStatus> {
+  const baseUrl = emailPublicBaseUrl();
   // A relative link in an email goes nowhere, so without a public https origin nothing is sent.
   if (!sender?.channels.includes("email") || !baseUrl) return "off";
   const email = buildInviteEmail({ merchantName: input.merchantName, fullName: input.fullName, link: `${baseUrl}${input.path}`, expiresAt: input.expiresAt });

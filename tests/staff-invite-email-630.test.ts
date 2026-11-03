@@ -263,8 +263,8 @@ describe.skipIf(!testDatabaseUrl)("undangan staf dikirim lewat email (#630 bagia
     const res = await actions.inviteAction(slug, {}, form({ email: "n6@nostro.test" }));
     const inviteId = (await invitesOf("n6@nostro.test"))[0].id;
     const hash = hashSessionToken(tokenOf(res.link?.path ?? ""));
-    await recordInviteEmail(db, "00000000-0000-4000-8000-000000000000", inviteId, hash, "failed");
-    await recordInviteEmail(db, merchantId, inviteId, hashSessionToken("tautan-lama-yang-sudah-diganti"), "failed");
+    await recordInviteEmail(db, "00000000-0000-4000-8000-000000000000", inviteId, hash, "failed", new Date());
+    await recordInviteEmail(db, merchantId, inviteId, hashSessionToken("tautan-lama-yang-sudah-diganti"), "failed", new Date());
     expect((await statusOf("n6@nostro.test")).email_status).toBe("sent");
   });
 
@@ -273,8 +273,8 @@ describe.skipIf(!testDatabaseUrl)("undangan staf dikirim lewat email (#630 bagia
     expect(inviteEmailId("i1", "h1")).not.toBe(inviteEmailId("i1", "h2"));
     expect(inviteEmailId("i1", "h1")).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
     const input = { inviteId: "i1", tokenHash: "h1", to: "N7@Nostro.test", merchantName: "Nostro Cafe", fullName: null, path: "/admin/invite/abc", expiresAt: new Date() };
-    await sendInviteEmail(sender, input, "https://studio.servana.test");
-    await sendInviteEmail(sender, input, "https://studio.servana.test");
+    await sendInviteEmail(sender, input);
+    await sendInviteEmail(sender, input);
     expect(sender.sent.map((m) => m.id)).toEqual([inviteEmailId("i1", "h1"), inviteEmailId("i1", "h1")]);
     expect(sender.sent[0].to).toBe("n7@nostro.test");
   });

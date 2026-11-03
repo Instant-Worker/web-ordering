@@ -446,7 +446,7 @@ export async function recordInviteEmail(
   inviteId: string,
   tokenHash: string,
   status: "sent" | "failed" | "off",
-  now = new Date(),
+  now: Date,
 ): Promise<void> {
   await db
     .updateTable("staff_invites")

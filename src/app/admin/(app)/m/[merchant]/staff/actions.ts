@@ -74,6 +74,7 @@ async function runLink(
     const tokenHash = hashSessionToken(token);
     // The address comes from the stored invite, never from the form. The email is best effort: whatever
     // happens, the link is shown below, so the inviter can pass it on.
+    const attemptedAt = new Date();
     const emailed = await sendInviteEmail(configuredSender(), {
       inviteId,
       tokenHash,
@@ -83,7 +84,7 @@ async function runLink(
       path,
       expiresAt,
     });
-    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed).catch(() => undefined);
+    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed, attemptedAt).catch(() => undefined);
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
     return { link: { path, email, expiresAt: expiresAt.toISOString() }, emailed, saved: Date.now() };
   } catch (error) {
