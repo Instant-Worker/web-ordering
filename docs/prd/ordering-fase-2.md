@@ -78,7 +78,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 
 ### Urutan kerja yang disarankan
 
-1. ORD2-01 rekonsiliasi (a): merge #758.
+1. ORD2-01 rekonsiliasi (a): merged lewat #758 (3 Nov 2026, `c88798cb`); tinggal uji prod QA.
 2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`), karena order WhatsApp memakai router yang sama.
 3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
 4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
@@ -151,13 +151,13 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR kode terbuka, belum merge |
-| Progres kode | Sebagian | PR #758 terbuka, ditulis terhadap head `e4f0da0d` (3 Nov 15:00 UTC) (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
+| Progres kode | Sebagian | PR #758 merged 3 Nov 2026 (`c88798cb`), ditulis terhadap head `e4f0da0d` (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
 | Unit test | Ada di PR | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. Belum di main. |
-| Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` sesudah #758 merge: pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
+| Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` (#758 sudah merge): pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
 | QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio desktop: Uang > Rekonsiliasi (QRIS Midtrans); «Fase 2» / Studio HP: Rekonsiliasi QRIS, daftar dan detail |
 | Deploy dan uji prod | Belum | Belum di main, belum di-deploy. Tangkapan layar 390 px belum ada; QA wajib cek. |
-| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 ada di PR #758 (belum merge), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
+| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 di main (#758), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
 
 **Keputusan dan aturan produk**
 

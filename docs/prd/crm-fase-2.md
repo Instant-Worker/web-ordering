@@ -4,7 +4,7 @@
 
 ## 1. Ringkasan
 
-CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). Lima PR CRM masih terbuka: #769, #765, #768, #778, dan #779 (dokumen riset). Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email dan WhatsApp nyata menunggu 5 Nov 2026.
+CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #768, #778, dan #790 (bagian c) masih terbuka. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email dan WhatsApp nyata menunggu 5 Nov 2026.
 
 ## 2. Tujuan dan hasil yang diukur
 
@@ -146,7 +146,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Langkah berikutnya**
 
-- QA uji prod setelah deploy; fixture asli OpenWA dari Hermes. Lalu bagian b (#769).
+- QA uji prod setelah deploy; fixture asli OpenWA dari Hermes. Bagian b (#769) sudah merge.
 
 **Pemilik.** Engineering; PM CRM.
 
@@ -157,13 +157,13 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR terbuka, menunggu review ulang dan QA smoke |
-| Progres kode | Sebagian | PR #769 (Refs #745), terbuka, ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Progres kode | Sebagian | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`), ditulis terhadap head `d4c52f4c` (3 Nov 15:00 UTC): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
 | Unit test | Ada di PR | `tests/wa-choose-sender.test.ts` (12 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu"; suite penuh 3.955 lulus. |
 | Automation / E2E | Belum | Tidak ada. |
-| QA manual | Belum | Belum ada smoke #769. STU-19 menunggu. |
+| QA manual | Belum | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787. STU-19 menunggu. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus; «Email & WA» / OpenWA: kirim promo bertahap dan aman |
 | Deploy dan uji prod | Belum | Belum merge. |
-| Dokumen | Sebagian | ADR-091 di main; catatan bagian b ada di PR #769 (belum merge). Rencana #760 |
+| Dokumen | Sebagian | ADR-091 di main; catatan bagian b ada di ADR-091 (#769 sudah merge). Rencana #760 |
 
 **Keputusan dan aturan produk**
 
@@ -178,7 +178,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Langkah berikutnya**
 
-- Perbarui #769 dari main (#761 sudah merge), QA smoke, tunggu Hermes APPROVED di head terbaru, lalu merge.
+- #769 sudah merge (3 Nov 2026, `0346a641`). Berikutnya bagian c (#790) dan #775 setelah #769 terdeploy.
 
 **Pemilik.** Engineering.
 
@@ -188,7 +188,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu #769 (bagian b, chooseSender) |
+| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c di PR #790 (terbuka) |
 | Progres kode | Belum | Migrasi indikatif 0119 (`whatsapp_chat_states`, `crm_programs.wa_replies_on`); `replies.ts`; batas 300 per hari; `merchantsToStop`. **Jalur auth dan poin: perlu persetujuan owner.** |
 | Unit test | Belum | Kriteria 1, 2, 3, 7, 8, 9, 11, 12 di rencana. |
 | Automation / E2E | Belum | - |
@@ -208,7 +208,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Langkah berikutnya**
 
-- Mulai sesudah #769 (bagian b) merge.
+- #769 (bagian b) sudah merge; bagian ini boleh dimulai.
 
 **Pemilik.** Engineering; PM CRM.
 
@@ -294,7 +294,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 **Risiko**
 
 - Kebijakan Google soal solisitasi selektif.
-- "Kirim tes" dan "Ubah teks" ditunda sampai `chooseSender` (#769) merge.
+- "Kirim tes" dan "Ubah teks" ditunda; `chooseSender` (#769) sudah merge, jadi tinggal menunggu keputusan PM CRM.
 
 **Pertanyaan terbuka**
 
@@ -314,7 +314,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Ditunda | Riset selesai, rekomendasi: tunda |
-| Progres kode | Belum | Tidak ada kode integrasi. PR #779 (Refs #746, dokumen) terbuka, head `fe8c3c56` (3 Nov 15:00 UTC): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`. |
+| Progres kode | Belum | Tidak ada kode integrasi. PR #779 (Refs #746, dokumen) merged 3 Nov 2026 (`3d4e0bd0`), head `fe8c3c56` (3 Nov 15:00 UTC): `docs/plans/2026-11-03-riset-ulasan-google-langkah2.md`. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -382,13 +382,13 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | PR terbuka, menunggu review dan QA |
-| Progres kode | Sebagian | PR #765 (Closes #630), terbuka, ditulis terhadap head `ddbeeaca` (3 Nov 15:00 UTC): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
+| Progres kode | Sebagian | PR #765 (Closes #630), merged 3 Nov 2026 (`92815fd0`), ditulis terhadap head `ddbeeaca` (3 Nov 15:00 UTC): migrasi 0116 (`staff_invites.email_status`, `emailed_at`), ADR-092 (mengubah ADR-024). |
 | Unit test | Ada di PR | `tests/staff-invite-email-630.test.ts` (N1 sampai N8, PostgreSQL), `invite-link-words-630c.test.ts`. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #765: LULUS tanpa bug pemblokir; 3 temuan kecil (F1 sampai F3, teks atau chip saat email `off`). |
 | Desain (Figcraft) | Sebagian | «Fase 2» / Studio HP: tamu minta staf (papan itu untuk kartu tamu minta staf; layar undangan staf memakai pola Studio yang ada) |
 | Deploy dan uji prod | Belum | Uji email nyata hanya setelah 5 Nov 2026, hanya ke alamat uji owner; butuh `CRM_UNSUBSCRIBE_SECRET`/Resend dan `STUDIO_BASE_URL` https di Coolify. |
-| Dokumen | Sebagian | ADR-092 ada di PR #765 (belum merge) |
+| Dokumen | Sebagian | ADR-092 di main (#765) |
 
 **Keputusan dan aturan produk**
 
