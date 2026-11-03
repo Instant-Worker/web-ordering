@@ -16,16 +16,20 @@ import {
 } from "@/server/crm/providers/openwa-inbound";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import type { SenderNames } from "@/server/crm/contracts";
-import type { CrmTx } from "@/server/crm/db";
+import { crmDb, type CrmTx } from "@/server/crm/db";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
-import { STOP_ALL_REPLY, isStopAllKeyword, isStopKeyword, stopReply } from "@/server/crm/wa-guard";
-import { stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type StoppedPromo } from "@/server/crm/wa-stop";
+import { queueEmailAfterWhatsApp } from "@/server/crm/messaging";
+import { stopReply } from "@/server/crm/wa-guard";
+import { merchantsToStop, stoppedSenderNames, withdrawAllWhatsAppByReply, withdrawWhatsAppPromosByReply, type CancelledPromo, type StopScope } from "@/server/crm/wa-stop";
 import type { DB } from "@/server/db/types";
-import { consumeRate } from "@/server/limits";
+import { consumeRate, consumeRateOnce, type RateKind } from "@/server/limits";
 import { isLocked, parseActivation } from "@/server/owner-summary/activation";
 import { phoneResendState } from "@/server/owner-summary/settings";
 import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
+import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
+import { classify, isStopFamily, type Classified } from "./keywords";
+import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
 
 type Env = Record<string, string | undefined>;
 
@@ -35,8 +39,9 @@ type Env = Record<string, string | undefined>;
  *   signature (before anything is read) → event type → channel → readable body → our own echo → direct
  *   text chat → age → duplicate → keyword class → rate per (channel, sender) → LID → one transaction
  *   with the handlers.
- * Only the BERHENTI family and AKTIFKAN RINGKASAN have handlers yet; the guest keywords of ADR-091 and
- * the order agent (ADR-090) plug into `decide` without changing this order. The router below the entry
+ * The handlers are the BERHENTI family, AKTIFKAN RINGKASAN, and the read keywords POIN, STEMPEL, VOUCHER and
+ * BANTUAN with the numbers of an open list (`handlers/guest.ts`, part c). TUKAR, LANJUT and YA (parts d and
+ * e) and the order agent (ADR-090) plug into `decide` without changing this order. The router below the entry
  * point gets a `ChannelContext` and never reads the environment.
  */
 
@@ -56,7 +61,9 @@ export type InboundOutcome =
   | "unrecognised"
   | "rate_limited"
   | "stale"
-  | "ignored";
+  | "ignored"
+  | "keyword_answered"
+  | "switch_off";
 
 export interface InboundResult {
   status: 200 | 401 | 503;
@@ -142,7 +149,8 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
   const row: EventRow = { providerMessageId: openWaEventId(body) ?? bodyId(raw), message: parseOpenWaInbound(body), payload: null, channelId: channel?.channelId ?? null, now };
   const lid = openWaLidSender(body);
   const keyword = parseActivation(text) !== null;
-  const stopFamily = !keyword && isStopKeyword(text);
+  const cls = classify(text);
+  const stopFamily = !keyword && isStopFamily(cls);
   const redacted = (message: InboundWhatsAppMessage | null) => redactOpenWaInbound(body, message, { keep: keyword ? "text" : null });
   /** Stores the message with the outcome it ended in; a resend of it is "duplicate". */
   const end = async (outcome: InboundOutcome): Promise<InboundResult> => {
@@ -187,44 +195,55 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
 
   const message = row.message!;
   const activation = parseActivation(message.text);
+  // The text of a message is classified again after a LID resolved: the body is the same, so the class is.
   row.payload = redacted(message);
+  const replying = !stale && options.replyDeps !== undefined;
   const recorded = await db.transaction().execute(async (trx) => {
     const id = await insertEvent(trx, row, "unrecognised");
-    if (!id) return { result: { status: 200, outcome: "duplicate" } as InboundResult, reply: null };
-    const decided = await decide(trx, channel, message, activation, now);
+    if (!id) return { result: { status: 200, outcome: "duplicate" } as InboundResult, reply: null, cancelled: [] as CancelledPromo[] };
+    const decided = await decide(trx, channel, message, { cls, stopFamily, activation, now, replying, names: options.replyDeps?.senderNames });
     await trx
       .updateTable("whatsapp_inbound_events")
       .set({ outcome: decided.outcome, merchant_id: decided.merchantId, recipient_id: decided.recipientId })
       .where("id", "=", id)
       .execute();
-    const stopped = decided.stopped ?? [];
-    // The reply's text is settled with the consent it reports; it is sent after the commit.
-    const deps = stale ? undefined : options.replyDeps;
-    const replyText = decided.stopAll && deps ? STOP_ALL_REPLY : stopped.length && deps ? stopReply(await stoppedSenderNames(trx as unknown as CrmTx, stopped, deps.senderNames)) : null;
-    return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: replyText ? { id, to: message.fromPhone, text: replyText, key: decided.stopAll ? "stop_all" : "stop" } : null };
+    return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: decided.reply ? { id, to: message.fromPhone, ...decided.reply } : null, cancelled: decided.cancelled ?? [] };
   });
+  // A promo cancelled by BERHENTI under "WhatsApp, lalu email" tries its email, as the dispatcher does for a withdrawn consent (#540).
+  for (const promo of recorded.cancelled) if (promo.automationId) await queueEmailAfterWhatsApp(crmDb(db), promo.merchantId, promo.id, now);
   if (!recorded.reply || !options.replyDeps) return recorded.result;
-  // The answer goes back on the number the guest wrote to when it is up, else on Servana's (ADR-091).
-  const merchantId = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
-  // No guard on a keyword reply: it is one transactional message per keyword, and the daily cap holds it (ADR-091). Count it if replies ever grow.
-  const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "keyword_reply", now, replyTo: channel.channelId }, { shared: { sender: options.replyDeps.sender, guard: null }, env: options.env, transport: options.transport });
-  const status = await sendStopReply(chosen.ok ? chosen.sender : null, recorded.reply);
-  await db.updateTable("whatsapp_inbound_events").set({ reply_key: recorded.reply.key, reply_status: status }).where("id", "=", recorded.reply.id).execute();
-  return { ...recorded.result, reply: status };
+  const reply = recorded.reply;
+  // A notice goes once a day to one sender; a reply that cannot be sent gives the day's notice back.
+  const spend = reply.once ? await consumeRateOnce(db, reply.once, `${channel.channelId}:${reply.to}`, reply.id, undefined, now) : null;
+  if (spend && !spend.allowed) return recorded.result;
+  let status: "sent" | "failed" | "no_sender" | "capped";
+  // 300 answers a day per sending number (spec 06, an assumption to review); the BERHENTI family is never held back (D7).
+  if (!reply.exempt && !(await consumeRate(db, "wa_reply_day", channel.channelId, undefined, now))) {
+    status = "capped";
+  } else {
+    // The answer goes back on the number the guest wrote to when it is up, else on Servana's (ADR-091).
+    const merchantId = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
+    // No guard on a keyword reply: it is one transactional message per keyword, and the daily cap holds it (ADR-091).
+    const chosen = await chooseSender(db, { merchantId, purpose: "transactional", kind: "keyword_reply", now, replyTo: channel.channelId }, { shared: { sender: options.replyDeps.sender, guard: null }, env: options.env, transport: options.transport });
+    status = await sendReply(chosen.ok ? chosen.sender : null, reply);
+    if (status !== "sent") await spend?.release();
+  }
+  await db.updateTable("whatsapp_inbound_events").set({ reply_key: reply.key, reply_status: status }).where("id", "=", reply.id).execute();
+  return { ...recorded.result, reply: status === "capped" ? undefined : status };
 }
 
 /**
- * The one answer to BERHENTI (system text, never a promo). It goes after the consent is stored, so a
- * failed send never undoes the withdrawal. A resent delivery is "duplicate" before this point, so the
- * guest is answered once; the event id is the provider's idempotency key for a retried send.
+ * One answer to a guest (system text, never a promo). It goes after the state is stored, so a failed send
+ * never undoes a withdrawal. A resent delivery is "duplicate" before this point, so the guest is answered
+ * once; the event id is the provider's idempotency key for a retried send.
  */
-async function sendStopReply(sender: MessageSender | null, reply: { id: string; to: string; text: string }): Promise<"sent" | "failed" | "no_sender"> {
+async function sendReply(sender: MessageSender | null, reply: { id: string; to: string; text: string }): Promise<"sent" | "failed" | "no_sender"> {
   if (!sender?.channels.includes("whatsapp")) return "no_sender";
   try {
     await sender.send({ id: reply.id, channel: "whatsapp", to: reply.to, subject: null, body: reply.text, purpose: "transactional", providerTemplateName: null });
     return "sent";
   } catch (error) {
-    console.error("BERHENTI reply was not sent", error instanceof ProviderError ? error.message : error);
+    console.error("keyword reply was not sent", error instanceof ProviderError ? error.message : error);
     return "failed";
   }
 }
@@ -233,36 +252,74 @@ interface Decision {
   outcome: InboundOutcome;
   merchantId: string | null;
   recipientId: string | null;
-  /** The customers whose WhatsApp promos a BERHENTI stopped. */
-  stopped?: StoppedPromo[];
-  /** STOP SEMUA: account messages stop too, and the reply is the fixed text (#625). */
-  stopAll?: boolean;
+  /** The one answer, if any. `once` spends a once-a-day allowance; `exempt` skips the daily cap. */
+  reply?: { key: string; text: string; once?: RateKind; exempt?: boolean } | null;
+  /** Promos a BERHENTI cancelled. */
+  cancelled?: CancelledPromo[];
+}
+
+interface DecideInput {
+  cls: Classified;
+  stopFamily: boolean;
+  activation: ReturnType<typeof parseActivation>;
+  now: Date;
+  /** Whether an answer can go out at all: not for an old message, and not without reply dependencies. */
+  replying: boolean;
+  names: Names;
 }
 
 /**
- * The handlers, in their fixed order: the BERHENTI family, then AKTIFKAN RINGKASAN. The next parts add,
- * in this order, the switch, the CRM keywords, LANJUT/YA and the open list's numbers; after them comes
- * one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI, TAMBAH and BATAL
- * only while the guest's number has an open draft or an unpaid order, otherwise they pass on), and
- * last the agent or the unknown-word notice. YA and LANJUT stay CRM's.
+ * The handlers, in their fixed order: the BERHENTI family, then AKTIFKAN RINGKASAN, then the read
+ * keywords and the numbers of an open list (each checks the merchant's switch, D6), and last the unknown
+ * word notice. The next parts add LANJUT and YA between the keywords and the numbers, TUKAR among the
+ * keywords, and one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
+ * TAMBAH and BATAL only while the guest's number has an open draft or an unpaid order, otherwise they
+ * pass on) before the notice. YA and LANJUT stay CRM's.
+ *
+ * TODO(#745 part d): TUKAR and LANJUT are planned in docs/plans/2026-11-03-745d-wa-tukar-kode.md
+ * (TUKAR with the keywords, LANJUT before the numbers, YA in part e); until then they get the notice.
  */
-async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, activation: ReturnType<typeof parseActivation>, now: Date): Promise<Decision> {
+async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, input: DecideInput): Promise<Decision> {
+  const { cls, activation, now, replying, names } = input;
   const none = (outcome: InboundOutcome): Decision => ({ outcome, merchantId: null, recipientId: null });
-  // A merchant's own number serves that merchant only; the shared one serves every merchant (ADR-091).
-  const only = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
   if (!message.fromCustomer) return none("not_customer");
-  if (!activation && isStopKeyword(message.text)) {
-    const all = isStopAllKeyword(message.text);
-    const stopped = all
-      ? await withdrawAllWhatsAppByReply(trx as unknown as CrmTx, message.fromPhone, now, only)
-      : await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now, only);
-    const merchants = [...new Set(stopped.map((s) => s.merchantId))];
-    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, stopped, stopAll: all };
+  if (!activation && input.stopFamily) {
+    const all = cls.kind === "keyword" && cls.id === "stop_all";
+    const scope: StopScope = channel.scope.kind === "merchant" ? { kind: "merchant", merchantId: channel.scope.merchantId } : { kind: "shared", channelId: channel.channelId };
+    // Which merchants a BERHENTI withdraws is decided in one place (D14); the lookup crosses merchants on purpose on the shared number.
+    const merchantIds = await merchantsToStop(trx as unknown as CrmTx, scope, message.fromPhone, now);
+    if (merchantIds.length === 0) {
+      // Nobody this number can have meant: told once a day, and nothing is changed.
+      return { ...none("unrecognised"), reply: replying ? { key: "stop_unknown", text: STOP_UNRECOGNISED_REPLY, once: "wa_unknown_stop", exempt: true } : null };
+    }
+    const withdrawn = all
+      ? await withdrawAllWhatsAppByReply(trx as unknown as CrmTx, message.fromPhone, now, merchantIds)
+      : await withdrawWhatsAppPromosByReply(trx as unknown as CrmTx, message.fromPhone, now, merchantIds);
+    const merchants = [...new Set(withdrawn.stopped.map((s) => s.merchantId))];
+    // The reply's text is settled with the consent it reports; it is sent after the commit.
+    let text: string | null = null;
+    if (replying && all && names) {
+      // Every cabang of the set is named, also on a repeat that moved nothing (PM CRM and design, 3 Nov).
+      const customers = await trx.selectFrom("crm_identities").select(["merchant_id", "customer_id"]).where("kind", "=", "phone").where("value", "=", message.fromPhone).where("merchant_id", "in", merchantIds).orderBy("merchant_id").execute();
+      text = stopAllReply(await stoppedSenderNames(trx as unknown as CrmTx, customers.map((c) => ({ merchantId: c.merchant_id, customerId: c.customer_id })), names));
+    } else if (replying && withdrawn.stopped.length && names) text = stopReply(await stoppedSenderNames(trx as unknown as CrmTx, withdrawn.stopped, names));
+    return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, reply: text ? { key: all ? "stop_all" : "stop", text, exempt: true } : null, cancelled: withdrawn.cancelled };
   }
-  if (!activation) return none("not_keyword");
+  if (!activation) {
+    if (!replying) return none("not_keyword");
+    const ctx = { trx, channel, message, now, names };
+    const answer =
+      cls.kind === "keyword" && cls.id !== "stop" && cls.id !== "stop_all"
+        ? await answerKeyword(ctx, cls.id)
+        : cls.kind === "number"
+          ? await answerNumber(ctx, cls.value)
+          : await answerOther(ctx);
+    return { outcome: answer.outcome, merchantId: answer.merchantId, recipientId: null, reply: answer.reply };
+  }
 
-  // The shared number serves every merchant on this deployment, so the phone is looked up across
-  // merchants on purpose; each write below is scoped to the row's own merchant.
+  // A merchant's own number serves that merchant only; the shared one serves every merchant. On the
+  // shared number the phone is looked up across merchants on purpose; each write below is scoped to the row's own merchant.
+  const only = channel.scope.kind === "merchant" ? channel.scope.merchantId : null;
   const rows = await trx
     .selectFrom("owner_summary_recipients as r")
     .innerJoin("merchants as m", "m.id", "r.merchant_id")
