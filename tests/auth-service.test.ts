@@ -66,7 +66,7 @@ describe.skipIf(!testDatabaseUrl)("auth service against PostgreSQL", () => {
     expect(await authenticate(db, "nobody@test.id", "wrong-password", meta)).toEqual({ ok: false, reason: "invalid" });
   });
 
-  it("locks the email after repeated failures, even for the right password", async () => {
+  it("locks the email after repeated failures from the SAME IP, even for the right password", async () => {
     const email = "locked@test.id";
     await db
       .insertInto("users")
@@ -76,6 +76,26 @@ describe.skipIf(!testDatabaseUrl)("auth service against PostgreSQL", () => {
       await authenticate(db, email, "wrong-password", meta);
     }
     expect(await authenticate(db, email, "password-locked-1", meta)).toEqual({ ok: false, reason: "locked" });
+  });
+
+  it("does NOT lock out owner when attacker fails from a DIFFERENT IP (#712)", async () => {
+    const email = "owner-different-ip@test.id";
+    await db
+      .insertInto("users")
+      .values({ email, full_name: "Owner", password_hash: await hashPassword("owner-password-1") })
+      .execute();
+    await db.deleteFrom("login_attempts").where("email", "=", email).execute();
+
+    // Attacker from IP 10.0.0.1 makes 5 failed attempts
+    const attackerMeta = { ip: "10.0.0.1", userAgent: "attacker" };
+    for (let i = 0; i < LOCKOUT_MAX_FAILURES; i++) {
+      await authenticate(db, email, "wrong-password", attackerMeta);
+    }
+
+    // Owner from IP 192.168.1.1 tries with CORRECT password - should succeed (not locked)
+    const ownerMeta = { ip: "192.168.1.1", userAgent: "owner-browser" };
+    const result = await authenticate(db, email, "owner-password-1", ownerMeta);
+    expect(result).toEqual({ ok: true, userId: expect.any(String) });
   });
 
   it("creates, resolves and revokes a session", async () => {
