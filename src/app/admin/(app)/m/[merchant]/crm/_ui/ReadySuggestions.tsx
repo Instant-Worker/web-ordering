@@ -21,7 +21,13 @@ export interface ReadySheet {
   rewardNote: string;
   audience: number;
   filterNote: string;
-  styles: { key: string; label: string; parts: PreviewPiece[]; ready: boolean }[];
+  /**
+   * "WhatsApp dan email" (#737, ADR-093): people counted once, and how many each channel carries.
+   * Null while a channel cannot send (`ReadyCards.bothOff`).
+   */
+  both: { audience: number; whatsapp: number; email: number } | null;
+  /** `email` is the same style's email text, with the subject that goes out; null when the style has none. */
+  styles: { key: string; label: string; parts: PreviewPiece[]; ready: boolean; email: { subject: PreviewPiece[] | null; parts: PreviewPiece[] } | null }[];
 }
 
 export type ReadyCard =
@@ -32,6 +38,8 @@ export interface ReadyCards {
   cards: ReadyCard[];
   /** False while no WhatsApp sender is set up: promos cannot be sent yet. */
   whatsAppReady: boolean;
+  /** Why "WhatsApp dan email" cannot send now (a channel is not connected), or null. */
+  bothOff: string | null;
   /** The feedback page filtered to the low ratings the ratings card counts. */
   feedbackHref: string;
 }
@@ -99,6 +107,7 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
           slug={slug}
           card={open}
           whatsAppReady={data.whatsAppReady}
+          bothOff={data.bothOff}
           onClose={() => setOpen(null)}
           onSent={(campaignId, audience) => {
             setOpen(null);
@@ -111,16 +120,27 @@ export function ReadySuggestions({ slug, data, heading = "Yang bisa Anda lakukan
   );
 }
 
+/** An email preview's filled text: plain words, what a variable filled marked (WhatsApp's *bold* does not apply). */
+function EmailFilled({ parts }: { parts: readonly PreviewPiece[] }) {
+  return (
+    <>
+      {parts.map((p, i) => (p.filled ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}
+    </>
+  );
+}
+
 function PreviewSheet({
   slug,
   card,
   whatsAppReady,
+  bothOff,
   onClose,
   onSent,
 }: {
   slug: string;
   card: Extract<ReadyCard, { kind: "promo" }>;
   whatsAppReady: boolean;
+  bothOff: string | null;
   onClose: () => void;
   onSent: (campaignId: string, audience: number) => void;
 }) {
@@ -128,12 +148,21 @@ function PreviewSheet({
   const titleId = useId();
   const sheet = card.sheet;
   const [style, setStyle] = useState(() => (sheet.styles.find((s) => s.ready) ?? sheet.styles[0]).key);
+  const [channel, setChannel] = useState<"whatsapp" | "both">("whatsapp");
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   // One key per opening: a double tap on "Kirim" is one promo (createQuickPromo's creation key).
   const [creationKey] = useState(() => `saran-${crypto.randomUUID()}`);
   const chosen = sheet.styles.find((s) => s.key === style) ?? sheet.styles[0];
-  const blocked = !whatsAppReady ? NO_WHATSAPP : !chosen.ready ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain." : null;
+  const both = channel === "both" && sheet.both !== null;
+  const people = both ? sheet.both!.audience : sheet.audience;
+  const blocked = both
+    ? bothOff ?? (!chosen.email ? "Gaya ini belum punya teks email. Pilih gaya lain." : !chosen.ready ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain." : null)
+    : !whatsAppReady
+      ? NO_WHATSAPP
+      : !chosen.ready
+        ? "Gaya ini belum disetujui WhatsApp. Pilih gaya lain."
+        : null;
 
   useEffect(() => {
     const el = dialog.current;
@@ -144,7 +173,7 @@ function PreviewSheet({
   const send = () =>
     start(async () => {
       setError(null);
-      const result = await sendReadySuggestion(slug, { suggestionId: card.id, style: chosen.key.split(".").pop()!, creationKey });
+      const result = await sendReadySuggestion(slug, { suggestionId: card.id, style: chosen.key.split(".").pop()!, creationKey, channel: both ? "both" : "whatsapp" });
       if (result.ok) onSent(result.campaignId, result.audience);
       else setError(result.error);
     });
@@ -192,19 +221,65 @@ function PreviewSheet({
             </label>
           ))}
         </fieldset>
+        {sheet.both && (
+          <fieldset className="crm-sheet-styles">
+            <legend>Kirim lewat</legend>
+            <label className={!both ? "is-on" : undefined}>
+              <input type="radio" name={`kanal-${card.id}`} checked={!both} onChange={() => setChannel("whatsapp")} />
+              WhatsApp
+            </label>
+            <label className={both ? "is-on" : undefined}>
+              <input type="radio" name={`kanal-${card.id}`} checked={both} onChange={() => setChannel("both")} />
+              WhatsApp dan email
+            </label>
+          </fieldset>
+        )}
         <div className="crm-sheet-preview">
-          <p className="crm-sheet-bubble">
-            <WhatsAppFilled parts={chosen.parts} />
-          </p>
+          {both && <p className="admin-muted crm-sheet-note">Lewat WhatsApp</p>}
+          {both && sheet.both!.whatsapp === 0 ? (
+            <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima WhatsApp.</p>
+          ) : (
+            <p className="crm-sheet-bubble">
+              <WhatsAppFilled parts={chosen.parts} />
+            </p>
+          )}
+          {both && (
+            <>
+              <p className="admin-muted crm-sheet-note">Lewat email</p>
+              {/* No email goes to nobody: the preview would read as if one would (#756). */}
+              {sheet.both!.email === 0 || !chosen.email ? (
+                <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima email.</p>
+              ) : (
+                <div className="crm-sheet-bubble">
+                  {chosen.email.subject && (
+                    <p>
+                      <strong>
+                        Subjek: <EmailFilled parts={chosen.email.subject} />
+                      </strong>
+                    </p>
+                  )}
+                  <p>
+                    <EmailFilled parts={chosen.email.parts} />
+                  </p>
+                </div>
+              )}
+            </>
+          )}
         </div>
-        <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>
+        {both && (
+          <p className="admin-muted crm-sheet-note">
+            Lewat WhatsApp {count(sheet.both!.whatsapp)} orang, lewat email {count(sheet.both!.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama.
+          </p>
+        )}
+        {/* The note counts WhatsApp's way (a number); "WhatsApp dan email" has its own count above. */}
+        {!both && <p className="admin-muted crm-sheet-note">{sheet.filterNote}</p>}
         {(error || blocked) && (
           <ResultMessage reveal={Boolean(error)} className="admin-error" role="alert">
             {error ?? blocked}
           </ResultMessage>
         )}
         <button type="button" className="admin-button crm-sheet-send" onClick={send} disabled={pending || blocked !== null}>
-          {pending ? "Mengirim…" : `Kirim ke ${count(sheet.audience)} orang`}
+          {pending ? "Mengirim…" : `Kirim ke ${count(people)} orang`}
         </button>
       </div>
     </dialog>

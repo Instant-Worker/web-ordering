@@ -7,9 +7,9 @@ import { getDb } from "@/server/db/client";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { CrmError } from "@/server/crm/errors";
 import { senderModes } from "@/server/crm/messaging";
-import { promoSendState } from "@/server/crm/quick-promo";
+import { promoChannelOff, promoSendState } from "@/server/crm/quick-promo";
 import { STYLE_LABELS, ensureStyleTemplate, promoStyleKey, readyStyleKeys, type PromoStyle } from "@/server/crm/styles";
-import { SUGGESTION_PROMO_KIND, cancelSuggestionSend, getSuggestion, sendSuggestion, switchOnPointsReminder } from "@/server/crm/suggestions";
+import { SUGGESTION_PROMO_KIND, cancelSuggestionSend, getSuggestion, sendSuggestion, suggestionBothReach, switchOnPointsReminder } from "@/server/crm/suggestions";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 import type { CrmAction } from "@/lib/telemetry/events";
 import { crmStoreScope } from "./_lib/access";
@@ -51,15 +51,20 @@ async function act<T>(action: CrmAction, slug: string, permissions: string[], ch
   return { ok: true, ...result };
 }
 
-/** "Kirim ke N orang": sends the prepared promo in the chosen approved style. */
+/**
+ * "Kirim ke N orang": sends the prepared promo in the chosen approved style, by WhatsApp or by "WhatsApp dan
+ * email" as one promo (#737, ADR-093). Without a `channel` it is WhatsApp, as before.
+ */
 export async function sendReadySuggestion(
   slug: string,
-  input: { suggestionId: string; style: string; creationKey: string },
+  input: { suggestionId: string; style: string; creationKey: string; channel?: "whatsapp" | "both" },
 ): Promise<ReadyResult<{ campaignId: string; audience: number }>> {
   if (!UUID.test(input.suggestionId) || !(input.style in STYLE_LABELS)) return { ok: false, error: NOT_FOUND };
   return act("suggestion_sent", slug, ["crm.campaign", "crm.write"], async ({ crm, merchantId, access }) => {
-    const mode = senderModes().whatsapp;
-    if (mode === "off") throw new CrmError("WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.");
+    const both = input.channel === "both";
+    // "WhatsApp dan email" promises both, so it is refused while either cannot send (ADR-088).
+    const off = both ? promoChannelOff("both") : senderModes().whatsapp === "off" ? "WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya." : null;
+    if (off) throw new CrmError(off);
     const now = new Date();
     const suggestion = await getSuggestion(crm, merchantId, input.suggestionId, now);
     const kind = suggestion && SUGGESTION_PROMO_KIND[suggestion.kind];
@@ -68,15 +73,17 @@ export async function sendReadySuggestion(
     const ready = await readyStyleKeys(crm, merchantId);
     if (!ready.has(key)) throw new CrmError("Gaya pesan ini belum disetujui WhatsApp. Pilih gaya lain.");
     const template = await ensureStyleTemplate(crm, merchantId, key);
+    const emailTemplate = both ? await ensureStyleTemplate(crm, merchantId, key, "email") : null;
     const name = suggestion.kind === "birthday_week" ? "Ucapan ulang tahun" : "Ajak kembali pelanggan setia";
     const sent = await sendSuggestion(
       crm,
       merchantId,
-      { suggestionId: suggestion.id, creationKey: input.creationKey, templateId: template.id, name },
+      { suggestionId: suggestion.id, creationKey: input.creationKey, templateId: template.id, emailTemplateId: emailTemplate?.id ?? null, name },
       access.membershipId,
       now,
     );
-    return { campaignId: sent.campaignId, audience: suggestion.audience };
+    // People, not messages: a guest who gets both is one.
+    return { campaignId: sent.campaignId, audience: both ? (await suggestionBothReach(crm, merchantId, suggestion, now)).audience : suggestion.audience };
   });
 }
 

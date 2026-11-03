@@ -86,7 +86,7 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
   await inTransaction(db, async (trx) => {
     const campaign = await trx
       .selectFrom("crm_campaigns")
-      .select(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
+      .select(["segment_id", "template_id", "email_template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
       .where("merchant_id", "=", merchantId)
       .where("id", "=", campaignId)
       .where("status", "=", "draft")
@@ -103,7 +103,8 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
     const sendAt = at < now ? now : at;
     const refused = await reachRefusal(trx, merchantId, {
       rules: segment.rules,
-      channel: template.channel,
+      // "WhatsApp dan email" (#737, ADR-093): counted as the promo screen counts it, people once.
+      channel: campaign.email_template_id ? "both" : template.channel,
       purpose: template.purpose === "marketing" ? "marketing" : "transactional",
       holdoutPercent: campaign.holdout_percent,
       seed: campaign.holdout_seed ?? campaignId,

@@ -437,25 +437,34 @@ export function QuickPromo({
               {both && (
                 <>
                   <p className="admin-muted crm-sheet-note">Lewat WhatsApp</p>
-                  <p className="crm-sheet-bubble">
-                    <WhatsAppFilled parts={preview} />
-                  </p>
+                  {group.both.whatsapp === 0 ? (
+                    <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima WhatsApp.</p>
+                  ) : (
+                    <p className="crm-sheet-bubble">
+                      <WhatsAppFilled parts={preview} />
+                    </p>
+                  )}
                   <p className="admin-muted crm-sheet-note">Lewat email</p>
                 </>
               )}
-              {/* The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076). */}
-              <div className="crm-sheet-bubble">
-                {subject && outgoing && (
+              {/* Nobody to email: no preview or subject, which would read as if an email goes out (#756). */}
+              {both && group.both.email === 0 ? (
+                <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima email.</p>
+              ) : (
+                /* The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076). */
+                <div className="crm-sheet-bubble">
+                  {subject && outgoing && (
+                    <p>
+                      <strong>
+                        Subjek: <Filled parts={outgoingParts(subject, outgoing, emailVars)} />
+                      </strong>
+                    </p>
+                  )}
                   <p>
-                    <strong>
-                      Subjek: <Filled parts={outgoingParts(subject, outgoing, emailVars)} />
-                    </strong>
+                    <Filled parts={emailPreview} />
                   </p>
-                )}
-                <p>
-                  <Filled parts={emailPreview} />
-                </p>
-              </div>
+                </div>
+              )}
             </>
           ) : (
             // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
@@ -464,7 +473,7 @@ export function QuickPromo({
             </p>
           )}
         </div>
-        {showEmail && outgoing?.word != null && (
+        {showEmail && !(both && group.both.email === 0) && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
             {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {wordNoun(outgoing.words)} itu di Isi pesan.
           </p>

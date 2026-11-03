@@ -590,6 +590,11 @@ export interface CampaignInput {
   voucherProgramId: string | null;
   holdoutPercent: number;
   attributionDays: number;
+  /**
+   * The campaign form's "WhatsApp dan email" (#737, ADR-093): `templateId` is then a WhatsApp text and this
+   * an email text, both promo texts of the merchant, sent as one promo as ADR-088 describes. Null or absent: one channel.
+   */
+  emailTemplateId?: string | null;
 }
 
 export interface CampaignSummary extends CampaignInput {
@@ -841,6 +846,14 @@ async function assertOwned(db: CrmConn, merchantId: string, input: CampaignInput
   if (!segment) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
   if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   if (template.purpose !== "marketing") throw new CrmError("Kirim promo memakai isi pesan promo.");
+  if (input.emailTemplateId) {
+    const email = await getTemplate(db, merchantId, input.emailTemplateId);
+    if (!email) throw new CrmError("Isi pesan email tidak ditemukan.", "not_found");
+    // The pair is one promo on its two channels: a WhatsApp text and an email text, both promo texts (ADR-088, ADR-093).
+    if (template.channel !== "whatsapp" || email.channel !== "email" || email.purpose !== "marketing") {
+      throw new CrmError("Pilih satu isi pesan WhatsApp dan satu isi pesan email promo.");
+    }
+  }
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
@@ -862,6 +875,7 @@ export async function saveCampaign(
     name: input.name.trim(),
     segment_id: input.segmentId,
     template_id: input.templateId,
+    email_template_id: input.emailTemplateId ?? null,
     voucher_program_id: input.voucherProgramId,
     holdout_percent: input.holdoutPercent,
     attribution_days: input.attributionDays,
