@@ -280,6 +280,39 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       expect(state.options as string[]).toHaveLength(9);
     });
 
+    it("reads the memberships once per message, not once per step or per merchant", async () => {
+      const number = phone();
+      await member(kopi, number, { points: 120 });
+      await member(teh, number, { points: 30 });
+      const sender = new Capture();
+      await say(number, "POIN", sender);
+      const real = db;
+      const seen: string[] = [];
+      db = real.withPlugin({
+        transformQuery: ({ node }) => {
+          seen.push(JSON.stringify(node));
+          return node;
+        },
+        transformResult: async ({ result }) => result,
+      });
+      try {
+        // A number inside the list, and one outside it: each reads the switch and the merchants once.
+        await say(number, "2", sender, { at: minutes(1) });
+        const inside = seen.filter((q) => q.includes("wa_replies_on")).length;
+        seen.length = 0;
+        await say(number, "POIN", sender, { at: minutes(2) });
+        seen.length = 0;
+        await say(number, "7", sender, { at: minutes(3) });
+        const outside = seen.filter((q) => q.includes("wa_replies_on")).length;
+        expect({ inside, outside }).toEqual({ inside: 1, outside: 1 });
+        // The customer's status comes with that read: no separate lookup per merchant for active members.
+        expect(seen.filter((q) => q.includes("merged_into_id")).length).toBe(0);
+      } finally {
+        db = real;
+      }
+      expect(sender.bodies[sender.bodies.length - 1]).toContain("Balas angka 1-2");
+    });
+
     it("lets a list lapse after 10 minutes, and shows it again for a number outside it", async () => {
       const number = phone();
       await member(kopi, number);

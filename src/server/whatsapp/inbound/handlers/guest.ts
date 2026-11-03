@@ -1,7 +1,8 @@
 import type { Transaction } from "kysely";
 import type { SenderNames } from "@/server/crm/contracts";
 import type { CrmTx } from "@/server/crm/db";
-import { guestLoyalty, memberIdForPhone } from "@/server/crm/guest";
+import { resolveCustomerId } from "@/server/crm/customers";
+import { guestLoyalty } from "@/server/crm/guest";
 import { senderNameFor, senderNameForCustomer } from "@/server/crm/sender-names";
 import type { InboundWhatsAppMessage } from "@/server/crm/providers/whatsapp-inbound";
 import { stampRewardOnSale } from "@/server/crm-bridge";
@@ -81,17 +82,33 @@ const only = (channel: ChannelContext) => (channel.scope.kind === "merchant" ? c
 
 /**
  * The merchants where this number is an active customer, with each one's switch and mode. Merged
- * customers are followed (`memberIdForPhone`); a merchant whose points programme is off has nothing to
+ * customers are followed (`resolveCustomerId`); a merchant whose points programme is off has nothing to
  * tell and is left out.
  */
-async function membershipsOf(ctx: Ctx): Promise<Member[]> {
+function membershipsOf(ctx: Ctx): Promise<Member[]> {
+  let found = memberships.get(ctx);
+  if (!found) {
+    found = readMemberships(ctx);
+    memberships.set(ctx, found);
+  }
+  return found;
+}
+
+/**
+ * One read per message: a handler asks for the memberships more than once (the switch, then who to
+ * answer), and the transaction does not change between those asks, so the first answer stands.
+ */
+const memberships = new WeakMap<Ctx, Promise<Member[]>>();
+
+async function readMemberships(ctx: Ctx): Promise<Member[]> {
   const { trx, message } = ctx;
   const merchantId = only(ctx.channel);
   const rows = await trx
     .selectFrom("crm_identities as i")
     .innerJoin("merchants as m", "m.id", "i.merchant_id")
     .leftJoin("crm_programs as p", "p.merchant_id", "i.merchant_id")
-    .select(["i.merchant_id", "m.name", "p.wa_replies_on", "p.mode", "p.is_active"])
+    .leftJoin("crm_customers as c", (join) => join.onRef("c.merchant_id", "=", "i.merchant_id").onRef("c.id", "=", "i.customer_id"))
+    .select(["i.merchant_id", "i.customer_id", "c.status as customer_status", "m.name", "p.wa_replies_on", "p.mode", "p.is_active"])
     .where("i.kind", "=", "phone")
     .where("i.value", "=", message.fromPhone)
     .where("m.deleted_at", "is", null)
@@ -104,10 +121,9 @@ async function membershipsOf(ctx: Ctx): Promise<Member[]> {
   for (const row of rows) {
     if (seen.has(row.merchant_id) || row.is_active === false) continue;
     seen.add(row.merchant_id);
-    const customerId = await memberIdForPhone(crm(trx), row.merchant_id, message.fromPhone);
+    // The identity's own customer is read in the same query; only a merged one (rare) is followed to the one it became.
+    const customerId = row.customer_status === "active" ? row.customer_id : row.customer_status === "merged" ? await resolveCustomerId(crm(trx), row.merchant_id, row.customer_id) : null;
     if (!customerId) continue;
-    const customer = await trx.selectFrom("crm_customers").select("status").where("merchant_id", "=", row.merchant_id).where("id", "=", customerId).executeTakeFirst();
-    if (customer?.status !== "active") continue;
     members.push({ merchantId: row.merchant_id, customerId, on: row.wa_replies_on === true, mode: row.mode === "stamps" ? "stamps" : "points" });
   }
   return members;
@@ -129,7 +145,18 @@ type Resolved =
  * every merchant whose customer this number is and whose switch is on (Q-CRM-15). A switch that is off
  * means silence (D6), never "not registered", so a guest cannot read the switch from the answer.
  */
-async function resolve(ctx: Ctx): Promise<Resolved> {
+function resolve(ctx: Ctx): Promise<Resolved> {
+  let found = resolutions.get(ctx);
+  if (!found) {
+    found = readResolution(ctx);
+    resolutions.set(ctx, found);
+  }
+  return found;
+}
+
+const resolutions = new WeakMap<Ctx, Promise<Resolved>>();
+
+async function readResolution(ctx: Ctx): Promise<Resolved> {
   const members = await membershipsOf(ctx);
   const merchantId = only(ctx.channel);
   if (merchantId !== null) {
@@ -261,21 +288,12 @@ export async function answerKeyword(ctx: Ctx, id: Pick | "help"): Promise<Answer
   return say("pick_merchant", text);
 }
 
-/**
- * Whether the merchant's switch keeps this sender from being answered (D6): a merchant's own number with
- * its switch off, or the shared number for a sender whose every merchant has it off.
- */
-async function switchedOff(ctx: Ctx): Promise<boolean> {
-  const merchantId = only(ctx.channel);
-  if (merchantId !== null) return !(await ownProgram(ctx, merchantId)).on;
-  const members = await membershipsOf(ctx);
-  return members.length > 0 && members.every((m) => !m.on);
-}
-
 /** A number: the choice from the list this sender has open, once. */
 export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
   const { trx, channel, message, now } = ctx;
-  if (await switchedOff(ctx)) return silent("switch_off");
+  // Resolved once for the whole message: the switch, the outside-the-list case and the chosen merchant all read it.
+  const resolved = await resolve(ctx);
+  if (resolved.kind === "off") return silent("switch_off");
   const state = await trx.selectFrom("whatsapp_chat_states").selectAll().where("channel_id", "=", channel.channelId).where("peer", "=", message.fromPhone).forUpdate().executeTakeFirst();
   if (!state) return say("no_list", noListReply(REPLY_OPTIONS));
   if (state.expires_at.getTime() <= now.getTime()) {
@@ -286,7 +304,6 @@ export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
   const chosen = options[value - 1];
   // A number outside the list leaves it open and shows it again.
   if (!chosen) {
-    const resolved = await resolve(ctx);
     if (resolved.kind !== "members") return silent("switch_off");
     const members = options.map((id) => resolved.members.find((m) => m.merchantId === id)).filter((m): m is Member => m !== undefined);
     if (members.length === 0) {
@@ -297,9 +314,7 @@ export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
     return say("pick_merchant", await listText(ctx, members));
   }
   await clearList(ctx);
-  // The merchant is read again: the switch may have been turned off, or the programme, since the list was shown.
-  const resolved = await resolve(ctx);
-  if (resolved.kind === "off") return silent("switch_off");
+  // The merchant is read now, not when the list was shown: the switch or the programme may have changed since.
   const member = resolved.kind === "members" ? resolved.members.find((m) => m.merchantId === chosen) : undefined;
   if (!member) return say("list_expired", LIST_EXPIRED_REPLY);
   return memberAnswer(ctx, member, state.kind === "pick_merchant_vouchers" ? "vouchers" : member.mode === "stamps" ? "stamps" : "points");
