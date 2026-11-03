@@ -16,6 +16,10 @@ import { saveSegment } from "@/server/crm/segments";
 import { ensureStyleTemplate, promoStyleKey } from "@/server/crm/styles";
 import { SUGGESTION_PROMO_KIND, listSuggestions, refreshSuggestions, sendSuggestion, suggestionBothReach } from "@/server/crm/suggestions";
 import { NO_AUDIENCE } from "@/lib/crm/promo-copy";
+import { NONE_BEFORE_END_VOUCHER } from "@/lib/crm/promo-spread";
+import { saveVoucherProgram } from "@/server/crm/vouchers";
+import { waGuardConfig } from "@/server/crm/wa-guard";
+import type { WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -201,6 +205,33 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email: saran h
       expect(await byChannel(id, earlierByEmail)).toMatchObject({ whatsapp: { status: "suppressed", suppressed_reason: "promo_cap" }, email: { status: "suppressed", suppressed_reason: "promo_cap" } });
       // The other guest got both: the first message of the send does not cap the second.
       expect(await byChannel(id, fresh)).toMatchObject({ whatsapp: { status: "queued" }, email: { status: "queued" } });
+    });
+
+    it("refuses a both send now that no WhatsApp guest gets before the voucher ends, and lets email-only reach through (review on #768)", async () => {
+      const s = await setup("form-dua-tak-sampai");
+      const now = NOW;
+      // Today's WhatsApp quota is spent: a one-day voucher ends before tomorrow's sending.
+      const capped: WhatsAppGuard = { config: { ...waGuardConfig({}), dailyLimit: 1, warmup: [1] }, senderKey: "uji-dua-batas" };
+      await c.insertInto("crm_whatsapp_senders").values({ sender_key: "uji-dua-batas", first_promo_on: now, promo_day: now, promo_count: 999, updated_at: now }).onConflict((oc) => oc.column("sender_key").doUpdateSet({ promo_count: 999, promo_day: now })).execute();
+      const voucher = await saveVoucherProgram(c, s.menu.merchantId, null, {
+        name: "Sehari", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0, freeDishId: null, storeIds: null, channels: null,
+        sharedCode: null, validDays: 1, startsAt: null, endsAt: null, usageLimit: null, perCustomerLimit: 1, pointsCost: null, minTierRank: 0, isActive: true,
+      });
+      await guest(s.menu); // reached by both channels
+      const refused = await saveCampaign(c, s.menu.merchantId, null, s.input({ name: "Dua kanal penuh", voucherProgramId: voucher }));
+      await expect(scheduleCampaign(c, s.menu.merchantId, refused, NOW, NOW, capped)).rejects.toThrow(NONE_BEFORE_END_VOUCHER);
+      expect((await c.selectFrom("crm_campaigns").select("status").where("id", "=", refused).executeTakeFirstOrThrow()).status).toBe("draft");
+
+      // Reverse cases: a schedule is not held to today's quota, and a guest only email reaches takes no WhatsApp slot.
+      const later = await saveCampaign(c, s.menu.merchantId, null, s.input({ name: "Dua kanal nanti", voucherProgramId: voucher }));
+      await expect(scheduleCampaign(c, s.menu.merchantId, later, new Date(NOW.getTime() + 2 * 3_600_000), NOW, capped)).resolves.toBeUndefined();
+      const only = await setup("form-dua-hanya-email");
+      await guest(only.menu, { whatsapp: false });
+      const mail = await saveCampaign(c, only.menu.merchantId, null, only.input({ name: "Hanya email", voucherProgramId: await saveVoucherProgram(c, only.menu.merchantId, null, {
+        name: "Sehari", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 0, freeDishId: null, storeIds: null, channels: null,
+        sharedCode: null, validDays: 1, startsAt: null, endsAt: null, usageLimit: null, perCustomerLimit: 1, pointsCost: null, minTierRank: 0, isActive: true,
+      }) }));
+      await expect(scheduleCampaign(c, only.menu.merchantId, mail, NOW, NOW, capped)).resolves.toBeUndefined();
     });
 
     it("holds a guest back from both channels, once, when a comparison group is set", async () => {
