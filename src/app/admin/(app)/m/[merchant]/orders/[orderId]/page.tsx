@@ -2,7 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type CSSProperties } from "react";
-import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS as ORDER_SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
 import { canSeeApprovals, listOrderApprovals } from "@/server/reports/approvals";
 import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
 import { getStudioOrder } from "@/server/reports/orders";
@@ -24,6 +24,13 @@ const PAYMENT_ROW_STATUS: Record<string, string> = {
   failed: "Gagal",
   expired: "Kedaluwarsa",
   cancelled: "Batal",
+};
+
+const NUMBER_EVENT_SOURCES: Record<string, string> = {
+  order_create: "ditempelkan saat pesanan dibuat",
+  lookup: "ditempelkan lewat pencarian",
+  receipt: "ditempelkan lewat struk",
+  proof: "diganti lewat verifikasi",
 };
 
 export default async function OrderDetailPage({
@@ -55,6 +62,26 @@ export default async function OrderDetailPage({
   const [y, m, d] = order.businessDate.split("-").map(Number);
   const businessDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 
+  // Combine status history and number events into a single timeline
+  const timelineItems = [
+    ...order.history.map((h) => ({
+      type: "status" as const,
+      id: h.id,
+      at: h.at,
+      label: orderStatusLabel(h.toStatus),
+      actor: h.actorName ?? ACTORS[h.actorType] ?? h.actorType,
+      note: h.note,
+    })),
+    ...order.numberEvents.map((e) => ({
+      type: "number" as const,
+      id: `${e.source}-${e.at.getTime()}`,
+      at: e.at,
+      label: `Nomor ${e.phoneMasked} ${NUMBER_EVENT_SOURCES[e.source] ?? e.source}`,
+      actor: e.actorName ?? `Perangkat ${e.deviceCode ?? "?"}`,
+      previousPhone: e.previousPhoneMasked,
+    })),
+  ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+
   return (
     <div className="crm reports">
       <Link href={back} className="reports-back">
@@ -65,7 +92,7 @@ export default async function OrderDetailPage({
         <div>
           <h1>Pesanan {order.orderNo}</h1>
           <p className="admin-muted">
-            {order.storeName} · {channelLabel(order.channel)} · {SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
+            {order.storeName} · {channelLabel(order.channel)} · {ORDER_SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
           </p>
         </div>
         <span className="reports-badges">
@@ -244,22 +271,23 @@ export default async function OrderDetailPage({
             <header>
               <h2>Riwayat status</h2>
             </header>
-            {order.history.length === 0 ? (
+            {timelineItems.length === 0 ? (
               <p className="admin-muted">Belum ada perubahan status yang tercatat.</p>
             ) : (
               <ol className="crm-timeline">
-                {order.history.map((h) => (
-                  <li key={h.id}>
+                {timelineItems.map((item) => (
+                  <li key={item.id}>
                     <span className="crm-timeline-dot" aria-hidden="true" />
                     <span>
-                      <strong>{orderStatusLabel(h.toStatus)}</strong>
+                      <strong>{item.label}</strong>
                       <br />
                       <small className="admin-muted">
-                        {h.actorName ?? ACTORS[h.actorType] ?? h.actorType}
-                        {h.note && ` · ${h.note}`}
+                        {item.actor}
+                        {item.previousPhone && ` · dari ${item.previousPhone}`}
+                        {item.note && ` · ${item.note}`}
                       </small>
                     </span>
-                    <small className="admin-muted">{at(h.at)}</small>
+                    <small className="admin-muted">{at(item.at)}</small>
                   </li>
                 ))}
               </ol>
