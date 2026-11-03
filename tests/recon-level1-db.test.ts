@@ -22,7 +22,7 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
 
   async function paid(input: {
     key: string; merchant: string; store: string; integration: string | null; method: string; no: string; date: string; amount: number;
-    status?: string; test?: boolean; unsigned?: boolean; events?: { status: string; gross: string; fraud?: string }[];
+    status?: string; test?: boolean; statusChecked?: boolean; unsigned?: boolean; events?: { status: string; gross: string; fraud?: string }[];
   }) {
     const order = await one(sql<{ id: string }>`
       INSERT INTO orders (merchant_id, store_id, channel, business_date, order_no, placed_at, status, payment_status, subtotal, grand_total, guest_count,
@@ -34,9 +34,10 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
     // A trigger refuses a payment on a test order (ADR-058); this one stands for a row that got through anyway,
     // so the filter in the reconciliation is tested on its own.
     if (input.test) await sql`ALTER TABLE payments DISABLE TRIGGER USER`.execute(db);
-    await sql`INSERT INTO payments (id, order_id, integration_id, merchant_payment_method_id, amount, status, provider_ref, idempotency_key, paid_at)
+    await sql`INSERT INTO payments (id, order_id, integration_id, merchant_payment_method_id, amount, status, provider_ref, idempotency_key, paid_at, verified_via, provider_transaction_id)
               VALUES (${id}, ${order.id}, ${input.integration}, ${input.method}, ${input.amount}, ${input.status ?? "paid"}, ${input.integration ? id : null}, ${randomUUID()},
-                      ${input.status && input.status !== "paid" ? null : sql`now()`})`.execute(db);
+                      ${input.status && input.status !== "paid" ? null : sql`now()`},
+                      ${input.statusChecked ? "status_check" : null}, ${input.statusChecked ? randomUUID() : null})`.execute(db);
     if (input.test) await sql`ALTER TABLE payments ENABLE TRIGGER USER`.execute(db);
     for (const [i, e] of (input.events ?? []).entries()) {
       await sql`INSERT INTO webhook_events (integration_id, external_event_id, event_type, payload, signature_valid)
@@ -89,6 +90,7 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
     await paid({ ...base, key: "cocok", store: a.tebet, no: "A001", date: "2026-11-02", amount: 241795, events: settle("241795.00") });
     await paid({ ...base, key: "selisih", store: a.tebet, no: "A010", date: "2026-11-02", amount: 55000, events: settle("55500.00") });
     await paid({ ...base, key: "tanpa", store: a.bali, no: "A011", date: "2026-11-03", amount: 41000, events: [] });
+    await paid({ ...base, key: "cek", store: a.tebet, no: "A016", date: "2026-11-03", amount: 26000, statusChecked: true, events: [] });
     await paid({ ...base, key: "refund-tabel", store: a.bali, no: "A008", date: "2026-11-03", amount: 40000, events: settle("40000.00") });
     await paid({ ...base, key: "refund-notif", store: a.tebet, no: "A009", date: "2026-11-03", amount: 35000, events: [...settle("35000.00"), { status: "refund", gross: "35000.00" }] });
     await paid({ ...base, key: "tak-bertanda", store: a.tebet, no: "A013", date: "2026-11-03", amount: 12000, events: [{ status: "settlement", gross: "12000.00" }].map((e) => e), unsigned: true });
@@ -111,10 +113,11 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
 
   it("lists every paid Midtrans payment of the range with the right status", async () => {
     const rows = byKey(await listLevel1(db, scopeA, FILTER));
-    expect(Object.keys(rows).sort()).toEqual(["cocok", "refund-notif", "refund-tabel", "selisih", "tak-bertanda", "tanpa"]);
+    expect(Object.keys(rows).sort()).toEqual(["cek", "cocok", "refund-notif", "refund-tabel", "selisih", "tak-bertanda", "tanpa"]);
     expect(rows.cocok).toMatchObject({ status: "cocok", amount: 241795, actual: 241795, diff: 0, orderNo: "A001", storeName: "Tebet" });
     expect(rows.selisih).toMatchObject({ status: "selisih_jumlah", amount: 55000, actual: 55500, diff: 500 });
-    expect(rows.tanpa).toMatchObject({ status: "perlu_dicek", reason: "tanpa_notifikasi", actual: null });
+    expect(rows.tanpa).toMatchObject({ status: "perlu_dicek", reason: "tanpa_bukti", actual: null });
+    expect(rows.cek).toMatchObject({ status: "cocok", reason: "cek_status", amount: 26000, actual: null, diff: 0 });
     expect(rows["refund-tabel"].status).toBe("refund_chargeback");
     expect(rows["refund-notif"].status).toBe("refund_chargeback");
   });
@@ -161,19 +164,19 @@ describe.skipIf(!testDatabaseUrl)("Reconciliation level 1 against PostgreSQL", (
   it("stores the result once per payment, recomputes without duplicates and drops what no longer applies", async () => {
     const count = async () => Number((await one(sql<{ n: string }>`SELECT count(*) AS n FROM recon_matches WHERE merchant_id = ${a.merchant} AND level = 1 AND business_date BETWEEN '2026-11-02' AND '2026-11-03'`)).n);
     await listLevel1(db, scopeA, FILTER);
-    expect(await count()).toBe(6);
+    expect(await count()).toBe(7);
     await listLevel1(db, scopeA, FILTER);
-    expect(await count()).toBe(6);
+    expect(await count()).toBe(7);
     const row = await one(sql<{ status: string; expected_amount: string; diff_amount: string }>`
       SELECT status, expected_amount::text, diff_amount::text FROM recon_matches WHERE payment_id = ${pay["selisih"]}`);
     expect(row).toMatchObject({ status: "selisih_jumlah", expected_amount: "55000", diff_amount: "500" });
     // A payment that stops being paid disappears from the result instead of lingering.
     await sql`UPDATE payments SET status = 'failed' WHERE id = ${pay["tanpa"]}`.execute(db);
     await listLevel1(db, scopeA, FILTER);
-    expect(await count()).toBe(5);
+    expect(await count()).toBe(6);
     await sql`UPDATE payments SET status = 'paid' WHERE id = ${pay["tanpa"]}`.execute(db);
     await listLevel1(db, scopeA, FILTER);
-    expect(await count()).toBe(6);
+    expect(await count()).toBe(7);
   });
 
   it("marks a row explained with who and when, undoes it, and keeps the history (R-REK-06)", async () => {

@@ -75,6 +75,7 @@ export async function listLevel1(db: Kysely<DB>, scope: ReportScope, filter: Rep
       sql<string>`o.business_date::text`.as("businessDate"),
       "p.paid_at as paidAt",
       "p.amount",
+      sql<boolean>`p.verified_via = 'status_check' AND p.provider_transaction_id IS NOT NULL`.as("statusChecked"),
       sql<boolean>`EXISTS (SELECT 1 FROM refunds r WHERE r.payment_id = p.id AND r.status = 'succeeded')`.as("refunded"),
       // Only signed notifications of the payment's own integration, the three fields the match reads, oldest first.
       sql<unknown>`coalesce((
@@ -94,7 +95,7 @@ export async function listLevel1(db: Kysely<DB>, scope: ReportScope, filter: Rep
   const computed = found.map((row) => {
     const amount = Number(row.amount);
     const notifications = (Array.isArray(row.events) ? row.events : []).flatMap((e) => readNotificationFacts(e) ?? []);
-    return { row, amount, result: classifyLevel1({ amount, refunded: row.refunded, notifications }) };
+    return { row, amount, result: classifyLevel1({ amount, refunded: row.refunded, statusChecked: row.statusChecked, notifications }) };
   });
 
   await db.transaction().execute(async (trx) => {

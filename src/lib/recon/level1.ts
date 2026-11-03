@@ -5,7 +5,7 @@
  */
 
 export type ReconStatus = "cocok" | "selisih_jumlah" | "perlu_dicek" | "refund_chargeback";
-export type ReconReason = "sesuai" | "jumlah_beda" | "jumlah_tidak_terbaca" | "tanpa_notifikasi" | "refund_berhasil" | "status_refund_midtrans";
+export type ReconReason = "sesuai" | "jumlah_beda" | "jumlah_tidak_terbaca" | "cek_status" | "tanpa_bukti" | "refund_berhasil" | "status_refund_midtrans";
 
 export interface NotificationFacts {
   /** Midtrans `transaction_status`. */
@@ -20,6 +20,11 @@ export interface Level1Input {
   amount: number;
   /** A refund of this payment has succeeded. */
   refunded: boolean;
+  /**
+   * The payment was marked paid by a server-to-server status check (`payments.verified_via = 'status_check'`), which
+   * the payment service applies only when Midtrans's gross amount equals the payment's. A valid source (PM ordering, 3 Nov 2026).
+   */
+  statusChecked: boolean;
   notifications: readonly NotificationFacts[];
 }
 
@@ -51,7 +56,7 @@ export function classifyLevel1(input: Level1Input): Level1Result {
   const latestPaid = paid.at(-1) ?? null;
   if (input.refunded) return result("refund_chargeback", "refund_berhasil", latestPaid?.gross ?? null);
   if (notifications.some((n) => REFUND_STATUSES.has(n.status))) return result("refund_chargeback", "status_refund_midtrans", latestPaid?.gross ?? null);
-  if (!latestPaid) return result("perlu_dicek", "tanpa_notifikasi", null);
+  if (!latestPaid) return input.statusChecked ? result("cocok", "cek_status", null) : result("perlu_dicek", "tanpa_bukti", null);
   if (latestPaid.gross === null) return result("perlu_dicek", "jumlah_tidak_terbaca", null);
   return latestPaid.gross === amount ? result("cocok", "sesuai", latestPaid.gross) : result("selisih_jumlah", "jumlah_beda", latestPaid.gross);
 }

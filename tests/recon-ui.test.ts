@@ -19,8 +19,12 @@ describe("Rekonsiliasi wording", () => {
   it("writes one plain sentence per reason, with the amounts of the row", () => {
     expect(reasonSentence({ reason: "jumlah_beda", amount: 55000, actual: 55500, diff: 500 }, rp)).toBe("Pesanan Rp55.000, Midtrans mencatat Rp55.500. Selisih Rp500.");
     expect(reasonSentence({ reason: "jumlah_beda", amount: 21846, actual: 21845, diff: -1 }, rp)).toContain("Selisih Rp1.");
-    const reasons: ReconReason[] = ["sesuai", "jumlah_beda", "jumlah_tidak_terbaca", "tanpa_notifikasi", "refund_berhasil", "status_refund_midtrans"];
+    const reasons: ReconReason[] = ["sesuai", "jumlah_beda", "jumlah_tidak_terbaca", "cek_status", "tanpa_bukti", "refund_berhasil", "status_refund_midtrans"];
     for (const reason of reasons) expect(reasonSentence({ reason, amount: 1000, actual: 1000, diff: 0 }, rp)).toMatch(/[.]$/);
+  });
+
+  it("says a status-checked payment was confirmed without a stored notification", () => {
+    expect(reasonSentence({ reason: "cek_status", amount: 1000, actual: null, diff: 0 }, rp)).toBe("Dikonfirmasi lewat cek status Midtrans, tanpa notifikasi tersimpan.");
   });
 
   it("uses the design's status words", () => {
@@ -51,6 +55,13 @@ describe("Rekonsiliasi screen", () => {
     expect(actions).toContain('hasPermission(access, "recon.read")');
     expect(actions).toContain('hasPermission(access, "recon.upload")');
     expect(read(`${PAGE_DIR}/page.tsx`)).toContain('hasPermission(access, "recon.upload")');
+  });
+
+  it("keeps status-checked rows out of Perlu dicek and offers them as a filter", () => {
+    const page = read(`${PAGE_DIR}/page.tsx`);
+    expect(page).toContain('cek_status: "Lewat cek status"');
+    expect(page).toContain('r.reason === "cek_status"');
+    expect(page).toContain("const open = rows.filter((r) => r.status !== \"cocok\" && !r.explained)");
   });
 
   it("shows the mark button only to people with recon.upload", () => {

@@ -16,7 +16,7 @@ import "./recon.css";
 
 export const metadata = { title: "Rekonsiliasi · Servana Studio" };
 
-const VIEWS = { perhatian: "Perlu perhatian", dijelaskan: "Sudah dijelaskan", cocok: "Cocok" } as const;
+const VIEWS = { perhatian: "Perlu perhatian", dijelaskan: "Sudah dijelaskan", cocok: "Cocok", cek_status: "Lewat cek status" } as const;
 type View = keyof typeof VIEWS;
 /** A long list is cut here so the page stays light; the cards above count every row. */
 const SHOWN = 200;
@@ -44,10 +44,13 @@ export default async function ReconciliationPage({
   const matched = rows.filter((r) => r.status === "cocok");
   const open = rows.filter((r) => r.status !== "cocok" && !r.explained);
   const explained = rows.filter((r) => r.status !== "cocok" && r.explained);
-  const shown = (view === "perhatian" ? open : view === "dijelaskan" ? explained : matched).slice(0, SHOWN);
+  // A filter, not an alarm: payments Midtrans confirmed to a status check without a stored notification. They are cocok.
+  const statusChecked = matched.filter((r) => r.reason === "cek_status");
+  const lists: Record<View, ReconRow[]> = { perhatian: open, dijelaskan: explained, cocok: matched, cek_status: statusChecked };
+  const shown = lists[view].slice(0, SHOWN);
   const base = `/admin/m/${slug}/reconciliation`;
   const link = (tampil: View) => `${base}?${new URLSearchParams([...filterQuery(filter), ["tampil", tampil]])}`;
-  const counts: Record<View, number> = { perhatian: open.length, dijelaskan: explained.length, cocok: matched.length };
+  const counts: Record<View, number> = { perhatian: open.length, dijelaskan: explained.length, cocok: matched.length, cek_status: statusChecked.length };
 
   return (
     <div className="crm reports">
@@ -129,7 +132,9 @@ export default async function ReconciliationPage({
                 ? "Tidak ada yang perlu dilihat"
                 : view === "dijelaskan"
                   ? "Belum ada yang ditandai sudah dijelaskan"
-                  : "Belum ada yang cocok"}
+                  : view === "cek_status"
+                    ? "Tidak ada yang dikonfirmasi lewat cek status"
+                    : "Belum ada yang cocok"}
           </strong>
           <span>
             {rows.length === 0

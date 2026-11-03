@@ -24,8 +24,10 @@ export function reasonSentence(row: { reason: ReconReason; amount: number; actua
       return `Pesanan ${rp(row.amount)}, Midtrans mencatat ${rp(row.actual ?? 0)}. Selisih ${rp(Math.abs(row.diff))}.`;
     case "jumlah_tidak_terbaca":
       return "Ada notifikasi Midtrans, tetapi jumlahnya tidak bisa dibaca.";
-    case "tanpa_notifikasi":
-      return "Pesanan tercatat lunas, tetapi tidak ada notifikasi pembayaran Midtrans yang tersimpan untuknya.";
+    case "cek_status":
+      return "Dikonfirmasi lewat cek status Midtrans, tanpa notifikasi tersimpan.";
+    case "tanpa_bukti":
+      return "Pesanan tercatat lunas, tetapi tidak ada notifikasi Midtrans yang tersimpan dan tidak ada bukti cek status.";
     case "refund_berhasil":
       return "Ada pengembalian dana yang berhasil untuk pembayaran ini.";
     case "status_refund_midtrans":
