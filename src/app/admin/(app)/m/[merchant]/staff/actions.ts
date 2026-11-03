@@ -1,10 +1,13 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
+import { configuredSender } from "@/server/crm/providers";
+import { emailPublicBaseUrl } from "@/server/crm/email-envelope";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import {
@@ -55,6 +58,30 @@ async function run(action: StudioAction, slug: string, change: (actor: Actor) =>
   return { saved: Date.now() };
 }
 
+/**
+ * Mails the invite link. A transactional email through the app's own sender, not a CRM campaign: no promo
+ * consent and no crm_* rows. Best effort: without a sender, or when the provider fails, the link is still
+ * shown in Studio, so the inviter can pass it on (#630).
+ */
+async function emailInvite(email: string, path: string, expiresAt: Date): Promise<void> {
+  const sender = configuredSender();
+  if (!sender?.channels.includes("email")) return;
+  const link = `${emailPublicBaseUrl() ?? ""}${path}`;
+  const until = expiresAt.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
+  try {
+    await sender.send({
+      id: randomUUID(),
+      channel: "email",
+      to: email.trim().toLowerCase(),
+      subject: "Undangan bergabung di Servana Studio",
+      body: `Kamu diundang bergabung sebagai staf. Buka tautan ini untuk membuat kata sandi dan masuk:\n\n${link}\n\nTautan berlaku sampai ${until} dan hanya bisa dipakai sekali. Kalau kamu tidak merasa diundang, abaikan email ini.`,
+      purpose: "transactional",
+    });
+  } catch {
+    // The link stays visible in Studio.
+  }
+}
+
 /** Invite changes that hand back a link, shown once. */
 async function runLink(
   action: StudioAction,
@@ -68,6 +95,7 @@ async function runLink(
     const { token, expiresAt } = await change(staff.actor);
     trackStaffAction("studio", action, staff.context);
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
+    await emailInvite(email, `/admin/invite/${token}`, expiresAt);
     return { link: { path: `/admin/invite/${token}`, email, expiresAt: expiresAt.toISOString() }, saved: Date.now() };
   } catch (error) {
     if (error instanceof StaffError) {
@@ -108,6 +136,7 @@ export async function updateMemberAction(slug: string, _state: ActionState, form
     updateMember(getDb(), actor, field(formData, "membershipId"), {
       roleId: field(formData, "roleId"),
       storeIds: formData.get("allStores") === "on" ? null : all(formData, "storeIds"),
+      phone: field(formData, "phone"),
     }),
   );
 }

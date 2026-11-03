@@ -1237,6 +1237,7 @@ export interface Memberships {
   id: Generated<string>;
   is_platform_support: Generated<boolean>;
   merchant_id: string;
+  phone: string | null;
   pin_failed_count: Generated<number>;
   pin_hash: string | null;
   pin_locked_until: Timestamp | null;

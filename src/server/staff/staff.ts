@@ -4,6 +4,7 @@ import { hashPassword, passwordProblem } from "@/server/auth/password";
 import { normalizeEmail } from "@/server/auth/policy";
 import { hashSessionToken, newSessionToken } from "@/server/auth/tokens";
 import type { DB } from "@/server/db/types";
+import { normalizePhone } from "@/lib/contact";
 import { audit, type Actor } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { accessibleStoreIds } from "@/server/stores/access";
@@ -37,6 +38,8 @@ export interface StaffMember {
   lastActiveAt: Date | null;
   /** They set an approval PIN for Counter (#158). */
   pinSet: boolean;
+  /** Optional, E.164. Counter numbers that match it are flagged in the shift anomaly check (#612). */
+  phone: string | null;
 }
 
 export interface StaffInvite {
@@ -95,6 +98,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
         "r.id as roleId",
         "r.name as roleName",
         "ms.status",
+        "ms.phone",
         "seen.last_seen_at",
         sql<boolean>`ms.pin_hash IS NOT NULL`.as("pin_set"),
       ])
@@ -122,6 +126,7 @@ export async function listStaff(db: Db, merchantId: string, storeIds: ReadonlySe
       storeIds: own.length ? own.sort() : null,
       lastActiveAt: m.last_seen_at ? new Date(m.last_seen_at as string | Date) : null,
       pinSet: m.pin_set,
+      phone: m.phone,
     };
   });
 }
@@ -637,15 +642,26 @@ export async function updateMember(
   db: Kysely<DB>,
   actor: Actor,
   membershipId: string,
-  input: { roleId: string; storeIds: string[] | null },
+  input: { roleId: string; storeIds: string[] | null; phone?: string },
 ): Promise<void> {
+  // Empty clears the number; anything that is not a phone number is refused, not saved quietly.
+  let phone: string | null | undefined;
+  if (input.phone !== undefined) {
+    const raw = input.phone.trim();
+    phone = raw === "" ? null : normalizePhone(raw);
+    if (phone === null && raw !== "") throw new StaffError("Nomor HP staf tidak valid. Contoh: 0812 3456 7890.");
+  }
   await db.transaction().execute(async (trx) => {
     const r = await reach(trx, actor);
     const member = await lockMember(trx, actor, r, membershipId);
     const role = await lockRole(trx, actor, input.roleId);
     assertWithin(r, await rolePermissions(trx, role.id), "Anda tidak bisa memberi peran dengan izin yang tidak Anda punya.");
     const storeIds = await checkStores(trx, actor, r, input.storeIds);
-    await trx.updateTable("memberships").set({ role_id: role.id }).where("id", "=", member.id).execute();
+    await trx
+      .updateTable("memberships")
+      .set(phone === undefined ? { role_id: role.id } : { role_id: role.id, phone })
+      .where("id", "=", member.id)
+      .execute();
     await replaceMemberStores(trx, actor.merchantId, member.id, storeIds);
     // A narrower role or fewer stores takes effect on the cashier at once.
     await trx
