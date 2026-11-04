@@ -599,6 +599,36 @@ export interface CrmPrograms {
   wa_replies_on: Generated<boolean>;
 }
 
+export interface CrmReviewInvites {
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  decided_at: Timestamp | null;
+  due_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  message_id: string | null;
+  order_id: string;
+  rating: number;
+  reason: string | null;
+  state: string;
+  store_id: string;
+}
+
+export interface CrmReviewLinks {
+  merchant_id: string;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  url: string;
+}
+
+export interface CrmReviewSettings {
+  audience: Generated<string>;
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface CrmSegmentMembers {
   customer_id: string;
   merchant_id: string;
@@ -751,6 +781,22 @@ export interface CrmVouchers {
   source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWaRedeemCodes {
+  cancelled_at: Timestamp | null;
+  channel_id: string | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  points_cost: number;
+  program_id: string;
+  store_id: string | null;
+  used_at: Timestamp | null;
+  used_order_id: string | null;
 }
 
 export interface CrmWhatsappOfflinePeriods {
@@ -2563,6 +2609,9 @@ export interface DB {
   crm_point_lots: CrmPointLots;
   crm_point_transactions: CrmPointTransactions;
   crm_programs: CrmPrograms;
+  crm_review_invites: CrmReviewInvites;
+  crm_review_links: CrmReviewLinks;
+  crm_review_settings: CrmReviewSettings;
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
   crm_setup_runs: CrmSetupRuns;
@@ -2574,6 +2623,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_wa_redeem_codes: CrmWaRedeemCodes;
   crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;

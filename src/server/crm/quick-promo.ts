@@ -203,7 +203,7 @@ export async function createQuickPromo(
     const emailTemplate = input.emailTemplateId ? await marketingTemplate(trx, merchantId, input.emailTemplateId) : null;
     // The pair is one style on its two channels; anything else would send a guest two different promos.
     if (emailTemplate && (template.channel !== "whatsapp" || emailTemplate.channel !== "email" || template.styleKey !== emailTemplate.styleKey)) {
-      throw new CrmError("Pilih satu gaya pesan untuk WhatsApp dan email.");
+      throw new CrmError("Pilih teks email dari gaya yang sama.");
     }
     const channel: SendChannel = emailTemplate ? "both" : template.channel;
 

@@ -29,6 +29,7 @@ import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
 import { claimInbound } from "@/server/order/wa/queue";
+import { answerContinue, answerRedeem, answerRewardNumber } from "./handlers/redeem";
 import { classify, isOrderCommand, isStopFamily, type Classified } from "./keywords";
 import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
 
@@ -276,13 +277,9 @@ interface DecideInput {
 /**
  * The handlers, in their fixed order: the BERHENTI family, then AKTIFKAN RINGKASAN, then the read
  * keywords and the numbers of an open list (each checks the merchant's switch, D6), and last the unknown
- * word notice. The next parts add LANJUT and YA between the keywords and the numbers, TUKAR among the
- * keywords, and one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
+ * word notice. TUKAR and LANJUT are in handlers/redeem.ts and YA is still part e of #745; the next parts add one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
  * TAMBAH and BATAL only while the guest's number has an open draft or an unpaid order, otherwise they
- * pass on) before the notice. YA and LANJUT stay CRM's.
- *
- * TODO(#745 part d): TUKAR and LANJUT are planned in docs/plans/2026-11-03-745d-wa-tukar-kode.md
- * (TUKAR with the keywords, LANJUT before the numbers, YA in part e); until then they get the notice.
+ * pass on) before the notice. YA stays CRM's.
  */
 async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, input: DecideInput): Promise<Decision> {
   const { cls, activation, now, replying, names } = input;
@@ -319,12 +316,18 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
     }
     if (!replying) return none("not_keyword");
     const ctx = { trx, channel, message, now, names };
+    // An order command with no conversation of its own to answer it is a word like any other: it must not reach `answerKeyword`.
+    const word = cls.kind === "keyword" && !isOrderCommand(cls) ? cls.id : null;
     const answer =
-      cls.kind === "keyword" && cls.id !== "stop" && cls.id !== "stop_all" && !isOrderCommand(cls)
-        ? await answerKeyword(ctx, cls.id)
-        : cls.kind === "number"
-          ? await answerNumber(ctx, cls.value)
-          : await answerOther(ctx);
+      word === "redeem"
+        ? await answerRedeem(ctx)
+        : word === "continue"
+          ? await answerContinue(ctx)
+          : word !== null && word !== "stop" && word !== "stop_all"
+            ? await answerKeyword(ctx, word)
+            : cls.kind === "number"
+              ? await answerNumber(ctx, cls.value, answerRewardNumber)
+              : await answerOther(ctx);
     return { outcome: answer.outcome, merchantId: answer.merchantId, recipientId: null, reply: answer.reply };
   }
 

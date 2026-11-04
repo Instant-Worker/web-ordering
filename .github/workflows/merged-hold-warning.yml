@@ -21,7 +21,7 @@ jobs:
       github.event.pull_request.merged &&
       (contains(github.event.pull_request.labels.*.name, 'do-not-merge') ||
        contains(github.event.pull_request.labels.*.name, 'review:changes-requested'))
-    runs-on: self-hosted
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     steps:
       - name: Comment on the pull request
