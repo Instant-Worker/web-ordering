@@ -158,3 +158,24 @@ describe("TUKAR and LANJUT texts (part d1) against the design", () => {
     expect(said("Poin kurang")[1]).toBe(R.pointsChangedReply(40, 80));
   });
 });
+
+describe("YA texts (part e) against the design", () => {
+  it("reads YA as a keyword that needs the switch", () => {
+    expect(classify("ya")).toEqual({ kind: "keyword", id: "yes" });
+    expect(classify("Ya!")).toEqual({ kind: "keyword", id: "yes" });
+    expect(classify("ya kak")).toEqual({ kind: "other" });
+    expect(KEYWORDS.find((e) => e.id === "yes")).toMatchObject({ needsSwitch: true, exemptFromLimit: false });
+  });
+  it("writes the lines of the YA scenarios", () => {
+    expect(said("YA")[1]).toBe(R.consentThanksReply("Rani", "Nostro Cafe Tebet"));
+    expect(said("YA dua struk")[2]).toBe(R.CONSENT_WHICH_REPLY);
+    expect(said("YA dua struk")[3]).toBe(R.consentThanksReply("Rani", "Nostro Cafe Tebet"));
+    expect(said("YA lewat 24 jam")[1]).toBe(R.consentExpiredReply("points", { redeem: true }));
+    expect(R.consentThanksReply("Kak", "X")).toMatch(/^Terima kasih, Kak\. /);
+  });
+  it("writes the struk's two lines as the design does", async () => {
+    const { RECEIPT_POINTS_LINE, receiptConsentLine } = await import("@/server/crm/messaging");
+    const struk = said("YA")[0];
+    expect(struk.endsWith(`\n${RECEIPT_POINTS_LINE}\n${receiptConsentLine("Nostro Cafe Tebet")}`)).toBe(true);
+  });
+});

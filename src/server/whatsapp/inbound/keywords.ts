@@ -15,7 +15,7 @@ import { keywordOf } from "@/server/crm/wa-guard";
  * BERHENTI path in the router and never to `answerKeyword`, which takes "points", "stamps", "vouchers"
  * and "help" only (its `Pick` type). A new id needs a handler in `decide`, or it falls to the notice.
  */
-export type KeywordId = "stop" | "stop_all" | "points" | "stamps" | "vouchers" | "redeem" | "continue" | "help" | OrderCommand;
+export type KeywordId = "stop" | "stop_all" | "points" | "stamps" | "vouchers" | "redeem" | "continue" | "yes" | "help" | OrderCommand;
 
 /** The five commands of the order conversation (ADR-090): BENAR, GANTI, TAMBAH, BATAL, and STAF at any time. */
 export type OrderCommand = "order_confirm" | "order_change" | "order_add" | "order_cancel" | "order_staff";
@@ -36,9 +36,11 @@ export const KEYWORDS: readonly KeywordEntry[] = [
   { id: "points", words: ["POIN"], exemptFromLimit: false, needsSwitch: true },
   { id: "stamps", words: ["STEMPEL"], exemptFromLimit: false, needsSwitch: true },
   { id: "vouchers", words: ["VOUCHER"], exemptFromLimit: false, needsSwitch: true },
-  // TUKAR lists the rewards, LANJUT confirms the one picked (D2). YA is part e.
+  // TUKAR lists the rewards, LANJUT confirms the one picked (D2).
   { id: "redeem", words: ["TUKAR"], exemptFromLimit: false, needsSwitch: true },
   { id: "continue", words: ["LANJUT"], exemptFromLimit: false, needsSwitch: true },
+  // YA answers the struk's request for promo consent (part e).
+  { id: "yes", words: ["YA"], exemptFromLimit: false, needsSwitch: true },
   { id: "help", words: ["BANTUAN"], exemptFromLimit: false, needsSwitch: true },
   // The English words are the whole word, like the Indonesian ones (PM ordering, 3 Nov). The order switch is the merchant's own, read by the conversation.
   { id: "order_confirm", words: ["BENAR", "CONFIRM"], exemptFromLimit: false, needsSwitch: false, handler: "order" },
