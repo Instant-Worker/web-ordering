@@ -273,11 +273,15 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const draft = await findOpenWaDraft(db, merchantId, storeId, conv.peer, now);
   const unpaidId = await findOpenWaOrder(db, merchantId, storeId, conv.peer, now);
 
-  const promptNext = (): void => {
+  const orderNoOf = async (orderId: string | null) => (orderId ? (await db.selectFrom("orders").select("order_no").where("id", "=", orderId).where("merchant_id", "=", merchantId).executeTakeFirst())?.order_no : undefined);
+
+  const promptNext = async (): Promise<void> => {
     if (conv.awaiting === "channel") say("sapa");
     else if (conv.awaiting === "name") say("nama");
     else if (conv.awaiting === "add") say("tambah");
     else if (conv.awaiting === "choice") say("terbuka");
+    // No draft and nothing asked, but an unpaid order stands: a later "terima kasih" gets the way to pay, not a request for a new order.
+    else if (!draft && unpaidId) say("kasir", { orderNo: await orderNoOf(unpaidId) });
     else say("ganti");
   };
 
@@ -314,7 +318,6 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
 
   async function runCommand(): Promise<string> {
     const id = (cls as { id: string }).id;
-    const orderNoOf = async (orderId: string | null) => (orderId ? (await db.selectFrom("orders").select("order_no").where("id", "=", orderId).where("merchant_id", "=", merchantId).executeTakeFirst())?.order_no : undefined);
     const fresh = async () => {
       // How the new order is taken: what the guest chose, else how the unpaid one was.
       const taken = conv.orderChannel ?? (unpaidId ? (await db.selectFrom("orders").select("channel").where("id", "=", unpaidId).where("merchant_id", "=", merchantId).executeTakeFirst())?.channel : undefined);
@@ -330,7 +333,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
         return "choice_repeated";
       }
       if (draft) {
-        promptNext();
+        await promptNext();
         return "incomplete";
       }
       // Only an unpaid order: the way to pay is said again; no second order is made.
@@ -481,8 +484,17 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     const mode = conv.awaiting === "add" ? "add" : undefined;
     const body = [conv.pendingText, parsed.rest].filter(Boolean).join(" ").trim();
     if (!body) {
-      promptNext();
+      await promptNext();
       return "asked_next";
+    }
+    // An unpaid order stands and nothing was asked: words that are no order (a thank-you) get the way to pay, not a new order's questions.
+    if (!draft && unpaidId && !conv.awaiting && !conv.pendingText && deps.interpreter) {
+      const early = await deps.interpreter(body, { catalog: await loadCatalog(db, merchantId, storeId), storeId });
+      if (early.kind === "unclear") {
+        note.reading = { unclear: true };
+        say("kasir", { orderNo: await orderNoOf(unpaidId) });
+        return "order_exists";
+      }
     }
     if (!conv.orderChannel) {
       await patchConv(db, conv.id, { pending_text: body.slice(0, MAX_TEXT), awaiting: "channel" }, now);
@@ -508,7 +520,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       }
       if (draft?.status === "awaiting_confirm") say("perintahasing");
       else if (draft?.status === "awaiting_choice") say("terbuka");
-      else promptNext();
+      else await promptNext();
       return "unclear";
     }
 

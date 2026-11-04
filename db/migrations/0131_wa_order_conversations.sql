@@ -39,6 +39,7 @@ CREATE TABLE wa_order_conversations (
   customer_name      text        CHECK (customer_name IS NULL OR length(customer_name) BETWEEN 1 AND 40),
   pending_text       text        CHECK (pending_text IS NULL OR length(pending_text) <= 500),
   agent_state        text        NOT NULL DEFAULT 'active' CHECK (agent_state IN ('active', 'needs_staff')),
+  -- 'allergy' is not written yet: part b points an allergy question at STAF and hands nothing over; the value is kept for a later part.
   needs_staff_reason text        CHECK (needs_staff_reason IN ('guest', 'allergy', 'ai_off', 'unclear')),
   needs_staff_since  timestamptz,
   staff_notified_at  timestamptz,

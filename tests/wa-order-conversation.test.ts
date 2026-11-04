@@ -244,6 +244,10 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(done).toBe(`Pesanan Kakak sudah diteruskan ke kasir. Bayar di kasir ya, Kak. Nomor pesanan #${order.order_no}.`);
       expect(order).toMatchObject({ grand_total: "38500", payment_status: "pay_at_counter", kitchen_awaits_payment: true, customer_phone_origin: "wa_inbound", customer_name: "Rani" });
       expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
+      // A thank-you after the order is made is not a reason to ask for a new order.
+      const [thanks] = await talk(number, "terima kasih");
+      expect(thanks).not.toContain("Tulis pesanan barunya");
+      expect(thanks).toContain(`#${order.order_no}`);
       expect((await db.selectFrom("wa_order_drafts").select("status").where("peer", "=", number).executeTakeFirstOrThrow()).status).toBe("placed");
     });
 
@@ -339,11 +343,14 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(await mentionsAllergy(db, MERCHANT, STORE, "pakai susu oat ga")).toBe(true);
     });
 
-    it("sends a question about allergies to staff without a model or a quota, and the order text is not read", async () => {
+    it("points a question about allergies at STAF without a model or a quota, hands nothing over and tells no staff", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
       const number = peer();
       await talk(number, "PESAN NOSTRO-TBT");
       const [reply] = await talk(number, "rotinya ada kacang? aku alergi", { interpreter: null });
       expect(reply).toBe("Untuk alergi, tanya staf kami ya, Kak. Balas *STAF* untuk bicara dengan staf Nostro Cafe Tebet.");
+      expect((await conv(number)).agent_state).toBe("active");
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(0);
     });
 
     it("refuses a text over 500 characters without reading it", async () => {
