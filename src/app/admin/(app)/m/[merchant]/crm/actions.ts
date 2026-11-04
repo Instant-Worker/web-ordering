@@ -28,6 +28,7 @@ import {
   type MessagePurpose,
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
+import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
 import { saveReviewSettings } from "@/server/crm/review-invite";
@@ -621,6 +622,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
       if (template && senderOffMessage(template.channel, senderModes())) throw new InputError(promoSenderOffText(template.channel));
+      // "WhatsApp dan email" promises both channels, so it is refused while either cannot send (ADR-088, ADR-093).
+      if (optionalUuid(formData, "emailTemplateId") && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
@@ -631,6 +634,7 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
         name: text(formData, "name"),
         segmentId: uuid(formData, "segmentId"),
         templateId: uuid(formData, "templateId"),
+        emailTemplateId: optionalUuid(formData, "emailTemplateId"),
         voucherProgramId: optionalUuid(formData, "voucherProgramId"),
         holdoutPercent: whole(formData, "holdoutPercent", "Kelompok pembanding", 10),
         attributionDays: whole(formData, "attributionDays", "Jendela atribusi", 7),
@@ -651,6 +655,7 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
     if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
+    if (campaign?.both && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }

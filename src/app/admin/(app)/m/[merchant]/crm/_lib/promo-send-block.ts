@@ -179,3 +179,6 @@ export function promoUnconfirmedNote(unconfirmed: number): string | null {
 export function promoBothNote(both: { whatsapp: number; email: number }): string {
   return `Lewat WhatsApp ${count(both.whatsapp)} orang, lewat email ${count(both.email)} orang. Yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama.`;
 }
+
+/** What "WhatsApp dan email" means for a guest, on the suggestion sheet (#737): consent is judged per channel. */
+export const BOTH_CHANNELS_NOTE = "Pelanggan yang punya kedua izin dapat pesan di kedua kanal (kode voucher sama).";
