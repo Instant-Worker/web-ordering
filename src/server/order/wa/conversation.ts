@@ -588,7 +588,11 @@ export async function requestStaff(db: Db, deps: ConvoDeps, conv: Conv, voice: V
   const claimed = await db.updateTable("wa_order_conversations").set({ staff_notified_at: now }).where("id", "=", conv.id).where("staff_notified_at", "is", null).returning("needs_staff_since").executeTakeFirst();
   if (!claimed) return "told";
   const sent = await notifyStaff(db, deps, conv, voice, phones, claimed.needs_staff_since ?? now, now);
-  if (!sent) await db.updateTable("wa_order_conversations").set({ staff_notified_at: null }).where("id", "=", conv.id).execute();
+  if (!sent) {
+    // Nobody could be told: give the claim back, and do not hold the chat for staff who do not know (the guest hears `stafkosong`).
+    await patchConv(db, conv.id, conv.agentState === "needs_staff" ? { staff_notified_at: null } : { staff_notified_at: null, agent_state: "active", needs_staff_reason: null, needs_staff_since: null }, now);
+    return "no_contact";
+  }
   return "told";
 }
 

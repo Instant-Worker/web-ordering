@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { isOrderCommand, type Classified } from "@/server/whatsapp/inbound/keywords";
 import { MAX_TEXT, STAFF_HOLD_MS, readMessage, type ConvoDeps } from "./conversation";
-import { WA_DRAFT_TTL_MS, expireWaDrafts, findOpenWaOrder } from "./draft";
+import { OPEN, WA_DRAFT_TTL_MS, expireWaDrafts, findOpenWaOrder } from "./draft";
 
 /*
  * The door and the work queue of the order conversation (ADR-090, part b). The router decides in one step whether
@@ -73,13 +73,14 @@ export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Pro
         .where("merchant_id", "=", conv.merchant_id)
         .where("store_id", "=", conv.store_id)
         .where("peer", "=", peer)
-        .where("status", "in", ["collecting", "awaiting_choice", "awaiting_confirm"])
+        .where("status", "in", [...OPEN])
         .where("expires_at", ">", now)
         .executeTakeFirst();
       const unpaid = open ? null : await findOpenWaOrder(trx, conv.merchant_id, conv.store_id, peer, now);
       // A conversation that has begun (a question asked, or how the order is taken chosen) goes on for as long as a draft does.
       const asking = (conv.awaiting !== null || conv.pending_text !== null || conv.order_channel !== null) && now.getTime() - conv.last_inbound_at.getTime() < WA_DRAFT_TTL_MS;
-      claimed = command ? Boolean(open || unpaid) : Boolean(open || unpaid || asking || conv.agent_state === "needs_staff");
+      // A bare number is the answer to our own open question; otherwise it belongs to the CRM's open list.
+      claimed = cls.kind === "number" ? asking && conv.awaiting !== null : command ? Boolean(open || unpaid) : Boolean(open || unpaid || asking || conv.agent_state === "needs_staff");
     }
   }
   if (!claimed) return null;
@@ -237,6 +238,13 @@ export async function pruneWaOrderMessages(db: Db, now: Date): Promise<number> {
     .where("status", "in", ["done", "sent", "skipped", "failed"])
     .where("created_at", "<", new Date(now.getTime() - BODY_KEPT_MS))
     .returning("id")
+    .execute();
+  // The conversation row keeps a snippet and held order text of its own; they go at the same age.
+  await db
+    .updateTable("wa_order_conversations")
+    .set({ last_guest_snippet: null, pending_text: null })
+    .where((eb) => eb.or([eb("last_guest_snippet", "is not", null), eb("pending_text", "is not", null)]))
+    .where("last_inbound_at", "<", new Date(now.getTime() - BODY_KEPT_MS))
     .execute();
   return rows.length;
 }

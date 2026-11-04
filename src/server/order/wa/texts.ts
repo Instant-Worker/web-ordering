@@ -180,9 +180,9 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     english: (v) => `Sorry, I could not understand your message. We have notified our staff and they will help.${menuOrder("english", v)}, or reply *STAF* or *STAFF*.`,
   },
   kuota: {
-    santai: (v) => `Pesan lewat chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis. Silakan pesan lewat ${v.menuUrl}, atau balas *STAF*.`,
-    formal: (v) => `Pemesanan melalui chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis. Silakan memesan melalui ${v.menuUrl}, atau balas *STAF*.`,
-    english: (v) => `Ordering by chat is unavailable right now. We have notified the staff at ${v.branch}. Please order at ${v.menuUrl}, or reply *STAF* or *STAFF*.`,
+    santai: (v) => `Pesan lewat chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis.${v.menuUrl ? ` Silakan pesan lewat ${v.menuUrl}, atau` : " Silakan"} balas *STAF*.`,
+    formal: (v) => `Pemesanan melalui chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis.${v.menuUrl ? ` Silakan memesan melalui ${v.menuUrl}, atau` : " Silakan"} balas *STAF*.`,
+    english: (v) => `Ordering by chat is unavailable right now. We have notified the staff at ${v.branch}.${v.menuUrl ? ` Please order at ${v.menuUrl}, or` : " Please"} reply *STAF* or *STAFF*.`,
   },
   alergi: {
     santai: (v) => `Untuk alergi, tanya staf kami ya, Kak. Balas *STAF* untuk bicara dengan staf ${v.branch}.`,

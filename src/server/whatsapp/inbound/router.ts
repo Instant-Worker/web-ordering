@@ -313,7 +313,7 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
   if (!activation) {
     // The order conversation (ADR-090) comes after the CRM keywords and the numbers of an open list, and before the notice for an unknown word.
     // It answers later, from its queue, so it does not depend on `replying`; whether the message is its own is decided here, in this transaction.
-    if (isOrderCommand(cls) || cls.kind === "other") {
+    if (isOrderCommand(cls) || cls.kind === "other" || cls.kind === "number") {
       const claimed = await claimInbound(trx, { channelId: channel.channelId, channelMerchantId: channel.scope.kind === "merchant" ? channel.scope.merchantId : null, peer: message.fromPhone, text: message.text, cls, now });
       if (claimed) return { outcome: "keyword_answered", merchantId: claimed.merchantId, recipientId: null, reply: null, orderQueued: true };
     }

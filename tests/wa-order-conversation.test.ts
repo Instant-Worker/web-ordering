@@ -38,7 +38,9 @@ const MENU = "https://servana.test/order/nostro-cafe";
 class Capture implements MessageSender {
   readonly channels = ["whatsapp"] as const;
   sent: OutgoingMessage[] = [];
+  failTo: string | null = null;
   async send(message: OutgoingMessage) {
+    if (message.to === this.failTo) throw new Error("down");
     this.sent.push(message);
     return { providerMessageId: `wa-${this.sent.length}` };
   }
@@ -93,6 +95,7 @@ describe("the words of the conversation", () => {
       "Ada perubahan harga: Kopi Susu Gula Aren sekarang Rp29.000 (tadi Rp28.000). Total jadi *Rp90.000*.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.",
     );
     for (const tone of ["santai", "formal", "english"] as const) {
+      expect(waText("kuota", tone, { branch: "Nostro Cafe Tebet" })).not.toContain("undefined");
       const text = waText("hargaberubah", tone, { ...vars, total: 90_000, changes: [] });
       expect(text).toContain("*Rp90.000*");
       expect(text).not.toContain("undefined");
@@ -253,6 +256,16 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const [summary] = await talk(number, "less sugar");
       expect(summary).toContain("1x Kopi (Less sugar) Rp20.000");
       expect(summary).toContain("Total *Rp22.000*");
+    });
+
+    it("keeps a bare number inside the conversation while its own question is open", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri. 1x Kopi");
+      await talk(number, "Rani");
+      expect((await conv(number)).awaiting).toBe("choice");
+      const reply = await talk(number, "1");
+      expect(reply.join(" ")).not.toMatch(/kata|daftar|tidak dikenal/i);
     });
 
     it("tells a choice past the menu's maximum, with the group's name and number", async () => {
@@ -497,6 +510,24 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(capture.sent.filter((m) => m.to === "+6281200000009")).toHaveLength(1);
     });
 
+    it("tells the guest nobody could be reached when the staff notice cannot be sent, and does not hold the chat", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      capture.failTo = STAFF;
+      let reply: string[];
+      try {
+        reply = await talk(number, "STAF");
+      } finally {
+        capture.failTo = null;
+      }
+      expect(reply.join(" ")).toContain("belum bisa menyambungkan ke staf");
+      expect(reply.join(" ")).not.toContain("kami kabari");
+      const row = await conv(number);
+      expect(row.agent_state).toBe("active");
+      expect(row.staff_notified_at).toBeNull();
+    });
+
     it("hears STAF with the order switch off, and tells staff", async () => {
       await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
       const number = peer();
@@ -596,6 +627,16 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       await db.updateTable("wa_order_messages").set({ created_at: new Date(clock - 91 * 86_400_000) }).where("conversation_id", "=", (await conv(number)).id).execute();
       expect(await pruneWaOrderMessages(db, new Date(clock + 1000))).toBeGreaterThanOrEqual(1);
       expect((await rows())[0].body).toBeNull();
+    });
+
+    it("also empties the conversation row's snippet and held text after 90 days", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await db.updateTable("wa_order_conversations").set({ pending_text: "2x Kopi", last_guest_snippet: "PESAN NOSTRO-TBT" }).where("id", "=", (await conv(number)).id).execute();
+      await pruneWaOrderMessages(db, new Date(clock + 89 * 86_400_000));
+      expect(await conv(number)).toMatchObject({ pending_text: "2x Kopi", last_guest_snippet: "PESAN NOSTRO-TBT" });
+      await pruneWaOrderMessages(db, new Date(clock + 91 * 86_400_000));
+      expect(await conv(number)).toMatchObject({ pending_text: null, last_guest_snippet: null });
     });
   });
 

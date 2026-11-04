@@ -51,7 +51,7 @@ export interface WaDraft {
   expiresAt: Date;
 }
 
-const OPEN = ["collecting", "awaiting_choice", "awaiting_confirm"] as const;
+export const OPEN = ["collecting", "awaiting_choice", "awaiting_confirm"] as const;
 
 type DraftRow = {
   id: string;
