@@ -188,7 +188,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c di PR #790 (terbuka) |
+| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c (#790) merged; bagian d1 (TUKAR, LANJUT, kode tukar; TUKAR dengan kode aktif menampilkan peringatan dulu, Q-CRM-22) di PR #813 (terbuka), d2 (Counter) dan e (YA, struk) belum mulai |
 | Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head terbaru di PR: migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
 | Unit test | Ada di PR | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
 | Automation / E2E | Belum | - |
@@ -247,26 +247,34 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian c |
-| Progres kode | Belum | Migrasi indikatif `crm_messages.consent_ask`, `crm_consents.channel_id`, `message_id`; baris di tiga jenis struk. |
-| Unit test | Belum | Kriteria 6: YA 20 jam sesudah struk tercatat dengan id struk; tanpa struk atau lewat 24 jam dibalas BANTUAN; nomor penerima salah tidak mencatat. |
+| Status keseluruhan | Berjalan | PR bagian e terbuka |
+| Progres kode | Sebagian | Migrasi 0125 dan 0126: `crm_messages.consent_ask`, `crm_consents.channel_id` dan `message_id`, sumber `whatsapp_reply`, jenis tanya cabang. Baris di tiga jenis struk lewat satu pintu (`queueReceipts`). Penangan `handlers/consent.ts`. |
+| Unit test | Ada di PR | `tests/wa-consent-yes.test.ts`, `tests/wa-receipts-flow.test.ts`, `tests/wa-keyword-replies.test.ts`: YA mencatat izin dengan id struk dan saluran; dua struk dua merchant menanyakan cabang; salah nama dua kali diam; lewat 24 jam dibalas BANTUAN; YA sesudah BERHENTI tanpa struk baru diabaikan; saklar mati diam. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19. |
 | Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: tukar hadiah, YA, BANTUAN |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | Rencana #760 |
+| Dokumen | Selesai | Rencana #760, ADR-091 |
 
 **Keputusan dan aturan produk**
 
-- Struk tidak memuat promo; ajakan izin hanya sebagai baris "Balas YA" sesuai keputusan PM.
+- Struk tidak memuat promo; ajakan izin hanya sebagai baris "Mau terima kabar dari {cabang}? Balas YA." sesuai keputusan PM, hanya untuk tamu tanpa izin promo, hanya bila nomor penerima adalah nomor tamu itu sendiri, dan hanya saat saklar "Balas pesan tamu" menyala.
+- Baris "Balas POIN untuk cek poin." ikut di struk saat saklar menyala dan program bukan mode stempel. Struk mode stempel belum punya baris cek (desain belum menyebut); catatan untuk desainer.
+- YA hanya berlaku 24 jam sejak struk, di saluran yang sama, untuk tepat satu merchant. Dua merchant: satu pertanyaan nama cabang; salah pertama ditanya sekali lagi, salah kedua diam.
+
+**Catatan terbuka (dari bagian d2, belum dikerjakan)**
+
+- "Kirim kode" untuk kode milik cabang lain tidak dibuat; keputusan koordinator, pertanyaan ke PM CRM.
+- Baris "Voucher aktif: 1" di layar Counter menunggu desainer dan PM.
+- Jatah rate limit ganda (satu hitungan di router, satu di perintah Counter) diterima; dicatat di ADR-091.
 
 **Risiko**
 
-- Dua merchant dengan struk berdekatan: jangan menebak.
+- Dua merchant dengan struk berdekatan: jangan menebak (ditangani dengan tanya cabang).
 
 **Langkah berikutnya**
 
-- Sesudah bagian c.
+- Review dan merge; QA manual STU-19 di nomor uji.
 
 **Pemilik.** Engineering.
 

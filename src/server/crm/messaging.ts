@@ -302,6 +302,12 @@ interface EnqueueInput {
   /** Due earlier than `now`, so it is taken ahead of the rows queued with it: a test copy (ADR-079). */
   sendAfter?: Date;
   /**
+   * Lines added under a struk's text (ADR-091, part e): "Balas POIN untuk cek poin." and the request for
+   * promo consent. Neither is a promo (no reward, no gain). `consentAsk` is recorded on the row so a YA
+   * can be matched to the struk that asked.
+   */
+  receiptLines?: { points?: boolean; consentAsk?: boolean };
+  /**
    * The voucher the guest's other message of the same "WhatsApp dan email" promo already carries: this
    * message shows that code instead of issuing a second one (#540, ADR-088).
    */
@@ -429,6 +435,14 @@ export async function voidUnusedVouchers(db: CrmConn, merchantId: string, vouche
  * the control group, so both groups are drawn from the same customers. A voucher is issued only for a
  * message that will actually go out. Account messages (points, level) are never capped.
  */
+/** The two lines a struk may carry under its text, as the design writes them (teks-balasan-wa-crm, "YA"). */
+export const RECEIPT_POINTS_LINE = "Balas POIN untuk cek poin.";
+export const receiptConsentLine = (branch: string) => `Mau terima kabar dari ${branch}? Balas YA.`;
+function withReceiptLines(body: string, lines: { points?: boolean; consentAsk?: boolean }, branch: string): string {
+  const added = [...(lines.points ? [RECEIPT_POINTS_LINE] : []), ...(lines.consentAsk ? [receiptConsentLine(branch)] : [])];
+  return added.length ? `${body}\n${added.join("\n")}` : body;
+}
+
 export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<EnqueueOutcome> {
   const { template } = input;
   const existing = await trx
@@ -527,7 +541,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     tier: customer.tier_name ?? "",
     ...input.extraVars,
   };
-  if (templateVariables(`${template.subject ?? ""} ${template.body}`).includes("cabang") || template.providerVariables?.includes("cabang")) {
+  if (input.receiptLines?.consentAsk || templateVariables(`${template.subject ?? ""} ${template.body}`).includes("cabang") || template.providerVariables?.includes("cabang")) {
     vars.cabang = await senderNameForCustomer(trx, input.merchantId, input.customerId, input.sender);
   }
   vars.hadiah = NO_REWARD_SENTENCE;
@@ -566,6 +580,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
   const fallback = template.styleKey ? findStyle(template.styleKey) : null;
   const lostItsWords = emptyWithoutVoucher(template.body) && !/[\p{L}\p{N}]/u.test(body);
   if (fallback && (!body.trim() || lostItsWords)) body = renderTemplate(fallback.body, vars);
+  if (input.receiptLines && template.channel === "whatsapp") body = withReceiptLines(body, input.receiptLines, vars.cabang ?? "");
   // The values of the variables the template uses, for a WhatsApp template's parameters at send time.
   const used: Record<string, string> = {};
   for (const key of [...templateVariables(`${template.subject ?? ""} ${template.body}`), ...(template.providerVariables ?? [])]) {
@@ -580,6 +595,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     reward: reward ? JSON.stringify(reward) : null,
     voucher_id: voucherId,
     variables: JSON.stringify(used),
+    ...(input.receiptLines?.consentAsk ? { consent_ask: true } : {}),
   });
   if (!ok) throw new Error("Message dedupe key taken inside the same transaction");
   return "queued";
@@ -596,6 +612,11 @@ export interface CampaignInput {
   voucherProgramId: string | null;
   holdoutPercent: number;
   attributionDays: number;
+  /**
+   * The campaign form's "WhatsApp dan email" (#737, ADR-093): `templateId` is then a WhatsApp text and this
+   * an email text, both promo texts of the merchant, sent as one promo as ADR-088 describes. Null or absent: one channel.
+   */
+  emailTemplateId?: string | null;
 }
 
 export interface CampaignSummary extends CampaignInput {
@@ -847,6 +868,14 @@ async function assertOwned(db: CrmConn, merchantId: string, input: CampaignInput
   if (!segment) throw new CrmError("Kelompok pelanggan tidak ditemukan.", "not_found");
   if (!template) throw new CrmError("Isi pesan tidak ditemukan.", "not_found");
   if (template.purpose !== "marketing") throw new CrmError("Kirim promo memakai isi pesan promo.");
+  if (input.emailTemplateId) {
+    const email = await getTemplate(db, merchantId, input.emailTemplateId);
+    if (!email) throw new CrmError("Isi pesan email tidak ditemukan.", "not_found");
+    // The pair is one promo on its two channels: a WhatsApp text and an email text, both promo texts (ADR-088, ADR-093).
+    if (template.channel !== "whatsapp" || email.channel !== "email" || email.purpose !== "marketing") {
+      throw new CrmError("Pilih satu isi pesan WhatsApp dan satu isi pesan email promo.");
+    }
+  }
   if (input.voucherProgramId) {
     const program = await getVoucherProgram(db, merchantId, input.voucherProgramId);
     if (!program) throw new CrmError("Voucher tidak ditemukan.", "not_found");
@@ -868,6 +897,7 @@ export async function saveCampaign(
     name: input.name.trim(),
     segment_id: input.segmentId,
     template_id: input.templateId,
+    email_template_id: input.emailTemplateId ?? null,
     voucher_program_id: input.voucherProgramId,
     holdout_percent: input.holdoutPercent,
     attribution_days: input.attributionDays,

@@ -40,6 +40,7 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
   });
   const input = (over: Partial<Parameters<typeof sendStyleTest>[2]> = {}) => ({
     merchantId: menu.merchantId,
+    merchantSlug: "nostro",
     key,
     channel: "email" as const,
     to: "rani@contoh.test",
@@ -79,6 +80,17 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(sent.email?.html).not.toMatch(/<a [^>]*>Berhenti terima promo/);
     // Not a link, so not drawn as one (QA on #600).
     expect(sent.email?.html).toMatch(/<span class="em-muted" style="color:#[0-9a-fA-F]{6}">Berhenti terima promo<\/span>/);
+  });
+
+  it("fills a struk test with an order number, a total and the merchant's own short link, never an empty one", async () => {
+    const sender = new FakeMessageSender();
+    await sendStyleTest(crm, sender, input({ key: "receipt.order.santai", nonce: "n0nce-receipt-abcdefg", env: { ORDER_BASE_URL: "https://pesan.servana.example.id" } }));
+    const text = sender.sent[0].body;
+    expect(text).toContain("A-012");
+    expect(text).toContain("Rp40.000");
+    expect(text).toContain("https://pesan.servana.example.id/order/nostro/s/");
+    expect(text).not.toMatch(/\(\)|\{\{|bisa dilihat di\s+ya/);
+    expect(sender.sent[0].email?.html).not.toContain("()");
   });
 
   it("gives a test of an automatic message the account footer, without a button", async () => {

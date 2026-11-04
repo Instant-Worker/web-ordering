@@ -417,8 +417,8 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, A
       const menu = await seedMerchant(db, "dua-pasangan");
       const t = await pair(menu);
       const other = await ensureStyleTemplate(c, menu.merchantId, promoStyleKey("everyone", "singkat"), "email");
-      await expect(createQuickPromo(c, menu.merchantId, quick(t, { emailTemplateId: other.id }), known, null, NOW, null)).rejects.toThrow(/satu gaya/);
-      await expect(createQuickPromo(c, menu.merchantId, quick(t, { emailTemplateId: t.whatsapp.id }), known, null, NOW, null)).rejects.toThrow(/satu gaya/);
+      await expect(createQuickPromo(c, menu.merchantId, quick(t, { emailTemplateId: other.id }), known, null, NOW, null)).rejects.toThrow(/teks email dari gaya yang sama/);
+      await expect(createQuickPromo(c, menu.merchantId, quick(t, { emailTemplateId: t.whatsapp.id }), known, null, NOW, null)).rejects.toThrow(/teks email dari gaya yang sama/);
     });
 
     it("is refused while either channel cannot send, naming the one that cannot", () => {

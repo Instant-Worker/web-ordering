@@ -8,6 +8,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { getMerchantSettings } from "@/server/stores/config";
 import { saveMerchantSettingsAction } from "../stores/actions";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Pengaturan · Servana Studio" };
 
@@ -24,6 +25,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
   ]);
   // Merchant defaults reach every store, so staff limited to some stores may read but not change them.
   const canWrite = hasPermission(access, "store.write") && !restricted;
+  const canRequestAccess = hasPermission(access, "store.read") && !canWrite;
 
   return (
     <>
@@ -35,6 +37,10 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
           <Link href={`/admin/m/${slug}/stores`}>Toko</Link>.
         </p>
       </header>
+      {!canWrite && canRequestAccess && (
+        <PermissionNotice label="Ubah pengaturan toko" />
+      )}
+
       <SettingsForm
         action={saveMerchantSettingsAction.bind(null, slug)}
         merchant={settings}

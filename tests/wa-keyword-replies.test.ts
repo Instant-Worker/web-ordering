@@ -136,3 +136,45 @@ describe("the answers, word for word as the design writes them", () => {
     expect(() => R.rupiah(10.5)).toThrow();
   });
 });
+
+describe("TUKAR and LANJUT texts (part d1) against the design", () => {
+  const until = new Date("2026-11-04T03:58:00Z");
+  it("reads TUKAR and LANJUT as keywords that need the switch", () => {
+    expect(classify("tukar")).toEqual({ kind: "keyword", id: "redeem" });
+    expect(classify("Lanjut")).toEqual({ kind: "keyword", id: "continue" });
+    expect(KEYWORDS.filter((e) => ["redeem", "continue"].includes(e.id)).every((e) => e.needsSwitch && !e.exemptFromLimit)).toBe(true);
+  });
+  it("writes the lines of f2-wa-2-tukar", () => {
+    const [list, confirm, code, again] = said("Tukar").map((t) => t);
+    expect(list).toBe(R.rewardListReply("Nostro Cafe Tebet", 120, [{ name: "Gratis 1 Kopi Susu Gula Aren", cost: 50 }, { name: "Gratis 1 Almond Croissant", cost: 80 }]));
+    expect(confirm).toBe(R.confirmRedeemReply({ name: "Gratis 1 Kopi Susu Gula Aren", cost: 50 }));
+    expect(code).toBe(R.codeReply({ code: "KOPI7Q2X", reward: "Gratis 1 Kopi Susu Gula Aren", branch: "Nostro Cafe Tebet", until, points: 120, cost: 50 }));
+    expect(again).toBe(R.codeStillValidReply("KOPI7Q2X", until));
+  });
+  it("writes the stamp and too-few-points lines", () => {
+    expect(said("Mode stempel")[1]).toBe(R.stampRedeemReply("Nostro Cafe Tebet"));
+    expect(said("Poin kurang")[0]).toBe(R.tooFewPointsReply({ name: "Gratis 1 Kopi Susu Gula Aren", cost: 50 }, 20));
+    expect(said("Poin kurang")[1]).toBe(R.pointsChangedReply(40, 80));
+  });
+});
+
+describe("YA texts (part e) against the design", () => {
+  it("reads YA as a keyword that needs the switch", () => {
+    expect(classify("ya")).toEqual({ kind: "keyword", id: "yes" });
+    expect(classify("Ya!")).toEqual({ kind: "keyword", id: "yes" });
+    expect(classify("ya kak")).toEqual({ kind: "other" });
+    expect(KEYWORDS.find((e) => e.id === "yes")).toMatchObject({ needsSwitch: true, exemptFromLimit: false });
+  });
+  it("writes the lines of the YA scenarios", () => {
+    expect(said("YA")[1]).toBe(R.consentThanksReply("Rani", "Nostro Cafe Tebet"));
+    expect(said("YA dua struk")[2]).toBe(R.CONSENT_WHICH_REPLY);
+    expect(said("YA dua struk")[3]).toBe(R.consentThanksReply("Rani", "Nostro Cafe Tebet"));
+    expect(said("YA lewat 24 jam")[1]).toBe(R.consentExpiredReply("points", { redeem: true }));
+    expect(R.consentThanksReply("Kak", "X")).toMatch(/^Terima kasih, Kak\. /);
+  });
+  it("writes the struk's two lines as the design does", async () => {
+    const { RECEIPT_POINTS_LINE, receiptConsentLine } = await import("@/server/crm/messaging");
+    const struk = said("YA")[0];
+    expect(struk.endsWith(`\n${RECEIPT_POINTS_LINE}\n${receiptConsentLine("Nostro Cafe Tebet")}`)).toBe(true);
+  });
+});

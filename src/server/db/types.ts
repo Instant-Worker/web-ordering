@@ -251,10 +251,12 @@ export interface CrmCampaigns {
 
 export interface CrmConsents {
   channel: string;
+  channel_id: string | null;
   customer_id: string;
   granted: boolean;
   id: Generated<Int8>;
   merchant_id: string;
+  message_id: string | null;
   purpose: string;
   recorded_at: Generated<Timestamp>;
   recorded_by: string | null;
@@ -409,6 +411,7 @@ export interface CrmMessages {
   claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
+  consent_ask: Generated<boolean>;
   customer_id: string;
   dedupe_key: string;
   error: string | null;
@@ -781,6 +784,22 @@ export interface CrmVouchers {
   source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWaRedeemCodes {
+  cancelled_at: Timestamp | null;
+  channel_id: string | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  points_cost: number;
+  program_id: string;
+  store_id: string | null;
+  used_at: Timestamp | null;
+  used_order_id: string | null;
 }
 
 export interface CrmWhatsappOfflinePeriods {
@@ -2550,6 +2569,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_wa_redeem_codes: CrmWaRedeemCodes;
   crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;

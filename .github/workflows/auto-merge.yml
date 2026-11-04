@@ -72,7 +72,7 @@ jobs:
       (github.event_name != 'status' || github.event.context == 'servana-reviewer') &&
       (github.event_name != 'workflow_run' ||
         (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch != 'main'))
-    runs-on: self-hosted
+    runs-on: [self-hosted, light]
     timeout-minutes: 10
     steps:
       - name: Merge every pull request that meets the rule
