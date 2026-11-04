@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 
@@ -33,7 +33,6 @@ const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
 const STORE = "4e0d0000-0000-4000-8000-000000000101";
 const OWNER_ROLE = "4e0d0000-0000-4000-8000-000000000201";
 const START = new Date("2026-10-21T08:00:00+07:00");
-const TAKEAWAY = { kind: "store", storeCode: "TBT", channel: "takeaway" } as const;
 const PASSWORD = "kasir-uji-2026";
 
 let phoneSeq = 1000;
