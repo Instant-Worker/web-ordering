@@ -1,0 +1,42 @@
+# Struk lewat email untuk pesanan sungguhan (lanjutan #834/#835)
+
+Owner memilih (a): email struk sungguhan dibuat. Aturan dari PM CRM ada di bagian Research. Berdiri di atas `ReceiptDetail` dari #835 (PR itu harus merge dulu; PR hygiene menolak PR bertumpuk).
+
+## Problem
+
+Struk asli hanya terkirim lewat WhatsApp. Tamu yang punya email terkonfirmasi tidak mendapat salinan dengan rincian pesanan, dan owner bertanya mengapa tidak ada detail dan tautan struk. Email tes sudah memuat rincian (#835), tetapi jalur asli belum membuatnya.
+
+## Research
+
+- Struk WhatsApp dirakit oleh `queueReceipts` (`src/server/crm/receipts.ts`), dari `OrderSnapshot.receipts` yang dibangun sisi pemesanan (`dueReceipts`, `buildOrderSnapshot`). CRM tidak membaca tabel pesanan (ADR-018); rincian email harus datang dari snapshot.
+- Pesan email transaksional tidak butuh izin promo (`needsPromoConsent` hanya untuk promo atau pesan otomatis). Alamat harus terkonfirmasi: aturan PM CRM, jadi dipilih sendiri dari `crm_identities.verified_at`, bukan dari alamat pesanan.
+- `crm_messages.reward` sudah menyimpan kartu kode untuk email; struk memakai pola yang sama dengan kolom `receipt` (jsonb) agar bentuk email dirakit saat kirim dan rincian tersimpan sebagai catatan audit.
+- Bill meja: satu struk per bill, dibawa pesanan pertama yang punya nomor tamu (`billCarrierOf`). Email mengikuti: satu email per bill berisi semua pesanan bill, biaya, dan total bill dari `table_sessions`.
+- Kuota Resend: kode belum menghitung kuota harian email. Asumsi: paket Resend 100 email per hari bersama promo; struk dibatasi 80 per merchant per 24 jam (`EMAIL_RECEIPTS_DAILY_MAX` mengganti). Di atas batas: tidak diantrekan, tercatat di telemetri.
+- Migrasi: 0127 bebas (dicek 4 Nov; 0125 dan 0126 dipakai bagian e CRM-WA, 0131 oleh PR lain).
+
+## Principles that apply
+
+`process.md` (migrasi, jalur kirim pesan), `testing.md`, `data-security.md` (alamat email tamu tidak masuk log), CLAUDE.md (idempotensi, `merchant_id`, rupiah integer, validasi di batas).
+
+## Desain (Figcraft)
+
+Tata letak email mengikuti kanvas email #539 dan blok struk dari #835. Belum ada kanvas Figcraft khusus untuk email struk asli; perlu satu tinjauan desainer atas tabel rincian dan tombol "Lihat struk" di lebar HP sebelum dinyalakan. Tidak ada token atau URL pribadi yang disalin ke dokumen ini.
+
+## Units
+
+1. **Migrasi 0127** `crm_messages.receipt jsonb` dan tipe `db:types`.
+2. **Snapshot**: `OrderSnapshot.emailReceipt` (`ReceiptDetail`) dibangun di sisi pemesanan: item pesanan (tanpa yang dibatalkan), diskon, biaya tidak inklusif, pembulatan, total; bill meja: semua pesanan bill dan total bill.
+3. **Antrean** `queueEmailReceipts` (`src/server/crm/receipt-email.ts`), dipanggil sesudah `queueReceipts` di transaksi yang sama.
+   - Hanya bila `EMAIL_RECEIPTS=on` dan sekarang sudah lewat 5 Nov 2026 09.00 WIB; bawaan mati. `send_after` tidak pernah lebih awal dari jam itu.
+   - Hanya bila struk WhatsApp jatuh tempo untuk pesanan ini (WA kanal utama dan lebih dulu: email menunggu 2 menit).
+   - Hanya ke alamat terkonfirmasi terbaru pelanggan; bukan pelanggan uji; tanpa izin promo; tanpa baris promo.
+   - Kunci idempotensi: `receipt-email:<orderId>` atau `receipt-email:bill:<billId>`.
+   - Batas harian per merchant.
+4. **Kirim**: dispatcher membaca `receipt`, memakai `composeEmail({ receipt })`; rincian rusak (tanpa nomor, total, tautan) tidak terkirim.
+5. **Tes penjaga**: satu per aturan di atas (`tests/crm-receipt-email-flow.test.ts`).
+6. Dokumen: ADR-071 catatan, kartu PRD, ROADMAP, `docs/TELEMETRY.md` bila ada peristiwa baru.
+
+## Tidak termasuk
+
+Tamu dengan email terkonfirmasi tetapi tanpa nomor HP di pesanan tidak mendapat struk (gerbang struk berangkat dari nomor). Tombol "Kirim ulang struk ke email" di Counter.
