@@ -149,15 +149,6 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
       <ul className="studio-role-list">
         {roles.map((role) => {
           const locked = role.isSystem || storeLimited || role.name === ownRole || !role.permissions.every(holds);
-          const reason = role.isSystem
-            ? "Owner selalu punya semua izin."
-            : storeLimited
-              ? ROLE_LIMITED_MESSAGE
-              : role.name === ownRole
-                ? "Ini peran Anda sendiri, jadi diubah oleh pemilik lain."
-                : !role.permissions.every(holds)
-                  ? "Peran ini punya izin yang tidak Anda punya."
-                  : null;
           const people = role.members + role.invites;
           let reason = role.isSystem
             ? "Owner selalu punya semua izin."

@@ -1,23 +1,31 @@
+// @vitest-environment happy-dom
 import { readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 /**
  * Kasus uji #415 (Issue #415, A11 di docs/plans/2026-11-01-peluncuran-nostro.md).
  *
  * Hari ini halaman Studio yang tidak boleh diubah staf tanpa izin berakhir jalan buntu: isian
  * `disabled`, tombol simpan/hapus tidak dirender, dan tidak ada satu kalimat pun yang menyebut
- * sebabnya maupun jalan keluarnya. Server sudah menolak dengan benar (`src/server/staff/staff.ts`,
- * `brand/actions.ts`), jadi yang hilang hanya penjelasan dan tombol "Minta akses".
+ * sebabnya. Server sudah menolak dengan benar (`src/server/staff/staff.ts`, `brand/actions.ts`),
+ * jadi yang hilang hanya alasannya.
  *
- * Yang dikunci di sini: dari keempat permukaan yang disebut issue, teks "Minta akses" harus bisa
- * dicapai pembaca (boleh lewat komponen bersama yang diimpor halaman), dan tombol Hapus peran yang
- * disembunyikan harus menyebut apakah peran itu masih dipegang staf atau dipakai undangan.
+ * Yang dikunci: alasan itu benar-benar dirender (bukan hanya ada di sumber), muncul di keempat
+ * permukaan yang disebut issue, dan tidak diganti tombol yang berpura-pura menyimpan.
  */
 const ROOT = resolve(__dirname, "..");
 const SRC = join(ROOT, "src");
 const M = join("src", "app", "admin", "(app)", "m", "[merchant]");
-const ASK = /minta akses/i;
+const ASK = /minta pemilik toko memberi izin/i;
+const PAGES = [
+  ["Brand", join(M, "brand", "page.tsx")],
+  ["Pengaturan", join(M, "settings", "page.tsx")],
+  ["Editor item", join(M, "menu", "[dishId]", "page.tsx")],
+] as const;
 
 function resolveImport(from: string, specifier: string): string | null {
   const base = specifier.startsWith("@/")
@@ -46,28 +54,44 @@ function surface(entry: string): string {
   return read(join(ROOT, entry));
 }
 
-describe("#415: aksi Studio tanpa izin tidak berakhir jalan buntu", () => {
-  it("Brand: staf tanpa `brand.manage` menemukan jalan \"Minta akses\"", () => {
-    const text = surface(join(M, "brand", "page.tsx"));
-    expect(ASK.test(text), "halaman Brand tidak menyebut \"Minta akses\" di mana pun yang bisa dibaca staf").toBe(true);
+describe("#415: alasan izin yang hilang", () => {
+  it("kalimat alasannya dirender, menyebut izin yang kurang dan siapa yang bisa memberinya", () => {
+    const html = renderToStaticMarkup(createElement(PermissionNotice, { label: "Ubah brand" }));
+    expect(html).toContain("Ubah brand");
+    expect(html).toMatch(ASK);
+    // Dibaca pembaca layar, bukan sekadar hiasan.
+    expect(html).toContain('role="note"');
   });
 
-  it("Pengaturan: staf yang hanya boleh membaca menemukan jalan \"Minta akses\"", () => {
-    const text = surface(join(M, "settings", "page.tsx"));
-    expect(ASK.test(text), "halaman Pengaturan mematikan isian tanpa alasan dan tanpa \"Minta akses\"").toBe(true);
+  it("tidak menawarkan tombol yang tidak menyimpan apa pun", () => {
+    const html = renderToStaticMarkup(createElement(PermissionNotice, { label: "Ubah menu" }));
+    expect(html).not.toContain("<button");
+    expect(html).not.toContain("Tersimpan");
   });
 
-  it("Editor item: kasir yang tidak boleh mengubah item menemukan jalan \"Minta akses\"", () => {
-    const text = surface(join(M, "menu", "[dishId]", "page.tsx"));
-    expect(ASK.test(text), "editor item mengunci isian dan tetap menulis \"Tersimpan\" tanpa alasan").toBe(true);
-  });
+  for (const [name, entry] of PAGES) {
+    it(`${name}: halaman yang tidak boleh diubah merender alasan itu`, () => {
+      const text = surface(entry);
+      expect(text, `${name} mematikan isian tanpa satu kalimat pun yang menyebut sebabnya`).toMatch(ASK);
+      expect(text, `${name} tidak memakai PermissionNotice`).toContain("PermissionNotice");
+      expect(text, `${name} hanya menampilkan alasan untuk yang boleh membaca`).toContain("canRequestAccess");
+    });
+
+    it(`${name}: tidak ada aksi palsu yang menjawab "Tersimpan." tanpa menyimpan`, () => {
+      const page = readFileSync(join(ROOT, entry), "utf8");
+      expect(page).not.toMatch(/async function requestAccessAction/);
+      expect(page).not.toMatch(/saved: Date\.now\(\)/);
+    });
+  }
 
   it("Peran & izin: tombol Hapus yang hilang menyebut staf atau undangan yang menahannya", () => {
     // The sentence is rendered by this page, so read it here rather than in a server module that
     // happens to contain the same words in its error messages.
     const text = readFileSync(join(ROOT, M, "staff", "roles", "page.tsx"), "utf8");
-    expect(text).toMatch(/(masih dipegang|dipegang \d+ staf|masih ada staf)/i);
-    expect(text).toMatch(/undangan/i);
+    expect(text).toMatch(/Masih dipegang \$\{role\.members\} staf/);
+    expect(text).toMatch(/Dipakai \$\{role\.invites\} undangan yang belum diterima/);
+    // Satu deklarasi saja: dua `reason` di blok yang sama membuat halaman tidak bisa dikompilasi.
+    expect(text.match(/\b(?:const|let) reason\b/g) ?? []).toHaveLength(1);
   });
 
   it("tidak ada yang lain ikut berubah: server tetap menolak hapus peran yang masih dipakai", () => {

@@ -1,7 +1,7 @@
 import { distinctStoreNames } from "@/lib/stores/names";
 import Link from "next/link";
 import type { CSSProperties } from "react";
-import { ImageIcon, Layers, Palette, ShieldAlert, Store, Trash2 } from "lucide-react";
+import { ImageIcon, Layers, Palette, Store, Trash2 } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { BrandForm } from "@/components/admin/BrandForm";
 import { BrandImageField } from "@/components/admin/BrandImageField";
@@ -14,7 +14,7 @@ import { getObjectStorage } from "@/server/storage/object-storage";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import { brandImageAction, createBrandAction, deleteBrandAction, saveBrandAction, storeBrandsAction, storeCoverAction } from "./actions";
-import type { ActionState } from "@/components/admin/action-state";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Brand · Servana Studio" };
 
@@ -30,10 +30,6 @@ export default async function BrandPage({
   const canBrand = hasPermission(access, "brand.manage");
   const canStore = hasPermission(access, "store.write");
   const canRequestAccess = hasPermission(access, "store.read") && !canBrand;
-
-  async function requestAccessAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
-    return { saved: Date.now() };
-  }
 
   if (!canBrand && !hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat brand {access.merchantName}.</p>;
@@ -90,13 +86,7 @@ export default async function BrandPage({
       )}
 
       {!editable && canRequestAccess && (
-        <div className="studio-notice" data-tone="info">
-          <ShieldAlert size={16} aria-hidden="true" />
-          <span>Perlu izin "brand.manage" untuk mengubah brand. </span>
-          <ActionForm action={requestAccessAction} className="admin-inline">
-            <SubmitButton variant="quiet">Minta akses</SubmitButton>
-          </ActionForm>
-        </div>
+        <PermissionNotice label="Ubah brand" />
       )}
 
       <section className="studio-section" aria-labelledby="judul-daftar-brand">

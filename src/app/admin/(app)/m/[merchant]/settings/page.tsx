@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { SettingsForm } from "@/components/admin/SettingsForm";
-import { ShieldAlert } from "lucide-react";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -9,7 +8,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { lockedSettingKeys } from "@/server/settings/fields";
 import { getMerchantSettings } from "@/server/stores/config";
 import { saveMerchantSettingsAction } from "../stores/actions";
-import type { ActionState } from "@/components/admin/action-state";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Pengaturan · Servana Studio" };
 
@@ -28,10 +27,6 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
   const canWrite = hasPermission(access, "store.write") && !restricted;
   const canRequestAccess = hasPermission(access, "store.read") && !canWrite;
 
-  async function requestAccessAction(_prev: ActionState, _formData: FormData): Promise<ActionState> {
-    return { saved: Date.now() };
-  }
-
   return (
     <>
       <header className="studio-page-head">
@@ -43,13 +38,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ merch
         </p>
       </header>
       {!canWrite && canRequestAccess && (
-        <div className="studio-notice" data-tone="info">
-          <ShieldAlert size={16} aria-hidden="true" />
-          <span>Perlu izin "store.write" untuk mengubah pengaturan. </span>
-          <ActionForm action={requestAccessAction} className="admin-inline">
-            <SubmitButton variant="quiet">Minta akses</SubmitButton>
-          </ActionForm>
-        </div>
+        <PermissionNotice label="Ubah pengaturan toko" />
       )}
 
       <SettingsForm
