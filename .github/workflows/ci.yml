@@ -160,6 +160,7 @@ jobs:
           scripts/ci/auto-merge-carried.test.sh
           scripts/ci/auto-merge-review.test.sh
           scripts/ci/deploy-gate.test.sh
+          scripts/ci/deploy-gate-verdict.test.sh
 
       - name: Upload logs
         if: always()
