@@ -1,0 +1,2 @@
+ALTER TABLE crm_consents VALIDATE CONSTRAINT crm_consents_source_check;
+ALTER TABLE whatsapp_chat_states VALIDATE CONSTRAINT whatsapp_chat_states_kind_check;

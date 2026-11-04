@@ -37,7 +37,7 @@ const MAX_REWARDS = 5;
 export const CODE_MINUTES = 15;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const CODE_LENGTH = 8;
-const REDEEM_KINDS = new Set(["pick_merchant_redeem", "pick_reward", "confirm_redeem", "redeem_warned"]);
+const REDEEM_KINDS = new Set(["pick_merchant_redeem", "pick_reward", "confirm_redeem", "redeem_warned", "consent_branch", "consent_branch_retry"]);
 
 const minutesFrom = (now: Date, minutes: number) => new Date(now.getTime() + minutes * 60_000);
 
@@ -134,7 +134,7 @@ export async function answerRewardNumber(ctx: Ctx, state: OpenState, value: numb
     const member = members.find((m) => m.merchantId === chosen);
     return member ? rewardList(ctx, member, true) : say("list_expired", LIST_EXPIRED_REPLY);
   }
-  if (state.kind === "confirm_redeem" || state.kind === "redeem_warned") return say("no_list", noListReply(REPLY_OPTIONS));
+  if (state.kind === "confirm_redeem" || state.kind === "redeem_warned" || state.kind.startsWith("consent_")) return say("no_list", noListReply(REPLY_OPTIONS));
   // pick_reward: [merchant, program, program, ...]
   const [merchantId, ...programIds] = options;
   const member = members.find((m) => m.merchantId === merchantId);

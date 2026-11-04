@@ -213,12 +213,12 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
     });
 
-    it("leaves YA to part e: it gets the notice, not a promise", async () => {
+    it("answers a YA with no struk behind it with the BANTUAN list, and records nothing", async () => {
       const number = phone();
       await member(kopi, number);
       const sender = new Capture();
-      expect(classifyOutcome(await say(number, "YA", sender))).toBe("not_keyword");
-      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
+      expect(classifyOutcome(await say(number, "YA", sender))).toBe("keyword_answered");
+      expect(sender.bodies).toEqual(["Kata YA hanya berlaku sampai 24 jam setelah struk. Ini yang bisa Kakak kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nTUKAR: tukar poin dengan hadiah\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo"]);
     });
   });
 
