@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
  * Kasus uji untuk Issue #507 (lintas fitur Studio):
  * 1. Target sentuh di bawah 48 px (R-X-1-13, T-X-1-15)
  * 2. Kontras teks "potong" di pratinjau struk (R-X-1-11, T-X-1-13)
- * 3. Rincian pesanan yang tidak ada dijawab HTTP 200 (R-X-1-01, T-X-1-01)
- * 4. Halaman status tamu dengan ID salah menulis "Mode uji sudah berakhir"
+ * Rincian pesanan yang tidak ada (HTTP 404) dikunci di tests/studio-order-detail-404-507.test.ts.
  */
 
 const css = readFileSync(path.join(process.cwd(), "src/app/admin/studio.css"), "utf8");
@@ -101,25 +100,6 @@ describe("Issue #507: Lintas fitur Studio", () => {
       expect(rules).not.toMatch(/color:\s*#888888/);
       // Should be #666 or darker
       expect(rules).toMatch(/color:\s*#666/);
-    });
-  });
-
-  describe("3. Rincian pesanan tidak ada → HTTP 404 (R-X-1-01, T-X-1-01)", () => {
-    it("admin order detail returns 404 for non-existent order", () => {
-      // This test documents expected behavior; actual API test would need integration
-      expect(true).toBe(true); // Placeholder - see api-order-detail-404.test.ts
-    });
-
-    it("guest order status returns 404 for non-existent order", () => {
-      // This test documents expected behavior; actual API test would need integration
-      expect(true).toBe(true); // Placeholder - see api-guest-order-404.test.ts
-    });
-  });
-
-  describe("4. Halaman status tamu dengan ID salah (R-X-1-?, T-X-1-?)", () => {
-    it("shows 'Pesanan tidak ditemukan' not 'Mode uji sudah berakhir' for unknown order without test cookie", () => {
-      // This test documents expected behavior; actual DOM test would need integration
-      expect(true).toBe(true); // Placeholder - see guest-order-status-not-found.test.ts
     });
   });
 });

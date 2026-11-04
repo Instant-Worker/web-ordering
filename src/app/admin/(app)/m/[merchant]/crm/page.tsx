@@ -12,6 +12,7 @@ import { loyaltyWords } from "@/server/crm/labels";
 import { ensureMerchantProgram } from "@/server/crm-bridge";
 import { crmOverview } from "@/server/crm/reports";
 import { DailyChart, Meters } from "./_ui/Charts";
+import { waQuestionsThisMonth } from "@/server/whatsapp/inbound/settings";
 import { CountUp } from "./_ui/CountUp";
 import { SOURCE_LABELS, formatDate, formatIdr, formatNumber, formatPercent, levelsLine, monthCards, monthHeading } from "./_ui/format";
 import { hasPermission } from "@/server/auth/policy";
@@ -41,7 +42,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
   const { mode } = await ensureMerchantProgram(getDb(), access.merchantId);
   const words = loyaltyWords(mode);
   const stampMode = mode === "stamps";
-  const [overview, reco, ready, month, program, starter, campaigns] = await Promise.all([
+  const [overview, reco, ready, month, program, starter, campaigns, questions] = await Promise.all([
     crmOverview(crm, access.merchantId, from, now, storeScope),
     recommendationPerformance(crm, access.merchantId, from, storeScope),
     loadReadyCards(slug, access, storeScope, now),
@@ -49,6 +50,8 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
     readSavedProgram(crm, access.merchantId),
     loadStarterCard(access, storeScope),
     listCampaigns(crm, access.merchantId),
+    // The questions guests asked over WhatsApp (ADR-091): a merchant-wide count, so not for staff limited to some stores.
+    storeScope ? Promise.resolve(null) : waQuestionsThisMonth(getDb(), access.merchantId, now),
   ]);
   const base = `/admin/m/${slug}/crm`;
   // A promo reaches customers of every store, so staff limited to some stores cannot send one.
@@ -94,6 +97,7 @@ export default async function CrmOverviewPage({ params }: { params: Promise<{ me
             </span>
           </span>
         </p>
+        {questions !== null && <p className="admin-muted">Pertanyaan lewat WhatsApp bulan ini: {questions}</p>}
         {!whatsAppOn && (
           <p className="admin-muted">{words.title} tetap terkumpul, tetapi pesan dan voucher belum terkirim. Hubungi tim Servana untuk menyambungkan WhatsApp.</p>
         )}

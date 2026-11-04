@@ -147,16 +147,14 @@ describe("Issue #532 - form-fields scanner fixes", () => {
     expect(scanFormFields("test.tsx", fixture)).toEqual([]);
   });
 
-  // Issue 3: Penanda allow di baris terpisah dalam elemen tetap berlaku
-  it("allows form-fields-allow marker on separate line inside element", () => {
+  // Issue 3: penanda allow di baris tepat di atas temuan tetap berlaku (aturan scripts/ci/form-fields.ts: baris yang sama atau baris sebelumnya)
+  it("allows form-fields-allow marker on the line right above the duplicate", () => {
     const fixture = `
       export function Test() {
         return (
           <form>
             <input name="q" />
-            <div>
-              {/* form-fields-allow alasan */}
-            </div>
+            {/* form-fields-allow alasan */}
             <input name="q" />
           </form>
         );

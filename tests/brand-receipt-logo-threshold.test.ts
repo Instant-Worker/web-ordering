@@ -8,8 +8,7 @@ vi.mock("server-only", () => ({}));
  * Test cases for Issue #410: Brand receipt logo loses medium-color parts (fixed threshold 150)
  * or becomes solid black box.
  * 
- * These tests MUST fail before the fix and pass after.
- * They are included in the same PR as the fix (not a separate PR).
+ * The fix (Floyd–Steinberg dithering instead of a fixed threshold) is already on main (695ec453); these tests lock it.
  */
 
 describe("brand receipt logo threshold (Issue #410)", () => {
@@ -28,7 +27,7 @@ describe("brand receipt logo threshold (Issue #410)", () => {
     return base.composite(composites).png().toBuffer();
   };
 
-  it("preserves orange circle (luminance ~160) on white background — currently loses it at threshold 150", async () => {
+  it("preserves orange circle (luminance ~160) on white background", async () => {
     // Orange #d89245 (216,146,69) luminance ~160 > 150 -> becomes white (invisible)
     const buf = await png(800, 300, [{ color: [216, 146, 69], x: 0, y: 0, w: 200, h: 200 }]);
     const out = await processBrandImage(new Uint8Array(buf), "receipt");
@@ -42,7 +41,7 @@ describe("brand receipt logo threshold (Issue #410)", () => {
     expect(unique.has(255)).toBe(true); // background -> white
   });
 
-  it("separates red background (#c83c3c) and blue text (#1e1ec8) — currently becomes solid black box", async () => {
+  it("separates red background (#c83c3c) and blue text (#1e1ec8)", async () => {
     // Red (200,60,60) luminance ~90, Blue (30,30,200) luminance ~42
     // Both < 150 -> both become black (solid box)
     const buf = await png(800, 300, [
@@ -85,7 +84,7 @@ describe("brand receipt logo threshold (Issue #410)", () => {
     expect(out.width).toBeLessThanOrEqual(384);
     expect(out.height).toBeLessThanOrEqual(160);
     
-    const { data, info } = await sharp(out.body).greyscale().raw().toBuffer({ resolveWithObject: true });
+    const { data } = await sharp(out.body).greyscale().raw().toBuffer({ resolveWithObject: true });
     expect(new Set(data).size).toBeLessThanOrEqual(2);
   });
 });

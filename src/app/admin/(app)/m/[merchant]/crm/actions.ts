@@ -28,8 +28,10 @@ import {
   type MessagePurpose,
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
+import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
+import { saveReviewSettings } from "@/server/crm/review-invite";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
 import { configuredSender, whatsAppProvider } from "@/server/crm/providers";
@@ -194,6 +196,20 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
   return run("feedback_settings_saved", slug, "crm.write", async ({ merchantId, storeScope }) => {
     requireAllStores(storeScope, "pengaturan penilaian tamu");
     await saveFeedbackSettings(getDb(), merchantId, { enabled: checked(formData, "isEnabled"), reviewUrl: parseReviewUrl(text(formData, "reviewUrl")) });
+  });
+}
+
+/**
+ * The "Ulasan Google" card (#406, ADR-094): the switch, who is invited, and one review link per branch.
+ * Owner-level like the other settings that apply to every store; the server checks each link again.
+ */
+export async function saveReviewInviteSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) throw new InputError("Hanya owner yang bisa mengatur ajakan ulasan Google.");
+    requireAllStores(storeScope, "ajakan ulasan Google");
+    const stores = await loadStoreNames(getDb(), merchantId);
+    const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
+    await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links }, new Set(stores.keys()));
   });
 }
 
@@ -532,6 +548,7 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
     if (!to) throw new InputError("Kirim tes WhatsApp memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
     await sendStyleTest(crmDb(db), configuredSender(), {
       merchantId,
+      merchantSlug: slug,
       key: request.key,
       channel: request.channel,
       to,
@@ -606,6 +623,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
       if (template && senderOffMessage(template.channel, senderModes())) throw new InputError(promoSenderOffText(template.channel));
+      // "WhatsApp dan email" promises both channels, so it is refused while either cannot send (ADR-088, ADR-093).
+      if (optionalUuid(formData, "emailTemplateId") && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
@@ -616,6 +635,7 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
         name: text(formData, "name"),
         segmentId: uuid(formData, "segmentId"),
         templateId: uuid(formData, "templateId"),
+        emailTemplateId: optionalUuid(formData, "emailTemplateId"),
         voucherProgramId: optionalUuid(formData, "voucherProgramId"),
         holdoutPercent: whole(formData, "holdoutPercent", "Kelompok pembanding", 10),
         attributionDays: whole(formData, "attributionDays", "Jendela atribusi", 7),
@@ -636,6 +656,7 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
     if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
+    if (campaign?.both && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
