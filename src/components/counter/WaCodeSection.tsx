@@ -192,8 +192,9 @@ export function WaCodeSection({
     <div className="c-member-card c-wa-code" role="group" aria-label="Kode tukar dari WhatsApp">
       {live && !lapsed ? (
         <>
-          <p className="c-member-note" role="status">
-            <strong>{waCodeText.active(live.reward, live.pointsCost)}</strong> · {waCodeText.remaining(countdown(new Date(live.expiresAt).getTime() - now))}
+          <p className="c-member-note">
+            {/* Only the reward and its cost are a live region; the countdown ticks every second and stays outside it. */}
+            <strong role="status">{waCodeText.active(live.reward, live.pointsCost)}</strong> · <span data-wa-countdown>{waCodeText.remaining(countdown(new Date(live.expiresAt).getTime() - now))}</span>
           </p>
           {shown ? (
             <p className="c-member-note">
