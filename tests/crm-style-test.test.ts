@@ -91,6 +91,12 @@ describe.skipIf(!testDatabaseUrl)("Kirim tes against PostgreSQL", () => {
     expect(text).toContain("https://pesan.servana.example.id/order/nostro/s/");
     expect(text).not.toMatch(/\(\)|\{\{|bisa dilihat di\s+ya/);
     expect(sender.sent[0].email?.html).not.toContain("()");
+    // The email has the example order's lines, totals and a clickable struk link, not only the sentence.
+    const email = sender.sent[0].email!.html;
+    expect(email).toContain("Contoh menu 1");
+    expect(email).toContain(">Lihat struk</a>");
+    expect(sender.sent[0].body).toContain("Total: Rp40.000");
+    expect(sender.sent[0].body).toContain("Lihat struk: https://pesan.servana.example.id/order/nostro/s/");
   });
 
   it("gives a test of an automatic message the account footer, without a button", async () => {

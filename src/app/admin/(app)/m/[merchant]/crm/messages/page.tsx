@@ -24,7 +24,7 @@ import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
 import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
-import { SAMPLE_SITE, sampleReceiptVars } from "@/server/crm/style-test";
+import { SAMPLE_SITE, sampleReceiptDetail, sampleReceiptVars } from "@/server/crm/style-test";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { listStyleTexts } from "@/server/crm/styles";
@@ -267,8 +267,10 @@ function editorSample(sender: string, slug: string, now: Date): EditorSample {
   const program = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
   const until = formatDateId(expiresAt);
   const identity = { senderName: sender, address: null, contact: null };
+  const receiptVars = sampleReceiptVars(slug, process.env);
   return {
-    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", ...sampleReceiptVars(slug, process.env) },
+    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", ...receiptVars },
+    receipt: sampleReceiptDetail(receiptVars, sender),
     rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
     rewardEmail: rewardSentence(program, { code, expiresAt }),
     code,

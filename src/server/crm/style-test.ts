@@ -12,6 +12,7 @@ import { fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import type { StyleTextChannel } from "@/lib/crm/style-text";
 import { formatIdr } from "@/lib/ordering/cart";
+import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail";
 import { receiptBaseUrl, shortReceiptLink } from "@/server/receipts/links";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
 
@@ -41,6 +42,27 @@ export const SAMPLE_SITE = "https://contoh.example";
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
   // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
   return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? SAMPLE_SITE, merchantSlug, "CONTOH123") };
+}
+
+/**
+ * The lines the sample struk email shows: two example items that add up to the sample total (Rp40.000), named
+ * as examples so no menu is made up. `vars` are the sample receipt variables, which hold the number and the link.
+ */
+export function sampleReceiptDetail(vars: Record<string, string>, branch: string): ReceiptDetail {
+  return {
+    orderNo: vars.no_pesanan ?? "",
+    branch,
+    lines: [
+      { name: "Contoh menu 1", qty: 2, lineTotal: 30_000, depth: 0 },
+      { name: "Contoh menu 2", qty: 1, lineTotal: 10_000, depth: 0 },
+    ],
+    subtotal: 40_000,
+    discount: 0,
+    total: 40_000,
+    link: vars.link ?? "",
+    orderMode: "Ambil sendiri",
+    payment: "QRIS",
+  };
 }
 
 /**
@@ -106,6 +128,11 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     tier: "Silver",
     ...voucherVariables(SAMPLE_PROGRAM, voucher, { bold: input.channel === "whatsapp" }),
   };
+  const receipt = style.key.startsWith("receipt.order.") && input.channel === "email" ? sampleReceiptDetail(vars, senderName) : null;
+  // A struk with a hole ("sebesar  dapat dilihat di .") is never sent, not even as a test.
+  if (style.key.startsWith("receipt.order.") && (!vars.no_pesanan?.trim() || !vars.total?.trim() || !vars.link?.trim())) throw new CrmError("Contoh struk belum lengkap. Tes tidak dikirim.");
+  const why = receipt ? receiptDetailError(receipt) : null;
+  if (why) throw new CrmError(`Contoh struk belum lengkap. ${why}`);
   let body = fillMessage(text.body, vars);
   const id = styleTestId(input.merchantId, input.nonce);
   let release: (() => Promise<void>) | undefined;
@@ -139,6 +166,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
       unsubscribe: null,
       brand: input.emailSender?.brand,
       orderUrl: input.emailSender?.orderUrl,
+      receipt,
       reward: text.body.includes("{{hadiah}}") ? { sentence: vars.hadiah, code: SAMPLE_CODE, summary: rewardSummary(SAMPLE_PROGRAM, voucher)! } : null,
     });
     await spend();
