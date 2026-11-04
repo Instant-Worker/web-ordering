@@ -272,7 +272,7 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     const { sendStyleTest } = await import("@/server/crm/style-test");
     const spend = vi.fn(async () => ({ allowed: true }));
     await expect(
-      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
+      sendStyleTest(crm, new Scripted(), { merchantSlug: "x", merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
     ).rejects.toThrow("belum tersambung");
     expect(spend).not.toHaveBeenCalled();
   });
@@ -290,7 +290,7 @@ describe("one way out for WhatsApp (guard, QA T4)", () => {
   const files = (readdirSync("src", { recursive: true }) as string[]).map((f) => `src/${String(f).split("\\").join("/")}`).filter((f) => /\.tsx?$/.test(f));
   const text = (f: string) => readFileSync(f, "utf8");
   // Adapters and email-only senders; everything else that calls `.send(` for WhatsApp must ask chooseSender.
-  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts"]);
+  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts", "src/server/staff/invite-email.ts"]);
 
   it("builds an OpenWA sender only in the provider factory and the picker", () => {
     const builders = files.filter((f) => /new OpenWaWhatsAppSender\(/.test(text(f))).sort();

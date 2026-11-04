@@ -186,6 +186,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
+- `review_invite_settings_saved` (Ulasan Google card: switch, who is invited, review link per branch; #406, ADR-094)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
 - `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)
@@ -226,6 +227,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.customer_phone` | `counter.customer_number_attached` (no number; "Cari" in Pelanggan keeps the looked-up number on the order, #608) |
 | `order.member_voucher` | `counter.member_voucher_used` (no number, no voucher code; #403) |
 | `order.member_reward` | `counter.member_reward_redeemed` (no number; #403) |
+| `order.wa_code` | `counter.wa_code_redeemed` (no number, no code; #745) |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |

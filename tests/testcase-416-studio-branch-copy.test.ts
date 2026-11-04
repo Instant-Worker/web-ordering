@@ -22,8 +22,6 @@ import { dineInModeOf } from "@/lib/stores/channel-rules";
 import { StorePreviewLayout, type StorePreviewSetup } from "@/components/admin/StorePreview";
 import { brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
 import type { StoreDraft } from "@/lib/stores/guest-preview";
-import { StoreTabs } from "@/components/admin/StoreTabs";
-import { NotFound } from "@/app/not-found";
 import { TABLES_ON_CREATE_MAX } from "@/lib/stores/branch";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -81,7 +79,7 @@ function renderTree(setup: StorePreviewSetup) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(createElement(StorePreviewLayout, { setup } as any, createElement("p", null, "form cabang"))));
+  act(() => root.render(createElement(StorePreviewLayout, { setup } as Parameters<typeof StorePreviewLayout>[0], createElement("p", null, "form cabang"))));
   return { host, root };
 }
 
@@ -258,7 +256,7 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     const { root } = renderTree(baseSetup({ status: "outside_hours" }));
     expect(screenText()).toContain(CLOSED_TEXT);
 
-    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as any, createElement("p", null, "form cabang"))));
+    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as Parameters<typeof StorePreviewLayout>[0], createElement("p", null, "form cabang"))));
     expect(screenText()).not.toContain(CLOSED_TEXT);
 
     act(() => root.unmount());
@@ -272,7 +270,7 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     act(() => libur.click());
     expect(screenText()).toContain("Cabang tutup hari ini");
 
-    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as any, createElement("p", null, "form cabang"))));
+    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as Parameters<typeof StorePreviewLayout>[0], createElement("p", null, "form cabang"))));
     expect(screenText()).toContain("Cabang tutup hari ini");
 
     act(() => root.unmount());
