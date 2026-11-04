@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { PLATFORM_PATH_HEADER, REQUEST_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getDb } from "@/server/db/client";
+import { isUuid } from "@/server/menu/validation";
 import { receiptNotFoundPage } from "@/lib/receipts/not-found-page";
 import { getReceipt } from "@/server/receipts/read";
 
@@ -26,6 +27,25 @@ export async function proxy(request: NextRequest) {
       }
     } catch {
       // The page reports its own failure; a database hiccup must not hide a valid receipt.
+    }
+  }
+
+  // A Studio order detail that does not exist must answer 404, not 200 with "Halaman tidak ditemukan":
+  // the segment's loading.tsx streams the shell before notFound() runs (#507, same reason as #635).
+  const detail = /^\/admin\/m\/([^/]+)\/orders\/([^/]+)\/?$/.exec(pathname);
+  if (detail && process.env.DATABASE_URL) {
+    if (!isUuid(detail[2])) return new NextResponse(null, { status: 404 });
+    try {
+      const order = await getDb()
+        .selectFrom("orders")
+        .innerJoin("merchants", "merchants.id", "orders.merchant_id")
+        .select("orders.id")
+        .where("merchants.slug", "=", detail[1])
+        .where("orders.id", "=", detail[2])
+        .executeTakeFirst();
+      if (!order) return new NextResponse(null, { status: 404 });
+    } catch {
+      // A database hiccup must not hide a page that exists; the page reports its own failure.
     }
   }
   return NextResponse.next({ request: { headers } });
