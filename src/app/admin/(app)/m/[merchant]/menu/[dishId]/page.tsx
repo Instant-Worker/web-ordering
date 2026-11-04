@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
 import { StorePriceFields } from "@/components/admin/StorePriceFields";
