@@ -27,17 +27,36 @@ async function linesOf(db: Kysely<DB>, orderId: string): Promise<Line[]> {
   return out;
 }
 
-/** Charges added to the total (service, tax); an inclusive one is already in the prices and is not a line. */
-async function feesOf(db: Kysely<DB>, where: { orderId: string } | { sessionId: string }): Promise<{ label: string; amount: number }[]> {
+/**
+ * Charges added to the total (service, tax); an inclusive one is already in the prices and is not a line.
+ * Over several orders (a table bill) the same charge is summed into one line, in the order it is applied.
+ */
+async function feesOf(db: Kysely<DB>, orderIds: string[]): Promise<{ label: string; amount: number }[]> {
+  if (!orderIds.length) return [];
   const rows = await db
     .selectFrom("order_charges")
-    .select(["name", "amount"])
+    .select(["name", "sequence", (eb) => eb.fn.sum<string>("amount").as("amount")])
+    .where("order_id", "in", orderIds)
     .where("is_inclusive", "=", false)
-    .$if("orderId" in where, (q) => q.where("order_id", "=", (where as { orderId: string }).orderId))
-    .$if("sessionId" in where, (q) => q.where("table_session_id", "=", (where as { sessionId: string }).sessionId))
+    .groupBy(["name", "sequence"])
     .orderBy("sequence")
+    .orderBy("name")
     .execute();
   return rows.map((r) => ({ label: r.name, amount: Number(r.amount) }));
+}
+
+/** The orders a table bill counts: the ones that went ahead (not cancelled), no test order. The WhatsApp label and this email share it. */
+export async function billOrders(db: Kysely<DB>, storeId: string, sessionId: string): Promise<{ id: string; order_no: string }[]> {
+  return db
+    .selectFrom("orders")
+    .select(["id", "order_no"])
+    .where("table_session_id", "=", sessionId)
+    .where("store_id", "=", storeId)
+    .where("is_test", "=", false)
+    .where("status", "<>", "cancelled")
+    .orderBy("placed_at")
+    .orderBy("id")
+    .execute();
 }
 
 const PAYMENT_WORDS: Record<string, string> = { qris: "QRIS", cash_at_counter: "Bayar di kasir" };
@@ -70,7 +89,7 @@ export async function orderEmailReceipt(
   order: { id: string; orderNo: string; channel: string; tableId: string | null; subtotal: number; discountTotal: number; grandTotal: number; roundingAmount: number },
   input: { branch: string; link: string },
 ): Promise<ReceiptDetail> {
-  const fees = await feesOf(db, { orderId: order.id });
+  const fees = await feesOf(db, [order.id]);
   if (order.roundingAmount !== 0) fees.push({ label: "Pembulatan", amount: order.roundingAmount });
   const table = await tableCode(db, order.tableId);
   const orderMode = table ? `Meja ${table}` : order.channel === "takeaway" ? "Ambil sendiri" : order.channel === "dine_in" ? "Makan di tempat" : undefined;
@@ -106,16 +125,7 @@ export async function billEmailReceipt(
     .where("store_id", "=", session.storeId)
     .executeTakeFirst();
   if (!bill) return null;
-  const orders = await db
-    .selectFrom("orders")
-    .select(["id", "order_no"])
-    .where("table_session_id", "=", session.id)
-    .where("store_id", "=", session.storeId)
-    .where("is_test", "=", false)
-    .where("status", "not in", ["cancelled", "expired", "pending_payment"])
-    .orderBy("placed_at")
-    .orderBy("id")
-    .execute();
+  const orders = await billOrders(db, session.storeId, session.id);
   const lines: Line[] = [];
   for (const [index, order] of orders.entries()) {
     lines.push({ name: `Pesanan ${index + 1} (${order.order_no})`, qty: 0, lineTotal: 0, depth: 0, heading: true }, ...(await linesOf(db, order.id)));
@@ -128,7 +138,7 @@ export async function billEmailReceipt(
     lines,
     subtotal: Number(bill.subtotal),
     discount: Number(bill.discount_total),
-    fees: await feesOf(db, { sessionId: session.id }),
+    fees: await feesOf(db, orders.map((o) => o.id)),
     total: Number(bill.grand_total),
     link: input.link,
     ...(table ? { orderMode: `Meja ${table}` } : {}),

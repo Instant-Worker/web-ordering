@@ -2366,10 +2366,10 @@ export async function dispatchDueMessages(
         continue;
       }
       if (!emailAllowed(message.receipt != null ? "receipt" : "other", emailsToday, budget)) {
-        // Nothing reached the provider: it waits for tomorrow with the reason in its history, and staff may still withdraw it.
+        // Nothing reached the provider in this pass: it waits for tomorrow with the reason in its history, and staff may still withdraw it, also after an earlier attempt.
         await db
           .updateTable("crm_messages")
-          .set({ error: EMAIL_BUDGET_WAIT, send_after: nextUtcDay(now), ...(message.attempts === 0 ? { claimed_at: null } : {}) })
+          .set({ error: EMAIL_BUDGET_WAIT, send_after: nextUtcDay(now), claimed_at: null })
           .where("id", "=", message.id)
           .where("status", "=", "queued")
           .execute();
