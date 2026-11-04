@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { ALWAYS_ON_SALE } from "./crm-fixtures";
@@ -122,12 +122,23 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
     vi.unstubAllEnvs();
   });
 
+  /**
+   * "Balas pesan tamu di WhatsApp" decides whether a struk carries "Balas POIN" and the request for consent
+   * (ADR-091, part e). Most cases are about the struk itself, so they start with it off; the cases of part e turn it on.
+   */
+  const repliesSwitch = async (on: boolean) => {
+    await crmDb(db).insertInto("crm_programs").values({ merchant_id: MERCHANT }).onConflict((oc) => oc.column("merchant_id").doNothing()).execute();
+    await db.updateTable("crm_programs").set({ wa_replies_on: on }).where("merchant_id", "=", MERCHANT).execute();
+  };
+  beforeEach(() => repliesSwitch(false));
+
   afterAll(async () => {
     await db?.destroy();
   });
 
   describe("at Counter", () => {
     it("queues one receipt to the typed number, links it to a token page, and attaches the number for points", async () => {
+      await repliesSwitch(true);
       vi.stubEnv("ORDER_BASE_URL", BASE);
       const id = await counterOrder();
       const answer = await call("POST", `orders/${id}/receipt`, { phone: "0812 3456 7890" });
@@ -146,13 +157,51 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
           purpose: "transactional",
           status: "queued",
           to_address: "+6281234567890",
-          body: `Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan ${order.order_no} (Rp40.000) bisa dilihat di ${await short(id, row.token)} ya.`,
+          body: `Makasih sudah mampir ke Nostro Cafe Tebet! Struk pesanan ${order.order_no} (Rp40.000) bisa dilihat di ${await short(id, row.token)} ya.\nBalas POIN untuk cek poin.\nMau terima kabar dari Nostro Cafe Tebet? Balas YA.`,
           dedupe_key: `receipt:${id}:+6281234567890`,
         },
       ]);
       // The number collects the order's points like the cart's "No. HP pelanggan (poin)".
       const crmOrder = await db.selectFrom("crm_orders").select("customer_id").where("source_order_id", "=", id).executeTakeFirstOrThrow();
       expect(crmOrder.customer_id).not.toBeNull();
+    });
+
+    it("part e: the struk asks for consent only a guest without WhatsApp promo consent, and says POIN only in points mode", async () => {
+      vi.stubEnv("ORDER_BASE_URL", BASE);
+      await repliesSwitch(true);
+      const send = async () => {
+        const id = await counterOrder();
+        await call("POST", `orders/${id}/receipt`, { phone: "0812 3456 7890" });
+        await relayOrderEvents(db, NOON);
+        return db.selectFrom("crm_messages").select(["body", "consent_ask"]).where("dedupe_key", "like", `receipt:${id}:%`).executeTakeFirstOrThrow();
+      };
+      const asked = await send();
+      expect(asked.consent_ask).toBe(true);
+      expect(asked.body).toMatch(/\nBalas POIN untuk cek poin\.\nMau terima kabar dari .+\? Balas YA\.$/);
+      // The guest consents: the line goes, and the row does not claim to have asked.
+      const customer = await db.selectFrom("crm_identities").select("customer_id").where("merchant_id", "=", MERCHANT).where("value", "=", "+6281234567890").executeTakeFirstOrThrow();
+      await db.insertInto("crm_consents").values({ merchant_id: MERCHANT, customer_id: customer.customer_id, channel: "whatsapp", purpose: "marketing", granted: true, source: "checkout", recorded_at: NOON }).execute();
+      const consenting = await send();
+      expect(consenting.consent_ask).toBe(false);
+      expect(consenting.body).toMatch(/\nBalas POIN untuk cek poin\.$/);
+      expect(consenting.body).not.toContain("Balas YA");
+      // A guest who said BERHENTI is not asked again (owner, 4 Nov): the latest row is a withdrawal.
+      await db.insertInto("crm_consents").values({ merchant_id: MERCHANT, customer_id: customer.customer_id, channel: "whatsapp", purpose: "marketing", granted: false, source: "unsubscribe", recorded_at: new Date(NOON.getTime() + 1000) }).execute();
+      const stopped = await send();
+      expect(stopped.consent_ask).toBe(false);
+      expect(stopped.body).not.toContain("Balas YA");
+      await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "unsubscribe").execute();
+      await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "checkout").execute();
+      // Stamp mode says STEMPEL instead of POIN, never both (PM CRM, 4 Nov); the switch off: neither line.
+      await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", MERCHANT).execute();
+      const stamps = (await send()).body as string;
+      expect(stamps).toContain("\nBalas STEMPEL untuk cek stempel.");
+      expect(stamps).not.toContain("Balas POIN");
+      await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", MERCHANT).execute();
+      await repliesSwitch(false);
+      const quiet = await send();
+      expect(quiet.body).not.toMatch(/Balas (POIN|YA)/);
+      await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "checkout").execute();
     });
 
     it("#606: paid from Pesanan, sends to the number already on the order and names it only masked", async () => {

@@ -144,3 +144,20 @@ export const liveCodeWarningReply = (code: string, until: Date, now: Date) =>
   `Kakak masih punya kode tukar *${code}*, berlaku sampai ${clockTime(until)} (sisa ${Math.max(1, Math.ceil((until.getTime() - now.getTime()) / 60_000))} menit). Kode baru membatalkan kode ini. Balas TUKAR sekali lagi untuk lihat hadiah.`;
 
 export const codeStillValidReply = (code: string, until: Date) => `Kode *${code}* masih berlaku sampai ${clockTime(until)}. Tunjukkan di kasir.`;
+
+// ---- YA (part e) ----
+
+/** The one neutral line when a YA could mean two struk (PM CRM, 3 Nov): no promo, asks for the cabang or BANTUAN. */
+export const CONSENT_WHICH_REPLY = "Kami menemukan lebih dari satu struk. Sebut nama cabangnya, atau balas BANTUAN.";
+
+/** `firstName` is the guest's first name, or "Kak" when there is none (firstNameOrKak): "Kak Rani", or just "Kak". */
+export const consentThanksReply = (firstName: string, branch: string) =>
+  `Terima kasih, ${firstName === "Kak" ? "Kak" : `Kak ${firstName}`}. Kakak akan menerima kabar dan promo dari ${branch}. Balas BERHENTI kapan saja untuk berhenti.`;
+
+/** A YA after the 24 hours of its struk: the list of BANTUAN under the design's opening line. */
+export const consentExpiredReply = (mode: ReplyMode, o: ReplyOptions) =>
+  `Kata YA hanya berlaku sampai 24 jam setelah struk. Ini yang bisa Kakak kirim:\n${helpReply(mode, o).split("\n").slice(1).join("\n")}`;
+
+/** A YA from a number that never received a struk asking: the design's opening line (PM CRM, 4 Nov), then the BANTUAN list of the merchant's mode. */
+export const consentNoStrukReply = (mode: ReplyMode, o: ReplyOptions) =>
+  `Kata YA hanya berlaku setelah Kakak menerima struk dari kami. Ini yang bisa Kakak kirim:\n${helpReply(mode, o).split("\n").slice(1).join("\n")}`;

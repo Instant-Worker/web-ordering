@@ -251,10 +251,12 @@ export interface CrmCampaigns {
 
 export interface CrmConsents {
   channel: string;
+  channel_id: string | null;
   customer_id: string;
   granted: boolean;
   id: Generated<Int8>;
   merchant_id: string;
+  message_id: string | null;
   purpose: string;
   recorded_at: Generated<Timestamp>;
   recorded_by: string | null;
@@ -409,6 +411,7 @@ export interface CrmMessages {
   claimed_at: Timestamp | null;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
+  consent_ask: Generated<boolean>;
   customer_id: string;
   dedupe_key: string;
   error: string | null;

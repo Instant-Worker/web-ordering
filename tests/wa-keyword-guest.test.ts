@@ -213,12 +213,28 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
     });
 
-    it("leaves YA to part e: it gets the notice, not a promise", async () => {
+    it("answers a YA in stamp mode with the stamp list (STEMPEL, no TUKAR), records nothing, and is not counted as a question", async () => {
+      await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", kopi.merchantId).execute();
+      try {
+        const number = phone();
+        const customerId = await member(kopi, number);
+        const sender = new Capture();
+        await say(number, "YA", sender);
+        expect(sender.bodies[0]).toMatch(/^Kata YA hanya berlaku setelah Kakak menerima struk dari kami\. Ini yang bisa Kakak kirim:\nSTEMPEL: /);
+        expect(sender.bodies[0]).not.toMatch(/POIN:|TUKAR:/);
+        const consents = await db.selectFrom("crm_consents").select("id").where("customer_id", "=", customerId).execute();
+        expect(consents).toEqual([]);
+      } finally {
+        await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
+      }
+    });
+
+    it("answers a YA with no struk behind it with the BANTUAN list, and records nothing", async () => {
       const number = phone();
       await member(kopi, number);
       const sender = new Capture();
-      expect(classifyOutcome(await say(number, "YA", sender))).toBe("not_keyword");
-      expect(sender.bodies).toEqual(["Maaf, kami hanya mengerti POIN, VOUCHER, TUKAR, dan BANTUAN."]);
+      expect(classifyOutcome(await say(number, "YA", sender))).toBe("keyword_answered");
+      expect(sender.bodies).toEqual(["Kata YA hanya berlaku setelah Kakak menerima struk dari kami. Ini yang bisa Kakak kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nTUKAR: tukar poin dengan hadiah\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo"]);
     });
   });
 
@@ -233,7 +249,8 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       // The state keeps ids only: no name, no balance.
       const state = await db.selectFrom("whatsapp_chat_states").selectAll().where("peer", "=", number).executeTakeFirstOrThrow();
       expect(state.options).toEqual([kopi.merchantId, teh.merchantId]);
-      expect(JSON.stringify(state)).not.toMatch(/Kopi|120/);
+      // Ids are random hex and may hold "120" by chance, so they are taken out before looking for a balance or a name.
+      expect(JSON.stringify(state).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")).not.toMatch(/Kopi|120/);
       const id = randomUUID();
       expect(await say(number, "2", sender, { at: minutes(1), id })).toMatchObject({ outcome: "keyword_answered", reply: "sent" });
       expect(sender.bodies[1]).toBe("Halo Kak Rani. Di *Teh Dua* poin Kakak *30* (senilai Rp3.000). Voucher aktif: 0. Balas TUKAR untuk lihat hadiah.");

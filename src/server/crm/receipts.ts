@@ -52,6 +52,7 @@ export async function queueReceipts(
       }),
     );
   }
+  const program = await trx.selectFrom("crm_programs").select(["wa_replies_on", "mode"]).where("merchant_id", "=", snapshot.merchantId).executeTakeFirst();
   const outcomes: EnqueueOutcome[] = [];
   for (const receipt of due) {
     const dedupeKey = receiptDedupeKey(snapshot.orderId, receipt.phone);
@@ -74,10 +75,46 @@ export async function queueReceipts(
           ? { no_pesanan: receipt.bill.label, total: formatIdr(receipt.bill.total), link: receipt.link }
           : { no_pesanan: snapshot.orderNo, total: formatIdr(snapshot.grandTotal), link: receipt.link },
         ...(snapshot.senderName ? { sender: snapshot.senderName } : {}),
+        receiptLines: await receiptLines(trx, program ?? null, snapshot.merchantId, input.customerId, receipt.phone),
       }),
     );
   }
   return outcomes;
+}
+
+/**
+ * What a struk carries under its text (ADR-091, part e), only while the merchant's "Balas pesan tamu di
+ * WhatsApp" switch is on: "Balas POIN untuk cek poin." in points mode, and the request for promo consent
+ * for a guest without WhatsApp promo consent whose own number this is (a YA from another number could not
+ * be matched to the guest). Neither is a promo: no reward, no gain (ADR-071, ADR-085).
+ */
+async function receiptLines(
+  trx: CrmTx,
+  program: { wa_replies_on: boolean; mode: string } | null,
+  merchantId: string,
+  customerId: string,
+  phone: string,
+): Promise<{ check: "points" | "stamps"; consentAsk: boolean } | undefined> {
+  if (!program?.wa_replies_on) return undefined;
+  const consent = await trx
+    .selectFrom("crm_current_consents")
+    .select("granted")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("channel", "=", "whatsapp")
+    .where("purpose", "=", "marketing")
+    .executeTakeFirst();
+  const own = await trx
+    .selectFrom("crm_identities")
+    .select("id")
+    .where("merchant_id", "=", merchantId)
+    .where("customer_id", "=", customerId)
+    .where("kind", "=", "phone")
+    .where("value", "=", phone)
+    .executeTakeFirst();
+  // Only a guest with no consent row at all is asked: one who said BERHENTI is not asked again (owner, 4 Nov).
+  // The check word follows the mode: POIN in points mode, STEMPEL in stamp mode, never both (PM CRM, 4 Nov).
+  return { check: program.mode === "stamps" ? "stamps" : "points", consentAsk: consent === undefined && Boolean(own) };
 }
 
 /**
