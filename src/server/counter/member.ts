@@ -1099,19 +1099,19 @@ export const WA_CODE_REFUSAL = {
 export type WaCodeLookup =
   | { state: "off" }
   | { state: "none" }
-  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false }
-  | { state: "code"; expired: true; expiresAt: string };
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false; serverNow: string }
+  | { state: "code"; expired: true; expiresAt: string; serverNow: string };
 
 /**
  * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
  * that is neither used nor replaced: live, or lapsed up to an hour ago so "hangus" can be said. A number with no
- * member and a member with no code answer the same "none". Rate limited as the lookup is.
+ * member and a member with no code answer the same "none". Rate limited on its own budget (`counter_wa_code_device`, 60 per 15 minutes), so one Cari does not spend two lookups.
  */
 export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, rawPhone: unknown, now: Date, reveal = false): Promise<WaCodeLookup> {
   requirePermission(actor, "order.create");
   const phone = phoneOf(rawPhone);
   if (!(await liveProgram(db, device.merchantId))) return { state: "off" };
-  await limit(db, "counter_lookup_device", device.id, now, "Terlalu banyak pencarian dari perangkat ini. Coba lagi sebentar lagi.");
+  await limit(db, "counter_wa_code_device", device.id, now, "Terlalu banyak pencarian dari perangkat ini. Coba lagi sebentar lagi.");
   const customerId = await memberIdForPhone(crm(db), device.merchantId, phone);
   if (!customerId) return { state: "none" };
   const row = await crm(db)
@@ -1150,8 +1150,8 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
       .execute();
   }
   // A lapsed code is told as lapsed and nothing more: its cost is not one the till can use (the screen says "hangus").
-  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString() };
-  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false };
+  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString(), serverNow: now.toISOString() };
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false, serverNow: now.toISOString() };
 }
 
 /**
