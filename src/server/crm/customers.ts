@@ -208,7 +208,7 @@ export async function refreshCustomerTotals(db: CrmConn, customerId: string): Pr
 }
 
 export type ConsentChannel = "whatsapp" | "email";
-export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import" | "email_confirm" | "poin_saya";
+export type ConsentSource = "checkout" | "kiosk" | "counter" | "studio" | "unsubscribe" | "import" | "email_confirm" | "poin_saya" | "whatsapp_reply";
 
 export async function recordConsent(
   db: CrmConn,
@@ -219,6 +219,8 @@ export async function recordConsent(
   source: ConsentSource,
   recordedBy: string | null = null,
   now: Date = new Date(),
+  /** Set only by a WhatsApp reply: the sending number and the struk the guest answered. */
+  via?: { channelId: string | null; messageId: string },
 ): Promise<boolean> {
   const customer = await db.selectFrom("crm_customers").select("id").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
   if (!customer) throw new CrmError("Pelanggan tidak ditemukan.", "not_found");
@@ -243,6 +245,7 @@ export async function recordConsent(
       source,
       recorded_by: recordedBy,
       recorded_at: now,
+      ...(via ? { channel_id: via.channelId, message_id: via.messageId } : {}),
     })
     .execute();
   return true;

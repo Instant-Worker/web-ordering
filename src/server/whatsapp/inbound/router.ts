@@ -28,6 +28,7 @@ import { phoneResendState } from "@/server/owner-summary/settings";
 import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
+import { answerBranchName, answerYes } from "./handlers/consent";
 import { answerContinue, answerRedeem, answerRewardNumber } from "./handlers/redeem";
 import { classify, isStopFamily, type Classified } from "./keywords";
 import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
@@ -311,11 +312,13 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
         ? await answerRedeem(ctx)
         : word === "continue"
           ? await answerContinue(ctx)
+          : word === "yes"
+            ? await answerYes(ctx)
           : word !== null && word !== "stop" && word !== "stop_all"
             ? await answerKeyword(ctx, word)
             : cls.kind === "number"
               ? await answerNumber(ctx, cls.value, answerRewardNumber)
-              : await answerOther(ctx);
+              : (await answerBranchName(ctx, message.text)) ?? (await answerOther(ctx));
     return { outcome: answer.outcome, merchantId: answer.merchantId, recipientId: null, reply: answer.reply };
   }
 
