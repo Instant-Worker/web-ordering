@@ -24,6 +24,7 @@ import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
 import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
+import { SAMPLE_SITE, sampleReceiptVars } from "@/server/crm/style-test";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { listStyleTexts } from "@/server/crm/styles";
@@ -256,21 +257,18 @@ function CampaignRow({
   );
 }
 
-/** Reserved for examples (RFC 2606): the preview's links lead nowhere and say so. */
-const SAMPLE_SITE = "https://contoh.example";
-
 /**
  * What the text editor's preview fills in (#539): a sample guest, this merchant's sender name and
  * brand, and a sample voucher. Labelled "contoh data" on screen.
  */
-function editorSample(sender: string, now: Date): EditorSample {
+function editorSample(sender: string, slug: string, now: Date): EditorSample {
   const expiresAt = new Date(now.getTime() + 7 * 86_400_000);
   const code = "K7PQ-3XMA";
   const program = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 };
   const until = formatDateId(expiresAt);
   const identity = { senderName: sender, address: null, contact: null };
   return {
-    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", no_pesanan: "A-012", total: formatIdr(40_000), link: `${SAMPLE_SITE}/struk` },
+    values: { nama: "Rani", cabang: sender, kode_voucher: code, nilai_voucher: formatIdr(10_000), berlaku_sampai: until, poin_hangus: "120", poin: "1.250", tier: "Silver", ...sampleReceiptVars(slug, process.env) },
     rewardWhatsApp: rewardSentence(program, { code, expiresAt }, { bold: true }),
     rewardEmail: rewardSentence(program, { code, expiresAt }),
     code,
@@ -541,7 +539,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
           systemTexts={systemTexts(sender)}
           canEdit={canSend}
           brand={emailBrand}
-          sample={editorSample(sender, new Date())}
+          sample={editorSample(sender, slug, new Date())}
           save={saveStyleTextAction.bind(null, slug)}
           reset={resetStyleTextAction.bind(null, slug)}
           draftKey={`crm-texts:${slug}`}

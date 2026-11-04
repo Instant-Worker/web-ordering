@@ -548,6 +548,7 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
     if (!to) throw new InputError("Kirim tes WhatsApp memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
     await sendStyleTest(crmDb(db), configuredSender(), {
       merchantId,
+      merchantSlug: slug,
       key: request.key,
       channel: request.channel,
       to,
