@@ -19,7 +19,7 @@ const { identifyCustomer } = await import("@/server/crm/customers");
 const { adjustPoints } = await import("@/server/crm/points");
 const { ensureProgram, saveProgram, PROGRAM_DEFAULTS } = await import("@/server/crm/program");
 const { FakeMessageSender } = await import("@/server/crm/sender");
-const { saveVoucherProgram } = await import("@/server/crm/vouchers");
+const { issueVoucher, saveVoucherProgram } = await import("@/server/crm/vouchers");
 type VoucherProgramInput = import("@/server/crm/vouchers").VoucherProgramInput;
 
 /* A guest's WhatsApp code at the till (#745 part d2): the lookup by number, and "Pakai" that buys the reward once. */
@@ -209,6 +209,13 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(nextPhone())}`)).toEqual({ state: "none" });
   }, 60_000);
 
+  it("reads the code on its own budget, so a Cari (customers/lookup) still has all its searches", async () => {
+    const q = encodeURIComponent(nextPhone());
+    for (let i = 0; i < 60; i++) expect((await request("GET", `customers/wa-code?phone=${q}`)).status).toBe(200);
+    expect((await request("GET", `customers/wa-code?phone=${q}`)).status).toBe(429);
+    expect((await request("GET", `customers/lookup?phone=${q}`)).status).toBe(200);
+  });
+
   it("refuses a code made for another branch", async () => {
     const customerId = await member(nextPhone(), 120);
     const code = await codeFor(customerId);
@@ -315,5 +322,41 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect((await use(id, live)).status).toBe(200);
     const proofs = await db.selectFrom("counter_member_proofs").select(["customer_id", "method"]).where("order_id", "=", id).execute();
     expect(proofs).toEqual([{ customer_id: customerId, method: "wa_code" }]);
+  }, 60_000);
+
+  it("refuses a code on a round of a table bill, takes no points and leaves the code live", async () => {
+    const customerId = await member(nextPhone(), 120);
+    const code = await codeFor(customerId);
+    const table = (await db.insertInto("dining_tables").values({ store_id: STORE, code: `W${Date.now() % 100000}`, area: "Uji", qr_token: `wa-code-${randomUUID()}` }).returning("id").executeTakeFirstOrThrow()).id;
+    const sessionId = randomUUID();
+    await call("POST", "table-sessions", { id: sessionId, tableId: table });
+    const round = randomUUID();
+    await call("POST", "orders", { id: round, channel: "dine_in", tableSessionId: sessionId, printKitchen: false, items: [{ id: randomUUID(), dishId: kopi, qty: 2 }] });
+    const answer = await use(round, code);
+    expect(answer.status).toBe(409);
+    expect(answer.json.error.details.reason).toBe("on_bill");
+    expect(await pointsOf(customerId)).toBe(120);
+    expect((await row(code)).used_at).toBeNull();
+    expect(await db.selectFrom("counter_member_proofs").select("id").where("order_id", "=", round).execute()).toHaveLength(0);
+  }, 60_000);
+
+  it("refuses a code on an order that carries another number's member voucher, taking nothing", async () => {
+    const owner = nextPhone();
+    const ownerId = await member(owner, 0);
+    const programForOwner = await saveVoucherProgram(crm, MERCHANT, null, { ...reward(0, "Potongan 10rb"), pointsCost: null });
+    const voucher = await db.transaction().execute((trx) => issueVoucher(crmDb(trx) as never, { merchantId: MERCHANT, programId: programForOwner, customerId: ownerId, reason: "manual", now: at(-30) }));
+    const id = await newOrder();
+    // The order belongs to the owner's number through a voucher the till put on it.
+    const memberships = await db.selectFrom("counter_sessions").select("membership_id").orderBy("created_at", "desc").limit(1).executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ customer_phone: owner, customer_phone_origin: "counter_proven" }).where("id", "=", id).execute();
+    await db.insertInto("counter_member_proofs").values({ merchant_id: MERCHANT, store_id: STORE, order_id: id, customer_id: ownerId, method: "code", device_id: (await db.selectFrom("ordering_devices").select("id").executeTakeFirstOrThrow()).id, membership_id: memberships.membership_id, created_at: at(-1), expires_at: at(9) }).execute();
+    const applied = await request("POST", `orders/${id}/member-voucher`, { code: voucher.code });
+    expect(applied.status).toBe(200);
+    const guest = await member(nextPhone(), 120);
+    const code = await codeFor(guest);
+    const answer = await use(id, code);
+    expect(answer.status).not.toBe(200);
+    expect(await pointsOf(guest)).toBe(120);
+    expect((await row(code)).used_at).toBeNull();
   }, 60_000);
 });

@@ -4,7 +4,7 @@
 
 ## 1. Ringkasan
 
-CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #790 (`2a40fff1`) sudah merge 3 Nov 2026; #768 (`51f47b73`), #778 (`66a79da5`), #813 (`f430ae42`), #815 (`e31577af`), dan #832 (`3bdda6d6`) sudah merge 4 Nov 2026. #831 (layar Counter) dan #838 (struk email asli, bersama #835) masih terbuka. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner); WhatsApp nyata hanya ke nomor uji owner.
+CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #790 (`2a40fff1`) sudah merge 3 Nov 2026; #768 (`51f47b73`), #778 (`66a79da5`), #813 (`f430ae42`), #815 (`e31577af`), dan #832 (`3bdda6d6`) sudah merge 4 Nov 2026. #831 (`22aa26f6`, layar Counter), #835 (`61b89014`, rincian struk email), dan #844 (`5fcb80b9`, YA tanpa struk dan baris STEMPEL) sudah merge 4 Nov 2026. #838 (struk email asli) masih terbuka dan sedang diperbaiki setelah perubahan diminta. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner); WhatsApp nyata hanya ke nomor uji owner.
 
 ## 2. Tujuan dan hasil yang diukur
 
@@ -168,6 +168,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 **Keputusan dan aturan produk**
 
 - Nomor merchant terputus: semua pesan keluar termasuk promo lewat nomor Servana, tidak ditahan; label "Sementara dikirim lewat nomor Servana" di Studio (owner 3 Nov).
+- Email struk (#834): selain satu kalimat, email memuat item, jumlah, harga, subtotal, diskon, biaya, total, nomor pesanan dan cabang, tombol "Lihat struk", dan tautan teks cadangan; HTML berbahasa Indonesia (lang="id"). Struk tanpa nomor, total, atau tautan ditolak. Saat ini struk asli hanya terkirim lewat WhatsApp (pendek, dengan tautan); isi detail ini dipakai email tes dan pratinjau editor, dan siap dipakai jalur email asli bila ada.
 - Anti-blokir per nomor: 200 per hari dengan pemanasan 30, 100, 200; 09.00 sampai 20.00; jeda acak 30 sampai 90 detik; OTP, struk, dan pesan akun didahulukan dan tidak dihitung. Kuota Servana dibagi bergiliran per merchant.
 - Jeda otomatis di nomor merchant menahan promo merchant itu; pesan transaksi tetap keluar.
 
@@ -218,8 +219,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Sisi server merged: d1 lewat #813 (`f430ae42`) dan d2 lewat #815 (`e31577af`), 4 Nov 2026; layar kasir di PR #831 (terbuka, menunggu CI) |
-| Progres kode | Sebagian | Migrasi 0120 sampai 0122 di main (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`), 0124 (audit Counter); layar Counter menunggu #831. **Jalur uang dan poin.** |
+| Status keseluruhan | Berjalan | Sisi server merged: d1 lewat #813 (`f430ae42`) dan d2 lewat #815 (`e31577af`), 4 Nov 2026; layar kasir lewat #831 (`22aa26f6`, merged 4 Nov 2026); tinggal QA STU-19 dan uji prod |
+| Progres kode | Sebagian | Migrasi 0120 sampai 0122 di main (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`), 0124 (audit Counter); layar Counter lewat #831 (merged). **Jalur uang dan poin.** |
 | Unit test | Belum | Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19, menunggu kode. |
@@ -259,7 +260,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 **Keputusan dan aturan produk**
 
 - Struk tidak memuat promo; ajakan izin hanya sebagai baris "Mau terima kabar dari {cabang}? Balas YA." sesuai keputusan PM, hanya untuk tamu tanpa izin promo, hanya bila nomor penerima adalah nomor tamu itu sendiri, dan hanya saat saklar "Balas pesan tamu" menyala.
-- Baris "Balas POIN untuk cek poin." ikut di struk saat saklar menyala dan program bukan mode stempel. Struk mode stempel belum punya baris cek (desain belum menyebut); catatan untuk desainer.
+- Baris cek di struk: "Balas POIN untuk cek poin." di mode poin, "Balas STEMPEL untuk cek stempel." di mode stempel (menggantikan, tidak pernah keduanya; baris YA tidak berubah). Teks dari PM CRM 4 Nov dan papan f2-wa-2-tukar.
+- YA dari nomor yang belum pernah menerima struk: tidak mencatat izin, dibalas "Kata YA hanya berlaku setelah Kakak menerima struk dari kami." lalu daftar BANTUAN sesuai mode (tidak dihitung pertanyaan). YA lewat 24 jam memakai kalimat 24 jam.
 - YA hanya berlaku 24 jam sejak struk, di saluran yang sama, untuk tepat satu merchant. Dua merchant: satu pertanyaan nama cabang; salah pertama ditanya sekali lagi, salah kedua diam.
 
 **Catatan terbuka (dari bagian d2, belum dikerjakan)**

@@ -213,12 +213,28 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
     });
 
+    it("answers a YA in stamp mode with the stamp list (STEMPEL, no TUKAR), records nothing, and is not counted as a question", async () => {
+      await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", kopi.merchantId).execute();
+      try {
+        const number = phone();
+        const customerId = await member(kopi, number);
+        const sender = new Capture();
+        await say(number, "YA", sender);
+        expect(sender.bodies[0]).toMatch(/^Kata YA hanya berlaku setelah Kakak menerima struk dari kami\. Ini yang bisa Kakak kirim:\nSTEMPEL: /);
+        expect(sender.bodies[0]).not.toMatch(/POIN:|TUKAR:/);
+        const consents = await db.selectFrom("crm_consents").select("id").where("customer_id", "=", customerId).execute();
+        expect(consents).toEqual([]);
+      } finally {
+        await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", kopi.merchantId).execute();
+      }
+    });
+
     it("answers a YA with no struk behind it with the BANTUAN list, and records nothing", async () => {
       const number = phone();
       await member(kopi, number);
       const sender = new Capture();
       expect(classifyOutcome(await say(number, "YA", sender))).toBe("keyword_answered");
-      expect(sender.bodies).toEqual(["Kata YA hanya berlaku sampai 24 jam setelah struk. Ini yang bisa Kakak kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nTUKAR: tukar poin dengan hadiah\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo"]);
+      expect(sender.bodies).toEqual(["Kata YA hanya berlaku setelah Kakak menerima struk dari kami. Ini yang bisa Kakak kirim:\nPOIN: cek poin dan voucher\nVOUCHER: lihat voucher aktif\nTUKAR: tukar poin dengan hadiah\nBANTUAN: daftar ini\nBERHENTI: berhenti terima promo"]);
     });
   });
 
