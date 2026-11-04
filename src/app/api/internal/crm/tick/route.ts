@@ -36,7 +36,8 @@ export async function POST(request: NextRequest) {
   try {
     const queue = await runWaOrderQueue(db, { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() });
     await pruneWaOrderMessages(db, new Date());
-    if (queue.errors.length) errors.push(`wa_order: ${queue.errors[0]}`);
+    // Every failed conversation counts, so the scheduler's alerting sees the damage and not only that the step failed.
+    for (const message of queue.errors.slice(0, 20)) errors.push(`wa_order: ${message}`);
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "wa_order" } });
     errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);

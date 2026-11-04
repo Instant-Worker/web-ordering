@@ -297,14 +297,38 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(summary).toContain("Total *Rp22.000*");
     });
 
-    it("keeps a bare number inside the conversation while its own question is open", async () => {
+    it("asks the required choice again when the answer cannot be read, and keeps the held order", async () => {
+      const ASKED = "Kopi-nya mau Less sugar atau Normal sugar, Kak?";
+      for (const unreadable of ["1", "less sugar ya kak", "yang pertama"]) {
+        const number = peer();
+        await talk(number, "PESAN NOSTRO-TBT");
+        await talk(number, "ambil sendiri. 1x Kopi");
+        expect((await talk(number, "Rani"))[0]).toBe(ASKED);
+        const held = (await conv(number)).pending_text;
+        expect(held).toBeTruthy();
+        const reply = await talk(number, unreadable);
+        // Not the router's CRM answer, not a sentence about an unpaid order that does not exist, and the order is still held.
+        expect(reply).toEqual([ASKED]);
+        expect(reply.join(" ")).not.toMatch(/belum dibayar|kata|daftar|tidak dikenal/i);
+        const row = await conv(number);
+        expect(row.awaiting).toBe("choice");
+        expect(row.pending_text).toBe(held);
+        // And the readable answer still completes the order.
+        expect((await talk(number, "less sugar"))[0]).toContain("1x Kopi (Less sugar) Rp20.000");
+      }
+    });
+
+    it("gives the question up to staff after three answers it cannot read", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
       const number = peer();
       await talk(number, "PESAN NOSTRO-TBT");
       await talk(number, "ambil sendiri. 1x Kopi");
       await talk(number, "Rani");
-      expect((await conv(number)).awaiting).toBe("choice");
-      const reply = await talk(number, "1");
-      expect(reply.join(" ")).not.toMatch(/kata|daftar|tidak dikenal/i);
+      await talk(number, "1");
+      await talk(number, "2");
+      const third = await talk(number, "3");
+      expect(third.join(" ")).not.toMatch(/belum dibayar/i);
+      expect((await conv(number)).pending_text).toBeNull();
     });
 
     it("tells a choice past the menu's maximum, with the group's name and number", async () => {

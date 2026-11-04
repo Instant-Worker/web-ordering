@@ -308,7 +308,6 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     if (conv.awaiting === "channel") say("sapa");
     else if (conv.awaiting === "name") say("nama");
     else if (conv.awaiting === "add") say("tambah");
-    else if (conv.awaiting === "choice") say("terbuka");
     // No draft and nothing asked, but an unpaid order stands: a later "terima kasih" gets the way to pay, not a request for a new order.
     else if (!draft && unpaidId) say("kasir", { orderNo: await orderNoOf(unpaidId) });
     else say("ganti");
@@ -540,9 +539,21 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     }
 
     catalog ??= await loadCatalog(db, merchantId, storeId);
+    let reasking = false;
     let reading = early ?? (await deps.interpreter(body, { catalog, storeId }));
     // An order text held for a missing choice may have been replaced by a new order: read the new text alone.
     if (reading.kind === "unclear" && conv.pendingText) reading = await deps.interpreter(parsed.rest, { catalog, storeId });
+    // The answer to the required-choice question could not be read: the held order stays and the question is asked again (until the unclear limit).
+    let heldText = body;
+    if (reading.kind === "unclear" && answeringChoice && conv.pendingText && conv.unclearStreak + 1 < UNCLEAR_LIMIT) {
+      const held = await deps.interpreter(conv.pendingText, { catalog, storeId });
+      if (held.kind === "order") {
+        await patchConv(db, conv.id, { unclear_streak: conv.unclearStreak + 1 }, now);
+        reading = held;
+        heldText = conv.pendingText;
+        reasking = true;
+      }
+    }
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode } : { unclear: true };
     if (reading.kind === "unclear") {
       const streak = conv.unclearStreak + 1;
@@ -596,9 +607,9 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     const applied = await applyWaLines(db, target, lines, now);
     if (!applied.ok) {
       // A missing required choice is asked once; the order text is held so the answer completes it.
-      await refuse(applied, !answeringChoice);
+      await refuse(applied, !answeringChoice || reasking);
       if (outs.some((o) => o.key === "kustom")) {
-        await patchConv(db, conv.id, { pending_text: body.slice(0, MAX_TEXT), awaiting: "choice" }, now);
+        await patchConv(db, conv.id, { pending_text: heldText.slice(0, MAX_TEXT), awaiting: "choice" }, now);
         await discardEmpty(target);
         return "choice_required";
       }
