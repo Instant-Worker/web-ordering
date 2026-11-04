@@ -6,6 +6,8 @@ import { WaCodeSection, waCodeText, type WaCodeAnswer } from "@/components/count
 import type { MemberApi } from "@/components/counter/MemberPanel";
 import { CounterApiError } from "@/lib/counter/api";
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 /* The cashier's side of a guest's WhatsApp redeem code (#745 part d2, board f2-counter-tukar). */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -38,6 +40,7 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     const calls: { method: string; path: string; body?: unknown; key?: string }[] = [];
     const answer = async (method: string, path: string, body?: unknown, key?: string) => {
       calls.push({ method, path, body, key });
+      if (method !== "GET" && !UUID.test(key ?? "")) throw new CounterApiError("invalid_input", "Idempotency-Key: harus UUID", 400, undefined);
       const route = Object.keys(routes).sort((a, b) => b.length - a.length).find((r) => `${method} ${path}`.startsWith(r));
       if (!route) throw new Error(`no route for ${method} ${path}`);
       const value = routes[route](body, key);
@@ -47,7 +50,7 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     const api: MemberApi = {
       get: <T,>(path: string) => answer("GET", path) as Promise<T>,
       send: <T,>(method: "POST" | "DELETE", path: string, body?: unknown, key?: string) => answer(method, path, body, key) as Promise<T>,
-      newId: () => "key-1",
+      newId: () => crypto.randomUUID(),
     };
     const onUsed = vi.fn();
     const ensureOrder = vi.fn(async () => ORDER);
@@ -162,6 +165,18 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     await tap(waCodeText.use);
     await tap(waCodeText.use);
     expect(keys[0]).toBe(keys[1]);
+    expect(keys[0]).toMatch(UUID);
+  });
+
+  it("sends a real UUID as the idempotency key, the shape the server parses", async () => {
+    const s = setup({ "GET customers/wa-code": () => live(), "POST orders/": () => ({ outstanding: 0, pointsSpent: 50 }) });
+    await s.show();
+    await type("KOPI7Q2X");
+    await tap(waCodeText.use);
+    const sent = s.calls.filter((c) => c.method === "POST" && c.path.endsWith("/wa-code"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].key).toMatch(UUID);
+    expect(sent[0].key).not.toContain(":");
   });
 
   it("keeps the button off until all 8 characters are typed", async () => {

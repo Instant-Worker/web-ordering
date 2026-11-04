@@ -1105,13 +1105,13 @@ export type WaCodeLookup =
 /**
  * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
  * that is neither used nor replaced: live, or lapsed up to an hour ago so "hangus" can be said. A number with no
- * member and a member with no code answer the same "none". Rate limited as the lookup is.
+ * member and a member with no code answer the same "none". Rate limited on its own budget (`counter_wa_code_device`, 60 per 15 minutes), so one Cari does not spend two lookups.
  */
 export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, rawPhone: unknown, now: Date, reveal = false): Promise<WaCodeLookup> {
   requirePermission(actor, "order.create");
   const phone = phoneOf(rawPhone);
   if (!(await liveProgram(db, device.merchantId))) return { state: "off" };
-  await limit(db, "counter_lookup_device", device.id, now, "Terlalu banyak pencarian dari perangkat ini. Coba lagi sebentar lagi.");
+  await limit(db, "counter_wa_code_device", device.id, now, "Terlalu banyak pencarian dari perangkat ini. Coba lagi sebentar lagi.");
   const customerId = await memberIdForPhone(crm(db), device.merchantId, phone);
   if (!customerId) return { state: "none" };
   const row = await crm(db)

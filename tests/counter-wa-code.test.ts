@@ -210,6 +210,13 @@ describe.skipIf(!testDatabaseUrl)("Counter: a WhatsApp redeem code (#745 d2)", (
     expect(await call("GET", `customers/wa-code?phone=${encodeURIComponent(nextPhone())}`)).toEqual({ state: "none" });
   }, 60_000);
 
+  it("reads the code on its own budget, so a Cari (customers/lookup) still has all its searches", async () => {
+    const q = encodeURIComponent(nextPhone());
+    for (let i = 0; i < 60; i++) expect((await request("GET", `customers/wa-code?phone=${q}`)).status).toBe(200);
+    expect((await request("GET", `customers/wa-code?phone=${q}`)).status).toBe(429);
+    expect((await request("GET", `customers/lookup?phone=${q}`)).status).toBe(200);
+  });
+
   it("refuses a code made for another branch", async () => {
     const customerId = await member(nextPhone(), 120);
     const code = await codeFor(customerId);

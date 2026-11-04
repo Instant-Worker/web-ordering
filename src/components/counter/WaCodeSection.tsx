@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CounterApiError } from "@/lib/counter/api";
 import type { MemberApi } from "./MemberPanel";
 
@@ -83,7 +83,7 @@ export function WaCodeSection({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
-  const [key] = useState(() => api.newId());
+  const keys = useRef(new Map<string, string>());
 
   useEffect(() => {
     let cancelled = false;
@@ -133,8 +133,10 @@ export function WaCodeSection({
     setProblem(null);
     try {
       const target = await ensureOrder();
-      // One key per typed code: a repeat after a lost answer is the same command, and the server's purchase key comes from the code.
-      const done = await api.send<{ outstanding: number; pointsSpent: number }>("POST", `orders/${target}/wa-code`, { code }, `${key}:${code}`);
+      // One UUID per typed code: a repeat after a lost answer is the same command, and the server's purchase key comes from the code.
+      const key = keys.current.get(code) ?? api.newId();
+      keys.current.set(code, key);
+      const done = await api.send<{ outstanding: number; pointsSpent: number }>("POST", `orders/${target}/wa-code`, { code }, key);
       onUsed(target, done.outstanding, waCodeText.done(live?.reward ?? "Hadiah", done.pointsSpent));
       setTyped("");
       setAnswer(null);
