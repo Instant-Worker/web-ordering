@@ -764,4 +764,21 @@ describe("Pelanggan on the pay sheet", () => {
     expect(calls.find((c) => c.method === "DELETE")?.path).toBe(`orders/${ROUND}/discounts/d-b`);
     expect(onOrder).toHaveBeenCalledWith({ outstanding: 240_000 });
   });
+
+  it("clears the 'Tukar dipakai' note when the number changes, so it never sits on the next guest", async () => {
+    const { api } = fakeApi({
+      "GET customers/lookup": () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "points" }),
+      "GET customers/wa-code": () => ({ state: "code", reward: "Gratis Kopi", pointsCost: 50, expiresAt: new Date(Date.now() + 600_000).toISOString(), expired: false }),
+      [`POST orders/${ORDER}/customer-phone`]: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }),
+      [`POST orders/${ORDER}/wa-code`]: () => ({ outstanding: 30_000, pointsSpent: 50 }),
+      [`GET orders/${ORDER}/member`]: () => ({ verified: false, phone: null, applied: null }),
+    });
+    render(api, { orderId: ORDER });
+    await tap("Cari");
+    type("Kode dari tamu", "KOPI7Q2X");
+    await tap("Pakai tukar ini");
+    expect(host.textContent).toContain("Tukar dipakai.");
+    type("No. HP pelanggan", "0812 3456 0000");
+    expect(host.textContent).not.toContain("Tukar dipakai.");
+  });
 });

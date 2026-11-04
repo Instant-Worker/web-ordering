@@ -12,6 +12,9 @@ import type { MemberApi } from "./MemberPanel";
  * manual field is the fallback when the number is not found or the guest uses another number.
  */
 
+/** A redeem code is 8 characters (32^8 space, server side). */
+const CODE_LENGTH = 8;
+
 export type WaCodeAnswer =
   | { state: "off" }
   | { state: "none" }
@@ -48,7 +51,6 @@ export const waCodeText = {
   manualCheck: "Cek kode",
   manualNote: "Cadangan. Kode dicek ke server, tetap berlaku 15 menit sejak dibuat.",
   otherStore: "Kode ini dibuat untuk cabang lain. Minta tamu mengirim TUKAR dari cabang ini.",
-  offline: "Perlu internet untuk memakai kode tukar.",
 };
 
 export function WaCodeSection({
@@ -163,13 +165,13 @@ export function WaCodeSection({
         className="c-input"
         autoComplete="off"
         autoCapitalize="characters"
-        maxLength={16}
+        maxLength={CODE_LENGTH}
         value={typed}
         disabled={busy || disabled}
         aria-describedby={problem ? `${id}-problem` : undefined}
         onChange={(e) => setTyped(e.target.value.replace(/[^A-Za-z0-9]/g, "").toUpperCase())}
       />
-      <button type="submit" className="c-btn c-btn-primary" disabled={busy || disabled || typed.trim().length < 4}>
+      <button type="submit" className="c-btn c-btn-primary" disabled={busy || disabled || typed.trim().length < CODE_LENGTH}>
         {submit}
       </button>
       {note ? <p className="c-member-note">{note}</p> : null}
@@ -177,7 +179,7 @@ export function WaCodeSection({
   );
 
   return (
-    <div className="c-member-card c-wa-code" aria-label="Kode tukar dari WhatsApp">
+    <div className="c-member-card c-wa-code" role="group" aria-label="Kode tukar dari WhatsApp">
       {live && !lapsed ? (
         <>
           <p className="c-member-note" role="status">
@@ -212,7 +214,7 @@ export function WaCodeSection({
 
       {manual || !known ? (
         form(waCodeText.manualLabel, waCodeText.manualCheck, waCodeText.manualNote)
-      ) : !live ? (
+      ) : !live || lapsed ? (
         <div className="c-member-actions">
           <span className="c-member-note">
             {waCodeText.manualAsk} {waCodeText.manualHint}

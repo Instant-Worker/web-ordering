@@ -158,4 +158,37 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     await tap(waCodeText.use);
     expect(keys[0]).toBe(keys[1]);
   });
+
+  it("keeps the button off until all 8 characters are typed", async () => {
+    const s = setup({ "GET customers/wa-code": () => live() });
+    await s.show();
+    await type("KOPI7");
+    expect(button(waCodeText.use)!.disabled).toBe(true);
+    await type("KOPI7Q2X");
+    expect(button(waCodeText.use)!.disabled).toBe(false);
+    expect(input().maxLength).toBe(8);
+  });
+
+  it("offers the manual field when a live code lapses while the sheet is open", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const s = setup({ "GET customers/wa-code": () => live({ expiresAt: new Date(Date.now() + 2_000).toISOString() }) });
+      await s.show();
+      expect(button(waCodeText.use)).toBeDefined();
+      await act(async () => {
+        vi.advanceTimersByTime(4_000);
+      });
+      expect(host.textContent).toMatch(/Kode tukar sudah berakhir pukul/);
+      expect(button(waCodeText.manualOpen)).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the group for screen readers", async () => {
+    const s = setup({ "GET customers/wa-code": () => live() });
+    await s.show();
+    const group = host.querySelector('[aria-label="Kode tukar dari WhatsApp"]')!;
+    expect(group.getAttribute("role")).toBe("group");
+  });
 });

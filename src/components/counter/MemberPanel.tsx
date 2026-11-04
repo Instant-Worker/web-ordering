@@ -457,6 +457,7 @@ export function MemberPanel({
               setPhone(e.target.value);
               setLookup(null);
               setHeld(null);
+              setWaDone(null);
               // A number not looked up promises nothing: a cart goes back to its own number (#608).
               if (!(orderId ?? orderNow)) onNumber?.(null);
               if (!onOrderOnly) setView(null);
