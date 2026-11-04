@@ -19,6 +19,7 @@ const live = (over: Partial<Extract<WaCodeAnswer, { expired: false }>> = {}): Wa
   pointsCost: 50,
   expiresAt: new Date(Date.now() + 6 * 60_000 + 42_000).toISOString(),
   expired: false,
+  serverNow: new Date().toISOString(),
   ...over,
 });
 
@@ -122,7 +123,7 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
   });
 
   it("says a lapsed code lapsed, and a number with none offers the manual field", async () => {
-    const lapsed = setup({ "GET customers/wa-code": () => ({ state: "code", expired: true, expiresAt: new Date(Date.now() - 60_000).toISOString() }) });
+    const lapsed = setup({ "GET customers/wa-code": () => ({ state: "code", expired: true, expiresAt: new Date(Date.now() - 60_000).toISOString(), serverNow: new Date().toISOString() }) });
     await lapsed.show();
     expect(host.textContent).toMatch(/Kode tukar sudah berakhir pukul \d\d\.\d\d\. Poin tidak berubah\./);
     expect(button(waCodeText.use)).toBeUndefined();
@@ -203,6 +204,34 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("counts the code down from the server's time, so a tablet clock that runs ahead does not lapse a live code", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      // The server says it is 10 minutes behind this tablet; the code has 6 minutes left by the server.
+      const serverNow = Date.now() - 600_000;
+      const s = setup({ "GET customers/wa-code": () => live({ serverNow: new Date(serverNow).toISOString(), expiresAt: new Date(serverNow + 360_000).toISOString() }) });
+      await s.show();
+      await act(async () => {
+        vi.advanceTimersByTime(3_000);
+      });
+      expect(host.textContent).not.toMatch(/sudah berakhir/);
+      expect(button(waCodeText.use)).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the reward the server applied after a manual code, not a generic word", async () => {
+    const s = setup({
+      "GET customers/wa-code": () => ({ state: "none" }),
+      "POST orders/": () => ({ outstanding: 0, pointsSpent: 50, discounts: [{ name: "Gratis Es Teh", memberVoucher: true }] }),
+    }, { known: false });
+    await s.show();
+    await type("KOPI7Q2X");
+    await tap(waCodeText.manualCheck);
+    expect(s.onUsed).toHaveBeenCalledWith(ORDER, 0, expect.stringContaining("Gratis Es Teh"));
   });
 
   it("names the group for screen readers", async () => {

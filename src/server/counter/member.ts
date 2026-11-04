@@ -1099,8 +1099,8 @@ export const WA_CODE_REFUSAL = {
 export type WaCodeLookup =
   | { state: "off" }
   | { state: "none" }
-  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false }
-  | { state: "code"; expired: true; expiresAt: string };
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false; serverNow: string }
+  | { state: "code"; expired: true; expiresAt: string; serverNow: string };
 
 /**
  * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
@@ -1150,8 +1150,8 @@ export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor:
       .execute();
   }
   // A lapsed code is told as lapsed and nothing more: its cost is not one the till can use (the screen says "hangus").
-  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString() };
-  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false };
+  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString(), serverNow: now.toISOString() };
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false, serverNow: now.toISOString() };
 }
 
 /**

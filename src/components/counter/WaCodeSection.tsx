@@ -18,8 +18,8 @@ const CODE_LENGTH = 8;
 export type WaCodeAnswer =
   | { state: "off" }
   | { state: "none" }
-  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false }
-  | { state: "code"; expired: true; expiresAt: string };
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false; serverNow: string }
+  | { state: "code"; expired: true; expiresAt: string; serverNow: string };
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }).replace(":", ".");
 const countdown = (ms: number) => {
@@ -33,7 +33,7 @@ export const waCodeText = {
   remaining: (left: string) => `sisa ${left}`,
   hidden: "Kode tidak ditampilkan di sini. Minta tamu menunjukkan kode dari WhatsApp.",
   recheck: (cost: number) => `Saldo poin dicek ulang saat Anda menekan tombol. Berkurang ${cost.toLocaleString("id-ID")} poin saat dipakai.`,
-  guestCode: "Kode dari tamu",
+  guestCode: "Kode tukar dari tamu (8 huruf atau angka)",
   use: "Pakai tukar ini",
   managerNote: "Manajer bisa melihat kodenya.",
   reveal: "Tampilkan kode",
@@ -83,6 +83,8 @@ export function WaCodeSection({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  /** Server time minus this tablet's clock when the answer came, so the countdown does not trust the tablet's clock (as pinFree.until). */
+  const skew = useRef(0);
   const keys = useRef(new Map<string, string>());
 
   useEffect(() => {
@@ -94,7 +96,12 @@ export function WaCodeSection({
     api
       .get<WaCodeAnswer>(`customers/wa-code?phone=${encodeURIComponent(phone.trim())}`)
       // A lookup that fails shows no section state; the manual field stays.
-      .then((a) => !cancelled && setAnswer(a))
+      .then((a) => {
+        if (cancelled) return;
+        skew.current = a.state === "code" ? new Date(a.serverNow).getTime() - Date.now() : 0;
+        setNow(Date.now() + skew.current);
+        setAnswer(a);
+      })
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -105,7 +112,7 @@ export function WaCodeSection({
   const expiresAt = answer?.state === "code" ? answer.expiresAt : null;
   useEffect(() => {
     if (!live) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now() + skew.current), 1000);
     return () => window.clearInterval(timer);
   }, [live]);
 
@@ -136,8 +143,9 @@ export function WaCodeSection({
       // One UUID per typed code: a repeat after a lost answer is the same command, and the server's purchase key comes from the code.
       const key = keys.current.get(code) ?? api.newId();
       keys.current.set(code, key);
-      const done = await api.send<{ outstanding: number; pointsSpent: number }>("POST", `orders/${target}/wa-code`, { code }, key);
-      onUsed(target, done.outstanding, waCodeText.done(live?.reward ?? "Hadiah", done.pointsSpent));
+      const done = await api.send<{ outstanding: number; pointsSpent: number; discounts?: { name: string; memberVoucher?: boolean }[] }>("POST", `orders/${target}/wa-code`, { code }, key);
+      const applied = done.discounts?.find((d) => d.memberVoucher)?.name;
+      onUsed(target, done.outstanding, waCodeText.done(applied ?? live?.reward ?? "Hadiah", done.pointsSpent));
       setTyped("");
       setAnswer(null);
     } catch (e) {
