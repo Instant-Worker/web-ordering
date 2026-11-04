@@ -29,6 +29,12 @@ export interface ReceiptDetail {
 export function receiptDetailError(detail: ReceiptDetail): string | null {
   if (!detail.orderNo.trim()) return "Struk tanpa nomor pesanan.";
   if (!detail.link.trim()) return "Struk tanpa tautan.";
+  // The text part prints the link as written, so only a whole https address is allowed (a relative or http one is refused).
+  try {
+    if (new URL(detail.link).protocol !== "https:" || /\s/.test(detail.link)) return "Tautan struk harus https.";
+  } catch {
+    return "Tautan struk harus https.";
+  }
   if (!Number.isInteger(detail.total) || detail.total < 0) return "Struk tanpa total.";
   if (!detail.lines.some((l) => !l.heading)) return "Struk tanpa item.";
   for (const n of [detail.subtotal, detail.discount, ...detail.lines.map((l) => l.lineTotal), ...(detail.fees ?? []).map((f) => f.amount)]) {

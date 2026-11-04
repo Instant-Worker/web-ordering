@@ -85,6 +85,14 @@ describe("the struk email carries the order's detail and a link", () => {
     }
   });
 
+  it("refuses a link that is not a whole https address, since the text part prints it as written", () => {
+    for (const link of ["http://pesan.contoh.id/s/1", "/order/nostro/s/1", "pesan.contoh.id/s/1", "javascript:alert(1)", "https://pesan.contoh.id/s/1 \nBcc: x@y.id"]) {
+      expect(receiptDetailError({ ...detail, link })).toBe("Tautan struk harus https.");
+      expect(() => compose({ ...detail, link })).toThrow("Tautan struk harus https.");
+    }
+    expect(receiptDetailError(detail)).toBeNull();
+  });
+
   it("fills the default struk texts from the sample variables with no hole in them", () => {
     const vars = sampleReceiptVars("nostro", { ORDER_BASE_URL: "https://pesan.contoh.id" });
     for (const key of ["receipt.order.santai", "receipt.order.formal"]) {
