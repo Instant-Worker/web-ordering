@@ -9,6 +9,7 @@ import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
+import { EMAIL_BUDGET_WAIT, emailAllowed, emailBudget, emailsSentToday, nextUtcDay } from "./email-budget";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
 import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail";
@@ -2291,6 +2292,9 @@ export async function dispatchDueMessages(
   let waiting = 0;
   const senders = new Map<string, Promise<EmailSender | null>>();
   const zoneOf = branchZones(guard);
+  // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
+  const budget = emailBudget(env);
+  let emailsToday = due.some((m) => m.channel === "email") ? await emailsSentToday(db, now) : 0;
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
@@ -2341,6 +2345,17 @@ export async function dispatchDueMessages(
       if (message.receipt != null && !storedReceipt(message.receipt)) {
         await db.updateTable("crm_messages").set({ status: "failed", error: "Struk tanpa nomor, total, atau tautan; tidak dikirim." }).where("id", "=", message.id).where("status", "=", "queued").execute();
         failed++;
+        continue;
+      }
+      if (!emailAllowed(message.receipt != null ? "receipt" : "other", emailsToday, budget)) {
+        // Nothing reached the provider: it waits for tomorrow with the reason in its history, and staff may still withdraw it.
+        await db
+          .updateTable("crm_messages")
+          .set({ error: EMAIL_BUDGET_WAIT, send_after: nextUtcDay(now), ...(message.attempts === 0 ? { claimed_at: null } : {}) })
+          .where("id", "=", message.id)
+          .where("status", "=", "queued")
+          .execute();
+        waiting++;
         continue;
       }
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
@@ -2480,6 +2495,7 @@ export async function dispatchDueMessages(
     const counted = via?.guard ?? guard;
     if (counted && message.channel === "whatsapp") await recordWhatsAppOutcome(db, counted, "sent", now);
     sent++;
+    if (message.channel === "email") emailsToday++;
   }
   return { sent, failed, waiting };
 }

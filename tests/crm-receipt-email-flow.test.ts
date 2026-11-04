@@ -217,23 +217,6 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       await reapply(unpaid);
       expect(await emails((q) => q.where("dedupe_key", "=", `receipt-email:${unpaid}`))).toEqual([]);
     });
-
-    it("stops at the merchant's daily limit and says so", async () => {
-      vi.stubEnv("ORDER_BASE_URL", BASE);
-      vi.stubEnv("EMAIL_RECEIPTS", "on");
-      const before = (await emails()).length;
-      vi.stubEnv("EMAIL_RECEIPTS_DAILY_MAX", String(before + 1));
-      const first = await guestOrder();
-      await addEmail(first.phone, "batas1@contoh.test", true);
-      await reapply(first.id);
-      const second = await guestOrder();
-      await addEmail(second.phone, "batas2@contoh.test", true);
-      warned.length = 0;
-      await reapply(second.id);
-      expect(await emails((q) => q.where("dedupe_key", "=", `receipt-email:${first.id}`))).toHaveLength(1);
-      expect(await emails((q) => q.where("dedupe_key", "=", `receipt-email:${second.id}`))).toEqual([]);
-      expect(warned.some((w) => String(w[0]).includes("daily email struk limit"))).toBe(true);
-    });
   });
 
   describe("a table bill", () => {

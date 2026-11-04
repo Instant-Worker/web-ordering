@@ -1,8 +1,6 @@
-import { sql } from "kysely";
 import { formatIdr } from "@/lib/ordering/cart";
 import { receiptDetailError } from "@/lib/crm/receipt-detail";
 import { receiptTextError } from "@/lib/crm/style-text";
-import { captureServerMessage } from "@/server/telemetry/posthog";
 import type { OrderSnapshot } from "./contracts";
 import type { CrmTx } from "./db";
 import { enqueueMessage, type EnqueueOutcome } from "./messaging";
@@ -13,8 +11,6 @@ import { ensureStyleTemplate, findStyle, receiptStyleKey } from "./styles";
 export const EMAIL_RECEIPTS_FROM = new Date("2026-11-05T02:00:00Z");
 /** The WhatsApp struk goes first and stays the main channel: the email waits this long behind it. */
 export const EMAIL_AFTER_WHATSAPP_MS = 2 * 60_000;
-/** Resend's free plan allows 100 emails a day, shared with promos (ASSUMPTION): struks stop at 80 per merchant per 24 hours. */
-export const DEFAULT_EMAIL_RECEIPTS_DAILY_MAX = 80;
 
 type Env = Record<string, string | undefined>;
 
@@ -32,13 +28,13 @@ export const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: stri
  * - only when a WhatsApp struk is due for the order (WhatsApp stays the main channel; the email waits behind it);
  * - only to an email address the guest confirmed, and it is a transactional message: no promo consent, no promo line;
  * - one per order, or one per table bill with every round of it;
- * - never for a test customer; at most `EMAIL_RECEIPTS_DAILY_MAX` a merchant a day;
+ * - never for a test customer; the platform's daily email budget (`email-budget.ts`) is spent at send time, struks first, so a struk over budget waits for tomorrow;
  * - off by default, and not before 5 Nov 2026, 09.00 WIB.
  */
 export async function queueEmailReceipt(
   trx: CrmTx,
   input: { snapshot: OrderSnapshot; customerId: string; now: Date; env?: Env },
-): Promise<EnqueueOutcome | "off" | "not_due" | "no_address" | "over_quota" | "invalid"> {
+): Promise<EnqueueOutcome | "off" | "not_due" | "no_address" | "invalid"> {
   const env = input.env ?? process.env;
   const { snapshot, now } = input;
   if (!emailReceiptsOpen(env, now)) return "off";
@@ -65,21 +61,6 @@ export async function queueEmailReceipt(
   const dedupeKey = emailReceiptDedupeKey(snapshot, Boolean(due.bill));
   const earlier = await trx.selectFrom("crm_messages").select("id").where("merchant_id", "=", snapshot.merchantId).where("dedupe_key", "=", dedupeKey).executeTakeFirst();
   if (earlier) return "duplicate";
-
-  const max = Number.parseInt(env.EMAIL_RECEIPTS_DAILY_MAX ?? "", 10);
-  const cap = Number.isInteger(max) && max > 0 ? max : DEFAULT_EMAIL_RECEIPTS_DAILY_MAX;
-  const sent = await trx
-    .selectFrom("crm_messages")
-    .select((eb) => eb.fn.countAll<string>().as("n"))
-    .where("merchant_id", "=", snapshot.merchantId)
-    .where("dedupe_key", "like", "receipt-email:%")
-    .where("created_at", ">", new Date(now.getTime() - 24 * 3600_000))
-    .where(sql<boolean>`status <> 'suppressed'`)
-    .executeTakeFirstOrThrow();
-  if (Number(sent.n) >= cap) {
-    captureServerMessage("Struk email not queued: the merchant's daily email struk limit is reached", { service: "crm", tags: { merchant_id: snapshot.merchantId, limit: String(cap) } });
-    return "over_quota";
-  }
 
   const key = receiptStyleKey(await receiptStyle(trx, snapshot.merchantId));
   const saved = await ensureStyleTemplate(trx, snapshot.merchantId, key, "email");
