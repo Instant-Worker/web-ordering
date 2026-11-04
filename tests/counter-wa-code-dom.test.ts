@@ -138,7 +138,7 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     const none = setup({ "GET customers/wa-code": () => ({ state: "none" }) });
     await none.show();
     expect(host.textContent).toContain(waCodeText.none);
-    expect(input()).toBeNull;
+    expect(input()).toBeNull();
     await tap(waCodeText.manualOpen);
     expect(button(waCodeText.manualCheck)).toBeDefined();
     act(() => root!.unmount());
