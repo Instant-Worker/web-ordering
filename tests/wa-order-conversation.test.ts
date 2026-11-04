@@ -348,6 +348,15 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("does not let a dish's own name pass for a question about ingredients", async () => {
       expect(await mentionsAllergy(db, MERCHANT, STORE, "1x Kopi Susu")).toBe(false);
       expect(await mentionsAllergy(db, MERCHANT, STORE, "kopi susu ada kacang? aku alergi")).toBe(true);
+      // A run of words of a longer name is the dish too; a lone word of it is still the question.
+      const longer = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Mie Goreng Telur Spesial", base_price: 30_000, kind: "item" }).returning("id").executeTakeFirstOrThrow();
+      try {
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "1x mie goreng telur")).toBe(false);
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "mie goreng telur ada kacang?")).toBe(true);
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "ada telur?")).toBe(true);
+      } finally {
+        await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", longer.id).execute();
+      }
       expect(await mentionsAllergy(db, MERCHANT, STORE, "pakai susu oat ga")).toBe(true);
     });
 
@@ -659,6 +668,19 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
   });
 
   describe("the schema", () => {
+    it("works only one conversation's messages when it is given its id", async () => {
+      const [a, b] = [peer(), peer()];
+      await talk(a, "PESAN NOSTRO-TBT");
+      await talk(b, "PESAN NOSTRO-TBT");
+      const ids = [(await conv(a)).id, (await conv(b)).id];
+      const past = new Date(clock - 60_000);
+      for (const id of ids) await db.insertInto("wa_order_messages").values({ conversation_id: id, direction: "in", status: "queued", body: "BATAL", run_after: past, created_at: past }).execute();
+      await runWaOrderQueue(db, deps(), new Date((clock += 30_000)), { conversationId: ids[0] });
+      const statusOf = async (id: string) => (await db.selectFrom("wa_order_messages").select("status").where("conversation_id", "=", id).where("direction", "=", "in").where("run_after", "=", past).executeTakeFirstOrThrow()).status;
+      expect(await statusOf(ids[0])).toBe("done");
+      expect(await statusOf(ids[1])).toBe("queued");
+    });
+
     it("keeps one conversation per number and channel", async () => {
       const number = peer();
       await talk(number, "PESAN NOSTRO-TBT");

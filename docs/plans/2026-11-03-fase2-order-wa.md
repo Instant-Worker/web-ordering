@@ -70,7 +70,7 @@ Prinsip spek yang tidak boleh dilanggar: AI tidak memegang fakta (menu, harga, k
 
 ```
 OpenWA webhook -> router (ADR-091): tanda tangan, saluran, umur, dedupe, laju
-   -> BERHENTI/STOP, AKTIFKAN RINGKASAN, saklar CRM, POIN/VOUCHER/TUKAR/BANTUAN, LANJUT/YA, angka
+   -> BERHENTI/STOP, AKTIFKAN RINGKASAN, saklar CRM, POIN/VOUCHER/TUKAR/BANTUAN, LANJUT/YA, angka (angka dipakai percakapan order hanya saat pertanyaannya sendiri terbuka; selain itu milik daftar CRM)
    -> perintah order: STAF; BENAR/GANTI/TAMBAH/BATAL bila ada draf atau pesanan belum dibayar
    -> agen order (kait ADR-090): saklar order, panjang, kode toko, kuota, model
         -> hasil terketik -> draf pesanan -> ringkasan -> BENAR -> validasi ulang -> pesanan

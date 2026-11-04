@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
     // A message for the order conversation is read and answered after the webhook has been answered (ADR-090); the minute tick picks up what this misses.
     if (result.orderQueued) {
       const deps = { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() };
-      after(() => runWaOrderQueue(db, deps, new Date(), { wait: true }).catch((error) => captureServerError(error, { service: "crm", tags: { area: "wa_order", route: "openwa_inbound" } })));
+      after(() => runWaOrderQueue(db, deps, new Date(), { wait: true, conversationId: result.orderQueued }).catch((error) => captureServerError(error, { service: "crm", tags: { area: "wa_order", route: "openwa_inbound" } })));
     }
     trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status, ...(result.reply ? { reply: result.reply } : {}) }, INBOUND);
     return Response.json({ outcome: result.outcome }, { status: result.status });

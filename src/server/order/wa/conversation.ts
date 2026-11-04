@@ -119,14 +119,22 @@ export function parseChannel(text: string): { channel: "takeaway" | "dine_in" | 
 const ALLERGY = /\b(alergi|alergen|allergic|allergy|allergen|kandungan|bahan|gluten|laktosa|lactose|kacang|nut|halal|vegan|vegetarian|telur|egg|seafood|udang|susu|milk|kedelai|soy|gandum|wheat|msg|babi|pork|alkohol)\b/i;
 
 /**
- * Whether the text asks about allergies or ingredients. A word that is part of a dish's own name ("Kopi Susu")
- * is the dish, not the question, so the menu's names are taken out of the text first.
+ * Whether the text asks about allergies or ingredients. A word that is part of a dish's or option's own name
+ * ("Kopi Susu") is the dish, not the question, so the menu's names are taken out of the text first: the whole
+ * name, and also any run of two or more of its words in order ("kopi susu" for "Kopi Susu Gula Aren"). A lone
+ * word that is only part of a longer name ("susu") is still the question.
  */
 export async function mentionsAllergy(db: Db, merchantId: string, storeId: string, text: string): Promise<boolean> {
   if (!ALLERGY.test(text)) return false;
   const catalog = await loadCatalog(db, merchantId, storeId);
-  let rest = text.toLowerCase();
-  for (const name of [...catalog.dishes.values()].map((dish) => dish.name.toLowerCase()).sort((a, b) => b.length - a.length)) rest = rest.split(name).join(" ");
+  const phrases = new Set<string>();
+  for (const dish of catalog.dishes.values()) {
+    const words = dish.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (words.length === 1) phrases.add(words[0]);
+    for (let from = 0; from < words.length; from++) for (let to = from + 2; to <= words.length; to++) phrases.add(words.slice(from, to).join(" "));
+  }
+  let rest = ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
+  for (const phrase of [...phrases].sort((x, y) => y.length - x.length)) rest = rest.split(` ${phrase} `).join("  ");
   return ALLERGY.test(rest);
 }
 

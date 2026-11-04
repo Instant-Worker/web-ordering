@@ -43,7 +43,7 @@ export interface ClaimInput {
  * question is open, a draft or an unpaid order stands, or staff have the conversation. Anything else is not
  * ours and goes on to the CRM keywords. Nothing is answered here.
  */
-export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Promise<{ merchantId: string | null } | null> {
+export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Promise<{ merchantId: string | null; conversationId: string } | null> {
   const { channelId, peer, text, cls, now } = input;
   let conv = await trx.selectFrom("wa_order_conversations").selectAll().where("channel_id", "=", channelId).where("peer", "=", peer).forUpdate().executeTakeFirst();
   // Handed back to the agent when staff have been quiet for 12 hours (Q-ORD-04, a proposal).
@@ -96,7 +96,7 @@ export async function claimInbound(trx: Transaction<DB>, input: ClaimInput): Pro
     .insertInto("wa_order_messages")
     .values({ conversation_id: row.id, direction: "in", status: "queued", body: text.slice(0, MAX_TEXT), interpretation: tooLong ? JSON.stringify({ too_long: true }) : null, run_after: now, created_at: now })
     .execute();
-  return { merchantId: row.merchant_id };
+  return { merchantId: row.merchant_id, conversationId: row.id };
 }
 
 export interface QueueReport {
@@ -110,6 +110,8 @@ export interface QueueOptions {
   /** Waits for each answer's time before sending (the webhook's `after`); the minute tick does not wait. */
   wait?: boolean;
   random?: () => number;
+  /** Only this conversation's messages and answers (the webhook's own guest); absent, everything that is due (the minute tick). */
+  conversationId?: string;
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -126,16 +128,18 @@ export async function runWaOrderQueue(db: Db, deps: ConvoDeps, now: Date = new D
     .distinct()
     .where("direction", "=", "in")
     .where((eb) => eb.or([eb.and([eb("status", "=", "queued"), eb("run_after", "<=", now)]), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
+    .$if(options.conversationId !== undefined, (qb) => qb.where("conversation_id", "=", options.conversationId!))
     .limit(50)
     .execute();
   for (const { conversation_id } of conversations) await readConversation(db, deps, conversation_id, now, random, report);
-  await sendDue(db, deps, options.wait ? new Date(now.getTime() + 6000) : now, report, options.wait === true, now);
+  await sendDue(db, deps, options.wait ? new Date(now.getTime() + 6000) : now, report, options.wait === true, now, options.conversationId);
   return report;
 }
 
 async function readConversation(db: Db, deps: ConvoDeps, conversationId: string, now: Date, random: () => number, report: QueueReport): Promise<void> {
   const stale = new Date(now.getTime() - STALE_MS);
-  // One guest's messages are read one at a time, in the order they came, also across workers.
+  // One guest's messages are read one at a time, in the order they came, also across workers. The transaction only holds the advisory lock:
+  // the writes below go through `db` on purpose, so each message's state survives a crash on its own (answers are idempotent by (reply_to, seq)).
   await db.transaction().execute(async (lock) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`wa-order:${conversationId}`}, 0))`.execute(lock);
     const jobs = await lock
@@ -179,13 +183,14 @@ async function readConversation(db: Db, deps: ConvoDeps, conversationId: string,
   });
 }
 
-async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport, wait: boolean, now: Date): Promise<void> {
+async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport, wait: boolean, now: Date, conversationId?: string): Promise<void> {
   const stale = new Date(now.getTime() - STALE_MS);
   const due = await db
     .selectFrom("wa_order_messages")
     .select(["id", "run_after"])
     .where("direction", "=", "out")
     .where((eb) => eb.or([eb.and([eb("status", "=", "queued"), eb("run_after", "<=", until)]), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
+    .$if(conversationId !== undefined, (qb) => qb.where("conversation_id", "=", conversationId!))
     .orderBy("run_after")
     // A bigger batch per tick, so one busy branch is less likely to push other merchants' answers to the next one (not a per-merchant share).
     .limit(200)
