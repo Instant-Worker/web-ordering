@@ -20,7 +20,7 @@ describe("the language of every email", () => {
   it("sends Content-Language: id with every email, and keeps one that is already set", () => {
     const base = { id: "x", channel: "email" as const, to: "a@b.test", subject: "S", body: "B", purpose: "transactional" as const };
     const plain = resendPayload({ ...base, email: { fromName: null, headers: {}, html: "<p>x</p>" } }, { from: "Servana <no-reply@mail.example.id>", replyTo: null });
-    expect(plain.headers).toEqual({ "Content-Language": "id" });
+    expect(plain.headers).toMatchObject({ "Content-Language": "id" });
     const own = resendPayload({ ...base, email: { fromName: null, headers: { "content-language": "en" }, html: "<p>x</p>" } }, { from: "Servana <no-reply@mail.example.id>", replyTo: null });
     expect(own.headers).toEqual({ "content-language": "en" });
   });

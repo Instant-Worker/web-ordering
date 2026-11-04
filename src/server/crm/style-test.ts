@@ -36,6 +36,7 @@ export const SAMPLE_CODE = "CONTOH-123";
  * (a placeholder host where none is set); the code is not a real one.
  */
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
+  // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
   return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? "https://contoh.example", merchantSlug, "CONTOH123") };
 }
 
