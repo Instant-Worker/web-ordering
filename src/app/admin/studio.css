@@ -7307,6 +7307,7 @@ fieldset.studio-dish-tags {
   }
 
   .crm-section > header > a,
+  .admin-shell .studio-chip,
   .perf-stores td a,
   .perf-link {
     display: inline-flex;
