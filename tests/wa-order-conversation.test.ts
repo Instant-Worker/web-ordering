@@ -110,6 +110,8 @@ describe("the words of the conversation", () => {
     expect(parseChannel("makan di tempat, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
     expect(parseChannel("1 roti")).toEqual({ channel: null, rest: "1 roti" });
     expect(parseChannel("saya di sini mau pesan 1 roti").channel).toBeNull();
+    expect(parseChannel("di sini", true)).toEqual({ channel: "dine_in", rest: "" });
+    expect(parseChannel("saya di sini mau pesan 1 roti", true).channel).toBe("dine_in");
     expect(parseChannel("makan sini, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
   });
 
@@ -268,6 +270,16 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(summary).toContain("Total *Rp38.500*");
       const kept = peer();
       expect(await talk(kept, "PESAN NOSTRO-TBT 1x Es Teh")).toEqual(["Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?"]);
+    });
+
+    it("takes \"di sini\" as the answer to the channel question, and not in an unasked text", async () => {
+      const asked = peer();
+      await talk(asked, "PESAN NOSTRO-TBT");
+      await talk(asked, "di sini");
+      expect((await conv(asked)).order_channel).toBe("dine_in");
+      const unasked = peer();
+      await talk(unasked, "PESAN NOSTRO-TBT 1x Es Teh, saya di sini");
+      expect((await conv(unasked)).order_channel).toBeNull();
     });
 
     it("still takes the code written as two words", async () => {

@@ -107,9 +107,10 @@ async function loadConv(db: Db, id: string): Promise<Conv> {
 const patchConv = (db: Db, id: string, set: Updateable<DB["wa_order_conversations"]>, now: Date) => db.updateTable("wa_order_conversations").set({ ...set, updated_at: now }).where("id", "=", id).execute();
 
 /** How a guest may say how the order is taken, in words that mean nothing else. */
-export function parseChannel(text: string): { channel: "takeaway" | "dine_in" | null; rest: string } {
+export function parseChannel(text: string, asked = false): { channel: "takeaway" | "dine_in" | null; rest: string } {
   const take = /\b(ambil sendiri|ambil|take ?away|pick ?up|bawa pulang)\b[.,]?/i;
-  const dine = /\b(makan di tempat|dine[- ]?in|makan sini)\b[.,]?/i;
+  // A bare "di sini" is ordinary Indonesian; it means dine-in only as the answer to the question of how the order is taken.
+  const dine = asked ? /\b(makan di tempat|dine[- ]?in|makan sini|di sini)\b[.,]?/i : /\b(makan di tempat|dine[- ]?in|makan sini)\b[.,]?/i;
   if (dine.test(text)) return { channel: "dine_in", rest: text.replace(dine, " ").replace(/\s+/g, " ").trim() };
   if (take.test(text)) return { channel: "takeaway", rest: text.replace(take, " ").replace(/\s+/g, " ").trim() };
   return { channel: null, rest: text.trim() };
@@ -503,7 +504,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await reload();
       rest = "";
     }
-    const parsed = parseChannel(rest);
+    const parsed = parseChannel(rest, conv.awaiting === "channel");
     if (parsed.channel) {
       await patchConv(db, conv.id, { order_channel: parsed.channel, ...(conv.awaiting === "channel" ? { awaiting: null } : {}) }, now);
       await reload();
