@@ -109,6 +109,8 @@ describe("the words of the conversation", () => {
     expect(parseChannel("ambil sendiri. 2 kopi")).toEqual({ channel: "takeaway", rest: "2 kopi" });
     expect(parseChannel("makan di tempat, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
     expect(parseChannel("1 roti")).toEqual({ channel: null, rest: "1 roti" });
+    expect(parseChannel("saya di sini mau pesan 1 roti").channel).toBeNull();
+    expect(parseChannel("makan sini, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
   });
 
   it("starts the exact reader only outside production, and only when asked", () => {
@@ -257,6 +259,19 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       await talk(number, "ambil sendiri. 1x Roti", { interpreter: counting });
       expect(reads).toHaveLength(1);
       expect((await db.selectFrom("wa_order_drafts").select("status").where("peer", "=", number).executeTakeFirstOrThrow()).status).toBe("placed");
+    });
+
+    it("reads an order written with the code, as the first order text", async () => {
+      const number = peer();
+      expect(await talk(number, "PESAN NOSTRO-TBT ambil sendiri 2x Es Teh, 1x Roti")).toEqual(["Atas nama siapa, Kak?"]);
+      const [summary] = await talk(number, "Rani");
+      expect(summary).toContain("Total *Rp38.500*");
+      const kept = peer();
+      expect(await talk(kept, "PESAN NOSTRO-TBT 1x Es Teh")).toEqual(["Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?"]);
+    });
+
+    it("still takes the code written as two words", async () => {
+      expect((await talk(peer(), "PESAN NOSTRO TBT"))[0]).toContain("Diambil sendiri atau makan di tempat?");
     });
 
     it("asks for a required choice once, with the menu's own names, and the answer completes the order", async () => {

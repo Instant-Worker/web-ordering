@@ -109,7 +109,7 @@ const patchConv = (db: Db, id: string, set: Updateable<DB["wa_order_conversation
 /** How a guest may say how the order is taken, in words that mean nothing else. */
 export function parseChannel(text: string): { channel: "takeaway" | "dine_in" | null; rest: string } {
   const take = /\b(ambil sendiri|ambil|take ?away|pick ?up|bawa pulang)\b[.,]?/i;
-  const dine = /\b(makan di tempat|dine[- ]?in|makan sini|di sini)\b[.,]?/i;
+  const dine = /\b(makan di tempat|dine[- ]?in|makan sini)\b[.,]?/i;
   if (dine.test(text)) return { channel: "dine_in", rest: text.replace(dine, " ").replace(/\s+/g, " ").trim() };
   if (take.test(text)) return { channel: "takeaway", rest: text.replace(take, " ").replace(/\s+/g, " ").trim() };
   return { channel: null, rest: text.trim() };
@@ -227,15 +227,30 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const reload = async () => {
     conv = await loadConv(db, conv.id);
   };
-  const text = job.body.trim();
+  const raw = job.body.trim();
+  // `PESAN <kode>`: the only way into a conversation on the shared number (it names the branch). The first word is the code
+  // (two words when "PESAN NOSTRO TBT" is how it was typed); what follows is the guest's first order text.
+  const start = /^\s*pesan\b[\s:.-]*([\s\S]*)$/i.exec(raw);
+  let target: Awaited<ReturnType<typeof resolveCode>> | null = null;
+  let tail = "";
+  if (start) {
+    const words = start[1].trim().split(/\s+/).filter(Boolean);
+    target = await resolveCode(db, conv.channelId, words[0] ?? "");
+    tail = words.slice(1).join(" ");
+    if (!target.storeId && words.length > 1) {
+      const two = await resolveCode(db, conv.channelId, `${words[0]}-${words[1]}`);
+      if (two.storeId) {
+        target = two;
+        tail = words.slice(2).join(" ");
+      }
+    }
+  }
+  const text = start ? tail : raw;
   const cls = classify(text);
   note.kind = cls.kind === "keyword" ? cls.id : "text";
 
-  // `PESAN <kode>`: the only way into a conversation on the shared number (it names the branch).
-  const start = /^\s*pesan\b[\s:.-]*([\s\S]*)$/i.exec(text);
-  if (start) {
+  if (start && target) {
     note.kind = "start";
-    const target = await resolveCode(db, conv.channelId, start[1]);
     if (!target.storeId) {
       // The merchant is named only when the prefix told whose store was meant.
       const named = await voiceFor(db, deps.env, target.merchantId, null);
@@ -258,10 +273,15 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       note.result = "closed";
       return { outs, interpretation: note };
     }
-    await patchConv(db, conv.id, { awaiting: "channel", customer_name: conv.customerName ?? (await profileName(db, conv.merchantId!, conv.peer)) }, now);
-    say("sapa");
-    note.result = "greeted";
-    return { outs, interpretation: note };
+    await patchConv(db, conv.id, { customer_name: conv.customerName ?? (await profileName(db, conv.merchantId!, conv.peer)) }, now);
+    if (!tail) {
+      await patchConv(db, conv.id, { awaiting: "channel" }, now);
+      say("sapa");
+      note.result = "greeted";
+      return { outs, interpretation: note };
+    }
+    // The order came with the code: it is read now as the guest's first order text (how it is taken is asked if it was not said).
+    await reload();
   }
 
   if (!conv.merchantId || !conv.storeId) {

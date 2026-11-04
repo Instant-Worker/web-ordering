@@ -18,22 +18,33 @@ export async function POST(request: NextRequest) {
   if (!cronAuthorized(request.headers.get("authorization"), process.env.CRM_CRON_SECRET)) {
     return new Response(null, { status: 404 });
   }
-  // PostHog's `crm-background-jobs` flag pauses the tick without a redeploy (docs/TELEMETRY.md).
-  if (!(await isFlagEnabled("crm-background-jobs", CRM_JOB))) {
-    trackServer("crm.tick_skipped", { reason: "flag_off" }, CRM_JOB);
-    return Response.json({ skipped: "crm-background-jobs is off" });
-  }
   const db = getDb();
-  const report = await runCrmTick(db);
+  const errors: string[] = [];
+  // PostHog's `crm-background-jobs` flag pauses the CRM work without a redeploy (docs/TELEMETRY.md). It does not pause the
+  // order conversation: that has its own switch per merchant (`wa_order_settings.enabled`), and a guest's answer must not wait on CRM's flag.
+  const crmOn = await isFlagEnabled("crm-background-jobs", CRM_JOB);
+  let report: Awaited<ReturnType<typeof runCrmTick>> | null = null;
+  if (crmOn) {
+    try {
+      report = await runCrmTick(db);
+    } catch (error) {
+      captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "crm" } });
+      errors.push(`crm: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    }
+  } else trackServer("crm.tick_skipped", { reason: "flag_off" }, CRM_JOB);
   // The order conversation (ADR-090): what the webhook left unread or unsent, and the 90-day clean-up of its text.
   try {
     const queue = await runWaOrderQueue(db, { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() });
     await pruneWaOrderMessages(db, new Date());
-    if (queue.errors.length) report.errors.push(`wa_order: ${queue.errors[0]}`);
+    if (queue.errors.length) errors.push(`wa_order: ${queue.errors[0]}`);
   } catch (error) {
     captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "wa_order" } });
-    report.errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+    errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
   }
+  if (!report) {
+    return Response.json(crmOn ? { errors } : { skipped: "crm-background-jobs is off", errors }, { status: errors.length ? 500 : 200 });
+  }
+  report.errors.push(...errors);
   trackServer(
     "crm.tick_completed",
     {
