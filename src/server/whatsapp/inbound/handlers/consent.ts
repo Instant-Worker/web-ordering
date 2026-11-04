@@ -5,6 +5,7 @@ import {
   CONSENT_WHICH_REPLY,
   UNREGISTERED_REPLY,
   consentExpiredReply,
+  consentNoStrukReply,
   consentThanksReply,
   type ReplyMode,
 } from "../replies";
@@ -104,7 +105,19 @@ export async function answerYes(ctx: Ctx): Promise<Answer> {
   const asks = await openAsks(ctx, resolved.members);
   if (asks.length === 0) {
     await clearState(ctx);
-    return say("consent_expired", consentExpiredReply(resolved.mode as ReplyMode, REPLY_OPTIONS));
+    // Never given a struk that asked: the opening line of the design for a number with no struk; an old one: the 24-hour line.
+    const ever = await ctx.trx
+      .selectFrom("crm_messages")
+      .select("id")
+      .where("channel_id", "=", ctx.channel.channelId)
+      .where("to_address", "=", ctx.message.fromPhone)
+      .where("consent_ask", "=", true)
+      .where("sent_at", "is not", null)
+      .where("merchant_id", "in", resolved.members.map((m) => m.merchantId))
+      .limit(1)
+      .executeTakeFirst();
+    const reply = ever ? consentExpiredReply : consentNoStrukReply;
+    return say("consent_expired", reply(resolved.mode as ReplyMode, REPLY_OPTIONS));
   }
   if (asks.length === 1) return record(ctx, asks[0]);
   await setBranchState(ctx, "consent_branch", asks.map((a) => a.member.merchantId));

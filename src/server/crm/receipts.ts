@@ -94,7 +94,7 @@ async function receiptLines(
   merchantId: string,
   customerId: string,
   phone: string,
-): Promise<{ points: boolean; consentAsk: boolean } | undefined> {
+): Promise<{ check: "points" | "stamps"; consentAsk: boolean } | undefined> {
   if (!program?.wa_replies_on) return undefined;
   const consent = await trx
     .selectFrom("crm_current_consents")
@@ -112,8 +112,9 @@ async function receiptLines(
     .where("kind", "=", "phone")
     .where("value", "=", phone)
     .executeTakeFirst();
-  return { points: program.mode !== "stamps", // Only a guest with no consent row at all: one who said BERHENTI is not asked again (owner, 4 Nov).
-    consentAsk: consent === undefined && Boolean(own) };
+  // Only a guest with no consent row at all is asked: one who said BERHENTI is not asked again (owner, 4 Nov).
+  // The check word follows the mode: POIN in points mode, STEMPEL in stamp mode, never both (PM CRM, 4 Nov).
+  return { check: program.mode === "stamps" ? "stamps" : "points", consentAsk: consent === undefined && Boolean(own) };
 }
 
 /**

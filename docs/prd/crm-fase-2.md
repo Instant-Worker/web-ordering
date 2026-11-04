@@ -259,7 +259,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 **Keputusan dan aturan produk**
 
 - Struk tidak memuat promo; ajakan izin hanya sebagai baris "Mau terima kabar dari {cabang}? Balas YA." sesuai keputusan PM, hanya untuk tamu tanpa izin promo, hanya bila nomor penerima adalah nomor tamu itu sendiri, dan hanya saat saklar "Balas pesan tamu" menyala.
-- Baris "Balas POIN untuk cek poin." ikut di struk saat saklar menyala dan program bukan mode stempel. Struk mode stempel belum punya baris cek (desain belum menyebut); catatan untuk desainer.
+- Baris cek di struk: "Balas POIN untuk cek poin." di mode poin, "Balas STEMPEL untuk cek stempel." di mode stempel (menggantikan, tidak pernah keduanya; baris YA tidak berubah). Teks dari PM CRM 4 Nov dan papan f2-wa-2-tukar.
+- YA dari nomor yang belum pernah menerima struk: tidak mencatat izin, dibalas "Kata YA hanya berlaku setelah Kakak menerima struk dari kami." lalu daftar BANTUAN sesuai mode (tidak dihitung pertanyaan). YA lewat 24 jam memakai kalimat 24 jam.
 - YA hanya berlaku 24 jam sejak struk, di saluran yang sama, untuk tepat satu merchant. Dua merchant: satu pertanyaan nama cabang; salah pertama ditanya sekali lagi, salah kedua diam.
 
 **Catatan terbuka (dari bagian d2, belum dikerjakan)**
