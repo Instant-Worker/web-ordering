@@ -488,8 +488,12 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       return "asked_next";
     }
     // An unpaid order stands and nothing was asked: words that are no order (a thank-you) get the way to pay, not a new order's questions.
+    // The reading is kept: when it is an order, the code below uses it instead of asking the reader again.
+    let catalog: Awaited<ReturnType<typeof loadCatalog>> | null = null;
+    let early: Awaited<ReturnType<NonNullable<typeof deps.interpreter>>> | null = null;
     if (!draft && unpaidId && !conv.awaiting && !conv.pendingText && deps.interpreter) {
-      const early = await deps.interpreter(body, { catalog: await loadCatalog(db, merchantId, storeId), storeId });
+      catalog = await loadCatalog(db, merchantId, storeId);
+      early = await deps.interpreter(body, { catalog, storeId });
       if (early.kind === "unclear") {
         note.reading = { unclear: true };
         say("kasir", { orderNo: await orderNoOf(unpaidId) });
@@ -506,8 +510,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       return "ai_off";
     }
 
-    const catalog = await loadCatalog(db, merchantId, storeId);
-    let reading = await deps.interpreter(body, { catalog, storeId });
+    catalog ??= await loadCatalog(db, merchantId, storeId);
+    let reading = early ?? (await deps.interpreter(body, { catalog, storeId }));
     // An order text held for a missing choice may have been replaced by a new order: read the new text alone.
     if (reading.kind === "unclear" && conv.pendingText) reading = await deps.interpreter(parsed.rest, { catalog, storeId });
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode } : { unclear: true };

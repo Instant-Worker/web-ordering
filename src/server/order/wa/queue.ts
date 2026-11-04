@@ -187,7 +187,7 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
     .where("direction", "=", "out")
     .where((eb) => eb.or([eb.and([eb("status", "=", "queued"), eb("run_after", "<=", until)]), eb.and([eb("status", "=", "processing"), eb("claimed_at", "<", stale)])]))
     .orderBy("run_after")
-    // Not 50: one busy branch's answers must not push every other merchant's to the next tick.
+    // A bigger batch per tick, so one busy branch is less likely to push other merchants' answers to the next one (not a per-merchant share).
     .limit(200)
     .execute();
   for (const item of due) {

@@ -248,6 +248,14 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const [thanks] = await talk(number, "terima kasih");
       expect(thanks).not.toContain("Tulis pesanan barunya");
       expect(thanks).toContain(`#${order.order_no}`);
+      // With an unpaid order standing, a new order text is read once, not once to probe and once to take.
+      const reads: string[] = [];
+      const counting = (async (text: string, ctx: Parameters<typeof exactInterpreter>[1]) => {
+        reads.push(text);
+        return exactInterpreter(text, ctx);
+      }) as never;
+      await talk(number, "ambil sendiri. 1x Roti", { interpreter: counting });
+      expect(reads).toHaveLength(1);
       expect((await db.selectFrom("wa_order_drafts").select("status").where("peer", "=", number).executeTakeFirstOrThrow()).status).toBe("placed");
     });
 
