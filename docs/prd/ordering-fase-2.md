@@ -55,7 +55,7 @@ Menyatukan kanal WhatsApp ke Counter yang sama dan merapikan uang. Fase ini berh
 | 3 Nov | Kuota agen AI 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen. | PM CRM atas delegasi owner |
 | 3 Nov | Pesan masuk WhatsApp tidak membuktikan pengirim (ADR-091); nomor pemesan dicatat sebagai nomor yang diketik. | PM ordering dan PM CRM |
 | 3 Nov | Pembayaran Midtrans lunas lewat cek status server tanpa notifikasi tersimpan berstatus Cocok dengan keterangan. | PM ordering |
-| 3 Nov | Batas 5 PR terbuka dicabut; tetap kelompokkan per tujuan (sekitar 2.500 baris), QA uji cepat sebelum merge dan uji prod sesudahnya. | Owner |
+| 3 Nov | Batas 5 PR terbuka dicabut; tetap kelompokkan per tujuan (sekitar 2.500 baris), PR langsung di-merge saat CI hijau dan review Hermes terbaru APPROVED; tanpa uji cepat QA sebelum merge. QA uji prod sesudah merge dan temuan jadi issue. | Owner |
 | 3 Nov | Desain baru dibuat di Figcraft; setiap PRD memuat tautan Figcraft. | Owner |
 
 ## 6. Matriks progres per fitur
@@ -64,10 +64,10 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 
 | ID | Fitur | Status | Kode | Unit | E2E | QA | Desain | Prod |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| ORD2-01 | Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Selesai | Belum |
+| ORD2-01 | Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a) | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
-| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -78,8 +78,8 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 
 ### Urutan kerja yang disarankan
 
-1. ORD2-01 rekonsiliasi (a): merge #758.
-2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`), karena order WhatsApp memakai router yang sama.
+1. ORD2-01 rekonsiliasi (a): merged lewat #758 (3 Nov 2026, `c88798cb`); tinggal uji prod QA.
+2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`): selesai, merged lewat #761 (`d84210bc`) dan #769 (`0346a641`); order WhatsApp memakai router yang sama, jadi langkah berikutnya mulai dari langkah 3.
 3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
 4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
 5. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
@@ -150,14 +150,14 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR kode terbuka, belum merge |
-| Progres kode | Sebagian | PR #758 terbuka, ditulis terhadap head `e4f0da0d` (3 Nov 15:00 UTC) (cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov. |
-| Unit test | Ada di PR | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. Belum di main. |
-| Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` sesudah #758 merge: pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
+| Status keseluruhan | Selesai | Bagian (a) merged 3 Nov 2026 (`c88798cb`); smoke QA lulus; tinggal uji prod QA. Bagian (b) dan (c) belum |
+| Progres kode | Selesai | PR #758 merged 3 Nov 2026 (`c88798cb`, cabang `feat/fase2-rekonsiliasi-a`, Closes #742 bagian a): migrasi `0112_recon_level1.sql`, izin `recon.read` dan `recon.upload`, `src/lib/recon`, `src/server/recon/level1.ts`, halaman Studio > Uang > Rekonsiliasi, ADR-089. Rencana teknis #744 merged 3 Nov (`716ac930`). |
+| Unit test | Ada | `recon-money`, `recon-level1`, `recon-ui`, `recon-level1-db` (PostgreSQL nyata), `studio-nav`, `telemetry`, `db-migrations`; guard dirusak dan terbukti gagal. |
+| Automation / E2E | Belum | Tidak ada spec Playwright. Tambahkan satu alur di `e2e/` (#758 sudah merge): pesanan QRIS lunas dengan notifikasi, lalu status Cocok di halaman. |
 | QA manual | Sebagian | STU-18: 51 kasus tertulis (4 ditunda ke tahap bank), belum dijalankan penuh. Smoke #758 (`/mnt/project-files/servana-qa/laporan/smoke-758.md`): LULUS dengan 3 temuan, tanpa yang kritis (F1 filter "Termasuk pesanan uji" belum ada, F2 tandai-dijelaskan, F3 `recon.read` tidak ada di bawaan Manajer). |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio desktop: Uang > Rekonsiliasi (QRIS Midtrans); «Fase 2» / Studio HP: Rekonsiliasi QRIS, daftar dan detail |
-| Deploy dan uji prod | Belum | Belum di main, belum di-deploy. Tangkapan layar 390 px belum ada; QA wajib cek. |
-| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 ada di PR #758 (belum merge), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
+| Deploy dan uji prod | Belum | Sudah di main (#758); deploy dan uji prod belum tercatat. Tangkapan layar 390 px belum ada; QA wajib cek. |
+| Dokumen | Sebagian | `docs/plans/2026-11-03-fase2-rekonsiliasi.md` (di main); ADR-089 di main (#758), `/mnt/project-files/servana-fase2/02-rekonsiliasi-pembayaran.md`, `/mnt/project-files/servana-integrasi/02-rekonsiliasi-midtrans.md` |
 
 **Keputusan dan aturan produk**
 
@@ -260,9 +260,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Rencana merged, kode belum mulai |
-| Progres kode | Belum | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi indikatif 0122 dan 0123 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`). ADR-090. |
-| Unit test | Belum | Daftar tes di rencana bagian "Tes yang diperlukan": `applyLines`, `quote`, `placeWhatsAppOrder`, tes penjaga yang memindai daftar `source`, pesanan uji, `cancelUnpaidWaOrder`. |
+| Status keseluruhan | Berjalan | Rencana merged; kode bagian a ada di PR #807 (terbuka) |
+| Progres kode | Ada di PR | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi 0129 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`, kedua CHECK NOT VALID) dan 0130 (VALIDATE). Kode di `src/server/order/wa/` (`startWaDraft`, `applyWaLines`, `confirmWaDraft`, `cancelUnpaidWaOrder`). Semua pembaca `orders.source` diperluas; kampanye undian sengaja tidak (nomor tidak terbukti). ADR-090. |
+| Unit test | Ada di PR | `tests/wa-order-draft.test.ts` (24 tes, PostgreSQL nyata): draf satu per nomor, tanpa harga, aturan kustomisasi dan stok dari database, BENAR sekali (serentak), versi usang, harga berubah, item habis, toko tutup, kanal mati, kasir sebagai jalur satu-satunya, pesanan uji, ganti dan batal tanpa bayar dua kali, ESB hanya setelah lunas, penjaga daftar `source` dan modul tanpa Midtrans, POS atau float. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
 | QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alur dari pesan pertama sampai bayar; «Fase 2» / Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir; «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang |
@@ -287,7 +287,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Mulai bagian a setelah CRM-WA bagian b (#769) merge; bagian a (#761) sudah merge, karena router dipakai bersama.
+- Bagian b (percakapan tanpa AI) memakai `startWaDraft`, `applyWaLines` dan `confirmWaDraft` dari bagian a; kode toko dan templat balasan dari desain dibangun di sana. Draf bagian a belum punya `channel_id` dan status `awaiting_choice`; keduanya ditambah bagian b bersama percakapan.
 - Cek nomor migrasi dan ADR di main dan PR terbuka tepat sebelum membuat berkas.
 
 **Pemilik.** Engineering; PM ordering untuk aturan.
@@ -299,7 +299,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian a |
-| Progres kode | Belum | Migrasi indikatif 0124 (`wa_order_settings`, `wa_order_conversations`, `wa_order_messages`, `wa_staff_contacts`, antrean percakapan). Memakai `chooseSender` jenis `order_reply` dari ORD/CRM-WA bagian b. |
+| Progres kode | Belum | Migrasi indikatif 0131 (`wa_order_settings`, `wa_order_conversations`, `wa_order_messages`, `wa_staff_contacts`, antrean percakapan). Memakai `chooseSender` jenis `order_reply` dari ORD/CRM-WA bagian b. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12 (109 kasus), menunggu kode. |
@@ -335,7 +335,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian a |
-| Progres kode | Belum | `src/server/ai/order-agent.ts`, `order-prompt.ts`; migrasi indikatif 0125 (`wa_ai_quota`, `wa_ai_quota_events`). |
+| Progres kode | Belum | `src/server/ai/order-agent.ts`, `order-prompt.ts`; migrasi indikatif 0132 (`wa_ai_quota`, `wa_ai_quota_events`). |
 | Unit test | Belum | Rencana: manipulasi dan di luar topik, alergi, kuota atomik di batas WIB, transport model palsu. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -372,7 +372,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian a dan b |
-| Progres kode | Belum | Migrasi indikatif 0126 (izin baru). Jalur berisiko: auth dan izin. |
+| Progres kode | Belum | Migrasi indikatif 0133 (izin baru). Jalur berisiko: auth dan izin. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -406,7 +406,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian d |
-| Progres kode | Belum | Migrasi indikatif 0127. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
+| Progres kode | Belum | Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -537,7 +537,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
 | Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
 | Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
-| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Sekarang terpakai: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769), 0128 (#778); dicadangkan 0119-0127 untuk CRM-WA c-e dan order WA; ADR-089 sampai 094 |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
 
 ## 10. Pertanyaan terbuka
 
@@ -562,7 +562,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
 8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
 
-Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
 ## Riwayat perubahan
 

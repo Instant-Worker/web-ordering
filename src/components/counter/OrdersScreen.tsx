@@ -57,6 +57,7 @@ const SOURCE_LABEL: Record<string, string> = {
   kiosk: "Kiosk",
   aggregator: "Aplikasi mitra",
   pos: "POS",
+  whatsapp: "WhatsApp",
 };
 
 /** The typed price of an open-price line and its range; a synced offline price outside it is flagged. */

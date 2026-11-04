@@ -139,7 +139,8 @@ export function withStopLine(body: string): string {
 const STOP_WORDS = new Set(["BERHENTI", "STOP", "STOP PROMO"]);
 const STOP_ALL_WORDS = new Set(["STOP SEMUA"]);
 
-function keywordOf(text: string): string {
+/** A message reduced to what a keyword is compared on: upper case, punctuation and emoji gone, one space between words. */
+export function keywordOf(text: string): string {
   return text
     .normalize("NFKC")
     .toUpperCase()
@@ -159,9 +160,6 @@ export function isStopKeyword(text: string): boolean {
 export function isStopAllKeyword(text: string): boolean {
   return STOP_ALL_WORDS.has(keywordOf(text));
 }
-
-/** The one reply to STOP SEMUA (PM text, #625). */
-export const STOP_ALL_REPLY = "Baik, kami tidak akan mengirim pesan lagi ke nomor ini, kecuali kode verifikasi yang Anda minta.";
 
 /** The one reply to BERHENTI (system text), naming every merchant whose promos stopped. */
 export function stopReply(senders: string | readonly string[]): string {

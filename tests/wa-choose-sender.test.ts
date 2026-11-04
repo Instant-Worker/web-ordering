@@ -272,7 +272,7 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     const { sendStyleTest } = await import("@/server/crm/style-test");
     const spend = vi.fn(async () => ({ allowed: true }));
     await expect(
-      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
+      sendStyleTest(crm, new Scripted(), { merchantSlug: "x", merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
     ).rejects.toThrow("belum tersambung");
     expect(spend).not.toHaveBeenCalled();
   });

@@ -478,8 +478,8 @@ export interface PlacedGuestOrder {
   nothingDue: boolean;
 }
 
-/** The orders a guest's status page serves: their own, placed on the web or at a table QR. */
-const GUEST_ORDER_SOURCES = ["web", "qr_table"];
+/** The orders a guest's status page serves: their own, placed on the web, at a table QR or from WhatsApp. */
+const GUEST_ORDER_SOURCES = ["web", "qr_table", "whatsapp"];
 
 /**
  * What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices.
@@ -740,6 +740,8 @@ async function prepareGuestOrder(
   scheduledFor: Date | null = null,
   /** A test order (ADR-058): placed whatever the store's hours, paid at the counter, never online or on a bill. */
   test = false,
+  /** An order from WhatsApp: paid at the counter whatever the channel's timing, as no payment link is made yet (ADR-090). */
+  counterOnly = false,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -778,7 +780,7 @@ async function prepareGuestOrder(
   // order is always taken at the counter and never paid (ADR-058).
   // Without a gateway, and without a till that can take the money either, the order is refused rather
   // than placed at the counter with no way to settle it (guestTiming; review 5566073407 of #201).
-  const gatewayOn = channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
+  const gatewayOn = !counterOnly && channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
   // Only a channel paid online first can do without the till.
   const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
@@ -1035,6 +1037,12 @@ export interface PlaceGuestOrderOptions {
   memberToken?: string | null;
   /** The test pass cookie from Studio's "Coba" (ADR-058); present means the order must be a test order. */
   testToken?: string | null;
+  /**
+   * An order placed from a WhatsApp conversation (ADR-090). It is saved with `source = 'whatsapp'` and its
+   * number as `wa_inbound`, which is not a proven origin: a message to our number does not prove who sent
+   * it (ADR-091). It is always paid at the counter here; the guest has no session, voucher or points.
+   */
+  whatsapp?: { asTest: boolean };
 }
 
 /**
@@ -1207,26 +1215,28 @@ export async function quoteGuestOrder(
   now: Date = new Date(),
   memberToken: string | null = null,
   testToken: string | null = null,
+  whatsapp: PlaceGuestOrderOptions["whatsapp"] = undefined,
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
   checkCartStore(entry.storeId, cart.storeId);
   checkCartTable(entry.table?.id ?? null, cart.tableId);
   checkCartMode(entry.mode?.id ?? null, cart.modeId);
-  if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
+  if (whatsapp?.asTest || (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now))) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
-    return (await prepareGuestOrder(db, merchant.id, entry, testCart, null, now, "quote", null, false, null, true)).quote;
+    return (await prepareGuestOrder(db, merchant.id, entry, testCart, null, now, "quote", null, false, null, true, Boolean(whatsapp))).quote;
   }
   // The guest session's number stands for the guest when there is one, as it does when the order is placed.
   const member = await guestMember(db, merchant.id, memberToken, now);
   const phone = member?.phone ?? cart.customerPhone ?? null;
   // A quote never reveals membership, but per-guest promo limits still count this phone's orders, so
   // one phone may be priced only so often (on top of the route's per-network limit).
-  if (phone && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${phone}`, undefined, now))) {
+  // A WhatsApp draft quotes on every message; its number is already limited per minute and hour by the inbound router.
+  if (phone && !whatsapp && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${phone}`, undefined, now))) {
     throw new GuestOrderError("rate_limited", "Terlalu banyak permintaan untuk nomor ini. Coba lagi sebentar lagi.");
   }
-  return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote")).quote;
+  return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote", null, false, null, false, Boolean(whatsapp))).quote;
 }
 
 /**
@@ -1418,7 +1428,7 @@ async function placeNewGuestOrder(
   checkCartTable(entry.table?.id ?? null, input.tableId);
   checkCartMode(entry.mode?.id ?? null, input.modeId);
 
-  const test = await isTestCheckout(db, merchant.id, storeId, options.testToken, now);
+  const test = options.whatsapp?.asTest || (await isTestCheckout(db, merchant.id, storeId, options.testToken, now));
   // A test order has no member, voucher or promo limits by phone: CRM never hears of it (ADR-058).
   const member = test ? null : await guestMember(db, merchant.id, options.memberToken, now);
   const cart = test ? { ...input, voucherCode: null, customerPhone: null } : input;
@@ -1434,6 +1444,7 @@ async function placeNewGuestOrder(
     !test,
     input.scheduledFor,
     test,
+    Boolean(options.whatsapp),
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
@@ -1463,8 +1474,8 @@ async function placeNewGuestOrder(
   // checkout counts only without a session.
   const customerPhone = member?.phone ?? cart.customerPhone;
   // Proved by the guest's code login, or only typed (QA M1 on #610): a proven number is never replaced at
-  // the till without another proof.
-  const customerPhoneOrigin = !customerPhone ? null : member?.phone && member.verified ? "guest_proven" : "guest_typed";
+  // the till without another proof. `wa_inbound` is not a proven origin (ADR-091): no verified_at, points or voucher.
+  const customerPhoneOrigin = !customerPhone ? null : options.whatsapp ? "wa_inbound" : member?.phone && member.verified ? "guest_proven" : "guest_typed";
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
   // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
@@ -1493,7 +1504,7 @@ async function placeNewGuestOrder(
           merchant_id: merchant.id,
           store_id: storeId,
           // A table QR at a counter dine-in store stays a QR order, with no table (#139).
-          source: scannedTableQr ? "qr_table" : "web",
+          source: options.whatsapp ? "whatsapp" : scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,

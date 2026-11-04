@@ -19,7 +19,7 @@ concurrency:
 jobs:
   hygiene:
     name: PR hygiene
-    runs-on: self-hosted
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     permissions:
       contents: read

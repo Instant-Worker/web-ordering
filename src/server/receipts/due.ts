@@ -13,7 +13,7 @@ export interface DueReceipt {
   bill?: { label: string; total: number };
 }
 
-const GUEST_SOURCES = ["web", "qr_table"];
+const GUEST_SOURCES = ["web", "qr_table", "whatsapp"];
 /** A bill paid in full: settled at the counter, and closed after that. */
 const BILL_PAID = ["paid", "closed"];
 /** Orders that do not carry a bill's struk: they did not go ahead, or were given back. */
