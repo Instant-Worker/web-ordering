@@ -5,8 +5,8 @@ import type { EmailBrand } from "@/lib/crm/email-html";
  * boundary (ADR-018); the ordering side builds them from its own tables.
  */
 
-export type OrderSource = "web" | "qr_table" | "kiosk" | "console" | "aggregator" | "pos";
-export const ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table", "kiosk", "console", "aggregator", "pos"];
+export type OrderSource = "web" | "qr_table" | "kiosk" | "console" | "aggregator" | "pos" | "whatsapp";
+export const ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table", "kiosk", "console", "aggregator", "pos", "whatsapp"];
 
 export type IdentifiedBy =
   | "member_qr"

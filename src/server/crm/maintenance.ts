@@ -8,6 +8,7 @@ import { unsubscribeSecret } from "./unsubscribe-token";
 import { pruneEmailEvents } from "./email-events";
 import type { EmailSenderLookup, SenderNamesLookup, TestListLookup } from "./contracts";
 import { dispatchDueMessages, runDueCampaigns, runScheduledAutomations, type MessageSender } from "./messaging";
+import { expireStaleReviewInvites, runDueReviewInvites } from "./review-invite";
 import { expirePoints, releaseExpiredHolds } from "./points";
 import { reevaluateAllTiers } from "./program";
 import { computeAffinities } from "./recommendations";
@@ -69,6 +70,9 @@ export async function runCrmMaintenance(
   const expiredVouchers = await step("expire_vouchers", 0, () => expireVouchers(db, now));
   const campaigns = await step("campaigns", { campaigns: 0, queued: 0 }, () => runDueCampaigns(db, now, senderNames));
   const automationMessages = await step("automations", 0, () => runScheduledAutomations(db, now, senderNames));
+  // Google review invites (#406, ADR-094): decided one hour after the rating, closed 24 hours after it.
+  await step("review_invites", 0, () => runDueReviewInvites(db, now, senderNames));
+  await step("review_invites_expire", 0, () => expireStaleReviewInvites(db, now));
   const delivery = await step("dispatch", { sent: 0, failed: 0, waiting: 0 }, () => dispatchDueMessages(db, sender, now, 100, { sender: emailSender, whatsAppGuard, testList }));
   // Confirmation emails from Poin saya (#630, ADR-080): queued by the request, sent here.
   const optIns = emailSender
