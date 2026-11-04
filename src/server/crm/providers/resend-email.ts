@@ -49,6 +49,7 @@ export function resendPayload(message: OutgoingMessage, config: Pick<ResendConfi
   if (parseMailbox(from)?.domain !== parseMailbox(config.from)?.domain) throw new Error("Alamat pengirim harus memakai domain CRM_EMAIL_FROM.");
   const headers = Object.fromEntries(Object.entries(message.email?.headers ?? {}).map(([name, value]) => [headerSafe(name), headerSafe(value)]));
   // Every email of Servana is Indonesian; say so in the header too, since Gmail guesses from short text (one exit for all of them).
+  // The default is a constant, so it needs no headerSafe.
   if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-language")) headers["Content-Language"] = "id";
   return {
     from,

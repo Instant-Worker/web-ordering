@@ -24,7 +24,7 @@ import { getCrmAssistant } from "@/server/ai/crm-assistant";
 import { getBrand } from "@/server/brand/read";
 import { emailBrandFrom, ensureMerchantProgram, loadOwnWhatsAppNumber, loadSenderNames, merchantTimeZones } from "@/server/crm-bridge";
 import { emailBrandOrDefault, footerParts } from "@/server/crm/email-envelope";
-import { sampleReceiptVars } from "@/server/crm/style-test";
+import { SAMPLE_SITE, sampleReceiptVars } from "@/server/crm/style-test";
 import { otpText } from "@/server/crm/providers/openwa";
 import { senderNameFor } from "@/server/crm/sender-names";
 import { listStyleTexts } from "@/server/crm/styles";
@@ -254,9 +254,6 @@ function CampaignRow({
     </details>
   );
 }
-
-/** Reserved for examples (RFC 2606): the preview's links lead nowhere and say so. */
-const SAMPLE_SITE = "https://contoh.example";
 
 /**
  * What the text editor's preview fills in (#539): a sample guest, this merchant's sender name and

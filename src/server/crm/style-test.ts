@@ -29,6 +29,9 @@ export const STYLE_TEST_PREFIX = "[Tes] ";
 const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;
 export const SAMPLE_CODE = "CONTOH-123";
 
+/** Reserved for examples (RFC 2606): a sample link leads nowhere and says so. Shared by the test send and the editor preview. */
+export const SAMPLE_SITE = "https://contoh.example";
+
 /**
  * The order number, total and receipt link a struk text shows (#402). The sample fills them like the
  * real send does, so a test never reads "Struk pesanan () bisa dilihat di  ya." The link is the short
@@ -37,7 +40,7 @@ export const SAMPLE_CODE = "CONTOH-123";
  */
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
   // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
-  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? "https://contoh.example", merchantSlug, "CONTOH123") };
+  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? SAMPLE_SITE, merchantSlug, "CONTOH123") };
 }
 
 /**
