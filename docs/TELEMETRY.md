@@ -227,6 +227,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.customer_phone` | `counter.customer_number_attached` (no number; "Cari" in Pelanggan keeps the looked-up number on the order, #608) |
 | `order.member_voucher` | `counter.member_voucher_used` (no number, no voucher code; #403) |
 | `order.member_reward` | `counter.member_reward_redeemed` (no number; #403) |
+| `order.wa_code` | `counter.wa_code_redeemed` (no number, no code; "Kode tukar WhatsApp", #745 d2) |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |
