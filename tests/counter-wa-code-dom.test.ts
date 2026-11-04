@@ -234,6 +234,18 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     expect(s.onUsed).toHaveBeenCalledWith(ORDER, 0, expect.stringContaining("Gratis Es Teh"));
   });
 
+  it("keeps the per-second countdown out of the live region, which holds only the reward and its cost", async () => {
+    const s = setup({ "GET customers/wa-code": () => live() });
+    await s.show();
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.textContent).toBe(waCodeText.active("Gratis 1 Kopi Susu Gula Aren", 50));
+    expect(status.textContent).not.toMatch(/sisa/);
+    const countdown = host.querySelector("[data-wa-countdown]")!;
+    expect(countdown.textContent).toMatch(/^sisa /);
+    expect(status.contains(countdown)).toBe(false);
+    expect(countdown.closest('[role="status"]')).toBeNull();
+  });
+
   it("names the group for screen readers", async () => {
     const s = setup({ "GET customers/wa-code": () => live() });
     await s.show();
