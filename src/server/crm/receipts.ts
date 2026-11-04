@@ -112,7 +112,8 @@ async function receiptLines(
     .where("kind", "=", "phone")
     .where("value", "=", phone)
     .executeTakeFirst();
-  return { points: program.mode !== "stamps", consentAsk: !consent?.granted && Boolean(own) };
+  return { points: program.mode !== "stamps", // Only a guest with no consent row at all: one who said BERHENTI is not asked again (owner, 4 Nov).
+    consentAsk: consent === undefined && Boolean(own) };
 }
 
 /**

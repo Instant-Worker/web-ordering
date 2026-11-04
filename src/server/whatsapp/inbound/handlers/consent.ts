@@ -1,5 +1,6 @@
 import { firstNameOrKak } from "@/lib/crm/fill-message";
 import { senderNameForCustomer } from "@/server/crm/sender-names";
+import { recordConsent } from "@/server/crm/customers";
 import {
   CONSENT_WHICH_REPLY,
   UNREGISTERED_REPLY,
@@ -89,20 +90,7 @@ async function record(ctx: Ctx, ask: Ask): Promise<Answer> {
   const { trx, channel, now } = ctx;
   const { merchantId, customerId } = ask.member;
   const customer = await trx.selectFrom("crm_customers").select("full_name").where("merchant_id", "=", merchantId).where("id", "=", customerId).executeTakeFirst();
-  const current = await trx
-    .selectFrom("crm_current_consents")
-    .select("granted")
-    .where("merchant_id", "=", merchantId)
-    .where("customer_id", "=", customerId)
-    .where("channel", "=", "whatsapp")
-    .where("purpose", "=", "marketing")
-    .executeTakeFirst();
-  if (!current?.granted) {
-    await trx
-      .insertInto("crm_consents")
-      .values({ merchant_id: merchantId, customer_id: customerId, channel: "whatsapp", purpose: "marketing", granted: true, source: "whatsapp_reply", channel_id: channel.channelId, message_id: ask.messageId, recorded_at: now })
-      .execute();
-  }
+  await recordConsent(crm(trx), merchantId, customerId, "whatsapp", true, "whatsapp_reply", null, now, { channelId: channel.channelId, messageId: ask.messageId });
   const branch = await senderNameForCustomer(crm(trx), merchantId, customerId, ctx.names ? await ctx.names(merchantId) : undefined);
   await clearState(ctx);
   return { outcome: "keyword_answered", merchantId, reply: { key: "consent", text: consentThanksReply(firstNameOrKak(customer?.full_name), branch) } };

@@ -185,6 +185,13 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(consenting.consent_ask).toBe(false);
       expect(consenting.body).toMatch(/\nBalas POIN untuk cek poin\.$/);
       expect(consenting.body).not.toContain("Balas YA");
+      // A guest who said BERHENTI is not asked again (owner, 4 Nov): the latest row is a withdrawal.
+      await db.insertInto("crm_consents").values({ merchant_id: MERCHANT, customer_id: customer.customer_id, channel: "whatsapp", purpose: "marketing", granted: false, source: "unsubscribe", recorded_at: new Date(NOON.getTime() + 1000) }).execute();
+      const stopped = await send();
+      expect(stopped.consent_ask).toBe(false);
+      expect(stopped.body).not.toContain("Balas YA");
+      await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "unsubscribe").execute();
+      await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "checkout").execute();
       // Stamp mode: no POIN line; the switch off: neither line.
       await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", MERCHANT).execute();
       expect((await send()).body).not.toContain("Balas POIN");
