@@ -96,7 +96,7 @@ describe("#416 butir 1: pratinjau harga menampilkan '(harga khusus cabang ini di
     // Check that prices GroupOps rows() includes removed field for dishes
     expect(fs).toContain("harga khusus cabang ini dihapus");
     // The old generic text should not be used for prices
-    expect(fs).not.toContain("aturan khusus cabang ini dihapus");
+    expect(fs).toContain("removed: `harga dasar ${rupiah(d.base_price)}, tersedia (harga khusus cabang ini dihapus)`");
   });
 });
 

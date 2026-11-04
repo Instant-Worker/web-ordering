@@ -239,39 +239,3 @@ export async function ledgerViolations(db: CrmDb, merchantId: string): Promise<s
 
 /** A reward check that says the item is on sale everywhere, for tests that are not about T-31. */
 export const ALWAYS_ON_SALE = async () => true;
-
-/**
- * A WhatsApp promo to a guest, for BERHENTI tests (ADR-091, D14): `status` 'sent' with `sentAt` over a
- * channel (`channelId`; NULL is the shared number before the column), or 'queued'. Raw rows, because the
- * point is the state the stop rule reads, not the way a promo is made.
- */
-export async function seedPromo(
-  db: Kysely<DB>,
-  o: { merchantId: string; customerId: string; phone: string; status?: "sent" | "queued"; sentAt?: Date; channelId?: string | null },
-): Promise<string> {
-  const template = await db
-    .insertInto("crm_message_templates")
-    .values({ merchant_id: o.merchantId, name: `Promo ${randomUUID().slice(0, 8)}`, channel: "whatsapp", purpose: "marketing", body: "Halo {{nama}}", approval_status: "approved" })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  const status = o.status ?? "sent";
-  const row = await db
-    .insertInto("crm_messages")
-    .values({
-      merchant_id: o.merchantId,
-      customer_id: o.customerId,
-      template_id: template.id,
-      channel: "whatsapp",
-      purpose: "marketing",
-      to_address: o.phone,
-      body: "Halo",
-      dedupe_key: randomUUID(),
-      status,
-      send_after: o.sentAt ?? new Date("2026-10-21T04:00:00Z"),
-      sent_at: status === "sent" ? (o.sentAt ?? new Date("2026-10-21T04:00:00Z")) : null,
-      channel_id: o.channelId ?? null,
-    })
-    .returning("id")
-    .executeTakeFirstOrThrow();
-  return row.id;
-}
