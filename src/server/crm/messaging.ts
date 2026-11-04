@@ -437,7 +437,7 @@ export async function voidUnusedVouchers(db: CrmConn, merchantId: string, vouche
  */
 /** The two lines a struk may carry under its text, as the design writes them (teks-balasan-wa-crm, "YA"). */
 export const RECEIPT_POINTS_LINE = "Balas POIN untuk cek poin.";
-/** Stamp mode says STEMPEL instead, never both. PROVISIONAL text (PM CRM, 4 Nov) until the designer's official wording. */
+/** Stamp mode says STEMPEL instead of POIN, never both (PM CRM and the board f2-wa-2-tukar, 4 Nov). */
 export const RECEIPT_STAMPS_LINE = "Balas STEMPEL untuk cek stempel.";
 export const receiptConsentLine = (branch: string) => `Mau terima kabar dari ${branch}? Balas YA.`;
 function withReceiptLines(body: string, lines: { check?: "points" | "stamps"; consentAsk?: boolean }, branch: string): string {
