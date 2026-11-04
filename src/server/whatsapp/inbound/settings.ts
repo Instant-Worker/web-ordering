@@ -22,13 +22,13 @@ export async function setWaRepliesOn(db: Kysely<DB>, merchantId: string, on: boo
 }
 
 /** The answers that count as a guest's question (D19). A notice, BERHENTI, YA and LANJUT do not. */
-export const QUESTION_KEYS = ["points", "stamps", "vouchers", "help"] as const;
+export const QUESTION_KEYS = ["points", "stamps", "vouchers", "redeem", "help"] as const;
 
 const ZONE = "Asia/Jakarta";
 
 /**
  * "Pertanyaan lewat WhatsApp bulan ini" (D19): the questions this merchant's guests asked and got an
- * answer to since the first of the month in Jakarta, one per answered POIN, STEMPEL, VOUCHER or BANTUAN.
+ * answer to since the first of the month in Jakarta, one per answered POIN, STEMPEL, VOUCHER, TUKAR or BANTUAN.
  * A test customer's questions are not counted. An answer that never left (a failed send, the daily cap)
  * is not an answer. A question put to the shared number counts for the merchant it was about, so a list
  * of merchants (still unanswered for any of them) counts for none until the guest picks one.

@@ -14,7 +14,7 @@ import { keywordOf } from "@/server/crm/wa-guard";
  * BERHENTI path in the router and never to `answerKeyword`, which takes "points", "stamps", "vouchers"
  * and "help" only (its `Pick` type). A new id needs a handler in `decide`, or it falls to the notice.
  */
-export type KeywordId = "stop" | "stop_all" | "points" | "stamps" | "vouchers" | "help";
+export type KeywordId = "stop" | "stop_all" | "points" | "stamps" | "vouchers" | "redeem" | "continue" | "help";
 
 export interface KeywordEntry {
   id: KeywordId;
@@ -30,6 +30,9 @@ export const KEYWORDS: readonly KeywordEntry[] = [
   { id: "points", words: ["POIN"], exemptFromLimit: false, needsSwitch: true },
   { id: "stamps", words: ["STEMPEL"], exemptFromLimit: false, needsSwitch: true },
   { id: "vouchers", words: ["VOUCHER"], exemptFromLimit: false, needsSwitch: true },
+  // TUKAR lists the rewards, LANJUT confirms the one picked (D2). YA is part e.
+  { id: "redeem", words: ["TUKAR"], exemptFromLimit: false, needsSwitch: true },
+  { id: "continue", words: ["LANJUT"], exemptFromLimit: false, needsSwitch: true },
   { id: "help", words: ["BANTUAN"], exemptFromLimit: false, needsSwitch: true },
 ];
 

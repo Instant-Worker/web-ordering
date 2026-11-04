@@ -783,6 +783,22 @@ export interface CrmVouchers {
   used_at: Timestamp | null;
 }
 
+export interface CrmWaRedeemCodes {
+  cancelled_at: Timestamp | null;
+  channel_id: string | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  points_cost: number;
+  program_id: string;
+  store_id: string | null;
+  used_at: Timestamp | null;
+  used_order_id: string | null;
+}
+
 export interface CrmWhatsappOfflinePeriods {
   ended_at: Timestamp | null;
   id: Generated<Int8>;
@@ -2550,6 +2566,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_wa_redeem_codes: CrmWaRedeemCodes;
   crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
