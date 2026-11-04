@@ -230,6 +230,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "order.customer_phone": "counter.customer_number_attached",
   "order.member_voucher": "counter.member_voucher_used",
   "order.member_reward": "counter.member_reward_redeemed",
+  "order.wa_code": "counter.wa_code_redeemed",
   "payment.create": "counter.payment_taken",
   "table_session.open": "counter.table_opened",
   "table_session.move": "counter.table_moved",
