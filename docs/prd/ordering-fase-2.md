@@ -67,8 +67,8 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-01 | Rekonsiliasi QRIS Midtrans, tingkat 1 (bagian a) | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
-| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
-| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
+| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -260,9 +260,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Rencana merged; kode bagian a ada di PR #807 (terbuka) |
-| Progres kode | Ada di PR | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi 0129 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`, kedua CHECK NOT VALID) dan 0130 (VALIDATE). Kode di `src/server/order/wa/` (`startWaDraft`, `applyWaLines`, `confirmWaDraft`, `cancelUnpaidWaOrder`). Semua pembaca `orders.source` diperluas; kampanye undian sengaja tidak (nomor tidak terbukti). ADR-090. |
-| Unit test | Ada di PR | `tests/wa-order-draft.test.ts` (24 tes, PostgreSQL nyata): draf satu per nomor, tanpa harga, aturan kustomisasi dan stok dari database, BENAR sekali (serentak), versi usang, harga berubah, item habis, toko tutup, kanal mati, kasir sebagai jalur satu-satunya, pesanan uji, ganti dan batal tanpa bayar dua kali, ESB hanya setelah lunas, penjaga daftar `source` dan modul tanpa Midtrans, POS atau float. |
+| Status keseluruhan | Berjalan | Rencana merged; kode bagian a merged lewat #807 (4 Nov 2026, `017c4561`) |
+| Progres kode | Selesai | Issue #764 (lima PR berurutan a sampai e). Rencana: PR #763 merged 3 Nov. Migrasi 0129 (`wa_order_drafts`, `orders.source` + `whatsapp`, `customer_phone_origin` + `wa_inbound`, kedua CHECK NOT VALID) dan 0130 (VALIDATE). Kode di `src/server/order/wa/` (`startWaDraft`, `applyWaLines`, `confirmWaDraft`, `cancelUnpaidWaOrder`). Semua pembaca `orders.source` diperluas; kampanye undian sengaja tidak (nomor tidak terbukti). ADR-090. |
+| Unit test | Selesai | `tests/wa-order-draft.test.ts` (24 tes, PostgreSQL nyata): draf satu per nomor, tanpa harga, aturan kustomisasi dan stok dari database, BENAR sekali (serentak), versi usang, harga berubah, item habis, toko tutup, kanal mati, kasir sebagai jalur satu-satunya, pesanan uji, ganti dan batal tanpa bayar dua kali, ESB hanya setelah lunas, penjaga daftar `source` dan modul tanpa Midtrans, POS atau float. |
 | Automation / E2E | Belum | Rencana: satu alur uji server tanpa WhatsApp sungguhan. |
 | QA manual | Belum | ORD-12: 109 kasus tertulis (`/mnt/project-files/servana-qa/flow/ORD-12-order-whatsapp-agen-ai.md`), belum ada hasil. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alur dari pesan pertama sampai bayar; «Fase 2» / Order lewat WhatsApp: pilihan wajib, habis, tutup, tautan berakhir; «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Order lewat WhatsApp: kode toko salah, nomor staf kosong, bahasa lain, pesan panjang |
@@ -294,37 +294,45 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 ### ORD2-05. Order WhatsApp, bagian b: percakapan tanpa AI
 
-**Tujuan.** Mesin percakapan deterministik: kode toko `PESAN <kode>`, pilih cabang, perintah BENAR, GANTI, TAMBAH, BATAL, STAF, jalur bayar di kasir dan tautan Snap sandbox.
+**Tujuan.** Mesin percakapan deterministik: kode toko `PESAN <kode>`, perintah BENAR, GANTI, TAMBAH, BATAL, STAF (alias English), jalur bayar di kasir, antrean pesan dengan jeda wajar, dan kabar ke staf. Tautan Snap sandbox (K2) ditunda ke PR kecil sendiri (b2), lihat Pertanyaan terbuka.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian a |
-| Progres kode | Belum | Migrasi indikatif 0131 (`wa_order_settings`, `wa_order_conversations`, `wa_order_messages`, `wa_staff_contacts`, antrean percakapan). Memakai `chooseSender` jenis `order_reply` dari ORD/CRM-WA bagian b. |
-| Unit test | Belum | - |
-| Automation / E2E | Belum | - |
-| QA manual | Belum | ORD-12 (109 kasus), menunggu kode. |
+| Status keseluruhan | Berjalan | Kode bagian b ada di PR #PRNUM (terbuka). Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
+| Progres kode | Ada di PR | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
+| Unit test | Ada di PR | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
+| Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
+| QA manual | Belum | ORD-12 (109 kasus), menunggu bagian c dan d; sebelum itu hanya bisa dicoba dengan saklar dinyalakan lewat basis data dan `WA_ORDER_INTERPRETER=exact` di luar produksi. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | Rencana #763, `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md` |
+| Dokumen | Selesai | Rencana #763, ADR-090 (bagian "Part b"), `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md` |
 
 **Keputusan dan aturan produk**
 
-- Kata konfirmasi: BENAR, GANTI, TAMBAH, BATAL, STAF. YA dan LANJUT milik router CRM.
-- Bayar di kasir adalah jalur utama; tautan Snap hanya sandbox karena payment gateway belum disetujui.
-- Satu router kata kunci untuk CRM dan agen (ADR-090 dan ADR-091). BERHENTI dan STOP SEMUA tidak pernah ditangani agen.
-- Balasan pesanan dan CRM tidak kena jeda promo dan batas 200 per hari.
+- Kata konfirmasi: BENAR, GANTI, TAMBAH, BATAL, STAF, dengan alias English CONFIRM, CHANGE, ADD, CANCEL, STAFF (kata penuh, tanpa "yes"). YA dan LANJUT milik router CRM.
+- Kode toko: `PESAN <AWALAN>-<kode cabang>`, mis. `PESAN NOSTRO-TBT`. Awalan unik per merchant (`wa_order_settings.code_prefix`), kode cabang dari `stores.code`. Di nomor milik merchant kode cabang saja juga diterima. Bentuk ini ditetapkan di bagian b (asumsi rencana).
+- BENAR, GANTI, TAMBAH, BATAL hanya dikenali bila nomor tamu punya draf terbuka atau pesanan kasir belum dibayar; STAF selalu bila sudah ada percakapan, juga saat saklar order mati (PM ordering, keputusan 8). Selain itu pesan jatuh ke router CRM seperti kata biasa.
+- Tiga pesan tak terpahami berturut-turut mengabari staf otomatis satu kali per percakapan; kegagalan sesaat tidak (PM ordering, 3 Nov).
+- Kata alergi dan bahan dijawab "tanya staf" tanpa model; nama menu yang memuat kata itu (mis. "Kopi Susu") tidak dianggap pertanyaan. Staf tidak dikabari otomatis, mengikuti teks papan yang meminta tamu membalas STAF.
+- Draf menganggur 30 menit; pesanan kasir belum dibayar masih bisa dibatalkan, diganti, atau ditambah 2 jam. Pesanan lama diganti hanya saat BENAR atas draf pengganti.
+- Jawaban dikirim 2 sampai 5 detik setelah pesan tamu, hanya ke tamu yang menulis dalam 24 jam, lewat `chooseSender`. Balasan pesanan tidak kena jeda promo dan batas 200 per hari.
+- Teks tamu disimpan 90 hari lalu dikosongkan; tabel jejak tidak memuat nomor telepon.
+- Tanpa pembaca teks bebas (bagian c belum ada), tamu yang menulis pesanannya mendapat teks "pesan lewat chat sedang tidak tersedia", tautan menu, dan staf dikabari satu kali.
 
 **Risiko**
 
 - OpenWA bukan jalur resmi; ada risiko blokir nomor (ADR-071).
+- Batas waktu webhook OpenWA tidak diketahui (asumsi B2): pekerjaan jalan setelah webhook dijawab, dan tick menit menyusul yang terlewat.
 
 **Pertanyaan terbuka**
 
-- Bahasa dan gaya default per merchant (santai, formal, English sudah ada desainnya).
+- Tautan Snap sandbox (K2): membatalkan pesanan yang menunggu bayar online memakai kode pembayaran yang dilarang di modul WA oleh tes penjaga bagian a. PR b2 memutuskan tempatnya (fungsi kecil di luar `src/server/order/wa/` yang disuntikkan) dan menambah saklar `pay_link_enabled` serta env `WA_PAY_LINK`.
+- Teks yang belum ada di papan dan dipinjam dari teks terdekat: pengingat "tulis pesanannya" setelah kanal saja dan setelah pesan tak terbaca (teks GANTI), pertanyaan pilihan wajib versi formal (kata pilihan dari menu, bukan "dingin atau panas"), pesan saklar order mati (diam, belum ada teks), kabar ke staf (teks engineering: nomor, pesan terakhir 80 karakter, tautan wa.me). Papan perlu menambahkan.
+- Bahasa dan gaya default per merchant: kolom `tone` menerima santai, formal, English; layar pengaturannya bagian d.
 
 **Langkah berikutnya**
 
-- Mulai setelah bagian a.
+- Bagian b2: tautan Snap sandbox. Bagian c: agen AI dan kuota (menggantikan `ExactInterpreter`). Bagian d: layar Studio untuk saklar, awalan kode, nomor staf, kartu "Tamu minta staf".
 
 **Pemilik.** Engineering.
 

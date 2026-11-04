@@ -20,16 +20,28 @@ export const WA_DRAFT_TTL_MS = 30 * 60_000;
 /** An order paid at the counter can still be cancelled or replaced by the guest for this long. */
 export const WA_OPEN_ORDER_MS = 2 * 60 * 60_000;
 
-export type WaDraftStatus = "collecting" | "awaiting_confirm" | "placed" | "replaced" | "cancelled" | "expired";
+/** `awaiting_choice`: the guest wrote a new order while an unpaid one stands, and has not yet said GANTI, TAMBAH or BATAL. */
+export type WaDraftStatus = "collecting" | "awaiting_choice" | "awaiting_confirm" | "placed" | "replaced" | "cancelled" | "expired";
+
+/** What the guest last read for one line, to say which price changed. */
+export interface ShownLine {
+  dishId: string;
+  name: string;
+  qty: number;
+  lineTotal: number;
+}
 
 export interface WaDraft {
   id: string;
   merchantId: string;
   storeId: string;
+  /** The number we were written on; null for a draft made before part b. */
+  channelId: string | null;
   peer: string;
   orderChannel: "takeaway" | "dine_in";
   customerName: string | null;
   lines: GuestItemInput[];
+  shownLines: ShownLine[];
   status: WaDraftStatus;
   version: number;
   shownTotal: number | null;
@@ -39,16 +51,18 @@ export interface WaDraft {
   expiresAt: Date;
 }
 
-const OPEN = ["collecting", "awaiting_confirm"] as const;
+const OPEN = ["collecting", "awaiting_choice", "awaiting_confirm"] as const;
 
 type DraftRow = {
   id: string;
   merchant_id: string;
   store_id: string;
+  channel_id: string | null;
   peer: string;
   order_channel: string;
   customer_name: string | null;
   lines: unknown;
+  shown_lines: unknown;
   status: string;
   version: number;
   shown_total: string | number | null;
@@ -62,10 +76,12 @@ const toDraft = (row: DraftRow): WaDraft => ({
   id: row.id,
   merchantId: row.merchant_id,
   storeId: row.store_id,
+  channelId: row.channel_id,
   peer: row.peer,
   orderChannel: row.order_channel as WaDraft["orderChannel"],
   customerName: row.customer_name,
   lines: row.lines as GuestItemInput[],
+  shownLines: Array.isArray(row.shown_lines) ? (row.shown_lines as ShownLine[]) : [],
   status: row.status as WaDraftStatus,
   version: row.version,
   shownTotal: row.shown_total === null ? null : Number(row.shown_total),
@@ -75,9 +91,9 @@ const toDraft = (row: DraftRow): WaDraft => ({
   expiresAt: row.expires_at,
 });
 
-const draftColumns = ["id", "merchant_id", "store_id", "peer", "order_channel", "customer_name", "lines", "status", "version", "shown_total", "quote_hash", "order_id", "replaces_order_id", "expires_at"] as const;
+const draftColumns = ["id", "merchant_id", "store_id", "channel_id", "peer", "order_channel", "customer_name", "lines", "shown_lines", "status", "version", "shown_total", "quote_hash", "order_id", "replaces_order_id", "expires_at"] as const;
 
-async function loadDraft(db: Kysely<DB>, merchantId: string, draftId: string): Promise<WaDraft | null> {
+export async function loadWaDraft(db: Kysely<DB>, merchantId: string, draftId: string): Promise<WaDraft | null> {
   const row = await db.selectFrom("wa_order_drafts").select(draftColumns).where("merchant_id", "=", merchantId).where("id", "=", draftId).executeTakeFirst();
   return row ? toDraft(row as DraftRow) : null;
 }
@@ -108,7 +124,7 @@ export async function expireWaDrafts(db: Kysely<DB>, now: Date): Promise<number>
 /** The guest's open draft at a branch, or a new empty one. One open draft per number and branch (database-enforced). */
 export async function startWaDraft(
   db: Kysely<DB>,
-  input: { merchantId: string; storeId: string; peer: string; orderChannel: "takeaway" | "dine_in"; customerName: string | null },
+  input: { merchantId: string; storeId: string; channelId?: string | null; peer: string; orderChannel: "takeaway" | "dine_in"; customerName: string | null },
   now: Date,
 ): Promise<WaDraft> {
   await db
@@ -126,6 +142,7 @@ export async function startWaDraft(
     .values({
       merchant_id: input.merchantId,
       store_id: input.storeId,
+      channel_id: input.channelId ?? null,
       peer: input.peer,
       order_channel: input.orderChannel,
       customer_name: input.customerName,
@@ -152,6 +169,8 @@ export interface DraftLineView {
   /** The dish's name from the menu, never from the guest's words. */
   name: string;
   qty: number;
+  /** The names of the options chosen for it, from the menu, in the order chosen. */
+  options: string[];
   /** Price before discounts, customizations included. */
   lineTotal: number;
 }
@@ -167,9 +186,10 @@ export interface DraftQuote {
   quoteHash: string;
 }
 
-export type WaDraftRefusal = { ok: false; code: string; message: string };
+/** `details` is the server's own account of the refusal (which group, how many chosen), for the answer's wording. */
+export type WaDraftRefusal = { ok: false; code: string; message: string; details?: Record<string, unknown> };
 
-const refusal = (error: GuestOrderError): WaDraftRefusal => ({ ok: false, code: error.code, message: error.message });
+const refusal = (error: GuestOrderError): WaDraftRefusal => ({ ok: false, code: error.code, message: error.message, ...(error.details ? { details: error.details } : {}) });
 
 async function merchantSlug(db: Kysely<DB>, merchantId: string): Promise<string> {
   return (await db.selectFrom("merchants").select("slug").where("id", "=", merchantId).executeTakeFirstOrThrow()).slug;
@@ -184,6 +204,8 @@ async function isTestNumber(db: Kysely<DB>, merchantId: string, peer: string): P
   return onTestList(await loadTestList(db, merchantId), "whatsapp", peer);
 }
 
+const shownOf = (quote: DraftQuote): ShownLine[] => quote.lines.map(({ dishId, name, qty, lineTotal }) => ({ dishId, name, qty, lineTotal }));
+
 const hashOf = (draft: Pick<WaDraft, "orderChannel" | "lines">, grandTotal: number) =>
   createHash("sha256").update(JSON.stringify({ channel: draft.orderChannel, lines: draft.lines, grandTotal })).digest("hex");
 
@@ -194,8 +216,23 @@ async function quoteLines(db: Kysely<DB>, draft: WaDraft, lines: GuestItemInput[
   const names = new Map(
     (await db.selectFrom("dishes").select(["id", "name"]).where("merchant_id", "=", draft.merchantId).where("id", "in", [...new Set(lines.map((line) => line.dishId))]).execute()).map((row) => [row.id, row.name]),
   );
+  const optionIds = (line: GuestItemInput): string[] => line.options.flatMap((option) => [option.optionId, ...optionIds({ ...line, options: option.options ?? [] })]);
+  const wanted = [...new Set(lines.flatMap(optionIds))];
+  const optionNames = new Map(
+    wanted.length
+      ? (
+          await db
+            .selectFrom("customization_options as o")
+            .innerJoin("dishes as d", "d.id", "o.child_dish_id")
+            .select(["o.id", "d.name"])
+            .where("o.merchant_id", "=", draft.merchantId)
+            .where("o.id", "in", wanted)
+            .execute()
+        ).map((row) => [row.id, row.name])
+      : [],
+  );
   return {
-    lines: lines.map((line, index) => ({ dishId: line.dishId, name: names.get(line.dishId) ?? "", qty: line.qty, lineTotal: quote.lineTotals[index] ?? 0 })),
+    lines: lines.map((line, index) => ({ dishId: line.dishId, name: names.get(line.dishId) ?? "", qty: line.qty, options: optionIds(line).map((id) => optionNames.get(id) ?? ""), lineTotal: quote.lineTotals[index] ?? 0 })),
     subtotal: quote.subtotal,
     discountTotal: quote.discountTotal,
     roundingAmount: quote.roundingAmount,
@@ -227,6 +264,7 @@ export async function applyWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestI
       status: "awaiting_confirm",
       version: sql`version + 1`,
       shown_total: quote.grandTotal,
+      shown_lines: JSON.stringify(shownOf(quote)),
       quote_hash: quote.quoteHash,
       expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS),
       updated_at: now,
@@ -241,9 +279,27 @@ export async function applyWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestI
   return { ok: true, draft: toDraft(saved as DraftRow), quote };
 }
 
+/** A line whose price per unit is not what the guest read; the figures are per unit, rupiah. */
+export interface PriceChange {
+  name: string;
+  was: number;
+  now: number;
+}
+
+/** The lines whose unit price moved between what the guest read and the quote of now. */
+function priceChanges(was: readonly ShownLine[], now: DraftQuote): PriceChange[] {
+  const changes: PriceChange[] = [];
+  now.lines.forEach((line, index) => {
+    const before = was[index];
+    if (!before || before.dishId !== line.dishId || before.qty !== line.qty || line.qty === 0) return;
+    if (before.lineTotal !== line.lineTotal) changes.push({ name: line.name, was: Math.trunc(before.lineTotal / line.qty), now: Math.trunc(line.lineTotal / line.qty) });
+  });
+  return changes;
+}
+
 export type ConfirmResult =
   | { ok: true; order: PlacedGuestOrder; created: boolean; replacedOrderId: string | null; previousKept: boolean }
-  | { ok: false; code: "price_changed"; previousTotal: number; quote: DraftQuote; draft: WaDraft }
+  | { ok: false; code: "price_changed"; previousTotal: number; quote: DraftQuote; draft: WaDraft; changes: PriceChange[] }
   | { ok: false; code: "previous_paid"; draft: WaDraft }
   | WaDraftRefusal;
 
@@ -255,6 +311,7 @@ async function requote(db: Kysely<DB>, draft: WaDraft, now: Date, clearReplaces:
     .set({
       version: sql`version + 1`,
       shown_total: quote.grandTotal,
+      shown_lines: JSON.stringify(shownOf(quote)),
       quote_hash: quote.quoteHash,
       ...(clearReplaces ? { replaces_order_id: null } : {}),
       expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS),
@@ -274,7 +331,7 @@ async function requote(db: Kysely<DB>, draft: WaDraft, now: Date, clearReplaces:
  * The order is always paid at the counter; it reaches the POS only when Counter has it paid in full.
  */
 export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string; draftId: string; version: number }, now: Date): Promise<ConfirmResult> {
-  const draft = await loadDraft(db, input.merchantId, input.draftId);
+  const draft = await loadWaDraft(db, input.merchantId, input.draftId);
   if (!draft) return { ok: false, code: "not_found", message: "Pesanan tidak ditemukan." };
   const key = `wa:${draft.id}:${input.version}`;
   const slug = await merchantSlug(db, draft.merchantId);
@@ -324,7 +381,7 @@ export async function confirmWaDraft(db: Kysely<DB>, input: { merchantId: string
     if (error.code !== "price_changed") return refusal(error);
     try {
       const next = await requote(db, draft, now, false);
-      return { ok: false, code: "price_changed", previousTotal: draft.shownTotal, quote: next.quote, draft: next.draft };
+      return { ok: false, code: "price_changed", previousTotal: draft.shownTotal, quote: next.quote, draft: next.draft, changes: priceChanges(draft.shownLines, next.quote) };
     } catch (again) {
       if (again instanceof GuestOrderError) return refusal(again);
       throw again;
@@ -384,4 +441,108 @@ export async function cancelUnpaidWaOrder(db: Kysely<DB>, merchantId: string, or
     await trx.insertInto("order_status_history").values({ order_id: orderId, from_status: "placed", to_status: "cancelled", actor_type: "customer", note: reason, created_at: now }).execute();
     return true;
   });
+}
+
+/** The guest's open draft at a branch, if one is still within its time. */
+export async function findOpenWaDraft(db: Kysely<DB>, merchantId: string, storeId: string, peer: string, now: Date): Promise<WaDraft | null> {
+  const row = await db
+    .selectFrom("wa_order_drafts")
+    .select(draftColumns)
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .where("peer", "=", peer)
+    .where("status", "in", [...OPEN])
+    .where("expires_at", ">", now)
+    .executeTakeFirst();
+  return row ? toDraft(row as DraftRow) : null;
+}
+
+/** Sets what the guest said about the order before the lines: how it is taken, and the name on it. */
+export async function updateWaDraft(db: Kysely<DB>, draft: WaDraft, patch: { orderChannel?: "takeaway" | "dine_in"; customerName?: string }, now: Date): Promise<WaDraft> {
+  const saved = await db
+    .updateTable("wa_order_drafts")
+    .set({
+      ...(patch.orderChannel ? { order_channel: patch.orderChannel } : {}),
+      ...(patch.customerName ? { customer_name: patch.customerName } : {}),
+      expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS),
+      updated_at: now,
+    })
+    .where("id", "=", draft.id)
+    .where("merchant_id", "=", draft.merchantId)
+    .where("status", "in", [...OPEN])
+    .returning(draftColumns)
+    .executeTakeFirst();
+  return saved ? toDraft(saved as DraftRow) : draft;
+}
+
+/**
+ * Keeps lines the guest wrote while an unpaid order stands, after the same checks as `applyWaLines`, and waits
+ * for GANTI, TAMBAH or BATAL. Nothing is quoted to the guest and the version rises, so no older "BENAR" counts.
+ */
+export async function holdWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestItemInput[], now: Date): Promise<({ ok: true; draft: WaDraft }) | WaDraftRefusal> {
+  try {
+    await quoteLines(db, draft, lines, now);
+  } catch (error) {
+    if (error instanceof GuestOrderError) return refusal(error);
+    throw error;
+  }
+  const saved = await db
+    .updateTable("wa_order_drafts")
+    .set({ lines: JSON.stringify(lines), status: "awaiting_choice", version: sql`version + 1`, shown_total: null, quote_hash: null, expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS), updated_at: now })
+    .where("id", "=", draft.id)
+    .where("merchant_id", "=", draft.merchantId)
+    .where("status", "in", [...OPEN])
+    .returning(draftColumns)
+    .executeTakeFirst();
+  return saved ? { ok: true, draft: toDraft(saved as DraftRow) } : { ok: false, code: "not_open", message: "Pesanan ini sudah tidak terbuka." };
+}
+
+/** Closes a draft without an order: the guest said BATAL, or the order it was for is gone. */
+export async function discardWaDraft(db: Kysely<DB>, draft: WaDraft, now: Date): Promise<void> {
+  await db.updateTable("wa_order_drafts").set({ status: "cancelled", updated_at: now }).where("id", "=", draft.id).where("merchant_id", "=", draft.merchantId).where("status", "in", [...OPEN]).execute();
+}
+
+/** An order's lines as the cart that made them: for TAMBAH, which adds to what the guest already ordered. */
+export async function orderLinesOf(db: Kysely<DB>, merchantId: string, orderId: string): Promise<GuestItemInput[]> {
+  const rows = await db
+    .selectFrom("order_items as i")
+    .innerJoin("orders as o", "o.id", "i.order_id")
+    .select(["i.id", "i.parent_order_item_id", "i.dish_id", "i.customization_option_id", "i.qty", "i.note", "i.sort_order"])
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.id", "=", orderId)
+    .orderBy("i.depth")
+    .orderBy("i.sort_order")
+    .execute();
+  const qtyOf = new Map(rows.map((row) => [row.id, row.qty]));
+  type Selection = NonNullable<GuestItemInput["options"]>[number];
+  const selections = new Map<string, Selection[]>();
+  const optionsOf = (id: string) => selections.get(id) ?? [];
+  const build = (row: (typeof rows)[number], parentQty: number): Selection => ({ optionId: row.customization_option_id!, qty: Math.max(1, Math.trunc(row.qty / parentQty)), options: [] });
+  const nodes = new Map<string, Selection>();
+  for (const row of rows) {
+    if (!row.parent_order_item_id || !row.customization_option_id) continue;
+    const node = build(row, qtyOf.get(row.parent_order_item_id) ?? 1);
+    nodes.set(row.id, node);
+    const parentNode = nodes.get(row.parent_order_item_id);
+    if (parentNode) parentNode.options = [...(parentNode.options ?? []), node];
+    else selections.set(row.parent_order_item_id, [...optionsOf(row.parent_order_item_id), node]);
+  }
+  return rows.filter((row) => !row.parent_order_item_id).map((row) => ({ dishId: row.dish_id, qty: row.qty, note: row.note, options: optionsOf(row.id) }));
+}
+
+/**
+ * Sets the lines of an open draft without quoting them, and puts it back to collecting: for GANTI (no lines)
+ * and TAMBAH (the lines of the order being added to). The next message the guest writes is checked as
+ * any other. The version rises, so no older "BENAR" counts.
+ */
+export async function seedWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestItemInput[], now: Date): Promise<WaDraft> {
+  const saved = await db
+    .updateTable("wa_order_drafts")
+    .set({ lines: JSON.stringify(lines), status: "collecting", version: sql`version + 1`, shown_total: null, shown_lines: null, quote_hash: null, expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS), updated_at: now })
+    .where("id", "=", draft.id)
+    .where("merchant_id", "=", draft.merchantId)
+    .where("status", "in", [...OPEN])
+    .returning(draftColumns)
+    .executeTakeFirst();
+  return saved ? toDraft(saved as DraftRow) : draft;
 }

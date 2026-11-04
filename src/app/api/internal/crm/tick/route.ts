@@ -1,8 +1,11 @@
 import type { NextRequest } from "next/server";
 import { runCrmTick } from "@/server/crm-bridge";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
+import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
-import { isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
+import { interpreterFor } from "@/server/order/wa/interpreter";
+import { pruneWaOrderMessages, runWaOrderQueue } from "@/server/order/wa/queue";
+import { captureServerError, isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
 
 const CRM_JOB = systemActor("crm");
 
@@ -20,7 +23,17 @@ export async function POST(request: NextRequest) {
     trackServer("crm.tick_skipped", { reason: "flag_off" }, CRM_JOB);
     return Response.json({ skipped: "crm-background-jobs is off" });
   }
-  const report = await runCrmTick(getDb());
+  const db = getDb();
+  const report = await runCrmTick(db);
+  // The order conversation (ADR-090): what the webhook left unread or unsent, and the 90-day clean-up of its text.
+  try {
+    const queue = await runWaOrderQueue(db, { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() });
+    await pruneWaOrderMessages(db, new Date());
+    if (queue.errors.length) report.errors.push(`wa_order: ${queue.errors[0]}`);
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { job: "crm_tick", step: "wa_order" } });
+    report.errors.push(`wa_order: ${error instanceof Error ? error.message.slice(0, 200) : "failed"}`);
+  }
   trackServer(
     "crm.tick_completed",
     {
