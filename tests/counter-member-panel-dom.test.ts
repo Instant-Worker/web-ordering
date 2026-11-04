@@ -167,13 +167,14 @@ describe("Pelanggan on the pay sheet", () => {
     expect(host.textContent).toContain(`Dipakai di pesanan ini · −${rupiah(10_000)}`);
     expect(calls.map((c) => `${c.method} ${c.path.split("?")[0]}`)).toEqual([
       "GET customers/lookup",
+      "GET customers/wa-code",
       `POST orders/${ORDER}/member/code`,
       `POST orders/${ORDER}/member/verify`,
       `POST orders/${ORDER}/member-voucher`,
       `GET orders/${ORDER}/member`,
     ]);
-    expect(calls[2].body).toEqual({ phone: "0812 3456 7890", code: "123456" });
-    expect(calls[3].body).toEqual({ code: "KOPI10" });
+    expect(calls[3].body).toEqual({ phone: "0812 3456 7890", code: "123456" });
+    expect(calls[4].body).toEqual({ code: "KOPI10" });
   });
 
   it("takes the member QR from a scanner (Enter) with no number typed: 2 taps to a voucher", async () => {
