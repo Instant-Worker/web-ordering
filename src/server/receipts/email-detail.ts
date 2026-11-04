@@ -40,18 +40,53 @@ async function feesOf(db: Kysely<DB>, where: { orderId: string } | { sessionId: 
   return rows.map((r) => ({ label: r.name, amount: Number(r.amount) }));
 }
 
+const PAYMENT_WORDS: Record<string, string> = { qris: "QRIS", cash_at_counter: "Bayar di kasir" };
+
+/** How the order was paid, in the struk's words, only when every paid payment used one method we name. Nothing is guessed. */
+async function paymentOf(db: Kysely<DB>, orderIds: string[]): Promise<string | undefined> {
+  if (!orderIds.length) return undefined;
+  const rows = await db
+    .selectFrom("payments as p")
+    .innerJoin("merchant_payment_methods as m", "m.id", "p.merchant_payment_method_id")
+    .select("m.payment_method_code as code")
+    .where("p.order_id", "in", orderIds)
+    .where("p.status", "=", "paid")
+    .execute();
+  const codes = new Set(rows.map((r) => r.code));
+  return codes.size === 1 ? PAYMENT_WORDS[[...codes][0]!] : undefined;
+}
+
+async function tableCode(db: Kysely<DB>, tableId: string | null): Promise<string | null> {
+  if (!tableId) return null;
+  return (await db.selectFrom("dining_tables").select("code").where("id", "=", tableId).executeTakeFirst())?.code ?? null;
+}
+
 /**
  * The struk email's detail for one order, from the order's own rows (names as sold, amounts in whole
  * rupiah). A rounding line is added when the order carries one. Nothing here invents a menu or a price.
  */
 export async function orderEmailReceipt(
   db: Kysely<DB>,
-  order: { id: string; orderNo: string; subtotal: number; discountTotal: number; grandTotal: number; roundingAmount: number },
+  order: { id: string; orderNo: string; channel: string; tableId: string | null; subtotal: number; discountTotal: number; grandTotal: number; roundingAmount: number },
   input: { branch: string; link: string },
 ): Promise<ReceiptDetail> {
   const fees = await feesOf(db, { orderId: order.id });
   if (order.roundingAmount !== 0) fees.push({ label: "Pembulatan", amount: order.roundingAmount });
-  return { orderNo: order.orderNo, branch: input.branch, lines: await linesOf(db, order.id), subtotal: order.subtotal, discount: order.discountTotal, fees, total: order.grandTotal, link: input.link };
+  const table = await tableCode(db, order.tableId);
+  const orderMode = table ? `Meja ${table}` : order.channel === "takeaway" ? "Ambil sendiri" : order.channel === "dine_in" ? "Makan di tempat" : undefined;
+  const payment = await paymentOf(db, [order.id]);
+  return {
+    orderNo: order.orderNo,
+    branch: input.branch,
+    lines: await linesOf(db, order.id),
+    subtotal: order.subtotal,
+    discount: order.discountTotal,
+    fees,
+    total: order.grandTotal,
+    link: input.link,
+    ...(orderMode ? { orderMode } : {}),
+    ...(payment ? { payment } : {}),
+  };
 }
 
 /**
@@ -66,7 +101,7 @@ export async function billEmailReceipt(
 ): Promise<ReceiptDetail | null> {
   const bill = await db
     .selectFrom("table_sessions")
-    .select(["subtotal", "discount_total", "grand_total"])
+    .select(["subtotal", "discount_total", "grand_total", "table_id"])
     .where("id", "=", session.id)
     .where("store_id", "=", session.storeId)
     .executeTakeFirst();
@@ -85,6 +120,8 @@ export async function billEmailReceipt(
   for (const [index, order] of orders.entries()) {
     lines.push({ name: `Pesanan ${index + 1} (${order.order_no})`, qty: 0, lineTotal: 0, depth: 0, heading: true }, ...(await linesOf(db, order.id)));
   }
+  const table = await tableCode(db, bill.table_id);
+  const payment = await paymentOf(db, orders.map((o) => o.id));
   return {
     orderNo: input.label,
     branch: input.branch,
@@ -94,5 +131,7 @@ export async function billEmailReceipt(
     fees: await feesOf(db, { sessionId: session.id }),
     total: Number(bill.grand_total),
     link: input.link,
+    ...(table ? { orderMode: `Meja ${table}` } : {}),
+    ...(payment ? { payment } : {}),
   };
 }

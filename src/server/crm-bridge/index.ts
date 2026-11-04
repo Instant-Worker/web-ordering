@@ -135,6 +135,7 @@ export async function buildOrderSnapshot(
       "o.discount_total",
       "o.grand_total",
       "o.rounding_amount",
+      "o.table_id",
       "o.placed_at",
       "o.paid_at",
       "o.completed_at",
@@ -213,7 +214,7 @@ export async function buildOrderSnapshot(
       ? ((await billEmailReceipt(db, { id: order.table_session_id, storeId: order.store_id }, { label: first.bill.label, branch: senderName, link: first.link })) ?? undefined)
       : await orderEmailReceipt(
           db,
-          { id: order.id, orderNo: order.order_no, subtotal: Number(order.subtotal), discountTotal: Number(order.discount_total), grandTotal: Number(order.grand_total), roundingAmount: Number(order.rounding_amount) },
+          { id: order.id, orderNo: order.order_no, channel: order.channel, tableId: order.table_id, subtotal: Number(order.subtotal), discountTotal: Number(order.discount_total), grandTotal: Number(order.grand_total), roundingAmount: Number(order.rounding_amount) },
           { branch: senderName, link: first.link },
         );
   return {

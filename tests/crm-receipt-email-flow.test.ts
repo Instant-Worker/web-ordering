@@ -22,6 +22,7 @@ const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
 const { crmDb } = await import("@/server/crm/db");
+const { orderEmailReceipt } = await import("@/server/receipts/email-detail");
 const { applyOrderToCrm, relayOrderEvents } = await import("@/server/crm-bridge");
 
 /*
@@ -216,6 +217,34 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       const unpaid = await counterOrderUnpaid();
       await reapply(unpaid);
       expect(await emails((q) => q.where("dedupe_key", "=", `receipt-email:${unpaid}`))).toEqual([]);
+    });
+  });
+
+  describe("the detail", () => {
+    it("lists a paid option under its dish, and the lines add up to the subtotal: a dish's own line_total does not hold its options (place.ts adds them for the guest page)", async () => {
+      const id = await counterOrder();
+      const dish = await db.selectFrom("order_items").select(["id", "dish_id"]).where("order_id", "=", id).where("depth", "=", 0).executeTakeFirstOrThrow();
+      const extra = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Extra Almond Slice", base_price: 5_000 }).returning("id").executeTakeFirstOrThrow();
+      const group = await db.insertInto("customization_groups").values({ merchant_id: MERCHANT, parent_dish_id: kopi, name: "Tambahan" }).returning("id").executeTakeFirstOrThrow();
+      const option = await db.insertInto("customization_options").values({ merchant_id: MERCHANT, group_id: group.id, child_dish_id: extra.id, price_delta: 5_000 }).returning("id").executeTakeFirstOrThrow();
+      await db.insertInto("order_items").values({ order_id: id, dish_id: dish.dish_id, parent_order_item_id: dish.id, customization_option_id: option.id, depth: 1, name_snapshot: "Extra Almond Slice", qty: 1, unit_price: 5_000, line_total: 5_000, sort_order: 99 }).execute();
+      const order = await db.selectFrom("orders").select(["order_no", "channel", "table_id"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const detail = await orderEmailReceipt(db, { id, orderNo: order.order_no, channel: order.channel, tableId: order.table_id, subtotal: 45_000, discountTotal: 0, grandTotal: 45_000, roundingAmount: 0 }, { branch: "Nostro Cafe", link: "https://x.example/s/1" });
+      expect(detail.lines).toEqual([
+        { name: "Kopi Struk", qty: 2, lineTotal: 40_000, depth: 0 },
+        { name: "Extra Almond Slice", qty: 1, lineTotal: 5_000, depth: 1 },
+      ]);
+      expect(detail.lines.reduce((sum, l) => sum + l.lineTotal, 0)).toBe(detail.subtotal);
+      // How it was ordered and paid: only what the order says.
+      expect(detail).toMatchObject({ orderMode: "Ambil sendiri", payment: "Bayar di kasir" });
+    });
+
+    it("leaves the two small lines out when the order does not say how it was paid", async () => {
+      const id = randomUUID();
+      await call("POST", "orders", { id, channel: "takeaway", printKitchen: false, items: [{ id: randomUUID(), dishId: kopi, qty: 1 }] });
+      const order = await db.selectFrom("orders").select(["order_no", "channel", "table_id"]).where("id", "=", id).executeTakeFirstOrThrow();
+      const detail = await orderEmailReceipt(db, { id, orderNo: order.order_no, channel: order.channel, tableId: order.table_id, subtotal: 20_000, discountTotal: 0, grandTotal: 20_000, roundingAmount: 0 }, { branch: "Nostro Cafe", link: "https://x.example/s/1" });
+      expect(detail.payment).toBeUndefined();
     });
   });
 
