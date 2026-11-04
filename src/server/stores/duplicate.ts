@@ -898,6 +898,7 @@ const prices: GroupOps<PricesState> = {
       label: `${d.name} (${channelName(d.channel)})`,
       value: `${d.price === null ? `harga dasar ${rupiah(d.base_price)}` : rupiah(d.price)}, ${d.is_available ? "tersedia" : "tidak tersedia"}`,
       fallback: `harga dasar ${rupiah(d.base_price)}, tersedia`,
+      removed: `harga dasar ${rupiah(d.base_price)}, tersedia (harga khusus cabang ini dihapus)`,
     })),
     ...state.options.map((o) => ({
       key: `option:${o.option_id}:${o.channel ?? ""}`,
