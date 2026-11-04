@@ -170,6 +170,7 @@ Studio form actions, each sent as `studio.<action>`:
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
 - staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
+- reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
@@ -185,6 +186,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
+- `review_invite_settings_saved` (Ulasan Google card: switch, who is invited, review link per branch; #406, ADR-094)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
 - `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)
@@ -225,6 +227,7 @@ Every write the Counter app makes is a command (docs/COUNTER_API.md). Each comma
 | `order.customer_phone` | `counter.customer_number_attached` (no number; "Cari" in Pelanggan keeps the looked-up number on the order, #608) |
 | `order.member_voucher` | `counter.member_voucher_used` (no number, no voucher code; #403) |
 | `order.member_reward` | `counter.member_reward_redeemed` (no number; #403) |
+| `order.wa_code` | `counter.wa_code_redeemed` (no number, no code; #745) |
 | `payment.create` | `counter.payment_taken` |
 | `table_session.open` | `counter.table_opened` |
 | `table_session.move` | `counter.table_moved` |

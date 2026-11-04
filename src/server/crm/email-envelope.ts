@@ -1,5 +1,6 @@
 import { renderEmailHtml, type EmailBrand, type EmailReward } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
+import { receiptDetailError, receiptDetailText, type ReceiptDetail } from "@/lib/crm/receipt-detail";
 import type { MessagePurpose } from "./messaging";
 
 type Env = Record<string, string | undefined>;
@@ -120,6 +121,8 @@ export function composeEmail(input: {
   brand?: EmailBrand | null;
   orderUrl?: string | null;
   reward?: EmailReward | null;
+  /** A struk: its detail goes under the sentence in the HTML and after it in the text, with a "Lihat struk" button. Refused when it lacks a number, total or link. */
+  receipt?: ReceiptDetail | null;
   /**
    * "Kirim tes" (QA of #594): a promo as the customer gets it, footer and button included, but sent to
    * staff, so the unsubscribe words show without a link and without the one-click headers.
@@ -135,8 +138,14 @@ export function composeEmail(input: {
 }): ComposedEmail {
   const purpose = input.purpose === "marketing" ? "marketing" : "transactional";
   // The text part shows *x* as plain words; only the HTML can make them bold (#599 S4).
+  if (input.receipt) {
+    const why = receiptDetailError(input.receipt);
+    if (why) throw new Error(why);
+  }
   const words = whatsAppRuns(input.body).map((run) => run.text).join("");
-  const plain = input.button ? `${words.trimEnd()}\n\n${input.button.label}: ${input.button.url}` : words;
+  // A struk's text part carries its detail and the link; its HTML gets the "Lihat struk" button.
+  const button = input.button ?? (input.receipt ? { label: "Lihat struk", url: input.receipt.link, fallback: "Buka struk" } : null);
+  const plain = input.receipt ? `${words.trimEnd()}\n\n${receiptDetailText(input.receipt)}` : input.button ? `${words.trimEnd()}\n\n${input.button.label}: ${input.button.url}` : words;
   let built: BuiltEmail;
   let footer: FooterParts;
   if (input.sample && purpose === "marketing" && !input.unsubscribe) {
@@ -152,7 +161,8 @@ export function composeEmail(input: {
     subject: input.subject,
     body: input.body,
     reward: input.reward ?? null,
-    button: input.button ?? (purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null),
+    receipt: input.receipt ?? null,
+    button: button ?? (purpose === "marketing" && input.orderUrl ? { label: "Pesan sekarang", url: input.orderUrl } : null),
     footer,
     purpose,
     sample: input.sample,

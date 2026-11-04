@@ -10,6 +10,7 @@ import { voucherVariables } from "@/lib/crm/reward-sentence";
 import { withoutMissingVoucher, withoutRepeatedKak } from "@/lib/crm/fill-message";
 import { NEUTRAL_PROMO_SUBJECT, outgoingPromoSubject, quotedWords, wordNoun } from "@/lib/crm/style-text";
 import type { PromoScreen } from "../_lib/promo";
+import { SHARED_NUMBER_NOTE } from "../_lib/campaign-status";
 import { readPromoSentence, sendQuickPromo } from "../promo-actions";
 import { useSendToast } from "./SendToast";
 import { WhatsAppFilled } from "./WhatsAppText";
@@ -141,6 +142,8 @@ export function QuickPromo({
   const vars = varsFor(!showEmail);
   const preview = pieces(withoutMissingVoucher(style.body, vars), vars);
   const emailVars = varsFor(false);
+  // Nobody to email in "WhatsApp dan email": no email preview, subject or subject warning (#756).
+  const hideEmailPreview = both && group.both.email === 0;
   const emailPreview = both ? pieces(withoutMissingVoucher(emailStyle.body, emailVars), emailVars) : preview;
   const subject = showEmail && emailStyle.subject ? pieces(emailStyle.subject, emailVars) : null;
   // The subject that goes out, not the one saved: a saved subject that names a reward is replaced at send (#676).
@@ -270,6 +273,12 @@ export function QuickPromo({
       {!email && !screen.whatsAppReady && (
         <p className="crm-promo-warn" role="note">
           Pesan belum bisa terkirim: WhatsApp belum tersambung. Hubungi tim Servana untuk menyambungkannya.
+        </p>
+      )}
+
+      {!email && screen.sharedNumber && (
+        <p className="crm-hint" role="note">
+          {SHARED_NUMBER_NOTE}
         </p>
       )}
 
@@ -437,25 +446,34 @@ export function QuickPromo({
               {both && (
                 <>
                   <p className="admin-muted crm-sheet-note">Lewat WhatsApp</p>
-                  <p className="crm-sheet-bubble">
-                    <WhatsAppFilled parts={preview} />
-                  </p>
+                  {group.both.whatsapp === 0 ? (
+                    <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima WhatsApp.</p>
+                  ) : (
+                    <p className="crm-sheet-bubble">
+                      <WhatsAppFilled parts={preview} />
+                    </p>
+                  )}
                   <p className="admin-muted crm-sheet-note">Lewat email</p>
                 </>
               )}
-              {/* The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076). */}
-              <div className="crm-sheet-bubble">
-                {subject && outgoing && (
+              {/* Nobody to email: no preview or subject, which would read as if an email goes out (#756). */}
+              {hideEmailPreview ? (
+                <p className="crm-sheet-bubble crm-sheet-bubble-empty">Tidak ada penerima email.</p>
+              ) : (
+                /* The email's words; the merchant's layout, code card and unsubscribe footer are added at send (#539, ADR-076). */
+                <div className="crm-sheet-bubble">
+                  {subject && outgoing && (
+                    <p>
+                      <strong>
+                        Subjek: <Filled parts={outgoingParts(subject, outgoing, emailVars)} />
+                      </strong>
+                    </p>
+                  )}
                   <p>
-                    <strong>
-                      Subjek: <Filled parts={outgoingParts(subject, outgoing, emailVars)} />
-                    </strong>
+                    <Filled parts={emailPreview} />
                   </p>
-                )}
-                <p>
-                  <Filled parts={emailPreview} />
-                </p>
-              </div>
+                </div>
+              )}
             </>
           ) : (
             // Bold is found across the filled pieces, so *{{kode_voucher}}* shows bold, not starred (#599 S4).
@@ -464,7 +482,7 @@ export function QuickPromo({
             </p>
           )}
         </div>
-        {showEmail && outgoing?.word != null && (
+        {showEmail && !hideEmailPreview && outgoing?.word != null && (
           <p className="admin-warning crm-sheet-note" role="note">
             {outgoing.bySender ? "Nama pengirim" : "Subjek tersimpan"} menyebut {quotedWords(outgoing.words)}, jadi subjek di atas diganti saat dikirim; nama cabangnya mengikuti cabang terakhir tiap pelanggan. Ganti {wordNoun(outgoing.words)} itu di Isi pesan.
           </p>

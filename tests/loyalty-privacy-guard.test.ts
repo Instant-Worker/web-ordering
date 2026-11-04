@@ -38,6 +38,11 @@ describe("the account of a guest number has one gate (#365)", () => {
       // live proof (WhatsApp code or member QR) for the order, and tests/counter-member.test.ts guards
       // the answers (no full number, no history, no ledger).
       [path.join(root, "server/counter/member.ts"), "memberView and the redeem commands check the order's proof first"],
+      // WhatsApp keywords (ADR-091, #745): a message proves no number (D1), so the answer goes only to the
+      // number that wrote, and only as a first name, points and vouchers without a code, no full number or
+      // email. tests/wa-keyword-guest.test.ts checks the shape of every answer.
+      [path.join(root, "server/whatsapp/inbound/handlers/redeem.ts"), "lists the rewards of the number that wrote and makes a redeem code for it; takes no points"],
+      [path.join(root, "server/whatsapp/inbound/handlers/guest.ts"), "answers only to the number that wrote, in the small form, with the merchant's switch on"],
     ]);
     const offenders: string[] = [];
     const users: string[] = [];

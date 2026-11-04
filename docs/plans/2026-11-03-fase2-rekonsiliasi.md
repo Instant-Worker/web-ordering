@@ -6,6 +6,10 @@ Dasar: spek PM ordering `servana-fase2/02-rekonsiliasi-pembayaran.md` (R-REK-01 
 
 Owner belum bisa melihat apakah setiap rupiah QRIS dari penjualan sudah dicairkan Midtrans, kapan, dan berapa potongannya (ROADMAP bagian 7, A12; PRD A12 dan A13 baris 2). Hasil yang dilihat: di Studio › Uang tab "Rekonsiliasi" berisi hitungan cocok dan belum cocok, daftar yang perlu ditindaklanjuti, dan satu baris di ringkasan harian WhatsApp saat ada pencairan yang belum cocok. Rekonsiliasi hanya membaca: tidak mengubah pesanan, pembayaran, atau Laporan. **Batas yang harus jujur di layar:** tanpa mutasi bank, rekonsiliasi membuktikan uang sudah dicairkan oleh Midtrans (payout report), bukan bahwa uangnya sudah tiba di rekening.
 
+## Desain (Figcraft)
+
+Semua desain dibuat dan disimpan di Figcraft: https://figcraft.instantserver.dev/. Tautan hanya-lihat per halaman kanvas ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (memuat token, jangan disalin ke GitHub atau chat). Halaman untuk rencana ini: "Fase 2" (cari frame rekonsiliasi).
+
 ## Ruang lingkup
 
 Masuk (tahap pertama): pembayaran QRIS lewat Midtrans. E-wallet dan virtual account Midtrans ikut bila laporannya sama bentuk. Dua tingkat pencocokan: (1) pesanan ke transaksi Midtrans, dari notifikasi yang sudah tersimpan; (2) transaksi ke laporan transaksi dan payout report Midtrans yang diunggah.

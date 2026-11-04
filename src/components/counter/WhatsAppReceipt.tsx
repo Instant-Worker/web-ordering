@@ -135,7 +135,8 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
       if (e instanceof CounterApiError && !e.isNetwork) {
         setError(e.message);
         const reason = e.details?.reason;
-        if (typeof reason === "string" && field.phone) setReasons((current) => new Map(current).set(field.phone, reason as ReceiptRefusal));
+        const sentTo = field.phone;
+        if (typeof reason === "string") setReasons((current) => new Map(current).set(sentTo, reason as ReceiptRefusal));
       } else {
         setError("Belum terkirim. Periksa internet lalu tekan lagi.");
       }

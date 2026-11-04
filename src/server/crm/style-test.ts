@@ -11,6 +11,10 @@ import { withStopLine } from "./wa-guard";
 import { fillMessage, firstNameOrKak } from "@/lib/crm/fill-message";
 import { rewardSummary, voucherVariables } from "@/lib/crm/reward-sentence";
 import type { StyleTextChannel } from "@/lib/crm/style-text";
+import { formatIdr } from "@/lib/ordering/cart";
+import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail";
+import { receiptBaseUrl, shortReceiptLink } from "@/server/receipts/links";
+import { chooseSender } from "@/server/whatsapp/choose-sender";
 
 /*
  * "Kirim tes" in Isi pesan (#539): the saved text of one style on one channel, filled with sample data,
@@ -26,6 +30,41 @@ export const STYLE_TEST_PREFIX = "[Tes] ";
 const SAMPLE_PROGRAM = { name: "", discountType: "amount", value: 10_000, maxDiscount: null, minSpend: 50_000 } as const;
 export const SAMPLE_CODE = "CONTOH-123";
 
+/** Reserved for examples (RFC 2606): a sample link leads nowhere and says so. Shared by the test send and the editor preview. */
+export const SAMPLE_SITE = "https://contoh.example";
+
+/**
+ * The order number, total and receipt link a struk text shows (#402). The sample fills them like the
+ * real send does, so a test never reads "Struk pesanan () bisa dilihat di  ya." The link is the short
+ * form of the real one, /order/<slug>/s/<code>, on the merchant's own slug and the configured address
+ * (a placeholder host where none is set); the code is not a real one.
+ */
+export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
+  // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
+  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? SAMPLE_SITE, merchantSlug, "CONTOH123") };
+}
+
+/**
+ * The lines the sample struk email shows: two example items that add up to the sample total (Rp40.000), named
+ * as examples so no menu is made up. `vars` are the sample receipt variables, which hold the number and the link.
+ */
+export function sampleReceiptDetail(vars: Record<string, string>, branch: string): ReceiptDetail {
+  return {
+    orderNo: vars.no_pesanan ?? "",
+    branch,
+    lines: [
+      { name: "Contoh menu 1", qty: 2, lineTotal: 30_000, depth: 0 },
+      { name: "Contoh menu 2", qty: 1, lineTotal: 10_000, depth: 0 },
+    ],
+    subtotal: 40_000,
+    discount: 0,
+    total: 40_000,
+    link: vars.link ?? "",
+    orderMode: "Ambil sendiri",
+    payment: "QRIS",
+  };
+}
+
 /**
  * The provider's idempotency key for one test: the editor keeps one nonce per open text until the
  * server answers, so a double click or a retry after a lost answer sends once.
@@ -37,6 +76,8 @@ export function styleTestId(merchantId: string, nonce: string): string {
 
 export interface StyleTestInput {
   merchantId: string;
+  /** The merchant's public slug, for the sample receipt link. */
+  merchantSlug: string;
   key: string;
   channel: StyleTextChannel;
   /** The staff member's own address: E.164 phone for WhatsApp, email address for email. */
@@ -53,6 +94,8 @@ export interface StyleTestInput {
    * limit. A retry of the same nonce is not counted again (QA on #600), and `release` gives the test
    * back when the provider refuses it, since nothing was sent (Hermes on #600).
    */
+  /** Where the OpenWA config is read from; the process environment when the caller says nothing. */
+  env?: Record<string, string | undefined>;
   spend?: () => Promise<{ allowed: boolean; release?: () => Promise<void> }>;
 }
 
@@ -77,6 +120,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
   const senderName = input.emailSender ? senderNameFor(input.emailSender.names, input.emailSender.firstStoreId) : "kami";
   const voucher = { code: SAMPLE_CODE, expiresAt: new Date(input.now.getTime() + 7 * 86_400_000) };
   const vars: Record<string, string> = {
+    ...sampleReceiptVars(input.merchantSlug, input.env ?? process.env),
     nama: firstNameOrKak(input.firstName),
     cabang: senderName,
     poin: "1.250",
@@ -84,6 +128,11 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     tier: "Silver",
     ...voucherVariables(SAMPLE_PROGRAM, voucher, { bold: input.channel === "whatsapp" }),
   };
+  const receipt = style.key.startsWith("receipt.order.") && input.channel === "email" ? sampleReceiptDetail(vars, senderName) : null;
+  // A struk with a hole ("sebesar  dapat dilihat di .") is never sent, not even as a test.
+  if (style.key.startsWith("receipt.order.") && (!vars.no_pesanan?.trim() || !vars.total?.trim() || !vars.link?.trim())) throw new CrmError("Contoh struk belum lengkap. Tes tidak dikirim.");
+  const why = receipt ? receiptDetailError(receipt) : null;
+  if (why) throw new CrmError(`Contoh struk belum lengkap. ${why}`);
   let body = fillMessage(text.body, vars);
   const id = styleTestId(input.merchantId, input.nonce);
   let release: (() => Promise<void>) | undefined;
@@ -98,8 +147,10 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
     if (input.channel === "whatsapp") {
       // A promo goes with the line the owner cannot remove, so the test shows it too.
       if (style.purpose === "marketing") body = withStopLine(body);
+      const chosen = await chooseSender(db, { merchantId: input.merchantId, purpose: "transactional", kind: "style_test", now: input.now }, { shared: { sender, guard: null }, env: input.env ?? process.env });
+      if (!chosen.ok) throw new CrmError("WhatsApp belum tersambung. Kirim tes bisa dipakai setelah tersambung.");
       await spend();
-      await sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
+      await chosen.sender.send({ id, channel: "whatsapp", to: input.to, subject: null, body, purpose: "transactional" });
       return;
     }
     const subject = `${STYLE_TEST_PREFIX}${sentSubject(text.subject, vars) ?? style.label}`;
@@ -115,6 +166,7 @@ export async function sendStyleTest(db: CrmConn, sender: MessageSender | null, i
       unsubscribe: null,
       brand: input.emailSender?.brand,
       orderUrl: input.emailSender?.orderUrl,
+      receipt,
       reward: text.body.includes("{{hadiah}}") ? { sentence: vars.hadiah, code: SAMPLE_CODE, summary: rewardSummary(SAMPLE_PROGRAM, voucher)! } : null,
     });
     await spend();

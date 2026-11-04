@@ -3,7 +3,7 @@ import { normalizeMobilePhone } from "@/lib/contact";
 export type ReceiptOutcome = "queued" | "already_sent" | "unavailable" | "table_bill" | "failed";
 export type ReceiptRefusal = "test_order" | "not_paid" | "refunded" | "cancelled" | "expired";
 
-/** "+628****7890" → "0812-3456-7890", how a cashier reads a number back to the guest. */
+/** "+6281234567890" → "0812-3456-7890", how a cashier reads a number back to the guest. */
 export function nationalPhone(phone: string): string {
   if (!phone.startsWith("+62")) return phone;
   return `0${phone.slice(3)}`.replace(/^(\d{4})(\d{4})(\d+)$/, "$1-$2-$3");
@@ -12,7 +12,10 @@ export function nationalPhone(phone: string): string {
 /** What the field starts with: the cart's number as the cashier reads it, not "+62…" (#595). */
 export const receiptFieldStart = (phone: string | null) => (phone ? nationalPhone(phone) : "");
 
-/** What the server's answer means, said honestly (review of #592): `queued` is in the WhatsApp queue, not delivered yet; `unavailable` with WhatsApp connected means CRM will not message this number. */
+/**
+ * What the server's answer means, said honestly (review of #592): `queued` is in the WhatsApp queue,
+ * not delivered yet; `unavailable` with WhatsApp connected means CRM will not message this number.
+ */
 const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) => string> = {
   queued: (shown) => `Struk masuk antrean ke ${shown}.`,
   already_sent: () => "Struk ke nomor ini sudah diminta tadi, tidak dikirim lagi.",
@@ -32,7 +35,10 @@ const REFUSAL_NOTE: Record<ReceiptRefusal, (shown: string) => string> = {
   expired: () => "Pesanan kedaluwarsa, struk tidak dikirim.",
 };
 
-/** The struk went to a number typed, but the order kept its own (proved by the guest, or completed with its points earned; QA M1 on #610): "dicatat untuk poin" would not be true, so it says where the points are. */
+/**
+ * The struk went to a number typed, but the order kept its own (proved by the guest, or completed with its
+ * points earned; QA M1 on #610): "dicatat untuk poin" would not be true, so it says where the points are.
+ */
 export const KEPT_NOTE = "Poin tetap di nomor pesanan.";
 const keptNote = (note: string, kept: boolean | undefined) => (kept ? `${note.replace(/ ?Nomor (tetap )?dicatat untuk poin\./, "").trim()} ${KEPT_NOTE}`.trim() : note);
 

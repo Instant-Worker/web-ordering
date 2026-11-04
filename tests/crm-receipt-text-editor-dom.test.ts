@@ -40,6 +40,7 @@ const sample = {
   values: { nama: "Rani", cabang: "Nostro Cafe" },
   rewardWhatsApp: "Gunakan kode *K7PQ* untuk potongan Rp10.000, berlaku sampai 31 Oktober 2026",
   rewardEmail: "Gunakan kode K7PQ untuk potongan Rp10.000, berlaku sampai 31 Oktober 2026",
+  receipt: { orderNo: "A-012", branch: "Nostro Cafe", lines: [{ name: "Contoh menu 1", qty: 1, lineTotal: 40_000, depth: 0 }], subtotal: 40_000, discount: 0, total: 40_000, link: "https://contoh.example/order/nostro/s/CONTOH123" },
   code: "K7PQ",
   summary: "Potongan Rp10.000",
   orderUrl: "https://contoh.example/pesan",

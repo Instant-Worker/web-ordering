@@ -1,13 +1,12 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant, type MerchantContext } from "@/server/auth/session";
 import { configuredSender } from "@/server/crm/providers";
-import { emailPublicBaseUrl } from "@/server/crm/email-envelope";
+import { hashSessionToken } from "@/server/auth/tokens";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import {
@@ -18,12 +17,14 @@ import {
   deleteRole,
   parseInviteInput,
   parseRoleInput,
+  recordInviteEmail,
   renewInvite,
   revokeInvite,
   setMemberActive,
   updateMember,
   updateRole,
 } from "@/server/staff/staff";
+import { sendInviteEmail } from "@/server/staff/invite-email";
 import type { StudioAction } from "@/lib/telemetry/events";
 import { trackStaffAction, trackStaffActionDenied, trackStaffActionRejected } from "@/server/telemetry/staff";
 
@@ -58,45 +59,37 @@ async function run(action: StudioAction, slug: string, change: (actor: Actor) =>
   return { saved: Date.now() };
 }
 
-/**
- * Mails the invite link. A transactional email through the app's own sender, not a CRM campaign: no promo
- * consent and no crm_* rows. Best effort: without a sender, or when the provider fails, the link is still
- * shown in Studio, so the inviter can pass it on (#630).
- */
-async function emailInvite(email: string, path: string, expiresAt: Date): Promise<void> {
-  const sender = configuredSender();
-  if (!sender?.channels.includes("email")) return;
-  const link = `${emailPublicBaseUrl() ?? ""}${path}`;
-  const until = expiresAt.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" });
-  try {
-    await sender.send({
-      id: randomUUID(),
-      channel: "email",
-      to: email.trim().toLowerCase(),
-      subject: "Undangan bergabung di Servana Studio",
-      body: `Kamu diundang bergabung sebagai staf. Buka tautan ini untuk membuat kata sandi dan masuk:\n\n${link}\n\nTautan berlaku sampai ${until} dan hanya bisa dipakai sekali. Kalau kamu tidak merasa diundang, abaikan email ini.`,
-      purpose: "transactional",
-    });
-  } catch {
-    // The link stays visible in Studio.
-  }
-}
-
-/** Invite changes that hand back a link, shown once. */
+/** Invite changes that hand back a link, shown once, and email it to the invited address (#630 part c). */
 async function runLink(
   action: StudioAction,
   slug: string,
-  email: string,
-  change: (actor: Actor) => Promise<{ token: string; expiresAt: Date }>,
+  change: (actor: Actor) => Promise<{ inviteId: string; token: string; expiresAt: Date; email: string; fullName: string | null }>,
 ): Promise<InviteLinkState> {
   const staff = await actorFor(action, slug);
   if (!staff) return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   try {
-    const { token, expiresAt } = await change(staff.actor);
+    const { inviteId, token, expiresAt, email, fullName } = await change(staff.actor);
     trackStaffAction("studio", action, staff.context);
+    const path = `/admin/invite/${token}`;
+    const tokenHash = hashSessionToken(token);
+    // The address comes from the stored invite, never from the form. The email is best effort: whatever
+    // happens, the link is shown below, so the inviter can pass it on.
+    const attemptedAt = new Date();
+    const emailed = await sendInviteEmail(configuredSender(), {
+      inviteId,
+      tokenHash,
+      to: email,
+      merchantName: staff.context.access.merchantName,
+      fullName,
+      path,
+      expiresAt,
+    });
+    await recordInviteEmail(getDb(), staff.actor.merchantId, inviteId, tokenHash, emailed, attemptedAt).catch((error) => {
+      // Only the invite id and the error's name: no token, address or message text.
+      console.warn(`staff invite ${inviteId}: email outcome "${emailed}" was not recorded (${error instanceof Error ? error.name : "error"})`);
+    });
     revalidatePath(`/admin/m/${slug}/staff`, "layout");
-    await emailInvite(email, `/admin/invite/${token}`, expiresAt);
-    return { link: { path: `/admin/invite/${token}`, email, expiresAt: expiresAt.toISOString() }, saved: Date.now() };
+    return { link: { path, email, expiresAt: expiresAt.toISOString() }, emailed, saved: Date.now() };
   } catch (error) {
     if (error instanceof StaffError) {
       trackStaffActionRejected(action, staff.context, "rule");
@@ -120,11 +113,11 @@ export async function inviteAction(slug: string, _state: InviteLinkState, formDa
     if (error instanceof StaffError) return { error: error.message };
     throw error;
   }
-  return runLink("staff_invited", slug, input.email, (actor) => createInvite(getDb(), actor, input));
+  return runLink("staff_invited", slug, (actor) => createInvite(getDb(), actor, input));
 }
 
 export async function renewInviteAction(slug: string, _state: InviteLinkState, formData: FormData): Promise<InviteLinkState> {
-  return runLink("staff_invite_renewed", slug, field(formData, "email"), (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
+  return runLink("staff_invite_renewed", slug, (actor) => renewInvite(getDb(), actor, field(formData, "inviteId")));
 }
 
 export async function revokeInviteAction(slug: string, _state: ActionState, formData: FormData): Promise<ActionState> {

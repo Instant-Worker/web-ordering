@@ -66,10 +66,11 @@ export async function reachRefusal(db: CrmConn, merchantId: string, input: Reach
   // A send that reaches only the owner's test customers is QA's own test (ADR-079), not a send to nobody.
   const recipients = counted.audience + counted.tests;
   if (recipients === 0) return input.sourceCampaignId ? NO_AUDIENCE_AGAIN : NO_AUDIENCE;
-  if (!input.whatsApp || input.channel !== "whatsapp" || input.purpose !== "marketing" || !isSendNow(input.sendAt, input.now)) return null;
+  if (!input.whatsApp || input.channel === "email" || input.purpose !== "marketing" || !isSendNow(input.sendAt, input.now)) return null;
   return promoNoneBeforeEnd({
-    // Test copies take the number's daily slots like any promo.
-    recipients,
+    // Test copies take the number's daily slots like any promo. With "WhatsApp dan email" only the guests
+    // WhatsApp reaches take them: email has no daily limit (ADR-082, ADR-093), as the promo screen counts it.
+    recipients: (input.channel === "both" ? (counted.byChannel?.whatsapp ?? 0) : counted.audience) + counted.tests,
     backlog: await promoBacklog(db),
     capacity: await promoCapacity(db, input.whatsApp.config, input.whatsApp.senderKey, input.now, PROMO_MAX_VALID_DAYS + 1),
     promoEndsAt: new Date(input.now.getTime() + (input.voucherDays ?? PROMO_NO_VOUCHER_DAYS) * 86_400_000),
@@ -86,7 +87,7 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
   await inTransaction(db, async (trx) => {
     const campaign = await trx
       .selectFrom("crm_campaigns")
-      .select(["segment_id", "template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
+      .select(["segment_id", "template_id", "email_template_id", "voucher_program_id", "holdout_percent", "holdout_seed", "source_campaign_id"])
       .where("merchant_id", "=", merchantId)
       .where("id", "=", campaignId)
       .where("status", "=", "draft")
@@ -103,7 +104,8 @@ export async function scheduleCampaign(db: CrmConn, merchantId: string, campaign
     const sendAt = at < now ? now : at;
     const refused = await reachRefusal(trx, merchantId, {
       rules: segment.rules,
-      channel: template.channel,
+      // "WhatsApp dan email" (#737, ADR-093): counted as the promo screen counts it, people once.
+      channel: campaign.email_template_id ? "both" : template.channel,
       purpose: template.purpose === "marketing" ? "marketing" : "transactional",
       holdoutPercent: campaign.holdout_percent,
       seed: campaign.holdout_seed ?? campaignId,

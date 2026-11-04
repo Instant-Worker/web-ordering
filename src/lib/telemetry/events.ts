@@ -192,6 +192,7 @@ export const STUDIO_ACTIONS = [
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
+  "recon_explained", "recon_explained_undone",
   // daily summary
   "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
 ] as const;
@@ -206,7 +207,7 @@ export const CRM_ACTIONS = [
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
-  "feedback_settings_saved",
+  "feedback_settings_saved", "review_invite_settings_saved",
   "win_campaign_saved",
   "starter_pack_applied", "starter_pack_undone", "points_reward_added",
   "suggestion_sent", "points_reminder_switched_on",
@@ -229,6 +230,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "order.customer_phone": "counter.customer_number_attached",
   "order.member_voucher": "counter.member_voucher_used",
   "order.member_reward": "counter.member_reward_redeemed",
+  "order.wa_code": "counter.wa_code_redeemed",
   "payment.create": "counter.payment_taken",
   "table_session.open": "counter.table_opened",
   "table_session.move": "counter.table_moved",
@@ -302,7 +304,7 @@ type SystemEvents = {
   "crm.tick_skipped": { reason: "flag_off" };
   /** One call to the inbound WhatsApp webhook (ADR-065, ADR-073) and what it decided; never the message itself. */
   "crm.whatsapp_inbound": {
-    outcome: "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored";
+    outcome: "activated" | "promo_stopped" | "not_keyword" | "not_locked" | "ambiguous" | "unknown_merchant" | "other_channel" | "not_customer" | "unrecognised" | "duplicate" | "unauthorized" | "not_configured" | "ignored" | "stale" | "rate_limited" | "keyword_answered" | "switch_off";
     status: number;
     /** Left out: OpenWA is the only sender. */
     provider?: "openwa";

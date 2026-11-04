@@ -8,6 +8,8 @@ export interface InviteLinkState {
   error?: string;
   saved?: number;
   link?: { path: string; email: string; expiresAt: string };
+  /** What happened to the email with the link (#630c); absent for links that are never emailed. */
+  emailed?: "sent" | "failed" | "off";
   /** A page to go to next, such as the merchant a platform admin just added. */
   next?: { href: string; label: string };
 }
@@ -55,7 +57,7 @@ function formatUntil(iso: string): string {
 
 /**
  * A form whose server action makes an invite link. The link is shown once, right here, with copy and
- * WhatsApp buttons: the platform does not send email (ADR-024), the owner shares the link themselves.
+ * WhatsApp buttons. A staff invite is also emailed (ADR-092); the other links are shared by hand (ADR-024).
  */
 export function InviteLinkForm({
   action,
@@ -101,7 +103,7 @@ export function InviteLinkForm({
           {state.error ?? ""}
         </p>
       </form>
-      {state.link && <LinkPanel key={state.saved} link={state.link} merchantName={merchantName} kind={kind} />}
+      {state.link && <LinkPanel key={state.saved} link={state.link} emailed={state.emailed} merchantName={merchantName} kind={kind} />}
       {state.next && (
         <p className="studio-invite-next">
           <a className="admin-button admin-button-quiet" href={state.next.href}>
@@ -113,15 +115,22 @@ export function InviteLinkForm({
   );
 }
 
+/** Says whether the invite email went out; without it (or when it did not) the inviter shares the link. */
+export function emailedWords(emailed: InviteLinkState["emailed"], email: string): string {
+  if (emailed === "sent") return `Email undangan sudah dikirim ke ${email}. Kalau belum masuk, kirim link ini lewat WhatsApp atau chat.`;
+  if (emailed === "failed") return "Email undangan gagal terkirim. Kirim link ini sendiri lewat WhatsApp atau chat.";
+  return "Kirim sendiri lewat WhatsApp atau chat.";
+}
+
 /** The link only exists after the action ran in the browser, so the origin is read at render. */
-function LinkPanel({ link, merchantName, kind }: { link: NonNullable<InviteLinkState["link"]>; merchantName: string; kind: LinkKind }) {
+function LinkPanel({ link, emailed, merchantName, kind }: { link: NonNullable<InviteLinkState["link"]>; emailed?: InviteLinkState["emailed"]; merchantName: string; kind: LinkKind }) {
   const [copied, setCopied] = useState(false);
   const url = `${window.location.origin}${link.path}`;
   const message = shareMessage(kind, merchantName, url);
   return (
     <div className="studio-invite-link" role="region" aria-label={`Link untuk ${link.email}`}>
       <p>
-        Link untuk <strong>{link.email}</strong>. Kirim sendiri lewat WhatsApp atau chat. Link hanya tampil sekali dan berlaku sampai{" "}
+        Link untuk <strong>{link.email}</strong>. {emailedWords(emailed, link.email)} Link hanya tampil sekali dan berlaku sampai{" "}
         {formatUntil(link.expiresAt)}.
       </p>
       <div className="studio-invite-url">

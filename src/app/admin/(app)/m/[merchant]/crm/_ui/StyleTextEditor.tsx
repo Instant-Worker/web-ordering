@@ -3,6 +3,7 @@
 import { useBringIntoView } from "./ResultMessage";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { STYLE_TEXT_MAX, STYLE_VARIABLES, outgoingPromoSubject, quotedWords, receiptTextError, wordNoun, styleTextError, styleVariableSet, type StyleTextChannel } from "@/lib/crm/style-text";
+import type { ReceiptDetail } from "@/lib/crm/receipt-detail";
 import { renderEmailHtml, type EmailBrand, type EmailFooterParts } from "@/lib/crm/email-html";
 import { whatsAppRuns } from "@/lib/crm/whatsapp-text";
 import { draftReplay } from "@/lib/crm/style-draft";
@@ -46,6 +47,8 @@ export interface EditorSample {
   /** {{hadiah}} as WhatsApp shows it (code in *bold*) and as email shows it. */
   rewardWhatsApp: string;
   rewardEmail: string;
+  /** The example struk the email preview draws under a struk text. */
+  receipt: ReceiptDetail;
   code: string;
   summary: string;
   orderUrl: string | null;
@@ -438,6 +441,7 @@ export function StyleTextEditor({
           place: sample.place,
           subject: fill(subject, values) || " ",
           body: filledBody,
+          receipt: key.startsWith("receipt.order.") ? sample.receipt : null,
           reward: body.includes("{{hadiah}}") ? { sentence: sample.rewardEmail, code: sample.code, summary: sample.summary } : null,
           button: purpose === "marketing" && sample.orderUrl ? { label: "Pesan sekarang", url: sample.orderUrl } : null,
           footer: purpose === "marketing" ? sample.footer : sample.accountFooter,

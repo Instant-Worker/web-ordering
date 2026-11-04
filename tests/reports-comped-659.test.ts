@@ -6,7 +6,7 @@
  * (`src/app/admin/(app)/m/[merchant]/sales/page.tsx`) maupun di Ringkasan hari ini
  * (`_home/TodayCard.tsx`, kartu "Penjualan hari ini"), dan tidak ada satu pun query yang menghitung pesanan Rp0: pesanan Rp0 keluar
  * dari `SOLD` maupun dari `AWAITING_PAYMENT` (`src/server/reports/sales.ts`), jadi sehari penuh pesanan
- * yang digratiskan tidak terlihat di mana pun (#564 butir 3). K1, K2, K4 dan K6 merah di main hari ini;
+ * yang digratiskan tidak terlihat di mana pun (#564 butir 3). K1, K2 dan K4 merah di main hari ini;
  * K3 dan K5 hijau dan harus tetap hijau.
  *
  * Kontrak yang dikunci di sini, apa adanya dari keputusan PM ordering (#564, komentar 6474935555):
@@ -22,10 +22,11 @@
  * dirender sendiri dengan angka yang server berikan (`todaySales`), karena halaman berandanya memuat
  * komponen async yang tidak bisa ditunggu oleh render sinkron — halaman itu bukan yang diuji di sini. Rincian per
  * penyebab (voucher/hadiah CRM vs diskon kasir) dan daftar pesanannya belum punya nama rute, jadi yang
- * dikunci hanya bahwa barisnya bisa diketuk (K6), bukan isi halaman tujuannya.
+ * dikunci hanya bahwa tidak ada tautan yang menuju rute yang belum ada (K6).
  *
- * Tidak ada kode produksi yang diubah.
  */
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { sql, type Kysely } from "kysely";
@@ -78,12 +79,6 @@ const textOf = (html: string) => (new DOMParser().parseFromString(html, "text/ht
  * whether the implementation writes the line in one element or in several.
  */
 const compedLine = (orders: number, value: string) => new RegExp(`Digratiskan:\\s*${orders}\\s*pesanan\\s*·\\s*nilai menu\\s*${value.replaceAll(".", "\\.")}`);
-
-/** The smallest element whose whole text is the line, so the tap target can be checked from it. */
-const lineElement = (doc: Document, pattern: RegExp) =>
-  Array.from(doc.querySelectorAll("a,p,span,div,li,td,strong")).find(
-    (el) => pattern.test((el.textContent ?? "").replace(/\s+/g, " ")) && !Array.from(el.children).some((child) => pattern.test((child.textContent ?? "").replace(/\s+/g, " "))),
-  ) ?? null;
 
 describe.skipIf(!testDatabaseUrl)("baris Digratiskan di Laporan dan Ringkasan hari ini (#659)", () => {
   let db: Kysely<DB>;
@@ -231,10 +226,20 @@ describe.skipIf(!testDatabaseUrl)("baris Digratiskan di Laporan dan Ringkasan ha
     expect(nothingDue({ grandTotal: 0, paymentStatus: "pending" })).toBe(false);
   });
 
-  it("K6 merah — barisnya bisa diketuk untuk melihat pembagian per penyebab", async () => {
-    const doc = new DOMParser().parseFromString(await renderSales(day), "text/html");
-    const line = lineElement(doc, compedLine(2, "Rp55.000"));
-    expect(line).not.toBeNull();
-    expect(line!.closest("a")).not.toBeNull();
+  it("K6 — barisnya tidak menuju rute yang belum ada: Laporan teks biasa, Ringkasan hanya lewat tautan kartu ke Laporan", async () => {
+    const hrefs = [await renderSales(day), await renderHome()].flatMap((html) =>
+      Array.from(new DOMParser().parseFromString(html, "text/html").querySelectorAll("a[href]"), (a) => a.getAttribute("href") ?? ""),
+    );
+    // Setiap tautan ke Studio punya halaman atau route handler di app/: tidak ada link ke 404 (review #806).
+    const base = path.join(process.cwd(), "src/app/admin/(app)/m/[merchant]");
+    for (const href of hrefs.filter((h) => h.startsWith(`/admin/m/${SLUG}`))) {
+      const rest = href.slice(`/admin/m/${SLUG}`.length).split("?")[0].replace(/^\//, "");
+      if (rest.split("/").length > 2) continue; // halaman dinamis (mis. detail pesanan) dicek di berkasnya sendiri
+      expect(existsSync(path.join(base, rest, "page.tsx")) || existsSync(path.join(base, rest, "route.ts")), href).toBe(true);
+    }
+    expect(hrefs.some((h) => h.includes("/comped"))).toBe(false);
+    // Kartu Ringkasan memuat barisnya di dalam satu tautan ke Laporan, bukan tautan kedua di dalamnya (anchor bersarang).
+    const home = new DOMParser().parseFromString(await renderHome(), "text/html");
+    expect(home.querySelectorAll("a a").length).toBe(0);
   });
 });

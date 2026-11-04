@@ -68,6 +68,8 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | charge rule | aturan biaya | Tax or service charge, with its order of calculation, set per merchant and overridable per store. | `charge_rules` | |
 | service charge | biaya layanan | A charge rule of type `service`, usually a percentage of the subtotal. Studio, receipts and reports say "biaya layanan" (PM, 19 Oct 2026); English copy keeps "service charge". | `charge_rules.type = 'service'` | service charge (in Indonesian copy) |
 | refund | refund | Money returned against a payment, optionally per order item. | `refunds`, `refund_items` | |
+| reconciliation | rekonsiliasi | Read-only check that each paid Midtrans payment has a matching Midtrans record. Level 1 compares the payment with the signed notifications Servana stored; level 2 (later) compares it with the uploaded Midtrans reports (ADR-089). | `recon_matches` | accounting reconciliation of the bank |
+| payout | pencairan | Midtrans transferring settled money to the merchant, shown in its payout report. A match against the payout report proves Midtrans paid out, not that the money reached the bank account. | `recon_settlement_lines` (part b) | settlement into the account |
 | kitchen status | status dapur | Where one order item is in the kitchen: `queued`, `preparing`, `ready`, `served` or `cancelled`. | `order_items.kitchen_status` | |
 | cashier shift | shift kasir | One cashier's session on a Counter device, from opening cash to the counted drawer. | `cashier_shifts` | |
 | shift anomaly | shift perlu dilihat | A closed cashier shift whose voids after printing, manual discounts or cash difference stand out from the store's and the cashier's last 28 days (ADR-053). Never an accusation. | `shift_anomalies` | fraud, kecurangan |
@@ -76,6 +78,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
 | counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
 | counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
+| WhatsApp order | pesanan WhatsApp | An order placed from a WhatsApp conversation through the guest order path: `orders.source = 'whatsapp'`, `channel` still `dine_in` or `takeaway`. Paid at the counter first. | `orders` | whatsapp channel |
+| WhatsApp draft | draf pesanan WA | The one open draft per number and branch that a WhatsApp order is built in: ids, quantities and notes, never a price. BENAR confirms only the version the guest read. | `wa_order_drafts` | cart, basket |
+| `wa_inbound` | nomor dari WhatsApp | The origin of a number taken from a WhatsApp message. Not a proven origin: no `verified_at`, no "Poin saya" session, no points or voucher spent. | `orders.customer_phone_origin` | verified number |
 
 ## Integrations
 
@@ -105,6 +110,7 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | campaign | kampanye | A one-off WhatsApp or email promo to a segment, with a holdout share to measure lift. | `crm_campaigns` | blast, broadcast |
 | automation | otomasi | A message sent on an event: first order, tier upgrade, birthday, inactivity, points about to expire. | `crm_automations` | trigger, flow |
 | message channel | kanal pesan | How a CRM message reaches a customer: WhatsApp or email. A promo can go by one or by both in one send ("WhatsApp dan email", one promo, one voucher; ADR-088). Not the order channel above. | `crm_messages.channel` | channel (that is the order channel) |
+| channel (sending number) | saluran | One WhatsApp number that sends and receives: a row of `whatsapp_channels`, the shared Servana number or a merchant's own (ADR-091). Not the order channel above and not the message channel. | `whatsapp_channels` | WhatsApp channel (that is the message channel) |
 | consent | izin promo | A member's recorded yes or no to promotional messages on one channel. | `crm_consents` | opt-in |
 | offer rule | aturan penawaran | A merchant rule that suggests a dish or upsize when a dish or category is in the cart. | `crm_offer_rules` | upsell rule |
 | guest feedback | feedback tamu / penilaian | A guest's 1–5 rating and optional comment on one completed order, given from its status link (ADR-041). | `order_feedback` | review (that is the public one on Google Maps), survey |

@@ -229,17 +229,17 @@ export interface DaySales {
 export async function daySales(db: Kysely<DB>, scope: ReportScope, date: string): Promise<DaySales> {
   const where = ordersWhere(scope, filterFor({ from: date, to: date }));
   const { rows } = await sql<{ orders: number; net: string; unpaid: number; compedorders: number; compedmenuvalue: string }>`
-    SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders, 
+    SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders,
            coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net,
            count(*) FILTER (WHERE ${AWAITING_PAYMENT})::int AS unpaid,
            count(*) FILTER (WHERE (o.status NOT IN ('pending_payment', 'expired', 'cancelled', 'refunded') AND o.payment_status IN ('paid', 'paid_by_partner', 'partially_refunded')) AND o.grand_total = 0 AND o.is_test = false)::int AS compedorders,
            coalesce(sum(o.subtotal) FILTER (WHERE (o.status NOT IN ('pending_payment', 'expired', 'cancelled', 'refunded') AND o.payment_status IN ('paid', 'paid_by_partner', 'partially_refunded')) AND o.grand_total = 0 AND o.is_test = false), 0) AS compedmenuvalue
       FROM orders o
      WHERE ${where}`.execute(db);
-  return { 
-    date, 
-    orders: rows[0]?.orders ?? 0, 
-    net: Number(rows[0]?.net ?? 0), 
+  return {
+    date,
+    orders: rows[0]?.orders ?? 0,
+    net: Number(rows[0]?.net ?? 0),
     unpaidOrders: rows[0]?.unpaid ?? 0,
     compedOrders: rows[0]?.compedorders ?? 0,
     compedMenuValue: Number(rows[0]?.compedmenuvalue ?? 0),
@@ -265,6 +265,7 @@ export async function todaySales(db: Kysely<DB>, scope: ReportScope, stores: rea
     orders: parts.reduce((sum, p) => sum + p.orders, 0),
     net: parts.reduce((sum, p) => sum + p.net, 0),
     unpaidOrders: parts.reduce((sum, p) => sum + p.unpaidOrders, 0),
+    datesDiffer: byDate.size > 1,
     compedOrders: parts.reduce((sum, p) => sum + p.compedOrders, 0),
     compedMenuValue: parts.reduce((sum, p) => sum + p.compedMenuValue, 0),
   };
