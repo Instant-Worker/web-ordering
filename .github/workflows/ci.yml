@@ -60,7 +60,7 @@ jobs:
   # counts as product code, so the gating fails open.
   changes:
     name: Changed areas
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.detect.outputs.product }}
@@ -124,7 +124,7 @@ jobs:
   quality:
     name: Lint and typecheck
     needs: [changes]
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -178,7 +178,7 @@ jobs:
     name: Test
     needs: [changes]
     if: needs.changes.outputs.product == 'true'
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 20
     env:
       # Unique per run, so two runners on the same box never share or remove each other's database.
@@ -304,7 +304,7 @@ jobs:
     name: Build
     needs: [changes]
     if: needs.changes.outputs.product == 'true' && github.event_name == 'pull_request'
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -366,7 +366,7 @@ jobs:
     name: CI Report
     needs: [changes, quality, test, build]
     if: always()
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.judge.outputs.product }}
@@ -439,7 +439,7 @@ jobs:
       && github.event_name != 'pull_request'
       && github.ref == 'refs/heads/main'
       && needs.report.result == 'success'
-    runs-on: self-hosted
+    runs-on: [self-hosted, heavy]
     timeout-minutes: 40
     # Reads the merged pull request's labels to refuse a deploy the reviewer blocked, and lists the
     # `do-not-merge` issues (the repository issues listing needs the Issues scope, #571).
