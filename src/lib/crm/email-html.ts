@@ -1,5 +1,5 @@
 import { formatIdr } from "@/lib/ordering/cart";
-import { receiptTotals, type ReceiptDetail } from "./receipt-detail";
+import { receiptHeading, receiptMeta, receiptTotals, type ReceiptDetail } from "./receipt-detail";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
 import { contrast, mix, normalizeHex, readableOn, textOn } from "@/lib/brand/palette";
 
@@ -205,10 +205,13 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 </td></tr></table></td></tr>`
     : "";
 
-  const money = (v: string, strong?: boolean) => `<td align="right" class="em-text" style="padding:4px 0 4px 12px;font-size:14px;${strong ? "font-weight:800;" : ""}white-space:nowrap;color:${LIGHT.text}">${escapeHtml(v)}</td>`;
+  const money = (v: string, strong?: boolean, rule = "") => `<td align="right" class="em-text${rule ? " em-line" : ""}" style="${rule}padding:${rule ? 8 : 4}px 0 4px 12px;font-size:14px;${strong ? "font-weight:800;" : ""}white-space:nowrap;color:${LIGHT.text}">${escapeHtml(v)}</td>`;
   const receipt = input.receipt
     ? `<tr><td class="em-pad" style="padding:6px 32px 14px">
-<div class="em-muted" style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${LIGHT.muted};padding-bottom:6px">Pesanan ${escapeHtml(input.receipt.orderNo)} &middot; ${escapeHtml(input.receipt.branch)}</div>
+<div class="em-muted" style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${LIGHT.muted};padding-bottom:${receiptMeta(input.receipt).length ? 2 : 6}px">${escapeHtml(receiptHeading(input.receipt))}</div>
+${receiptMeta(input.receipt)
+  .map((line, i, all) => `<div class="em-muted" style="font-size:13px;color:${LIGHT.muted};padding-bottom:${i === all.length - 1 ? 6 : 2}px">${escapeHtml(line)}</div>`)
+  .join("\n")}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-line" style="border-top:1px solid ${LIGHT.line};border-bottom:1px solid ${LIGHT.line}">
 ${input.receipt.lines
   .map((l) =>
@@ -219,13 +222,17 @@ ${input.receipt.lines
       : `<tr><td class="em-text" style="padding:6px 0 2px;font-size:14px;color:${LIGHT.text};${WRAP}">${l.qty} &times; ${escapeHtml(l.name)}</td>${money(formatIdr(l.lineTotal))}</tr>`,
   )
   .join("\n")}
+<tr><td colspan="2" style="height:8px;line-height:8px;font-size:0">&nbsp;</td></tr>
 </table>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px">
 ${receiptTotals(input.receipt)
-  .map((t) => `<tr><td class="em-text" style="padding:4px 0;font-size:14px;${t.strong ? "font-weight:800;" : ""}color:${LIGHT.text}">${escapeHtml(t.label)}</td>${money(t.value, t.strong)}</tr>`)
+  .map((t) => {
+    // A thin line above Total (designer review).
+    const rule = t.strong ? `border-top:1px solid ${LIGHT.line};` : "";
+    return `<tr><td class="em-text em-line" style="padding:${t.strong ? 8 : 4}px 0 4px;font-size:14px;${rule}${t.strong ? "font-weight:800;" : ""}color:${LIGHT.text}">${escapeHtml(t.label)}</td>${money(t.value, t.strong, rule)}</tr>`;
+  })
   .join("\n")}
 </table>
-<div class="em-muted" style="padding-top:12px;font-size:13px;color:${LIGHT.muted};${WRAP}">Tombol tidak tampil? Buka struk di <a href="${escapeHtml(input.receipt.link)}"${tab} class="em-muted" style="color:${LIGHT.muted};text-decoration:underline;${WRAP}">${escapeHtml(input.receipt.link)}</a></div>
 </td></tr>`
     : "";
 

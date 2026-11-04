@@ -144,7 +144,7 @@ export function composeEmail(input: {
   }
   const words = whatsAppRuns(input.body).map((run) => run.text).join("");
   // A struk's text part carries its detail and the link; its HTML gets the "Lihat struk" button.
-  const button = input.button ?? (input.receipt ? { label: "Lihat struk", url: input.receipt.link } : null);
+  const button = input.button ?? (input.receipt ? { label: "Lihat struk", url: input.receipt.link, fallback: "Buka struk" } : null);
   const plain = input.receipt ? `${words.trimEnd()}\n\n${receiptDetailText(input.receipt)}` : input.button ? `${words.trimEnd()}\n\n${input.button.label}: ${input.button.url}` : words;
   let built: BuiltEmail;
   let footer: FooterParts;
