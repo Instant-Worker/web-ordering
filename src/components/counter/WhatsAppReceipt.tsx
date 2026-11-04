@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { CounterApiError, newUuid } from "@/lib/counter/api";
-import { orderPhoneReceipt, receiptField, receiptFieldStart, refusalNote, type ReceiptOutcome } from "@/lib/counter/receipt";
+import { orderPhoneReceipt, receiptField, receiptFieldStart, type ReceiptOutcome } from "@/lib/counter/receipt";
 import { useCounter } from "./CounterProvider";
 
 /**
@@ -54,8 +54,7 @@ function OrderPhoneReceipt({ orderId, masked, onOther }: { orderId: string; mask
       setOutcome(answer.receipt);
       if (answer.receipt === "failed") key.current = null;
     } catch (e) {
-      const note = e instanceof CounterApiError && !e.isNetwork ? refusalNote(e) ?? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.";
-      setError(note);
+      setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
     } finally {
       setBusy(false);
     }
@@ -117,8 +116,7 @@ function TypedReceipt({ orderId, initialPhone, focus }: { orderId: string; initi
       // A failed try is a stored answer under its key: the next tap needs a new one to reach the server.
       if (answer.receipt === "failed") key.current = null;
     } catch (e) {
-      const note = e instanceof CounterApiError && !e.isNetwork ? refusalNote(e) ?? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.";
-      setError(note);
+      setError(e instanceof CounterApiError && !e.isNetwork ? e.message : "Belum terkirim. Periksa internet lalu tekan lagi.");
     } finally {
       setBusy(false);
     }

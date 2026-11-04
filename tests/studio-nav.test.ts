@@ -14,7 +14,7 @@ describe("Studio navigation groups (#188)", () => {
       ["Hari ini", ["Ringkasan", "Ringkasan WA", "Pesanan", "Pelanggan", "Reservasi", "Tutup sementara"]],
       ["Menu", ["Menu", "Stok", "Banner", "Promo", "Saran tambahan"]],
       ["Cabang", ["Cabang", "Meja & QR", "Form pesanan"]],
-      ["Uang", ["Laporan", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
+      ["Uang", ["Laporan", "Rekonsiliasi", "Laba rugi", "Biaya operasional", "Shift kasir", "Pembayaran", "Pajak & biaya"]],
       ["Lainnya", ["Brand", "Struk", "Staf & izin", "Pengaturan"]],
     ]);
     const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
@@ -22,6 +22,13 @@ describe("Studio navigation groups (#188)", () => {
     expect(hrefs).toContain(`${BASE}/reservations`);
     expect(hrefs).toContain(`${BASE}/ringkasan-harian`);
     expect(new Set(hrefs).size).toBe(hrefs.length);
+  });
+
+  it("opens Rekonsiliasi for recon.read only, not for report.read (ADR-089)", () => {
+    const labels = (...codes: string[]) => studioNavGroups(BASE, only(...codes)).flatMap((g) => g.items.map((i) => i.label));
+    expect(labels("report.read")).not.toContain("Rekonsiliasi");
+    expect(labels("recon.read")).toEqual(["Rekonsiliasi"]);
+    expect(STARTER_ROLES.some((r) => r.permissions.includes("recon.read") || r.permissions.includes("recon.upload"))).toBe(false);
   });
 
   it("lists only what the permissions open and drops a group left empty", () => {

@@ -6,7 +6,7 @@ import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, recordConsent } from "@/server/crm/customers";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { openWaDirectTextChat, openWaMessageTime } from "@/server/crm/providers/openwa-inbound";
-import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
+import { freshDatabase, seedMerchant, seedPromo, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
 const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
@@ -58,10 +58,16 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     };
     return body;
   };
+  /** OpenWA stand-in: records the URL of each send and answers like a session that took it. */
+  const urls: string[] = [];
+  const transport = async (request: { url: string }) => {
+    urls.push(request.url);
+    return { status: 201, body: JSON.stringify({ messageId: `m-${urls.length}` }), headers: {} };
+  };
   const post = (body: unknown, now = T0, sender: MessageSender | null = null) => {
     const raw = JSON.stringify(body);
     const signature = `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`;
-    return handleOpenWaInbound(db, { signature, body, raw }, ENV, now, { sender, senderNames: names });
+    return handleOpenWaInbound(db, { signature, body, raw }, ENV, now, { sender, senderNames: names }, transport as never);
   };
   const member = async (m: Menu, number: string) => {
     const customerId = (await identifyCustomer(crm, m.merchantId, { phone: number }, T0))!.customerId;
@@ -110,7 +116,7 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     // The replay of the same captured body is a duplicate, not a second row.
     expect(await post(delivery(number, "halo", { id: old, at: minutes(-6) }))).toEqual({ status: 200, outcome: "duplicate" });
     expect(await post(delivery(number, "halo", { at: minutes(2) }))).toEqual({ status: 200, outcome: "stale" });
-    expect(await post(delivery(number, "halo", { at: minutes(-4) }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(number, "halo", { at: minutes(-4) }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
     // No time at all is stale too: nothing proves it is not a replay.
     const noTime = delivery(number, "halo");
     delete (noTime as { timestamp?: string }).timestamp;
@@ -128,12 +134,13 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
   it("answers an old BERHENTI by withdrawing consent without a reply, and answers a fresh one", async () => {
     const number = phone();
     const customer = await member(kopi, number);
+    await seedPromo(db, { merchantId: kopi.merchantId, customerId: customer, phone: number });
     const sender = new Capture();
     expect(await post(delivery(number, "BERHENTI", { at: minutes(-30) }), T0, sender)).toMatchObject({ status: 200, outcome: "promo_stopped" });
     expect(await granted(kopi, customer)).toBe(false);
     expect(sender.sent).toHaveLength(0);
     const other = phone();
-    await member(kopi, other);
+    await seedPromo(db, { merchantId: kopi.merchantId, customerId: await member(kopi, other), phone: other });
     expect(await post(delivery(other, "stop", {}), T0, sender)).toEqual({ status: 200, outcome: "promo_stopped", reply: "sent" });
     expect(sender.sent).toHaveLength(1);
     const event = await db.selectFrom("whatsapp_inbound_events").select(["reply_key", "reply_status", "payload"]).where("from_phone", "=", other).executeTakeFirstOrThrow();
@@ -144,7 +151,8 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
   it("allows 6 messages a minute and 30 an hour per sender, in silence, but never counts BERHENTI", async () => {
     const number = phone();
     const sender = new Capture();
-    for (let n = 0; n < 6; n++) expect(await post(delivery(number, "halo"), T0, sender)).toEqual({ status: 200, outcome: "not_keyword" });
+    // The first one is answered with the once-a-day notice; the rest of the flood is silent either way.
+    for (let n = 0; n < 6; n++) expect(await post(delivery(number, "halo"), T0, sender)).toEqual(n === 0 ? { status: 200, outcome: "not_keyword", reply: "sent" } : { status: 200, outcome: "not_keyword" });
     const seventh = randomUUID();
     expect(await post(delivery(number, "halo", { id: seventh }), T0, sender)).toEqual({ status: 200, outcome: "rate_limited" });
     expect(await outcomeOf(seventh)).toMatchObject({ outcome: "rate_limited" });
@@ -153,13 +161,14 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     // The next minute opens again; the hour keeps its own count.
     for (let m = 1; m <= 4; m++) for (let n = 0; n < 6; n++) await post(delivery(number, "halo", { at: minutes(m) }), minutes(m), sender);
     expect(await post(delivery(number, "halo", { at: minutes(5) }), minutes(5), sender)).toEqual({ status: 200, outcome: "rate_limited" });
-    expect(sender.sent).toHaveLength(0);
+    expect(sender.sent).toHaveLength(1);
     // BERHENTI from the same sender, in the same minute, still works and is answered.
     const customer = await member(kopi, number);
+    await seedPromo(db, { merchantId: kopi.merchantId, customerId: customer, phone: number });
     expect(await post(delivery(number, "BERHENTI", { at: minutes(5) }), minutes(5), sender)).toEqual({ status: 200, outcome: "promo_stopped", reply: "sent" });
     expect(await granted(kopi, customer)).toBe(false);
     // Another sender, and the same sender on another channel, have their own count.
-    expect(await post(delivery(phone(), "halo"), T0)).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(phone(), "halo"), T0)).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
     expect(await post(delivery(number, "halo", { session: OWN, at: minutes(5) }), minutes(5))).toEqual({ status: 200, outcome: "not_keyword" });
   });
 
@@ -220,21 +229,49 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await db.updateTable("whatsapp_channels").set({ phone: null }).where("session_id", "=", SHARED).execute();
   });
 
-  it("stops one merchant only on that merchant's own number, and every holder on the shared one", async () => {
+  it("stops one merchant only on that merchant's own number, and the merchants that wrote over the shared one", async () => {
     const number = phone();
     const atKopi = await member(kopi, number);
     const atTeh = await member(teh, number);
+    await seedPromo(db, { merchantId: teh.merchantId, customerId: atTeh, phone: number });
     expect(await post(delivery(number, "BERHENTI", { session: OWN }))).toMatchObject({ status: 200, outcome: "promo_stopped" });
     expect(await granted(kopi, atKopi)).toBe(false);
     expect(await granted(teh, atTeh)).toBe(true);
-    // A merchant's number is not answered from the shared sender.
+    // A merchant's number answers on itself (the sender picker), not through the shared sender.
     const sender = new Capture();
     const again = phone();
     await member(kopi, again);
-    expect(await post(delivery(again, "BERHENTI", { session: OWN }), T0, sender)).toEqual({ status: 200, outcome: "promo_stopped", reply: "no_sender" });
+    urls.length = 0;
+    expect(await post(delivery(again, "BERHENTI", { session: OWN }), T0, sender)).toEqual({ status: 200, outcome: "promo_stopped", reply: "sent" });
     expect(sender.sent).toHaveLength(0);
+    expect(urls).toHaveLength(1);
+    expect(urls[0]).toContain(`/sessions/${OWN}/`);
     expect(await post(delivery(number, "BERHENTI"))).toMatchObject({ status: 200, outcome: "promo_stopped" });
     expect(await granted(teh, atTeh)).toBe(false);
+  });
+
+  it("does not read a blocked or unscanned number, yet still applies BERHENTI and answers it from the Servana number (QA F3)", async () => {
+    const number = phone();
+    const customerId = await member(kopi, number);
+    await db.updateTable("whatsapp_channels").set({ state: "blocked" }).where("session_id", "=", OWN).execute();
+    const id = randomUUID();
+    expect(await post(delivery(number, "POIN", { id, session: OWN }))).toEqual({ status: 200, outcome: "ignored" });
+    expect(await outcomeOf(id)).toMatchObject({ outcome: "ignored" });
+    const sender = new Capture();
+    urls.length = 0;
+    expect(await post(delivery(number, "BERHENTI", { session: OWN }), T0, sender)).toMatchObject({ outcome: "promo_stopped", reply: "sent" });
+    expect(await granted(kopi, customerId)).toBe(false);
+    expect(sender.sent).toHaveLength(1);
+    expect(urls).toHaveLength(0);
+    await db.updateTable("whatsapp_channels").set({ state: "connected" }).where("session_id", "=", OWN).execute();
+  });
+
+  it("answers a provider id reused on another channel as a duplicate while the old constraint still stands, and never fails (0118 expand step)", async () => {
+    const id = randomUUID();
+    const a = phone();
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
   });
 
   it("writes nothing for a wrong signature, even from a known channel", async () => {
@@ -248,9 +285,9 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
   it("does not spend the sender's rate on a resend", async () => {
     const number = phone();
     const id = randomUUID();
-    expect(await post(delivery(number, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(number, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
     for (let n = 0; n < 8; n++) expect(await post(delivery(number, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
-    for (let n = 0; n < 5; n++) expect(await post(delivery(number, "halo"))).toEqual({ status: 200, outcome: "not_keyword" });
+    for (let n = 0; n < 5; n++) expect(await post(delivery(number, "halo"))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
   });
 
   it("lifts a summary lock only through a number that is the merchant's own, or the shared one", async () => {
@@ -281,5 +318,18 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await expect(db.insertInto("whatsapp_channels").values({ ...live, session_id: "live-2" }).execute()).rejects.toThrow();
     await expect(db.insertInto("whatsapp_channels").values({ ...live, session_id: "live-3", state: "disconnected" }).execute()).resolves.toBeDefined();
     await expect(db.insertInto("whatsapp_inbound_events").values({ provider: "openwa", provider_message_id: randomUUID(), outcome: "stale", reply_status: "wrong" }).execute()).rejects.toThrow();
+  });
+
+  // Last in the file: it drops the old constraint, as the follow-up release does, and the other tests run with it.
+  it("dedupes a provider message id per channel, not across channels, once the old constraint is dropped (QA F4)", async () => {
+    // The follow-up PR drops the old constraint after this release is deployed; the suite stands in for it here.
+    await db.schema.alterTable("whatsapp_inbound_events").dropConstraint("whatsapp_inbound_events_provider_provider_message_id_key").ifExists().execute();
+    const id = randomUUID();
+    const a = phone();
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
+    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "not_keyword" });
+    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
+    expect(await db.selectFrom("whatsapp_inbound_events").select("id").where("provider_message_id", "=", id).execute()).toHaveLength(2);
   });
 });

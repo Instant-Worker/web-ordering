@@ -39,6 +39,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
     const origin = publicOrigin((name) => request.headers.get(name), request.nextUrl);
     const result = await bookReservation(db, tenantSlug, input, new Date(), {
       sender: configuredSender(),
+      env: process.env,
       link: (token) => (origin ? `${origin}/order/${encodeURIComponent(tenantSlug)}/reservation/${token}` : null),
     });
     return NextResponse.json(result, { status: result.created ? 201 : 200, headers: { "cache-control": "no-store" } });

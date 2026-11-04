@@ -2,7 +2,8 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type CSSProperties } from "react";
-import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS as ORDER_SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { orderTimeline } from "@/lib/reports/order-timeline";
 import { canSeeApprovals, listOrderApprovals } from "@/server/reports/approvals";
 import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
 import { getStudioOrder } from "@/server/reports/orders";
@@ -24,13 +25,6 @@ const PAYMENT_ROW_STATUS: Record<string, string> = {
   failed: "Gagal",
   expired: "Kedaluwarsa",
   cancelled: "Batal",
-};
-
-const NUMBER_EVENT_SOURCES: Record<string, string> = {
-  order_create: "ditempelkan saat pesanan dibuat",
-  lookup: "ditempelkan lewat pencarian",
-  receipt: "ditempelkan lewat struk",
-  proof: "diganti lewat verifikasi",
 };
 
 export default async function OrderDetailPage({
@@ -62,25 +56,7 @@ export default async function OrderDetailPage({
   const [y, m, d] = order.businessDate.split("-").map(Number);
   const businessDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
 
-  // Combine status history and number events into a single timeline
-  const timelineItems = [
-    ...order.history.map((h) => ({
-      type: "status" as const,
-      id: h.id,
-      at: h.at,
-      label: orderStatusLabel(h.toStatus),
-      actor: h.actorName ?? ACTORS[h.actorType] ?? h.actorType,
-      note: h.note,
-    })),
-    ...order.numberEvents.map((e) => ({
-      type: "number" as const,
-      id: `${e.source}-${e.at.getTime()}`,
-      at: e.at,
-      label: `Nomor ${e.phoneMasked} ${NUMBER_EVENT_SOURCES[e.source] ?? e.source}`,
-      actor: e.actorName ?? `Perangkat ${e.deviceCode ?? "?"}`,
-      previousPhone: e.previousPhoneMasked,
-    })),
-  ].sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
+  const timeline = orderTimeline({ history: order.history, numberEvents: order.numberEvents, statusLabel: orderStatusLabel, actorLabel: (type) => ACTORS[type] });
 
   return (
     <div className="crm reports">
@@ -92,7 +68,7 @@ export default async function OrderDetailPage({
         <div>
           <h1>Pesanan {order.orderNo}</h1>
           <p className="admin-muted">
-            {order.storeName} · {channelLabel(order.channel)} · {ORDER_SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
+            {order.storeName} · {channelLabel(order.channel)} · {SOURCE_LABELS[order.source] ?? order.source} · tanggal usaha {businessDate}
           </p>
         </div>
         <span className="reports-badges">
@@ -269,13 +245,13 @@ export default async function OrderDetailPage({
 
           <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
             <header>
-              <h2>Riwayat status</h2>
+              <h2>Aktivitas pesanan</h2>
             </header>
-            {timelineItems.length === 0 ? (
-              <p className="admin-muted">Belum ada perubahan status yang tercatat.</p>
+            {timeline.length === 0 ? (
+              <p className="admin-muted">Belum ada aktivitas yang tercatat.</p>
             ) : (
               <ol className="crm-timeline">
-                {timelineItems.map((item) => (
+                {timeline.map((item) => (
                   <li key={item.id}>
                     <span className="crm-timeline-dot" aria-hidden="true" />
                     <span>

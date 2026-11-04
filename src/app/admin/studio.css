@@ -7306,18 +7306,8 @@ fieldset.studio-dish-tags {
     min-height: 48px;
   }
 
-  /* Merchant/toko switcher (#507, QA round 2): summary 42->48, rows 40->48 */
-  .admin-shell .studio-switcher > summary {
-    min-height: 48px;
-  }
-
-  .admin-shell .studio-switcher-panel ul a,
-  .admin-shell .studio-switcher-console {
-    min-height: 48px;
-  }
-
   .crm-section > header > a,
-  .studio-chip,
+  .admin-shell .studio-chip,
   .perf-stores td a,
   .perf-link {
     display: inline-flex;
