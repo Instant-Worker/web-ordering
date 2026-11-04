@@ -154,6 +154,10 @@ export const CONSENT_WHICH_REPLY = "Kami menemukan lebih dari satu struk. Sebut 
 export const consentThanksReply = (firstName: string, branch: string) =>
   `Terima kasih, ${firstName === "Kak" ? "Kak" : `Kak ${firstName}`}. Kakak akan menerima kabar dan promo dari ${branch}. Balas BERHENTI kapan saja untuk berhenti.`;
 
-/** A YA with no struk to answer: the list of BANTUAN under the design's opening line. */
+/** A YA after the 24 hours of its struk: the list of BANTUAN under the design's opening line. */
 export const consentExpiredReply = (mode: ReplyMode, o: ReplyOptions) =>
   `Kata YA hanya berlaku sampai 24 jam setelah struk. Ini yang bisa Kakak kirim:\n${helpReply(mode, o).split("\n").slice(1).join("\n")}`;
+
+/** A YA from a number that never received a struk asking: the design's opening line (PM CRM, 4 Nov), then the BANTUAN list of the merchant's mode. */
+export const consentNoStrukReply = (mode: ReplyMode, o: ReplyOptions) =>
+  `Kata YA hanya berlaku setelah Kakak menerima struk dari kami. Ini yang bisa Kakak kirim:\n${helpReply(mode, o).split("\n").slice(1).join("\n")}`;

@@ -306,7 +306,7 @@ interface EnqueueInput {
    * promo consent. Neither is a promo (no reward, no gain). `consentAsk` is recorded on the row so a YA
    * can be matched to the struk that asked.
    */
-  receiptLines?: { points?: boolean; consentAsk?: boolean };
+  receiptLines?: { check?: "points" | "stamps"; consentAsk?: boolean };
   /**
    * The voucher the guest's other message of the same "WhatsApp dan email" promo already carries: this
    * message shows that code instead of issuing a second one (#540, ADR-088).
@@ -437,9 +437,11 @@ export async function voidUnusedVouchers(db: CrmConn, merchantId: string, vouche
  */
 /** The two lines a struk may carry under its text, as the design writes them (teks-balasan-wa-crm, "YA"). */
 export const RECEIPT_POINTS_LINE = "Balas POIN untuk cek poin.";
+/** Stamp mode says STEMPEL instead, never both. PROVISIONAL text (PM CRM, 4 Nov) until the designer's official wording. */
+export const RECEIPT_STAMPS_LINE = "Balas STEMPEL untuk cek stempel.";
 export const receiptConsentLine = (branch: string) => `Mau terima kabar dari ${branch}? Balas YA.`;
-function withReceiptLines(body: string, lines: { points?: boolean; consentAsk?: boolean }, branch: string): string {
-  const added = [...(lines.points ? [RECEIPT_POINTS_LINE] : []), ...(lines.consentAsk ? [receiptConsentLine(branch)] : [])];
+function withReceiptLines(body: string, lines: { check?: "points" | "stamps"; consentAsk?: boolean }, branch: string): string {
+  const added = [...(lines.check ? [lines.check === "stamps" ? RECEIPT_STAMPS_LINE : RECEIPT_POINTS_LINE] : []), ...(lines.consentAsk ? [receiptConsentLine(branch)] : [])];
   return added.length ? `${body}\n${added.join("\n")}` : body;
 }
 
