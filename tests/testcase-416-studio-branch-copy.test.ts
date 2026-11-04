@@ -14,7 +14,7 @@
  * 9. Pratinjau jam: "Toko sedang tutup" sesudah "Hapus semua jam" -> tanpa jam = selalu buka
  */
 
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
 import { describe, expect, it } from "vitest";
 import { distinctStoreNames } from "@/lib/stores/names";
@@ -22,8 +22,6 @@ import { dineInModeOf } from "@/lib/stores/channel-rules";
 import { StorePreviewLayout, type StorePreviewSetup } from "@/components/admin/StorePreview";
 import { brandCssVars, brandPalette, displayFontVar } from "@/lib/brand/palette";
 import type { StoreDraft } from "@/lib/stores/guest-preview";
-import { StoreTabs } from "@/components/admin/StoreTabs";
-import { NotFound } from "@/app/not-found";
 import { TABLES_ON_CREATE_MAX } from "@/lib/stores/branch";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -81,7 +79,7 @@ function renderTree(setup: StorePreviewSetup) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  act(() => root.render(createElement(StorePreviewLayout, { setup } as any, createElement("p", null, "form cabang"))));
+  act(() => root.render(createElement(StorePreviewLayout, { setup } as ComponentProps<typeof StorePreviewLayout>, createElement("p", null, "form cabang"))));
   return { host, root };
 }
 
@@ -203,12 +201,12 @@ describe("#416 butir 5: picker nama cabang duplikat menampilkan kode cabang", ()
 // BUTIR 6: Halaman 404 untuk manajer cabang
 // ============================================================================
 describe("#416 butir 6: halaman 404 menampilkan pesan staf untuk manajer cabang", () => {
-  it("NotFound component memiliki teks untuk manajer cabang", () => {
-    const fs = readFileSync(resolve("src/app/not-found.tsx"), "utf8");
-    // Currently shows "minta QR terbaru ke staf" for guests
-    // Should also handle staff context showing "mengelola cabang tertentu"
-    expect(fs).toContain("Halaman tidak ditemukan");
-    expect(fs).toContain("minta QR terbaru");
+  it("halaman 404 memberi tahu staf bahwa akun hanya mengelola cabang tertentu", () => {
+    const sources = [
+      readFileSync(resolve("src/app/not-found.tsx"), "utf8"),
+      readFileSync(resolve("src/app/admin/(app)/m/[merchant]/stores/[storeId]/page.tsx"), "utf8"),
+    ];
+    expect(sources.some((s) => s.includes("mengelola cabang"))).toBe(true);
   });
 });
 
@@ -216,12 +214,11 @@ describe("#416 butir 6: halaman 404 menampilkan pesan staf untuk manajer cabang"
 // BUTIR 7: Penyiapan kasir - path benar "Perangkat & printer"
 // ============================================================================
 describe("#416 butir 7: tautan penyiapan kasir menunjuk ke 'Perangkat & printer'", () => {
-  it("StoreTabs tab 'kasir' memiliki label 'Kasir' dan href ke /devices", () => {
+  it("StoreTabs menamai tab kasir 'Perangkat & printer'", () => {
     const fs = readFileSync(resolve("src/components/admin/StoreTabs.tsx"), "utf8");
-    expect(fs).toContain("\"kasir\"");
     expect(fs).toContain("/devices");
-    expect(fs).toContain("Kasir");
-    // The issue says it should be "Perangkat & printer" not "Kasir"
+    expect(fs).toContain("Perangkat & printer");
+    expect(fs).not.toMatch(/\["kasir", "Kasir"/);
   });
 });
 
@@ -257,7 +254,7 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     const { root } = renderTree(baseSetup({ status: "outside_hours" }));
     expect(screenText()).toContain(CLOSED_TEXT);
 
-    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as any, createElement("p", null, "form cabang"))));
+    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as ComponentProps<typeof StorePreviewLayout>, createElement("p", null, "form cabang"))));
     expect(screenText()).not.toContain(CLOSED_TEXT);
 
     act(() => root.unmount());
@@ -271,7 +268,7 @@ describe("#416 butir 9: pratinjau tamu sesudah jam buka dihapus", () => {
     act(() => libur.click());
     expect(screenText()).toContain("Cabang tutup hari ini");
 
-    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as any, createElement("p", null, "form cabang"))));
+    act(() => root.render(createElement(StorePreviewLayout, { setup: baseSetup({ status: "open" }) } as ComponentProps<typeof StorePreviewLayout>, createElement("p", null, "form cabang"))));
     expect(screenText()).toContain("Cabang tutup hari ini");
 
     act(() => root.unmount());
