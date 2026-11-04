@@ -135,9 +135,9 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     english: (v) => `Sorry, ${v.branch} is closed right now.${v.opensAt ? ` We open at ${v.opensAt.replace(".", ":")} today,` : ""} so we cannot take an order yet.${v.menuUrl ? ` Menu: ${v.menuUrl}` : ""}`,
   },
   hargaberubah: {
-    santai: (v) => lines(`Ada perubahan harga: ${(v.changes ?? []).map((c) => `${c.name} sekarang ${waRupiah(c.now)} (tadi ${waRupiah(c.was)})`).join(", ")}. Total jadi ${total(v)}.`, "Betul? Balas *BENAR*, atau tulis yang mau diubah."),
-    formal: (v) => lines(`Terdapat perubahan harga: ${(v.changes ?? []).map((c) => `${c.name} kini ${waRupiah(c.now)} (sebelumnya ${waRupiah(c.was)})`).join(", ")}. Total menjadi ${total(v)}.`, "Jika sesuai, balas *BENAR*. Jika ada perubahan, silakan tulis."),
-    english: (v) => lines(`Price update: ${(v.changes ?? []).map((c) => `${c.name} is now ${waRupiah(c.now)} (was ${waRupiah(c.was)})`).join(", ")}. The total is now ${total(v)}.`, "Correct? Reply *BENAR* or *CONFIRM*, or tell me what to change."),
+    santai: (v) => lines((v.changes ?? []).length ? `Ada perubahan harga: ${v.changes!.map((c) => `${c.name} sekarang ${waRupiah(c.now)} (tadi ${waRupiah(c.was)})`).join(", ")}. Total jadi ${total(v)}.` : `Harga atau biaya berubah. Total jadi ${total(v)}.`, "Betul? Balas *BENAR*, atau tulis yang mau diubah."),
+    formal: (v) => lines((v.changes ?? []).length ? `Terdapat perubahan harga: ${v.changes!.map((c) => `${c.name} kini ${waRupiah(c.now)} (sebelumnya ${waRupiah(c.was)})`).join(", ")}. Total menjadi ${total(v)}.` : `Harga atau biaya berubah. Total menjadi ${total(v)}.`, "Jika sesuai, balas *BENAR*. Jika ada perubahan, silakan tulis."),
+    english: (v) => lines((v.changes ?? []).length ? `Price update: ${v.changes!.map((c) => `${c.name} is now ${waRupiah(c.now)} (was ${waRupiah(c.was)})`).join(", ")}. The total is now ${total(v)}.` : `Prices or fees changed. The total is now ${total(v)}.`, "Correct? Reply *BENAR* or *CONFIRM*, or tell me what to change."),
   },
   terbuka: {
     santai: () => "Pesanan yang tadi belum dibayar. Mau ganti pesanan yang tadi atau tambah? Balas *GANTI*, *TAMBAH*, atau *BATAL*.",

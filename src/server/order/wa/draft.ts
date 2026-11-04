@@ -488,7 +488,7 @@ export async function holdWaLines(db: Kysely<DB>, draft: WaDraft, lines: GuestIt
   }
   const saved = await db
     .updateTable("wa_order_drafts")
-    .set({ lines: JSON.stringify(lines), status: "awaiting_choice", version: sql`version + 1`, shown_total: null, quote_hash: null, expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS), updated_at: now })
+    .set({ lines: JSON.stringify(lines), status: "awaiting_choice", version: sql`version + 1`, shown_total: null, shown_lines: null, quote_hash: null, expires_at: new Date(now.getTime() + WA_DRAFT_TTL_MS), updated_at: now })
     .where("id", "=", draft.id)
     .where("merchant_id", "=", draft.merchantId)
     .where("status", "in", [...OPEN])

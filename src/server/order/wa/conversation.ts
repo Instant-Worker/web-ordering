@@ -276,6 +276,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const promptNext = (): void => {
     if (conv.awaiting === "channel") say("sapa");
     else if (conv.awaiting === "name") say("nama");
+    else if (conv.awaiting === "add") say("tambah");
+    else if (conv.awaiting === "choice") say("terbuka");
     else say("ganti");
   };
 

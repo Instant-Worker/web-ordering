@@ -92,6 +92,13 @@ describe("the words of the conversation", () => {
     expect(waText("hargaberubah", "santai", { ...vars, total: 90_000, changes: [{ name: "Kopi Susu Gula Aren", was: 28_000, now: 29_000 }] })).toBe(
       "Ada perubahan harga: Kopi Susu Gula Aren sekarang Rp29.000 (tadi Rp28.000). Total jadi *Rp90.000*.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.",
     );
+    for (const tone of ["santai", "formal", "english"] as const) {
+      const text = waText("hargaberubah", tone, { ...vars, total: 90_000, changes: [] });
+      expect(text).toContain("*Rp90.000*");
+      expect(text).not.toContain("undefined");
+      expect(text).not.toMatch(/: \./);
+    }
+    expect(waText("hargaberubah", "santai", { ...vars, total: 90_000, changes: [] })).toContain("Harga atau biaya berubah. Total jadi *Rp90.000*.");
     expect(waText("stafkosong", "santai", { branch: "x", phone: "021-555-0142" })).toBe("Saat ini kami belum bisa menyambungkan ke staf. Silakan hubungi cabang di 021-555-0142.");
   });
 
@@ -606,6 +613,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       await talk(number, "BENAR");
       await talk(number, "ambil sendiri. 2x Roti");
       expect((await draftOf(number))?.status).toBe("awaiting_choice");
+      expect((await draftOf(number))?.shown_lines).toBeNull();
       await expect(
         db.insertInto("wa_order_drafts").values({ merchant_id: MERCHANT, store_id: STORE, peer: number, order_channel: "takeaway", expires_at: new Date(clock + 3_600_000) }).execute(),
       ).rejects.toThrow(/wa_order_drafts_open/);
