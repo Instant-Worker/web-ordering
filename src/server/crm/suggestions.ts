@@ -105,6 +105,22 @@ export async function orderValueStats(db: CrmConn, merchantId: string, now: Date
 // Counted in ./audience, shared with createQuickPromo and the promo screen (QA re-smoke of #511, R4).
 export { promoAudience, type AudienceOptions } from "./audience";
 
+/**
+ * Who a suggestion reaches when it goes by "WhatsApp dan email" (#737, ADR-093): people once, with the seed
+ * and cap the send will use, and how many of them each channel carries. The suggestion's own `audience` is
+ * WhatsApp's.
+ */
+export async function suggestionBothReach(db: CrmConn, merchantId: string, suggestion: Suggestion, now: Date) {
+  const counted = await promoAudience(db, merchantId, suggestion.rules, now, {
+    purpose: "marketing",
+    channel: "both",
+    capDays: await promoCapDays(db, merchantId),
+    holdoutPercent: suggestion.holdoutPercent,
+    seed: suggestion.holdoutSeed,
+  });
+  return { audience: counted.audience, whatsapp: counted.byChannel?.whatsapp ?? 0, email: counted.byChannel?.email ?? 0 };
+}
+
 // ---------------------------------------------------------------- Preparing and listing
 
 export interface Suggestion {
@@ -306,7 +322,7 @@ export async function dismissSuggestion(db: CrmConn, merchantId: string, id: str
 export async function sendSuggestion(
   db: CrmConn,
   merchantId: string,
-  input: { suggestionId: string; creationKey: string; templateId: string; name: string },
+  input: { suggestionId: string; creationKey: string; templateId: string; name: string; emailTemplateId?: string | null },
   createdBy: string | null,
   now = new Date(),
 ): Promise<{ campaignId: string; created: boolean }> {
@@ -332,6 +348,7 @@ export async function sendSuggestion(
         name: input.name,
         rules: suggestion.rules,
         templateId: input.templateId,
+        emailTemplateId: input.emailTemplateId ?? null,
         reward: { kind: "amount", amount: suggestion.reward.amount, minSpend: suggestion.reward.minSpend },
         rewardValidDays: suggestion.reward.validDays,
         holdoutPercent: suggestion.holdoutPercent,

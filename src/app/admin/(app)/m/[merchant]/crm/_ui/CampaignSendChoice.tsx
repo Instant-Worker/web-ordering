@@ -19,9 +19,15 @@ export function CampaignSendChoice({
   offChannels: readonly string[];
 }) {
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? "");
+  const [emailTemplateId, setEmailTemplateId] = useState("");
   const [when, setWhen] = useState("draft");
   const channel = templates.find((t) => t.id === templateId)?.channel ?? "";
-  const off = offChannels.includes(channel);
+  // "WhatsApp dan email" (#737, ADR-093): a WhatsApp text plus one of the merchant's email promo texts.
+  const emailTemplates = templates.filter((t) => t.channel === "email");
+  const both = channel === "whatsapp" && emailTemplateId !== "";
+  // The channel that cannot send, if any: with both, either one stops "Sekarang" and "Jadwalkan".
+  const offChannel = [channel, ...(both ? ["email"] : [])].find((c) => offChannels.includes(c)) ?? "";
+  const off = offChannel !== "";
   const chosen = off ? "draft" : when;
   return (
     <>
@@ -36,7 +42,25 @@ export function CampaignSendChoice({
             ))}
           </select>
         </label>
+        {channel === "whatsapp" && emailTemplates.length > 0 && (
+          <label>
+            <span>Kirim juga lewat email</span>
+            <select name="emailTemplateId" value={emailTemplateId} onChange={(e) => setEmailTemplateId(e.target.value)}>
+              <option value="">Tidak, WhatsApp saja</option>
+              {emailTemplates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
+      {both && (
+        <p className="admin-muted">
+          Pelanggan dinilai per kanal: yang setuju kedua kanal dapat dua pesan dengan kode voucher yang sama, yang setuju satu kanal dapat kanal itu saja. Dihitung satu promo untuk batas promo.
+        </p>
+      )}
       <fieldset className="crm-choices" aria-describedby={off ? "campaign-sender-off" : undefined}>
         <legend>Kirim</legend>
         <label>
@@ -54,7 +78,7 @@ export function CampaignSendChoice({
       </fieldset>
       {off && (
         <p id="campaign-sender-off" className="admin-muted">
-          {promoSenderOffText(channel)}
+          {promoSenderOffText(offChannel)}
         </p>
       )}
     </>

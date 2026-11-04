@@ -1,8 +1,8 @@
 # Order lewat WhatsApp dengan agen AI: draf pesanan, validasi server, handoff staf, kuota, dan nomor per merchant (Refs #745)
 
-Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Belum ada kode. ADR: **ADR-090**.
+Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Kode: bagian (a) sudah dikerjakan (PR #807, Refs #764); bagian b sampai e belum. ADR: **ADR-090**.
 
-**Nomor yang dipakai (dicek 3 Nov 2026 di `origin/main`, PR terbuka #758, #760, #761, dan semua cabang `feat/fase2-*`).** `origin/main` (18073b37) berhenti di migrasi 0111 dan ADR-088. `feat/fase2-rekonsiliasi-a` (#758) membawa 0112 dan ADR-089, `feat/fase2-rekonsiliasi-b` menambah 0113. `feat/fase2-crm-wa-a` (#761) membawa 0114, 0115 dan ADR-091; rencana CRM menjatah 0114 sampai 0121. ADR-090 belum ada di cabang mana pun dan memang dicadangkan untuk pekerjaan ini. Rencana ini memakai **ADR-090** dan migrasi **0122 ke atas** (indikatif). Tidak ada issue untuk order WhatsApp; PR ini mengacu #745 karena router-nya dipakai bersama. Tiap PR kode memeriksa ulang `origin/main` dan PR terbuka sebelum memilih nomor. Ketiga ADR menambah baris di ujung `docs/DECISIONS.md`, jadi PR yang masuk belakangan akan konflik di sana; selesaikan dengan menyimpan kedua entri.
+**Nomor yang dipakai (dicek 3 Nov 2026 di `origin/main`, PR #758, #760, #761 yang sudah merge, PR terbuka #778 dan #790, dan semua cabang `feat/fase2-*`).** Saat rencana ini ditulis `origin/main` (18073b37) berhenti di migrasi 0111 dan ADR-088; per 3 Nov 2026 main ada di migrasi 0118 dan ADR-092. #758 membawa 0112 dan ADR-089, `feat/fase2-rekonsiliasi-b` menambah 0113, #761 membawa 0114, 0115 dan ADR-091; CRM lewat WhatsApp memakai 0114, 0115 (#761), 0116 (#765), 0117, 0118 (#769), 0119 (#790), dan mencadangkan 0120 sampai 0124. ADR-090 dicadangkan untuk pekerjaan ini dan sudah masuk main lewat #763. Rencana ini memakai **ADR-090** dan migrasi **0129 ke atas** (indikatif; keputusan 3 Nov 2026: 0120 sampai 0124 dicadangkan untuk CRM lewat WhatsApp bagian d dan e, 0128 sudah dipakai #778). Tidak ada issue untuk order WhatsApp; PR ini mengacu #745 karena router-nya dipakai bersama. Tiap PR kode memeriksa ulang `origin/main` dan PR terbuka sebelum memilih nomor. Ketiga ADR menambah baris di ujung `docs/DECISIONS.md`, jadi PR yang masuk belakangan akan konflik di sana; selesaikan dengan menyimpan kedua entri.
 
 ## Problem
 
@@ -44,7 +44,7 @@ Bukti dari `origin/main` kecuali disebut lain.
 
 ## Desain (Figcraft)
 
-Semua desain dibuat di Figcraft: https://figcraft.instantserver.dev/ (instruksi owner 3 Nov 2026; dikelola lewat agen Hermes). Link per layar (pengaturan WhatsApp, kartu "Tamu minta staf", layar Nomor WhatsApp, daftar siap-pakai) menyusul dari desainer dan ditambahkan di sini begitu ada. Teks balasan WA tetap bersumber dari `teks-balasan-wa.md`.
+Semua desain dibuat di Figcraft: https://figcraft.instantserver.dev/ (instruksi owner 3 Nov 2026; dikelola lewat agen Hermes). Tautan hanya-lihat per halaman kanvas ada di `/mnt/project-files/servana-design/figcraft-tautan.md` (memuat token, jangan disalin ke GitHub atau chat). Halaman yang relevan: "Fase 2" dan "Email & WA" (cari frame pengaturan WhatsApp, kartu "Tamu minta staf", layar Nomor WhatsApp, daftar siap-pakai); bila frame tertentu belum ada, ia ditambahkan desainer di halaman itu. Teks balasan WA tetap bersumber dari `teks-balasan-wa.md`.
 
 ## Lampiran: sumber di luar repo dan kriteria terima
 
@@ -203,11 +203,11 @@ Indikatif; PR kode memilih nomor bebas pertama setelah memeriksa ulang `origin/m
 
 | Bagian | Nomor | Isi |
 |---|---|---|
-| a | 0122, 0123 | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
-| b | 0124 | `wa_order_settings`; `wa_order_conversations`; `wa_order_messages`; `wa_staff_contacts`; antrean pekerjaan percakapan (kolom `run_after`, `claimed_at`, `attempts` pada `wa_order_messages` atau tabel kecil `wa_order_jobs`, diputuskan di PR). |
-| c | 0125 | `wa_ai_quota`, `wa_ai_quota_events`. |
-| d | 0126 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |
-| e | 0127 | Kolom status tampilan pada `whatsapp_channels` bila yang ada tidak cukup untuk tujuh status; tabel catatan daftar siap-pakai tidak diperlukan (dihitung dari data). |
+| a | 0129, 0130 | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
+| b | 0131 | `wa_order_settings`; `wa_order_conversations`; `wa_order_messages`; `wa_staff_contacts`; antrean pekerjaan percakapan (kolom `run_after`, `claimed_at`, `attempts` pada `wa_order_messages` atau tabel kecil `wa_order_jobs`, diputuskan di PR). |
+| c | 0132 | `wa_ai_quota`, `wa_ai_quota_events`. |
+| d | 0133 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |
+| e | 0134 | Kolom status tampilan pada `whatsapp_channels` bila yang ada tidak cukup untuk tujuh status; tabel catatan daftar siap-pakai tidak diperlukan (dihitung dari data). |
 
 `wa_order_drafts`: `id`, `merchant_id`, `store_id`, `channel_id` (saluran tempat tamu menulis), `peer` (E.164), `order_channel` (`takeaway`/`dine_in`), `customer_name`, `lines jsonb` (id menu, id opsi, jumlah, catatan; tanpa harga), `status` (`collecting`, `awaiting_choice`, `awaiting_confirm`, `placed`, `replaced`, `cancelled`, `expired`), `version int`, `shown_total int` dan `quote_hash` (yang terakhir dibaca tamu), `order_id uuid` (setelah `placed`), `replaces_order_id uuid`, `ai_turns int`, `expires_at`, `created_at`, `updated_at`. Unik parsial `(merchant_id, store_id, peer)` untuk status terbuka. FK komposit ke `stores(merchant_id, id)`.
 

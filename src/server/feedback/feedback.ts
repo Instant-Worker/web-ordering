@@ -2,9 +2,12 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { maskStaffEmail, maskStaffPhone, normalizeEmail, type ContactView } from "@/server/crm/contact";
+import { crmDb } from "@/server/crm/db";
+import { planReviewInvite } from "@/server/crm/review-invite";
 import type { StoreScope } from "@/server/crm/scope";
 import type { DB } from "@/server/db/types";
 import { csvLine } from "@/server/reports/csv";
+import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
  * Guest feedback after an order (ADR-041). The guest's status link (the order id) is the only key,
@@ -136,7 +139,7 @@ async function findGuestOrder(db: Kysely<DB>, merchantSlug: string, orderId: str
     .where("m.status", "=", "active")
     .where("m.deleted_at", "is", null)
     .where("o.id", "=", orderId)
-    .where("o.source", "in", ["web", "qr_table"])
+    .where("o.source", "in", ["web", "qr_table", "whatsapp"])
     .executeTakeFirst();
 }
 
@@ -194,6 +197,12 @@ export async function submitGuestFeedback(
     .returning("id")
     .executeTakeFirst();
   if (!saved) throw new FeedbackError("Penilaian untuk pesanan ini sudah terkirim.", "already_submitted");
+  // The Google review invite (#406, ADR-094) is decided later by the CRM clock; a failure here never costs the guest their rating.
+  try {
+    await planReviewInvite(crmDb(db), { merchantId: order.merchant_id, storeId: order.store_id, orderId: order.id, rating: input.rating, now });
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { step: "review_invite_plan", merchant_id: order.merchant_id } });
+  }
   return stateOf(settings, order.status, input.rating);
 }
 

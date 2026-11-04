@@ -2,13 +2,13 @@ import { normalizeMobilePhone } from "@/lib/contact";
 
 export type ReceiptOutcome = "queued" | "already_sent" | "unavailable" | "table_bill" | "failed";
 
-/** \"+628****7890\" → \"0812-3456-7890\", how a cashier reads a number back to the guest. */
+/** "+6281234567890" → "0812-3456-7890", how a cashier reads a number back to the guest. */
 export function nationalPhone(phone: string): string {
   if (!phone.startsWith("+62")) return phone;
   return `0${phone.slice(3)}`.replace(/^(\d{4})(\d{4})(\d+)$/, "$1-$2-$3");
 }
 
-/** What the field starts with: the cart's number as the cashier reads it, not \"+62…\" (#595). */
+/** What the field starts with: the cart's number as the cashier reads it, not "+62…" (#595). */
 export const receiptFieldStart = (phone: string | null) => (phone ? nationalPhone(phone) : "");
 
 /**
@@ -21,19 +21,8 @@ const OUTCOME_NOTE: Record<ReceiptOutcome, (shown: string, available: boolean) =
   unavailable: (_phone, available) =>
     available ? "Struk tidak bisa dikirim ke nomor ini. Nomor tetap dicatat untuk poin." : "Nomor dicatat untuk poin. Struk WA belum aktif.",
   // The server's fault, not the number's: Kirim stays on for another try.
-  table_bill: () => "Struk untuk pesanan di bill meja belum tersedia. Nomor tetap dicatat untuk poin.",
+  table_bill: () => "Pesanan di bill meja tidak dikirimi struk dari sini. Struk bill dikirim ke nomor yang diisi tamu di meja, setelah bill lunas. Nomor tetap dicatat untuk poin.",
   failed: () => "Struk belum bisa dikirim, coba lagi. Nomor tetap dicatat untuk poin.",
-};
-
-/** Refusal reasons from the server (invalid_state with details.reason) mapped to the app's own texts (#603). */
-export type ReceiptRefusalReason = "test_order" | "not_paid" | "refunded" | "cancelled" | "expired";
-
-export const REFUSAL_NOTE: Record<ReceiptRefusalReason, string> = {
-  test_order: "Pesanan uji tidak mengirim struk.",
-  not_paid: "Struk dikirim setelah pesanan lunas.",
-  refunded: "Pesanan sudah di-refund, struk tidak dikirim.",
-  cancelled: "Pesanan dibatalkan, struk tidak dikirim.",
-  expired: "Pesanan kedaluwarsa, struk tidak dikirim.",
 };
 
 /**
@@ -70,15 +59,4 @@ export function receiptField(input: { typed: string; available: boolean; online:
 export function orderPhoneReceipt(input: { masked: string; available: boolean; online: boolean; outcome?: ReceiptOutcome }) {
   const note = input.outcome ? OUTCOME_NOTE[input.outcome](input.masked, input.available) : !input.online ? "Perlu internet untuk kirim struk." : null;
   return { note, disabled: !input.available || !input.online || (input.outcome !== undefined && input.outcome !== "failed") };
-}
-
-/**
- * Maps a server refusal (invalid_state error with details.reason) to the app's own text.
- * Returns null if the error is not a known receipt refusal.
- */
-export function refusalNote(error: { code: string; details?: Record<string, unknown> }): string | null {
-  if (error.code !== "invalid_state") return null;
-  const reason = error.details?.reason;
-  if (typeof reason !== "string") return null;
-  return REFUSAL_NOTE[reason as ReceiptRefusalReason] ?? null;
 }

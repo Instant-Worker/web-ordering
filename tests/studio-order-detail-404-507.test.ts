@@ -57,12 +57,20 @@ describe.skipIf(!testDatabaseUrl)("a Studio order detail that does not exist (#5
     expect((await get("/admin/m/kedai-qa-satu/orders/00000000-0000-0000-0000-000000000000")).status).toBe(404);
   });
 
+  it("says so in words with a way back, not a blank page", async () => {
+    const res = await get("/admin/m/kedai-qa-satu/orders/does-not-exist");
+    const html = await res.text();
+    expect(res.headers.get("content-type")).toContain("text/html");
+    expect(html).toContain("Pesanan tidak ditemukan");
+    expect(html).toContain("/admin/m/kedai-qa-satu/orders\"");
+  });
+
   it("still opens a real order, so the fix cannot lock the owner out of a page that exists", async () => {
     expect((await get(`/admin/m/kedai-qa-satu/orders/${existing}`)).status).toBe(200);
   });
 
-  it("leaves the order list and the rest of Studio alone, so nothing else changed", async () => {
-    for (const path of ["/admin/m/kedai-qa-satu/orders", "/admin/m/kedai-qa-satu/sales", "/admin/m/kedai-qa-satu"]) {
+  it("leaves the order list, the CSV export and the rest of Studio alone, so nothing else changed", async () => {
+    for (const path of ["/admin/m/kedai-qa-satu/orders", "/admin/m/kedai-qa-satu/orders/export?from=2026-11-01&to=2026-11-03", "/admin/m/kedai-qa-satu/sales", "/admin/m/kedai-qa-satu"]) {
       expect((await get(path)).status, path).toBe(200);
     }
   });

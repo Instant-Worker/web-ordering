@@ -1,5 +1,7 @@
 import "server-only";
 import sharp from "sharp";
+import { packRaster, RASTER_MAX_WIDTH } from "@/lib/printing/raster";
+import { fromBase64 } from "@/lib/printing/escpos";
 
 /**
  * Prepares a merchant's own brand images. Nothing is redrawn: the logo keeps its transparency and is
@@ -42,34 +44,38 @@ export async function readFormat(input: Uint8Array): Promise<string> {
   return format;
 }
 
-/** Otsu's method for automatic threshold selection on 8-bit greyscale images. */
-function otsuThreshold(data: Uint8Array): number {
-  const hist = new Array(256).fill(0);
-  for (let i = 0; i < data.length; i++) hist[data[i]]++;
-  const total = data.length;
-  let sum = 0;
-  for (let i = 0; i < 256; i++) sum += i * hist[i];
-
-  let sumB = 0;
-  let wB = 0;
-  let maxVar = 0;
-  let threshold = 128; // fallback
-
-  for (let t = 0; t < 256; t++) {
-    wB += hist[t];
-    if (wB === 0) continue;
-    const wF = total - wB;
-    if (wF === 0) break;
-    sumB += t * hist[t];
-    const mB = sumB / wB;
-    const mF = (sum - sumB) / wF;
-    const varBetween = wB * wF * (mB - mF) ** 2;
-    if (varBetween > maxVar) {
-      maxVar = varBetween;
-      threshold = t;
+/** Unpacks 1-bit raster (MSB first) to 8-bit greyscale (0 or 255). */
+function unpackRaster(bytes: Uint8Array, width: number, height: number): Uint8Array {
+  const rowBytes = width / 8;
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const byteIdx = y * rowBytes + (x >> 3);
+      const bit = 7 - (x & 7);
+      out[y * width + x] = (bytes[byteIdx] & (1 << bit)) ? 0 : 255;
     }
   }
-  return threshold;
+  return out;
+}
+
+/** Converts image to a 1-bit bitmap using Floyd–Steinberg dithering, returns 2-colour palette PNG. */
+async function toReceiptBitmap(input: Uint8Array): Promise<{ data: Buffer; info: { width: number; height: number } }> {
+  const image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .trim({ threshold: 12 })
+    .resize(RASTER_MAX_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
+    .greyscale()
+    .raw();
+  const { data, info } = await image.toBuffer({ resolveWithObject: true });
+  const grey = info.channels === 1 ? new Uint8Array(data) : Uint8Array.from({ length: info.width * info.height }, (_, i) => data[i * info.channels]);
+  const raster = packRaster(grey, info.width, info.height, "dither");
+  const packed = fromBase64(raster.data);
+  const unpacked = unpackRaster(packed, raster.width, raster.height);
+  const png = await sharp(unpacked, { raw: { width: raster.width, height: raster.height, channels: 1 } })
+    .png({ palette: true, colours: 2, compressionLevel: 9 })
+    .toBuffer({ resolveWithObject: true });
+  return { data: png.data, info: { width: png.info.width, height: png.info.height } };
 }
 
 export async function processBrandImage(input: Uint8Array, kind: BrandImageKind): Promise<ProcessedBrandImage> {
@@ -77,27 +83,7 @@ export async function processBrandImage(input: Uint8Array, kind: BrandImageKind)
   try {
     const base = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
     if (kind === "receipt") {
-      // First pass: flatten, gentle trim (only pure white edges), resize, greyscale
-      const greyscale = await base
-        .flatten({ background: "#ffffff" })
-        .trim({ threshold: 255 }) // only remove pure white margins, keep background for contrast
-        .resize(RECEIPT_LOGO_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
-        .greyscale()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-
-      // Compute adaptive threshold via Otsu
-      const threshold = otsuThreshold(greyscale.data);
-
-      // Second pass: apply the computed threshold
-      const { data, info } = await base
-        .flatten({ background: "#ffffff" })
-        .trim({ threshold: 255 })
-        .resize(RECEIPT_LOGO_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
-        .greyscale()
-        .threshold(threshold)
-        .png({ palette: true, colours: 2, compressionLevel: 9 })
-        .toBuffer({ resolveWithObject: true });
+      const { data, info } = await toReceiptBitmap(input);
       return { body: new Uint8Array(data), contentType: "image/png", extension: "png", width: info.width, height: info.height };
     }
     let image = base;

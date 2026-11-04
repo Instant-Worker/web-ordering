@@ -11,6 +11,7 @@ export const INBOUND_RETENTION_DAYS = 90;
 
 /**
  * Retention for inbound WhatsApp events (ADR-065), run from the CRM tick:
+ * - an expired chat state (the list a keyword opened) is deleted;
  * - an event that changed nothing is deleted after 90 days;
  * - an activation keeps its consent record (number, merchant, recipient, when, and the provider's
  *   message id) but loses the raw body after 90 days;
@@ -19,6 +20,14 @@ export const INBOUND_RETENTION_DAYS = 90;
  */
 export async function pruneInboundEvents(db: Kysely<DB>, now = new Date()): Promise<{ deleted: number; trimmed: number }> {
   const cutoff = new Date(now.getTime() - INBOUND_RETENTION_DAYS * 86_400_000);
+  // An open question to a guest (a numbered list) lives 10 minutes; it holds a number, so it goes as soon as it ends (ADR-091).
+  await db.deleteFrom("whatsapp_chat_states").where("expires_at", "<", now).execute();
+  // A redeem code (ADR-091 part d1) is kept 7 days after it ended (used, replaced or lapsed) so a shift's claims stay checkable; a live one is never deleted.
+  const codeCutoff = new Date(now.getTime() - 7 * 86_400_000);
+  await db
+    .deleteFrom("crm_wa_redeem_codes")
+    .where((eb) => eb.or([eb("used_at", "<", codeCutoff), eb("cancelled_at", "<", codeCutoff), eb.and([eb("used_at", "is", null), eb("cancelled_at", "is", null), eb("expires_at", "<", codeCutoff)])]))
+    .execute();
   const unused = await db.deleteFrom("whatsapp_inbound_events").where("outcome", "<>", "activated").where("received_at", "<", cutoff).executeTakeFirst();
   const stopped = await db
     .deleteFrom("whatsapp_inbound_events as e")

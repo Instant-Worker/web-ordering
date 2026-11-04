@@ -167,13 +167,14 @@ describe("Pelanggan on the pay sheet", () => {
     expect(host.textContent).toContain(`Dipakai di pesanan ini · −${rupiah(10_000)}`);
     expect(calls.map((c) => `${c.method} ${c.path.split("?")[0]}`)).toEqual([
       "GET customers/lookup",
+      "GET customers/wa-code",
       `POST orders/${ORDER}/member/code`,
       `POST orders/${ORDER}/member/verify`,
       `POST orders/${ORDER}/member-voucher`,
       `GET orders/${ORDER}/member`,
     ]);
-    expect(calls[2].body).toEqual({ phone: "0812 3456 7890", code: "123456" });
-    expect(calls[3].body).toEqual({ code: "KOPI10" });
+    expect(calls[3].body).toEqual({ phone: "0812 3456 7890", code: "123456" });
+    expect(calls[4].body).toEqual({ code: "KOPI10" });
   });
 
   it("takes the member QR from a scanner (Enter) with no number typed: 2 taps to a voucher", async () => {
@@ -762,5 +763,22 @@ describe("Pelanggan on the pay sheet", () => {
     await tap("Hapus voucher Potongan kopi");
     expect(calls.find((c) => c.method === "DELETE")?.path).toBe(`orders/${ROUND}/discounts/d-b`);
     expect(onOrder).toHaveBeenCalledWith({ outstanding: 240_000 });
+  });
+
+  it("clears the 'Tukar dipakai' note when the number changes, so it never sits on the next guest", async () => {
+    const { api } = fakeApi({
+      "GET customers/lookup": () => ({ state: "member", phone: "+62 812-****-7890", name: "Ran***", tier: null, mode: "points" }),
+      "GET customers/wa-code": () => ({ state: "code", reward: "Gratis Kopi", pointsCost: 50, expiresAt: new Date(Date.now() + 600_000).toISOString(), expired: false, serverNow: new Date().toISOString() }),
+      [`POST orders/${ORDER}/customer-phone`]: () => ({ orderId: ORDER, phone: "+62 812-****-7890" }),
+      [`POST orders/${ORDER}/wa-code`]: () => ({ outstanding: 30_000, pointsSpent: 50 }),
+      [`GET orders/${ORDER}/member`]: () => ({ verified: false, phone: null, applied: null }),
+    });
+    render(api, { orderId: ORDER });
+    await tap("Cari");
+    type("Kode tukar dari tamu (8 huruf atau angka)", "KOPI7Q2X");
+    await tap("Pakai tukar ini");
+    expect(host.textContent).toContain("Tukar dipakai.");
+    type("No. HP pelanggan", "0812 3456 0000");
+    expect(host.textContent).not.toContain("Tukar dipakai.");
   });
 });

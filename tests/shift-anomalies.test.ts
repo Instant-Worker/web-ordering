@@ -145,11 +145,11 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     return row.id;
   }
 
-  async function discount(orderId: string, amount: number, appliedBy: string | null, promotion = false) {
+  async function discount(orderId: string, amount: number, appliedBy: string | null, promotion = false, approvalId: string | null = null) {
     const promo = promotion
       ? (await db.insertInto("promotions").values({ merchant_id: a.merchant, name: "Promo pagi", type: "percent", value: 10 }).returning("id").executeTakeFirst())?.id
       : null;
-    await db.insertInto("order_discounts").values({ order_id: orderId, name: promotion ? "Promo pagi" : "Diskon manual", amount, applied_by: appliedBy, promotion_id: promo ?? null, reason: "Teman owner" }).execute();
+    await db.insertInto("order_discounts").values({ order_id: orderId, name: promotion ? "Promo pagi" : "Diskon manual", amount, applied_by: appliedBy, promotion_id: promo ?? null, reason: "Teman owner", approval_id: approvalId }).execute();
   }
 
   const device = (id: string, storeId: string, merchantId: string): CounterDevice => ({
@@ -646,6 +646,53 @@ describe.skipIf(!testDatabaseUrl)("cashier shift anomalies against PostgreSQL", 
     expect(row.metrics).toMatchObject({ voucherDoubleUseCount: 1, voucherDoubleUseValue: 10_000, voidInWindowCount: 2, voidInWindowValue: 120_000, voidAfterPrintCount: 0 });
     expect((row.reasons as { signal: string }[]).map((r) => r.signal)).toContain("voucher_double_use");
     expect(row.flagged).toBe(true);
+  });
+
+  it("weighs a manual discount a manager approved with a PIN at half, and still counts it (#158)", async () => {
+    // QA case for #158: the same Rp200.000 manual discount on two shifts of one branch, one of them
+    // approved on the device. The stored numbers and the score must tell them apart.
+    const date = "2026-10-20";
+    const kopi = a.dishes[0];
+    const approved = await shift(a.blokm, a.deviceBlokm, cashiers.Dewi, date, 8);
+    const approvedOrder = await order(a.blokm, approved, date, cashiers.Dewi, [{ dish: kopi, qty: 10 }], { minute: 30 });
+    const approval = await db
+      .insertInto("manager_approvals")
+      .values({
+        merchant_id: a.merchant,
+        store_id: a.blokm,
+        device_id: a.deviceBlokm,
+        action: "discount",
+        order_id: approvedOrder,
+        payload: { amount: 200_000 },
+        reason: "Teman owner",
+        requested_by: cashiers.Dewi,
+        approved_by: a.made,
+        created_at: new Date(`${date}T08:40:00+07:00`),
+        expires_at: new Date(`${date}T08:45:00+07:00`),
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    await discount(approvedOrder, 200_000, cashiers.Dewi, false, approval.id);
+
+    const plain = await shift(a.blokm, a.deviceBlokm, cashiers.Sari, date, 16);
+    const plainOrder = await order(a.blokm, plain, date, cashiers.Sari, [{ dish: kopi, qty: 10 }], { minute: 30 });
+    await discount(plainOrder, 200_000, cashiers.Sari);
+
+    expect(await scoreShifts(db, a.merchant, [approved.id, plain.id])).toBe(2);
+    const rows = await db.selectFrom("shift_anomalies").select(["shift_id", "metrics", "reasons", "flagged"]).where("shift_id", "in", [approved.id, plain.id]).execute();
+    const approvedRow = rows.find((r) => r.shift_id === approved.id)!;
+    const plainRow = rows.find((r) => r.shift_id === plain.id)!;
+
+    // The approval on the discount is what the score reads: the whole rupiah, and the part let through.
+    expect(approvedRow.metrics).toMatchObject({ manualDiscountCount: 1, manualDiscountValue: 200_000, manualDiscountApprovedValue: 200_000 });
+    expect(plainRow.metrics).toMatchObject({ manualDiscountCount: 1, manualDiscountValue: 200_000, manualDiscountApprovedValue: 0 });
+
+    // Half of it (Rp100.000) is under the Rp150.000 a branch with no history is judged by; the same
+    // discount with no approval is flagged in full.
+    expect(approvedRow.flagged).toBe(false);
+    expect((approvedRow.reasons as { signal: string }[]).map((r) => r.signal)).not.toContain("manual_discount");
+    expect(plainRow.flagged).toBe(true);
+    expect((plainRow.reasons as { signal: string }[]).map((r) => r.signal)).toContain("manual_discount");
   });
 
   it("never fails the shift close: a scoring error rolls back to its savepoint and the transaction goes on", async () => {
