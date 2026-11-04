@@ -31,6 +31,7 @@ import {
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
+import { saveReviewSettings } from "@/server/crm/review-invite";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
 import { configuredSender, whatsAppProvider } from "@/server/crm/providers";
@@ -195,6 +196,20 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
   return run("feedback_settings_saved", slug, "crm.write", async ({ merchantId, storeScope }) => {
     requireAllStores(storeScope, "pengaturan penilaian tamu");
     await saveFeedbackSettings(getDb(), merchantId, { enabled: checked(formData, "isEnabled"), reviewUrl: parseReviewUrl(text(formData, "reviewUrl")) });
+  });
+}
+
+/**
+ * The "Ulasan Google" card (#406, ADR-094): the switch, who is invited, and one review link per branch.
+ * Owner-level like the other settings that apply to every store; the server checks each link again.
+ */
+export async function saveReviewInviteSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) throw new InputError("Hanya owner yang bisa mengatur ajakan ulasan Google.");
+    requireAllStores(storeScope, "ajakan ulasan Google");
+    const stores = await loadStoreNames(getDb(), merchantId);
+    const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
+    await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links }, new Set(stores.keys()));
   });
 }
 

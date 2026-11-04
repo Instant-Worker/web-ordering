@@ -186,6 +186,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `automation_saved`, `automation_toggled`
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
+- `review_invite_settings_saved` (Ulasan Google card: switch, who is invited, review link per branch; #406, ADR-094)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
 - `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)

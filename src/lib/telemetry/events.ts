@@ -207,7 +207,7 @@ export const CRM_ACTIONS = [
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
-  "feedback_settings_saved",
+  "feedback_settings_saved", "review_invite_settings_saved",
   "win_campaign_saved",
   "starter_pack_applied", "starter_pack_undone", "points_reward_added",
   "suggestion_sent", "points_reminder_switched_on",
