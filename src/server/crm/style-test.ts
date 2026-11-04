@@ -60,6 +60,8 @@ export function sampleReceiptDetail(vars: Record<string, string>, branch: string
     discount: 0,
     total: 40_000,
     link: vars.link ?? "",
+    orderMode: "Ambil sendiri",
+    payment: "QRIS",
   };
 }
 

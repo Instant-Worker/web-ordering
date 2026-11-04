@@ -19,6 +19,10 @@ export interface ReceiptDetail {
   total: number;
   /** The link to the struk. */
   link: string;
+  /** "Ambil sendiri", "Makan di tempat" or "Meja 7"; absent when the order does not say (nothing is guessed). */
+  orderMode?: string;
+  /** "QRIS" or "Bayar di kasir"; absent when the order does not say. */
+  payment?: string;
 }
 
 /** Why a struk cannot be drawn, or null. A struk with no number, total or link is refused, never sent with a hole in it. */
@@ -32,6 +36,15 @@ export function receiptDetailError(detail: ReceiptDetail): string | null {
   }
   return null;
 }
+
+/** "Pesanan #A-133"; a table bill's label already names the table: "Pesanan Meja 7" (designer review, 4 Nov). */
+export const receiptHeading = (detail: ReceiptDetail) => (/^Meja\b/.test(detail.orderNo) ? `Pesanan ${detail.orderNo}` : `Pesanan #${detail.orderNo}`);
+
+/** The two small lines under the heading, only for what the order says. */
+export const receiptMeta = (detail: ReceiptDetail): string[] => [
+  ...(detail.orderMode?.trim() ? [`Cara pesan: ${detail.orderMode.trim()}`] : []),
+  ...(detail.payment?.trim() ? [`Bayar: ${detail.payment.trim()}`] : []),
+];
 
 /** The rows below the lines: subtotal, discount (only when there is one), fees, total. */
 export function receiptTotals(detail: ReceiptDetail): { label: string; value: string; strong?: boolean }[] {
@@ -47,5 +60,5 @@ export function receiptTotals(detail: ReceiptDetail): { label: string; value: st
 export function receiptDetailText(detail: ReceiptDetail): string {
   const lines = detail.lines.map((l) => (l.depth > 0 ? `   + ${l.name}${l.lineTotal ? ` ${formatIdr(l.lineTotal)}` : ""}` : `${l.qty} x ${l.name}  ${formatIdr(l.lineTotal)}`));
   const totals = receiptTotals(detail).map((t) => `${t.label}: ${t.value}`);
-  return [`Pesanan ${detail.orderNo} - ${detail.branch}`, "", ...lines, "", ...totals, "", `Lihat struk: ${detail.link}`].join("\n");
+  return [receiptHeading(detail), ...receiptMeta(detail), "", ...lines, "", ...totals, "", `Lihat struk: ${detail.link}`].join("\n");
 }

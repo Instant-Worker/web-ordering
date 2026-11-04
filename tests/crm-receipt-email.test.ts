@@ -26,10 +26,10 @@ const compose = (receipt: ReceiptDetail, body = "Struk pesanan A-017 (Rp55.000) 
 describe("the struk email carries the order's detail and a link", () => {
   it("lists items, quantity, prices, subtotal, discount, fees, total, number and cabang, in HTML and in text", () => {
     const { html, text } = compose(detail);
-    for (const part of ["A-017", "Nostro Cafe Tebet", "2 &times; Kopi Susu", "Rp36.000", "+ Less sugar", "Roti Bakar", "Subtotal", "Rp56.000", "-Rp6.000", "Pajak", "Rp5.000", "Total", "Rp55.000"]) {
+    for (const part of ["Pesanan #A-017", "2 &times; Kopi Susu", "Rp36.000", "+ Less sugar", "Roti Bakar", "Subtotal", "Rp56.000", "-Rp6.000", "Pajak", "Rp5.000", "Total", "Rp55.000"]) {
       expect(html).toContain(part);
     }
-    for (const part of ["2 x Kopi Susu  Rp36.000", "   + Less sugar", "Subtotal: Rp56.000", "Diskon: -Rp6.000", "Pajak: Rp5.000", "Total: Rp55.000", "Pesanan A-017 - Nostro Cafe Tebet"]) {
+    for (const part of ["2 x Kopi Susu  Rp36.000", "   + Less sugar", "Subtotal: Rp56.000", "Diskon: -Rp6.000", "Pajak: Rp5.000", "Total: Rp55.000", "Pesanan #A-017"]) {
       expect(text).toContain(part);
     }
   });
@@ -38,11 +38,38 @@ describe("the struk email carries the order's detail and a link", () => {
     const { html, text } = compose(detail);
     expect(html).toContain(`href="${detail.link}"`);
     expect(html).toContain(">Lihat struk</a>");
-    expect(html).toContain(`>${detail.link}</a>`);
+    // The url itself never shows in the HTML: a small "Buka struk" link under the button, none above it (designer review).
+    expect(html).toContain(">Buka struk</a>");
+    expect(html).not.toContain(`>${detail.link}<`);
+    expect(html.indexOf(">Lihat struk</a>")).toBeGreaterThan(html.indexOf("Total"));
+    expect(html).not.toContain("Tombol tidak tampil");
     expect(text).toContain(`Lihat struk: ${detail.link}`);
     expect(html).toContain('<html lang="id"');
     expect(html).toContain('<body lang="id"');
     expect(html).toContain('http-equiv="content-language" content="id"');
+  });
+
+  it("names the order '#A-017', a table bill 'Meja 7', and the two small lines only for what the order says", () => {
+    expect(compose(detail).html).toContain("Pesanan #A-017");
+    expect(compose({ ...detail, orderNo: "Meja 7, 3 kali pesan" }).html).toContain("Pesanan Meja 7, 3 kali pesan");
+    expect(compose({ ...detail, orderNo: "Meja 7, 3 kali pesan" }).html).not.toContain("#Meja");
+    const bare = compose(detail);
+    expect(bare.html).not.toContain("Cara pesan");
+    expect(bare.html).not.toContain("Bayar:");
+    expect(bare.text).not.toContain("Cara pesan");
+    const full = compose({ ...detail, orderMode: "Makan di tempat", payment: "QRIS" });
+    for (const out of [full.html, full.text]) {
+      expect(out).toContain("Cara pesan: Makan di tempat");
+      expect(out).toContain("Bayar: QRIS");
+    }
+    expect(compose({ ...detail, payment: "QRIS" }).html).not.toContain("Cara pesan");
+  });
+
+  it("draws the designer's spacing: a line above Total, room under the last item, a negative rounding as -Rp200", () => {
+    const { html } = compose({ ...detail, fees: [{ label: "Pembulatan", amount: -200 }], total: 55_800 });
+    expect(html).toMatch(/border-top:1px solid #[0-9a-f]{6};[^>]*>Total</);
+    expect(html).toContain("height:8px");
+    expect(html).toContain("-Rp200");
   });
 
   it("leaves out the discount row when there is none", () => {
