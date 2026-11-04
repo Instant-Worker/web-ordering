@@ -33,8 +33,8 @@ import {
  * AKTIFKAN RINGKASAN; every read after it is scoped to the merchant of the row.
  */
 
-/** Part d (TUKAR) turns this on; until then no text names TUKAR. */
-export const REPLY_OPTIONS: ReplyOptions = { redeem: false };
+/** TUKAR works (part d1): the texts name TUKAR as the design does. */
+export const REPLY_OPTIONS: ReplyOptions = { redeem: true };
 
 /**
  * The most merchants one numbered list shows. It is 9, not the 5 lines of MAX_LIST_LINES, for a different
@@ -45,7 +45,7 @@ export const REPLY_OPTIONS: ReplyOptions = { redeem: false };
  * (replies.ts) cuts the lines of one voucher message and keeps a single message short; this cuts the
  * choices of one question. A guest at more than 9 merchants sees the first 9; the rest are not offered.
  */
-const MAX_MERCHANTS = 9;
+export const MAX_MERCHANTS = 9;
 
 /** How long a numbered list of merchants stays open. */
 export const LIST_MINUTES = 10;
@@ -66,19 +66,19 @@ export interface Ctx {
   names: Names;
 }
 
-interface Member {
+export interface Member {
   merchantId: string;
   customerId: string;
   on: boolean;
   mode: ReplyMode;
 }
 
-const crm = (trx: Transaction<DB>) => trx as unknown as CrmTx;
-const silent = (outcome: "switch_off" | "not_keyword", merchantId: string | null = null): Answer => ({ outcome, merchantId, reply: null });
-const say = (key: string, text: string, merchantId: string | null = null): Answer => ({ outcome: "keyword_answered", merchantId, reply: { key, text } });
+export const crm = (trx: Transaction<DB>) => trx as unknown as CrmTx;
+export const silent = (outcome: "switch_off" | "not_keyword", merchantId: string | null = null): Answer => ({ outcome, merchantId, reply: null });
+export const say = (key: string, text: string, merchantId: string | null = null): Answer => ({ outcome: "keyword_answered", merchantId, reply: { key, text } });
 
 /** The merchant whose number this is, or null on the shared one. */
-const only = (channel: ChannelContext) => (channel.scope.kind === "merchant" ? channel.scope.merchantId : null);
+export const only = (channel: ChannelContext) => (channel.scope.kind === "merchant" ? channel.scope.merchantId : null);
 
 /**
  * The merchants where this number is an active customer, with each one's switch and mode. Merged
@@ -135,7 +135,7 @@ async function ownProgram(ctx: Ctx, merchantId: string): Promise<{ on: boolean; 
   return { on: row?.wa_replies_on === true, mode: row?.mode === "stamps" ? "stamps" : "points" };
 }
 
-type Resolved =
+export type Resolved =
   | { kind: "off" }
   | { kind: "unregistered"; mode: ReplyMode }
   | { kind: "members"; members: Member[]; mode: ReplyMode };
@@ -145,7 +145,7 @@ type Resolved =
  * every merchant whose customer this number is and whose switch is on (Q-CRM-15). A switch that is off
  * means silence (D6), never "not registered", so a guest cannot read the switch from the answer.
  */
-function resolve(ctx: Ctx): Promise<Resolved> {
+export function resolve(ctx: Ctx): Promise<Resolved> {
   let found = resolutions.get(ctx);
   if (!found) {
     found = readResolution(ctx);
@@ -175,7 +175,7 @@ async function readResolution(ctx: Ctx): Promise<Resolved> {
 }
 
 /** The branch a points answer is about: the store of the guest's last order, else the first active one (PM CRM, Q8). */
-async function storeOf(ctx: Ctx, member: Member): Promise<string | null> {
+export async function storeOf(ctx: Ctx, member: Member): Promise<string | null> {
   const { trx } = ctx;
   const last = await trx
     .selectFrom("crm_orders")
@@ -244,7 +244,7 @@ async function memberAnswer(ctx: Ctx, member: Member, id: Exclude<KeywordId, "st
 type Pick = Extract<KeywordId, "points" | "stamps" | "vouchers">;
 
 /** The numbered list as the guest reads it: the merchants' names, and the first name of the first one's customer. */
-async function listText(ctx: Ctx, members: readonly Member[]): Promise<string> {
+export async function listText(ctx: Ctx, members: readonly Member[]): Promise<string> {
   const labels: string[] = [];
   for (const m of members) labels.push(ctx.names ? senderNameFor(await ctx.names(m.merchantId), null) : "kami");
   const first = await ctx.trx.selectFrom("crm_customers").select("full_name").where("merchant_id", "=", members[0].merchantId).where("id", "=", members[0].customerId).executeTakeFirst();
@@ -252,7 +252,7 @@ async function listText(ctx: Ctx, members: readonly Member[]): Promise<string> {
 }
 
 /** Opens the list for this sender, for 10 minutes; a new list replaces the old one (one open question per sender). */
-async function openList(ctx: Ctx, members: readonly Member[], kind: "pick_merchant_points" | "pick_merchant_vouchers"): Promise<string> {
+export async function openList(ctx: Ctx, members: readonly Member[], kind: "pick_merchant_points" | "pick_merchant_vouchers" | "pick_merchant_redeem"): Promise<string> {
   const { trx, channel, message, now } = ctx;
   const expires = new Date(now.getTime() + LIST_MINUTES * 60_000);
   const options = JSON.stringify(members.map((m) => m.merchantId));
@@ -264,7 +264,7 @@ async function openList(ctx: Ctx, members: readonly Member[], kind: "pick_mercha
   return listText(ctx, members);
 }
 
-const clearList = (ctx: Ctx) => ctx.trx.deleteFrom("whatsapp_chat_states").where("channel_id", "=", ctx.channel.channelId).where("peer", "=", ctx.message.fromPhone).execute();
+export const clearList = (ctx: Ctx) => ctx.trx.deleteFrom("whatsapp_chat_states").where("channel_id", "=", ctx.channel.channelId).where("peer", "=", ctx.message.fromPhone).execute();
 
 /**
  * POIN, STEMPEL, VOUCHER, BANTUAN. The router sends only these ids here (the BERHENTI family, AKTIFKAN
@@ -289,7 +289,11 @@ export async function answerKeyword(ctx: Ctx, id: Pick | "help"): Promise<Answer
 }
 
 /** A number: the choice from the list this sender has open, once. */
-export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
+export type OpenState = { kind: string; options: unknown };
+/** Takes the numbers of the redeem kinds (handlers/redeem.ts); the router passes it in so the two files do not import each other. */
+export type RedeemNumber = (ctx: Ctx, state: OpenState, value: number, resolved: Resolved) => Promise<Answer | null>;
+
+export async function answerNumber(ctx: Ctx, value: number, redeemNumber?: RedeemNumber): Promise<Answer> {
   const { trx, channel, message, now } = ctx;
   // Resolved once for the whole message: the switch, the outside-the-list case and the chosen merchant all read it.
   const resolved = await resolve(ctx);
@@ -300,6 +304,8 @@ export async function answerNumber(ctx: Ctx, value: number): Promise<Answer> {
     await clearList(ctx);
     return say("list_expired", LIST_EXPIRED_REPLY);
   }
+  const redeemed = await redeemNumber?.(ctx, state, value, resolved);
+  if (redeemed) return redeemed;
   const options = Array.isArray(state.options) ? state.options.filter((o): o is string => typeof o === "string") : [];
   const chosen = options[value - 1];
   // A number outside the list leaves it open and shows it again.

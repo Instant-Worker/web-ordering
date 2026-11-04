@@ -38,6 +38,7 @@ export type RateKind =
   | "table_service_read_table"
   | "manager_pin_device"
   | "counter_lookup_device"
+  | "counter_wa_code_device"
   | "counter_otp_device"
   | "counter_verify_device"
   | "member_qr_phone"
@@ -136,6 +137,7 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // The guest at the till (#403). Looking up numbers on one Counter device: a busy till serves one guest
   // a minute at most, so this only stops a device walking through a list of numbers.
   if (kind === "counter_lookup_device") return { limit: 60, windowMs: 15 * 60 * 1000 };
+  if (kind === "counter_wa_code_device") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // WhatsApp codes sent from one device. Each number also keeps the guest's own limit (otp_send_phone).
   if (kind === "counter_otp_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
   // Codes and member QRs tried on one device. Each code also stops after 5 wrong tries.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { WaCodeSection } from "./WaCodeSection";
 import { normalizeMobilePhone } from "@/lib/contact";
 import { CounterApiError } from "@/lib/counter/api";
 import { memberPanelText, type LoyaltyMode } from "@/lib/counter/member-copy";
@@ -120,6 +121,7 @@ export function MemberPanel({
   orderNow = null,
   onNumber,
   billId = null,
+  canReveal = false,
 }: {
   api: MemberApi;
   online: boolean;
@@ -157,6 +159,8 @@ export function MemberPanel({
    * orders with no number of their own once it is paid, with one voucher for the whole bill.
    */
   billId?: string | null;
+  /** The cashier holds order.discount: the WhatsApp redeem code can be shown to them (audited by the server). */
+  canReveal?: boolean;
 }) {
   const id = useId();
   const ids = {
@@ -180,6 +184,7 @@ export function MemberPanel({
   const [token, setToken] = useState("");
   const [view, setView] = useState<MemberView | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waDone, setWaDone] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The answer sits under the panel; on a bill its sentence pushes it below the sheet's fold (QA #654), so
   // an error scrolls into view where the cashier can read it.
@@ -452,6 +457,7 @@ export function MemberPanel({
               setPhone(e.target.value);
               setLookup(null);
               setHeld(null);
+              setWaDone(null);
               // A number not looked up promises nothing: a cart goes back to its own number (#608).
               if (!(orderId ?? orderNow)) onNumber?.(null);
               if (!onOrderOnly) setView(null);
@@ -522,6 +528,28 @@ export function MemberPanel({
             Pindai QR member
           </button>
         </div>
+      ) : null}
+
+      {/* A guest's WhatsApp redeem code (#745 part d2): orders only, points programme, online. */}
+      {proving && lookup && lookup.state !== "off" && !billId && mode === "points" && online && !locked ? (
+        <WaCodeSection
+          api={api}
+          phone={phone}
+          known={lookup.state === "member"}
+          canReveal={canReveal}
+          disabled={disabled}
+          ensureOrder={order}
+          onUsed={(target, outstanding, summary) => {
+            onOrder({ outstanding });
+            setWaDone(summary);
+            void refresh(target).catch(() => undefined);
+          }}
+        />
+      ) : null}
+      {waDone ? (
+        <p className="c-member-note" role="status">
+          {waDone}
+        </p>
       ) : null}
 
       {proof === "code" && proving ? (

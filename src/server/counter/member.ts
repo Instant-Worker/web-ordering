@@ -12,7 +12,7 @@ import { readSavedProgram } from "@/server/crm/program";
 import { ProviderError, type MessageSender } from "@/server/crm/sender";
 import { checkVoucher, computeDiscount, getVoucherProgram, holdVoucherForOrder, redeemReward, VOUCHER_HELD_MESSAGE } from "@/server/crm/vouchers";
 import { recordWhatsAppOutcome, type WhatsAppGuard } from "@/server/crm/wa-sender-state";
-import type { DB } from "@/server/db/types";
+import type { DB, Json } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { lockKey, requirePermission, type CounterActor, type CounterDevice } from "./auth";
 import type { CounterContext } from "./context";
@@ -1083,4 +1083,142 @@ async function buyReward(
   }
   await holdOnOrder(ctx, order, member, bought.code, fit);
   return bought.pointsSpent;
+}
+
+// ---------------------------------------------------------------- A code made over WhatsApp (#745 part d2)
+
+/** Words for a code the till cannot use, one per reason (the design's "hangus", "terpakai", "diganti"). */
+export const WA_CODE_REFUSAL = {
+  wa_code_unknown: "Kode tidak dikenal. Periksa kodenya, atau minta tamu mengirim TUKAR lagi.",
+  wa_code_used: "Kode ini sudah dipakai.",
+  wa_code_cancelled: "Kode ini sudah diganti dengan kode yang lebih baru. Minta tamu menunjukkan yang terbaru.",
+  wa_code_expired: "Kode sudah hangus. Minta tamu mengirim TUKAR lagi.",
+  wa_code_other_store: "Kode ini dibuat untuk cabang lain. Minta tamu mengirim TUKAR dari cabang ini.",
+} as const;
+
+export type WaCodeLookup =
+  | { state: "off" }
+  | { state: "none" }
+  | { state: "code"; code?: string; reward: string; pointsCost: number; expiresAt: string; expired: false; serverNow: string }
+  | { state: "code"; expired: true; expiresAt: string; serverNow: string };
+
+/**
+ * The code a number made, for the cashier who searched the number (design f2-counter-tukar). The latest code
+ * that is neither used nor replaced: live, or lapsed up to an hour ago so "hangus" can be said. A number with no
+ * member and a member with no code answer the same "none". Rate limited on its own budget (`counter_wa_code_device`, 60 per 15 minutes), so one Cari does not spend two lookups.
+ */
+export async function lookupWaCode(db: Kysely<DB>, device: CounterDevice, actor: CounterActor, rawPhone: unknown, now: Date, reveal = false): Promise<WaCodeLookup> {
+  requirePermission(actor, "order.create");
+  const phone = phoneOf(rawPhone);
+  if (!(await liveProgram(db, device.merchantId))) return { state: "off" };
+  await limit(db, "counter_wa_code_device", device.id, now, "Terlalu banyak pencarian dari perangkat ini. Coba lagi sebentar lagi.");
+  const customerId = await memberIdForPhone(crm(db), device.merchantId, phone);
+  if (!customerId) return { state: "none" };
+  const row = await crm(db)
+    .selectFrom("crm_wa_redeem_codes as w")
+    .innerJoin("crm_voucher_programs as p", (join) => join.onRef("p.id", "=", "w.program_id").onRef("p.merchant_id", "=", "w.merchant_id"))
+    .select(["w.id", "w.code", "w.expires_at", "p.points_cost", "p.name"])
+    .where("w.merchant_id", "=", device.merchantId)
+    .where("w.customer_id", "=", customerId)
+    // This branch only: a code made at another one is redeemed nowhere here, so the guest sends TUKAR again (as redeemWaCode refuses).
+    .where((eb) => eb.or([eb("w.store_id", "is", null), eb("w.store_id", "=", device.storeId)]))
+    .where("w.used_at", "is", null)
+    .where("w.cancelled_at", "is", null)
+    .where("w.expires_at", ">", new Date(now.getTime() - 60 * 60_000))
+    .orderBy("w.created_at", "desc")
+    .executeTakeFirst();
+  if (!row) return { state: "none" };
+  // The cashier hears the code from the guest; only a manager may read it here, and each reading is audited (PM CRM option A).
+  let shown: string | undefined;
+  if (reveal) {
+    requirePermission(actor, "order.discount");
+    shown = row.code;
+    await db
+      .insertInto("settings_audit_log")
+      .values({
+        merchant_id: device.merchantId,
+        store_id: device.storeId,
+        table_name: "crm_wa_redeem_codes",
+        record_id: row.id,
+        changed_by: actor.membershipId,
+        changed_via: "counter",
+        device_id: device.id,
+        old_value: null,
+        new_value: JSON.stringify({ reason: "wa_code_revealed", phone: maskPhone(phone), reward: row.name }) as unknown as Json,
+        created_at: now,
+      })
+      .execute();
+  }
+  // A lapsed code is told as lapsed and nothing more: its cost is not one the till can use (the screen says "hangus").
+  if (row.expires_at <= now) return { state: "code", expired: true, expiresAt: row.expires_at.toISOString(), serverNow: now.toISOString() };
+  return { state: "code", ...(shown ? { code: shown } : {}), reward: row.name, pointsCost: row.points_cost ?? 0, expiresAt: row.expires_at.toISOString(), expired: false, serverNow: now.toISOString() };
+}
+
+/**
+ * "Pakai" on a guest's WhatsApp code (or the manual field): the code is the proof of the number, the reward it
+ * names is bought and put on the order as a voucher, and the code is marked used, all in this command's
+ * transaction. The points leave here, not when the code was made, and the balance and the reward are read
+ * again (redeemReward). The purchase key comes from the code, so no repeat of the command, with any
+ * command id, takes points twice. Orders only; a table bill takes the same in a later part.
+ */
+export async function redeemWaCode(ctx: CounterContext, input: { orderId: string; code: string }) {
+  requirePermission(ctx.actor, "order.create");
+  const { db, device, now } = ctx;
+  // No try counter here: a command runs in one transaction, and a refusal rolls a counter back. The code is 8 of 32 characters (about 10^12) and one device is the only caller.
+  const code = input.code.trim().toUpperCase();
+  const row = await crm(db)
+    .selectFrom("crm_wa_redeem_codes")
+    .selectAll()
+    .where("merchant_id", "=", device.merchantId)
+    .where("code", "=", code)
+    .forUpdate()
+    .executeTakeFirst();
+  const refuseWith = (reason: keyof typeof WA_CODE_REFUSAL) => new CounterError("unprocessable", WA_CODE_REFUSAL[reason], { reason });
+  if (!row) throw refuseWith("wa_code_unknown");
+  if (row.used_at) throw refuseWith("wa_code_used");
+  if (row.cancelled_at) throw refuseWith("wa_code_cancelled");
+  if (row.expires_at <= now) throw refuseWith("wa_code_expired");
+  if (row.store_id && row.store_id !== device.storeId) throw refuseWith("wa_code_other_store");
+  const order = await orderAtStore(db, device, input.orderId);
+  const member = await activeMember(db, device.merchantId, row.customer_id);
+  if (!member) throw new CounterError("not_found", "Pelanggan tidak ditemukan.", { reason: "member_gone" });
+  const phone = await memberPhone(db, device.merchantId, row.customer_id);
+  if (!phone) throw new CounterError("unprocessable", "Pelanggan ini belum punya nomor HP.", { reason: "member_no_phone" });
+  if (order.customer_phone !== phone) {
+    const voucher = await voucherOwnsNumber(db, device, [order.id], now);
+    if (voucher) throw voucher;
+  }
+  // The proof the rest of the panel reads, written first; a refusal below rolls it back with the command.
+  if (order.customer_phone !== phone || order.customer_phone_origin !== "counter_proven") {
+    await db.updateTable("orders").set({ customer_phone: phone, customer_phone_origin: "counter_proven" }).where("id", "=", order.id).execute();
+  }
+  if (order.customer_phone !== phone) {
+    await recordCustomerNumberEvent(
+      { db, device, actor: ctx.actor, now },
+      { orderId: order.id, source: "proof", orderShiftId: order.shift_id, phoneMasked: maskPhone(phone), previousPhoneMasked: order.customer_phone ? maskPhone(order.customer_phone) : null },
+    );
+  }
+  // One live proof per order, as attachOrderNumber leaves it: the old ones may name another member.
+  await db.deleteFrom("counter_member_proofs").where("merchant_id", "=", device.merchantId).where("store_id", "=", device.storeId).where("order_id", "=", order.id).execute();
+  await db
+    .insertInto("counter_member_proofs")
+    .values({
+      merchant_id: device.merchantId,
+      store_id: device.storeId,
+      order_id: order.id,
+      table_session_id: null,
+      customer_id: member.id,
+      method: "wa_code",
+      device_id: device.id,
+      membership_id: ctx.actor.membershipId,
+      created_at: now,
+      expires_at: new Date(now.getTime() + PROOF_MINUTES * 60_000),
+    })
+    .execute();
+  // The guest wrote from this number to make the code, so the number is theirs: verified, as a right OTP does.
+  await markPhoneVerified(crm(db), device.merchantId, phone, now, stampRewardOnSale(db, device.merchantId, device.storeId));
+  const found = await redeemable(ctx, order.id);
+  const pointsSpent = await buyReward(ctx, found, { programId: row.program_id, idempotencyKey: `wa-code:${row.id}` });
+  await crm(db).updateTable("crm_wa_redeem_codes").set({ used_at: now, used_order_id: order.id }).where("merchant_id", "=", device.merchantId).where("id", "=", row.id).execute();
+  return { ...(await getOrder(db, device.storeId, order.id, now)), pointsSpent };
 }

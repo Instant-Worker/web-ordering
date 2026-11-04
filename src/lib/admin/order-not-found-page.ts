@@ -1,0 +1,5 @@
+/** A Studio order link that points at no order answers a small page in Studio's words, status 404 (#507). */
+export function orderNotFoundPage(slug: string): string {
+  const orders = `/admin/m/${encodeURIComponent(slug)}/orders`;
+  return `<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Pesanan tidak ditemukan</title></head><body style="margin:0;font-family:system-ui,sans-serif;color:#1d1c1a;background:#fbfaf7"><main style="max-width:420px;margin:0 auto;padding:48px 20px"><h1 style="font-size:1.4rem;margin:0 0 8px">Pesanan tidak ditemukan.</h1><p style="margin:0 0 20px;line-height:1.5">Pesanan ini mungkin sudah dihapus, atau alamatnya salah ketik.</p><a href="${orders}" style="display:inline-block;padding:14px 20px;min-height:48px;box-sizing:border-box;color:#fff;background:#1d1c1a;border-radius:12px;text-decoration:none;font-weight:600">Kembali ke Pesanan</a></main></body></html>`;
+}

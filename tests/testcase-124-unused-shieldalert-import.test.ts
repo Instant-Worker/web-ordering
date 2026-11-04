@@ -8,10 +8,7 @@ import { describe, expect, it } from "vitest";
  * Bukti: lint src melaporkan warning 'ShieldAlert' is defined but never used
  * di src/app/admin/(app)/m/[merchant]/menu/[dishId]/page.tsx baris 2.
  *
- * Tes ini MERAH di origin/main sekarang (warning ada). Tes akan HIJAU setelah
- * perbaikan tugas #124 menghapus impor yang tak terpakai.
- * Daftarkan sebagai test.todo supaya tidak memblokir merge; PR perbaikan akan
- * mengaktifkannya (todo -> aktif).
+ * Perbaikan sudah di main (impor dihapus), jadi ketiga tes ini aktif dan hijau.
  */
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -30,19 +27,19 @@ function lintFile(file: string): string[] {
 describe("impor ShieldAlert tak terpakai (#124)", () => {
   const targetFile = "src/app/admin/(app)/m/[merchant]/menu/[dishId]/page.tsx";
 
-  it.todo("lint targetFile: 0 warning @typescript-eslint/no-unused-vars untuk ShieldAlert", () => {
+  it("lint targetFile: 0 warning @typescript-eslint/no-unused-vars untuk ShieldAlert", () => {
     const findings = lintFile(targetFile);
     const shieldAlertWarnings = findings.filter(f => f.includes("ShieldAlert") && f.includes("no-unused-vars"));
     expect(shieldAlertWarnings).toHaveLength(0);
   });
 
-  it.todo("lint targetFile: impor ShieldAlert tidak ada di file", () => {
+  it("lint targetFile: impor ShieldAlert tidak ada di file", () => {
     const findings = lintFile(targetFile);
     const shieldAlertWarnings = findings.filter(f => f.includes("ShieldAlert"));
     expect(shieldAlertWarnings).toHaveLength(0);
   });
 
-  it.todo("tidak ada yang lain berubah: warning di tests/ tidak bertambah", () => {
+  it("tidak ada yang lain berubah: warning di tests/ tidak bertambah", () => {
     const run = spawnSync(process.execPath, [
       "node_modules/eslint/bin/eslint.js",
       "--format", "json",
@@ -52,7 +49,7 @@ describe("impor ShieldAlert tak terpakai (#124)", () => {
     const testWarnings = (JSON.parse(run.stdout) as { filePath: string; messages: { severity: number }[] }[])
       .flatMap(f => f.messages.filter(m => m.severity === 1).length)
       .reduce((a, b) => a + b, 0);
-    // Baseline warning di tests/ sebelum perbaikan (dihitung manual dari output lint)
-    expect(testWarnings).toBeLessThanOrEqual(12);
+    // Baseline warning di tests/ (quality-gate-26 membatasi 9)
+    expect(testWarnings).toBeLessThanOrEqual(9);
   });
 });
