@@ -4,6 +4,7 @@ import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { receiptNotFoundPage } from "@/lib/receipts/not-found-page";
 import { getReceipt } from "@/server/receipts/read";
+import { orderNotFoundPage } from "@/lib/admin/order-not-found-page";
 
 /**
  * Tells Studio's layout and session helpers which page a request is for (they cannot see the path):
@@ -32,9 +33,12 @@ export async function proxy(request: NextRequest) {
 
   // A Studio order detail that does not exist must answer 404, not 200 with "Halaman tidak ditemukan":
   // the segment's loading.tsx streams the shell before notFound() runs (#507, same reason as #635).
-  const detail = /^\/admin\/m\/([^/]+)\/orders\/([^/]+)\/?$/.exec(pathname);
+  // `orders/export` is a real sibling route, not an id. Deliberately looser than getStudioOrder (no
+  // stores join): a page that still 404s after this check keeps its own answer.
+  const detail = /^\/admin\/m\/([^/]+)\/orders\/(?!export\/?$)([^/]+)\/?$/.exec(pathname);
   if (detail && process.env.DATABASE_URL) {
-    if (!isUuid(detail[2])) return new NextResponse(null, { status: 404 });
+    const gone = () => new NextResponse(orderNotFoundPage(detail[1]), { status: 404, headers: { "content-type": "text/html; charset=utf-8" } });
+    if (!isUuid(detail[2])) return gone();
     try {
       const order = await getDb()
         .selectFrom("orders")
@@ -43,7 +47,7 @@ export async function proxy(request: NextRequest) {
         .where("merchants.slug", "=", detail[1])
         .where("orders.id", "=", detail[2])
         .executeTakeFirst();
-      if (!order) return new NextResponse(null, { status: 404 });
+      if (!order) return gone();
     } catch {
       // A database hiccup must not hide a page that exists; the page reports its own failure.
     }
