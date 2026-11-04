@@ -298,10 +298,13 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
         await db.updateTable("orders").set({ charge_total: fee, grand_total: (await sub(id)) + fee }).where("id", "=", id).execute();
       }
       await db.updateTable("orders").set({ status: "expired" }).where("id", "=", ids[2]).execute();
+      // The first order is rounded by 5 rupiah: its grand_total carries it, so the bill's total does too.
+      const first = await db.selectFrom("orders").select("grand_total").where("id", "=", ids[0]).executeTakeFirstOrThrow();
+      await db.updateTable("orders").set({ rounding_amount: 5, grand_total: Number(first.grand_total) + 5 }).where("id", "=", ids[0]).execute();
       await recomputeTableSession(db, open.id);
       const bill = await db.selectFrom("table_sessions").select(["subtotal", "grand_total"]).where("id", "=", open.id).executeTakeFirstOrThrow();
       const fees = (Number(bill.subtotal) * 2) / 3 / 10;
-      expect(Number(bill.grand_total)).toBe(Number(bill.subtotal) + fees);
+      expect(Number(bill.grand_total)).toBe(Number(bill.subtotal) + fees + 5);
       await call("POST", "payments", { id: randomUUID(), tableSessionId: open.id, method: "cash_at_counter", amount: Number(bill.grand_total), tendered: Number(bill.grand_total) });
       await relayOrderEvents(db, clock);
       await addEmail("+6281234569911", "bill3@contoh.test", true);
@@ -310,7 +313,7 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       expect(mails).toHaveLength(1);
       const detail = mails[0].receipt as Loose;
       expect(detail.lines.filter((l: Loose) => l.heading)).toHaveLength(3);
-      expect(detail.fees).toEqual([{ label: "Service", amount: fees }]);
+      expect(detail.fees).toEqual([{ label: "Service", amount: fees }, { label: "Pembulatan", amount: 5 }]);
       const lineSum = detail.lines.filter((l: Loose) => !l.heading && l.depth === 0).reduce((n: number, l: Loose) => n + l.lineTotal, 0);
       expect(lineSum).toBe(Number(bill.subtotal));
       expect(detail.subtotal - detail.discount + detail.fees.reduce((n: number, f: Loose) => n + f.amount, 0)).toBe(detail.total);

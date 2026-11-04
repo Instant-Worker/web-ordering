@@ -130,6 +130,12 @@ export async function billEmailReceipt(
   for (const [index, order] of orders.entries()) {
     lines.push({ name: `Pesanan ${index + 1} (${order.order_no})`, qty: 0, lineTotal: 0, depth: 0, heading: true }, ...(await linesOf(db, order.id)));
   }
+  const fees = await feesOf(db, orders.map((o) => o.id));
+  // The bill's total is the sum of the orders' totals, which already carry each order's rounding.
+  const rounding = orders.length
+    ? Number((await db.selectFrom("orders").select((eb) => eb.fn.sum<string>("rounding_amount").as("n")).where("id", "in", orders.map((o) => o.id)).executeTakeFirstOrThrow()).n ?? 0)
+    : 0;
+  if (rounding !== 0) fees.push({ label: "Pembulatan", amount: rounding });
   const table = await tableCode(db, bill.table_id);
   const payment = await paymentOf(db, orders.map((o) => o.id));
   return {
@@ -138,7 +144,7 @@ export async function billEmailReceipt(
     lines,
     subtotal: Number(bill.subtotal),
     discount: Number(bill.discount_total),
-    fees: await feesOf(db, orders.map((o) => o.id)),
+    fees,
     total: Number(bill.grand_total),
     link: input.link,
     ...(table ? { orderMode: `Meja ${table}` } : {}),
