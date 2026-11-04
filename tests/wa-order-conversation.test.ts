@@ -408,7 +408,10 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
 
     it("lets BENAR without any draft or order go on to the CRM, where it is just a word", async () => {
       const number = peer();
-      expect(await talk(number, "BENAR")).toHaveLength(1);
+      const [reply] = await talk(number, "BENAR");
+      // The same notice a word nobody knows gets, not an answer of the CRM keywords.
+      expect(reply).toBeDefined();
+      expect(reply).toBe((await talk(peer(), "xyzzy"))[0]);
       expect(await jobs(number)).toEqual([]);
     });
 
