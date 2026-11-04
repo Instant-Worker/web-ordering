@@ -233,7 +233,8 @@ describe.skipIf(!testDatabaseUrl)("guest keywords over WhatsApp", () => {
       // The state keeps ids only: no name, no balance.
       const state = await db.selectFrom("whatsapp_chat_states").selectAll().where("peer", "=", number).executeTakeFirstOrThrow();
       expect(state.options).toEqual([kopi.merchantId, teh.merchantId]);
-      expect(JSON.stringify(state)).not.toMatch(/Kopi|120/);
+      // Ids are random hex and may hold "120" by chance, so they are taken out before looking for a balance or a name.
+      expect(JSON.stringify(state).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "")).not.toMatch(/Kopi|120/);
       const id = randomUUID();
       expect(await say(number, "2", sender, { at: minutes(1), id })).toMatchObject({ outcome: "keyword_answered", reply: "sent" });
       expect(sender.bodies[1]).toBe("Halo Kak Rani. Di *Teh Dua* poin Kakak *30* (senilai Rp3.000). Voucher aktif: 0. Balas TUKAR untuk lihat hadiah.");
