@@ -169,6 +169,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 - Nomor merchant terputus: semua pesan keluar termasuk promo lewat nomor Servana, tidak ditahan; label "Sementara dikirim lewat nomor Servana" di Studio (owner 3 Nov).
 - Email struk (#834): selain satu kalimat, email memuat item, jumlah, harga, subtotal, diskon, biaya, total, nomor pesanan dan cabang, tombol "Lihat struk", dan tautan teks cadangan; HTML berbahasa Indonesia (lang="id"). Struk tanpa nomor, total, atau tautan ditolak. Saat ini struk asli hanya terkirim lewat WhatsApp (pendek, dengan tautan); isi detail ini dipakai email tes dan pratinjau editor, dan siap dipakai jalur email asli bila ada.
+- Struk email sungguhan (rencana `docs/plans/2026-11-04-struk-email-asli.md`): email transaksional di belakang struk WhatsApp, hanya ke email terkonfirmasi, tanpa pelanggan uji, satu per pesanan atau per bill meja (semua pesanan), tanpa baris promo dan tanpa List-Unsubscribe. Mati bawaan (`EMAIL_RECEIPTS=on`) dan tidak terkirim sebelum 5 Nov 2026 09.00 WIB. Batas harian 80 per merchant (asumsi kuota Resend). Belum ada tinjauan desainer atas tampilan HP.
 - Anti-blokir per nomor: 200 per hari dengan pemanasan 30, 100, 200; 09.00 sampai 20.00; jeda acak 30 sampai 90 detik; OTP, struk, dan pesan akun didahulukan dan tidak dihitung. Kuota Servana dibagi bergiliran per merchant.
 - Jeda otomatis di nomor merchant menahan promo merchant itu; pesan transaksi tetap keluar.
 

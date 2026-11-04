@@ -11,6 +11,7 @@ import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
+import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail";
 import { emailBlockedReason } from "./email-suppression";
 import { pausedEmailPromoMerchants } from "./email-pause";
 import type { SuppressedReason } from "./suppressed-reasons";
@@ -306,6 +307,8 @@ interface EnqueueInput {
    * message shows that code instead of issuing a second one (#540, ADR-088).
    */
   reuseVoucherId?: string | null;
+  /** A struk email's detail, stored with the row and drawn at send time (0127). */
+  receipt?: ReceiptDetail;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -578,6 +581,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     // An email keeps the subject and code card it was queued with: a later edit changes new messages only (#539).
     subject: template.channel === "email" ? sentSubject(template.subject, vars as Record<string, string>) : null,
     reward: reward ? JSON.stringify(reward) : null,
+    receipt: input.receipt && template.channel === "email" ? JSON.stringify(input.receipt) : null,
     voucher_id: voucherId,
     variables: JSON.stringify(used),
   });
@@ -1861,6 +1865,21 @@ function storedReward(value: unknown): EmailReward | null {
   return typeof sentence === "string" && typeof code === "string" && typeof summary === "string" && code ? { sentence, code, summary } : null;
 }
 
+/** The struk detail stored with an email at enqueue, or null when there is none or it cannot be drawn (no number, total or link). */
+function storedReceipt(value: unknown): ReceiptDetail | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const detail = parsed as ReceiptDetail;
+  return Array.isArray(detail.lines) && typeof detail.orderNo === "string" && typeof detail.link === "string" && !receiptDetailError(detail) ? detail : null;
+}
+
 /** The template variables stored with a message, or null when there are none or they are malformed. */
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
@@ -2208,6 +2227,7 @@ export async function dispatchDueMessages(
           "m.attempts",
           "m.subject as queued_subject",
           "m.reward",
+          "m.receipt",
           "t.subject",
           "t.body as template_body",
           "t.provider_template_name",
@@ -2317,6 +2337,12 @@ export async function dispatchDueMessages(
     // queued, or "pengirim: <nama>" when the sender's name named the reward.
     let replacedFrom: string | null = null;
     if (message.channel === "email") {
+      // A struk whose detail cannot be drawn (no number, total or link) is never sent as a bare sentence.
+      if (message.receipt != null && !storedReceipt(message.receipt)) {
+        await db.updateTable("crm_messages").set({ status: "failed", error: "Struk tanpa nomor, total, atau tautan; tidak dikirim." }).where("id", "=", message.id).where("status", "=", "queued").execute();
+        failed++;
+        continue;
+      }
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
       const info = await senders.get(message.merchant_id)!;
       const identity = await emailIdentity(db, info, message.merchant_id, message.customer_id, message.last_store_id);
@@ -2348,6 +2374,7 @@ export async function dispatchDueMessages(
           brand: info?.brand,
           orderUrl: info?.orderUrl,
           reward: storedReward(message.reward),
+          receipt: storedReceipt(message.receipt),
         });
         body = built.text;
         envelope = { fromName: identity.senderName, headers: built.headers, html: built.html };

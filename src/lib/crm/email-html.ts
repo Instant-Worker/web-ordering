@@ -212,7 +212,9 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-line" style="border-top:1px solid ${LIGHT.line};border-bottom:1px solid ${LIGHT.line}">
 ${input.receipt.lines
   .map((l) =>
-    l.depth > 0
+    l.heading
+      ? `<tr><td colspan="2" class="em-muted" style="padding:10px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;color:${LIGHT.muted};${WRAP}">${escapeHtml(l.name)}</td></tr>`
+      : l.depth > 0
       ? `<tr><td class="em-muted" style="padding:0 0 4px 16px;font-size:13px;color:${LIGHT.muted};${WRAP}">+ ${escapeHtml(l.name)}</td>${l.lineTotal ? money(formatIdr(l.lineTotal)) : "<td></td>"}</tr>`
       : `<tr><td class="em-text" style="padding:6px 0 2px;font-size:14px;color:${LIGHT.text};${WRAP}">${l.qty} &times; ${escapeHtml(l.name)}</td>${money(formatIdr(l.lineTotal))}</tr>`,
   )

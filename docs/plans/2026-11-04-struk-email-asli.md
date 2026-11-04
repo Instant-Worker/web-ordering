@@ -37,6 +37,10 @@ Tata letak email mengikuti kanvas email #539 dan blok struk dari #835. Belum ada
 5. **Tes penjaga**: satu per aturan di atas (`tests/crm-receipt-email-flow.test.ts`).
 6. Dokumen: ADR-071 catatan, kartu PRD, ROADMAP, `docs/TELEMETRY.md` bila ada peristiwa baru.
 
+## Keputusan: tanpa List-Unsubscribe
+
+Struk adalah pesan transaksional (bukti pembayaran), bukan promo. `buildEmail` hanya memasang `List-Unsubscribe` dan `List-Unsubscribe-Post` (RFC 8058) pada promo, dan itu tetap: tombol "berhenti" di klien email akan membuat tamu mengira berhenti dari struk, padahal berhenti dari promo tidak menghentikan struk. Tamu yang meminta berhenti dari pesan akun tetap dihormati (`accountMessagesStopped`). Footer memuat alasan "Email ini dikirim karena kamu pelanggan ..." tanpa tautan berhenti promo.
+
 ## Tidak termasuk
 
 Tamu dengan email terkonfirmasi tetapi tanpa nomor HP di pesanan tidak mendapat struk (gerbang struk berangkat dari nomor). Tombol "Kirim ulang struk ke email" di Counter.
