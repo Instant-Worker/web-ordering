@@ -41,7 +41,9 @@ export const SAMPLE_SITE = "https://contoh.example";
  */
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
   // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
-  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(receiptBaseUrl(env) ?? SAMPLE_SITE, merchantSlug, "CONTOH123") };
+  // A struk email carries only an https link, so a development address on http falls back to the sample site (the test still sends).
+  const base = receiptBaseUrl(env);
+  return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(base?.startsWith("https://") ? base : SAMPLE_SITE, merchantSlug, "CONTOH123") };
 }
 
 /**
