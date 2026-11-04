@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
 import { StorePriceFields } from "@/components/admin/StorePriceFields";
@@ -78,7 +77,6 @@ import {
   uploadPhotoAction,
 } from "../actions";
 import { dishHistory, undoableDishChange } from "@/server/menu/history";
-import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Item menu · Servana Studio" };
 
@@ -828,7 +826,6 @@ export default async function DishPage({
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
-  const canRequestAccess = (hasPermission(access, "menu.read") || hasPermission(access, "menu.availability")) && !permissions.canWrite;
   const [history, undoable] = await Promise.all([
     dishHistory(db, access.merchantId, dish.id),
     permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
@@ -868,9 +865,6 @@ export default async function DishPage({
         <Link href={`/admin/m/${slug}/menu`}>Menu {access.merchantName}</Link> /{" "}
         <span>{dish.name}</span>
       </nav>
-      {!permissions.canWrite && canRequestAccess && (
-        <PermissionNotice label="Ubah menu" />
-      )}
       <h1>{dish.name}</h1>
       {dish.usedIn.length > 0 && (
         <p className="admin-muted">

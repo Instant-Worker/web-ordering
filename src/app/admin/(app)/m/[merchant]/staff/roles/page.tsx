@@ -149,8 +149,7 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
       <ul className="studio-role-list">
         {roles.map((role) => {
           const locked = role.isSystem || storeLimited || role.name === ownRole || !role.permissions.every(holds);
-          const people = role.members + role.invites;
-          let reason = role.isSystem
+          const reason = role.isSystem
             ? "Owner selalu punya semua izin."
             : storeLimited
               ? ROLE_LIMITED_MESSAGE
@@ -159,15 +158,7 @@ export default async function RolesPage({ params }: { params: Promise<{ merchant
                 : !role.permissions.every(holds)
                   ? "Peran ini punya izin yang tidak Anda punya."
                   : null;
-          if (!reason && people > 0) {
-            if (role.members > 0 && role.invites > 0) {
-              reason = `Masih dipegang ${role.members} staf dan dipakai ${role.invites} undangan.`;
-            } else if (role.members > 0) {
-              reason = `Masih dipegang ${role.members} staf.`;
-            } else {
-              reason = `Dipakai ${role.invites} undangan yang belum diterima.`;
-            }
-          }
+          const people = role.members + role.invites;
           return (
             <li key={role.id}>
               <details className="studio-printer studio-role">
