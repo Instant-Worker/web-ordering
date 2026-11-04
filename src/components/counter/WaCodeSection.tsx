@@ -48,7 +48,7 @@ export const waCodeText = {
   manualHint: "Cadangan bila nomor tidak ketemu atau tamu memakai nomor lain.",
   manualOpen: "Ketik kode manual",
   manualLabel: "Kode tukar dari tamu",
-  manualCheck: "Cek kode",
+  manualCheck: "Pakai kode ini",
   manualNote: "Cadangan. Kode dicek ke server, tetap berlaku 15 menit sejak dibuat.",
   otherStore: "Kode ini dibuat untuk cabang lain. Minta tamu mengirim TUKAR dari cabang ini.",
 };

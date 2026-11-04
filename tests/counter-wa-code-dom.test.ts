@@ -125,6 +125,11 @@ describe("Kode tukar dari WhatsApp on the pay sheet", () => {
     expect(button(waCodeText.use)).toBeUndefined();
   });
 
+  it("names the manual button for what it does: it redeems and spends points, so it is not called a check", () => {
+    expect(waCodeText.manualCheck).toBe("Pakai kode ini");
+    expect(waCodeText.manualCheck).not.toMatch(/cek/i);
+  });
+
   it("offers the manual field when the number has no code, and for an unknown number", async () => {
     const none = setup({ "GET customers/wa-code": () => ({ state: "none" }) });
     await none.show();
