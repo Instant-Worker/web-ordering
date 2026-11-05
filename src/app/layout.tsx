@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, Figtree, Fraunces, Playfair_Display } from "next/f
 import "./motion.css";
 import "./serving-loader.css";
 import "./globals.css";
+import { DOCUMENT_LANG } from "@/lib/document-lang";
 
 const figtree = Figtree({
   variable: "--font-ui",
@@ -37,7 +38,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${figtree.variable} ${playfair.variable} ${fraunces.variable} ${bricolage.variable}`}>
+    <html lang={DOCUMENT_LANG} className={`${figtree.variable} ${playfair.variable} ${fraunces.variable} ${bricolage.variable}`}>
       <body>{children}</body>
     </html>
   );
