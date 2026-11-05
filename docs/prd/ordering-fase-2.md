@@ -70,7 +70,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
-| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
+| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
@@ -389,8 +389,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Rencana di PR (docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c sudah di main. |
-| Progres kode | Sebagian | d1 ada di PR #863: migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 (PR #864, di atas d1): `src/server/order/wa/quota-status.ts`, kartu kuota di halaman itu (normal, hampir habis, habis) dan reset kuota di konsol platform (hanya admin platform, satu transaksi, `admin_reset` dan `platform_audit_log`). d3 dan d4 belum. Banner kuota di Ringkasan: PR #867 (hanya dari 80 persen terpakai dan bila saklar order dan balasan otomatis menyala). Jalur berisiko: auth dan izin. |
+| Status keseluruhan | Berjalan | Rencana merged lewat #862 (`30bcc5cb`, docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c, d1 (#863) dan d2 (#864, #867, #868) sudah di main. |
+| Progres kode | Sebagian | d1 merged lewat #863 (5 Nov 2026, `61c675b3`): migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 merged lewat #864 (5 Nov 2026, `f90e105f`): `src/server/order/wa/quota-status.ts`, kartu kuota di halaman itu (normal, hampir habis, habis) dan reset kuota di konsol platform (hanya admin platform, satu transaksi, `admin_reset` dan `platform_audit_log`). d3 dan d4 belum. Banner kuota di Ringkasan: merged lewat #867 (5 Nov 2026, `81f97c38`; hanya dari 80 persen terpakai dan bila saklar order dan balasan otomatis menyala); petunjuk kolom Kuota di 390 px: #868 (`f90e105f`). Jalur berisiko: auth dan izin. |
 | Unit test | Sebagian | d1: `tests/wa-order-settings.test.ts` (izin hanya Owner, nyala butuh awalan, awalan unik antar merchant, nomor staf per cabang dan per merchant, batas 5, tautan `wa.me`) dan `tests/studio-nav.test.ts`; d2: `tests/wa-ai-quota-status.test.ts` (tiga keadaan, baris bulan lama dibaca kosong, reset: pakai nol, pemberitahuan terbuka lagi, satu peristiwa, hanya merchant itu, kuota baru, gagal tanpa peristiwa). |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -424,7 +424,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Belum | Menunggu bagian d |
-| Progres kode | Belum | Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
+| Progres kode | Belum | Migrasi: 0134 sudah dipakai d1, ambil nomor berikutnya di main saat membuat PR. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
