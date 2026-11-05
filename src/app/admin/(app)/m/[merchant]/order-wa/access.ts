@@ -13,7 +13,7 @@ export async function requireWaOrderAccess(slug: string) {
   const context = await requireMerchant(slug);
   if (!hasPermission(context.access, "wa_order.manage")) notFound();
   const reach = await storeReach(context.access.merchantId, context.access.membershipId);
-  return { ...context, wholeMerchant: reach === null };
+  return { ...context, wholeMerchant: reach === null, reach };
 }
 
 export async function requireWaOrderWrite(slug: string) {
