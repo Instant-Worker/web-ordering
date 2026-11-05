@@ -726,8 +726,15 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const both = await insert(a.merchant, a.rspi, "+6281200010007", "needs_staff", "2026-10-15T06:00:00Z");
     await message(both, "failed", "2026-10-15T06:30:00Z"); // asked for staff and failed: one conversation
     await insert(b.merchant, b.store, "+6281200010008", "needs_staff", "2026-10-15T03:00:00Z"); // another merchant: not
-    expect((await loadSummaryFacts(db, a.merchant, DAY, null)).waOrderAttention).toBe(4);
-    expect((await loadSummaryFacts(db, b.merchant, DAY, null)).waOrderAttention).toBe(1);
+    // The "Saran" count leaves out what "Menunggu staf" already counts (PM, #893): 0001, 0009 and 0007 wait; only 0005 is left.
+    const factsA = await loadSummaryFacts(db, a.merchant, DAY, null);
+    expect(factsA.waOrderAttention).toBe(1);
+    expect(factsA.waOrder?.waiting).toBe(3);
+    // No duplicate: waiting (needs_staff and wrote that day) and failed-only conversations are disjoint, 4 conversations in all.
+    expect((factsA.waOrderAttention ?? 0) + (factsA.waOrder?.waiting ?? 0)).toBe(4);
+    const factsB = await loadSummaryFacts(db, b.merchant, DAY, null);
+    expect(factsB.waOrderAttention).toBe(0);
+    expect(factsB.waOrder?.waiting).toBe(1);
   });
 
   it("writes the order-by-WhatsApp lines from the day's figures, only for what happened, with no guest name or number (ORD2-07 d4)", async () => {
@@ -755,7 +762,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(quiet.waOrder).toEqual({ orders: 0, total: 0, stopped: 0, waiting: 0, quota: null });
     const quietBody = buildSummary(quiet);
     expect(quietBody.lines).toHaveLength(6);
-    expect(quietBody.body).not.toMatch(/Pesanan WhatsApp|tidak dilanjutkan|Menunggu staf|Kuota pesanan/);
+    expect(quietBody.body).not.toMatch(/Pesanan WhatsApp masuk|tidak dilanjutkan|Menunggu staf|Kuota pesanan/);
 
     // Counted: two orders that reached the till (88.000 + 12.500). Not counted: web order, pending payment, another merchant's.
     await waOrder(a.merchant, a.tebet, WA_DAY, 88_000);
@@ -785,7 +792,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const content = buildSummary(facts);
     // Right after the sales line, in the PM's words, whole rupiah with dots.
     expect(content.lines.slice(1, 5)).toEqual([
-      "Pesanan WhatsApp: 2 pesanan, Rp100.500.",
+      "Pesanan WhatsApp masuk: 2 pesanan, Rp100.500.",
       "Dibatalkan atau tidak dilanjutkan: 4.",
       "Menunggu staf: 2 percakapan.",
       "Kuota pesanan AI terpakai 80 persen (4.000 dari 5.000) bulan ini.",

@@ -287,7 +287,7 @@ const count = (n: number) => formatRupiah(n);
 function waOrderLines(wa: SummaryFacts["waOrder"]): Line[] {
   if (!wa) return [];
   const lines: string[] = [];
-  if (wa.orders > 0) lines.push(`Pesanan WhatsApp: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.`);
+  if (wa.orders > 0) lines.push(`Pesanan WhatsApp masuk: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.`);
   if (wa.stopped > 0) lines.push(`Dibatalkan atau tidak dilanjutkan: ${wa.stopped}.`);
   if (wa.waiting > 0) lines.push(`Menunggu staf: ${wa.waiting} percakapan.`);
   if (wa.quota) lines.push(`Kuota pesanan AI terpakai ${wa.quota.percent} persen (${count(wa.quota.used)} dari ${count(wa.quota.limit)}) bulan ini.`);

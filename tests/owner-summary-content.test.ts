@@ -293,7 +293,7 @@ describe("daily summary content", () => {
     const all = buildSummary(nostroDay({ waOrder: wa }));
     expect(all.lines).toHaveLength(10);
     expect(all.lines.slice(1, 5)).toEqual([
-      "Pesanan WhatsApp: 3 pesanan, Rp1.250.500.",
+      "Pesanan WhatsApp masuk: 3 pesanan, Rp1.250.500.",
       "Dibatalkan atau tidak dilanjutkan: 2.",
       "Menunggu staf: 1 percakapan.",
       "Kuota pesanan AI terpakai 85 persen (4.250 dari 5.000) bulan ini.",
@@ -307,7 +307,7 @@ describe("daily summary content", () => {
     for (const empty of [undefined, { orders: 0, total: 0, stopped: 0, waiting: 0, quota: null }]) {
       const quiet = buildSummary(nostroDay({ waOrder: empty }));
       expect(quiet.lines).toHaveLength(6);
-      expect(quiet.body).not.toMatch(/Pesanan WhatsApp|tidak dilanjutkan|Menunggu staf|Kuota pesanan|0 pesanan/);
+      expect(quiet.body).not.toMatch(/Pesanan WhatsApp masuk|tidak dilanjutkan|Menunggu staf|Kuota pesanan|0 pesanan/);
     }
   });
 
