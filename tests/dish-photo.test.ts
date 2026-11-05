@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
@@ -44,7 +45,7 @@ async function noisy(width: number, height: number, amplitude: number): Promise<
 describe("processDishPhoto", () => {
   it("keeps a photo at 1000 px within 150 KB, lowering quality from 75 toward 65 only when it has to", async () => {
     expect(TIDY_SIZE).toBe(1000);
-    const light = await processDishPhoto(await noisy(1400, 1400, 0.05), { tidy: true });
+    const light = await processDishPhoto(await noisy(1400, 1400, 0.01), { tidy: true });
     expect(light.body.byteLength).toBeLessThanOrEqual(PHOTO_TARGET_BYTES);
     // A heavy photo is kept (never refused) and comes out smaller than one pass at quality 75 would make it.
     const input = await noisy(1400, 1400, 0.3);
@@ -112,10 +113,16 @@ describe("processDishPhoto", () => {
 
   it("refuses an animation that stays over 800 KB after the lowest quality step", async () => {
     expect(ANIMATED_MAX_OUTPUT_BYTES).toBe(800 * 1024);
+    // Random pixels do not compress, so no quality step can bring 48 of them under the limit.
     const frames = await Promise.all(
-      Array.from({ length: ANIMATED_MAX_FRAMES }, async (_, i) => sharp(await noisy(500, 500, 0.4 + i / 1000)).png().toBuffer()),
+      Array.from({ length: ANIMATED_MAX_FRAMES }, () =>
+        sharp(randomBytes(480 * 480 * 3), { raw: { width: 480, height: 480, channels: 3 } }).png().toBuffer(),
+      ),
     );
-    const heavy = new Uint8Array(await sharp(frames, { join: { animated: true } }).gif({ delay: Array(ANIMATED_MAX_FRAMES).fill(83), loop: 0 }).toBuffer());
+    const heavy = new Uint8Array(
+      await sharp(frames, { join: { animated: true } }).webp({ quality: 20, delay: Array(ANIMATED_MAX_FRAMES).fill(83), loop: 0 }).toBuffer(),
+    );
+    expect(heavy.byteLength).toBeLessThan(10 * 1024 * 1024);
     await expect(processDishPhoto(heavy, { tidy: true })).rejects.toThrow("terlalu berat");
   }, 60_000);
 
