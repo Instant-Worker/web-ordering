@@ -48,6 +48,15 @@ describe("shortRequiredGroups", () => {
   it("says nothing while one option of each required group is left", () => {
     expect(shortRequiredGroups("nasi", rows([false, true, false], [false]), 1)).toEqual([]);
   });
+
+  it("counts units: a group of 3 with one option taken up to 3 times is not short, with 2 times it is (ORD-13)", () => {
+    const one = (maxQty: number): TreeRows => ({
+      groupsByDish: new Map([["nasi", [{ id: "tp", parent_dish_id: "nasi", name: "Topping", name_en: null, min_select: 3, max_select: 3 }]]]),
+      optionsByGroup: new Map([["tp", [{ ...option("t0", "tp", true), max_qty: maxQty }]]]),
+    });
+    expect(shortRequiredGroups("nasi", one(3), 1)).toEqual([]);
+    expect(shortRequiredGroups("nasi", one(2), 1)).toEqual(["Topping"]);
+  });
 });
 
 // #567: a branch that does not sell the item is not named in its "required group is empty" warning.

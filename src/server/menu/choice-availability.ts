@@ -1,4 +1,5 @@
 import type { Kysely } from "kysely";
+import { pickCapacity } from "@/lib/menu/selection-rule";
 import type { DB } from "@/server/db/types";
 import { buildModifierTree, type TreeRows } from "@/server/order/menu-tree";
 import { loadModifierRows } from "@/server/order/modifier-rows";
@@ -9,7 +10,7 @@ import { loadModifierRows } from "@/server/order/modifier-rows";
  */
 export function shortRequiredGroups(dishId: string, rows: TreeRows, maxDepth: number): string[] {
   return buildModifierTree(dishId, rows, maxDepth)
-    .groups.filter((group) => group.modifierOptions.length < group.minSelections)
+    .groups.filter((group) => pickCapacity(group.modifierOptions) < group.minSelections)
     .map((group) => group.name);
 }
 
