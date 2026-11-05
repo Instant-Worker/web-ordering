@@ -113,7 +113,8 @@ export async function answerYes(ctx: Ctx): Promise<Answer> {
       .where("channel", "=", "whatsapp")
       .where("to_address", "=", ctx.message.fromPhone)
       .where("channel_id", "=", ctx.channel.channelId)
-      // The same struk as openAsks reads, of any age: one that failed was never received.
+      // The same struk as openAsks reads, of any age: one that failed, or still waits in the queue, was never received.
+      // This holds because the sender writes status and sent_at together when it sends; keep them in one update.
       .where("status", "in", ["sent", "delivered", "read"])
       .where("merchant_id", "in", resolved.members.map((m) => m.merchantId))
       .limit(1)
