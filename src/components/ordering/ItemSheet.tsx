@@ -17,6 +17,7 @@ import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
+import { DishGallery } from "./DishGallery";
 import { DishTagList } from "./DishTags";
 import { NoteField } from "./NoteField";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
@@ -27,12 +28,15 @@ export function ItemSheet({
   item,
   onClose,
   playAnimation = false,
+  gallery = false,
   inline = false,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
   onClose: () => void;
   playAnimation?: boolean;
+  /** The swipeable photo gallery of UI v2 (ORD2-12b); the classic sheet shows the cover photo only. */
+  gallery?: boolean;
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
 }) {
@@ -158,7 +162,9 @@ export function ItemSheet({
               <X size={21} aria-hidden="true" />
             </button>
           )}
-          {item.hasDishPhoto ? (
+          {item.hasDishPhoto && gallery && item.images?.length ? (
+            <DishGallery item={item} />
+          ) : item.hasDishPhoto ? (
             <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
           ) : null}
           <header className={item.hasDishPhoto ? "item-sheet__header" : "item-sheet__header item-sheet__header--plain"}>

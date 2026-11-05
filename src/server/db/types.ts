@@ -1043,6 +1043,7 @@ export interface Dishes {
 export interface DishImages {
   alt: string | null;
   dish_id: string;
+  duration_ms: number | null;
   id: Generated<string>;
   is_animated: Generated<boolean>;
   is_primary: Generated<boolean>;

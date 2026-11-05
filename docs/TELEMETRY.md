@@ -76,7 +76,6 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.category_jumped` | `category_id` | A category chip is tapped. |
 | `order.service_mode_changed` | `from`, `to` | Dine-in and takeaway are switched. |
 | `order.language_changed` | `from`, `to` | The ID/EN toggle is used. |
-| `order.motion_toggled` | `paused` | Animated dish photos are paused or played. |
 | `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
 | `order.payment_channel_selected` | `channel` | A payment method is picked. |
 | `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). |

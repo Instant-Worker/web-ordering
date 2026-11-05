@@ -649,7 +649,7 @@ function Photos({
           </label>
           <p className="admin-muted admin-span">
             Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (sampai
-            10 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
+            4 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
           </p>
           <div className="admin-span">
             <SubmitButton>Upload foto</SubmitButton>
