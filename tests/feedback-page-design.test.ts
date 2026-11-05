@@ -19,7 +19,8 @@ const { ReviewInviteCard } = await import("@/app/admin/(app)/m/[merchant]/crm/_u
  */
 
 const LINK = "https://g.page/r/CQx7abc/review";
-const TEMPLATE = "Halo Kak Rani, terima kasih sudah mampir ke {{cabang}}. Kalau berkenan, boleh bantu ulas kami di Google? {{link}}\n\nBalas BERHENTI kalau tidak mau terima promo lagi.";
+const TEMPLATE = "Halo Kak Rani, terima kasih sudah mampir ke {{cabang}}. Kalau berkenan, boleh bantu ulas kami di Google? {{link}}";
+const STOP = "Balas BERHENTI kalau tidak mau terima promo lagi.";
 const stores = [
   { id: "s1", name: "Tebet", link: LINK },
   { id: "s2", name: "Indy Bintaro", link: null },
@@ -39,7 +40,7 @@ async function render(over: Partial<Parameters<typeof ReviewInviteCard>[0]> = {}
   document.body.append(host);
   root = createRoot(host);
   await act(async () =>
-    root!.render(createElement(ReviewInviteCard, { action, sendTest, enabled: true, audience: "all", stores, template: TEMPLATE, sentThisMonth: 2, canEdit: true, ...over })),
+    root!.render(createElement(ReviewInviteCard, { action, sendTest, enabled: true, audience: "all", stores, template: TEMPLATE, stopLine: STOP, sentThisMonth: 2, canEdit: true, ...over })),
   );
   return { action, sendTest };
 }
@@ -86,6 +87,13 @@ describe("the Ulasan Google card", () => {
     expect(bubble.querySelector(".feedback-bubble-stop")?.textContent).toBe("Balas BERHENTI kalau tidak mau terima promo lagi.");
     await act(async () => button("Indy Bintaro").click());
     expect(document.querySelector(".feedback-bubble")!.textContent).toContain("ke Indy Bintaro.");
+  });
+
+  it("keeps the whole invite in the bubble and the stop line apart, even when the invite has blank lines of its own", async () => {
+    await render({ template: "Halo Kak Rani,\n\nboleh bantu ulas {{cabang}}?\n\n{{link}}" });
+    const bubble = document.querySelector(".feedback-bubble")!;
+    expect(bubble.querySelector("p")!.textContent).toBe(`Halo Kak Rani,\n\nboleh bantu ulas Tebet?\n\n${LINK}`);
+    expect(bubble.querySelector(".feedback-bubble-stop")?.textContent).toBe(STOP);
   });
 
   it("sends a test for the picked branch with one nonce per click, and says where it went", async () => {
@@ -156,6 +164,17 @@ describe("the Penilaian tamu page", () => {
 
   it("keeps \"Semua\" in the address of the next page, or page 2 would open on Perlu ditindak", () => {
     expect(page).toMatch(/key === "rating" && value !== undefined/);
+  });
+
+  it("cuts the stop line off by what withStopLine adds, not by a paragraph break", () => {
+    expect(page).toContain("withStopLine(inviteSample).slice(inviteSample.length).trim()");
+    expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/ReviewInviteCard.tsx", "utf8")).not.toContain('split("\\n\\n")');
+  });
+
+  it("marks only a refused link as the link field's error, not a permission or scope refusal", () => {
+    const actions = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
+    expect(actions).toContain("REVIEW_LINK_ERRORS.some");
+    expect(actions).not.toMatch(/result\.error \? \{ \.\.\.result, field: "reviewLink" \}/);
   });
 
   it("styles the desktop layout as the card in a column beside the list", () => {

@@ -209,6 +209,14 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: true, audience: "all", links: { [menu.storeIds[0]]: LINK } });
     });
 
+    it("names the branch whose link it refused, so a card with several links says which one (#878)", async () => {
+      await reset(menu);
+      const names = new Map([[menu.storeIds[0], "Tebet"], [menu.storeIds[1], "Indy Bintaro"]]);
+      await expect(
+        saveReviewSettings(c, menu.merchantId, { enabled: false, audience: "all", links: { [menu.storeIds[0]]: LINK, [menu.storeIds[1]]: "https://contoh.com/ulasan" }, storeNames: names }, storeIds()),
+      ).rejects.toThrow(`Link cabang Indy Bintaro: ${REVIEW_LINK_ERROR}`);
+    });
+
     it("refuses to blank the last link while the switch is on, with the spec's sentence (Q-ULS-03)", async () => {
       await reset(menu);
       await turnOn(menu);
@@ -534,7 +542,8 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
 
     it("the Studio preview ends with the stop line exactly as the pipeline appends it", () => {
       const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/feedback/page.tsx", "utf8");
-      expect(page).toContain("withStopLine(REVIEW_INVITE_BODY");
+      expect(page).toContain("REVIEW_INVITE_BODY.replace(");
+      expect(page).toContain("withStopLine(inviteSample)");
       expect(page).not.toContain("Balas BERHENTI");
     });
 
@@ -601,23 +610,58 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await c.selectFrom("crm_review_invites").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
     });
 
-    it("lists as \"Ajakan belum terkirim\" only the ratings whose invite waits, in this merchant and the staff member's branches (#878)", async () => {
+    it("lists as \"Ajakan belum terkirim\" exactly the ratings whose invite waits, in this merchant and the staff member's branches (#878)", async () => {
       await reset(menu);
-      await turnOn(menu, "satisfied");
-      const [waiting, queued, held, notInvited] = [await completedOrder(menu), await completedOrder(menu), await completedOrder(menu), await completedOrder(menu)];
-      for (const order of [waiting, queued, held]) await submitGuestFeedback(db, "ulasan-a", order, { rating: 5, comment: null, contact: null }, T0);
-      await submitGuestFeedback(db, "ulasan-a", notInvited, { rating: 2, comment: null, contact: null }, T0);
-      // One invite has a message queued and not sent, one was held back by the CRM.
-      await c.updateTable("crm_review_invites").set({ state: "queued" }).where("order_id", "=", queued).execute();
+      await reset(other);
+      const both = { [menu.storeIds[0]]: LINK, [menu.storeIds[1]]: "https://g.page/r/CQx7second/review" };
+      await saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "all", links: both }, storeIds(), at(-DAY));
+      await turnOn(other);
+      // A guest with a CRM profile, a completed order of the given branch and a saved rating of 5.
+      const rated = async (m: Menu, slug: string, storeIndex = 0) => {
+        const { orderId } = await guest(m, { storeIndex });
+        await db
+          .insertInto("orders")
+          .values({
+            id: orderId,
+            merchant_id: m.merchantId,
+            store_id: m.storeIds[storeIndex],
+            source: "web",
+            channel: "takeaway",
+            business_date: "2026-11-10",
+            order_no: `W-${++seq}`,
+            status: "completed",
+            payment_status: "paid",
+            subtotal: 38000,
+            grand_total: 42000,
+            rounding_mode: "none",
+          })
+          .execute();
+        await submitGuestFeedback(db, slug, orderId, { rating: 5, comment: null, contact: null }, T0);
+        return orderId;
+      };
+      // Three invites reach the queue: one still queued, one whose message failed, one that was suppressed.
+      const [queued, failed, suppressed] = [await rated(menu, "ulasan-a"), await rated(menu, "ulasan-a"), await rated(menu, "ulasan-a")];
+      expect(await tick(at(HOUR))).toBe(3);
+      await c.updateTable("crm_messages").set({ status: "failed" }).where("dedupe_key", "=", `review:${failed}`).execute();
+      await c.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "no_consent" }).where("dedupe_key", "=", `review:${suppressed}`).execute();
+      // One was held back by the CRM before it was queued.
+      const held = await rated(menu, "ulasan-a");
       await c.updateTable("crm_review_invites").set({ state: "skipped", reason: "no_consent" }).where("order_id", "=", held).execute();
-      const ids = async (scope: string[] | null) => (await listFeedback(db, menu.merchantId, { invite: INVITE_UNSENT }, scope, { page: 1, pageSize: 25 })).items.map((row) => row.orderId).sort();
-      expect(await ids(null)).toEqual([waiting, queued].sort());
-      expect((await listFeedback(db, menu.merchantId, { invite: INVITE_UNSENT }, null, { page: 1, pageSize: 25 })).total).toBe(2);
-      expect(await ids([menu.storeIds[1]])).toEqual([]);
-      expect((await listFeedback(db, other.merchantId, { invite: INVITE_UNSENT }, null, { page: 1, pageSize: 25 })).total).toBe(0);
-      // Without the filter the list also has the ratings whose invite went another way.
-      const everyone = (await listFeedback(db, menu.merchantId, {}, null, { page: 1, pageSize: 25 })).items.map((row) => row.orderId);
-      expect(everyone).toEqual(expect.arrayContaining([waiting, queued, held, notInvited]));
+      // Still pending: one in each branch of this merchant, one in another merchant.
+      const pendingTebet = await rated(menu, "ulasan-a");
+      const pendingOther = await rated(menu, "ulasan-a", 1);
+      const foreign = await rated(other, "ulasan-b");
+      const ids = async (m: Menu, scope: string[] | null) => (await listFeedback(db, m.merchantId, { invite: INVITE_UNSENT }, scope, { page: 1, pageSize: 25 })).items.map((row) => row.orderId).sort();
+      expect(await ids(menu, null)).toEqual([queued, pendingTebet, pendingOther].sort());
+      expect(await ids(menu, [menu.storeIds[1]])).toEqual([pendingOther]);
+      expect(await ids(menu, [menu.storeIds[0]])).toEqual([queued, pendingTebet].sort());
+      expect(await ids(menu, [])).toEqual([]);
+      expect(await ids(other, null)).toEqual([foreign]);
+      expect((await listFeedback(db, menu.merchantId, { invite: INVITE_UNSENT }, null, { page: 1, pageSize: 25 })).total).toBe(3);
+      // The filter's meaning is the status the list shows: every listed rating reads "Belum", no other does.
+      const shown = await invitesForOrders(c, menu.merchantId, [queued, failed, suppressed, held, pendingTebet, pendingOther]);
+      const waiting = [...shown].filter(([, view]) => view.status === "waiting").map(([id]) => id).sort();
+      expect(waiting).toEqual(await ids(menu, null));
     });
 
     it("plans one invite when two requests rate the same order at the same moment, without an error (review 5758855023)", async () => {

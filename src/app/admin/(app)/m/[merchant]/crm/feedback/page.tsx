@@ -78,6 +78,8 @@ export default async function FeedbackPage({
     { label: "Perlu ditindak", href: withQuery(base, { rating: NEEDS_ACTION, invite: "", page: "" }), current: needsAction && !unsent },
     ...(showInvites ? [{ label: "Ajakan belum terkirim", href: withQuery(base, { rating: "", invite: INVITE_UNSENT, page: "" }), current: unsent }] : []),
   ];
+  // The text a guest gets, with the stop line the pipeline adds cut off by what `withStopLine` appended, not by where a paragraph ends.
+  const inviteSample = REVIEW_INVITE_BODY.replace("{{nama}}", "Rani");
   const reviewStores = stores.map((store) => ({ id: store.id, name: store.name, link: reviewSettings.links[store.id] ?? null }));
 
   return (
@@ -92,7 +94,8 @@ export default async function FeedbackPage({
             enabled={reviewSettings.enabled}
             audience={reviewSettings.audience}
             stores={reviewStores}
-            template={withStopLine(REVIEW_INVITE_BODY.replace("{{nama}}", "Rani"))}
+            template={inviteSample}
+            stopLine={withStopLine(inviteSample).slice(inviteSample.length).trim()}
             sentThisMonth={invitesSent}
             canEdit={canSetReview}
           />

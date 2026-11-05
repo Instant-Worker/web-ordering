@@ -93,6 +93,8 @@ export interface ReviewSettings {
   audience: ReviewAudience;
   /** Link ulasan per cabang (store id); cabang tanpa link tidak mengajak. */
   links: Record<string, string>;
+  /** Nama cabang untuk kalimat galat: link yang ditolak disebut dengan nama cabangnya. */
+  storeNames?: ReadonlyMap<string, string>;
 }
 
 export async function getReviewSettings(db: CrmConn, merchantId: string): Promise<ReviewSettings> {
@@ -112,6 +114,8 @@ export interface ReviewSettingsInput {
   audience: string;
   /** Teks yang diketik owner per cabang; kosong menghapus link cabang itu. Hanya cabang di sini yang berubah. */
   links: Record<string, string>;
+  /** Nama cabang untuk kalimat galat: link yang ditolak disebut dengan nama cabangnya. */
+  storeNames?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -124,7 +128,15 @@ export async function saveReviewSettings(db: CrmConn, merchantId: string, input:
   if (!audience) throw new CrmError("Pilih siapa yang diajak.");
   const changes = Object.entries(input.links).map(([storeId, raw]) => {
     if (!storeIds.has(storeId)) throw new CrmError("Cabang tidak ditemukan. Muat ulang halaman.");
-    return { storeId, url: raw.trim() ? parseGoogleReviewUrl(raw) : null };
+    if (!raw.trim()) return { storeId, url: null };
+    try {
+      return { storeId, url: parseGoogleReviewUrl(raw) };
+    } catch (error) {
+      // Several links are saved together, so the sentence says whose link it refused (#878).
+      const name = input.storeNames?.get(storeId);
+      if (error instanceof CrmError && name) throw new CrmError(`Link cabang ${name}: ${error.message}`);
+      throw error;
+    }
   });
   await inTransaction(db, async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:review-settings:${merchantId}`}, 0))`.execute(trx);

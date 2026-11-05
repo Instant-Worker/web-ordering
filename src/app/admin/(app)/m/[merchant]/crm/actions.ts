@@ -31,7 +31,7 @@ import {
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
-import { getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
+import { REVIEW_LINK_EMPTY_WHILE_ON_ERROR, REVIEW_LINK_ERROR, REVIEW_NEEDS_LINK_ERROR, getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
 import { sendReviewInviteTest } from "@/server/crm/review-invite-test";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
@@ -200,6 +200,8 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
   });
 }
 
+const REVIEW_LINK_ERRORS = [REVIEW_LINK_ERROR, REVIEW_NEEDS_LINK_ERROR, REVIEW_LINK_EMPTY_WHILE_ON_ERROR];
+
 /**
  * The "Ulasan Google" card (#406, ADR-094): the switch, who is invited, and one review link per branch.
  * Owner-level like the other settings that apply to every store; the server checks each link again.
@@ -210,10 +212,10 @@ export async function saveReviewInviteSettingsAction(slug: string, _prev: Action
     requireAllStores(storeScope, "ajakan ulasan Google");
     const stores = await loadStoreNames(getDb(), merchantId);
     const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
-    await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links }, new Set(stores.keys()));
+    await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links, storeNames: stores }, new Set(stores.keys()));
   });
-  // The card saves on its own, so a refusal shows under the link it is about (#878).
-  return result.error ? { ...result, field: "reviewLink" } : result;
+  // The card saves on its own: a refused link shows under the link field, any other refusal (permission, branch scope) stays the form's own line (#878).
+  return result.error && REVIEW_LINK_ERRORS.some((sentence) => result.error!.includes(sentence)) ? { ...result, field: "reviewLink" } : result;
 }
 
 export interface ReviewInviteTestState {

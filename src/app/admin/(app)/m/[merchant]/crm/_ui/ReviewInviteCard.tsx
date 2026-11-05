@@ -23,8 +23,10 @@ interface Props {
   enabled: boolean;
   audience: string;
   stores: ReviewCardStore[];
-  /** The invite text with {{cabang}} and {{link}} left open and the stop line already on its end. */
+  /** The invite text with {{cabang}} and {{link}} left open, without the stop line. */
   template: string;
+  /** The line the pipeline adds after the invite (`withStopLine`), shown under it in the bubble. */
+  stopLine: string;
   /** Invites that went out this month: the count next to the switch. */
   sentThisMonth: number;
   canEdit: boolean;
@@ -51,7 +53,7 @@ export function ReviewInviteCard(props: Props) {
   );
 }
 
-function Fields({ sendTest, enabled, audience, stores, template, sentThisMonth, canEdit }: Props) {
+function Fields({ sendTest, enabled, audience, stores, template, stopLine, sentThisMonth, canEdit }: Props) {
   const state = useContext(ActionStateContext);
   const [on, setOn] = useState(enabled);
   const [mode, setMode] = useState(audience);
@@ -82,9 +84,7 @@ function Fields({ sendTest, enabled, audience, stores, template, sentThisMonth, 
   const typedLink = store ? (typed[store.id] ?? "") : "";
   const isSaved = Boolean(typedLink) && typedLink.trim() === savedLink && !refused;
   const shownLink = savedLink || PLACEHOLDER_LINK;
-  const bubble = template.replace("{{cabang}}", store?.name ?? "").replace("{{link}}", shownLink);
-  const [stopLine, ...rest] = bubble.split("\n\n").reverse();
-  const body = rest.reverse().join("\n\n");
+  const body = template.replace("{{cabang}}", store?.name ?? "").replace("{{link}}", shownLink);
 
   return (
     <div>
