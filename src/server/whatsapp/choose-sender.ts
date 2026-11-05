@@ -18,7 +18,7 @@ type Env = Record<string, string | undefined>;
  * message and promos too (owner, 3 Nov). Nothing else builds an OpenWA sender (tests/wa-single-exit).
  */
 
-export type WaKind = "promo" | "review_invite" | "automation" | "receipt" | "otp" | "counter_code" | "summary" | "reservation" | "staff_notice" | "style_test" | "keyword_reply";
+export type WaKind = "promo" | "review_invite" | "automation" | "receipt" | "otp" | "counter_code" | "summary" | "reservation" | "staff_notice" | "style_test" | "keyword_reply" | "order_reply";
 export type SenderReason = "merchant_connected" | "merchant_disconnected" | "merchant_blocked" | "merchant_none" | "reply_channel" | "reply_channel_down";
 
 export interface ChooseInput {
@@ -27,7 +27,7 @@ export interface ChooseInput {
   purpose: "marketing" | "transactional";
   kind: WaKind;
   now: Date;
-  /** The channel an inbound message arrived on; only for `keyword_reply`. */
+  /** The channel an inbound message arrived on; only for `keyword_reply` and `order_reply`. */
   replyTo?: string;
 }
 
@@ -114,7 +114,7 @@ export async function chooseSender(db: Q | CrmConn, input: ChooseInput, deps: Ch
 
   // 1. An answer goes back on the number the guest wrote to, when that number is up.
   let reason: SenderReason | null = null;
-  if (input.kind === "keyword_reply" && input.replyTo && base) {
+  if ((input.kind === "keyword_reply" || input.kind === "order_reply") && input.replyTo && base) {
     const ch = await q
       .selectFrom("whatsapp_channels")
       .select(["id", "session_id", "state", "merchant_id"])

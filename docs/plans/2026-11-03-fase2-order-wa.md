@@ -1,6 +1,6 @@
 # Order lewat WhatsApp dengan agen AI: draf pesanan, validasi server, handoff staf, kuota, dan nomor per merchant (Refs #745)
 
-Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Kode: bagian (a) sudah dikerjakan (PR #807, Refs #764); bagian b sampai e belum. ADR: **ADR-090**.
+Dasar: spek PM ordering `servana-fase2/01-order-whatsapp-agen-ai.md` (R-WA-01 sampai R-WA-18, tujuh kriteria terima), jawaban PM ordering `servana-fase2/03-jawaban-pm-untuk-qa.md` (Q-ORD-01 sampai Q-ORD-38), kajian `servana-integrasi/03-openwa-banyak-sesi.md`, teks dari desain `servana-design/pesan/teks-balasan-wa.md` (f2-order-1 sampai f2-order-4), rencana CRM lewat WhatsApp `docs/plans/2026-11-03-fase2-crm-wa.md` (PR #760, cabang `docs/fase2-crm-wa-plan`) dan keputusan owner 3 Nov 2026 di bawah. Rencana ini tidak menulis ulang spek; ia menetapkan bagaimana engineering membangunnya. Kode: bagian (a) sudah merge (PR #807, Refs #764); bagian (b) ada di PR #827; bagian c sampai e belum. ADR: **ADR-090**.
 
 **Nomor yang dipakai (dicek 3 Nov 2026 di `origin/main`, PR #758, #760, #761 yang sudah merge, PR terbuka #778 dan #790, dan semua cabang `feat/fase2-*`).** Saat rencana ini ditulis `origin/main` (18073b37) berhenti di migrasi 0111 dan ADR-088; per 3 Nov 2026 main ada di migrasi 0118 dan ADR-092. #758 membawa 0112 dan ADR-089, `feat/fase2-rekonsiliasi-b` menambah 0113, #761 membawa 0114, 0115 dan ADR-091; CRM lewat WhatsApp memakai 0114, 0115 (#761), 0116 (#765), 0117, 0118 (#769), 0119 (#790), dan mencadangkan 0120 sampai 0124. ADR-090 dicadangkan untuk pekerjaan ini dan sudah masuk main lewat #763. Rencana ini memakai **ADR-090** dan migrasi **0129 ke atas** (indikatif; keputusan 3 Nov 2026: 0120 sampai 0124 dicadangkan untuk CRM lewat WhatsApp bagian d dan e, 0128 sudah dipakai #778). Tidak ada issue untuk order WhatsApp; PR ini mengacu #745 karena router-nya dipakai bersama. Tiap PR kode memeriksa ulang `origin/main` dan PR terbuka sebelum memilih nomor. Ketiga ADR menambah baris di ujung `docs/DECISIONS.md`, jadi PR yang masuk belakangan akan konflik di sana; selesaikan dengan menyimpan kedua entri.
 
@@ -70,7 +70,7 @@ Prinsip spek yang tidak boleh dilanggar: AI tidak memegang fakta (menu, harga, k
 
 ```
 OpenWA webhook -> router (ADR-091): tanda tangan, saluran, umur, dedupe, laju
-   -> BERHENTI/STOP, AKTIFKAN RINGKASAN, saklar CRM, POIN/VOUCHER/TUKAR/BANTUAN, LANJUT/YA, angka
+   -> BERHENTI/STOP, AKTIFKAN RINGKASAN, saklar CRM, POIN/VOUCHER/TUKAR/BANTUAN, LANJUT/YA, angka (angka dipakai percakapan order hanya saat pertanyaannya sendiri terbuka; selain itu milik daftar CRM)
    -> perintah order: STAF; BENAR/GANTI/TAMBAH/BATAL bila ada draf atau pesanan belum dibayar
    -> agen order (kait ADR-090): saklar order, panjang, kode toko, kuota, model
         -> hasil terketik -> draf pesanan -> ringkasan -> BENAR -> validasi ulang -> pesanan
@@ -176,7 +176,7 @@ Satu baris `wa_ai_quota` per merchant: `period_start` (tanggal 1 bulan berjalan 
 
 ### 7. Handoff ke staf
 
-- **Memicu.** STAF (kapan saja), niat `ask_staff`, kata penunjuk alergi/bahan, kuota habis, AI mati, dan tiga pesan tak terpahami berturut-turut. Kegagalan model sesaat bukan pemicu. Satu fungsi, `requestStaff(conversation, reason)`.
+- **Memicu.** STAF (kapan saja), niat `ask_staff`, kuota habis, AI mati, dan tiga pesan tak terpahami berturut-turut. Kegagalan model sesaat bukan pemicu. Kata penunjuk alergi/bahan juga bukan pemicu: tamu diarahkan membalas STAF, percakapan tidak diserahkan dan staf tidak dikabari otomatis (ADR-090, bagian b). Satu fungsi, `requestStaff(conversation, reason)`.
 - **Efek.** `wa_order_conversations.agent_state = 'needs_staff'`; agen diam di percakapan itu (kata STAF dan perintah order tetap dilayani router). Kembali ke `active` oleh tombol "Kembalikan ke agen" di Studio, atau bila 12 jam lewat tanpa pesan baru dari tamu (Q-ORD-04, usulan; dihitung malas saat pesan berikutnya masuk, tanpa pekerja).
 - **Mengabari staf.** WA transaksi lewat `chooseSender` jenis `staff_notice` ke nomor staf cabang (`wa_staff_contacts`), kalau kosong ke penerima ringkasan harian yang berstatus `active` (`owner_summary_recipients`, R-WA-05). Isinya nomor tamu dan satu tautan `wa.me` ke nomor itu supaya staf menjawab dari WhatsApp HP-nya; staf berhak melihat nomor itu untuk menjawab. Satu kabar per percakapan sampai dikembalikan, kunci idempoten `staff:<conversation>:<needs_staff_since>`. Tidak ada nomor staf dan tidak ada penerima: tamu mendapat teks Q-ORD-05 ("Saat ini kami belum bisa menyambungkan ke staf. Silakan hubungi cabang di <telepon cabang>") dan daftar siap-pakai menandai "Nomor staf belum diisi".
 - **Studio.** Kartu "Tamu minta staf" di Hari ini (Q-ORD-38): nomor, ringkas pesan terakhir (80 karakter pertama, dihapus saat dikembalikan), tombol ke WhatsApp, "Kembalikan ke agen". Bukan kotak masuk; tidak ada riwayat percakapan.
@@ -204,14 +204,14 @@ Indikatif; PR kode memilih nomor bebas pertama setelah memeriksa ulang `origin/m
 | Bagian | Nomor | Isi |
 |---|---|---|
 | a | 0129, 0130 | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
-| b | 0131 | `wa_order_settings`; `wa_order_conversations`; `wa_order_messages`; `wa_staff_contacts`; antrean pekerjaan percakapan (kolom `run_after`, `claimed_at`, `attempts` pada `wa_order_messages` atau tabel kecil `wa_order_jobs`, diputuskan di PR). |
+| b | 0131 | `wa_order_settings` (hanya `enabled`, `tone`, `code_prefix`); `wa_order_conversations`; `wa_order_messages` (sekaligus antrean: `run_after`, `claimed_at`, `attempts`; diputuskan satu tabel); `wa_staff_contacts`. Dibangun di PR b. |
 | c | 0132 | `wa_ai_quota`, `wa_ai_quota_events`. |
 | d | 0133 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |
 | e | 0134 | Kolom status tampilan pada `whatsapp_channels` bila yang ada tidak cukup untuk tujuh status; tabel catatan daftar siap-pakai tidak diperlukan (dihitung dari data). |
 
 `wa_order_drafts`: `id`, `merchant_id`, `store_id`, `channel_id` (saluran tempat tamu menulis), `peer` (E.164), `order_channel` (`takeaway`/`dine_in`), `customer_name`, `lines jsonb` (id menu, id opsi, jumlah, catatan; tanpa harga), `status` (`collecting`, `awaiting_choice`, `awaiting_confirm`, `placed`, `replaced`, `cancelled`, `expired`), `version int`, `shown_total int` dan `quote_hash` (yang terakhir dibaca tamu), `order_id uuid` (setelah `placed`), `replaces_order_id uuid`, `ai_turns int`, `expires_at`, `created_at`, `updated_at`. Unik parsial `(merchant_id, store_id, peer)` untuk status terbuka. FK komposit ke `stores(merchant_id, id)`.
 
-`wa_order_settings` (satu baris per merchant): `enabled` (bawaan `false`), `ai_enabled` (bawaan `true`), `tone` (`santai`/`formal`), `default_store_id`, `pay_link_enabled` (bawaan `false`). `wa_staff_contacts (merchant_id, store_id, phone)` unik per cabang.
+`wa_order_settings` (satu baris per merchant): `enabled` (bawaan `false`), `tone` (`santai`/`formal`/`english`), `code_prefix`. Kolom `ai_enabled`, `default_store_id`, `pay_link_enabled` ditambah oleh bagian yang memakainya (c, d, dan PR tautan Snap). `wa_staff_contacts (merchant_id, store_id, phone)` unik per cabang.
 
 `wa_order_conversations`: kunci `(channel_id, peer)`; `merchant_id`, `store_id`, `agent_state` (`active`/`needs_staff`), `needs_staff_reason`, `needs_staff_since`, `last_guest_snippet` (80 karakter), `last_inbound_at`, `unclear_streak`, `ai_turns_today`.
 

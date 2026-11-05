@@ -1,9 +1,11 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { loadSenderNames } from "@/server/crm-bridge";
 import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
 import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
+import { interpreterFor } from "@/server/order/wa/interpreter";
+import { runWaOrderQueue } from "@/server/order/wa/queue";
 import { handleOpenWaInbound } from "@/server/owner-summary/reply";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -34,6 +36,11 @@ export async function POST(request: NextRequest) {
     // A BERHENTI reply is answered once, by the same sender the queue uses (ADR-071).
     const replyDeps = { sender: configuredSender(), senderNames: (merchantId: string) => loadSenderNames(db, merchantId) };
     const result = await handleOpenWaInbound(db, { signature: request.headers.get("x-openwa-signature"), body, raw }, process.env, new Date(), replyDeps);
+    // A message for the order conversation is read and answered after the webhook has been answered (ADR-090); the minute tick picks up what this misses.
+    if (result.orderQueued) {
+      const deps = { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() };
+      after(() => runWaOrderQueue(db, deps, new Date(), { wait: true, conversationId: result.orderQueued }).catch((error) => captureServerError(error, { service: "crm", tags: { area: "wa_order", route: "openwa_inbound" } })));
+    }
     trackServer("crm.whatsapp_inbound", { provider: "openwa", outcome: result.outcome, status: result.status, ...(result.reply ? { reply: result.reply } : {}) }, INBOUND);
     return Response.json({ outcome: result.outcome }, { status: result.status });
   } catch (error) {

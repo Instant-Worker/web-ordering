@@ -1,0 +1,758 @@
+import { createHmac, randomUUID } from "node:crypto";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { Kysely, PostgresDialect } from "kysely";
+import { Client, Pool } from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
+import { migrate } from "@/server/db/migrations";
+import type { DB } from "@/server/db/types";
+import { KEYWORDS, classify, duplicateWords, isOrderCommand } from "@/server/whatsapp/inbound/keywords";
+
+vi.mock("server-only", () => ({}));
+const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
+const { exactInterpreter, interpreterFor } = await import("@/server/order/wa/interpreter");
+const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/wa/queue");
+const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
+const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
+
+/*
+ * Order by WhatsApp, part b (ADR-090, #764): the conversation from "PESAN <kode>" to the order, against
+ * PostgreSQL on a Nostro-shaped menu. OpenWA is a stand-in transport and the reader of the guest's words is the
+ * exact one (no model exists yet). Nothing is sent to a real number.
+ *
+ * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
+ */
+const testDatabaseUrl = process.env.TEST_DATABASE_URL;
+const MERCHANT = "4e0d0000-0000-4000-8000-000000000001";
+const STORE = "4e0d0000-0000-4000-8000-000000000101";
+const OTHER_MERCHANT = "4e0d0000-0000-4000-8000-000000000002";
+const NOON = new Date("2026-09-26T12:00:00+07:00");
+const SECRET = "whk-0123456789abcdef0123456789";
+const SHARED = "servana";
+const ENV = { NODE_ENV: "test", OPENWA_BASE_URL: "http://openwa:2785", OPENWA_API_KEY: "k".repeat(32), OPENWA_SESSION_ID: SHARED, OPENWA_WEBHOOK_SECRET: SECRET, ORDER_BASE_URL: "https://servana.test" };
+const STAFF = "+6281200000001";
+const MENU = "https://servana.test/order/nostro-cafe";
+
+class Capture implements MessageSender {
+  readonly channels = ["whatsapp"] as const;
+  sent: OutgoingMessage[] = [];
+  failTo: string | null = null;
+  async send(message: OutgoingMessage) {
+    if (message.to === this.failTo) throw new Error("down");
+    this.sent.push(message);
+    return { providerMessageId: `wa-${this.sent.length}` };
+  }
+}
+
+describe("the order commands are registered in the one keyword list (K5, K6)", () => {
+  it("knows BENAR, GANTI, TAMBAH, BATAL and STAF with their English words, and nothing else", () => {
+    const words = (id: string) => KEYWORDS.find((entry) => entry.id === id)!.words;
+    expect(words("order_confirm")).toEqual(["BENAR", "CONFIRM"]);
+    expect(words("order_change")).toEqual(["GANTI", "CHANGE"]);
+    expect(words("order_add")).toEqual(["TAMBAH", "ADD"]);
+    expect(words("order_cancel")).toEqual(["BATAL", "CANCEL"]);
+    expect(words("order_staff")).toEqual(["STAF", "STAFF"]);
+    expect(isOrderCommand(classify("  benar! "))).toBe(true);
+    expect(isOrderCommand(classify("Cancel."))).toBe(true);
+    // YA and LANJUT are CRM's, "yes" is nobody's, and a word inside a sentence is not a command.
+    for (const text of ["YA", "LANJUT", "yes", "iya benar", "benar benar", "tolong batal ya", "ok"]) expect(isOrderCommand(classify(text)), text).toBe(false);
+    expect(duplicateWords()).toEqual([]);
+  });
+});
+
+describe("the words of the conversation", () => {
+  it("has every text in all three tones, and no promo in any", () => {
+    const vars = { branch: "Nostro Cafe Tebet", name: "Rani", menuUrl: MENU, orderNo: "A1", total: 88_000, channel: "takeaway" as const, lines: [{ qty: 1, name: "Kopi", options: [], lineTotal: 1000 }], payUrl: "x", payMinutes: 15, dish: "Kopi", group: "Gula", choices: ["a", "b"], max: 2, unavailable: "Roti", changes: [{ name: "Kopi", was: 1000, now: 2000 }] };
+    for (const key of TEXT_KEYS) {
+      for (const tone of TONES) {
+        const text = waText(key, tone, vars);
+        expect(text.length, `${key}/${tone}`).toBeGreaterThan(10);
+        expect(text, `${key}/${tone}`).not.toMatch(/undefined|\bNaN\b|promo|diskon|gratis|voucher/i);
+      }
+    }
+  });
+
+  it("says what the design board says, with the server's figures put in", () => {
+    const vars = {
+      branch: "Nostro Cafe Tebet",
+      name: "Rani",
+      total: 88_000,
+      channel: "takeaway" as const,
+      lines: [
+        { qty: 2, name: "Kopi Susu Gula Aren", options: ["es", "kurang manis"], lineTotal: 56_000 },
+        { qty: 1, name: "Almond Croissant", options: [], lineTotal: 32_000 },
+      ],
+    };
+    expect(waText("ringkasan", "santai", vars)).toBe(
+      "Siap, Kak. Ini pesanannya:\n2x Kopi Susu Gula Aren (es, kurang manis) Rp56.000\n1x Almond Croissant Rp32.000\nTotal *Rp88.000*, ambil sendiri, atas nama Kak Rani.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.",
+    );
+    expect(waText("ringkasan", "english", vars)).toContain("Correct? Reply *BENAR* or *CONFIRM*, or tell me what to change.");
+    expect(waText("sapa", "santai", vars)).toBe("Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?");
+    expect(waText("kasir", "formal", { ...vars, orderNo: "A-1350" })).toBe("Pesanan Anda sudah diteruskan ke kasir. Silakan membayar di kasir. Nomor pesanan #A-1350.");
+    expect(waText("hargaberubah", "santai", { ...vars, total: 90_000, changes: [{ name: "Kopi Susu Gula Aren", was: 28_000, now: 29_000 }] })).toBe(
+      "Ada perubahan harga: Kopi Susu Gula Aren sekarang Rp29.000 (tadi Rp28.000). Total jadi *Rp90.000*.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.",
+    );
+    for (const tone of ["santai", "formal", "english"] as const) {
+      expect(waText("kuota", tone, { branch: "Nostro Cafe Tebet" })).not.toContain("undefined");
+      const text = waText("hargaberubah", tone, { ...vars, total: 90_000, changes: [] });
+      expect(text).toContain("*Rp90.000*");
+      expect(text).not.toContain("undefined");
+      expect(text).not.toMatch(/: \./);
+    }
+    expect(waText("hargaberubah", "santai", { ...vars, total: 90_000, changes: [] })).toContain("Harga atau biaya berubah. Total jadi *Rp90.000*.");
+    expect(waText("stafkosong", "santai", { branch: "x", phone: "021-555-0142" })).toBe("Saat ini kami belum bisa menyambungkan ke staf. Silakan hubungi cabang di 021-555-0142.");
+  });
+
+  it("reads how an order is taken, and what asks about allergies", () => {
+    expect(parseChannel("ambil sendiri. 2 kopi")).toEqual({ channel: "takeaway", rest: "2 kopi" });
+    expect(parseChannel("makan di tempat, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
+    expect(parseChannel("1 roti")).toEqual({ channel: null, rest: "1 roti" });
+    expect(parseChannel("saya di sini mau pesan 1 roti").channel).toBeNull();
+    expect(parseChannel("di sini", true)).toEqual({ channel: "dine_in", rest: "" });
+    expect(parseChannel("saya di sini mau pesan 1 roti", true).channel).toBe("dine_in");
+    expect(parseChannel("makan sini, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
+  });
+
+  it("starts the exact reader only outside production, and only when asked", () => {
+    expect(interpreterFor({})).toBeNull();
+    expect(interpreterFor({ WA_ORDER_INTERPRETER: "exact", NODE_ENV: "production" })).toBeNull();
+    expect(interpreterFor({ WA_ORDER_INTERPRETER: "exact", NODE_ENV: "development" })).toBe(exactInterpreter);
+  });
+});
+
+describe("what the conversation code may touch (ADR-090, K1, K7)", () => {
+  const listFiles = (dir: string): string[] => readdirSync(dir).flatMap((name) => (statSync(path.join(dir, name)).isDirectory() ? listFiles(path.join(dir, name)) : [path.join(dir, name)]));
+  const files = listFiles("src/server/order/wa").map((file) => ({ file, text: readFileSync(file, "utf8") }));
+
+  it("sends only through chooseSender: no sender is built, no environment is read", () => {
+    for (const { file, text } of files) {
+      expect(text, file).not.toMatch(/new OpenWaWhatsAppSender|new ChannelSender|configuredSender\(|process\.env/);
+    }
+    expect(files.find((f) => f.file.endsWith("queue.ts"))!.text).toContain("chooseSender(");
+    expect(files.find((f) => f.file.endsWith("conversation.ts"))!.text).toContain("chooseSender(");
+  });
+
+  it("keeps the number out of the audit table and the raw guest text out of the log", () => {
+    const migration = readFileSync("db/migrations/0131_wa_order_conversations.sql", "utf8");
+    const messages = migration.slice(migration.indexOf("CREATE TABLE wa_order_messages"), migration.indexOf("CREATE INDEX wa_order_messages_due"));
+    expect(messages).not.toMatch(/peer|phone/);
+    for (const { file, text } of files) expect(text, file).not.toMatch(/console\.(log|info|warn)\(/);
+  });
+});
+
+describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against PostgreSQL", () => {
+  let db: Kysely<DB>;
+  let seq = 0;
+  let clock = NOON.getTime();
+  const capture = new Capture();
+  const deps = () => ({ env: ENV, interpreter: exactInterpreter, sender: capture });
+  const dish: Record<string, string> = {};
+  const option: Record<string, string> = {};
+  const peer = () => `+62813770${String(++seq).padStart(5, "0")}`;
+
+  /** One guest message in through the webhook, read and answered; returns what the guest was sent. */
+  const talk = async (number: string, text: string, o: { at?: Date; id?: string; interpreter?: unknown } = {}): Promise<string[]> => {
+    const at = o.at ?? new Date((clock += 30_000));
+    const id = o.id ?? randomUUID();
+    const chat = `${number.slice(1)}@c.us`;
+    const body = { event: "message.received", timestamp: at.toISOString(), sessionId: SHARED, idempotencyKey: id, deliveryId: randomUUID(), data: { id, chatId: chat, from: chat, to: "6281100000000@c.us", body: text, type: "chat", fromMe: false, timestamp: Math.floor(at.getTime() / 1000) } };
+    const raw = JSON.stringify(body);
+    const signature = `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`;
+    const before = capture.sent.length;
+    await handleOpenWaInbound(db, { signature, body, raw }, ENV, at, { sender: capture, senderNames: async () => ({ fallback: "Nostro Cafe", byStore: {} }) });
+    const queue = { ...deps(), ...(o.interpreter !== undefined ? { interpreter: o.interpreter as never } : {}) };
+    await runWaOrderQueue(db, queue, at);
+    await runWaOrderQueue(db, queue, new Date(at.getTime() + 6_000));
+    return capture.sent.slice(before).filter((m) => m.to === number).map((m) => m.body);
+  };
+  const jobs = (number: string) => db.selectFrom("wa_order_messages as m").innerJoin("wa_order_conversations as c", "c.id", "m.conversation_id").select(["m.direction", "m.status", "m.template_key", "m.attempts"]).where("c.peer", "=", number).orderBy("m.created_at").orderBy("m.direction").execute();
+  const waOrders = (number: string) => db.selectFrom("orders").selectAll().where("source", "=", "whatsapp").where("customer_phone", "=", number).orderBy("placed_at").execute();
+  const live = async (number: string) => (await waOrders(number)).filter((o) => o.status !== "cancelled");
+  const conv = (number: string) => db.selectFrom("wa_order_conversations").selectAll().where("peer", "=", number).executeTakeFirstOrThrow();
+  const draftOf = (number: string) => db.selectFrom("wa_order_drafts").selectAll().where("peer", "=", number).where("status", "in", ["collecting", "awaiting_choice", "awaiting_confirm"]).executeTakeFirst();
+  const setting = (values: { enabled?: boolean; tone?: string }) => db.updateTable("wa_order_settings").set(values).where("merchant_id", "=", MERCHANT).execute();
+  /** A guest at the point of the summary for one Es Teh, named. */
+  const toSummary = async (number: string, order = "ambil sendiri. 1x Es Teh") => {
+    await talk(number, "PESAN NOSTRO-TBT");
+    await talk(number, order);
+    const asked = await talk(number, "Rani");
+    return asked;
+  };
+
+  beforeAll(async () => {
+    const client = new Client({ connectionString: testDatabaseUrl });
+    await client.connect();
+    await client.query("DROP SCHEMA public CASCADE; CREATE SCHEMA public;");
+    await migrate(client, path.join(process.cwd(), "db/migrations"));
+    await client.query(await readFile(path.join(process.cwd(), "db/seeds/dev_nostro.sql"), "utf8"));
+    await client.query("INSERT INTO merchant_payment_methods (merchant_id, payment_method_code) SELECT id, 'cash_at_counter' FROM merchants ON CONFLICT DO NOTHING");
+    await client.query("UPDATE merchant_settings SET require_phone = false");
+    await client.end();
+    db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
+
+    const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Uji WA", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
+    const add = async (name: string, price: number, kind: "item" | "modifier" = "item") => {
+      dish[name] = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name, base_price: price, kind }).returning("id").executeTakeFirstOrThrow()).id;
+      if (kind === "item") await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: dish[name], sort_order: 0 }).execute();
+    };
+    await add("Kopi", 20_000);
+    await add("Kopi Susu", 24_000);
+    await add("Es Teh", 10_000);
+    await add("Roti", 15_000);
+    await add("Teh Habis", 9_000);
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Teh Habis"]).execute();
+    await add("Less sugar", 0, "modifier");
+    await add("Normal sugar", 0, "modifier");
+    const group = async (parent: string, name: string, min: number, max: number) =>
+      (await db.insertInto("customization_groups").values({ merchant_id: MERCHANT, parent_dish_id: dish[parent], name, min_select: min, max_select: max, sort_order: 0 }).returning("id").executeTakeFirstOrThrow()).id;
+    const sugar = await group("Kopi", "Gula", 1, 1);
+    for (const [index, name] of ["Less sugar", "Normal sugar"].entries()) {
+      option[name] = (await db.insertInto("customization_options").values({ merchant_id: MERCHANT, group_id: sugar, child_dish_id: dish[name], price_delta: 0, max_qty: 1, sort_order: index }).returning("id").executeTakeFirstOrThrow()).id;
+    }
+    await db.updateTable("dishes").set({ track_stock: true }).where("id", "=", dish["Roti"]).execute();
+    await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: dish["Roti"], type: "stock_in", qty: "2" }).execute();
+    await db.insertInto("store_hours").values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" }))).execute();
+    await db.insertInto("charge_rules").values({ merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "running_total", rate: "10.000" }).execute();
+    await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter" }).where("store_id", "=", STORE).execute();
+    await db.insertInto("wa_order_settings").values({ merchant_id: MERCHANT, enabled: true, tone: "santai", code_prefix: "NOSTRO" }).execute();
+    // A second merchant that has the feature on, to prove one merchant's code opens none of the other's branches.
+    await db.insertInto("merchants").values({ id: OTHER_MERCHANT, name: "Kedai Contoh", slug: "kedai-contoh" }).execute();
+    await db.insertInto("stores").values({ merchant_id: OTHER_MERCHANT, code: "BSD", name: "Kedai Contoh BSD" }).execute();
+    await db.insertInto("wa_order_settings").values({ merchant_id: OTHER_MERCHANT, enabled: true, code_prefix: "KEDAI" }).execute();
+  });
+
+  beforeEach(async () => {
+    await db.updateTable("store_dish_prices").set({ is_available: true }).where("store_id", "=", STORE).execute();
+    await setting({ enabled: true, tone: "santai" });
+    await db.deleteFrom("wa_staff_contacts").execute();
+    await db.deleteFrom("owner_summary_recipients").execute();
+    capture.sent = [];
+  });
+
+  afterAll(async () => {
+    await db?.destroy();
+  });
+
+  describe("from the store code to the order", () => {
+    it("takes an order in 4 messages: code, order, name, BENAR; the total is the order's and no POS job exists before payment", async () => {
+      const number = peer();
+      expect(await talk(number, "PESAN NOSTRO-TBT")).toEqual(["Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?"]);
+      expect(await talk(number, "ambil sendiri. 2x Es Teh, 1x Roti")).toEqual(["Atas nama siapa, Kak?"]);
+      const [summary] = await talk(number, "Rani");
+      // Es Teh 2 x 10.000 + Roti 15.000 = 35.000, PB1 10% = 3.500.
+      expect(summary).toBe("Siap, Kak. Ini pesanannya:\n2x Es Teh Rp20.000\n1x Roti Rp15.000\nTotal *Rp38.500*, ambil sendiri, atas nama Kak Rani.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.");
+      const [done] = await talk(number, "benar");
+      const [order] = await live(number);
+      expect(done).toBe(`Pesanan Kakak sudah diteruskan ke kasir. Bayar di kasir ya, Kak. Nomor pesanan #${order.order_no}.`);
+      expect(order).toMatchObject({ grand_total: "38500", payment_status: "pay_at_counter", kitchen_awaits_payment: true, customer_phone_origin: "wa_inbound", customer_name: "Rani" });
+      expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
+      // A thank-you after the order is made is not a reason to ask for a new order.
+      const [thanks] = await talk(number, "terima kasih");
+      expect(thanks).not.toContain("Tulis pesanan barunya");
+      expect(thanks).toContain(`#${order.order_no}`);
+      // With an unpaid order standing, a new order text is read once, not once to probe and once to take.
+      const reads: string[] = [];
+      const counting = (async (text: string, ctx: Parameters<typeof exactInterpreter>[1]) => {
+        reads.push(text);
+        return exactInterpreter(text, ctx);
+      }) as never;
+      await talk(number, "ambil sendiri. 1x Roti", { interpreter: counting });
+      expect(reads).toHaveLength(1);
+      expect((await db.selectFrom("wa_order_drafts").select("status").where("peer", "=", number).executeTakeFirstOrThrow()).status).toBe("placed");
+    });
+
+    it("reads an order written with the code, as the first order text", async () => {
+      const number = peer();
+      expect(await talk(number, "PESAN NOSTRO-TBT ambil sendiri 2x Es Teh, 1x Roti")).toEqual(["Atas nama siapa, Kak?"]);
+      const [summary] = await talk(number, "Rani");
+      expect(summary).toContain("Total *Rp38.500*");
+      const kept = peer();
+      expect(await talk(kept, "PESAN NOSTRO-TBT 1x Es Teh")).toEqual(["Halo Kak! Mau pesan dari Nostro Cafe Tebet ya. Diambil sendiri atau makan di tempat?"]);
+    });
+
+    it("takes \"di sini\" as the answer to the channel question, and not in an unasked text", async () => {
+      const asked = peer();
+      await talk(asked, "PESAN NOSTRO-TBT");
+      await talk(asked, "di sini");
+      expect((await conv(asked)).order_channel).toBe("dine_in");
+      const unasked = peer();
+      await talk(unasked, "PESAN NOSTRO-TBT 1x Es Teh, saya di sini");
+      expect((await conv(unasked)).order_channel).toBeNull();
+    });
+
+    it("still takes the code written as two words", async () => {
+      expect((await talk(peer(), "PESAN NOSTRO TBT"))[0]).toContain("Diambil sendiri atau makan di tempat?");
+    });
+
+    it("asks for a required choice once, with the menu's own names, and the answer completes the order", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri. 1x Kopi");
+      const [asked] = await talk(number, "Rani");
+      expect(asked).toBe("Kopi-nya mau Less sugar atau Normal sugar, Kak?");
+      const [summary] = await talk(number, "less sugar");
+      expect(summary).toContain("1x Kopi (Less sugar) Rp20.000");
+      expect(summary).toContain("Total *Rp22.000*");
+    });
+
+    it("asks the required choice again when the answer cannot be read, and keeps the held order", async () => {
+      const ASKED = "Kopi-nya mau Less sugar atau Normal sugar, Kak?";
+      for (const unreadable of ["1", "less sugar ya kak", "yang pertama"]) {
+        const number = peer();
+        await talk(number, "PESAN NOSTRO-TBT");
+        await talk(number, "ambil sendiri. 1x Kopi");
+        expect((await talk(number, "Rani"))[0]).toBe(ASKED);
+        const held = (await conv(number)).pending_text;
+        expect(held).toBeTruthy();
+        const reply = await talk(number, unreadable);
+        // Not the router's CRM answer, not a sentence about an unpaid order that does not exist, and the order is still held.
+        expect(reply).toEqual([ASKED]);
+        expect(reply.join(" ")).not.toMatch(/belum dibayar|kata|daftar|tidak dikenal/i);
+        const row = await conv(number);
+        expect(row.awaiting).toBe("choice");
+        expect(row.pending_text).toBe(held);
+        // And the readable answer still completes the order.
+        expect((await talk(number, "less sugar"))[0]).toContain("1x Kopi (Less sugar) Rp20.000");
+      }
+    });
+
+    it("gives the question up to staff after three answers it cannot read", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri. 1x Kopi");
+      await talk(number, "Rani");
+      await talk(number, "1");
+      await talk(number, "2");
+      const third = await talk(number, "3");
+      expect(third.join(" ")).not.toMatch(/belum dibayar/i);
+      expect((await conv(number)).pending_text).toBeNull();
+    });
+
+    it("tells a choice past the menu's maximum, with the group's name and number", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(await talk(number, "ambil sendiri")).toEqual(["Siap, Kak. Tulis pesanan barunya ya."]);
+      await talk(number, "1x Kopi (less sugar, normal sugar)");
+      const [reply] = await talk(number, "Rani");
+      expect(reply).toBe("Gula untuk menu ini maksimal 1, Kak. Mau pilih 1 yang mana?");
+      expect(await draftOf(number)).toBeUndefined();
+    });
+
+    it("does not take a dish that has run out, and says so by name", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri. 1x Teh Habis");
+      const [reply] = await talk(number, "Rani");
+      expect(reply).toBe(`Maaf, Teh Habis sedang habis. Mau diganti menu lain, Kak? Menu lengkap: ${MENU}`);
+    });
+
+    it("keeps the server's own words when only some are left", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri. 3x Roti");
+      expect((await talk(number, "Rani"))[0]).toBe("Stok Roti tinggal 2.");
+    });
+
+    it("answers a closed branch with its opening hour and makes no draft", async () => {
+      const number = peer();
+      const early = new Date("2026-09-26T05:00:00+07:00");
+      const [reply] = await talk(number, "PESAN NOSTRO-TBT", { at: early });
+      expect(reply).toBe(`Halo Kak! Nostro Cafe Tebet masih tutup. Buka pukul 07.00 hari ini. Pesanan belum bisa dibuat. Menu: ${MENU}`);
+      expect(await draftOf(number)).toBeUndefined();
+    });
+
+    it("names the merchant of a wrong code only when its prefix was right, and opens no other merchant's branch", async () => {
+      const a = peer();
+      expect((await talk(a, "PESAN NOSTRO-XYZ"))[0]).toBe("Kode toko tidak ditemukan. Cek tautan dari Nostro Cafe atau buka menu: " + MENU + ".");
+      const b = peer();
+      expect((await talk(b, "PESAN NOSTRO-BSD"))[0]).toContain("Kode toko tidak ditemukan");
+      const c = peer();
+      expect((await talk(c, "PESAN WARUNG-TBT"))[0]).toBe("Kode toko tidak ditemukan. Cek tautan dari toko yang Kakak tuju.");
+      const d = peer();
+      expect((await talk(d, "PESAN KEDAI-BSD"))[0]).toContain("Kedai Contoh BSD");
+      expect((await conv(d)).merchant_id).toBe(OTHER_MERCHANT);
+    });
+
+    it("is silent for a merchant whose switch is off, and writes no draft", async () => {
+      await setting({ enabled: false });
+      const number = peer();
+      expect(await talk(number, "PESAN NOSTRO-TBT")).toEqual([]);
+      expect(await draftOf(number)).toBeUndefined();
+    });
+
+    it("answers in the merchant's tone", async () => {
+      await setting({ tone: "english" });
+      expect(await talk(peer(), "PESAN NOSTRO-TBT")).toEqual(["Hi! Ordering from Nostro Cafe Tebet. Pickup or dine-in?"]);
+    });
+
+    it("asks how it is taken again when the order came first, and keeps the order", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect((await talk(number, "1x Es Teh"))[0]).toContain("Diambil sendiri atau makan di tempat?");
+      expect((await talk(number, "ambil sendiri"))[0]).toBe("Atas nama siapa, Kak?");
+      expect((await talk(number, "Rani"))[0]).toContain("1x Es Teh Rp10.000");
+    });
+
+    it("does not let a dish's own name pass for a question about ingredients", async () => {
+      expect(await mentionsAllergy(db, MERCHANT, STORE, "1x Kopi Susu")).toBe(false);
+      expect(await mentionsAllergy(db, MERCHANT, STORE, "kopi susu ada kacang? aku alergi")).toBe(true);
+      // A run of words of a longer name is the dish too; a lone word of it is still the question.
+      const longer = await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Mie Goreng Telur Spesial", base_price: 30_000, kind: "item" }).returning("id").executeTakeFirstOrThrow();
+      try {
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "1x mie goreng telur")).toBe(false);
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "mie goreng telur ada kacang?")).toBe(true);
+        expect(await mentionsAllergy(db, MERCHANT, STORE, "ada telur?")).toBe(true);
+      } finally {
+        await db.updateTable("dishes").set({ deleted_at: new Date() }).where("id", "=", longer.id).execute();
+      }
+      expect(await mentionsAllergy(db, MERCHANT, STORE, "pakai susu oat ga")).toBe(true);
+    });
+
+    it("points a question about allergies at STAF without a model or a quota, hands nothing over and tells no staff", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      const [reply] = await talk(number, "rotinya ada kacang? aku alergi", { interpreter: null });
+      expect(reply).toBe("Untuk alergi, tanya staf kami ya, Kak. Balas *STAF* untuk bicara dengan staf Nostro Cafe Tebet.");
+      expect((await conv(number)).agent_state).toBe("active");
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(0);
+    });
+
+    it("refuses a text over 500 characters without reading it", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(await talk(number, "ambil sendiri. " + "es teh ".repeat(80))).toEqual(["Pesannya terlalu panjang, bisa dipersingkat?"]);
+    });
+  });
+
+  describe("BENAR once, and the price the guest read (K8)", () => {
+    it("places one order for BENAR twice and for two BENAR queued together", async () => {
+      const number = peer();
+      await toSummary(number);
+      const first = await talk(number, "BENAR");
+      const second = await talk(number, "BENAR");
+      expect(second).toEqual(first);
+      expect(await live(number)).toHaveLength(1);
+
+      const other = peer();
+      await toSummary(other);
+      // Two BENAR arrive before either is read: the queue reads them in order, so one order and two answers.
+      const at = new Date((clock += 30_000));
+      const post = async (id: string) => {
+        const chat = `${other.slice(1)}@c.us`;
+        const body = { event: "message.received", timestamp: at.toISOString(), sessionId: SHARED, idempotencyKey: id, deliveryId: randomUUID(), data: { id, chatId: chat, from: chat, to: "6281100000000@c.us", body: "BENAR", type: "chat", fromMe: false, timestamp: Math.floor(at.getTime() / 1000) } };
+        const raw = JSON.stringify(body);
+        await handleOpenWaInbound(db, { signature: `sha256=${createHmac("sha256", SECRET).update(raw).digest("hex")}`, body, raw }, ENV, at, { sender: capture, senderNames: async () => ({ fallback: "Nostro Cafe", byStore: {} }) });
+      };
+      await post(randomUUID());
+      await post(randomUUID());
+      await Promise.all([runWaOrderQueue(db, deps(), at), runWaOrderQueue(db, deps(), at)]);
+      await runWaOrderQueue(db, deps(), new Date(at.getTime() + 6_000));
+      expect(await live(other)).toHaveLength(1);
+    });
+
+    it("places nothing when the price moved: names the dish, asks again, and the old BENAR does not count", async () => {
+      const number = peer();
+      await toSummary(number);
+      await db.updateTable("dishes").set({ base_price: 12_000 }).where("id", "=", dish["Es Teh"]).execute();
+      const [changed] = await talk(number, "BENAR");
+      expect(changed).toBe("Ada perubahan harga: Es Teh sekarang Rp12.000 (tadi Rp10.000). Total jadi *Rp13.200*.\nBetul? Balas *BENAR*, atau tulis yang mau diubah.");
+      expect(await live(number)).toEqual([]);
+      await talk(number, "BENAR");
+      expect(await live(number)).toHaveLength(1);
+      await db.updateTable("dishes").set({ base_price: 10_000 }).where("id", "=", dish["Es Teh"]).execute();
+    });
+
+    it("lets BENAR without any draft or order go on to the CRM, where it is just a word", async () => {
+      const number = peer();
+      const [reply] = await talk(number, "BENAR");
+      // The same notice a word nobody knows gets, not an answer of the CRM keywords.
+      expect(reply).toBeDefined();
+      expect(reply).toBe((await talk(peer(), "xyzzy"))[0]);
+      expect(await jobs(number)).toEqual([]);
+    });
+
+    it("answers a word that is not an answer while the summary waits, and then BATAL throws the draft away", async () => {
+      const number = peer();
+      await toSummary(number);
+      expect((await talk(number, "oke deh gitu aja"))[0]).toBe("Maaf Kak, aku belum paham. Kalau pesanannya sudah benar, balas *BENAR*. Kalau mau diubah, tulis yang mau diganti. Balas *BATAL* untuk membatalkan.");
+      expect((await talk(number, "BATAL"))[0]).toBe("Pesanan dibatalkan, Kak. Mau pesan lagi? Tulis saja pesanannya.");
+      expect(await draftOf(number)).toBeUndefined();
+      expect(await waOrders(number)).toEqual([]);
+    });
+
+    it("lets a written change replace the order before BENAR, and TAMBAH put a line on top", async () => {
+      const number = peer();
+      await toSummary(number);
+      expect((await talk(number, "2x Roti"))[0]).toContain("2x Roti Rp30.000");
+      await talk(number, "TAMBAH");
+      const [added] = await talk(number, "1x Es Teh");
+      expect(added).toContain("2x Roti Rp30.000\n1x Es Teh Rp10.000");
+    });
+  });
+
+  describe("an unpaid order and a new one: nobody pays twice (K3)", () => {
+    const placed = async (number: string) => {
+      await toSummary(number);
+      await talk(number, "BENAR");
+      return (await live(number))[0];
+    };
+
+    it("asks GANTI, TAMBAH or BATAL when a new order is written, and GANTI replaces the old one only at BENAR", async () => {
+      const number = peer();
+      const old = await placed(number);
+      expect((await talk(number, "ambil sendiri. 2x Roti"))[0]).toBe("Pesanan yang tadi belum dibayar. Mau ganti pesanan yang tadi atau tambah? Balas *GANTI*, *TAMBAH*, atau *BATAL*.");
+      expect((await live(number)).map((o) => o.id)).toEqual([old.id]);
+      expect((await talk(number, "ganti"))[0]).toContain("2x Roti Rp30.000");
+      await talk(number, "BENAR");
+      const orders = await live(number);
+      expect(orders).toHaveLength(1);
+      expect(orders[0].id).not.toBe(old.id);
+      expect((await db.selectFrom("orders").select("status").where("id", "=", old.id).executeTakeFirstOrThrow()).status).toBe("cancelled");
+    });
+
+    it("TAMBAH puts the old order's lines and the new ones in one summary", async () => {
+      const number = peer();
+      await placed(number);
+      await talk(number, "ambil sendiri. 2x Roti");
+      const [summary] = await talk(number, "TAMBAH");
+      expect(summary).toContain("1x Es Teh Rp10.000\n2x Roti Rp30.000");
+      expect(summary).toContain("Total *Rp44.000*");
+    });
+
+    it("GANTI and TAMBAH alone, with only an unpaid order, ask for the new lines", async () => {
+      const number = peer();
+      await placed(number);
+      expect(await talk(number, "GANTI")).toEqual(["Siap, Kak. Tulis pesanan barunya ya."]);
+      // BATAL throws the empty draft away; the unpaid order stands until BATAL is said again.
+      expect(await talk(number, "BATAL")).toEqual([expect.stringContaining("Pesanan dibatalkan")]);
+      expect(await live(number)).toHaveLength(1);
+      expect(await draftOf(number)).toBeUndefined();
+      await talk(number, "BATAL");
+      expect(await live(number)).toEqual([]);
+
+      const other = peer();
+      await placed(other);
+      expect(await talk(other, "TAMBAH")).toEqual(["Siap, Kak. Mau tambah apa?"]);
+      expect((await talk(other, "1x Roti"))[0]).toContain("1x Es Teh Rp10.000\n1x Roti Rp15.000");
+    });
+
+    it("BATAL cancels the unpaid order, BENAR again repeats how to pay, and a released order cannot be cancelled by chat", async () => {
+      const number = peer();
+      const order = await placed(number);
+      expect((await talk(number, "BENAR"))[0]).toContain(`#${order.order_no}`);
+      expect(await live(number)).toHaveLength(1);
+
+      const other = peer();
+      const released = await placed(other);
+      await db.updateTable("orders").set({ kitchen_awaits_payment: false }).where("id", "=", released.id).execute();
+      expect((await talk(other, "BATAL"))[0]).toBe(`Pesanan #${released.order_no} sudah dibayar dan sedang disiapkan, jadi tidak bisa diubah lewat chat. Balas *STAF* kalau perlu bantuan, atau tulis pesanan baru.`);
+      expect((await live(other)).map((o) => o.id)).toEqual([released.id]);
+
+      expect((await talk(number, "BATAL"))[0]).toBe("Pesanan dibatalkan, Kak. Mau pesan lagi? Tulis saja pesanannya.");
+      expect(await live(number)).toEqual([]);
+    });
+  });
+
+  describe("staff", () => {
+    it("tells the branch's staff once with the number and a link, hands the chat over, and stays quiet until it is handed back", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(await talk(number, "STAF")).toEqual(["Baik, staf Nostro Cafe Tebet kami kabari. Mohon tunggu sebentar ya, Kak."]);
+      const notices = capture.sent.filter((m) => m.to === STAFF);
+      expect(notices).toHaveLength(1);
+      expect(notices[0].body).toContain(`https://wa.me/${number.slice(1)}`);
+      expect(notices[0].body).toContain("Pesan terakhir: STAF");
+      // Again: the guest hears the same, staff are not told twice. Other text gets no answer.
+      expect(await talk(number, "STAF")).toHaveLength(1);
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(1);
+      expect(await talk(number, "1x Es Teh")).toEqual([]);
+      expect((await conv(number)).agent_state).toBe("needs_staff");
+      // 12 hours without a message from the guest: the agent is back.
+      const later = new Date("2026-09-27T12:00:00+07:00");
+      expect((await talk(number, "PESAN NOSTRO-TBT", { at: later }))[0]).toContain("Diambil sendiri atau makan di tempat?");
+      expect((await conv(number)).agent_state).toBe("active");
+    });
+
+    it("falls back to the people who get the daily summary, and says so plainly when there is nobody", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(await talk(number, "STAF")).toEqual(["Saat ini kami belum bisa menyambungkan ke staf."]);
+      expect((await conv(number)).agent_state).toBe("active");
+      await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: "+6281200000009", status: "active" }).execute();
+      expect((await talk(number, "STAF"))[0]).toContain("kami kabari");
+      expect(capture.sent.filter((m) => m.to === "+6281200000009")).toHaveLength(1);
+    });
+
+    it("tells the guest nobody could be reached when the staff notice cannot be sent, and does not hold the chat", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      capture.failTo = STAFF;
+      let reply: string[];
+      try {
+        reply = await talk(number, "STAF");
+      } finally {
+        capture.failTo = null;
+      }
+      expect(reply.join(" ")).toContain("belum bisa menyambungkan ke staf");
+      expect(reply.join(" ")).not.toContain("kami kabari");
+      const row = await conv(number);
+      expect(row.agent_state).toBe("active");
+      expect(row.staff_notified_at).toBeNull();
+    });
+
+    it("hears STAF with the order switch off, and tells staff", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await setting({ enabled: false });
+      expect((await talk(number, "STAF"))[0]).toContain("kami kabari");
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(1);
+      expect(await talk(number, "1x Es Teh")).toEqual([]);
+    });
+
+    it("tells staff after three messages in a row it cannot read, once, and says that it did", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri");
+      await talk(number, "hmm itu yang biasa");
+      await talk(number, "yang kemarin");
+      const [third] = await talk(number, "pokoknya itu");
+      expect(third).toBe(`Maaf Kak, aku belum bisa memahami pesannya. Staf kami sudah kami kabari dan akan membantu. Kakak juga bisa pesan lewat ${MENU}, atau balas *STAF*.`);
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(1);
+    });
+
+    it("without a reader of free text says chat ordering is unavailable, points to the menu and tells staff once", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT", { interpreter: null });
+      const [reply] = await talk(number, "ambil sendiri. 1x Es Teh", { interpreter: null });
+      expect(reply).toBe(`Pesan lewat chat sedang tidak tersedia. Staf Nostro Cafe Tebet sudah kami kabari otomatis. Silakan pesan lewat ${MENU}, atau balas *STAF*.`);
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(1);
+    });
+  });
+
+  describe("the queue", () => {
+    it("reads and answers a delivery once, also when the webhook repeats it or two workers run", async () => {
+      const number = peer();
+      const id = randomUUID();
+      const at = new Date((clock += 30_000));
+      const first = await talk(number, "PESAN NOSTRO-TBT", { at, id });
+      const again = await talk(number, "PESAN NOSTRO-TBT", { at, id });
+      expect(first).toHaveLength(1);
+      expect(again).toEqual([]);
+      await Promise.all([runWaOrderQueue(db, deps(), new Date(at.getTime() + 10_000)), runWaOrderQueue(db, deps(), new Date(at.getTime() + 10_000))]);
+      expect(capture.sent.filter((m) => m.to === number)).toHaveLength(1);
+      expect((await jobs(number)).map((j) => `${j.direction}:${j.status}`)).toEqual(["in:done", "out:sent"]);
+    });
+
+    it("reads a message again after a failure, answers it once, and gives up after three tries", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      let calls = 0;
+      const flaky = async (...args: Parameters<typeof exactInterpreter>) => {
+        if (++calls === 1) throw new Error("reader gone");
+        return exactInterpreter(...args);
+      };
+      const at = new Date((clock += 30_000));
+      // The first reading fails: nothing is answered, and the message waits to be read again.
+      expect(await talk(number, "ambil sendiri. 1x Es Teh", { at, interpreter: flaky })).toEqual([]);
+      expect((await jobs(number)).filter((j) => j.direction === "in").pop()).toMatchObject({ status: "queued", attempts: 1 });
+      const retry = { ...deps(), interpreter: flaky };
+      expect((await runWaOrderQueue(db, retry, new Date(at.getTime() + 60_000))).read).toBe(1);
+      await runWaOrderQueue(db, retry, new Date(at.getTime() + 70_000));
+      await runWaOrderQueue(db, retry, new Date(at.getTime() + 80_000));
+      expect(capture.sent.filter((m) => m.to === number).map((m) => m.body)).toEqual([expect.stringContaining("Diambil sendiri"), "Atas nama siapa, Kak?"]);
+
+      const broken = peer();
+      await talk(broken, "PESAN NOSTRO-TBT");
+      const dead = async () => {
+        throw new Error("always");
+      };
+      const t = new Date((clock += 30_000));
+      await talk(broken, "ambil sendiri. 1x Es Teh", { at: t, interpreter: dead });
+      for (const minutes of [2, 4, 6]) await runWaOrderQueue(db, { ...deps(), interpreter: dead }, new Date(t.getTime() + minutes * 60_000));
+      expect((await jobs(broken)).filter((j) => j.direction === "in").pop()).toMatchObject({ status: "failed", attempts: 3 });
+    });
+
+    it("sends no answer to a guest who has not written in 24 hours", async () => {
+      const number = peer();
+      const at = new Date((clock += 30_000));
+      await talk(number, "PESAN NOSTRO-TBT", { at });
+      await db.updateTable("wa_order_messages").set({ status: "queued", body: "late" }).where("direction", "=", "out").where("conversation_id", "=", (await conv(number)).id).execute();
+      capture.sent = [];
+      await runWaOrderQueue(db, deps(), new Date(at.getTime() + 25 * 3_600_000));
+      expect(capture.sent).toEqual([]);
+      expect((await jobs(number)).filter((j) => j.direction === "out").map((j) => j.status)).toEqual(["skipped"]);
+    });
+
+    it("keeps the guest's text 90 days and our answers' text until they are sent; the number is not in the table", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      const rows = async () => db.selectFrom("wa_order_messages").select(["direction", "body", "interpretation"]).where("conversation_id", "=", (await conv(number)).id).orderBy("direction").execute();
+      const [incoming, sent] = await rows();
+      expect(incoming).toMatchObject({ direction: "in", body: "PESAN NOSTRO-TBT" });
+      expect(sent).toMatchObject({ direction: "out", body: null });
+      expect(JSON.stringify(incoming.interpretation)).not.toContain("NOSTRO");
+      expect(await pruneWaOrderMessages(db, new Date(clock + 89 * 86_400_000))).toBe(0);
+      expect((await rows())[0].body).toBe("PESAN NOSTRO-TBT");
+      await db.updateTable("wa_order_messages").set({ created_at: new Date(clock - 91 * 86_400_000) }).where("conversation_id", "=", (await conv(number)).id).execute();
+      expect(await pruneWaOrderMessages(db, new Date(clock + 1000))).toBeGreaterThanOrEqual(1);
+      expect((await rows())[0].body).toBeNull();
+    });
+
+    it("also empties the conversation row's snippet and held text after 90 days", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await db.updateTable("wa_order_conversations").set({ pending_text: "2x Kopi", last_guest_snippet: "PESAN NOSTRO-TBT" }).where("id", "=", (await conv(number)).id).execute();
+      await pruneWaOrderMessages(db, new Date(clock + 89 * 86_400_000));
+      expect(await conv(number)).toMatchObject({ pending_text: "2x Kopi", last_guest_snippet: "PESAN NOSTRO-TBT" });
+      await pruneWaOrderMessages(db, new Date(clock + 91 * 86_400_000));
+      expect(await conv(number)).toMatchObject({ pending_text: null, last_guest_snippet: null });
+    });
+  });
+
+  describe("the schema", () => {
+    it("works only one conversation's messages when it is given its id", async () => {
+      const [a, b] = [peer(), peer()];
+      await talk(a, "PESAN NOSTRO-TBT");
+      await talk(b, "PESAN NOSTRO-TBT");
+      const ids = [(await conv(a)).id, (await conv(b)).id];
+      const past = new Date(clock - 60_000);
+      for (const id of ids) await db.insertInto("wa_order_messages").values({ conversation_id: id, direction: "in", status: "queued", body: "BATAL", run_after: past, created_at: past }).execute();
+      await runWaOrderQueue(db, deps(), new Date((clock += 30_000)), { conversationId: ids[0] });
+      const statusOf = async (id: string) => (await db.selectFrom("wa_order_messages").select("status").where("conversation_id", "=", id).where("direction", "=", "in").where("run_after", "=", past).executeTakeFirstOrThrow()).status;
+      expect(await statusOf(ids[0])).toBe("done");
+      expect(await statusOf(ids[1])).toBe("queued");
+    });
+
+    it("keeps one conversation per number and channel", async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "PESAN NOSTRO-TBT");
+      expect(await db.selectFrom("wa_order_conversations").select("id").where("peer", "=", number).execute()).toHaveLength(1);
+    });
+
+    it("counts a draft that waits for GANTI, TAMBAH or BATAL as the guest's one open draft", async () => {
+      const number = peer();
+      await toSummary(number);
+      await talk(number, "BENAR");
+      await talk(number, "ambil sendiri. 2x Roti");
+      expect((await draftOf(number))?.status).toBe("awaiting_choice");
+      expect((await draftOf(number))?.shown_lines).toBeNull();
+      await expect(
+        db.insertInto("wa_order_drafts").values({ merchant_id: MERCHANT, store_id: STORE, peer: number, order_channel: "takeaway", expires_at: new Date(clock + 3_600_000) }).execute(),
+      ).rejects.toThrow(/wa_order_drafts_open/);
+    });
+
+    it("refuses a store-less conversation row that names half a branch", async () => {
+      await expect(db.insertInto("wa_order_conversations").values({ channel_id: (await db.selectFrom("whatsapp_channels").select("id").executeTakeFirstOrThrow()).id, peer: peer(), merchant_id: MERCHANT, last_inbound_at: NOON }).execute()).rejects.toThrow();
+    });
+  });
+});
