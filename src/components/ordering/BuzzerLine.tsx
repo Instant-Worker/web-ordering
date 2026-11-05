@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { GUEST_BUZZER_EDIT_STATUSES, checkBuzzer } from "@/lib/ordering/buzzer";
+import { BUZZER_DEFAULT_MAX, GUEST_BUZZER_EDIT_STATUSES, checkBuzzer } from "@/lib/ordering/buzzer";
 import { changeBuzzer } from "@/lib/ordering/guest-order";
 import type { PlacedOrder } from "@/types/ordering";
 import { useOrder } from "./OrderProvider";
@@ -14,8 +14,9 @@ export function BuzzerLine({ order, onChanged }: { order: PlacedOrder; onChanged
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   if (!order.buzzerNumber) return null;
-  const max = tenant.buzzer?.max ?? 99;
-  const canEdit = (GUEST_BUZZER_EDIT_STATUSES as readonly string[]).includes(order.status);
+  const max = tenant.buzzerMax ?? tenant.buzzer?.max ?? BUZZER_DEFAULT_MAX;
+  // Not once the store stopped asking for numbers: the order keeps its number, but changing it is for staff.
+  const canEdit = Boolean(tenant.buzzer) && (GUEST_BUZZER_EDIT_STATUSES as readonly string[]).includes(order.status);
 
   async function save() {
     if (saving) return;

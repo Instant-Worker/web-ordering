@@ -818,6 +818,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       contactExemptModes: modes.contactExemptModes,
       // "Nomor buzzer" (ADR-098): asked on the modes that are not exempt; placement judges the setting again.
       ...(buzzer.mode === "off" ? {} : { buzzer: { mode: buzzer.mode, max: buzzer.max } }),
+      // The range even when the switch is off, so the status page of an older order checks a changed number against it.
+      buzzerMax: buzzer.max,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

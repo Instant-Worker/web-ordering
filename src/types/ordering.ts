@@ -65,6 +65,8 @@ export interface TenantConfig {
   contactExemptModes?: ServiceMode[];
   /** "Nomor buzzer" at checkout (ADR-098); absent when the store does not ask. Not asked on `contactExemptModes` or for a scheduled pickup. */
   buzzer?: { mode: "optional" | "required"; max: number };
+  /** The store's top buzzer number whatever the switch says; absent for the static fixture tenant. */
+  buzzerMax?: number;
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**

@@ -70,6 +70,8 @@ export async function changeOrderBuzzer(
       if (!editable.includes(order.status)) throw new BuzzerError("locked", staff ? "Pesanan ini sudah selesai." : "Pesanan sudah siap. Nomor buzzer tidak bisa diubah lagi.");
       if (!staff && order.buzzer_number === null) throw new BuzzerError("locked", "Pesanan ini tidak memakai nomor buzzer.");
       const rules = await loadBuzzerRules(trx, input.merchantId, order.store_id);
+      // The switch went off after the order was placed: it keeps its number, but the guest changes it no more (staff still may).
+      if (!staff && rules.mode === "off") throw new BuzzerError("locked", "Nomor buzzer sudah tidak dipakai. Minta bantuan kasir.");
       const checked = checkBuzzer(input.raw, staff ? "optional" : "required", rules.max);
       if (!checked.ok) throw new BuzzerError("invalid", checked.message);
       if (checked.value === order.buzzer_number) return { buzzerNumber: order.buzzer_number };

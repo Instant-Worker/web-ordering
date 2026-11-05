@@ -272,6 +272,14 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     expect(await logOf(mine.order.id)).toHaveLength(1);
   });
 
+  it("keeps the number of an older order when the switch goes off, but the guest can no longer change it; staff still can", async () => {
+    const { order: placed } = await place({ buzzer: "40" });
+    await setMode("off");
+    expect(await errorOf(guestChange(placed.id, "41"))).toMatchObject({ code: "locked" });
+    expect((await getGuestOrder(db, MERCHANT, placed.id))?.buzzerNumber).toBe(40);
+    expect(await staffChange(placed.id, "41")).toEqual({ buzzerNumber: 41 });
+  });
+
   it("lets staff set, change and release a number at any open status and writes who did it", async () => {
     await setMode("optional");
     const { order: placed } = await place({});

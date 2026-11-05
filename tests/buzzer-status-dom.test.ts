@@ -92,6 +92,20 @@ describe("Nomor buzzer on the guest's status page", () => {
     expect(button("Ubah")).toBeUndefined();
   });
 
+  it("checks a changed number against the store's own range, also when the switch is off, and offers no Ubah then", async () => {
+    order.value = { ...order.value, tenant: { ...getTenantBySlug("nostro-cafe")!, buzzerMax: 150 } };
+    show(placed({ buzzerNumber: 27 }));
+    expect(button("Ubah")).toBeUndefined();
+    order.value = { ...order.value, tenant: { ...getTenantBySlug("nostro-cafe")!, buzzer: { mode: "required", max: 150 }, buzzerMax: 150 } };
+    act(() => root!.unmount());
+    root = createRoot(host);
+    show(placed({ buzzerNumber: 27 }));
+    act(() => button("Ubah")!.click());
+    type(host.querySelector<HTMLInputElement>("#status-buzzer")!, "151");
+    await act(async () => button("Simpan")!.click());
+    expect(host.querySelector("#status-buzzer-error")!.textContent).toBe("Nomor harus antara 1 dan 150.");
+  });
+
   it("shows nothing for an order without a number", () => {
     show(placed({ buzzerNumber: null }));
     expect(host.textContent).not.toContain("Buzzer");
