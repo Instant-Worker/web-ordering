@@ -17,6 +17,7 @@ import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { flyToCart, useExit } from "./motion";
+import { DishGallery } from "./DishGallery";
 import { DishTagList } from "./DishTags";
 import { NoteField } from "./NoteField";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
@@ -36,7 +37,7 @@ export function ItemSheet({
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
 }) {
-  const { tenant, cart, copy, addCartLine, showToast, orderingBlock, entry } = useOrder();
+  const { tenant, cart, copy, uiVersion, addCartLine, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
   const room = dishRoom(cart.lines, item.id, limit);
@@ -158,7 +159,9 @@ export function ItemSheet({
               <X size={21} aria-hidden="true" />
             </button>
           )}
-          {item.hasDishPhoto ? (
+          {item.hasDishPhoto && uiVersion === "v2" && item.images?.length ? (
+            <DishGallery item={item} />
+          ) : item.hasDishPhoto ? (
             <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
           ) : null}
           <header className={item.hasDishPhoto ? "item-sheet__header" : "item-sheet__header item-sheet__header--plain"}>

@@ -40,6 +40,8 @@ interface OrderContextValue {
   menu: MenuSnapshot;
   /** The store and, for a table QR, the table this visit belongs to. */
   entry: OrderEntry;
+  /** The merchant's UI version (ORD2-12); classic when absent, as in Studio's preview. */
+  uiVersion?: "classic" | "v2";
   /** Why guests cannot order right now (e-menu, paused, closed), or null when they can. */
   orderingBlock: OrderingBlock | null;
   /** The merchant's own note with a pause or closed day, shown as written in both languages. */
@@ -108,6 +110,7 @@ export function OrderProvider({
   menus = NO_MENUS,
   entry,
   ordering,
+  uiVersion = "classic",
   children,
 }: {
   tenant: TenantConfig;
@@ -116,6 +119,7 @@ export function OrderProvider({
   menus?: Partial<Record<ServiceMode, MenuSnapshot>>;
   entry: OrderEntry;
   ordering: OrderingAvailability;
+  uiVersion?: "classic" | "v2";
   children: ReactNode;
 }) {
   const [cart, setCart] = useState<CartState>({
@@ -474,13 +478,13 @@ export function OrderProvider({
 
   const value = useMemo(
     () => ({
-      tenant, menu: shownMenu, entry, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
+      tenant, menu: shownMenu, entry, uiVersion, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
       lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, shownMenu, entry, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, uiVersion, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;

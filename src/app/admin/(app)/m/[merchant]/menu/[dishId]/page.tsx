@@ -1,3 +1,4 @@
+import { takeUpToLabel } from "@/lib/menu/selection-rule";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
@@ -11,6 +12,7 @@ import {
 } from "@/components/admin/AiDishHelpers";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { formatIdr } from "@/lib/ordering/cart";
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
@@ -77,6 +79,7 @@ import {
   uploadPhotoAction,
 } from "../actions";
 import { dishHistory, undoableDishChange } from "@/server/menu/history";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Item menu · Servana Studio" };
 
@@ -164,7 +167,7 @@ function OptionRow({
             )}
             · {extraPrice(option.priceDelta)}
             {option.isDefault && " · langsung terpilih"}
-            {option.maxQty > 1 && ` · bisa sampai ${option.maxQty}×`}
+            {takeUpToLabel(option.maxQty) && ` · ${takeUpToLabel(option.maxQty)}`}
           </span>
         </span>
         {option.childGroupCount > 0 && (
@@ -222,7 +225,13 @@ function OptionRow({
             />
             <p id={`qty-hint-${option.id}`} className="admin-muted admin-span">
               Biarkan 1. Isi lebih dari 1 untuk pilihan seperti extra shot yang
-              bisa diambil dobel.
+              bisa diambil dobel, paling banyak {GUEST_OPTION_QTY_MAX}.
+              {option.maxQty > GUEST_OPTION_QTY_MAX && (
+                <strong>
+                  {" "}Sekarang {option.maxQty}, tamu hanya bisa mengambil {GUEST_OPTION_QTY_MAX}.
+                  Turunkan dulu.
+                </strong>
+              )}
             </p>
             <label className="admin-check admin-span">
               <input
@@ -647,8 +656,8 @@ function Photos({
             otomatis: luruskan, potong persegi, dan seimbangkan terang
           </label>
           <p className="admin-muted admin-span">
-            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (sampai
-            10 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
+            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (maksimal
+            48 frame, sekitar 4 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
           </p>
           <div className="admin-span">
             <SubmitButton>Upload foto</SubmitButton>
@@ -826,6 +835,7 @@ export default async function DishPage({
     canPrice: hasPermission(access, "menu.price"),
   };
   const disabled = !permissions.canWrite;
+  const canRequestAccess = (hasPermission(access, "menu.read") || hasPermission(access, "menu.availability")) && !permissions.canWrite;
   const [history, undoable] = await Promise.all([
     dishHistory(db, access.merchantId, dish.id),
     permissions.canWrite ? undoableDishChange(db, access.merchantId, dish.id, { canChangePrice: permissions.canPrice }) : null,
@@ -865,6 +875,9 @@ export default async function DishPage({
         <Link href={`/admin/m/${slug}/menu`}>Menu {access.merchantName}</Link> /{" "}
         <span>{dish.name}</span>
       </nav>
+      {!permissions.canWrite && canRequestAccess && (
+        <PermissionNotice label="Ubah menu" />
+      )}
       <h1>{dish.name}</h1>
       {dish.usedIn.length > 0 && (
         <p className="admin-muted">

@@ -1,12 +1,13 @@
 import type { EmailBrand } from "@/lib/crm/email-html";
+import type { ReceiptDetail } from "@/lib/crm/receipt-detail";
 
 /**
  * What the rest of the platform hands to CRM. These are the only shapes that cross the module
  * boundary (ADR-018); the ordering side builds them from its own tables.
  */
 
-export type OrderSource = "web" | "qr_table" | "kiosk" | "console" | "aggregator" | "pos";
-export const ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table", "kiosk", "console", "aggregator", "pos"];
+export type OrderSource = "web" | "qr_table" | "kiosk" | "console" | "aggregator" | "pos" | "whatsapp";
+export const ORDER_SOURCES: readonly OrderSource[] = ["web", "qr_table", "kiosk", "console", "aggregator", "pos", "whatsapp"];
 
 export type IdentifiedBy =
   | "member_qr"
@@ -60,6 +61,11 @@ export interface OrderSnapshot {
    * to the receipt. CRM queues each one once per order and number.
    */
   receipts?: { phone: string; link: string; bill?: { label: string; total: number } }[];
+  /**
+   * The struk email's detail, built by the ordering side whenever a struk is due: the order's lines and
+   * totals, or for a table bill every order of the bill, with the same link as the WhatsApp struk.
+   */
+  emailReceipt?: ReceiptDetail;
 }
 
 /**

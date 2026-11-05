@@ -349,3 +349,27 @@
   color: var(--crm-accent);
   font-weight: 650;
 }
+
+/* Digratiskan line in TodayCard (#659) */
+.home .home-today-comped {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--crm-warm) 14%, transparent);
+  color: var(--crm-warm);
+  font-size: 0.84rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.wa-waiting { display: grid; gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
+.wa-waiting li { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--crm-line); }
+.wa-waiting li:first-child { padding-top: 0; border-top: 0; }
+.wa-waiting p { margin: 0; overflow-wrap: anywhere; }
+.wa-waiting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.home .quota-banner { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--crm-radius); background: var(--crm-warn-soft); color: var(--crm-warn); font-weight: 600; line-height: 1.45; }
+.home .quota-banner a { color: inherit; text-decoration: underline; }

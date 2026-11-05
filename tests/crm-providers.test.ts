@@ -77,6 +77,7 @@ describe("Resend email adapter", () => {
       subject: "Poinmu",
       text: "Halo Rani, poinmu 1.200.",
       reply_to: "cs@toko-uji.test",
+      headers: { "Content-Language": "id" },
     });
     expect(result.providerMessageId).toBe("em_123");
     expect(JSON.stringify(result.log)).not.toContain(API_KEY);

@@ -18,6 +18,7 @@ import { runOwnerSummaries, type OwnerSummaryReport } from "@/server/owner-summa
 import { pruneInboundEvents } from "@/server/owner-summary/reply";
 import { getBusinessProfile } from "@/server/onboarding/profile";
 import { captureServerError } from "@/server/telemetry/posthog";
+import { billEmailReceipt, orderEmailReceipt } from "@/server/receipts/email-detail";
 import { billCarrierOf, canCarryBillStruk, dueReceipts, webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { purgeMemberProofs } from "@/server/counter/member-holds";
@@ -133,6 +134,8 @@ export async function buildOrderSnapshot(
       "o.subtotal",
       "o.discount_total",
       "o.grand_total",
+      "o.rounding_amount",
+      "o.table_id",
       "o.placed_at",
       "o.paid_at",
       "o.completed_at",
@@ -203,6 +206,17 @@ export async function buildOrderSnapshot(
     },
     { now: options.now ?? new Date(), webReceipts: options.webReceipts },
   );
+  // The struk email's detail, with the same link the WhatsApp struk carries (a bill's, once for the whole bill).
+  const first = receipts[0];
+  const emailReceipt = !first
+    ? undefined
+    : first.bill && order.table_session_id
+      ? ((await billEmailReceipt(db, { id: order.table_session_id, storeId: order.store_id }, { label: first.bill.label, branch: senderName, link: first.link })) ?? undefined)
+      : await orderEmailReceipt(
+          db,
+          { id: order.id, orderNo: order.order_no, channel: order.channel, tableId: order.table_id, subtotal: Number(order.subtotal), discountTotal: Number(order.discount_total), grandTotal: Number(order.grand_total), roundingAmount: Number(order.rounding_amount) },
+          { branch: senderName, link: first.link },
+        );
   return {
     merchantId: order.merchant_id,
     orderId: order.id,
@@ -235,6 +249,7 @@ export async function buildOrderSnapshot(
     })),
     senderName,
     receipts,
+    ...(emailReceipt ? { emailReceipt } : {}),
   };
 }
 

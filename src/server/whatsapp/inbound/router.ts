@@ -28,7 +28,10 @@ import { phoneResendState } from "@/server/owner-summary/settings";
 import { chooseSender } from "../choose-sender";
 import { resolveChannel, type ChannelContext } from "../channels";
 import { answerKeyword, answerNumber, answerOther, type Names } from "./handlers/guest";
-import { classify, isStopFamily, type Classified } from "./keywords";
+import { claimInbound } from "@/server/order/wa/queue";
+import { answerBranchName, answerYes } from "./handlers/consent";
+import { answerContinue, answerRedeem, answerRewardNumber } from "./handlers/redeem";
+import { classify, isOrderCommand, isStopFamily, type Classified } from "./keywords";
 import { STOP_UNRECOGNISED_REPLY, stopAllReply } from "./replies";
 
 type Env = Record<string, string | undefined>;
@@ -70,6 +73,8 @@ export interface InboundResult {
   outcome: InboundOutcome | "duplicate" | "unauthorized" | "not_configured";
   /** For a BERHENTI that stopped promos: whether its one reply went out (ADR-071). */
   reply?: "sent" | "failed" | "no_sender";
+  /** The message went to the order conversation's queue (ADR-090): that conversation's id, so the caller starts its work after answering the webhook. */
+  orderQueued?: string;
 }
 
 /** How a BERHENTI is answered: the sender, and each merchant's {{cabang}} names. Absent, no reply is sent. */
@@ -207,7 +212,7 @@ export async function routeMessage(db: Kysely<DB>, channel: ChannelContext | nul
       .set({ outcome: decided.outcome, merchant_id: decided.merchantId, recipient_id: decided.recipientId })
       .where("id", "=", id)
       .execute();
-    return { result: { status: 200, outcome: decided.outcome } as InboundResult, reply: decided.reply ? { id, to: message.fromPhone, ...decided.reply } : null, cancelled: decided.cancelled ?? [] };
+    return { result: { status: 200, outcome: decided.outcome, ...(decided.orderQueued ? { orderQueued: decided.orderQueued } : {}) } as InboundResult, reply: decided.reply ? { id, to: message.fromPhone, ...decided.reply } : null, cancelled: decided.cancelled ?? [] };
   });
   // A promo cancelled by BERHENTI under "WhatsApp, lalu email" tries its email, as the dispatcher does for a withdrawn consent (#540).
   for (const promo of recorded.cancelled) if (promo.automationId) await queueEmailAfterWhatsApp(crmDb(db), promo.merchantId, promo.id, now);
@@ -256,6 +261,8 @@ interface Decision {
   reply?: { key: string; text: string; once?: RateKind; exempt?: boolean } | null;
   /** Promos a BERHENTI cancelled. */
   cancelled?: CancelledPromo[];
+  /** The message was stored for the order conversation (its id), which answers it later. */
+  orderQueued?: string;
 }
 
 interface DecideInput {
@@ -271,13 +278,9 @@ interface DecideInput {
 /**
  * The handlers, in their fixed order: the BERHENTI family, then AKTIFKAN RINGKASAN, then the read
  * keywords and the numbers of an open list (each checks the merchant's switch, D6), and last the unknown
- * word notice. The next parts add LANJUT and YA between the keywords and the numbers, TUKAR among the
- * keywords, and one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
+ * word notice. TUKAR and LANJUT are in handlers/redeem.ts and YA is still part e of #745; the next parts add one place for the order commands of ADR-090 (STAF is read at any time; BENAR, GANTI,
  * TAMBAH and BATAL only while the guest's number has an open draft or an unpaid order, otherwise they
- * pass on) before the notice. YA and LANJUT stay CRM's.
- *
- * TODO(#745 part d): TUKAR and LANJUT are planned in docs/plans/2026-11-03-745d-wa-tukar-kode.md
- * (TUKAR with the keywords, LANJUT before the numbers, YA in part e); until then they get the notice.
+ * pass on) before the notice. YA stays CRM's.
  */
 async function decide(trx: Transaction<DB>, channel: ChannelContext, message: InboundWhatsAppMessage, input: DecideInput): Promise<Decision> {
   const { cls, activation, now, replying, names } = input;
@@ -306,14 +309,29 @@ async function decide(trx: Transaction<DB>, channel: ChannelContext, message: In
     return { outcome: "promo_stopped", merchantId: merchants.length === 1 ? merchants[0] : null, recipientId: null, reply: text ? { key: all ? "stop_all" : "stop", text, exempt: true } : null, cancelled: withdrawn.cancelled };
   }
   if (!activation) {
+    // The order conversation (ADR-090) comes after the CRM keywords and before the notice for an unknown word. A bare number is its own only while
+    // its own question is open (`awaiting`); otherwise the number belongs to the CRM's open list.
+    // It answers later, from its queue, so it does not depend on `replying`; whether the message is its own is decided here, in this transaction.
+    if (isOrderCommand(cls) || cls.kind === "other" || cls.kind === "number") {
+      const claimed = await claimInbound(trx, { channelId: channel.channelId, channelMerchantId: channel.scope.kind === "merchant" ? channel.scope.merchantId : null, peer: message.fromPhone, text: message.text, cls, now });
+      if (claimed) return { outcome: "keyword_answered", merchantId: claimed.merchantId, recipientId: null, reply: null, orderQueued: claimed.conversationId };
+    }
     if (!replying) return none("not_keyword");
     const ctx = { trx, channel, message, now, names };
+    // An order command with no conversation of its own to answer it is a word like any other: it must not reach `answerKeyword`.
+    const word = cls.kind === "keyword" && !isOrderCommand(cls) ? cls.id : null;
     const answer =
-      cls.kind === "keyword" && cls.id !== "stop" && cls.id !== "stop_all"
-        ? await answerKeyword(ctx, cls.id)
-        : cls.kind === "number"
-          ? await answerNumber(ctx, cls.value)
-          : await answerOther(ctx);
+      word === "redeem"
+        ? await answerRedeem(ctx)
+        : word === "continue"
+          ? await answerContinue(ctx)
+          : word === "yes"
+            ? await answerYes(ctx)
+          : word !== null && word !== "stop" && word !== "stop_all"
+            ? await answerKeyword(ctx, word)
+            : cls.kind === "number"
+              ? await answerNumber(ctx, cls.value, answerRewardNumber)
+              : (await answerBranchName(ctx, message.text)) ?? (await answerOther(ctx));
     return { outcome: answer.outcome, merchantId: answer.merchantId, recipientId: null, reply: answer.reply };
   }
 

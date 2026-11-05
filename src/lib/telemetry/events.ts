@@ -79,7 +79,6 @@ export type EventCatalog = {
   "order.category_jumped": { category_id: string };
   "order.service_mode_changed": { from: ServiceMode | null; to: ServiceMode };
   "order.language_changed": { from: string; to: string };
-  "order.motion_toggled": { paused: boolean };
   "order.checkout_started": CartTotals;
   "order.payment_channel_selected": { channel: PaymentChannel };
   "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
@@ -195,6 +194,8 @@ export const STUDIO_ACTIONS = [
   "recon_explained", "recon_explained_undone",
   // daily summary
   "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
+  // order by WhatsApp settings
+  "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed", "wa_order_handed_back", "wa_number_requested", "wa_number_cancelled",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
@@ -203,11 +204,11 @@ type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionPro
 export const CRM_ACTIONS = [
   "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
   "customer_profile_updated", "customer_consent_changed", "customer_erased", "test_customer_added",
-  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested",
+  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested", "review_invite_tested",
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
-  "feedback_settings_saved",
+  "feedback_settings_saved", "review_invite_settings_saved",
   "win_campaign_saved",
   "starter_pack_applied", "starter_pack_undone", "points_reward_added",
   "suggestion_sent", "points_reminder_switched_on",
@@ -230,6 +231,7 @@ export const COUNTER_COMMAND_EVENTS = {
   "order.customer_phone": "counter.customer_number_attached",
   "order.member_voucher": "counter.member_voucher_used",
   "order.member_reward": "counter.member_reward_redeemed",
+  "order.wa_code": "counter.wa_code_redeemed",
   "payment.create": "counter.payment_taken",
   "table_session.open": "counter.table_opened",
   "table_session.move": "counter.table_moved",

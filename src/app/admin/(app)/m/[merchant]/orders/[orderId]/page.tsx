@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type CSSProperties } from "react";
 import { channelLabel, ORDER_STATUS, orderStatusLabel, PAYMENT_STATUS, SOURCE_LABELS, statusTone } from "@/lib/reports/labels";
+import { orderTimeline } from "@/lib/reports/order-timeline";
 import { canSeeApprovals, listOrderApprovals } from "@/server/reports/approvals";
 import { filterQuery, parseOrderFilter } from "@/server/reports/filters";
 import { getStudioOrder } from "@/server/reports/orders";
@@ -54,6 +55,8 @@ export default async function OrderDetailPage({
   const payment = PAYMENT_STATUS[order.paymentStatus];
   const [y, m, d] = order.businessDate.split("-").map(Number);
   const businessDate = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, m - 1, d)));
+
+  const timeline = orderTimeline({ history: order.history, numberEvents: order.numberEvents, statusLabel: orderStatusLabel, actorLabel: (type) => ACTORS[type] });
 
   return (
     <div className="crm reports">
@@ -242,24 +245,25 @@ export default async function OrderDetailPage({
 
           <section className="crm-card crm-rise" style={{ "--i": 4 } as CSSProperties}>
             <header>
-              <h2>Riwayat status</h2>
+              <h2>Aktivitas pesanan</h2>
             </header>
-            {order.history.length === 0 ? (
-              <p className="admin-muted">Belum ada perubahan status yang tercatat.</p>
+            {timeline.length === 0 ? (
+              <p className="admin-muted">Belum ada aktivitas yang tercatat.</p>
             ) : (
               <ol className="crm-timeline">
-                {order.history.map((h) => (
-                  <li key={h.id}>
+                {timeline.map((item) => (
+                  <li key={item.id}>
                     <span className="crm-timeline-dot" aria-hidden="true" />
                     <span>
-                      <strong>{orderStatusLabel(h.toStatus)}</strong>
+                      <strong>{item.label}</strong>
                       <br />
                       <small className="admin-muted">
-                        {h.actorName ?? ACTORS[h.actorType] ?? h.actorType}
-                        {h.note && ` · ${h.note}`}
+                        {item.actor}
+                        {item.previousPhone && ` · dari ${item.previousPhone}`}
+                        {item.note && ` · ${item.note}`}
                       </small>
                     </span>
-                    <small className="admin-muted">{at(h.at)}</small>
+                    <small className="admin-muted">{at(item.at)}</small>
                   </li>
                 ))}
               </ol>

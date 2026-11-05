@@ -253,17 +253,17 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
     const today = await daySales(db, scope, TODAY);
     // The takeaway order still waiting for its online payment is unpaid, as the order list's "masih menunggu
     // pembayaran" counts it; the cancelled one is in neither (#372), and neither is an Rp0 one (#534).
-    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1 });
+    expect(today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1, compedOrders: 0, compedMenuValue: 0 });
     const report = await salesReport(db, scope, parseReportFilter({ from: TODAY, to: TODAY }, TODAY));
     expect({ orders: today.orders, net: today.net, unpaidOrders: today.unpaidOrders }).toEqual({
       orders: report.summary.orders,
       net: report.summary.net,
       unpaidOrders: report.summary.unpaidOrders,
     });
-    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
-    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0 });
+    expect(await daySales(db, { merchantId: a.merchant, storeIds: [a.canggu] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0, compedOrders: 0, compedMenuValue: 0 });
+    expect(await daySales(db, { merchantId: b.merchant, storeIds: [a.tebet] }, TODAY)).toEqual({ date: TODAY, orders: 0, net: 0, unpaidOrders: 0, compedOrders: 0, compedMenuValue: 0 });
     const home = await homePerformance(db, { merchantId: a.merchant, membershipId: null, permissions: new Set(["report.read"]) }, async () => null, new Date(`${TODAY}T05:00:00Z`));
-    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1, datesDiffer: false });
+    expect(home?.today).toEqual({ date: TODAY, orders: 1, net: 500000, unpaidOrders: 1, datesDiffer: false, compedOrders: 0, compedMenuValue: 0 });
   });
 
   it("counts each store's sales on its own business date for 'Penjualan hari ini' (review of #204)", async () => {
@@ -397,7 +397,7 @@ describe.skipIf(!testDatabaseUrl)("weekly performance against PostgreSQL", () =>
       expect(p.totals.current).toEqual({ orders: 0, net: 0, averageOrder: 0 });
       expect(p.topDish).toBeNull();
       // "Penjualan hari ini" names them too, with no sale counted (review 5575155018 of #398).
-      expect(await daySales(db, { merchantId: c.merchant, storeIds: null }, "2026-10-04")).toEqual({ date: "2026-10-04", orders: 0, net: 0, unpaidOrders: 1 });
+      expect(await daySales(db, { merchantId: c.merchant, storeIds: null }, "2026-10-04")).toEqual({ date: "2026-10-04", orders: 0, net: 0, unpaidOrders: 1, compedOrders: 0, compedMenuValue: 0 });
     } finally {
       await sql`DELETE FROM orders WHERE id IN (${bill}, ${counter})`.execute(db);
       await sql`DELETE FROM table_sessions WHERE id = ${session.id}`.execute(db);

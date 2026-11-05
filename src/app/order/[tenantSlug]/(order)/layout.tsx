@@ -51,8 +51,8 @@ export default async function TenantOrderLayout({
   } as React.CSSProperties;
 
   return (
-    <OrderProvider tenant={tenant} menu={menu} menus={menus} entry={entry} ordering={ordering}>
-      <div className="tenant-canvas" style={themeStyle}>
+    <OrderProvider tenant={tenant} menu={menu} menus={menus} entry={entry} ordering={ordering} uiVersion={page.uiVersion}>
+      <div className="tenant-canvas" style={themeStyle} data-order-ui={page.uiVersion}>
         <main className="app-shell">
           <TestModeBanner />
           <RouteTransition />

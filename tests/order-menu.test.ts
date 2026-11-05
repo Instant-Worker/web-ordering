@@ -252,7 +252,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     await db
       .insertInto("dish_images")
       .values([
-        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi.webp", still_url: "https://img.test/kopi.still.webp", is_animated: true, is_primary: true },
+        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi.webp", still_url: "https://img.test/kopi.still.webp", is_animated: true, duration_ms: 1600, is_primary: true },
         { dish_id: ids["Es Kopi"], url: "https://img.test/kopi-2.webp", sort_order: 1 },
         { dish_id: ids["Nasi Goreng"], url: "https://img.test/nasi.webp", alt: "Nasi goreng di piring putih", is_primary: true },
       ])
@@ -447,6 +447,40 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     });
     expect(byName["Nasi Goreng"].animatedImageSrc).toBeUndefined();
     expect(byName["Croissant"]).toMatchObject({ hasDishPhoto: false, imageSrc: "" });
+  });
+
+  it("sends every photo of a dish for the gallery: still, animation and loop length (ORD2-12b)", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const byName = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item]));
+    expect(byName["Es Kopi"].images).toEqual([
+      { still: "https://img.test/kopi.still.webp", animated: "https://img.test/kopi.webp", durationMs: 1600, alt: "Es Kopi" },
+      { still: "https://img.test/kopi-2.webp", animated: undefined, durationMs: undefined, alt: "Es Kopi" },
+    ]);
+    expect(byName["Nasi Goreng"].images).toEqual([{ still: "https://img.test/nasi.webp", animated: undefined, durationMs: undefined, alt: "Nasi goreng di piring putih" }]);
+    expect(byName["Croissant"].images).toBeUndefined();
+  });
+
+  it("puts the cover photo first, orders the rest by sort order, and stops at six", async () => {
+    const nasi = await db.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId).where("name", "=", "Nasi Goreng").executeTakeFirstOrThrow();
+    const extra = await db
+      .insertInto("dish_images")
+      .values(Array.from({ length: 7 }, (_, i) => ({ dish_id: nasi.id, url: `https://img.test/nasi-${i + 1}.webp`, sort_order: i + 1 })))
+      .returning(["id", "url"])
+      .execute();
+    try {
+      const urls = async () => {
+        const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+        return page!.menu.menuItems.find((item) => item.name === "Nasi Goreng")!.images!.map((image) => image.still.replace("https://img.test/", ""));
+      };
+      expect(await urls()).toEqual(["nasi.webp", "nasi-1.webp", "nasi-2.webp", "nasi-3.webp", "nasi-4.webp", "nasi-5.webp"]);
+      // Studio's "make main" moves no sort order: the new cover still leads and the rest keep their order.
+      await db.updateTable("dish_images").set({ is_primary: false }).where("dish_id", "=", nasi.id).execute();
+      await db.updateTable("dish_images").set({ is_primary: true }).where("id", "=", extra.find((row) => row.url.endsWith("nasi-3.webp"))!.id).execute();
+      expect(await urls()).toEqual(["nasi-3.webp", "nasi.webp", "nasi-1.webp", "nasi-2.webp", "nasi-4.webp", "nasi-5.webp"]);
+    } finally {
+      await db.deleteFrom("dish_images").where("id", "in", extra.map((row) => row.id)).execute();
+      await db.updateTable("dish_images").set({ is_primary: true }).where("dish_id", "=", nasi.id).where("url", "=", "https://img.test/nasi.webp").execute();
+    }
   });
 
   it("hides sold-out dishes when the store says so", async () => {
@@ -778,6 +812,66 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.deleteFrom("option_price_overrides").where("option_id", "=", options[2].id).execute();
       await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
       await db.deleteFrom("customization_groups").where("id", "in", [lauk.id, potongan.id, sambal.id]).execute();
+      await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
+    }
+  });
+
+  it("leaves out an option that is out of stock here, and gives an option its dish's still photo in one query (ORD-13)", async () => {
+    const paket = await dish("Paket Stok", 30000);
+    const telur = await dish("Telur Stok", 0, { kind: "modifier", track_stock: true });
+    const keju = await dish("Keju Stok", 0, { kind: "modifier", track_stock: true });
+    const nori = await dish("Nori Stok", 0, { kind: "modifier" });
+    // Tracked but never given a stock row: reads as none on hand, as for a dish, so it is not offered anywhere.
+    const wijen = await dish("Wijen Stok", 0, { kind: "modifier", track_stock: true });
+    await db.insertInto("category_dishes").values({ category_id: ids.food, dish_id: paket, sort_order: 60 }).execute();
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: merchantId, parent_dish_id: paket, name: "Tambahan", min_select: 0, max_select: 3 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const options = await db
+      .insertInto("customization_options")
+      .values([
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: telur, price_delta: 3000, sort_order: 0 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: keju, price_delta: 4000, sort_order: 1 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: nori, price_delta: 1000, sort_order: 2 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: wijen, price_delta: 500, sort_order: 3 },
+      ])
+      .returning("id")
+      .execute();
+    // Telur: tracked, none left, sells out by itself. Keju: tracked and in stock here, none at the other store.
+    await db
+      .insertInto("store_stock")
+      .values([
+        { store_id: storeId, dish_id: telur, qty_on_hand: 0, auto_sold_out: true },
+        { store_id: storeId, dish_id: keju, qty_on_hand: 5, auto_sold_out: true },
+        { store_id: otherStoreId, dish_id: keju, qty_on_hand: 0, auto_sold_out: true },
+      ])
+      .execute();
+    await db
+      .insertInto("dish_images")
+      .values([
+        { dish_id: nori, url: "/media/nori.webp", is_primary: true, is_animated: true, still_url: "/media/nori-still.webp" },
+        { dish_id: keju, url: "/media/keju.webp", is_primary: true },
+        { dish_id: telur, url: "/media/telur-2.webp", is_primary: false },
+      ])
+      .execute();
+    try {
+      const names = async (store: string) =>
+        (await loadMenuSnapshot(db, merchantId, store, "dine_in")).menuItems.find((i) => i.id === paket)!.modifierGroups[0].modifierOptions;
+      const here = await names(storeId);
+      expect(here.map((o) => o.name)).toEqual(["Keju Stok", "Nori Stok"]);
+      expect(here.map((o) => o.images)).toEqual([["/media/keju.webp"], ["/media/nori-still.webp"]]);
+      expect((await names(otherStoreId)).map((o) => o.name)).toEqual(["Nori Stok"]);
+
+      // Studio's preview has no store, so no stock: all four stay.
+      const base = await loadModifierRows(db, merchantId, [paket], null);
+      expect(base.optionsByGroup.get(group.id)!.map((o) => o.sold_out)).toEqual([false, false, false, false]);
+    } finally {
+      await db.deleteFrom("dish_images").where("dish_id", "in", [nori, keju, telur]).execute();
+      await db.deleteFrom("store_stock").where("dish_id", "in", [telur, keju]).execute();
+      await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
+      await db.deleteFrom("customization_groups").where("id", "=", group.id).execute();
       await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
     }
   });
