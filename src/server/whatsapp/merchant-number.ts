@@ -84,8 +84,14 @@ export async function requestOwnNumber(db: Kysely<DB>, merchantId: string, rawPh
       }
     });
   } catch (error) {
-    // merchant_wa_numbers_phone_uq: two saves at once, or a number another merchant just took.
-    if ((error as { code?: string }).code === "23505") throw new WaNumberError(NUMBER_TAKEN, "phone");
+    const { code, constraint } = error as { code?: string; constraint?: string };
+    // Only the phone index means "taken". The primary key is the same merchant saving twice at once (a double tap).
+    if (code === "23505" && constraint === "merchant_wa_numbers_phone_uq") throw new WaNumberError(NUMBER_TAKEN, "phone");
+    if (code === "23505" && constraint === "merchant_wa_numbers_pkey") {
+      const now = await getMerchantNumber(db, merchantId);
+      if (now.phone === phone) return; // the other tap saved this very number
+      throw new WaNumberError("Nomor toko sudah diminta. Batalkan permintaan dulu kalau mau mengganti nomor.");
+    }
     throw error;
   }
 }

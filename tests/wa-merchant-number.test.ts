@@ -126,6 +126,17 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
     expect((await getMerchantNumber(db, c.merchantId)).phone).toBe("+6283100000001");
   });
 
+  it("a double tap by the same merchant is not read as a taken number", async () => {
+    const d = await seedMerchant(db, "wa-num-double");
+    const results = await Promise.allSettled([requestOwnNumber(db, d.merchantId, "0832 0000 0001", NOW), requestOwnNumber(db, d.merchantId, "0832 0000 0001", NOW)]);
+    for (const r of results) expect(r.status).toBe("fulfilled");
+    expect(await getMerchantNumber(db, d.merchantId)).toMatchObject({ status: "requested", phone: "+6283200000001" });
+    // Two different numbers at once: the loser is told a request exists, never "taken".
+    const e = await seedMerchant(db, "wa-num-double2");
+    const mixed = await Promise.allSettled([requestOwnNumber(db, e.merchantId, "0832 0000 0002", NOW), requestOwnNumber(db, e.merchantId, "0832 0000 0003", NOW)]);
+    for (const r of mixed) if (r.status === "rejected") expect((r.reason as Error).message).not.toBe(NUMBER_TAKEN);
+  });
+
   it("giving up releases the number so another merchant can take it", async () => {
     await cancelOwnNumber(db, a.merchantId, NOW);
     expect(await getMerchantNumber(db, a.merchantId)).toMatchObject({ mode: "shared", status: "not_requested", phone: null });
