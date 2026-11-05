@@ -26,6 +26,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
 
   it("lists the four items of R-WA-18 in order, each with a place in Studio to fix it", async () => {
     const items = await getReadiness(db, a.merchantId, "wa-ready-a");
+    expect(items.find((i) => i.key === "number")!.href).toBe("/admin/m/wa-ready-a/order-wa#wa-settings");
     expect(items.map((i) => i.key)).toEqual(["number", "payment", "stores", "menu"]);
     for (const item of items) expect(item.href).toMatch(/^\/admin\/m\/wa-ready-a\//);
   });
@@ -73,7 +74,7 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
     expect((await detail()).done).toBe(false); // no shared number yet
     await db.insertInto("whatsapp_channels").values({ session_id: "ready-shared", state: "connected", phone: "+6287897747283" }).execute();
     // The switch is off: not ready, and the sentence says which switch.
-    expect(await detail()).toMatchObject({ done: false, detail: expect.stringContaining("Saklar order WhatsApp") });
+    expect(await detail()).toMatchObject({ done: false, detail: expect.stringContaining("Saklar order WhatsApp belum menyala") });
     await db.updateTable("wa_order_settings").set({ enabled: true }).where("merchant_id", "=", a.merchantId).execute();
     expect((await detail()).done).toBe(true);
   });

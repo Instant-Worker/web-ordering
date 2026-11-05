@@ -79,9 +79,9 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
         : !prefixSet
           ? "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda."
           : !settings.enabled
-            ? "Saklar order WhatsApp menyala: nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
+            ? "Saklar order WhatsApp belum menyala. Nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
             : "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda.",
-      href: `${base}/order-wa`,
+      href: `${base}/order-wa#wa-settings`,
     },
     {
       key: "payment",
