@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { OpenWaSessionDown } from "@/server/crm/providers/openwa";
 import type { MessageSender, OutgoingMessage } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
-import { NUMBER_STATUSES, NUMBER_MOVES, STATUS_TEXT, canMove } from "@/server/whatsapp/number-status";
+import { BLOCKED_TITLE, NUMBER_STATUSES, NUMBER_MOVES, STATUS_TEXT, canMove } from "@/server/whatsapp/number-status";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
@@ -33,6 +33,10 @@ describe("status machine (pure)", () => {
       expect(STATUS_TEXT[s].sentence).toBeTruthy();
       expect(STATUS_TEXT[s].next).toBeTruthy();
     }
+  });
+  it("blocked uses the PM's wording: it falls to Servana's number", () => {
+    expect(BLOCKED_TITLE).toBe("Nomor diblokir WhatsApp");
+    expect(STATUS_TEXT.blocked.sentence).toBe("Pesan sementara dikirim lewat nomor Servana. Pakai nomor lain atau hubungi tim Servana.");
   });
   it("allows only the listed moves", () => {
     expect(canMove("not_requested", "active")).toBe(false);

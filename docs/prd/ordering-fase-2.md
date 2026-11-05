@@ -450,7 +450,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana (ADR-091); papan desain menandainya sebagai pertanyaan untuk PM ordering.
+- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
 
 **Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
 

@@ -82,13 +82,16 @@ export const STATUS_TEXT: Record<NumberStatus, StatusText> = {
   blocked: {
     label: "Diblokir",
     tone: "bad",
-    sentence: "WhatsApp membatasi nomor ini. Pesan lewat nomor ini berhenti.",
+    sentence: "Pesan sementara dikirim lewat nomor Servana. Pakai nomor lain atau hubungi tim Servana.",
     next: "Hubungi Servana. Jangan pindai ulang berkali-kali.",
   },
 };
 
 /** The label under the number when the merchant's own number is down and Servana's carries the messages (R-WA-14, D13). */
 export const FELL_BACK_LABEL = "Sementara dikirim lewat nomor Servana";
+
+/** The heading of the blocked notice (PM ordering, 5 Nov: a blocked number falls to Servana's like a disconnected one). */
+export const BLOCKED_TITLE = "Nomor diblokir WhatsApp";
 
 export function isNumberStatus(value: unknown): value is NumberStatus {
   return typeof value === "string" && (NUMBER_STATUSES as readonly string[]).includes(value);

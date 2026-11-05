@@ -1,7 +1,7 @@
 import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { formatPhone } from "@/server/crm/contact";
 import type { MerchantNumber } from "@/server/whatsapp/merchant-number";
-import { FELL_BACK_LABEL, STATUS_TEXT } from "@/server/whatsapp/number-status";
+import { BLOCKED_TITLE, FELL_BACK_LABEL, STATUS_TEXT } from "@/server/whatsapp/number-status";
 import { cancelWaNumberAction, requestWaNumberAction } from "./actions";
 
 /**
@@ -26,7 +26,12 @@ export function NumberCard({
   return (
     <section className="crm-card crm-section crm-rise" aria-labelledby="wa-number" data-number-status={number.status}>
       <h2 id="wa-number">Nomor pengirim</h2>
-      {fellBack && (
+      {number.status === "blocked" && (
+        <p className="summary-banner" role="alert">
+          <strong>{BLOCKED_TITLE}.</strong> {text.sentence}
+        </p>
+      )}
+      {fellBack && number.status !== "blocked" && (
         <p className="summary-banner" role="alert">
           <strong>{FELL_BACK_LABEL}.</strong> Struk, balasan, promo, dan ajakan ulasan datang dari nomor Servana sampai nomor toko Anda terhubung lagi.
         </p>
@@ -35,7 +40,7 @@ export function NumberCard({
         <span className="order-wa-number-phone">{own && number.phone ? formatPhone(number.phone) : sharedPhone ? `${formatPhone(sharedPhone)} (Servana)` : "Nomor Servana"}</span>
         <span className={`order-wa-status order-wa-status-${text.tone}`}>{text.label}</span>
       </div>
-      <p>{text.sentence}</p>
+      {number.status !== "blocked" && <p>{text.sentence}</p>}
       <p className="admin-muted">
         <strong>Langkah berikutnya:</strong> {text.next}
       </p>
