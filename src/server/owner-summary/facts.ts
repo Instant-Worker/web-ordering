@@ -75,7 +75,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
   const day: ReportFilter = { storeId: null, from: date, to: date, channel: null };
   const lastWeek: ReportFilter = { ...day, from: addDays(date, -7), to: addDays(date, -7) };
   const merchant = await db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow();
-  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid] = await Promise.all([
+  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid, waOrderAttention] = await Promise.all([
     salesReport(db, scope, day),
     salesReport(db, scope, lastWeek),
     db
@@ -99,6 +99,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     soldOutDishes(db, merchantId),
     lowIngredients(db, merchantId),
     unpaidOrders(db, scope, day),
+    countWaOrderAttention(db, merchantId, date),
   ]);
   const shiftTimes = flagged.length
     ? await db
@@ -154,7 +155,24 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     },
     soldOut,
     lowIngredients: low,
+    waOrderAttention,
   };
+}
+
+/**
+ * Order-by-WhatsApp conversations that need people on the Jakarta date: staff were asked, nobody has handed the
+ * guest back and the guest wrote on that date (`last_inbound_at`, the clock of the agent's hold), or a message of the conversation failed (a reply the agent could not send, a message it could not
+ * read). One count of conversations, never a number or a text (ADR-090, part d4).
+ */
+async function countWaOrderAttention(db: Kysely<DB>, merchantId: string, date: string): Promise<number> {
+  const { rows } = await sql<{ n: number }>`
+    SELECT count(*)::int AS n
+      FROM wa_order_conversations c
+     WHERE c.merchant_id = ${merchantId}::uuid
+       AND ((c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
+            OR EXISTS (SELECT 1 FROM wa_order_messages m
+                        WHERE m.conversation_id = c.id AND m.status = 'failed' AND (m.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date))`.execute(db);
+  return rows[0]?.n ?? 0;
 }
 
 /**

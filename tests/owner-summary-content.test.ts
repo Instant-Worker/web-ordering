@@ -287,6 +287,25 @@ describe("daily summary content", () => {
     expect(buildSummary({ ...steady, lowIngredients: [{ ingredient: "Susu UHT", store: "Nostro Tebet" }] }).lines[5]).toBe("Saran: belanja Susu UHT untuk Nostro Tebet.");
   });
 
+  it("suggests the WhatsApp guests who need people after a shift and a silent store, before a store that dropped (ADR-090, part d4)", () => {
+    const base = { flaggedShifts: [], soldOut: [], lowIngredients: [] };
+    const words = (n: number) => `Saran: ${n} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya.`;
+    // Before the store that dropped, with the link to Studio's home (where the list is), same words for one or many.
+    expect(buildSummary(nostroDay({ ...base, waOrderAttention: 1 })).lines[5]).toBe(`${words(1)} Lihat https://servana.example.id/admin/m/nostro`);
+    expect(buildSummary(nostroDay({ ...base, waOrderAttention: 7 })).lines[5]).toBe(`${words(7)} Lihat https://servana.example.id/admin/m/nostro`);
+    // Not at all when none, and never the sixth-plus line: the lines stay six.
+    expect(buildSummary(nostroDay({ ...base, waOrderAttention: 0 })).lines[5]).toBe("Saran: cari tahu apa yang berbeda di RSPI Bintaro dibanding Kamis lalu.");
+    expect(buildSummary(nostroDay({ ...base, waOrderAttention: 3 })).lines).toHaveLength(6);
+    // After a flagged shift and after a store open without a sale.
+    expect(buildSummary(nostroDay({ waOrderAttention: 3 })).lines[5]).toMatch(/^Saran: buka shift /);
+    const silent = nostroDay({ ...base, stores: [{ storeId: "x", name: "Nostro Kemang", closed: false, orders: 0, net: 0, lastWeekNet: 900_000 }], waOrderAttention: 3 });
+    expect(buildSummary(silent).lines[5]).toBe("Saran: cek kasir dan internet di Nostro Kemang sebelum buka besok.");
+    // No number of a guest and no message: only the count.
+    expect(buildSummary(nostroDay({ ...base, waOrderAttention: 2 })).body).not.toMatch(/\+62|0812/);
+    // Without a Studio address the words stand alone.
+    expect(buildSummary({ ...nostroDay({ ...base, waOrderAttention: 2 }), studioBaseUrl: null }).lines[5]).toBe(words(2));
+  });
+
   it("drops links before going over WhatsApp's limit", () => {
     const long = "Cabang Dengan Nama Yang Sangat Panjang Sekali";
     const summary = buildSummary(
