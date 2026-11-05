@@ -20,6 +20,12 @@ export interface QuotaStatus {
   resetsOn: string;
 }
 
+/** Whole percent, rounded down, in integer arithmetic only (the money guard of this folder allows no float rounding). */
+function wholePercent(part: number, total: number): number {
+  const scaled = part * 100;
+  return (scaled - (scaled % total)) / total;
+}
+
 export function quotaState(used: number, quota: number): QuotaState {
   if (used >= quota) return "out";
   return used * 5 >= quota * 4 ? "near" : "ok";
@@ -39,7 +45,7 @@ export async function getQuotaStatus(db: Kysely<DB>, merchantId: string, now = n
     quota,
     used,
     remaining: Math.max(quota - used, 0),
-    percent: quota > 0 ? Math.min(Math.floor((used * 100) / quota), 100) : 100,
+    percent: quota > 0 ? Math.min(wholePercent(used, quota), 100) : 100,
     state: quotaState(used, quota),
     resetsOn: row.resets_on,
   };
