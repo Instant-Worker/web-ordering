@@ -400,6 +400,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Keputusan dan aturan produk**
 
+- Ringkasan harian (d4, PM ordering 5 Nov 2026): tanpa baris ketujuh dan tanpa variabel baru. Prioritas baru pada baris "Saran", sesudah shift bertanda dan toko tanpa penjualan, sebelum toko yang turun: "Saran: {n} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka Studio untuk melihat daftarnya." Hanya bila n > 0; n = percakapan hari Jakarta yang diminta ke staf dan belum ditangani ditambah yang gagal dibalas, sekali tiap percakapan. Tanpa nomor tamu atau isi pesan. Tautan ke Studio, dibuang paling awal bila isi lewat 1.024 karakter (ADR-054, diamandemen). PR #PRN.
 - Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin. Nama izin: `wa_order.manage` (satu izin untuk pengaturan, nomor staf, dan kuota; reset kuota hanya admin platform).
 - Tangkapan layar 390 px wajib di PR.
 
