@@ -205,9 +205,9 @@ Indikatif; PR kode memilih nomor bebas pertama setelah memeriksa ulang `origin/m
 |---|---|---|
 | a | 0129, 0130 | `wa_order_drafts`; `orders.source` + `'whatsapp'`; `orders.customer_phone_origin` + `'wa_inbound'` (CHECK dilebarkan NOT VALID, lalu VALIDATE). |
 | b | 0131 | `wa_order_settings` (hanya `enabled`, `tone`, `code_prefix`); `wa_order_conversations`; `wa_order_messages` (sekaligus antrean: `run_after`, `claimed_at`, `attempts`; diputuskan satu tabel); `wa_staff_contacts`. Dibangun di PR b. |
-| c | 0132 | `wa_ai_quota`, `wa_ai_quota_events`. |
-| d | 0133 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |
-| e | 0134 | Kolom status tampilan pada `whatsapp_channels` bila yang ada tidak cukup untuk tujuh status; tabel catatan daftar siap-pakai tidak diperlukan (dihitung dari data). |
+| c | 0133 | `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. Dibangun di PR c (0132 dipakai tindak lanjut bagian b). |
+| d | 0134 | Izin baru (nama ditentukan di PR, Q-ORD-14) dan pemberiannya ke peran Owner; tanpa tabel baru. |
+| e | 0135 | Kolom status tampilan pada `whatsapp_channels` bila yang ada tidak cukup untuk tujuh status; tabel catatan daftar siap-pakai tidak diperlukan (dihitung dari data). |
 
 `wa_order_drafts`: `id`, `merchant_id`, `store_id`, `channel_id` (saluran tempat tamu menulis), `peer` (E.164), `order_channel` (`takeaway`/`dine_in`), `customer_name`, `lines jsonb` (id menu, id opsi, jumlah, catatan; tanpa harga), `status` (`collecting`, `awaiting_choice`, `awaiting_confirm`, `placed`, `replaced`, `cancelled`, `expired`), `version int`, `shown_total int` dan `quote_hash` (yang terakhir dibaca tamu), `order_id uuid` (setelah `placed`), `replaces_order_id uuid`, `ai_turns int`, `expires_at`, `created_at`, `updated_at`. Unik parsial `(merchant_id, store_id, peer)` untuk status terbuka. FK komposit ke `stores(merchant_id, id)`.
 

@@ -409,9 +409,9 @@ export interface CrmMessages {
   channel: string;
   channel_id: string | null;
   claimed_at: Timestamp | null;
+  consent_ask: Generated<boolean>;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
-  consent_ask: Generated<boolean>;
   customer_id: string;
   dedupe_key: string;
   error: string | null;
@@ -2448,6 +2448,29 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface WaAiQuota {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: Generated<number>;
+  reset_seq: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+  warned_at: Timestamp | null;
+}
+
+export interface WaAiQuotaEvents {
+  actor_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: number;
+  reset_seq: Generated<number>;
+  used: number;
+}
+
 export interface WaOrderConversations {
   agent_state: Generated<string>;
   awaiting: string | null;
@@ -2491,6 +2514,8 @@ export interface WaOrderDrafts {
 }
 
 export interface WaOrderMessages {
+  ai_charged_at: Timestamp | null;
+  ai_charged_period: Timestamp | null;
   attempts: Generated<number>;
   body: string | null;
   claimed_at: Timestamp | null;
@@ -2509,6 +2534,7 @@ export interface WaOrderMessages {
 }
 
 export interface WaOrderSettings {
+  ai_enabled: Generated<boolean>;
   code_prefix: string | null;
   created_at: Generated<Timestamp>;
   enabled: Generated<boolean>;
@@ -2745,6 +2771,8 @@ export interface DB {
   test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
+  wa_ai_quota: WaAiQuota;
+  wa_ai_quota_events: WaAiQuotaEvents;
   wa_order_conversations: WaOrderConversations;
   wa_order_drafts: WaOrderDrafts;
   wa_order_messages: WaOrderMessages;

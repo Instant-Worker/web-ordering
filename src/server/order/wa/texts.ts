@@ -75,7 +75,11 @@ export type TextKey =
   | "staf"
   | "stafkosong"
   | "kodesalah"
-  | "panjang";
+  | "panjang"
+  | "modelgagal"
+  | "manipulasi"
+  | "luar"
+  | "bahasalain";
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
 const hon = (tone: Tone, name?: string | null) => (tone === "santai" ? (name ? `Kak ${name}` : "Kak") : tone === "formal" ? (name ? `Bapak/Ibu ${name}` : "Bapak/Ibu") : (name ?? ""));
@@ -208,6 +212,27 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: () => "Pesannya terlalu panjang, bisa dipersingkat?",
     formal: () => "Pesan terlalu panjang. Mohon dipersingkat.",
     english: () => "Your message is too long. Could you shorten it?",
+  },
+  // The model failed for a moment (not the quota): it does not say staff were told, and it costs the guest nothing.
+  modelgagal: {
+    santai: (v) => `Maaf, ada gangguan sebentar. Coba kirim pesannya lagi ya, Kak. Kalau masih gagal,${v.menuUrl ? ` pesan lewat ${v.menuUrl} atau` : ""} balas *STAF*.`,
+    formal: (v) => `Mohon maaf, terjadi gangguan sementara. Silakan kirim pesan Anda kembali. Jika masih gagal,${v.menuUrl ? ` silakan memesan melalui ${v.menuUrl} atau` : " silakan"} balas *STAF*.`,
+    english: (v) => `Sorry, something went wrong for a moment. Please send your message again. If it still fails,${v.menuUrl ? ` order at ${v.menuUrl} or` : ""} reply *STAF* or *STAFF*.`,
+  },
+  manipulasi: {
+    santai: () => "Harga mengikuti menu, Kak. Aku tidak bisa mengubahnya. Mau lanjut pesan?",
+    formal: () => "Harga mengikuti menu dan tidak dapat kami ubah. Apakah ingin melanjutkan pemesanan?",
+    english: () => "Prices follow the menu and I cannot change them. Would you like to continue your order?",
+  },
+  luar: {
+    santai: (v) => `Aku hanya bisa bantu pesan makanan dan minuman di ${v.branch}. Mau lihat menu?${menuTail(v)}`,
+    formal: (v) => `Kami hanya dapat membantu pemesanan makanan dan minuman di ${v.branch}. Apakah ingin melihat menu?${menuTail(v)}`,
+    english: (v) => `I can only help with food and drink orders at ${v.branch}. Would you like to see the menu?${menuTail(v)}`,
+  },
+  bahasalain: {
+    santai: (v) => lines("Maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
+    formal: (v) => lines("Mohon maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
+    english: (v) => lines("Maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
   },
 };
 
