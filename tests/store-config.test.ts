@@ -17,7 +17,7 @@ import {
   type SettingValues,
 } from "@/server/settings/fields";
 import { hoursProblem, localClock, openState } from "@/server/stores/hours";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -47,6 +47,10 @@ describe("setting fields", () => {
     // "Jumlah maksimal per item" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY))).toEqual({ ok: true, value: GUEST_MAX_QTY });
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY + 1)).ok).toBe(false);
+    // "Tingkat pilihan maksimal" stops at what a guest can order, so a level is never saved and then not shown (ORD-13, PM C2.2).
+    expect(parseSetting(field("max_modifier_depth"), String(GUEST_MAX_DEPTH))).toEqual({ ok: true, value: GUEST_MAX_DEPTH });
+    expect(parseSetting(field("max_modifier_depth"), String(GUEST_MAX_DEPTH + 1)).ok).toBe(false);
+    expect(parseSetting(field("max_modifier_depth"), "0").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
     expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);
@@ -172,6 +176,19 @@ describe("setting fields", () => {
       SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]), saved[f.key])).find((r) => !r.ok);
     expect(send({ ...stale, payment_timeout_min: 20 })).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: ${hint}` });
     expect(send({ ...stale, payment_timeout_min: 20, max_qty_per_item: 50 })).toBeUndefined();
+  });
+
+  it("marks a saved depth above 5 on the page and refuses saving another setting with it, leaving the saved number alone (ORD-13)", async () => {
+    const stale: SettingValues = { ...base, max_modifier_depth: 8 };
+    const hint = "Sekarang 8 tingkat, maksimal 5 tingkat. Turunkan dulu.";
+    expect(overMaxHint(field("max_modifier_depth"), 8)).toBe(hint);
+    expect(overMaxHint(field("max_modifier_depth"), 5)).toBeNull();
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SettingsForm } = await import("@/components/admin/SettingsForm");
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: stale }))).toContain(hint);
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }))).not.toContain("Turunkan dulu");
+    expect(parseSetting(field("max_modifier_depth"), "8", "8")).toEqual({ ok: false, error: `${field("max_modifier_depth").label}: ${hint}` });
   });
 
   it("gives a number the owner just typed the plain range, not \"Sekarang\" (#267)", () => {
