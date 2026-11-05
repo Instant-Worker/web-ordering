@@ -3,6 +3,8 @@ import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
 import { getWaOrderSettings, listStaffContacts, orderLink, sharedNumber } from "@/server/order/wa/settings";
+import { getQuotaStatus } from "@/server/order/wa/quota-status";
+import { QuotaCard } from "./QuotaCard";
 import { addWaStaffAction, removeWaStaffAction, saveWaOrderSettingsAction } from "./actions";
 import { requireWaOrderAccess } from "./access";
 import "../crm/crm.css";
@@ -18,7 +20,12 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
   const { merchant: slug } = await params;
   const { access, wholeMerchant, reach } = await requireWaOrderAccess(slug);
   const db = getDb();
-  const [settings, allStores, phone] = await Promise.all([getWaOrderSettings(db, access.merchantId), listStaffContacts(db, access.merchantId), sharedNumber(db)]);
+  const [settings, allStores, phone, quota] = await Promise.all([
+    getWaOrderSettings(db, access.merchantId),
+    listStaffContacts(db, access.merchantId),
+    sharedNumber(db),
+    getQuotaStatus(db, access.merchantId),
+  ]);
   // Staff limited to some branches see only those.
   const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
 
@@ -72,6 +79,8 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
           )}
         </ActionForm>
       </section>
+
+      <QuotaCard status={quota} />
 
       <section className="crm-card crm-section crm-rise" aria-labelledby="wa-staff">
         <h2 id="wa-staff">Nomor staf yang dikabari</h2>
