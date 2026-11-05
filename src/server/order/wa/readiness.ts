@@ -26,9 +26,10 @@ const count = (n: unknown) => Number(n ?? 0);
 
 export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string): Promise<ReadinessItem[]> {
   const base = `/admin/m/${slug}`;
-  const [settings, shared, methods, stores, dishes] = await Promise.all([
+  const [settings, shared, own, methods, stores, dishes] = await Promise.all([
     getWaOrderSettings(db, merchantId),
     sharedNumber(db),
+    db.selectFrom("merchant_wa_numbers").select("status").where("merchant_id", "=", merchantId).executeTakeFirst(),
     db
       .selectFrom("merchant_payment_methods")
       .select((eb) => eb.fn.countAll().as("n"))
@@ -64,6 +65,8 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
       .executeTakeFirst(),
   ]);
   const prefixSet = settings.codePrefix !== null;
+  // The merchant's own number comes first, only while it is active; the shared Servana number is the fallback.
+  const ownActive = own?.status === "active";
   const byStore = new Map<string, { channel: string | null; dine_in_mode: string | null }[]>();
   for (const row of stores) byStore.set(row.store_id, [...(byStore.get(row.store_id) ?? []), row]);
   const storeCount = [...byStore.values()].filter((rows) => guestLinkChannels(rows).length > 0).length;
@@ -73,14 +76,18 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
     {
       key: "number",
       label: "Nomor WhatsApp",
-      done: settings.enabled && prefixSet && shared !== null,
-      detail: !shared
-        ? "Nomor WhatsApp Servana belum tersambung. Hubungi tim Servana."
-        : !prefixSet
-          ? "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda."
-          : !settings.enabled
-            ? "Saklar order WhatsApp belum menyala. Nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
-            : "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda.",
+      done: settings.enabled && (ownActive || (prefixSet && shared !== null)),
+      detail: ownActive
+        ? settings.enabled
+          ? "Tamu menerima pesan dari nomor toko Anda yang sudah aktif."
+          : "Nomor toko Anda aktif, tetapi saklar order WhatsApp belum menyala. Nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
+        : !shared
+          ? "Nomor WhatsApp Servana belum tersambung. Hubungi tim Servana."
+          : !prefixSet
+            ? "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda."
+            : !settings.enabled
+              ? "Saklar order WhatsApp belum menyala. Nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
+              : "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda.",
       href: `${base}/order-wa#wa-settings`,
     },
     {

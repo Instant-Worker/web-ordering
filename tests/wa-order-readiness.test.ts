@@ -79,6 +79,24 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
     expect((await detail()).done).toBe(true);
   });
 
+  it("number: the merchant's own active number counts first; a number that is not active falls back to Servana's path", async () => {
+    const c = await seedMerchant(db, "wa-ready-c");
+    const num = async () => (await getReadiness(db, c.merchantId, "wa-ready-c")).find((i) => i.key === "number")!;
+    await db.insertInto("merchant_wa_numbers").values({ merchant_id: c.merchantId, mode: "own", status: "awaiting_scan", phone: "+6283300000001" }).execute();
+    await db.insertInto("wa_order_settings").values({ merchant_id: c.merchantId, enabled: true }).execute();
+    // No prefix, own number not active: not ready.
+    expect((await num()).done).toBe(false);
+    await db.updateTable("merchant_wa_numbers").set({ status: "active" }).where("merchant_id", "=", c.merchantId).execute();
+    expect(await num()).toMatchObject({ done: true, detail: expect.stringContaining("nomor toko Anda") });
+    await db.updateTable("wa_order_settings").set({ enabled: false }).where("merchant_id", "=", c.merchantId).execute();
+    expect((await num()).done).toBe(false);
+    // Another merchant's active number does not make this one ready.
+    await db.updateTable("wa_order_settings").set({ enabled: true }).where("merchant_id", "=", c.merchantId).execute();
+    await db.updateTable("merchant_wa_numbers").set({ status: "disconnected" }).where("merchant_id", "=", c.merchantId).execute();
+    expect((await num()).done).toBe(false);
+    expect((await state(b, "wa-ready-b")).number).toBe(false);
+  });
+
   it("another merchant's data never counts for this one", async () => {
     // b has its own dishes and stores, but nothing it set up shows in a's list, and a's setup is not b's.
     const s = await state(b, "wa-ready-b");

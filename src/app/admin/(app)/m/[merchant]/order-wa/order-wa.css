@@ -8,9 +8,15 @@
 .order-wa-store form label { display: grid; gap: 4px; width: 100%; }
 .order-wa-store form input[type="tel"] { width: 100%; }
 
-.order-wa-ready { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
-.order-wa-ready li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
-.order-wa-ready p { margin: 2px 0 6px; }
+.order-wa-number { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.order-wa-number-phone { font-weight: 700; overflow-wrap: anywhere; }
 .order-wa-status { padding: 4px 10px; border-radius: 99px; font-size: 0.85rem; font-weight: 700; background: var(--crm-soft); color: var(--crm-ink); }
 .order-wa-status-wait { background: var(--crm-warn-soft); color: var(--crm-warn); }
 .order-wa-status-ok { background: var(--crm-good-soft); color: var(--crm-good); }
+.order-wa-status-bad { background: var(--crm-bad-soft); color: var(--crm-bad); }
+.order-wa-number-form { display: grid; gap: 8px; justify-items: start; margin-top: 12px; }
+.order-wa-number-form label { display: grid; gap: 4px; width: 100%; }
+.order-wa-number-form input[type="tel"] { width: 100%; }
+.order-wa-ready { display: grid; gap: 14px; margin: 12px 0 0; padding: 0; list-style: none; }
+.order-wa-ready li { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+.order-wa-ready p { margin: 2px 0 6px; }
