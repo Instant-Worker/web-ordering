@@ -1,0 +1,98 @@
+import { sql, type Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { DEFAULT_WA_AI_QUOTA } from "./quota";
+
+/**
+ * What Studio shows of the quota and what a Servana admin may do to it (ADR-090, part d2). Reading never writes:
+ * a row still in an earlier month counts as unused, as the first charge of the new month would make it.
+ */
+
+export type QuotaState = "ok" | "near" | "out";
+
+export interface QuotaStatus {
+  quota: number;
+  used: number;
+  remaining: number;
+  /** Whole percent used, rounded down, at most 100. */
+  percent: number;
+  state: QuotaState;
+  /** The first day of next month in Asia/Jakarta, as `YYYY-MM-DD`: when the quota is full again. */
+  resetsOn: string;
+}
+
+export function quotaState(used: number, quota: number): QuotaState {
+  if (used >= quota) return "out";
+  return used * 5 >= quota * 4 ? "near" : "ok";
+}
+
+const MAX_QUOTA = 1_000_000;
+
+export async function getQuotaStatus(db: Kysely<DB>, merchantId: string, now = new Date()): Promise<QuotaStatus> {
+  const { rows } = await sql<{ quota: number | null; used: number | null; stale: boolean | null; resets_on: string }>`
+    SELECT q.quota, q.used, q.period_start < m.month AS stale, (m.month + interval '1 month')::date::text AS resets_on
+    FROM (SELECT date_trunc('month', ${now}::timestamptz AT TIME ZONE 'Asia/Jakarta')::date AS month) m
+    LEFT JOIN wa_ai_quota q ON q.merchant_id = ${merchantId}`.execute(db);
+  const row = rows[0];
+  const quota = row.quota ?? DEFAULT_WA_AI_QUOTA;
+  const used = row.stale ? 0 : (row.used ?? 0);
+  return {
+    quota,
+    used,
+    remaining: Math.max(quota - used, 0),
+    percent: quota > 0 ? Math.min(Math.floor((used * 100) / quota), 100) : 100,
+    state: quotaState(used, quota),
+    resetsOn: row.resets_on,
+  };
+}
+
+export class QuotaResetError extends Error {}
+
+export function parseQuota(value: unknown): number | null {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const text = String(value).trim().replace(/[.\s]/g, "");
+  if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`);
+  return Number(text);
+}
+
+export interface QuotaReset {
+  usedBefore: number;
+  quotaBefore: number;
+  quotaAfter: number;
+}
+
+/**
+ * Reset by a Servana admin: used back to zero in this month, the quota kept or set, the 80 percent notice open again
+ * (`reset_seq` + 1, `warned_at` cleared), and the event written in the same transaction. The caller has checked the
+ * actor is a platform admin; this takes no merchant permission because none may reset a quota.
+ */
+export async function resetAiQuota(db: Kysely<DB>, adminId: string, merchantId: string, newQuota: number | null, now = new Date()): Promise<QuotaReset> {
+  return db.transaction().execute(async (trx) => {
+    const merchant = await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).where("deleted_at", "is", null).executeTakeFirst();
+    if (!merchant) throw new QuotaResetError("Merchant tidak ditemukan.");
+    const month = sql<string>`date_trunc('month', ${now}::timestamptz AT TIME ZONE 'Asia/Jakarta')::date`;
+    await trx
+      .insertInto("wa_ai_quota")
+      .values({ merchant_id: merchantId, period_start: month })
+      .onConflict((oc) => oc.column("merchant_id").doNothing())
+      .execute();
+    const before = await trx
+      .selectFrom("wa_ai_quota")
+      .select(["quota", "used", sql<boolean>`period_start < ${month}`.as("stale")])
+      .where("merchant_id", "=", merchantId)
+      .forUpdate()
+      .executeTakeFirstOrThrow();
+    const quota = newQuota ?? before.quota;
+    const after = await trx
+      .updateTable("wa_ai_quota")
+      .set({ period_start: month, quota, used: 0, warned_at: null, reset_seq: sql`reset_seq + 1`, updated_at: now })
+      .where("merchant_id", "=", merchantId)
+      .returning("reset_seq")
+      .executeTakeFirstOrThrow();
+    const usedBefore = before.stale ? 0 : before.used;
+    await trx
+      .insertInto("wa_ai_quota_events")
+      .values({ merchant_id: merchantId, kind: "admin_reset", period_start: month, reset_seq: after.reset_seq, used: usedBefore, quota, actor_id: adminId })
+      .execute();
+    return { usedBefore, quotaBefore: before.quota, quotaAfter: quota };
+  });
+}

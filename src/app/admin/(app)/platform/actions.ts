@@ -5,7 +5,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import type { PlatformAction } from "@/server/platform/audit";
+import { platformAudit, type PlatformAction } from "@/server/platform/audit";
 import {
   PlatformError,
   createMerchantForClient,
@@ -27,6 +27,7 @@ import {
   revokeUserSessions,
   setUserDisabled,
 } from "@/server/platform/people";
+import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { trackServer } from "@/server/telemetry/posthog";
 
 /*
@@ -172,3 +173,18 @@ export async function passwordResetAction(userId: string): Promise<InviteLinkSta
   );
 }
 
+
+// ---------------------------------------------------------------- order WhatsApp quota
+
+/** Servana admin only (requirePlatformAdmin in platformChange); a merchant permission never reaches this. */
+export async function resetWaAiQuotaAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    return await platformForm("wa_ai_quota_reset", async (adminId) => {
+      const reset = await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
+      await platformAudit(getDb(), adminId, { action: "wa_ai_quota_reset", merchantId, detail: { ...reset } });
+    });
+  } catch (error) {
+    if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };
+    throw error;
+  }
+}
