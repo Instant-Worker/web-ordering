@@ -1,0 +1,109 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import type { DB } from "@/server/db/types";
+import { getWaOrderSettings, sharedNumber } from "./settings";
+
+/**
+ * The checklist a new merchant sees in Pengaturan > WhatsApp (ADR-090 part e1, R-WA-18): the WhatsApp number,
+ * payment methods, stores and channels, and the menu. Each item is done or not, counted from the merchant's own
+ * data on every load; nothing is stored, so it cannot go stale. Every query is scoped by `merchant_id`.
+ */
+
+export type ReadinessKey = "number" | "payment" | "stores" | "menu";
+
+export interface ReadinessItem {
+  key: ReadinessKey;
+  label: string;
+  done: boolean;
+  /** One sentence: what is there, or what is missing. */
+  detail: string;
+  /** Where in Studio to fix it, relative to the merchant's Studio path. */
+  href: string;
+}
+
+const count = (n: unknown) => Number(n ?? 0);
+
+export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string): Promise<ReadinessItem[]> {
+  const base = `/admin/m/${slug}`;
+  const [settings, shared, methods, stores, dishes] = await Promise.all([
+    getWaOrderSettings(db, merchantId),
+    sharedNumber(db),
+    db
+      .selectFrom("merchant_payment_methods")
+      .select((eb) => eb.fn.countAll().as("n"))
+      .where("merchant_id", "=", merchantId)
+      .where("is_enabled", "=", true)
+      .executeTakeFirst(),
+    // A store counts when it is active, has a code (the guest's PESAN text names it) and takes guests on a channel.
+    db
+      .selectFrom("stores as s")
+      .select((eb) => eb.fn.countAll().as("n"))
+      .where("s.merchant_id", "=", merchantId)
+      .where("s.is_active", "=", true)
+      .where("s.deleted_at", "is", null)
+      .where("s.code", "<>", "")
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom("store_channels as c")
+            .select("c.store_id")
+            .whereRef("c.store_id", "=", "s.id")
+            .where("c.channel", "in", ["dine_in", "takeaway"])
+            .where("c.is_enabled", "=", true)
+            .where("c.guest_ordering", "=", true),
+        ),
+      )
+      .executeTakeFirst(),
+    db
+      .selectFrom("dishes as d")
+      .select((eb) => eb.fn.countAll().as("n"))
+      .where("d.merchant_id", "=", merchantId)
+      .where("d.kind", "=", "item")
+      .where("d.is_active", "=", true)
+      .where("d.deleted_at", "is", null)
+      .where((eb) =>
+        eb.exists(
+          eb.selectFrom("category_dishes as cd").innerJoin("categories as ct", "ct.id", "cd.category_id").select("cd.dish_id").whereRef("cd.dish_id", "=", "d.id").whereRef("ct.merchant_id", "=", "d.merchant_id"),
+        ),
+      )
+      .executeTakeFirst(),
+  ]);
+  const prefixSet = settings.codePrefix !== null;
+  const storeCount = count(stores?.n);
+  const methodCount = count(methods?.n);
+  const dishCount = count(dishes?.n);
+  return [
+    {
+      key: "number",
+      label: "Nomor WhatsApp",
+      done: prefixSet && shared !== null,
+      detail: !shared
+        ? "Nomor WhatsApp Servana belum tersambung. Hubungi tim Servana."
+        : prefixSet
+          ? "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda."
+          : "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda.",
+      href: `${base}/order-wa`,
+    },
+    {
+      key: "payment",
+      label: "Metode pembayaran",
+      done: methodCount > 0,
+      detail: methodCount > 0 ? `${methodCount} metode pembayaran menyala.` : "Belum ada metode pembayaran yang menyala. Nyalakan di Pembayaran, misalnya tunai di kasir.",
+      href: `${base}/payments`,
+    },
+    {
+      key: "stores",
+      label: "Cabang dan cara pesan",
+      done: storeCount > 0,
+      detail: storeCount > 0 ? `${storeCount} cabang punya kode dan cara pesan yang menyala.` : "Belum ada cabang aktif dengan kode dan cara pesan (makan di tempat atau bawa pulang) yang menyala.",
+      href: `${base}/stores`,
+    },
+    {
+      key: "menu",
+      label: "Menu",
+      done: dishCount > 0,
+      detail: dishCount > 0 ? `${dishCount} menu aktif ada di kategori.` : "Belum ada menu aktif di kategori. Tamu tidak bisa memesan apa pun.",
+      href: `${base}/menu`,
+    },
+  ];
+}

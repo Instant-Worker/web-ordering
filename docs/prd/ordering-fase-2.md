@@ -423,8 +423,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian d |
-| Progres kode | Belum | Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
+| Status keseluruhan | Sebagian | Daftar siap-pakai (R-WA-18) di PR {PR2}; nomor per merchant (e1) di PR terpisah; e2 belum |
+| Progres kode | Sebagian | Daftar siap-pakai (PR {PR2}): `src/server/order/wa/readiness.ts` menghitung empat butir dari data merchant (nomor WA: awalan kode terisi dan nomor Servana tersambung; metode pembayaran menyala; cabang aktif dengan kode dan cara pesan yang bisa dipakai tamu; menu aktif di kategori), kartu "Siap menerima pesanan" di `/admin/m/<slug>/order-wa`. Butir nomor WA belum membaca nomor milik merchant; itu menyusul setelah PR e1 (nomor per merchant) merged. Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
