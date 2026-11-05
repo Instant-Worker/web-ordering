@@ -442,3 +442,24 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, A
     });
   });
 });
+
+describe("promoSenderReady (#787 T1)", () => {
+  const modes = { whatsapp: "live", email: "off" };
+  it("WhatsApp promo is not ready when no number carries it, even if the env mode is on", async () => {
+    const { promoSenderReady, campaignStatus } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    const promo = { channel: "whatsapp", both: false };
+    expect(promoSenderReady(promo, modes, null)).toBe(false);
+    expect(promoSenderReady(promo, modes, "shared")).toBe(true);
+    expect(promoSenderReady(promo, modes, "merchant")).toBe(true);
+    // The status then says it waits for WhatsApp.
+    const counts = { queued: 3, sent: 0, delivered: 0, read: 0 };
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, promoSenderReady(promo, modes, null)).label).toMatch(/WhatsApp/);
+  });
+  it("email and both-channel promos keep their own rule", async () => {
+    const { promoSenderReady } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    expect(promoSenderReady({ channel: "email" }, { whatsapp: "live", email: "live" }, null)).toBe(true);
+    expect(promoSenderReady({ channel: "email" }, modes, "shared")).toBe(false);
+    expect(promoSenderReady({ channel: "whatsapp", both: true }, { whatsapp: "live", email: "live" }, null)).toBe(true);
+    expect(promoSenderReady({ channel: "whatsapp", both: true }, modes, null)).toBe(false);
+  });
+});

@@ -98,6 +98,17 @@ export function campaignStatus(
   return CAMPAIGN_STATUS[campaign.status] ?? { label: campaign.status, tone: "" };
 }
 
+/**
+ * Whether a promo has a sender. WhatsApp counts as ready only when a number will carry it (`numberView().via`),
+ * not from the env mode alone: with both numbers down the promo waits for WhatsApp and says whose it waits for (#787 T1).
+ */
+export function promoSenderReady(campaign: { channel: string; both?: boolean }, modes: { whatsapp: string; email: string }, via: "merchant" | "shared" | null): boolean {
+  const whatsapp = via !== null;
+  const email = modes.email !== "off";
+  if (campaign.both) return whatsapp || email;
+  return campaign.channel === "email" ? email : whatsapp;
+}
+
 export const CHANNEL_NAME: Record<string, string> = { whatsapp: "WhatsApp", email: "Email" };
 
 export type CampaignMeterKey = "queued" | "sent" | "delivered" | "read" | "failed" | "refused" | "expired" | "capped" | "unconfirmed" | "holdout";
