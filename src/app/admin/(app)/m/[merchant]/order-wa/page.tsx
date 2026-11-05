@@ -7,6 +7,7 @@ import { addWaStaffAction, removeWaStaffAction, saveWaOrderSettingsAction } from
 import { requireWaOrderAccess } from "./access";
 import "../crm/crm.css";
 import "../ringkasan-harian/summary.css";
+import "./order-wa.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Order WhatsApp · Servana Studio" };
@@ -56,7 +57,7 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
           <ActionField
             name="codePrefix"
             label="Awalan kode toko"
-            hint="Huruf atau angka, 2 sampai 20. Tamu menulis, misalnya, PESAN NOSTRO-TEBET: NOSTRO awalan ini, TEBET kode cabang."
+            hint="Huruf atau angka, 2 sampai 20. Tamu menulis, misalnya, PESAN KOPI-BSD: KOPI awalan ini, BSD kode cabang."
             defaultValue={settings.codePrefix ?? ""}
             autoCapitalize="characters"
             maxLength={20}
@@ -79,12 +80,12 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
         {stores.map((store) => {
           const link = orderLink(phone, settings.codePrefix, store.storeCode);
           return (
-            <div key={store.storeId} className="summary-form">
+            <div key={store.storeId} className="order-wa-store">
               <h3>{store.storeName}</h3>
               {store.phones.length === 0 ? (
                 <p className="admin-muted">Belum ada nomor: penerima ringkasan harian yang dikabari.</p>
               ) : (
-                <ul>
+                <ul className="order-wa-numbers">
                   {store.phones.map((p) => (
                     <li key={p}>
                       {formatPhone(p)}
@@ -104,7 +105,7 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
                 </ActionForm>
               )}
               {link ? (
-                <p>
+                <p className="order-wa-link">
                   Tautan pesan: <a href={link}>{link}</a>
                 </p>
               ) : (

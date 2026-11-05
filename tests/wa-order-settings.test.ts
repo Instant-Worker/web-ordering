@@ -1,4 +1,6 @@
-import type { Kysely } from "kysely";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
@@ -43,16 +45,24 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp settings against PostgreSQL", 
     await db.destroy();
   });
 
-  it("holds the permission, and gives it to the Owner role only", async () => {
-    const perm = await db.selectFrom("permissions").select("code").where("code", "=", "wa_order.manage").executeTakeFirst();
-    expect(perm).toBeDefined();
+  it("holds the permission, and gives it to each merchant's Owner role only", async () => {
+    // Roles exist before the migration only on a live database, so seed Owner and a starter role for both merchants
+    // and apply the grant statement of 0134 to them, as it ran in production.
+    for (const m of [a, b]) {
+      await db.insertInto("roles").values([{ merchant_id: m.merchantId, name: "Owner", is_system: true }, { merchant_id: m.merchantId, name: "Manajer toko", is_system: false }]).execute();
+    }
+    const migration = readFileSync(path.join(process.cwd(), "db/migrations/0134_wa_order_manage_permission.sql"), "utf8");
+    const grant = migration.slice(migration.indexOf("INSERT INTO role_permissions"));
+    await sql.raw(grant).execute(db);
     const holders = await db
       .selectFrom("role_permissions as rp")
       .innerJoin("roles as r", "r.id", "rp.role_id")
-      .select(["r.name", "r.is_system"])
+      .select(["r.merchant_id", "r.name"])
       .where("rp.permission_code", "=", "wa_order.manage")
       .execute();
-    expect(holders.every((h) => h.name === "Owner" && h.is_system)).toBe(true);
+    expect(holders).toHaveLength(2);
+    for (const m of [a, b]) expect(holders.filter((h) => h.merchant_id === m.merchantId).map((h) => h.name)).toEqual(["Owner"]);
+    expect(await db.selectFrom("permissions").select("code").where("code", "=", "wa_order.manage").executeTakeFirst()).toBeDefined();
   });
 
   it("reads everything off for a merchant with no row", async () => {
