@@ -160,8 +160,8 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
 }
 
 /**
- * Order-by-WhatsApp conversations that need people on the Jakarta date: staff were asked and nobody has handed the
- * guest back, or a message of the conversation failed (a reply the agent could not send, a message it could not
+ * Order-by-WhatsApp conversations that need people on the Jakarta date: staff were asked, nobody has handed the
+ * guest back and the guest wrote on that date (`last_inbound_at`, the clock of the agent's hold), or a message of the conversation failed (a reply the agent could not send, a message it could not
  * read). One count of conversations, never a number or a text (ADR-090, part d4).
  */
 async function countWaOrderAttention(db: Kysely<DB>, merchantId: string, date: string): Promise<number> {
@@ -169,7 +169,7 @@ async function countWaOrderAttention(db: Kysely<DB>, merchantId: string, date: s
     SELECT count(*)::int AS n
       FROM wa_order_conversations c
      WHERE c.merchant_id = ${merchantId}::uuid
-       AND ((c.agent_state = 'needs_staff' AND (c.needs_staff_since AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
+       AND ((c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
             OR EXISTS (SELECT 1 FROM wa_order_messages m
                         WHERE m.conversation_id = c.id AND m.status = 'failed' AND (m.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date))`.execute(db);
   return rows[0]?.n ?? 0;

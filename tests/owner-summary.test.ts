@@ -692,7 +692,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
 
   it("counts the WhatsApp order conversations of the Jakarta date that wait for staff or failed, and no one else's (ADR-090, part d4)", async () => {
     const channel = (await db.insertInto("whatsapp_channels").values({ session_id: "owner-summary-wa", phone: "+6287897747999", state: "connected" }).returning("id").executeTakeFirstOrThrow()).id;
-    const insert = async (merchant: string, store: string, peer: string, state: "active" | "needs_staff", since: string | null) =>
+    const insert = async (merchant: string, store: string, peer: string, state: "active" | "needs_staff", since: string | null, lastInbound = "2026-10-15T03:00:00Z") =>
       (
         await db
           .insertInto("wa_order_conversations")
@@ -704,7 +704,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
             agent_state: state,
             needs_staff_reason: state === "needs_staff" ? "guest" : null,
             needs_staff_since: since ? new Date(since) : null,
-            last_inbound_at: new Date("2026-10-15T03:00:00Z"),
+            last_inbound_at: new Date(lastInbound),
           })
           .returning("id")
           .executeTakeFirstOrThrow()
@@ -713,8 +713,9 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
       sql`INSERT INTO wa_order_messages (conversation_id, direction, status, run_after, created_at) VALUES (${conversation}, 'in', ${status}, ${at}::timestamptz, ${at}::timestamptz)`.execute(db);
     expect((await loadSummaryFacts(db, a.merchant, DAY, null)).waOrderAttention).toBe(0);
     await insert(a.merchant, a.tebet, "+6281200010001", "needs_staff", "2026-10-15T03:00:00Z"); // 10.00 WIB on the date: counted
-    await insert(a.merchant, a.tebet, "+6281200010002", "needs_staff", "2026-10-14T16:59:00Z"); // 23.59 WIB the day before: not
-    await insert(a.merchant, a.tebet, "+6281200010003", "needs_staff", "2026-10-15T17:00:00Z"); // 00.00 WIB the day after: not
+    await insert(a.merchant, a.tebet, "+6281200010002", "needs_staff", "2026-10-14T16:59:00Z", "2026-10-14T16:59:00Z"); // last wrote 23.59 WIB the day before: not
+    await insert(a.merchant, a.tebet, "+6281200010003", "needs_staff", "2026-10-15T17:00:00Z", "2026-10-15T17:00:00Z"); // last wrote 00.00 WIB the day after: not
+    await insert(a.merchant, a.tebet, "+6281200010009", "needs_staff", "2026-10-14T03:00:00Z", "2026-10-15T16:59:00Z"); // asked the day before, wrote again 23.59 WIB on the date: counted
     await insert(a.merchant, a.tebet, "+6281200010004", "active", null); // handed back or never asked: not
     const failed = await insert(a.merchant, a.rspi, "+6281200010005", "active", null);
     await message(failed, "failed", "2026-10-15T04:00:00Z"); // a message that failed on the date: counted
@@ -725,7 +726,7 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     const both = await insert(a.merchant, a.rspi, "+6281200010007", "needs_staff", "2026-10-15T06:00:00Z");
     await message(both, "failed", "2026-10-15T06:30:00Z"); // asked for staff and failed: one conversation
     await insert(b.merchant, b.store, "+6281200010008", "needs_staff", "2026-10-15T03:00:00Z"); // another merchant: not
-    expect((await loadSummaryFacts(db, a.merchant, DAY, null)).waOrderAttention).toBe(3);
+    expect((await loadSummaryFacts(db, a.merchant, DAY, null)).waOrderAttention).toBe(4);
     expect((await loadSummaryFacts(db, b.merchant, DAY, null)).waOrderAttention).toBe(1);
   });
 
