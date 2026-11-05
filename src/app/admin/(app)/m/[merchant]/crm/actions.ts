@@ -31,7 +31,8 @@ import {
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
-import { saveReviewSettings } from "@/server/crm/review-invite";
+import { getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
+import { sendReviewInviteTest } from "@/server/crm/review-invite-test";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
 import { configuredSender, whatsAppProvider } from "@/server/crm/providers";
@@ -204,13 +205,67 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
  * Owner-level like the other settings that apply to every store; the server checks each link again.
  */
 export async function saveReviewInviteSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+  const result = await run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
     if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) throw new InputError("Hanya owner yang bisa mengatur ajakan ulasan Google.");
     requireAllStores(storeScope, "ajakan ulasan Google");
     const stores = await loadStoreNames(getDb(), merchantId);
     const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
     await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links }, new Set(stores.keys()));
   });
+  // The card saves on its own, so a refusal shows under the link it is about (#878).
+  return result.error ? { ...result, field: "reviewLink" } : result;
+}
+
+export interface ReviewInviteTestState {
+  error?: string;
+  /** Where the test went, in a sentence. */
+  sent?: string;
+}
+
+/**
+ * "Kirim tes ke nomor uji" on the Ulasan Google card (#878): the invite for one branch, with its saved
+ * link, to the Owner's own WhatsApp number that agreed to the daily summary. Shares the ten-an-hour limit of "Kirim tes".
+ */
+export async function sendReviewInviteTestAction(slug: string, input: { storeId: string; nonce: string }): Promise<ReviewInviteTestState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "crm.write")) {
+    trackStaffActionDenied("review_invite_tested", context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  const merchantId = context.access.merchantId;
+  try {
+    const db = getDb();
+    if (!context.access.membershipId || !(await isOwner(db, merchantId, context.access.membershipId))) throw new InputError("Hanya owner yang bisa mengirim tes ajakan ulasan.");
+    requireAllStores(await crmStoreScope(merchantId, context.access.membershipId), "ajakan ulasan Google");
+    const storeName = (await loadStoreNames(db, merchantId)).get(String(input?.storeId));
+    if (!storeName) throw new InputError("Cabang tidak ditemukan. Muat ulang halaman.");
+    const nonce = typeof input?.nonce === "string" ? input.nonce : "";
+    const crm = crmDb(db);
+    const to = await loadOwnWhatsAppNumber(db, merchantId, context.access.membershipId);
+    if (!to) throw new InputError("Kirim tes memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
+    const settings = await getReviewSettings(crm, merchantId);
+    await sendReviewInviteTest(crm, configuredSender(), {
+      merchantId,
+      storeName,
+      link: settings.links[input.storeId] ?? null,
+      to,
+      firstName: context.user.fullName,
+      nonce,
+      now: new Date(),
+      env: process.env,
+      spend: () => consumeRateOnce(db, "style_test_user", `${merchantId}:${context.user.userId}`, nonce),
+    });
+    trackStaffAction("crm", "review_invite_tested", context);
+    // The development sender only records: say so instead of claiming a delivery.
+    if (senderModes().whatsapp === "fake") return { sent: "Tes dicatat oleh pengirim uji server ini, tidak sampai ke HP." };
+    return { sent: `Tes terkirim ke WhatsApp ${to}.` };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof CrmError) {
+      trackStaffActionRejected("review_invite_tested", context, error instanceof CrmError ? "rule" : "input");
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------- Vouchers
