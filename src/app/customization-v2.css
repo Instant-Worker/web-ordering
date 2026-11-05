@@ -21,7 +21,8 @@
   gap: 16px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .v2-group legend {
+.tenant-canvas[data-order-ui="v2"] .v2-group__title {
+  display: block;
   padding: 0;
   font-size: 1.0625rem;
   font-weight: 700;
@@ -313,7 +314,7 @@
   animation: none;
 }
 
-.tenant-canvas[data-order-ui="v2"] .v2-fold .v2-group legend {
+.tenant-canvas[data-order-ui="v2"] .v2-fold .v2-group .v2-group__title {
   font-size: 0.9375rem;
 }
 

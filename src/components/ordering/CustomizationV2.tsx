@@ -65,9 +65,13 @@ function GroupV2({ group, path, ctx, index }: { group: ModifierGroup; path: read
       aria-describedby={message ? messageId : undefined}
       style={{ "--i": Math.min(index, 4) } as React.CSSProperties}
     >
+      {/* The legend must be the fieldset's own child to name the group; the visible title sits in the heading row. */}
+      <legend className="sr-only">{group.name}</legend>
       <div className="v2-group__heading">
         <div>
-          <legend>{group.name}</legend>
+          <span className="v2-group__title" aria-hidden="true">
+            {group.name}
+          </span>
           <p>{group.helperText || guestRuleHint(group.minSelections, group.maxSelections, copy)}</p>
         </div>
         {group.minSelections > 0 ? (
@@ -189,9 +193,16 @@ function Below({ option, open, path, ctx }: { option: ModifierOption; open: bool
 function Children({ option, open, groups, childPath, fold, ctx }: { option: ModifierOption; open: boolean; groups: ModifierGroup[]; childPath: string[]; fold: boolean; ctx: CustomizationContext }) {
   const [collapsed, setCollapsed] = useState(false);
   const prefix = `${childPath.join("/")}/`;
-  // A message inside keeps the fold open, so the guest sees what is missing.
+  // A message inside a closed fold is shown under its toggle instead.
   const hasMessage = Object.keys(ctx.errors).some((key) => key.startsWith(prefix));
-  const expanded = open && (!collapsed || hasMessage);
+  const expanded = open && !collapsed;
+  // A new attempt to add reopens a fold the guest closed, so the focus can land on what is missing.
+  const [seenTick, setSeenTick] = useState(ctx.errorTick);
+  if (seenTick !== ctx.errorTick) {
+    setSeenTick(ctx.errorTick);
+    if (collapsed && hasMessage) setCollapsed(false);
+  }
+  const foldedError = open && collapsed ? Object.entries(ctx.errors).find(([key]) => key.startsWith(prefix))?.[1] : undefined;
   return (
     <div className="v2-children" data-fold={fold}>
       {fold && open ? (
@@ -199,6 +210,11 @@ function Children({ option, open, groups, childPath, fold, ctx }: { option: Modi
           <span>{ctx.copy.choicesFor(option.name)}</span>
           <ChevronDown size={18} aria-hidden="true" />
         </button>
+      ) : null}
+      {foldedError ? (
+        <p className="v2-group__message v2-group__message--error" role="alert">
+          {foldedError}
+        </p>
       ) : null}
       <Fold open={expanded} label={fold ? undefined : ctx.copy.choicesFor(option.name)}>
         <GroupsV2 groups={groups} path={childPath} ctx={ctx} />

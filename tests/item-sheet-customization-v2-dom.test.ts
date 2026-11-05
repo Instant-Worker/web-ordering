@@ -227,4 +227,46 @@ describe("customization sheet of UI v2", () => {
     expect(toggle().getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector(".v2-group__message--error")).not.toBeNull();
   });
+
+  it("lets the guest close a fold that holds a message, and shows the message under its toggle", async () => {
+    await render(groups, "v2");
+    for (const name of ["A", "B", "C", "Ayam", "Paha"]) await tap(input(name));
+    await tap(addButton());
+    const toggle = () => host.querySelector<HTMLButtonElement>(".v2-children__toggle")!;
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    await tap(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("false");
+    const message = toggle().parentElement!.querySelector(":scope > .v2-group__message--error");
+    expect(message?.getAttribute("role")).toBe("alert");
+    expect(message?.textContent).toBe("Pilih 1");
+    await tap(toggle());
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
+    expect(toggle().parentElement!.querySelector(":scope > .v2-group__message--error")).toBeNull();
+  });
+
+  it("keeps the messages of groups outside a step when that step says what is missing", async () => {
+    await render(groups, "v2");
+    for (const name of ["A", "B", "Ayam", "Paha", "Matah"]) await tap(input(name));
+    await tap(addButton());
+    expect(host.querySelector("#modifier-Topping .v2-group__message--error")).not.toBeNull();
+    await tap(host.querySelector('button[aria-label="Atur pilihan untuk Matah"]')!);
+    await tap(host.querySelector(".item-sheet__footer--step .primary-button")!);
+    expect(host.querySelector(".v2-step .v2-group__message--error")).not.toBeNull();
+    await tap(host.querySelector(".v2-step__back")!);
+    expect(host.querySelector("#modifier-Topping .v2-group__message--error")).not.toBeNull();
+  });
+
+  it("names each group with a legend that is the fieldset's own child, on v2 and on classic", async () => {
+    for (const version of ["v2", "classic"] as const) {
+      await render(groups, version);
+      const fieldsets = [...host.querySelectorAll("fieldset")];
+      expect(fieldsets.length).toBeGreaterThan(0);
+      for (const fieldset of fieldsets) {
+        const legends = fieldset.querySelectorAll("legend");
+        expect(legends.length).toBeGreaterThanOrEqual(1);
+        expect(fieldset.firstElementChild?.tagName).toBe("LEGEND");
+      }
+      expect(host.querySelector("fieldset > legend")?.textContent).toBe("Topping");
+    }
+  });
 });

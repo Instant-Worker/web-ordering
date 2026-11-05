@@ -167,7 +167,8 @@ export function ItemSheet({
     const nextErrors = Object.fromEntries(Object.entries(validateModifierSelections(item, selectionsByGroup, copy)).filter(([key]) => key.startsWith(prefix)));
     const first = Object.keys(nextErrors)[0];
     if (!first) return stepBack();
-    setErrors(nextErrors);
+    // Errors of groups outside this step stay as they are.
+    setErrors((current) => ({ ...Object.fromEntries(Object.entries(current).filter(([key]) => !key.startsWith(prefix))), ...nextErrors }));
     showErrorV2(first);
   }
 
