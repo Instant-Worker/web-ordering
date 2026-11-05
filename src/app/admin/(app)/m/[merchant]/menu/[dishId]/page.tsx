@@ -1,3 +1,4 @@
+import { takeUpToLabel } from "@/lib/menu/selection-rule";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
@@ -166,7 +167,7 @@ function OptionRow({
             )}
             · {extraPrice(option.priceDelta)}
             {option.isDefault && " · langsung terpilih"}
-            {option.maxQty > 1 && ` · bisa sampai ${option.maxQty}×`}
+            {takeUpToLabel(option.maxQty) && ` · ${takeUpToLabel(option.maxQty)}`}
           </span>
         </span>
         {option.childGroupCount > 0 && (
