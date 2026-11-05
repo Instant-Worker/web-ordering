@@ -195,7 +195,7 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       // Stamp mode says STEMPEL instead of POIN, never both (PM CRM, 4 Nov); the switch off: neither line.
       await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", MERCHANT).execute();
       const stamps = (await send()).body as string;
-      expect(stamps).toContain("\nBalas STEMPEL untuk cek stempel.");
+      expect(stamps).toMatch(/\nBalas STEMPEL untuk cek stempel\.\nMau terima kabar dari .+\? Balas YA\.$/);
       expect(stamps).not.toContain("Balas POIN");
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", MERCHANT).execute();
       await repliesSwitch(false);
