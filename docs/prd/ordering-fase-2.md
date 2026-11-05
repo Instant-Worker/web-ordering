@@ -75,6 +75,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-12 | Refactor UI Servana Order (v2) di balik `order_ui_version` | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -82,7 +83,8 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`): selesai, merged lewat #761 (`d84210bc`) dan #769 (`0346a641`); order WhatsApp memakai router yang sama, jadi langkah berikutnya mulai dari langkah 3.
 3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
 4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
-5. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
+5. ORD2-12 refactor UI Order, potongan (a) sampai (e), disetujui owner 5 Nov 2026; jalan paralel karena memakai bendera, bukan urutan fitur lain.
+6. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
 
 ### Kandidat Fase 2 yang belum diputuskan (butuh keputusan owner atau PM ordering)
 
@@ -133,6 +135,19 @@ Tautan hanya-lihat: `{{FIG:Fase 2}}` (penanda; nilainya ada di `/mnt/project-fil
 | F1 Ringkasan harian WhatsApp. | ORD2-03 |
 
 Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
+
+**Halaman «Refactor UI Order»** (frame berawalan «DISETUJUI ORD2-12x»)
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| 12a: token, gerak, matriks | ORD2-12 (a) |
+| 12b: galeri dan detail dish | ORD2-12 (b) |
+| 12g: menu, cabang, tambah cepat, desktop | ORD2-12 (a) sampai (e) |
+| 12d: kustomisasi dan galatnya | ORD2-12 (c) |
+| 12e: keranjang, ubah pilihan, pembayaran, galat pesanan | ORD2-12 (d) |
+| 12f: status | ORD2-12 (e) |
+
+Tautan hanya-lihat: `{{FIG:Refactor UI Order}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Refactor UI Order (usulan, draf 5 Nov)»)
 
 **Halaman «Alur inti»**
 
@@ -547,6 +562,44 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Putuskan dasar pajak dengan owner/akuntan, lalu rencana.
 
 **Pemilik.** PM ordering.
+
+### ORD2-12. Refactor UI Servana Order (v2) di balik `order_ui_version`
+
+**Tujuan.** Tampilan tamu baru (galeri dish, kustomisasi berjenjang dengan stepper, keranjang, checkout, status) dikerjakan dalam potongan kecil di balik satu bendera per merchant, tanpa mengubah tampilan classic. Rencana: `servana-refactor-ui/rencana-refactor-ui-order.md`; issue #881.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. Potongan (a) di PR untuk #881; (b) sampai (e) belum. |
+| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (c) bagian data dikerjakan sesi lain. |
+| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | Kasus uji R3 (matriks bagian 5 rencana) dan seed D1 sampai D9 menyusul. |
+| Desain (Figcraft) | Selesai | Halaman «Refactor UI Order», frame «DISETUJUI ORD2-12a» sampai «12g» (bagian 7). |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | ADR-095, `docs/MOTION.md` (token v2), rencana refactor |
+
+**Keputusan dan aturan produk**
+
+- Satu bendera `order_ui_version` ('classic' atau 'v2', bawaan classic) per merchant; satu merchant tidak pernah mencampur dua UI dalam satu sesi. Tanpa bendera sub-fitur (catatan teknis R2, jawaban 6).
+- Hanya admin platform yang mengubah bendera; tercatat di audit.
+- Gerak tetap CSS dan Web Animations API, tanpa pustaka baru; token v2 terpisah dari token classic.
+- Potongan: (a) token dan bendera, (b) galeri dish, (c) kustomisasi berjenjang (data lalu UI), (d) keranjang dan checkout, (e) status.
+- Grup wajib di tingkat 2 ke atas hanya ditegakkan Servana, bukan ESB (keputusan PM, 5 Nov 2026).
+
+**Risiko**
+
+- Payload menu membengkak untuk pohon 3 sampai 5 tingkat; pohon diambil saat lembar dibuka (jawaban R2 4).
+- Menyalakan v2 sebelum potongan lain siap menampilkan layar setengah jadi; bendera tetap classic sampai admin platform menyalakannya.
+
+**Pertanyaan terbuka**
+
+- Batas ukuran pesanan (usul 60 baris opsi per item dan 400 baris per pesanan) menunggu persetujuan PM.
+
+**Langkah berikutnya**
+
+- Merge (a), lalu (b) dan (c) data; seed demo tester dan kasus uji R3.
+
+**Pemilik.** PM ordering; engineering.
 
 ## 9. Risiko lintas fitur
 

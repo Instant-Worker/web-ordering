@@ -1086,6 +1086,19 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **Tests.** `tests/crm-review-invite.test.ts` (PostgreSQL, fake sender only): the link rules, the card's validation, planning per audience, one invite per order, the one-hour wait, consent and number checks, the 7-day cap both ways, 90 days, withdrawal, lapse, no sender, isolation between merchants, test customers, and the source guards.
 - **Numbering.** Rechecked 2026-11-03 against main and every open PR and branch: ADR-089, ADR-091 and ADR-092 are on main; ADR-093 (#768) is in an open PR; by the numbering decision of 3 Nov 2026, CRM-WA part (d) takes migrations 0120 to 0122, part (e) 0123 and 0124, and order by WhatsApp starts at 0129. This takes ADR-094 and migration 0128.
 
+### ADR-095: One `order_ui_version` per merchant switches Servana Order between the classic UI and v2, set by a platform admin (ORD2-12, owner 2026-11-05)
+
+**Status:** accepted (2026-11-05, issue #881; the owner approved the Servana Order UI refactor on 5 Nov 2026). Migration 0137. Part R5(a) of the refactor plan; parts (b) to (e) build the v2 screens behind this flag. Supersedes nothing. Amends ADR-015 only in that the refactor will replace its "first level only" UI, in a later part.
+
+- **What it is.** `merchant_settings.order_ui_version` is `classic` (default) or `v2`, with a database CHECK. `classic` is the UI every merchant has today, so the migration and the default change nothing on screen.
+- **Why a column, not a PostHog flag.** ADR-029 keeps PostHog for analytics and flags, but this switch must be set per merchant by the owner of the rollout and read on the server before the first byte of HTML. The guest layout already reads `merchant_settings` (`loadGuestLayout`), so the flag costs no extra query.
+- **One UI per session.** The value is merchant-wide: no `store_settings` column and no per-store override. `loadGuestLayout` reads it from `merchant_settings` by `merchant_id` once per page, `OrderPage.uiVersion` carries it, and the Order layout writes it to `data-order-ui`. A guest who moves between stores of one merchant, or from the menu to the status page, never sees two UIs. Anything other than a stored `v2` reads as `classic`.
+- **Who sets it.** Studio shows it under "Halaman tamu" as a merchant-only setting that needs the code `platform.admin`. No role holds that code (it is not in `permissions`); `hasPermission` passes it for a platform admin only, so a merchant Owner sees the value but cannot change it, on the form or past it. A save writes the usual `settings_audit_log` row.
+- **One flag for all parts.** No sub-feature flags for the gallery, the tiered customisation or the status page: parts (a) to (e) share this one version, and data changes are additive (catatan teknis R2, answer 6).
+- **Motion.** v2 has its own motion tokens (`--motion-v2-*`, `motionV2`) from Figcraft board 12a, separate from the classic tokens so the classic UI keeps its timings (see `docs/MOTION.md`). No animation library is added.
+- **Tests.** `tests/order-landing.test.ts` (PostgreSQL): default classic, v2 only when set, the value read for the asked merchant only, the same value on every store link, the CHECK. `tests/store-config.test.ts`: platform-only lock, audit row, no store override. `tests/motion-tokens.test.ts`: v2 CSS and TypeScript values equal, classic tokens unchanged, the spring curve.
+- **Numbering.** Checked 2026-11-05 against `origin/main` (migration 0136, ADR-094 last) and the open PRs: none holds 0137 or ADR-095. This takes migration 0137 and ADR-095.
+
 ### ADR-097: Studio stops at what a guest can order (depth 5, option quantity 10), and the ESB menu warns above 500 options per dish (refactor UI Order, R5(c) data, part two)
 
 **Status:** accepted (PM ordering, 5 Nov 2026; owner approved the Order UI refactor the same day). No migration. Part one (the guest tree, order size) is ADR-096.

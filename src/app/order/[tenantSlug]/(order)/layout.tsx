@@ -52,7 +52,7 @@ export default async function TenantOrderLayout({
 
   return (
     <OrderProvider tenant={tenant} menu={menu} menus={menus} entry={entry} ordering={ordering}>
-      <div className="tenant-canvas" style={themeStyle}>
+      <div className="tenant-canvas" style={themeStyle} data-order-ui={page.uiVersion}>
         <main className="app-shell">
           <TestModeBanner />
           <RouteTransition />
