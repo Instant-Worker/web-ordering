@@ -410,6 +410,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
+- Baris ringkasan harian untuk percakapan yang dipegang staf atau gagal (d4): ringkasan harian tetap enam baris (ADR-054, enam variabel templat), jadi butuh keputusan PM ordering: baris mana yang memuat hitungannya dan teksnya. Belum dibangun; engineering tidak menulis teksnya sendiri.
+- Banner kuota di Ringkasan (di luar halaman Order WhatsApp): perlu keputusan PM ordering sebelum menyentuh layout merchant.
 - Cabang bawaan di pengaturan (rencana induk) tidak dibangun di (d): percakapan memilih cabang dari kode toko; perlu keputusan PM ordering.
 
 **Langkah berikutnya**
