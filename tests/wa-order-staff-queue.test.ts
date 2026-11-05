@@ -4,7 +4,7 @@ import type { DB } from "@/server/db/types";
 import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
 
 vi.mock("server-only", () => ({}));
-const { handBackToAgent, listWaitingGuests } = await import("@/server/order/wa/staff-queue");
+const { WAITING_LIMIT, handBackToAgent, listWaitingGuests } = await import("@/server/order/wa/staff-queue");
 
 /*
  * Order by WhatsApp, part d3 (ADR-090, #764): guests waiting for staff and "Kembalikan ke agen".
@@ -19,7 +19,7 @@ describe.skipIf(!testDatabaseUrl)("guests waiting for staff against PostgreSQL",
   const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
   let seq = 0;
 
-  async function conversation(m: Menu, store: number, state: "active" | "needs_staff", minutesAgo = 5, snippet: string | null = "STAF") {
+  async function conversation(m: Menu, store: number, state: "active" | "needs_staff", minutesAgo = 5, snippet: string | null = "STAF", lastInboundMinutesAgo = minutesAgo) {
     seq++;
     const since = state === "needs_staff" ? ago(minutesAgo) : null;
     return (
@@ -35,7 +35,7 @@ describe.skipIf(!testDatabaseUrl)("guests waiting for staff against PostgreSQL",
           needs_staff_since: since,
           staff_notified_at: since,
           last_guest_snippet: snippet,
-          last_inbound_at: ago(minutesAgo),
+          last_inbound_at: ago(lastInboundMinutesAgo),
           unclear_streak: 2,
         })
         .returning("id")
@@ -68,6 +68,20 @@ describe.skipIf(!testDatabaseUrl)("guests waiting for staff against PostgreSQL",
   it("drops a guest staff held for more than 12 hours", async () => {
     const stale = await conversation(a, 0, "needs_staff", 13 * 60);
     expect((await listWaitingGuests(db, a.merchantId, null, NOW)).map((g) => g.id)).not.toContain(stale);
+  });
+
+  it("holds from the guest's last message, as the agent does: a guest who writes again stays listed", async () => {
+    const again = await conversation(a, 0, "needs_staff", 20 * 60, "masih ada?", 5); // asked 20 hours ago, wrote 5 minutes ago
+    const guest = (await listWaitingGuests(db, a.merchantId, null, NOW)).find((g) => g.id === again);
+    expect(guest).toBeDefined();
+    expect(guest!.holdsUntil.getTime()).toBe(ago(5).getTime() + 12 * 60 * 60_000);
+    const quiet = await conversation(a, 0, "needs_staff", 5, "STAF", 13 * 60); // asked 5 minutes ago but silent for 13 hours: the hold is over
+    expect((await listWaitingGuests(db, a.merchantId, null, NOW)).map((g) => g.id)).not.toContain(quiet);
+  });
+
+  it("stops at the limit so the card can say 50+", async () => {
+    for (let i = 0; i < WAITING_LIMIT + 2; i++) await conversation(b, 1, "needs_staff", 2 + (i % 30));
+    expect(await listWaitingGuests(db, b.merchantId, null, NOW)).toHaveLength(WAITING_LIMIT);
   });
 
   it("shows a person only the branches they reach", async () => {

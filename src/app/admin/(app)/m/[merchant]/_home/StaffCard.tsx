@@ -1,7 +1,7 @@
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { formatPhone } from "@/server/crm/contact";
 import { getDb } from "@/server/db/client";
-import { listWaitingGuests } from "@/server/order/wa/staff-queue";
+import { WAITING_LIMIT, listWaitingGuests } from "@/server/order/wa/staff-queue";
 import { storeReach } from "@/server/stores/reach";
 import type { MerchantAccess } from "@/server/auth/service";
 import { handBackWaGuestAction } from "./staff-actions";
@@ -23,7 +23,7 @@ export async function StaffCard({ slug, access }: { slug: string; access: Mercha
   return (
     <section className="crm-card crm-section crm-rise" aria-labelledby="wa-staff-title">
       <h2 id="wa-staff-title">Tamu minta staf</h2>
-      <p className="admin-muted">{guests.length} perlu staf</p>
+      <p className="admin-muted">{guests.length >= WAITING_LIMIT ? `${WAITING_LIMIT}+` : guests.length} perlu staf</p>
       <ul className="wa-waiting">
         {guests.map((g) => (
           <li key={g.id}>
