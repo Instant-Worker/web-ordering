@@ -50,6 +50,8 @@ const merchant = {
   print_shift_sales: true,
   print_table_checker: false,
   print_sold_out: false,
+  buzzer_mode: "off",
+  buzzer_max: 99,
 } satisfies SettingValues;
 
 const everyPermission = () => true;

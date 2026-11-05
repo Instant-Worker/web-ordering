@@ -21,6 +21,7 @@ import { localClock, rangesContain, type HoursRange } from "@/server/stores/hour
 import { offeredMethodCodes } from "@/lib/stores/method-order";
 import { dineInModeOf, guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
+import { loadBuzzerRules } from "@/server/order/buzzer";
 import type {
   AmountRange,
   GuestPayment,
@@ -691,7 +692,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadLivePromotions(db, merchant.id),
   ]);
   const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
-  const [menuList, payment, storeState, brand, store, channelRows, layout, contact] = await Promise.all([
+  const [menuList, payment, storeState, brand, store, channelRows, layout, contact, buzzer] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the guest pays at the counter and no online channel is offered.
@@ -708,6 +709,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // Before a store is picked, the merchant's own layout applies.
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     guestCheckoutRules(db, entry.storeId),
+    loadBuzzerRules(db, merchant.id, entry.storeId),
   ]);
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
   menuChannels.forEach((channel, index) => {
@@ -789,6 +791,8 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // from a table QR at a counter dine-in store (#139).
       contact: { nameRequired: contact.name, phoneRequired: contact.phone },
       contactExemptModes: modes.contactExemptModes,
+      // "Nomor buzzer" (ADR-098): asked on the modes that are not exempt; placement judges the setting again.
+      ...(buzzer.mode === "off" ? {} : { buzzer: { mode: buzzer.mode, max: buzzer.max } }),
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,

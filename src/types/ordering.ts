@@ -63,6 +63,8 @@ export interface TenantConfig {
   contact?: { nameRequired: boolean; phoneRequired: boolean };
   /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
+  /** "Nomor buzzer" at checkout (ADR-098); absent when the store does not ask. Not asked on `contactExemptModes` or for a scheduled pickup. */
+  buzzer?: { mode: "optional" | "required"; max: number };
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
@@ -315,6 +317,8 @@ export interface PlacedOrder {
   id: string;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout (ADR-098); null or absent when there is none. */
+  buzzerNumber?: number | null;
   channel: string;
   tableCode: string | null;
   status: string;

@@ -75,6 +75,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b layar antrean terpisah) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -546,6 +547,45 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering.
 
+### ORD2-13. Nomor buzzer
+
+**Tujuan.** Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer, supaya staf memanggil tamu dengan nomor itu. Spek PM: `servana-fase2/02-buzzer-dan-metode-bayar.md`, bagian A sampai E (bagian C sampai E menggantikan A bila berbeda). Irisan 13a di kartu ini; layar antrean publik (13b) irisan sendiri.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | 13a di PR (ORD2-13a). 13b belum dimulai. |
+| Progres kode | Ada di PR | Migrasi `0138`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. |
+| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | `docs/plans/2026-11-05-ord2-13a-buzzer.md`, ADR-098 |
+
+**Keputusan dan aturan produk (13a)**
+
+- `buzzer_mode` per toko: mati (bawaan), wajib, atau boleh dikosongkan; `buzzer_max` rentang tampil bawaan 1-99, batas keras 4 digit.
+- Berlaku untuk bawa pulang dan makan di tempat tanpa meja. QR meja, pesanan WhatsApp dan pesanan terjadwal tidak menanyakan dan tidak menyimpan nomor.
+- Satu nomor untuk satu pesanan terbuka per toko (indeks unik parsial). Terbuka = menunggu bayar, diterima, ke POS, gagal POS, disiapkan, siap. Lepas saat selesai, batal, kedaluwarsa, atau refund.
+- Nol di depan dibuang, 0 dan 00 ditolak. Mode dinilai server saat pesanan dibuat.
+- Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
+- Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
+- Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
+
+**Pertanyaan terbuka**
+
+- Izin staf memakai `order.create` (ASUMSI engineering; belum ada izin khusus buzzer).
+- Kolom buzzer di ekspor CSV pesanan belum ada.
+- Layar Counter Android: field `buzzerNumber` sudah ada di API pesanan, tampilan dan pengeditan di aplikasi menunggu rilis Android.
+
+**Langkah berikutnya**
+
+- 13b layar antrean (perangkat `queue_display`, token, kode pasang).
+- UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
+- Counter Android: tampilkan dan ubah nomor.
+
+**Pemilik.** PM ordering; engineering.
+
 ## 9. Risiko lintas fitur
 
 | Risiko | Mitigasi |
@@ -556,7 +596,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
 | Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
 | Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
-| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094; ORD2-13a: migrasi 0138, ADR-098 |
 
 ## 10. Pertanyaan terbuka
 
