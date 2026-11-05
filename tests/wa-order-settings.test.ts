@@ -109,6 +109,20 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp settings against PostgreSQL", 
     await expect(addStaffContact(db, a.merchantId, a.storeIds[1], "081299999999")).rejects.toMatchObject({ field: "phone" });
   });
 
+  it("keeps the limit when numbers are added at the same time", async () => {
+    const store = b.storeIds[0];
+    const adds = await Promise.allSettled(Array.from({ length: MAX_STAFF_PER_STORE + 3 }, (_, i) => addStaffContact(db, b.merchantId, store, `08130000010${i}`)));
+    expect(adds.filter((r) => r.status === "fulfilled")).toHaveLength(MAX_STAFF_PER_STORE);
+    expect((await listStaffContacts(db, b.merchantId)).find((x) => x.storeId === store)?.phones).toHaveLength(MAX_STAFF_PER_STORE);
+  });
+
+  it("tells a typo (input) from a rule", async () => {
+    await expect(addStaffContact(db, a.merchantId, a.storeIds[0], "abc")).rejects.toMatchObject({ kind: "input" });
+    await expect(saveWaOrderSettings(db, a.merchantId, { ...on, codePrefix: "" })).rejects.toMatchObject({ kind: "rule" });
+    await expect(saveWaOrderSettings(db, a.merchantId, { ...on, tone: "gaul" })).rejects.toMatchObject({ kind: "input" });
+    await expect(addStaffContact(db, b.merchantId, a.storeIds[1], "0812 1111 2222")).rejects.toMatchObject({ kind: "rule" });
+  });
+
   it("removes a number from its own branch", async () => {
     await removeStaffContact(db, a.merchantId, a.storeIds[0], "+6281234567890");
     expect((await listStaffContacts(db, a.merchantId)).find((s) => s.storeId === a.storeIds[0])?.phones).toEqual([]);

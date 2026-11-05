@@ -270,7 +270,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
         <ActionForm
           action={resetWaAiQuotaAction.bind(null, merchant.id)}
           confirm={`Reset kuota balasan AI ${merchant.name}? Pemakaian bulan ini kembali ke nol.`}
-          className="admin-form"
+          className="admin-form platform-stack"
         >
           <ActionField name="quota" label="Kuota baru (opsional)" hint="Kosongkan untuk memakai kuota sekarang." inputMode="numeric" autoComplete="off" />
           <SubmitButton variant="danger">Reset kuota</SubmitButton>

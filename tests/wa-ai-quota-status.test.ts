@@ -34,6 +34,7 @@ describe.skipIf(!testDatabaseUrl)("quota status and reset against PostgreSQL", (
   let db: Kysely<DB>;
   let a: Menu;
   let b: Menu;
+  let admin = "";
   const NOV = new Date("2026-11-10T05:00:00Z");
   const events = (merchant: string) => db.selectFrom("wa_ai_quota_events").selectAll().where("merchant_id", "=", merchant).where("kind", "=", "admin_reset").execute();
   const row = (merchant: string) => db.selectFrom("wa_ai_quota").selectAll().where("merchant_id", "=", merchant).executeTakeFirstOrThrow();
@@ -45,6 +46,7 @@ describe.skipIf(!testDatabaseUrl)("quota status and reset against PostgreSQL", (
     db = await freshDatabase();
     a = await seedMerchant(db, "kuota-a");
     b = await seedMerchant(db, "kuota-b");
+    admin = (await db.insertInto("users").values({ email: "admin.kuota@servana.test", full_name: "Admin" }).returning("id").executeTakeFirstOrThrow()).id;
   });
   afterAll(async () => {
     await db.destroy();
@@ -66,8 +68,7 @@ describe.skipIf(!testDatabaseUrl)("quota status and reset against PostgreSQL", (
   it("resets: used to zero, notice open again, one event, only this merchant", async () => {
     await set(a.merchantId, 4100);
     await set(b.merchantId, 4100);
-    const admin = "4e0d0000-0000-4000-8000-0000000000aa";
-    expect(await resetAiQuota(db, admin, a.merchantId, null, NOV)).toEqual({ usedBefore: 4100, quotaBefore: 5000, quotaAfter: 5000 });
+        expect(await resetAiQuota(db, admin, a.merchantId, null, NOV)).toEqual({ usedBefore: 4100, quotaBefore: 5000, quotaAfter: 5000 });
     expect(await row(a.merchantId)).toMatchObject({ used: 0, quota: 5000, warned_at: null, reset_seq: 1 });
     const [event] = await events(a.merchantId);
     expect(event).toMatchObject({ kind: "admin_reset", used: 4100, quota: 5000, reset_seq: 1, actor_id: admin });
@@ -76,21 +77,28 @@ describe.skipIf(!testDatabaseUrl)("quota status and reset against PostgreSQL", (
   });
 
   it("sets a new quota, resets twice, and keeps every event", async () => {
-    await resetAiQuota(db, "4e0d0000-0000-4000-8000-0000000000aa", a.merchantId, 8000, NOV);
+    await resetAiQuota(db, admin, a.merchantId, 8000, NOV);
     expect(await row(a.merchantId)).toMatchObject({ quota: 8000, reset_seq: 2 });
     expect((await events(a.merchantId)).map((e) => e.reset_seq).sort()).toEqual([1, 2]);
   });
 
+  it("writes the platform audit row in the same transaction as the reset", async () => {
+    const audit = await db.selectFrom("platform_audit_log").select(["merchant_id", "detail"]).where("action", "=", "wa_ai_quota_reset").where("merchant_id", "=", a.merchantId).execute();
+    expect(audit).toHaveLength(2); // one per reset above
+    expect(audit[0].detail).toMatchObject({ quotaAfter: 5000 });
+  });
+
   it("writes no event when the reset fails", async () => {
-    await expect(resetAiQuota(db, "4e0d0000-0000-4000-8000-0000000000aa", "4e0d0000-0000-4000-8000-0000000000ff", null, NOV)).rejects.toBeInstanceOf(QuotaResetError);
+    await expect(resetAiQuota(db, admin, "4e0d0000-0000-4000-8000-0000000000ff", null, NOV)).rejects.toBeInstanceOf(QuotaResetError);
     expect(await events("4e0d0000-0000-4000-8000-0000000000ff")).toHaveLength(0);
   });
 
   it("brings a row of an earlier month into this one", async () => {
     await set(b.merchantId, 300, "2026-10-01");
-    await resetAiQuota(db, "4e0d0000-0000-4000-8000-0000000000aa", b.merchantId, null, NOV);
+    await resetAiQuota(db, admin, b.merchantId, null, NOV);
     expect(await row(b.merchantId)).toMatchObject({ used: 0 });
-    expect(String((await row(b.merchantId)).period_start)).toContain("2026");
+    const period = await sql<{ p: string }>`SELECT to_char(period_start, 'YYYY-MM-DD') AS p FROM wa_ai_quota WHERE merchant_id = ${b.merchantId}`.execute(db);
+    expect(period.rows[0].p).toBe("2026-11-01");
     expect(await getQuotaStatus(db, b.merchantId, NOV)).toMatchObject({ used: 0, state: "ok" });
   });
 });
