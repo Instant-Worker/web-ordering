@@ -11,7 +11,7 @@ import { receiptDedupeKey, receiptStep } from "@/server/receipts/state";
  * Santai or Formal for the receipt: the voice of the merchant's first-order thank-you, the account
  * message closest to it. An active one wins over a switched-off one; Santai without either.
  */
-async function receiptStyle(trx: CrmTx, merchantId: string): Promise<AutomationStyle> {
+export async function receiptStyle(trx: CrmTx, merchantId: string): Promise<AutomationStyle> {
   const row = await trx
     .selectFrom("crm_automations as a")
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "a.template_id").onRef("t.merchant_id", "=", "a.merchant_id"))
