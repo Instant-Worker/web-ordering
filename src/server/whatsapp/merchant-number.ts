@@ -61,6 +61,8 @@ async function takenElsewhere(db: Kysely<DB>, merchantId: string, phone: string)
 export async function requestOwnNumber(db: Kysely<DB>, merchantId: string, rawPhone: unknown, now = new Date()): Promise<void> {
   const phone = normalizePhone(typeof rawPhone === "string" ? rawPhone : null);
   if (!phone) throw new WaNumberError("Nomor WhatsApp tidak dikenali. Tulis seperti 0812 3456 7890.", "phone", "input");
+  // Checked outside the transaction: it only gives the clear message early. The unique index is the guard against two saves at once.
+  // It does not cover `whatsapp_channels.phone` (another table), so part e2, which writes a channel's phone, must run this check again.
   if (await takenElsewhere(db, merchantId, phone)) throw new WaNumberError(NUMBER_TAKEN, "phone");
   try {
     await db.transaction().execute(async (trx) => {
@@ -74,6 +76,9 @@ export async function requestOwnNumber(db: Kysely<DB>, merchantId: string, rawPh
       } else if (row.status === "requested") {
         // Still waiting for Servana: the merchant may correct a typo.
         await trx.updateTable("merchant_wa_numbers").set({ phone, updated_at: now }).where("merchant_id", "=", merchantId).where("status", "=", "requested").execute();
+      } else if (row.status === "active") {
+        // `cancelOwnNumber` refuses an active number too, so do not send the merchant to it.
+        throw new WaNumberError("Nomor toko sedang aktif. Untuk mengganti nomor, hubungi tim Servana.");
       } else {
         throw new WaNumberError("Nomor toko sudah diminta. Batalkan permintaan dulu kalau mau mengganti nomor.");
       }
@@ -100,7 +105,7 @@ export async function moveNumber(db: Kysely<DB>, merchantId: string, to: NumberS
       status: to,
       status_changed_at: now,
       updated_at: now,
-      ...(release ? { mode: "shared" as const, phone: null, channel_id: null } : channelId !== undefined ? { channel_id: channelId } : {}),
+      ...(release ? { mode: "shared" as const, phone: null, channel_id: null } : { mode: "own" as const, ...(channelId !== undefined ? { channel_id: channelId } : {}) }),
     })
     .where("merchant_id", "=", merchantId)
     .where("status", "in", from)

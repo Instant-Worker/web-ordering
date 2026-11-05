@@ -113,6 +113,19 @@ describe.skipIf(!testDatabaseUrl)("merchant WhatsApp number", () => {
     expect(await moveNumber(db, a.merchantId, "active", NOW)).toBe(false);
   });
 
+  it("an active number is told to contact Servana, not to cancel; a non-release move keeps mode own", async () => {
+    const c = await seedMerchant(db, "wa-num-active");
+    await requestOwnNumber(db, c.merchantId, "0831 0000 0001", NOW);
+    for (const to of ["session_created", "awaiting_scan", "active"] as const) {
+      expect(await moveNumber(db, c.merchantId, to, NOW)).toBe(true);
+      expect((await getMerchantNumber(db, c.merchantId)).mode).toBe("own");
+    }
+    const error = (await requestOwnNumber(db, c.merchantId, "0831 0000 0002", NOW).catch((e: Error) => e)) as Error;
+    expect(error.message).toMatch(/hubungi tim Servana/);
+    expect(error.message).not.toMatch(/Batalkan/);
+    expect((await getMerchantNumber(db, c.merchantId)).phone).toBe("+6283100000001");
+  });
+
   it("giving up releases the number so another merchant can take it", async () => {
     await cancelOwnNumber(db, a.merchantId, NOW);
     expect(await getMerchantNumber(db, a.merchantId)).toMatchObject({ mode: "shared", status: "not_requested", phone: null });
