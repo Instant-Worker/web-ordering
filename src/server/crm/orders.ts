@@ -17,6 +17,7 @@ import type { StoreScope } from "./scope";
 import { normalizePhone } from "./contact";
 import { onOrderApplied, refreshQueuedAccount } from "./messaging";
 import { queueReceipts } from "./receipts";
+import { queueEmailReceipt } from "./receipt-email";
 import { restoreOrderVouchers, settleVoucherHolds } from "./vouchers";
 
 const NOT_YET_REAL = new Set(["pending_payment", "expired"]);
@@ -283,6 +284,8 @@ export async function applyOrderSnapshot(
     }
     // WhatsApp receipts the ordering side found due (#402), to the number typed for this order.
     if (customerId) await queueReceipts(trx, { snapshot, customerId, now });
+    // The same struk by email, behind the WhatsApp one (off until 5 Nov 2026, 09.00 WIB).
+    if (customerId) await queueEmailReceipt(trx, { snapshot, customerId, now });
 
     return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };
   });

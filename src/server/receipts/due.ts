@@ -5,6 +5,7 @@ import { captureServerError } from "@/server/telemetry/posthog";
 import { counterReceiptLink, newReceiptToken, receiptBaseUrl, shortReceiptLink, statusPageLink, whatsAppReceiptsAvailable } from "./links";
 import { shortCodeFor } from "./short-links";
 import { orderReceiptGate } from "./state";
+import { billOrders } from "./email-detail";
 
 export interface DueReceipt {
   phone: string;
@@ -140,14 +141,8 @@ async function billLabel(db: Kysely<DB>, storeId: string, sessionId: string): Pr
     .where("t.store_id", "=", storeId)
     .executeTakeFirst();
   if (!session) return undefined;
-  const count = await db
-    .selectFrom("orders")
-    .select((eb) => eb.fn.countAll<string>().as("n"))
-    .where("table_session_id", "=", sessionId)
-    .where("is_test", "=", false)
-    .where("status", "<>", "cancelled")
-    .executeTakeFirstOrThrow();
-  return { label: `Meja ${session.code}, ${Number(count.n)} kali pesan`, total: Number(session.grand_total) };
+  const count = (await billOrders(db, storeId, sessionId)).length;
+  return { label: `Meja ${session.code}, ${count} kali pesan`, total: Number(session.grand_total) };
 }
 
 /**

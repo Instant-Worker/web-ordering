@@ -84,6 +84,12 @@ export default async function SalesReportPage({
         ))}
       </div>
 
+      {s.compedOrders > 0 && (
+        <p className="admin-muted crm-rise">
+          Digratiskan: {formatNumber(s.compedOrders)} pesanan · nilai menu {formatIdr(s.compedMenuValue)}
+        </p>
+      )}
+
       {s.orders === 0 && s.unpaidOrders > 0 ? (
         // Orders taken but none paid yet (open bills, counter orders): the store traded (review 5575218478 of #398).
         <section className="crm-card crm-empty crm-section crm-rise" style={{ "--i": 7 } as CSSProperties}>

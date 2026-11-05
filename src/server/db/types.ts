@@ -420,6 +420,7 @@ export interface CrmMessages {
   provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
+  receipt: Json | null;
   reward: Json | null;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
@@ -2447,7 +2448,29 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface WaOrderConversations {
+  agent_state: Generated<string>;
+  awaiting: string | null;
+  channel_id: string;
+  created_at: Generated<Timestamp>;
+  customer_name: string | null;
+  id: Generated<string>;
+  last_guest_snippet: string | null;
+  last_inbound_at: Timestamp;
+  merchant_id: string | null;
+  needs_staff_reason: string | null;
+  needs_staff_since: Timestamp | null;
+  order_channel: string | null;
+  peer: string;
+  pending_text: string | null;
+  staff_notified_at: Timestamp | null;
+  store_id: string | null;
+  unclear_streak: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface WaOrderDrafts {
+  channel_id: string | null;
   created_at: Generated<Timestamp>;
   customer_name: string | null;
   expires_at: Timestamp;
@@ -2459,11 +2482,46 @@ export interface WaOrderDrafts {
   peer: string;
   quote_hash: string | null;
   replaces_order_id: string | null;
+  shown_lines: Json | null;
   shown_total: Int8 | null;
   status: Generated<string>;
   store_id: string;
   updated_at: Generated<Timestamp>;
   version: Generated<number>;
+}
+
+export interface WaOrderMessages {
+  attempts: Generated<number>;
+  body: string | null;
+  claimed_at: Timestamp | null;
+  conversation_id: string;
+  created_at: Generated<Timestamp>;
+  direction: string;
+  error: string | null;
+  id: Generated<string>;
+  interpretation: Json | null;
+  processed_at: Timestamp | null;
+  reply_to: string | null;
+  run_after: Timestamp;
+  seq: number | null;
+  status: Generated<string>;
+  template_key: string | null;
+}
+
+export interface WaOrderSettings {
+  code_prefix: string | null;
+  created_at: Generated<Timestamp>;
+  enabled: Generated<boolean>;
+  merchant_id: string;
+  tone: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface WaStaffContacts {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  phone: string;
+  store_id: string;
 }
 
 export interface WebhookEvents {
@@ -2687,7 +2745,11 @@ export interface DB {
   test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
+  wa_order_conversations: WaOrderConversations;
   wa_order_drafts: WaOrderDrafts;
+  wa_order_messages: WaOrderMessages;
+  wa_order_settings: WaOrderSettings;
+  wa_staff_contacts: WaStaffContacts;
   webhook_events: WebhookEvents;
   whatsapp_channels: WhatsappChannels;
   whatsapp_chat_states: WhatsappChatStates;
