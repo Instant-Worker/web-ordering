@@ -1,0 +1,9 @@
+.order-wa-store { display: grid; gap: 12px; padding-top: 16px; margin-top: 16px; border-top: 1px solid var(--crm-line); }
+.order-wa-store:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+.order-wa-store h3 { margin: 0; font-size: 1rem; }
+.order-wa-numbers { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.order-wa-numbers li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.order-wa-link { overflow-wrap: anywhere; margin: 0; }
+.order-wa-store form { display: grid; gap: 8px; justify-items: start; }
+.order-wa-store form label { display: grid; gap: 4px; width: 100%; }
+.order-wa-store form input[type="tel"] { width: 100%; }

@@ -195,6 +195,8 @@ export const STUDIO_ACTIONS = [
   "recon_explained", "recon_explained_undone",
   // daily summary
   "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
+  // order by WhatsApp settings
+  "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
