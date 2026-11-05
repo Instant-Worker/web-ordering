@@ -252,7 +252,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     await db
       .insertInto("dish_images")
       .values([
-        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi.webp", still_url: "https://img.test/kopi.still.webp", is_animated: true, is_primary: true },
+        { dish_id: ids["Es Kopi"], url: "https://img.test/kopi.webp", still_url: "https://img.test/kopi.still.webp", is_animated: true, duration_ms: 1600, is_primary: true },
         { dish_id: ids["Es Kopi"], url: "https://img.test/kopi-2.webp", sort_order: 1 },
         { dish_id: ids["Nasi Goreng"], url: "https://img.test/nasi.webp", alt: "Nasi goreng di piring putih", is_primary: true },
       ])
@@ -447,6 +447,40 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     });
     expect(byName["Nasi Goreng"].animatedImageSrc).toBeUndefined();
     expect(byName["Croissant"]).toMatchObject({ hasDishPhoto: false, imageSrc: "" });
+  });
+
+  it("sends every photo of a dish for the gallery: still, animation and loop length (ORD2-12b)", async () => {
+    const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+    const byName = Object.fromEntries(page!.menu.menuItems.map((item) => [item.name, item]));
+    expect(byName["Es Kopi"].images).toEqual([
+      { still: "https://img.test/kopi.still.webp", animated: "https://img.test/kopi.webp", durationMs: 1600, alt: "Es Kopi" },
+      { still: "https://img.test/kopi-2.webp", animated: undefined, durationMs: undefined, alt: "Es Kopi" },
+    ]);
+    expect(byName["Nasi Goreng"].images).toEqual([{ still: "https://img.test/nasi.webp", animated: undefined, durationMs: undefined, alt: "Nasi goreng di piring putih" }]);
+    expect(byName["Croissant"].images).toBeUndefined();
+  });
+
+  it("puts the cover photo first, orders the rest by sort order, and stops at six", async () => {
+    const nasi = await db.selectFrom("dishes").select("id").where("merchant_id", "=", merchantId).where("name", "=", "Nasi Goreng").executeTakeFirstOrThrow();
+    const extra = await db
+      .insertInto("dish_images")
+      .values(Array.from({ length: 7 }, (_, i) => ({ dish_id: nasi.id, url: `https://img.test/nasi-${i + 1}.webp`, sort_order: i + 1 })))
+      .returning(["id", "url"])
+      .execute();
+    try {
+      const urls = async () => {
+        const page = await loadOrderPage(db, "kopi-senja", { kind: "table", qrToken: "table-7" });
+        return page!.menu.menuItems.find((item) => item.name === "Nasi Goreng")!.images!.map((image) => image.still.replace("https://img.test/", ""));
+      };
+      expect(await urls()).toEqual(["nasi.webp", "nasi-1.webp", "nasi-2.webp", "nasi-3.webp", "nasi-4.webp", "nasi-5.webp"]);
+      // Studio's "make main" moves no sort order: the new cover still leads and the rest keep their order.
+      await db.updateTable("dish_images").set({ is_primary: false }).where("dish_id", "=", nasi.id).execute();
+      await db.updateTable("dish_images").set({ is_primary: true }).where("id", "=", extra.find((row) => row.url.endsWith("nasi-3.webp"))!.id).execute();
+      expect(await urls()).toEqual(["nasi-3.webp", "nasi.webp", "nasi-1.webp", "nasi-2.webp", "nasi-4.webp", "nasi-5.webp"]);
+    } finally {
+      await db.deleteFrom("dish_images").where("id", "in", extra.map((row) => row.id)).execute();
+      await db.updateTable("dish_images").set({ is_primary: true }).where("dish_id", "=", nasi.id).where("url", "=", "https://img.test/nasi.webp").execute();
+    }
   });
 
   it("hides sold-out dishes when the store says so", async () => {

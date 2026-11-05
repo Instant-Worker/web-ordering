@@ -366,5 +366,10 @@
   white-space: nowrap;
 }
 
+.wa-waiting { display: grid; gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
+.wa-waiting li { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--crm-line); }
+.wa-waiting li:first-child { padding-top: 0; border-top: 0; }
+.wa-waiting p { margin: 0; overflow-wrap: anywhere; }
+.wa-waiting-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .home .quota-banner { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--crm-radius); background: var(--crm-warn-soft); color: var(--crm-warn); font-weight: 600; line-height: 1.45; }
 .home .quota-banner a { color: inherit; text-decoration: underline; }

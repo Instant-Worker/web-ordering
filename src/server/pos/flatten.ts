@@ -55,6 +55,9 @@ export interface FlatMenu {
  */
 export const MAX_FLAT_OPTIONS_PER_DISH = 500;
 
+/** Heading of the list of flatten warnings in Studio: some are rules the POS cannot hold, some only size, and the menu is sent either way. */
+export const POS_MENU_NOTES_TITLE = "Catatan untuk menu di POS (menu tetap terkirim):";
+
 const defaultSendAs = (price: number): SendAs => (price > 0 ? "extra" : "note");
 
 export function flattenMenu(dishes: MenuDishNode[], mappings: PosMappings): FlatMenu {

@@ -14,6 +14,12 @@ export const SELECTION_LIMIT = 50;
 export const pickCapacity = (options: readonly { maxQty?: number }[]): number =>
   options.reduce((sum, option) => sum + Math.min(option.maxQty ?? 1, GUEST_OPTION_QTY_MAX), 0);
 
+/** The option row's "bisa sampai N×": what a guest can take (at most `GUEST_OPTION_QTY_MAX`), so a stored 50 reads 10. Null for once. */
+export const takeUpToLabel = (maxQty: number): string | null => {
+  const guestMax = Math.min(maxQty, GUEST_OPTION_QTY_MAX);
+  return guestMax > 1 ? `bisa sampai ${guestMax}×` : null;
+};
+
 export interface SelectionRule {
   /** The guest cannot add the dish without choosing. */
   required: boolean;

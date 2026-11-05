@@ -1,9 +1,10 @@
+import { randomBytes } from "node:crypto";
 import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const { ANIMATED_MAX_FRAMES, ANIMATED_TIDY_SIZE, PhotoError, TIDY_SIZE, processDishPhoto } = await import(
+const { ANIMATED_MAX_FRAMES, ANIMATED_MAX_OUTPUT_BYTES, ANIMATED_TIDY_SIZE, PHOTO_TARGET_BYTES, PhotoError, TIDY_SIZE, processDishPhoto } = await import(
   "@/server/menu/photo"
 );
 const { S3ObjectStorage, readS3Config } = await import("@/server/storage/object-storage");
@@ -27,7 +28,38 @@ async function gif(frames: number, width = 400, height = 300): Promise<Uint8Arra
   return new Uint8Array(await joined.gif({ delay: Array(frames).fill(200), loop: 0 }).toBuffer());
 }
 
+/** Gradient with seeded noise, so the same bytes come out on every run; the more noise, the heavier the encode. */
+async function noisy(width: number, height: number, amplitude: number): Promise<Uint8Array> {
+  const raw = Buffer.alloc(width * height * 3);
+  let seed = 12345;
+  for (let i = 0; i < width * height; i++) {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    const noise = ((seed >>> 24) - 128) * amplitude;
+    raw[i * 3] = Math.max(0, Math.min(255, 120 + (i % width) / 20 + noise));
+    raw[i * 3 + 1] = Math.max(0, Math.min(255, 90 + i / width / 25 + noise));
+    raw[i * 3 + 2] = Math.max(0, Math.min(255, 60 + noise));
+  }
+  return new Uint8Array(await sharp(raw, { raw: { width, height, channels: 3 } }).jpeg({ quality: 92 }).toBuffer());
+}
+
 describe("processDishPhoto", () => {
+  it("keeps a photo at 1000 px within 150 KB, lowering quality from 75 toward 65 only when it has to", async () => {
+    expect(TIDY_SIZE).toBe(1000);
+    const light = await processDishPhoto(await noisy(1400, 1400, 0.01), { tidy: true });
+    expect(light.body.byteLength).toBeLessThanOrEqual(PHOTO_TARGET_BYTES);
+    // A heavy photo is kept (never refused) and comes out smaller than one pass at quality 75 would make it.
+    const input = await noisy(1400, 1400, 0.3);
+    const heavy = await processDishPhoto(input, { tidy: true });
+    const atFirstStep = await sharp(input)
+      .rotate()
+      .resize(TIDY_SIZE, TIDY_SIZE, { fit: "cover", position: sharp.strategy.attention })
+      .normalise({ lower: 1, upper: 99 })
+      .sharpen({ sigma: 0.6 })
+      .webp({ quality: 75, effort: 5, smartSubsample: true })
+      .toBuffer();
+    expect(heavy.body.byteLength).toBeLessThan(atFirstStep.byteLength);
+  }, 30_000);
+
   it("tidies into a square WebP", async () => {
     const result = await processDishPhoto(await jpeg(2000, 1200), { tidy: true });
     expect(result).toMatchObject({ contentType: "image/webp", width: TIDY_SIZE, height: TIDY_SIZE });
@@ -67,6 +99,32 @@ describe("processDishPhoto", () => {
     expect(metadata).toMatchObject({ format: "webp", pages: 3, loop: 0 });
     expect(metadata.delay).toEqual([200, 200, 200]);
   });
+
+  it("stores the length of one loop from the frame delays, for the guest's stop-after-loops timer", async () => {
+    const result = await processDishPhoto(await gif(3), { tidy: true });
+    expect(result.durationMs).toBe(600);
+    expect((await processDishPhoto(await jpeg(800, 600), { tidy: true })).durationMs).toBeUndefined();
+  });
+
+  it("caps an animation at 48 frames and 480 px", async () => {
+    expect([ANIMATED_MAX_FRAMES, ANIMATED_TIDY_SIZE]).toEqual([48, 480]);
+    await expect(processDishPhoto(await gif(49, 16, 16), { tidy: true })).rejects.toThrow("Maksimal 48 frame");
+  });
+
+  it("refuses an animation that stays over 800 KB after the lowest quality step", async () => {
+    expect(ANIMATED_MAX_OUTPUT_BYTES).toBe(800 * 1024);
+    // Random pixels do not compress, so no quality step can bring 48 of them under the limit.
+    const frames = await Promise.all(
+      Array.from({ length: ANIMATED_MAX_FRAMES }, () =>
+        sharp(randomBytes(480 * 480 * 3), { raw: { width: 480, height: 480, channels: 3 } }).png().toBuffer(),
+      ),
+    );
+    const heavy = new Uint8Array(
+      await sharp(frames, { join: { animated: true } }).webp({ quality: 20, delay: Array(ANIMATED_MAX_FRAMES).fill(83), loop: 0 }).toBuffer(),
+    );
+    expect(heavy.byteLength).toBeLessThan(10 * 1024 * 1024);
+    await expect(processDishPhoto(heavy, { tidy: true })).rejects.toThrow("terlalu berat");
+  }, 60_000);
 
   it("adds a still first frame of the same size for reduced motion", async () => {
     const result = await processDishPhoto(await gif(3), { tidy: true });
