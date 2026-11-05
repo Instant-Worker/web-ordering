@@ -57,12 +57,25 @@ describe.skipIf(!testDatabaseUrl)("order WhatsApp readiness list", () => {
     expect((await state(a, "wa-ready-a")).stores).toBe(false);
   });
 
-  it("number is done only with a prefix and a connected Servana number", async () => {
-    expect((await state(a, "wa-ready-a")).number).toBe(false);
+  it("stores: dine in at a table-QR store alone is not done, counter dine in is", async () => {
+    await db.updateTable("stores").set({ is_active: true }).where("id", "=", a.storeIds[0]).execute();
+    await db.deleteFrom("store_channels").where("store_id", "=", a.storeIds[0]).execute();
+    await db.insertInto("store_channels").values({ store_id: a.storeIds[0], channel: "dine_in", is_enabled: true, dine_in_mode: "table_qr" }).execute();
+    expect((await state(a, "wa-ready-a")).stores).toBe(false);
+    await db.updateTable("store_channels").set({ dine_in_mode: "counter" }).where("store_id", "=", a.storeIds[0]).execute();
+    expect((await state(a, "wa-ready-a")).stores).toBe(true);
+  });
+
+  it("number is done only with a prefix, the order switch on and a connected Servana number", async () => {
+    const detail = async () => (await getReadiness(db, a.merchantId, "wa-ready-a")).find((i) => i.key === "number")!;
+    expect((await detail()).done).toBe(false);
     await db.insertInto("wa_order_settings").values({ merchant_id: a.merchantId, enabled: false, code_prefix: "RDYA" }).execute();
-    expect((await state(a, "wa-ready-a")).number).toBe(false); // no shared number yet
+    expect((await detail()).done).toBe(false); // no shared number yet
     await db.insertInto("whatsapp_channels").values({ session_id: "ready-shared", state: "connected", phone: "+6287897747283" }).execute();
-    expect((await state(a, "wa-ready-a")).number).toBe(true);
+    // The switch is off: not ready, and the sentence says which switch.
+    expect(await detail()).toMatchObject({ done: false, detail: expect.stringContaining("Saklar order WhatsApp") });
+    await db.updateTable("wa_order_settings").set({ enabled: true }).where("merchant_id", "=", a.merchantId).execute();
+    expect((await detail()).done).toBe(true);
   });
 
   it("another merchant's data never counts for this one", async () => {

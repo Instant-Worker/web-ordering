@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { guestLinkChannels } from "@/server/order/menu";
 import { getWaOrderSettings, sharedNumber } from "./settings";
 
 /**
@@ -34,26 +35,20 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
       .where("merchant_id", "=", merchantId)
       .where("is_enabled", "=", true)
       .executeTakeFirst(),
-    // A store counts when it is active, has a code (the guest's PESAN text names it) and takes guests on a channel.
+    // A store counts when it is active, has a code (the guest's PESAN text names it) and a guest can order from its link:
+    // the same rule as the store picker (`guestLinkChannels`), so dine in at a table-QR store alone does not count.
     db
       .selectFrom("stores as s")
-      .select((eb) => eb.fn.countAll().as("n"))
+      .innerJoin("store_channels as c", "c.store_id", "s.id")
+      .select(["s.id as store_id", "c.channel", "c.dine_in_mode"])
       .where("s.merchant_id", "=", merchantId)
       .where("s.is_active", "=", true)
       .where("s.deleted_at", "is", null)
       .where("s.code", "<>", "")
-      .where((eb) =>
-        eb.exists(
-          eb
-            .selectFrom("store_channels as c")
-            .select("c.store_id")
-            .whereRef("c.store_id", "=", "s.id")
-            .where("c.channel", "in", ["dine_in", "takeaway"])
-            .where("c.is_enabled", "=", true)
-            .where("c.guest_ordering", "=", true),
-        ),
-      )
-      .executeTakeFirst(),
+      .where("c.channel", "in", ["dine_in", "takeaway"])
+      .where("c.is_enabled", "=", true)
+      .where("c.guest_ordering", "=", true)
+      .execute(),
     db
       .selectFrom("dishes as d")
       .select((eb) => eb.fn.countAll().as("n"))
@@ -69,19 +64,23 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
       .executeTakeFirst(),
   ]);
   const prefixSet = settings.codePrefix !== null;
-  const storeCount = count(stores?.n);
+  const byStore = new Map<string, { channel: string | null; dine_in_mode: string | null }[]>();
+  for (const row of stores) byStore.set(row.store_id, [...(byStore.get(row.store_id) ?? []), row]);
+  const storeCount = [...byStore.values()].filter((rows) => guestLinkChannels(rows).length > 0).length;
   const methodCount = count(methods?.n);
   const dishCount = count(dishes?.n);
   return [
     {
       key: "number",
       label: "Nomor WhatsApp",
-      done: prefixSet && shared !== null,
+      done: settings.enabled && prefixSet && shared !== null,
       detail: !shared
         ? "Nomor WhatsApp Servana belum tersambung. Hubungi tim Servana."
-        : prefixSet
-          ? "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda."
-          : "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda.",
+        : !prefixSet
+          ? "Isi awalan kode toko di bawah supaya nomor Servana tahu pesan ini untuk toko Anda."
+          : !settings.enabled
+            ? "Saklar order WhatsApp menyala: nyalakan \"Terima pesanan lewat WhatsApp\" di bawah."
+            : "Tamu bisa menulis ke nomor Servana dengan awalan kode toko Anda.",
       href: `${base}/order-wa`,
     },
     {
