@@ -298,7 +298,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode bagian b ada di PR #827 (terbuka). Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
+| Status keseluruhan | Berjalan | Kode bagian b sudah merge (PR #827). Dua catatan review Hermes (indeks pembersihan 90 hari, satu muat menu per pesan) di PR tindak lanjut #PRNUM. Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
 | Progres kode | Ada di PR | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
 | Unit test | Ada di PR | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
 | Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
@@ -326,6 +326,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
+- Satu baris di ringkasan harian pemilik untuk percakapan yang berakhir `failed` atau dipegang staf (saran Hermes, review 5784762250): belum dibuat. Ia mengubah isi ringkasan pemilik (`src/lib/owner-summary/content.ts`, urutan baris, batas panjang, panduan teks pemilik), jadi dikerjakan bersama Studio bagian d, ketika pemilik juga punya kartu "Tamu minta staf".
 - Tautan Snap sandbox (K2): membatalkan pesanan yang menunggu bayar online memakai kode pembayaran yang dilarang di modul WA oleh tes penjaga bagian a. PR b2 memutuskan tempatnya (fungsi kecil di luar `src/server/order/wa/` yang disuntikkan) dan menambah saklar `pay_link_enabled` serta env `WA_PAY_LINK`.
 - Teks yang belum ada di papan dan dipinjam dari teks terdekat: pengingat "tulis pesanannya" setelah kanal saja dan setelah pesan tak terbaca (teks GANTI), pertanyaan pilihan wajib versi formal (kata pilihan dari menu, bukan "dingin atau panas"), pesan saklar order mati (diam, belum ada teks), kabar ke staf (teks engineering: nomor, pesan terakhir 80 karakter, tautan wa.me). Papan perlu menambahkan.
 - Bahasa dan gaya default per merchant: kolom `tone` menerima santai, formal, English; layar pengaturannya bagian d.
