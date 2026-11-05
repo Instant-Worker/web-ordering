@@ -40,8 +40,8 @@ export const SAMPLE_SITE = "https://contoh.example";
  * (a placeholder host where none is set); the code is not a real one.
  */
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
-  // The sample link follows ORDER_BASE_URL on purpose: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
-  // A struk email carries only an https link, so a development address on http falls back to the sample site (the test still sends).
+  // The sample link follows ORDER_BASE_URL on purpose, but only when it is https: the "Kirim tes" button then shows the address a real struk of this merchant would carry.
+  // A struk email carries only an https link, so any other address (a development http one) falls back to the sample site (the test still sends).
   const base = receiptBaseUrl(env);
   return { no_pesanan: "A-012", total: formatIdr(40_000), link: shortReceiptLink(base?.startsWith("https://") ? base : SAMPLE_SITE, merchantSlug, "CONTOH123") };
 }
