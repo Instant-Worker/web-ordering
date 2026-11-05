@@ -37,6 +37,8 @@ export function receiptDetailError(detail: ReceiptDetail): string | null {
   }
   if (!Number.isInteger(detail.total) || detail.total < 0) return "Struk tanpa total.";
   if (!detail.lines.some((l) => !l.heading)) return "Struk tanpa item.";
+  const fees = (detail.fees ?? []).reduce((sum, f) => sum + f.amount, 0);
+  if ([detail.subtotal, detail.discount, fees].every(Number.isInteger) && detail.subtotal - detail.discount + fees !== detail.total) return "Jumlah struk tidak cocok: subtotal, diskon, biaya, dan total harus sama.";
   for (const n of [detail.subtotal, detail.discount, ...detail.lines.map((l) => l.lineTotal), ...(detail.fees ?? []).map((f) => f.amount)]) {
     if (!Number.isInteger(n)) return "Jumlah struk harus rupiah bulat.";
   }

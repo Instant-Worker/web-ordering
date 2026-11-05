@@ -1,3 +1,4 @@
+import { receiptDetailError } from "@/lib/crm/receipt-detail";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -273,6 +274,8 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       expect(detail.lines.filter((l: Loose) => l.heading).map((l: Loose) => l.name)).toHaveLength(3);
       expect(detail.lines.filter((l: Loose) => !l.heading)).toHaveLength(3);
       expect(detail.total).toBe(120_000);
+      // The item lines add up to the bill's subtotal, so a struk whose lines drift from it is caught.
+      expect(detail.lines.filter((l: Loose) => !l.heading && l.depth === 0).reduce((n: number, l: Loose) => n + l.lineTotal, 0)).toBe(detail.subtotal);
       expect(detail.orderNo).toMatch(/^Meja \S+, 3 kali pesan$/);
       // The one carrier is the first order that left a number; the other number gets no email of its own.
       expect(mails[0].to_address).toBe("bill@contoh.test");
@@ -318,6 +321,8 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       expect(lineSum).toBe(Number(bill.subtotal));
       expect(detail.subtotal - detail.discount + detail.fees.reduce((n: number, f: Loose) => n + f.amount, 0)).toBe(detail.total);
       expect(detail.total).toBe(Number(bill.grand_total));
+      // The stored detail of a real bill (charges and rounding) passes the same check the queue and the dispatcher apply.
+      expect(receiptDetailError(detail as never)).toBeNull();
     });
   });
 

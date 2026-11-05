@@ -66,7 +66,7 @@ describe("the struk email carries the order's detail and a link", () => {
   });
 
   it("draws the designer's spacing: a line above Total, room under the last item, a negative rounding as -Rp200", () => {
-    const { html } = compose({ ...detail, fees: [{ label: "Pembulatan", amount: -200 }], total: 55_800 });
+    const { html } = compose({ ...detail, fees: [{ label: "Pembulatan", amount: -200 }], total: 49_800 });
     expect(html).toMatch(/border-top:1px solid #[0-9a-f]{6};[^>]*>Total</);
     expect(html).toContain("height:8px");
     expect(html).toContain("-Rp200");
@@ -83,6 +83,39 @@ describe("the struk email carries the order's detail and a link", () => {
       expect(receiptDetailError({ ...detail, ...bad })).not.toBeNull();
       expect(() => compose({ ...detail, ...bad })).toThrow();
     }
+  });
+
+  it("refuses a struk whose subtotal, discount, fees and total do not add up", () => {
+    expect(receiptDetailError({ ...detail, total: 55_001 })).toContain("tidak cocok");
+    expect(receiptDetailError({ ...detail, fees: [] })).toContain("tidak cocok");
+    expect(() => compose({ ...detail, discount: 0 })).toThrow("tidak cocok");
+    expect(receiptDetailError({ ...detail, fees: [{ label: "Pembulatan", amount: -200 }], total: 49_800 })).toBeNull();
+  });
+
+  it("accepts a table bill: heading rows, summed fees and a rounding line", () => {
+    const bill: ReceiptDetail = {
+      ...detail,
+      orderNo: "Meja 7, 2 kali pesan",
+      lines: [
+        { name: "Pesanan 1 (A-001)", qty: 0, lineTotal: 0, depth: 0, heading: true },
+        { name: "Kopi", qty: 2, lineTotal: 40_000, depth: 0 },
+        { name: "Pesanan 2 (A-002)", qty: 0, lineTotal: 0, depth: 0, heading: true },
+        { name: "Teh", qty: 1, lineTotal: 9_995, depth: 0 },
+      ],
+      subtotal: 49_995,
+      discount: 0,
+      fees: [{ label: "Service", amount: 5_000 }, { label: "Pembulatan", amount: 5 }],
+      total: 55_000,
+    };
+    expect(receiptDetailError(bill)).toBeNull();
+    // A bill of headings only has no item.
+    expect(receiptDetailError({ ...bill, lines: bill.lines.filter((l) => l.heading) })).toBe("Struk tanpa item.");
+  });
+
+  it("falls back to the sample site for the example link when the configured address is http", () => {
+    expect(sampleReceiptVars("nostro", { ORDER_BASE_URL: "http://localhost:3000" }).link).toMatch(/^https:\/\/contoh\.example\/order\/nostro\/s\//);
+    expect(receiptDetailError(sampleReceiptDetail(sampleReceiptVars("nostro", { ORDER_BASE_URL: "http://localhost:3000" }), "Nostro"))).toBeNull();
+    expect(sampleReceiptVars("nostro", { ORDER_BASE_URL: "https://pesan.contoh.id" }).link).toMatch(/^https:\/\/pesan\.contoh\.id\//);
   });
 
   it("refuses a link that is not a whole https address, since the text part prints it as written", () => {
