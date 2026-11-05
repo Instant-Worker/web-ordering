@@ -32,6 +32,8 @@ export type ReviewAudience = (typeof REVIEW_AUDIENCES)[number];
 export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "satisfied";
 
 export const REVIEW_LINK_ERROR = "Link ini bukan link ulasan Google. Salin dari Google Business Profile, bagian Minta ulasan.";
+/** The form field name the card shows a link problem under (`CrmError.field`). */
+export const REVIEW_LINK_FIELD = "reviewLink";
 export const REVIEW_NEEDS_LINK_ERROR = "Isi link ulasan Google satu cabang dulu, baru saklar bisa dinyalakan.";
 export const REVIEW_LINK_EMPTY_WHILE_ON_ERROR = "Link tidak boleh kosong saat ajakan menyala. Matikan saklar dulu.";
 
@@ -69,7 +71,7 @@ export function parseGoogleReviewUrl(raw: string): string {
   try {
     url = new URL(text);
   } catch {
-    throw new CrmError(REVIEW_LINK_ERROR);
+    throw new CrmError(REVIEW_LINK_ERROR, "invalid", REVIEW_LINK_FIELD);
   }
   const host = url.hostname.toLowerCase();
   const path = url.pathname.toLowerCase();
@@ -81,7 +83,7 @@ export function parseGoogleReviewUrl(raw: string): string {
     ((host === "www.google.com" || host === "google.com") && (path.startsWith("/maps/place/") || (path === "/maps" && url.searchParams.has("cid")))) ||
     (host === "search.google.com" && path.startsWith("/local/writereview") && url.searchParams.has("placeid"));
   if (url.protocol !== "https:" || url.username || url.password || url.port || !isGoogle || url.href.length > REVIEW_LINK_MAX) {
-    throw new CrmError(REVIEW_LINK_ERROR);
+    throw new CrmError(REVIEW_LINK_ERROR, "invalid", REVIEW_LINK_FIELD);
   }
   return url.href;
 }
@@ -93,6 +95,8 @@ export interface ReviewSettings {
   audience: ReviewAudience;
   /** Link ulasan per cabang (store id); cabang tanpa link tidak mengajak. */
   links: Record<string, string>;
+  /** Nama cabang untuk kalimat galat: link yang ditolak disebut dengan nama cabangnya. */
+  storeNames?: ReadonlyMap<string, string>;
 }
 
 export async function getReviewSettings(db: CrmConn, merchantId: string): Promise<ReviewSettings> {
@@ -112,6 +116,8 @@ export interface ReviewSettingsInput {
   audience: string;
   /** Teks yang diketik owner per cabang; kosong menghapus link cabang itu. Hanya cabang di sini yang berubah. */
   links: Record<string, string>;
+  /** Nama cabang untuk kalimat galat: link yang ditolak disebut dengan nama cabangnya. */
+  storeNames?: ReadonlyMap<string, string>;
 }
 
 /**
@@ -124,7 +130,15 @@ export async function saveReviewSettings(db: CrmConn, merchantId: string, input:
   if (!audience) throw new CrmError("Pilih siapa yang diajak.");
   const changes = Object.entries(input.links).map(([storeId, raw]) => {
     if (!storeIds.has(storeId)) throw new CrmError("Cabang tidak ditemukan. Muat ulang halaman.");
-    return { storeId, url: raw.trim() ? parseGoogleReviewUrl(raw) : null };
+    if (!raw.trim()) return { storeId, url: null };
+    try {
+      return { storeId, url: parseGoogleReviewUrl(raw) };
+    } catch (error) {
+      // Several links are saved together, so the sentence says whose link it refused (#878).
+      const name = input.storeNames?.get(storeId);
+      if (error instanceof CrmError && name) throw new CrmError(`Link cabang ${name}: ${error.message}`, error.code, error.field);
+      throw error;
+    }
   });
   await inTransaction(db, async (trx) => {
     await sql`SELECT pg_advisory_xact_lock(hashtextextended(${`crm:review-settings:${merchantId}`}, 0))`.execute(trx);
@@ -135,7 +149,7 @@ export async function saveReviewSettings(db: CrmConn, merchantId: string, input:
       else delete after[change.storeId];
     }
     if (input.enabled && Object.keys(after).length === 0) {
-      throw new CrmError(before.enabled ? REVIEW_LINK_EMPTY_WHILE_ON_ERROR : REVIEW_NEEDS_LINK_ERROR);
+      throw new CrmError(before.enabled ? REVIEW_LINK_EMPTY_WHILE_ON_ERROR : REVIEW_NEEDS_LINK_ERROR, "invalid", REVIEW_LINK_FIELD);
     }
     for (const change of changes) {
       if (change.url) {

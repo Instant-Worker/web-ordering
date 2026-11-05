@@ -205,7 +205,7 @@ type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionPro
 export const CRM_ACTIONS = [
   "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
   "customer_profile_updated", "customer_consent_changed", "customer_erased", "test_customer_added",
-  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested",
+  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested", "review_invite_tested",
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",
