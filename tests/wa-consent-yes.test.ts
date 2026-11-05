@@ -98,6 +98,16 @@ describe.skipIf(!testDatabaseUrl)("YA against PostgreSQL", () => {
     expect(await consents(kopi, customerId)).toHaveLength(0);
   });
 
+  it("treats a struk still queued (between queue and send) as never received", async () => {
+    const number = phone();
+    const customerId = await joined(kopi, number);
+    await ask(kopi, customerId, number, { ago: 2, status: "queued" });
+    const sender = new Capture();
+    await say(number, "YA", sender, T0);
+    expect(sender.bodies[0]).toMatch(/^Kata YA hanya berlaku setelah Kakak menerima struk dari kami\./);
+    expect(await consents(kopi, customerId)).toHaveLength(0);
+  });
+
   it("treats a struk that failed to send as never received", async () => {
     const number = phone();
     const customerId = await joined(kopi, number);
