@@ -16,6 +16,7 @@ import { CardVisibilityButton } from "./_home/CardVisibilityButton";
 import { showSetupCardAction } from "./_home/setup-actions";
 import { orderBaseUrl } from "./order-base-url";
 import { TodayCard } from "./_home/TodayCard";
+import { StaffCard } from "./_home/StaffCard";
 import { CustomersCard } from "./_home/CustomersCard";
 import "./crm/crm.css";
 import "./_home/home.css";
@@ -81,6 +82,7 @@ export default async function MerchantHome({ params }: { params: Promise<{ merch
           <span className="admin-muted">Kartu &ldquo;Siap terima pesanan&rdquo; disembunyikan.</span>
         </CardVisibilityButton>
       )}
+      <StaffCard slug={slug} access={access} />
       <TodayCard slug={slug} today={performance.today} />
       <CustomersCard slug={slug} access={access} />
       <PerformanceCard slug={slug} performance={performance} />
