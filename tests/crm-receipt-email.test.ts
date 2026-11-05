@@ -92,6 +92,26 @@ describe("the struk email carries the order's detail and a link", () => {
     expect(receiptDetailError({ ...detail, fees: [{ label: "Pembulatan", amount: -200 }], total: 49_800 })).toBeNull();
   });
 
+  it("accepts a table bill: heading rows, summed fees and a rounding line", () => {
+    const bill: ReceiptDetail = {
+      ...detail,
+      orderNo: "Meja 7, 2 kali pesan",
+      lines: [
+        { name: "Pesanan 1 (A-001)", qty: 0, lineTotal: 0, depth: 0, heading: true },
+        { name: "Kopi", qty: 2, lineTotal: 40_000, depth: 0 },
+        { name: "Pesanan 2 (A-002)", qty: 0, lineTotal: 0, depth: 0, heading: true },
+        { name: "Teh", qty: 1, lineTotal: 9_995, depth: 0 },
+      ],
+      subtotal: 49_995,
+      discount: 0,
+      fees: [{ label: "Service", amount: 5_000 }, { label: "Pembulatan", amount: 5 }],
+      total: 55_000,
+    };
+    expect(receiptDetailError(bill)).toBeNull();
+    // A bill of headings only has no item.
+    expect(receiptDetailError({ ...bill, lines: bill.lines.filter((l) => l.heading) })).toBe("Struk tanpa item.");
+  });
+
   it("falls back to the sample site for the example link when the configured address is http", () => {
     expect(sampleReceiptVars("nostro", { ORDER_BASE_URL: "http://localhost:3000" }).link).toMatch(/^https:\/\/contoh\.example\/order\/nostro\/s\//);
     expect(receiptDetailError(sampleReceiptDetail(sampleReceiptVars("nostro", { ORDER_BASE_URL: "http://localhost:3000" }), "Nostro"))).toBeNull();
