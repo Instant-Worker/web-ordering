@@ -240,6 +240,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .innerJoin("users as u", "u.id", "m.user_id")
       .innerJoin("ordering_devices as d", "d.id", "cne.device_id")
       .select([
+        "cne.seq",
         "cne.source",
         "cne.phone_masked",
         "cne.previous_phone_masked",
@@ -268,6 +269,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     /** Voided past the 2-minute window although the kitchen never showed it had it ("Lewat 2 menit"). */
     voidedAfterWindow: [...new Set(afterKitchen.filter((v) => !v.in_kitchen).map((v) => v.order_item_id))],
     numberEvents: numberEvents.map((e) => ({
+      seq: String(e.seq),
       source: e.source,
       phoneMasked: e.phone_masked,
       previousPhoneMasked: e.previous_phone_masked,

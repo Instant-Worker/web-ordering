@@ -1,0 +1,220 @@
+import { waRupiah } from "./money";
+
+/*
+ * What the order conversation says (ADR-090, part b). Every text comes from the design board "Teks order WA"
+ * (`servana-design/pesan/teks-balasan-wa.md`, 31 states in three tones); the words are the board's, with the
+ * guest's name, the branch, the figures and the menu's own names put in. Nothing here is written by a model:
+ * a text with a state the board does not have waits for the board (docs/plans/2026-11-03-fase2-order-wa.md).
+ * Commands stay BENAR, GANTI, TAMBAH, BATAL and STAF in every tone; English also takes CONFIRM and so on.
+ * `*x*` is bold in WhatsApp.
+ */
+
+export type Tone = "santai" | "formal" | "english";
+export const TONES: readonly Tone[] = ["santai", "formal", "english"];
+
+export interface SummaryLine {
+  qty: number;
+  name: string;
+  /** The names of the chosen options, from the menu. */
+  options: string[];
+  lineTotal: number;
+}
+
+export interface TextVars {
+  /** "Nostro Cafe Tebet": the merchant's name for the branch. */
+  branch: string;
+  /** What the guest is called; empty until asked. */
+  name?: string | null;
+  /** The merchant's public menu page. */
+  menuUrl?: string;
+  /** The branch's phone, if it has one. */
+  phone?: string | null;
+  orderNo?: string;
+  total?: number;
+  channel?: "takeaway" | "dine_in";
+  lines?: SummaryLine[];
+  /** A link to pay, and the time it holds until (HH.MM, the store's clock). */
+  payUrl?: string;
+  payMinutes?: number;
+  payUntil?: string;
+  /** One chosen group, for the questions about a required or too long choice. */
+  dish?: string;
+  group?: string;
+  choices?: string[];
+  max?: number;
+  /** The first dish that is not available. */
+  unavailable?: string;
+  /** The hour the branch opens today (HH.MM), when it still does. */
+  opensAt?: string | null;
+  changes?: { name: string; was: number; now: number }[];
+  /** Whether the order being cancelled had a payment link. */
+  link?: boolean;
+}
+
+export type TextKey =
+  | "sapa"
+  | "nama"
+  | "ringkasan"
+  | "bayar"
+  | "kasir"
+  | "kustom"
+  | "maks"
+  | "habis"
+  | "tutup"
+  | "hargaberubah"
+  | "terbuka"
+  | "ganti"
+  | "tambah"
+  | "batal"
+  | "sudahdibayar"
+  | "benartanpadraf"
+  | "perintahasing"
+  | "unclear3"
+  | "kuota"
+  | "alergi"
+  | "staf"
+  | "stafkosong"
+  | "kodesalah"
+  | "panjang";
+
+const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
+const hon = (tone: Tone, name?: string | null) => (tone === "santai" ? (name ? `Kak ${name}` : "Kak") : tone === "formal" ? (name ? `Bapak/Ibu ${name}` : "Bapak/Ibu") : (name ?? ""));
+const orList = (items: readonly string[], or: string) => (items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} ${or} ${items[items.length - 1]}`);
+const total = (v: TextVars) => `*${waRupiah(v.total ?? 0)}*`;
+const way = (tone: Tone, channel: TextVars["channel"]) =>
+  channel === "dine_in" ? (tone === "english" ? "dine-in" : "makan di tempat") : tone === "santai" ? "ambil sendiri" : tone === "formal" ? "diambil sendiri" : "pickup";
+const orderLine = (l: SummaryLine) => `${l.qty}x ${l.name}${l.options.length ? ` (${l.options.join(", ")})` : ""} ${waRupiah(l.lineTotal)}`;
+const menuTail = (v: TextVars) => (v.menuUrl ? ` Menu lengkap: ${v.menuUrl}` : "");
+const menuOrder = (tone: Tone, v: TextVars) => (v.menuUrl ? (tone === "english" ? ` You can also order at ${v.menuUrl}` : ` ${tone === "formal" ? "Anda juga dapat memesan melalui" : "Kakak juga bisa pesan lewat"} ${v.menuUrl}`) : "");
+
+type Maker = (v: TextVars) => string;
+const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
+  sapa: {
+    santai: (v) => `Halo Kak! Mau pesan dari ${v.branch} ya. Diambil sendiri atau makan di tempat?`,
+    formal: (v) => `Selamat datang di ${v.branch}. Pesanan akan diambil sendiri atau makan di tempat?`,
+    english: (v) => `Hi! Ordering from ${v.branch}. Pickup or dine-in?`,
+  },
+  nama: {
+    santai: () => "Atas nama siapa, Kak?",
+    formal: () => "Atas nama siapa, Bapak/Ibu?",
+    english: () => "What name should we put on the order?",
+  },
+  ringkasan: {
+    santai: (v) => lines("Siap, Kak. Ini pesanannya:", ...(v.lines ?? []).map(orderLine), `Total ${total(v)}, ${way("santai", v.channel)}, atas nama ${hon("santai", v.name)}.`, "Betul? Balas *BENAR*, atau tulis yang mau diubah."),
+    formal: (v) => lines("Pesanan Anda:", ...(v.lines ?? []).map(orderLine), `Total ${total(v)}, ${way("formal", v.channel)}, atas nama ${hon("formal", v.name)}.`, "Jika sudah sesuai, balas *BENAR*. Jika ada perubahan, silakan tulis."),
+    english: (v) => lines("Here is your order:", ...(v.lines ?? []).map(orderLine), `Total ${total(v)}, ${way("english", v.channel)}, under ${v.name ?? ""}.`, "Correct? Reply *BENAR* or *CONFIRM*, or tell me what to change."),
+  },
+  bayar: {
+    santai: (v) => lines("Harga dan stok sudah dicek. Bayar di sini dalam " + v.payMinutes + " menit:", v.payUrl, "Setelah dibayar, pesanan langsung masuk ke kasir."),
+    formal: (v) => lines("Harga dan ketersediaan sudah diperiksa. Silakan bayar dalam " + v.payMinutes + " menit melalui tautan berikut:", v.payUrl, "Pesanan diteruskan ke kasir setelah pembayaran diterima."),
+    english: (v) => lines(`Prices and stock are confirmed. Pay within ${v.payMinutes} minutes here:`, v.payUrl, "Your order goes to the counter once payment is received."),
+  },
+  kasir: {
+    santai: (v) => `Pesanan Kakak sudah diteruskan ke kasir. Bayar di kasir ya, Kak. Nomor pesanan #${v.orderNo}.`,
+    formal: (v) => `Pesanan Anda sudah diteruskan ke kasir. Silakan membayar di kasir. Nomor pesanan #${v.orderNo}.`,
+    english: (v) => `Your order has been sent to the counter. Please pay at the counter. Order number #${v.orderNo}.`,
+  },
+  kustom: {
+    santai: (v) => `${v.dish}-nya mau ${orList(v.choices ?? [], "atau")}, Kak?`,
+    formal: (v) => `${v.dish}-nya ingin ${orList(v.choices ?? [], "atau")}?`,
+    english: (v) => `Would you like the ${v.dish} ${orList(v.choices ?? [], "or")}?`,
+  },
+  maks: {
+    santai: (v) => `${v.group} untuk menu ini maksimal ${v.max}, Kak. Mau pilih ${v.max} yang mana?`,
+    formal: (v) => `${v.group} untuk menu ini maksimal ${v.max}. Silakan pilih ${v.max}.`,
+    english: (v) => `This item allows up to ${v.max} for ${v.group}. Which ${v.max} would you like?`,
+  },
+  habis: {
+    santai: (v) => `Maaf, ${v.unavailable} sedang habis. Mau diganti menu lain, Kak?${menuTail(v)}`,
+    formal: (v) => `Mohon maaf, ${v.unavailable} sedang habis. Apakah ingin mengganti dengan menu lain?${menuTail(v)}`,
+    english: (v) => `Sorry, ${v.unavailable} is sold out. Would you like something else?${menuTail(v)}`,
+  },
+  tutup: {
+    santai: (v) => `Halo Kak! ${v.branch} masih tutup.${v.opensAt ? ` Buka pukul ${v.opensAt} hari ini.` : ""} Pesanan belum bisa dibuat.${v.menuUrl ? ` Menu: ${v.menuUrl}` : ""}`,
+    formal: (v) => `Mohon maaf, ${v.branch} sedang tutup.${v.opensAt ? ` Kami buka pukul ${v.opensAt} hari ini.` : ""} Pesanan belum dapat dibuat.${v.menuUrl ? ` Menu: ${v.menuUrl}` : ""}`,
+    english: (v) => `Sorry, ${v.branch} is closed right now.${v.opensAt ? ` We open at ${v.opensAt.replace(".", ":")} today,` : ""} so we cannot take an order yet.${v.menuUrl ? ` Menu: ${v.menuUrl}` : ""}`,
+  },
+  hargaberubah: {
+    santai: (v) => lines((v.changes ?? []).length ? `Ada perubahan harga: ${v.changes!.map((c) => `${c.name} sekarang ${waRupiah(c.now)} (tadi ${waRupiah(c.was)})`).join(", ")}. Total jadi ${total(v)}.` : `Harga atau biaya berubah. Total jadi ${total(v)}.`, "Betul? Balas *BENAR*, atau tulis yang mau diubah."),
+    formal: (v) => lines((v.changes ?? []).length ? `Terdapat perubahan harga: ${v.changes!.map((c) => `${c.name} kini ${waRupiah(c.now)} (sebelumnya ${waRupiah(c.was)})`).join(", ")}. Total menjadi ${total(v)}.` : `Harga atau biaya berubah. Total menjadi ${total(v)}.`, "Jika sesuai, balas *BENAR*. Jika ada perubahan, silakan tulis."),
+    english: (v) => lines((v.changes ?? []).length ? `Price update: ${v.changes!.map((c) => `${c.name} is now ${waRupiah(c.now)} (was ${waRupiah(c.was)})`).join(", ")}. The total is now ${total(v)}.` : `Prices or fees changed. The total is now ${total(v)}.`, "Correct? Reply *BENAR* or *CONFIRM*, or tell me what to change."),
+  },
+  terbuka: {
+    santai: () => "Pesanan yang tadi belum dibayar. Mau ganti pesanan yang tadi atau tambah? Balas *GANTI*, *TAMBAH*, atau *BATAL*.",
+    formal: () => "Pesanan sebelumnya belum dibayar. Apakah ingin mengganti atau menambah? Balas *GANTI*, *TAMBAH*, atau *BATAL*.",
+    english: () => "Your earlier order is not paid yet. Replace it or add to it? Reply *GANTI* or *CHANGE* (replace), *TAMBAH* or *ADD* (add), or *BATAL* or *CANCEL* (cancel).",
+  },
+  ganti: {
+    santai: () => "Siap, Kak. Tulis pesanan barunya ya.",
+    formal: () => "Baik. Silakan tulis pesanan yang baru.",
+    english: () => "Okay. Please write your new order.",
+  },
+  tambah: {
+    santai: () => "Siap, Kak. Mau tambah apa?",
+    formal: () => "Baik. Apa yang ingin ditambahkan?",
+    english: () => "Okay. What would you like to add?",
+  },
+  batal: {
+    santai: (v) => `Pesanan dibatalkan, Kak.${v.link ? " Tautan bayar tadi tidak berlaku lagi." : ""} Mau pesan lagi? Tulis saja pesanannya.`,
+    formal: (v) => `Pesanan telah dibatalkan.${v.link ? " Tautan pembayaran tadi tidak berlaku lagi." : ""} Jika ingin memesan lagi, silakan tulis pesanan Anda.`,
+    english: (v) => `Your order is cancelled${v.link ? " and the payment link no longer works" : ""}. To order again, just write your order.`,
+  },
+  sudahdibayar: {
+    santai: (v) => `Pesanan #${v.orderNo} sudah dibayar dan sedang disiapkan, jadi tidak bisa diubah lewat chat. Balas *STAF* kalau perlu bantuan, atau tulis pesanan baru.`,
+    formal: (v) => `Pesanan #${v.orderNo} sudah dibayar dan sedang disiapkan, sehingga tidak dapat diubah melalui chat. Balas *STAF* bila memerlukan bantuan, atau tulis pesanan baru.`,
+    english: (v) => `Order #${v.orderNo} is already paid and being prepared, so it cannot be changed here. Reply *STAF* or *STAFF* for help, or write a new order.`,
+  },
+  benartanpadraf: {
+    santai: (v) => `Pesanan Kakak sudah menunggu dibayar. Bayar di sini: ${v.payUrl}${v.payUntil ? ` (berlaku sampai ${v.payUntil})` : ""}.`,
+    formal: (v) => `Pesanan Anda menunggu pembayaran. Silakan bayar di sini: ${v.payUrl}${v.payUntil ? ` (berlaku sampai ${v.payUntil})` : ""}.`,
+    english: (v) => `Your order is waiting for payment. Pay here: ${v.payUrl}${v.payUntil ? ` (valid until ${v.payUntil.replace(".", ":")})` : ""}.`,
+  },
+  perintahasing: {
+    santai: () => "Maaf Kak, aku belum paham. Kalau pesanannya sudah benar, balas *BENAR*. Kalau mau diubah, tulis yang mau diganti. Balas *BATAL* untuk membatalkan.",
+    formal: () => "Mohon maaf, kami belum memahami. Jika pesanan sudah sesuai, balas *BENAR*. Jika ada perubahan, silakan tulis. Balas *BATAL* untuk membatalkan.",
+    english: () => "Sorry, I did not get that. If the order is right, reply *BENAR* or *CONFIRM*. To change it, write what to change. Reply *BATAL* or *CANCEL* to cancel.",
+  },
+  unclear3: {
+    santai: (v) => `Maaf Kak, aku belum bisa memahami pesannya. Staf kami sudah kami kabari dan akan membantu.${menuOrder("santai", v)}, atau balas *STAF*.`,
+    formal: (v) => `Mohon maaf, kami belum dapat memahami pesan Anda. Staf kami sudah kami kabari dan akan membantu.${menuOrder("formal", v)}, atau balas *STAF*.`,
+    english: (v) => `Sorry, I could not understand your message. We have notified our staff and they will help.${menuOrder("english", v)}, or reply *STAF* or *STAFF*.`,
+  },
+  kuota: {
+    santai: (v) => `Pesan lewat chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis.${v.menuUrl ? ` Silakan pesan lewat ${v.menuUrl}, atau` : " Silakan"} balas *STAF*.`,
+    formal: (v) => `Pemesanan melalui chat sedang tidak tersedia. Staf ${v.branch} sudah kami kabari otomatis.${v.menuUrl ? ` Silakan memesan melalui ${v.menuUrl}, atau` : " Silakan"} balas *STAF*.`,
+    english: (v) => `Ordering by chat is unavailable right now. We have notified the staff at ${v.branch}.${v.menuUrl ? ` Please order at ${v.menuUrl}, or` : " Please"} reply *STAF* or *STAFF*.`,
+  },
+  alergi: {
+    santai: (v) => `Untuk alergi, tanya staf kami ya, Kak. Balas *STAF* untuk bicara dengan staf ${v.branch}.`,
+    formal: (v) => `Untuk alergi atau kandungan bahan, silakan tanyakan kepada staf kami. Balas *STAF* untuk berbicara dengan staf ${v.branch}.`,
+    english: (v) => `For allergies or ingredients, please ask our staff. Reply *STAF* or *STAFF* to talk to the staff at ${v.branch}.`,
+  },
+  staf: {
+    santai: (v) => `Baik, staf ${v.branch} kami kabari. Mohon tunggu sebentar ya, Kak.`,
+    formal: (v) => `Baik, staf ${v.branch} kami kabari. Mohon menunggu sebentar.`,
+    english: (v) => `Okay, we are notifying the staff at ${v.branch}. Please wait a moment.`,
+  },
+  stafkosong: {
+    santai: (v) => `Saat ini kami belum bisa menyambungkan ke staf.${v.phone ? ` Silakan hubungi cabang di ${v.phone}.` : ""}`,
+    formal: (v) => `Saat ini kami belum dapat menyambungkan ke staf.${v.phone ? ` Silakan menghubungi cabang di ${v.phone}.` : ""}`,
+    english: (v) => `We cannot connect you to staff right now.${v.phone ? ` Please call the branch at ${v.phone}.` : ""}`,
+  },
+  kodesalah: {
+    santai: (v) => `Kode toko tidak ditemukan. Cek tautan dari ${v.branch || "toko yang Kakak tuju"}${v.menuUrl ? ` atau buka menu: ${v.menuUrl}` : ""}.`,
+    formal: (v) => `Kode toko tidak ditemukan. Mohon periksa tautan dari ${v.branch || "toko yang Anda tuju"}${v.menuUrl ? ` atau buka menu: ${v.menuUrl}` : ""}.`,
+    english: (v) => `Store code not found. Please check the link from ${v.branch || "the store you mean"}${v.menuUrl ? ` or open the menu: ${v.menuUrl}` : ""}.`,
+  },
+  panjang: {
+    santai: () => "Pesannya terlalu panjang, bisa dipersingkat?",
+    formal: () => "Pesan terlalu panjang. Mohon dipersingkat.",
+    english: () => "Your message is too long. Could you shorten it?",
+  },
+};
+
+/** One text in the merchant's tone. */
+export function waText(key: TextKey, tone: Tone, vars: TextVars): string {
+  return TEXTS[key][tone](vars);
+}
+
+/** Every key, for the test that checks each has the three tones. */
+export const TEXT_KEYS = Object.keys(TEXTS) as TextKey[];

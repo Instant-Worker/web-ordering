@@ -97,3 +97,54 @@ describe("the Lunas screen's WhatsApp receipt field", () => {
     });
   });
 });
+
+// #603: the till shows the server's refusal reason as it is, mapped to the app's texts.
+describe("the server's refusal reasons shown on the till (#603)", () => {
+  const refusalCases: { reason: "test_order" | "not_paid" | "refunded" | "cancelled" | "expired"; typedNote: string; maskedNote: string }[] = [
+    {
+      reason: "refunded",
+      typedNote: "Pesanan sudah di-refund, struk tidak dikirim.",
+      maskedNote: "Pesanan sudah di-refund, struk tidak dikirim.",
+    },
+    {
+      reason: "cancelled",
+      typedNote: "Pesanan dibatalkan, struk tidak dikirim.",
+      maskedNote: "Pesanan dibatalkan, struk tidak dikirim.",
+    },
+    {
+      reason: "expired",
+      typedNote: "Pesanan kedaluwarsa, struk tidak dikirim.",
+      maskedNote: "Pesanan kedaluwarsa, struk tidak dikirim.",
+    },
+    {
+      reason: "not_paid",
+      typedNote: "Struk dikirim setelah pesanan lunas.",
+      maskedNote: "Struk dikirim setelah pesanan lunas.",
+    },
+    {
+      reason: "test_order",
+      typedNote: "Pesanan uji tidak mengirim struk.",
+      maskedNote: "Pesanan uji tidak mengirim struk.",
+    },
+  ];
+
+  for (const c of refusalCases) {
+    it(`shows "${c.typedNote}" when typing a number and reason=${c.reason}`, () => {
+      const note = receiptField({ typed: "081234567890", available: true, online: true, reason: c.reason }).note!;
+      expect(note).toBe(c.typedNote);
+    });
+
+    it(`shows "${c.maskedNote}" for the order's masked number and reason=${c.reason}`, () => {
+      const masked = "+62 812-****-7860";
+      const note = orderPhoneReceipt({ masked, available: true, online: true, reason: c.reason }).note!;
+      expect(note).toBe(c.maskedNote);
+    });
+  }
+
+  // When numberKept is true, the "dicatat untuk poin" part is replaced with "Poin tetap di nomor pesanan."
+  it("replaces 'dicatat untuk poin' with kept note when numberKept=true for refunded", () => {
+    const note = receiptField({ typed: "081234567890", available: true, online: true, reason: "refunded", numberKept: true }).note!;
+    expect(note).toBe("Pesanan sudah di-refund, struk tidak dikirim. Poin tetap di nomor pesanan.");
+    expect(note).not.toContain("dicatat untuk poin");
+  });
+});
