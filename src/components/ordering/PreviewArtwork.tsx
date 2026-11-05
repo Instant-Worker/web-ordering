@@ -21,13 +21,20 @@ export function stillAfterMs(durationMs?: number) {
   return Math.min(LOOPS_BEFORE_STILL * (durationMs && durationMs > 0 ? durationMs : STILL_AFTER_MAX_MS), STILL_AFTER_MAX_MS);
 }
 
-const playing = new Set<object>();
+/** Who plays now; `yieldPlace` makes a holder go back to its still. */
+const playing = new Map<object, { first: boolean; yieldPlace: () => void }>();
 const waiting = new Set<() => void>();
 
-function takePlace(holder: object) {
+/** A photo the guest opened (the sheet's hero) takes a place from one behind it rather than wait for it. */
+function takePlace(holder: object, first: boolean, yieldPlace: () => void) {
   if (playing.has(holder)) return true;
-  if (playing.size >= MAX_ACTIVE_ANIMATIONS) return false;
-  playing.add(holder);
+  if (playing.size >= MAX_ACTIVE_ANIMATIONS) {
+    const behind = first ? [...playing].find(([, other]) => !other.first) : undefined;
+    if (!behind) return false;
+    playing.delete(behind[0]);
+    behind[1].yieldPlace();
+  }
+  playing.set(holder, { first, yieldPlace });
   return true;
 }
 
@@ -44,7 +51,7 @@ function sparesMotion() {
 /** still -> loading (the animation is fetched, hidden) -> playing -> fading (back to the still) -> still. */
 type Phase = "still" | "loading" | "playing" | "fading";
 
-function useStillAfterLoops(enabled: boolean, durationMs: number | undefined) {
+function useStillAfterLoops(enabled: boolean, durationMs: number | undefined, first: boolean) {
   const [node, setNode] = useState<HTMLSpanElement | null>(null);
   // Identifies this photo in the set of playing ones.
   const [me] = useState(() => ({}));
@@ -55,6 +62,8 @@ function useStillAfterLoops(enabled: boolean, durationMs: number | undefined) {
   // Set once this showing is over; a slide that leaves the screen and comes back plays again.
   const [done, setDone] = useState(false);
   const [retry, setRetry] = useState(0);
+  // Counts the times a photo opened by the guest took this one's place.
+  const [yielded, setYielded] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
@@ -97,7 +106,7 @@ function useStillAfterLoops(enabled: boolean, durationMs: number | undefined) {
   useEffect(() => {
     if (!wants) return;
     const again = () => setRetry((count) => count + 1);
-    if (!takePlace(me)) {
+    if (!takePlace(me, first, () => setYielded((count) => count + 1))) {
       waiting.add(again);
       return () => void waiting.delete(again);
     }
@@ -107,7 +116,7 @@ function useStillAfterLoops(enabled: boolean, durationMs: number | undefined) {
       freePlace(me);
       setPhase("still");
     };
-  }, [wants, retry, me]);
+  }, [wants, retry, yielded, me, first]);
 
   useEffect(() => {
     if (phase !== "playing") return;
@@ -156,7 +165,7 @@ export function PreviewArtwork({
   const still = image?.still ?? menuItem.imageSrc;
   const animatedSrc = image ? image.animated : menuItem.animatedImageSrc;
   const durationMs = image ? image.durationMs : menuItem.images?.[0]?.durationMs;
-  const { setNode, phase, loaded, failed } = useStillAfterLoops(playAnimation && Boolean(animatedSrc), durationMs);
+  const { setNode, phase, loaded, failed } = useStillAfterLoops(playAnimation && Boolean(animatedSrc), durationMs, variant === "hero");
   const sizes = {
     compact: "66px",
     row: "104px",

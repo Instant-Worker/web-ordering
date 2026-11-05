@@ -201,6 +201,29 @@ describe("animated dish photo", () => {
     expect(artworks()[0].querySelectorAll("img.preview-artwork__motion")).toHaveLength(0);
   });
 
+  it("lets the photo of an opened sheet take a place from a card behind it", () => {
+    render(1000, 1000);
+    for (const index of [0, 1]) showing(artworks()[index], 1);
+    act(() => void vi.advanceTimersByTime(20));
+    expect(clips()).toHaveLength(2);
+    act(() =>
+      root.render(
+        createElement(
+          "div",
+          null,
+          createElement(PreviewArtwork, { key: 0, menuItem: item(1000), variant: "feature", playAnimation: true }),
+          createElement(PreviewArtwork, { key: 1, menuItem: item(1000), variant: "feature", playAnimation: true }),
+          createElement(PreviewArtwork, { key: 2, menuItem: item(1000), variant: "hero", playAnimation: true }),
+        ),
+      ),
+    );
+    showing(artworks()[2], 1);
+    act(() => void vi.advanceTimersByTime(20));
+    act(() => void vi.advanceTimersByTime(20));
+    expect(artworks()[2].querySelectorAll("img.preview-artwork__motion")).toHaveLength(1);
+    expect(clips()).toHaveLength(2);
+  });
+
   it("does not animate when the caller does not ask for it", () => {
     act(() => root.render(createElement(PreviewArtwork, { menuItem: item(1000), variant: "hero" })));
     showing(artworks()[0] ?? host, 1);
