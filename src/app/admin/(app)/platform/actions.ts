@@ -5,7 +5,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import type { InviteLinkState } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
-import { platformAudit, type PlatformAction } from "@/server/platform/audit";
+import type { PlatformAction } from "@/server/platform/audit";
 import {
   PlatformError,
   createMerchantForClient,
@@ -180,8 +180,7 @@ export async function passwordResetAction(userId: string): Promise<InviteLinkSta
 export async function resetWaAiQuotaAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
   try {
     return await platformForm("wa_ai_quota_reset", async (adminId) => {
-      const reset = await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
-      await platformAudit(getDb(), adminId, { action: "wa_ai_quota_reset", merchantId, detail: { ...reset } });
+      await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
     });
   } catch (error) {
     if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };

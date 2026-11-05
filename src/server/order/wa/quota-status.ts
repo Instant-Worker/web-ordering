@@ -1,5 +1,6 @@
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { platformAudit } from "@/server/platform/audit";
 import { DEFAULT_WA_AI_QUOTA } from "./quota";
 
 /**
@@ -99,6 +100,9 @@ export async function resetAiQuota(db: Kysely<DB>, adminId: string, merchantId: 
       .insertInto("wa_ai_quota_events")
       .values({ merchant_id: merchantId, kind: "admin_reset", period_start: month, reset_seq: after.reset_seq, used: usedBefore, quota, actor_id: adminId })
       .execute();
-    return { usedBefore, quotaBefore: before.quota, quotaAfter: quota };
+    const reset = { usedBefore, quotaBefore: before.quota, quotaAfter: quota };
+    // The platform audit row is written in this transaction too: a reset is never recorded in one place only.
+    await platformAudit(trx, adminId, { action: "wa_ai_quota_reset", merchantId, detail: { ...reset } }, now);
+    return reset;
   });
 }
