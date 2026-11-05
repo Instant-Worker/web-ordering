@@ -157,7 +157,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Merged 3 Nov 2026 (`0346a641`); smoke QA lulus; tinggal uji prod QA |
-| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy): migrasi 0135 `DROP CONSTRAINT IF EXISTS`, disetujui owner lewat kartu 5 Nov 2026 (PR menyusul nomornya di ROADMAP). |
 | Unit test | Ada | `tests/wa-choose-sender.test.ts` (19 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu" (daftar `EMAIL_ONLY` dilengkapi #793, `3f37a534`); suite penuh lulus saat merge. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787. STU-19 menunggu. |
