@@ -148,4 +148,24 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
     expect(sender.sent.map((m) => m.id)).toEqual([receipt]);
   });
+
+  it("counts again before each email, so sends from a pass running at the same time are in the count", async () => {
+    await resetDay();
+    const { customerId, email } = await customer();
+    const first = await struk(customerId, email);
+    const second = await struk(customerId, email);
+    // While the first goes out, another pass sends three more: the day's limit of 4 is then reached with the first.
+    const sender = new Capture();
+    const original = sender.send.bind(sender);
+    sender.send = async (message) => {
+      const result = await original(message);
+      if (sender.sent.length === 1) await sentToday(3);
+      return result;
+    };
+    const result = await dispatchDueMessages(crm, sender, at(1), 100, { sender: lookup(), env });
+    expect(sender.sent).toHaveLength(1);
+    expect(result.waiting).toBe(1);
+    expect(await full(second)).toMatchObject({ status: "queued", error: "Ditunda: batas email harian platform sudah tercapai. Dikirim otomatis besok." });
+    expect(first).not.toBe(second);
+  });
 });

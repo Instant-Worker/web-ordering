@@ -2312,7 +2312,6 @@ export async function dispatchDueMessages(
   const zoneOf = branchZones(guard);
   // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
   const budget = emailBudget(env);
-  let emailsToday = due.some((m) => m.channel === "email") ? await emailsSentToday(db, now) : 0;
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
@@ -2365,7 +2364,9 @@ export async function dispatchDueMessages(
         failed++;
         continue;
       }
-      if (!emailAllowed(message.receipt != null ? "receipt" : "other", emailsToday, budget)) {
+      // Counted from the database before each email, not once per pass: a second pass running at the same time (cron and a manual run) has its sends in the count.
+      // shortcut: the count and the send are not one atomic step, so two passes can still overrun the day by the few emails in flight between them; a provider limit, not a promise to a guest.
+      if (!emailAllowed(message.receipt != null ? "receipt" : "other", await emailsSentToday(db, now), budget)) {
         // Nothing reached the provider in this pass: it waits for tomorrow with the reason in its history, and staff may still withdraw it, also after an earlier attempt.
         await db
           .updateTable("crm_messages")
@@ -2513,7 +2514,6 @@ export async function dispatchDueMessages(
     const counted = via?.guard ?? guard;
     if (counted && message.channel === "whatsapp") await recordWhatsAppOutcome(db, counted, "sent", now);
     sent++;
-    if (message.channel === "email") emailsToday++;
   }
   return { sent, failed, waiting };
 }
