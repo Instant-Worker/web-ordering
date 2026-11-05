@@ -7,6 +7,7 @@ import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { addStaffContact, removeStaffContact, saveWaOrderSettings, WaOrderError } from "@/server/order/wa/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { cancelOwnNumber, requestOwnNumber, WaNumberError } from "@/server/whatsapp/merchant-number";
 import { requireWaOrderWrite } from "./access";
 
 type Context = Awaited<ReturnType<typeof requireWaOrderWrite>>;
@@ -16,7 +17,7 @@ async function run(action: StudioAction, slug: string, change: (context: Context
   try {
     await change(context);
   } catch (error) {
-    if (error instanceof WaOrderError) {
+    if (error instanceof WaOrderError || error instanceof WaNumberError) {
       trackStaffActionRejected(action, context, error.kind);
       return { error: error.message, ...(error.field ? { field: error.field } : {}) };
     }
@@ -46,4 +47,12 @@ export async function addWaStaffAction(slug: string, storeId: string, _prev: Act
 export async function removeWaStaffAction(slug: string, storeId: string, phone: string): Promise<ActionState> {
   if (!isUuid(storeId)) return { error: "Cabang tidak ditemukan." };
   return run("wa_order_staff_removed", slug, ({ access }) => removeStaffContact(getDb(), access.merchantId, storeId, phone));
+}
+
+export async function requestWaNumberAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("wa_number_requested", slug, ({ access }) => requestOwnNumber(getDb(), access.merchantId, formData.get("phone")));
+}
+
+export async function cancelWaNumberAction(slug: string): Promise<ActionState> {
+  return run("wa_number_cancelled", slug, ({ access }) => cancelOwnNumber(getDb(), access.merchantId));
 }

@@ -1,5 +1,5 @@
 import { createHmac, randomUUID } from "node:crypto";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
@@ -266,14 +266,6 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await db.updateTable("whatsapp_channels").set({ state: "connected" }).where("session_id", "=", OWN).execute();
   });
 
-  it("answers a provider id reused on another channel as a duplicate while the old constraint still stands, and never fails (0118 expand step)", async () => {
-    const id = randomUUID();
-    const a = phone();
-    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });
-    expect(await post(delivery(a, "halo", { id, session: OWN }))).toEqual({ status: 200, outcome: "duplicate" });
-    expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "duplicate" });
-  });
-
   it("writes nothing for a wrong signature, even from a known channel", async () => {
     const id = randomUUID();
     const body = delivery(phone(), "halo", { id });
@@ -320,10 +312,9 @@ describe.skipIf(!testDatabaseUrl)("inbound router", () => {
     await expect(db.insertInto("whatsapp_inbound_events").values({ provider: "openwa", provider_message_id: randomUUID(), outcome: "stale", reply_status: "wrong" }).execute()).rejects.toThrow();
   });
 
-  // Last in the file: it drops the old constraint, as the follow-up release does, and the other tests run with it.
-  it("dedupes a provider message id per channel, not across channels, once the old constraint is dropped (QA F4)", async () => {
-    // The follow-up PR drops the old constraint after this release is deployed; the suite stands in for it here.
-    await db.schema.alterTable("whatsapp_inbound_events").dropConstraint("whatsapp_inbound_events_provider_provider_message_id_key").ifExists().execute();
+  it("dedupes a provider message id per channel, not across channels: migration 0135 dropped the old constraint (QA F4)", async () => {
+    const old = await sql<{ n: number }>`select count(*)::int as n from pg_constraint where conname = 'whatsapp_inbound_events_provider_provider_message_id_key'`.execute(db);
+    expect(old.rows[0]!.n).toBe(0);
     const id = randomUUID();
     const a = phone();
     expect(await post(delivery(a, "halo", { id }))).toEqual({ status: 200, outcome: "not_keyword", reply: "no_sender" });

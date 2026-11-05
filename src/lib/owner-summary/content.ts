@@ -43,6 +43,11 @@ export interface SummaryFacts {
   /** `costedSales` and `itemSales` are item sales with and without a recipe (foodCostSummary). */
   foodCost: { foodCost: number; costedSales: number; itemSales: number; uncostedItems: number };
   soldOut: { dish: string; store: string }[];
+  /**
+   * Order-by-WhatsApp conversations of the Jakarta date that still wait for staff or that the agent failed to
+   * answer (ADR-090, part d4): a count only, never a number or a message. Missing means 0.
+   */
+  waOrderAttention?: number;
   lowIngredients: { ingredient: string; store: string }[];
   /*
    * Hook for #151 (profit and loss): when that report lands, add `netProfit: number | null` here, fill
@@ -238,7 +243,9 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     linkPriority: 1,
   };
 
-  const suggestion: Line = { text: suggest(facts, { moved, silent }, labels), link: null, linkPriority: 0 };
+  const advice = suggest(facts, { moved, silent }, labels);
+  // The list of waiting guests is the card on Ringkasan, so the link is Studio's home; it is the first link dropped when the body is too long.
+  const suggestion: Line = { text: advice.text, link: advice.waOrder ? studio : null, linkPriority: 0 };
 
   // A * in the merchant's name would end the header's bold early, so it is left out.
   return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion], studio);
@@ -259,8 +266,8 @@ function capitalize(text: string): string {
 }
 
 /**
- * The one suggested action, by fixed priority: a shift to look at, a store open without a sale, the
- * store that moved most, a sold-out dish, a low ingredient, missing recipes. Each names only what the
+ * The one suggested action, by fixed priority: a shift to look at, a store open without a sale, order-by-WhatsApp
+ * guests waiting or unanswered, the store that moved most, a sold-out dish, a low ingredient, missing recipes. Each names only what the
  * facts hold.
  */
 function suggest(
@@ -268,20 +275,23 @@ function suggest(
   found: { moved: { store: SummaryStoreFacts; change: number }[]; silent: SummaryStoreFacts[] },
   /** The shift line's own labels, so the suggestion names the first shift the same way. */
   shiftNames: readonly string[],
-): string {
+): { text: string; waOrder?: true } {
   const weekday = weekdayOf(facts.businessDate);
-  if (shiftNames.length) return `Saran: buka shift ${shiftNames[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
+  if (shiftNames.length) return { text: `Saran: buka shift ${shiftNames[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.` };
   const silent = found.silent[0];
-  if (silent) return `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.`;
+  if (silent) return { text: `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.` };
+  // PM ordering (5 Nov 2026): after a flagged shift and a silent store, before the store that dropped. Same words for one or many.
+  const waiting = facts.waOrderAttention ?? 0;
+  if (waiting > 0) return { text: `Saran: ${waiting} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya.`, waOrder: true };
   const drop = found.moved.find((m) => m.change < 0);
-  if (drop) return `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.`;
+  if (drop) return { text: `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.` };
   const out = facts.soldOut[0];
-  if (out) return `Saran: siapkan stok ${out.dish} di ${out.store} untuk besok.`;
+  if (out) return { text: `Saran: siapkan stok ${out.dish} di ${out.store} untuk besok.` };
   const low = facts.lowIngredients[0];
-  if (low) return `Saran: belanja ${low.ingredient} untuk ${low.store}.`;
+  if (low) return { text: `Saran: belanja ${low.ingredient} untuk ${low.store}.` };
   const fc = facts.foodCost;
-  if (fc.itemSales > 0 && fc.costedSales * 2 < fc.itemSales) return "Saran: lengkapi resep menu yang terjual agar food cost lebih tepat.";
-  return "Saran: tidak ada yang perlu ditindak hari ini.";
+  if (fc.itemSales > 0 && fc.costedSales * 2 < fc.itemSales) return { text: "Saran: lengkapi resep menu yang terjual agar food cost lebih tepat." };
+  return { text: "Saran: tidak ada yang perlu ditindak hari ini." };
 }
 
 /** Joins the parts, dropping links from the least important lines until the body fits WhatsApp's limit. */

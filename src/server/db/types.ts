@@ -1459,6 +1459,17 @@ export interface MerchantSettings {
   web_ordering_mode: Generated<string>;
 }
 
+export interface MerchantWaNumbers {
+  channel_id: string | null;
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  mode: Generated<string>;
+  phone: string | null;
+  status: Generated<string>;
+  status_changed_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface OperatingCosts {
   amount: Int8;
   category: string;
@@ -2701,6 +2712,7 @@ export interface DB {
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
+  merchant_wa_numbers: MerchantWaNumbers;
   merchants: Merchants;
   operating_costs: OperatingCosts;
   option_price_overrides: OptionPriceOverrides;
