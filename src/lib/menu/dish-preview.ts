@@ -7,6 +7,7 @@ import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem, ModifierGroup } from "@/types/ordering";
 import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import { optionPriceSpan, type ReusableGroup } from "./reusable-groups";
+import { pickCapacity } from "./selection-rule";
 
 export interface PreviewOption {
   id: string;
@@ -106,7 +107,7 @@ export function guestItem(draft: DishDraft): MenuItem {
     imageSource: "MERCHANT",
     hasDishPhoto: Boolean(draft.photoUrl),
     animationVariant: "drift",
-    available: modifierGroups.every((group) => group.modifierOptions.length >= group.minSelections),
+    available: modifierGroups.every((group) => pickCapacity(group.modifierOptions) >= group.minSelections),
     modifierGroups,
   };
 }

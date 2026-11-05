@@ -7,6 +7,13 @@ import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
 export const SELECTION_LIMIT = 50;
 
+/**
+ * How many units a guest can pick from these options: each option up to its `maxQty` (once when absent),
+ * at most `GUEST_OPTION_QTY_MAX`. A group's minimum is met when this reaches it, as the server counts units.
+ */
+export const pickCapacity = (options: readonly { maxQty?: number }[]): number =>
+  options.reduce((sum, option) => sum + Math.min(option.maxQty ?? 1, GUEST_OPTION_QTY_MAX), 0);
+
 export interface SelectionRule {
   /** The guest cannot add the dish without choosing. */
   required: boolean;
