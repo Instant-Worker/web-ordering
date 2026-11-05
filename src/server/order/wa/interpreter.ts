@@ -1,4 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
+import { getOrderInterpreter } from "@/server/ai/order-agent";
 import type { GuestItemInput } from "../place";
 
 /*
@@ -9,17 +10,31 @@ import type { GuestItemInput } from "../place";
  * the menu's own names: for development and tests, never switched on in production (`interpreterFor`).
  */
 
+/** What a guest's message is when it is not an order: the conversation answers each from a fixed text, never from the model's words. */
+export type GuestIntent = "ask_staff" | "allergy_or_ingredient" | "price_or_rule_change" | "off_topic" | "greeting" | "other_language";
+
+/** Tokens of one model call, for the cost note on the message (never the text). */
+export interface ModelUsage {
+  input: number;
+  output: number;
+}
+
 export type Interpretation =
   /** `replace`: these lines are the whole order. `add`: they come on top of what the draft already has. */
-  | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add" }
-  | { kind: "unclear" };
+  | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add"; usage?: ModelUsage }
+  | { kind: "intent"; intent: GuestIntent; usage?: ModelUsage }
+  | { kind: "unclear"; usage?: ModelUsage };
 
 export interface InterpretContext {
   catalog: Catalog;
   storeId: string;
 }
 
-export type Interpreter = (text: string, context: InterpretContext) => Promise<Interpretation>;
+/**
+ * `metered` marks a reader that calls a model: each message it reads is charged to the merchant's AI quota
+ * (`quota.ts`), it can fail for a moment (`modelgagal`), and the merchant can switch it off (`ai_enabled`).
+ */
+export type Interpreter = ((text: string, context: InterpretContext) => Promise<Interpretation>) & { metered?: true };
 
 /** Splits on separators that are not inside parentheses. */
 function splitTop(text: string): string[] {
@@ -88,10 +103,12 @@ export const exactInterpreter: Interpreter = async (text, { catalog }) => {
 };
 
 /**
- * The reader for this server: none, until part c. `WA_ORDER_INTERPRETER=exact` turns the exact one on outside
- * production, so a developer can talk to the conversation; in production, or without the variable, free text
- * is answered as "chat ordering is not available" and the guest is pointed to the menu and to staff.
+ * The reader for this server. `WA_ORDER_INTERPRETER=exact` turns the exact one on outside production, so a
+ * developer can talk to the conversation. Otherwise the model reader, when `AI_ORDER_MODEL` and the API key are
+ * set; production sets neither until the owner decides. With none, free text is answered as "chat ordering is not
+ * available" and the guest is pointed to the menu and to staff.
  */
 export function interpreterFor(env: Record<string, string | undefined>): Interpreter | null {
-  return env.WA_ORDER_INTERPRETER === "exact" && env.NODE_ENV !== "production" ? exactInterpreter : null;
+  if (env.WA_ORDER_INTERPRETER === "exact" && env.NODE_ENV !== "production") return exactInterpreter;
+  return getOrderInterpreter(env);
 }

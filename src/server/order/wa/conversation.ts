@@ -28,7 +28,7 @@ import {
   type WaDraft,
   type WaDraftRefusal,
 } from "./draft";
-import type { Interpreter } from "./interpreter";
+import type { Interpretation, Interpreter } from "./interpreter";
 import { waText, type TextKey, type TextVars, type Tone } from "./texts";
 
 /*
@@ -139,18 +139,31 @@ export async function mentionsAllergy(db: Db, merchantId: string, storeId: strin
   return ALLERGY.test(rest);
 }
 
+/** The merchant's switch is off or the quota is used up; thrown out of the reader and answered by `readMessage`. */
+class ReaderOff extends Error {}
+/** The model call failed for a moment. */
+class ReaderFailed extends Error {}
+
+/** The people who get the merchant's daily summary, who are also told when the AI quota is nearly used. */
+async function ownerSummaryPhones(db: Db, merchantId: string): Promise<string[]> {
+  const rows = await db.selectFrom("owner_summary_recipients").select("phone").where("merchant_id", "=", merchantId).where("status", "=", "active").where("removed_at", "is", null).execute();
+  return [...new Set(rows.map((row) => row.phone))];
+}
+
 interface Voice {
   tone: Tone;
   enabled: boolean;
+  /** The merchant's own switch for the model reader. */
+  aiEnabled: boolean;
   base: TextVars;
   merchantName: string;
 }
 
 async function voiceFor(db: Db, env: Env, merchantId: string | null, storeId: string | null): Promise<Voice> {
-  if (!merchantId) return { tone: "santai", enabled: false, base: { branch: "" }, merchantName: "" };
+  if (!merchantId) return { tone: "santai", enabled: false, aiEnabled: false, base: { branch: "" }, merchantName: "" };
   const [merchant, settings, store, names] = await Promise.all([
     db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow(),
-    db.selectFrom("wa_order_settings").select(["enabled", "tone"]).where("merchant_id", "=", merchantId).executeTakeFirst(),
+    db.selectFrom("wa_order_settings").select(["enabled", "tone", "ai_enabled"]).where("merchant_id", "=", merchantId).executeTakeFirst(),
     storeId ? db.selectFrom("stores").select(["phone"]).where("merchant_id", "=", merchantId).where("id", "=", storeId).executeTakeFirst() : Promise.resolve(undefined),
     loadSenderNames(db, merchantId),
   ]);
@@ -158,6 +171,7 @@ async function voiceFor(db: Db, env: Env, merchantId: string | null, storeId: st
   return {
     tone: (settings?.tone as Tone | undefined) ?? "santai",
     enabled: settings?.enabled === true,
+    aiEnabled: settings?.ai_enabled !== false,
     merchantName: merchant.name,
     base: { branch: senderNameFor(names, storeId), menuUrl: base ? `${base}/order/${encodeURIComponent(merchant.slug)}` : undefined, phone: store?.phone ?? null },
   };
@@ -302,6 +316,53 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   const draft = await findOpenWaDraft(db, merchantId, storeId, conv.peer, now);
   const unpaidId = await findOpenWaOrder(db, merchantId, storeId, conv.peer, now);
 
+  // The model reader is metered: one message is charged to the quota once, however many reads it takes, and a failed call gives it back.
+  let charged = false;
+  const ask = async (readerText: string): Promise<Interpretation> => {
+    const reader = deps.interpreter!;
+    if (reader.metered) {
+      if (!voice.aiEnabled) throw new ReaderOff();
+      if (!charged) {
+        const result = await chargeAiReply(db, merchantId, job.id, now);
+        if (result === "exhausted") throw new ReaderOff();
+        charged = true;
+        if (result === "charged") await warnIfDue();
+      }
+    }
+    try {
+      const reading = await reader(readerText, { catalog: await catalogOnce(), storeId });
+      if (reading.usage) note.tokens = reading.usage;
+      return reading;
+    } catch (error) {
+      if (reader.metered) await refundAiReply(db, merchantId, job.id, now);
+      throw new ReaderFailed(error instanceof Error ? error.message.slice(0, 200) : "failed");
+    }
+  };
+  /** At 80 percent used, once: the people who get the daily summary hear it; if no one can be told, the notice stays open. */
+  const warnIfDue = async () => {
+    try {
+      const warning = await claimQuotaWarning(db, merchantId, now);
+      if (!warning) return;
+      const phones = await ownerSummaryPhones(db, merchantId);
+      const chosen = phones.length ? await chooseSender(db, { merchantId, purpose: "transactional", kind: "staff_notice", now }, { shared: { sender: deps.sender, guard: null }, env: deps.env, transport: deps.transport }) : null;
+      let any = false;
+      if (chosen?.ok) {
+        const body = `Pemakaian balasan AI untuk pesan lewat chat ${voice.merchantName} sudah ${Math.trunc((warning.used * 100) / warning.quota)} persen (${warning.used} dari ${warning.quota} bulan ini). Setelah habis, pesan lewat chat dialihkan ke staf sampai bulan depan.`;
+        for (const phone of phones) {
+          try {
+            await chosen.sender.send({ id: `quota80:${merchantId}:${warning.periodStart}:${warning.resetSeq}:${phone}`, channel: "whatsapp", to: phone, subject: null, body, purpose: "transactional", providerTemplateName: null });
+            any = true;
+          } catch (error) {
+            console.error("quota notice was not sent", error instanceof Error ? error.message : error);
+          }
+        }
+      }
+      if (!any) await giveBackWarning(db, merchantId, warning);
+    } catch (error) {
+      console.error("quota notice failed", error instanceof Error ? error.message : error);
+    }
+  };
+
   const orderNoOf = async (orderId: string | null) => (orderId ? (await db.selectFrom("orders").select("order_no").where("id", "=", orderId).where("merchant_id", "=", merchantId).executeTakeFirst())?.order_no : undefined);
 
   const promptNext = async (): Promise<void> => {
@@ -339,7 +400,20 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     note.result = await runCommand();
     return { outs, interpretation: note };
   }
-  note.result = await readText();
+  try {
+    note.result = await readText();
+  } catch (error) {
+    if (error instanceof ReaderOff) {
+      // The merchant's switch is off or the quota is used up: free text goes to staff and the guest hears where else to order.
+      await askStaff("ai_off", "kuota");
+      note.result = "ai_off";
+    } else if (error instanceof ReaderFailed) {
+      // A moment's failure of the model: no staff notice, no charge; the guest is asked to send it again.
+      say("modelgagal");
+      note.result = "model_failed";
+      note.error = error.message;
+    } else throw error;
+  }
   return { outs, interpretation: note };
 
   // -------------------------------------------------------------- commands (the matrix of the plan, section 1)
@@ -521,7 +595,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     let early: Awaited<ReturnType<NonNullable<typeof deps.interpreter>>> | null = null;
     if (!draft && unpaidId && !conv.awaiting && !conv.pendingText && deps.interpreter) {
       catalog = await loadCatalog(db, merchantId, storeId);
-      early = await deps.interpreter(body, { catalog, storeId });
+      early = await ask(body);
       if (early.kind === "unclear") {
         note.reading = { unclear: true };
         say("kasir", { orderNo: await orderNoOf(unpaidId) });
@@ -540,19 +614,30 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
 
     catalog ??= await loadCatalog(db, merchantId, storeId);
     let reasking = false;
-    let reading = early ?? (await deps.interpreter(body, { catalog, storeId }));
+    let reading = early ?? (await ask(body));
     // An order text held for a missing choice may have been replaced by a new order: read the new text alone.
-    if (reading.kind === "unclear" && conv.pendingText) reading = await deps.interpreter(parsed.rest, { catalog, storeId });
+    if (reading.kind === "unclear" && conv.pendingText) reading = await ask(parsed.rest);
     // The answer to the required-choice question could not be read: the held order stays and the question is asked again (until the unclear limit).
     let heldText = body;
     if (reading.kind === "unclear" && answeringChoice && conv.pendingText && conv.unclearStreak + 1 < UNCLEAR_LIMIT) {
-      const held = await deps.interpreter(conv.pendingText, { catalog, storeId });
+      const held = await ask(conv.pendingText);
       if (held.kind === "order") {
         await patchConv(db, conv.id, { unclear_streak: conv.unclearStreak + 1 }, now);
         reading = held;
         heldText = conv.pendingText;
         reasking = true;
       }
+    }
+    if (reading.kind === "intent") {
+      // What is not an order is answered from a fixed text; the model writes none of it.
+      note.reading = { intent: reading.intent };
+      if (reading.intent === "ask_staff") await askStaff("guest", "staf");
+      else if (reading.intent === "allergy_or_ingredient") say("alergi");
+      else if (reading.intent === "price_or_rule_change") say("manipulasi");
+      else if (reading.intent === "off_topic") say("luar");
+      else if (reading.intent === "other_language") say("bahasalain");
+      else await promptNext();
+      return `intent_${reading.intent}`;
     }
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode } : { unclear: true };
     if (reading.kind === "unclear") {
