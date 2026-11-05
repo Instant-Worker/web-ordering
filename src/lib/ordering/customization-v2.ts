@@ -11,7 +11,7 @@ import type { ModifierGroup, ModifierOption } from "@/types/ordering";
 export const SHEET_LEVELS = 3;
 
 /** How a group's options are drawn: all with a photo as tiles, some as rows with a small photo slot, none as plain rows. */
-export type OptionLayout = "tiles" | "rows-photo" | "rows";
+type OptionLayout = "tiles" | "rows-photo" | "rows";
 
 export function optionLayout(group: Pick<ModifierGroup, "modifierOptions">): OptionLayout {
   const withPhoto = group.modifierOptions.filter((option) => option.images?.[0]).length;
@@ -26,7 +26,7 @@ export function initialOf(name: string): string {
 }
 
 /** How the groups under a picked option at `level` are drawn: a fold (level 2), inline (level 3) or a step (4 and deeper). */
-export type ChildMode = "fold" | "inline" | "step";
+type ChildMode = "fold" | "inline" | "step";
 
 export function childMode(childLevel: number): ChildMode {
   return childLevel >= SHEET_LEVELS + 1 ? "step" : childLevel === 2 ? "fold" : "inline";
