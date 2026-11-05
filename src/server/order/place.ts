@@ -191,9 +191,13 @@ export interface GuestOrderInput {
   scheduledFor: Date | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: GUEST_OPTION_QTY_MAX, depth: GUEST_MAX_DEPTH, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: GUEST_OPTION_QTY_MAX, depth: GUEST_MAX_DEPTH, optionRowsPerItem: 60, orderRows: 400, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
+
+/** Depth, 30 per list and qty alone allow millions of option rows; each `order_items` row is one dish or one option taken. */
+const TOO_BIG = "Pesanan terlalu besar. Kurangi pilihan atau pisahkan jadi dua pesanan.";
+const tooBig = (field: string) => invalid(TOO_BIG, field);
 
 function asArray(value: unknown, field: string, max: number): unknown[] {
   if (!Array.isArray(value)) throw invalid(`${field} harus daftar.`, field);
@@ -228,17 +232,38 @@ function parse<T>(parser: (value: unknown, path: string) => T, value: unknown, f
   }
 }
 
-function parseOptions(value: unknown, field: string, depth: number): GuestOptionInput[] {
+/**
+ * Whether the built lines stay within the row limits. `parseOptions` stops a request early; this is the
+ * same rule on the lines, for a cart that did not come through it (the WhatsApp agent's).
+ */
+export function orderTooBig(lines: readonly Pick<OrderLine, "depth">[]): boolean {
+  let optionRows = 0;
+  for (const line of lines) {
+    optionRows = line.depth === 0 ? 0 : optionRows + 1;
+    if (optionRows > GUEST_LIMITS.optionRowsPerItem) return true;
+  }
+  return lines.length > GUEST_LIMITS.orderRows;
+}
+
+/** Rows still allowed while one cart is read: for the item being read, and for the whole order (its dishes already counted). */
+interface RowBudget {
+  item: number;
+  order: number;
+}
+
+function parseOptions(value: unknown, field: string, depth: number, budget: RowBudget): GuestOptionInput[] {
   if (value === undefined) return [];
   if (depth > GUEST_LIMITS.depth) throw invalid("Pilihan terlalu bertingkat.", field);
   return asArray(value, field, 30).map((raw, index) => {
     const path = `${field}[${index}]`;
     if (typeof raw !== "object" || raw === null) throw invalid(`${path} tidak valid.`, path);
+    // Counted before the children are read, so a huge tree stops early.
+    if ((budget.item -= 1) < 0 || (budget.order -= 1) < 0) throw tooBig(path);
     const option = raw as Record<string, unknown>;
     return {
       optionId: parse(uuid, option.optionId, `${path}.optionId`),
       qty: option.qty === undefined ? 1 : parse(int({ min: 1, max: GUEST_LIMITS.optionQty }), option.qty, `${path}.qty`),
-      options: parseOptions(option.options, `${path}.options`, depth + 1),
+      options: parseOptions(option.options, `${path}.options`, depth + 1, budget),
     };
   });
 }
@@ -316,15 +341,18 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
   if (channel !== "dine_in" && channel !== "takeaway") throw invalid("Pilih makan di tempat atau dibawa pulang.", "channel");
-  const items = asArray(raw.items, "items", GUEST_LIMITS.items).map((value, index) => {
+  const rawItems = asArray(raw.items, "items", GUEST_LIMITS.items);
+  const budget: RowBudget = { item: 0, order: GUEST_LIMITS.orderRows - rawItems.length };
+  const items = rawItems.map((value, index) => {
     const path = `items[${index}]`;
     if (typeof value !== "object" || value === null) throw invalid(`${path} tidak valid.`, path);
     const item = value as Record<string, unknown>;
+    budget.item = GUEST_LIMITS.optionRowsPerItem;
     return {
       dishId: parse(uuid, item.dishId, `${path}.dishId`),
       qty: parse(int({ min: 1, max: GUEST_LIMITS.qty }), item.qty, `${path}.qty`),
       note: optionalText(item.note, `${path}.note`, GUEST_LIMITS.note),
-      options: parseOptions(item.options, `${path}.options`, 1),
+      options: parseOptions(item.options, `${path}.options`, 1, budget),
     };
   });
   if (!items.length) throw invalid("Keranjang masih kosong.", "items");
@@ -819,6 +847,7 @@ async function prepareGuestOrder(
     }
     throw error;
   }
+  if (orderTooBig(lines)) throw tooBig("items");
   await checkSchedules(db, catalog, lines, store.timezone, now);
   // Checked again under a lock when the order is saved; this tells the guest before they send it.
   checkStock(stockNeeded(lines, catalog), catalogStock(catalog), catalog);
