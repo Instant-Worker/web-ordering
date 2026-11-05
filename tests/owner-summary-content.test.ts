@@ -8,6 +8,7 @@ import {
   renderBody,
   shiftLabels,
   shortIdr,
+  summaryVariables,
   type SummaryFacts,
 } from "@/lib/owner-summary/content";
 
@@ -285,6 +286,45 @@ describe("daily summary content", () => {
       "Saran: siapkan stok Almond Croissant di Nostro Tebet untuk besok.",
     );
     expect(buildSummary({ ...steady, lowIngredients: [{ ingredient: "Susu UHT", store: "Nostro Tebet" }] }).lines[5]).toBe("Saran: belanja Susu UHT untuk Nostro Tebet.");
+  });
+
+  it("adds the order-by-WhatsApp lines right after the sales line, each only when it applies (ORD2-07 d4)", () => {
+    const wa = { orders: 3, total: 1_250_500, stopped: 2, waiting: 1, quota: { percent: 85, used: 4250, limit: 5000 } };
+    const all = buildSummary(nostroDay({ waOrder: wa }));
+    expect(all.lines).toHaveLength(10);
+    expect(all.lines.slice(1, 5)).toEqual([
+      "Pesanan WhatsApp: 3 pesanan, Rp1.250.500.",
+      "Dibatalkan atau tidak dilanjutkan: 2.",
+      "Menunggu staf: 1 percakapan.",
+      "Kuota pesanan AI terpakai 85 persen (4.250 dari 5.000) bulan ini.",
+    ]);
+    // Only what happened.
+    expect(buildSummary(nostroDay({ waOrder: { ...wa, orders: 0, total: 0, stopped: 0, waiting: 0 } })).lines.slice(1, 2)).toEqual([
+      "Kuota pesanan AI terpakai 85 persen (4.250 dari 5.000) bulan ini.",
+    ]);
+    expect(buildSummary(nostroDay({ waOrder: { orders: 0, total: 0, stopped: 1, waiting: 0, quota: null } })).lines.slice(1, 2)).toEqual(["Dibatalkan atau tidak dilanjutkan: 1."]);
+    // Nothing happened: six lines, no "0 pesanan".
+    for (const empty of [undefined, { orders: 0, total: 0, stopped: 0, waiting: 0, quota: null }]) {
+      const quiet = buildSummary(nostroDay({ waOrder: empty }));
+      expect(quiet.lines).toHaveLength(6);
+      expect(quiet.body).not.toMatch(/Pesanan WhatsApp|tidak dilanjutkan|Menunggu staf|Kuota pesanan|0 pesanan/);
+    }
+  });
+
+  it("keeps the WhatsApp lines inside WhatsApp's limit by dropping the last of them first, and names every line in the variables", () => {
+    const wa = { orders: 3, total: 1_250_500, stopped: 2, waiting: 1, quota: { percent: 85, used: 4250, limit: 5000 } };
+    const long = nostroDay({
+      waOrder: wa,
+      merchantName: "N".repeat(40),
+      soldOut: Array.from({ length: 2 }, (_, i) => ({ dish: `Hidangan ${"x".repeat(90)} ${i}`, store: "T".repeat(60) })),
+      lowIngredients: [{ ingredient: "I".repeat(80), store: "R".repeat(60) }],
+    });
+    const content = buildSummary(long);
+    expect(content.body.length).toBeLessThanOrEqual(MAX_BODY);
+    expect(content.lines.slice(1, 5).filter((l) => /WhatsApp|persen|staf|dilanjutkan/.test(l)).length).toBeLessThanOrEqual(4);
+    const vars = summaryVariables(buildSummary(nostroDay({ waOrder: wa })));
+    expect(Object.keys(vars)).toEqual(["judul", "baris_1", "baris_2", "baris_3", "baris_4", "baris_5", "baris_6", "baris_7", "baris_8", "baris_9", "baris_10"]);
+    expect(Object.keys(summaryVariables(buildSummary(nostroDay())))).toHaveLength(7);
   });
 
   it("suggests the WhatsApp guests who need people after a shift and a silent store, before a store that dropped (ADR-090, part d4)", () => {

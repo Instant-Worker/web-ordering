@@ -730,6 +730,87 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect((await loadSummaryFacts(db, b.merchant, DAY, null)).waOrderAttention).toBe(1);
   });
 
+  it("writes the order-by-WhatsApp lines from the day's figures, only for what happened, with no guest name or number (ORD2-07 d4)", async () => {
+    const WA_DAY = "2026-10-20"; // a Tuesday no other test sells on
+    const QUIET = "2026-10-22";
+    const AT = new Date("2026-10-20T15:05:00Z");
+    const guest = { name: "Budi Santoso", phone: "+6281299988877" };
+    const channel = (await db.insertInto("whatsapp_channels").values({ session_id: "owner-summary-wa-lines", phone: "+6287897747998", state: "connected" }).returning("id").executeTakeFirstOrThrow()).id;
+    const waOrder = async (merchant: string, store: string, date: string, total: number, status = "completed", paymentStatus?: string) => {
+      const id = await order(merchant, store, date, total, status, paymentStatus);
+      await sql`UPDATE orders SET source = 'whatsapp', customer_name = ${guest.name}, customer_phone = ${guest.phone}, customer_phone_origin = 'wa_inbound' WHERE id = ${id}`.execute(db);
+      return id;
+    };
+    const draft = (merchant: string, store: string, peer: string, status: string, lines: unknown[], at: string) =>
+      sql`INSERT INTO wa_order_drafts (merchant_id, store_id, peer, order_channel, customer_name, lines, status, expires_at, updated_at)
+          VALUES (${merchant}, ${store}, ${peer}, 'takeaway', ${guest.name}, ${JSON.stringify(lines)}::jsonb, ${status}, ${at}::timestamptz + interval '1 hour', ${at}::timestamptz)`.execute(db);
+    const waiting = (merchant: string, store: string, peer: string, lastInbound: string) =>
+      db
+        .insertInto("wa_order_conversations")
+        .values({ channel_id: channel, peer, merchant_id: merchant, store_id: store, agent_state: "needs_staff", needs_staff_reason: "guest", needs_staff_since: new Date(lastInbound), last_inbound_at: new Date(lastInbound) })
+        .execute();
+
+    // A quiet day: no WhatsApp order, nothing stopped, nobody waiting, quota far from 80 percent. No line at all, never "0 pesanan".
+    const quiet = await loadSummaryFacts(db, a.merchant, QUIET, null, new Date("2026-10-22T15:05:00Z"));
+    expect(quiet.waOrder).toEqual({ orders: 0, total: 0, stopped: 0, waiting: 0, quota: null });
+    const quietBody = buildSummary(quiet);
+    expect(quietBody.lines).toHaveLength(6);
+    expect(quietBody.body).not.toMatch(/Pesanan WhatsApp|tidak dilanjutkan|Menunggu staf|Kuota pesanan/);
+
+    // Counted: two orders that reached the till (88.000 + 12.500). Not counted: web order, pending payment, another merchant's.
+    await waOrder(a.merchant, a.tebet, WA_DAY, 88_000);
+    await waOrder(a.merchant, a.rspi, WA_DAY, 12_500, "placed", "unpaid");
+    await order(a.merchant, a.tebet, WA_DAY, 999_999);
+    await waOrder(a.merchant, a.tebet, WA_DAY, 40_000, "pending_payment", "unpaid");
+    await waOrder(b.merchant, b.store, WA_DAY, 700_000);
+    // Stopped: a cancelled and an expired WhatsApp order, plus drafts with lines that were cancelled or expired that Jakarta day.
+    await waOrder(a.merchant, a.tebet, WA_DAY, 30_000, "cancelled");
+    await waOrder(a.merchant, a.tebet, WA_DAY, 30_000, "expired", "unpaid");
+    const lines = [{ dishId: a.kopi, quantity: 1 }];
+    await draft(a.merchant, a.tebet, "+6281200020001", "cancelled", lines, "2026-10-20T03:00:00Z"); // counted
+    await draft(a.merchant, a.rspi, "+6281200020002", "expired", lines, "2026-10-20T16:59:00Z"); // 23.59 WIB: counted
+    await draft(a.merchant, a.rspi, "+6281200020003", "expired", lines, "2026-10-20T17:00:00Z"); // 00.00 WIB next day: not
+    await draft(a.merchant, a.tebet, "+6281200020004", "cancelled", [], "2026-10-20T03:00:00Z"); // said hello only: not
+    await draft(a.merchant, a.tebet, "+6281200020005", "collecting", lines, "2026-10-20T03:00:00Z"); // still open: not
+    await draft(b.merchant, b.store, "+6281200020006", "cancelled", lines, "2026-10-20T03:00:00Z"); // another merchant: not
+    await waiting(a.merchant, a.tebet, "+6281200020007", "2026-10-20T04:00:00Z");
+    await waiting(a.merchant, a.rspi, "+6281200020008", "2026-10-20T05:00:00Z");
+    await waiting(a.merchant, a.rspi, "+6281200020009", "2026-10-19T05:00:00Z"); // wrote the day before: not
+    await waiting(b.merchant, b.store, "+6281200020010", "2026-10-20T05:00:00Z"); // another merchant: not
+    // 80 percent of the cycle: 4.000 of 5.000.
+    await sql`INSERT INTO wa_ai_quota (merchant_id, period_start, quota, used) VALUES (${a.merchant}, '2026-10-01', 5000, 4000)`.execute(db);
+
+    const facts = await loadSummaryFacts(db, a.merchant, WA_DAY, ENV.STUDIO_BASE_URL, AT);
+    expect(facts.waOrder).toEqual({ orders: 2, total: 100_500, stopped: 4, waiting: 2, quota: { percent: 80, used: 4000, limit: 5000 } });
+    const content = buildSummary(facts);
+    // Right after the sales line, in the PM's words, whole rupiah with dots.
+    expect(content.lines.slice(1, 5)).toEqual([
+      "Pesanan WhatsApp: 2 pesanan, Rp100.500.",
+      "Dibatalkan atau tidak dilanjutkan: 4.",
+      "Menunggu staf: 2 percakapan.",
+      "Kuota pesanan AI terpakai 80 persen (4.000 dari 5.000) bulan ini.",
+    ]);
+    expect(content.lines).toHaveLength(10);
+    // Nothing about the guest: not the name, not the number.
+    expect(content.body).not.toContain("Budi");
+    expect(content.body).not.toContain("81299988877");
+    expect(content.body).not.toContain("6281200020");
+    // The other merchant sees only its own: one order of 700.000, one stopped draft, one waiting.
+    const other = await loadSummaryFacts(db, b.merchant, WA_DAY, null, AT);
+    expect(other.waOrder).toEqual({ orders: 1, total: 700_000, stopped: 1, waiting: 1, quota: null });
+
+    // Under 80 percent the quota line goes; the next day (still this month, 80 percent) it is the only line.
+    await sql`UPDATE wa_ai_quota SET used = 3999 WHERE merchant_id = ${a.merchant}`.execute(db);
+    expect((await loadSummaryFacts(db, a.merchant, WA_DAY, null, AT)).waOrder?.quota).toBeNull();
+    await sql`UPDATE wa_ai_quota SET used = 5000 WHERE merchant_id = ${a.merchant}`.execute(db);
+    const out = buildSummary(await loadSummaryFacts(db, a.merchant, QUIET, null, new Date("2026-10-22T15:05:00Z")));
+    expect(out.lines).toHaveLength(7);
+    expect(out.lines[1]).toBe("Kuota pesanan AI terpakai 100 persen (5.000 dari 5.000) bulan ini.");
+    // A quota row of an earlier month counts as unused.
+    await sql`UPDATE wa_ai_quota SET period_start = '2026-09-01' WHERE merchant_id = ${a.merchant}`.execute(db);
+    expect((await loadSummaryFacts(db, a.merchant, QUIET, null, new Date("2026-10-22T15:05:00Z"))).waOrder?.quota).toBeNull();
+  });
+
 });
 
 describe("Kirim contoh: what a staff member is told about their own number (review of #344)", () => {

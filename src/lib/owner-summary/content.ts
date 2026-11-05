@@ -1,5 +1,7 @@
+import { formatRupiah } from "@/lib/printing/layout";
+
 /**
- * The daily summary's text (ADR-054): a header and exactly six lines, built from figures only, so the
+ * The daily summary's text (ADR-054): a header and six lines (up to four more after the sales line when the day had order-by-WhatsApp events, ORD2-07 d4), built from figures only, so the
  * Studio preview, the outbox row and the WhatsApp message are the same string. No model writes any
  * of it: every number below comes from `SummaryFacts`, and the "Saran" line is picked by fixed rules.
  * A cashier's name is never part of the facts, so it cannot reach the message.
@@ -49,6 +51,19 @@ export interface SummaryFacts {
    */
   waOrderAttention?: number;
   lowIngredients: { ingredient: string; store: string }[];
+  /**
+   * Order-by-WhatsApp figures of the date (ORD2-07 d4, PM text of 5 Nov 2026): orders that reached the till and were
+   * not cancelled with their integer-rupiah total, orders and drafts cancelled or not carried on, conversations
+   * waiting for staff, and the AI quota when 80 percent or more is used. Counts and amounts only: no guest name or
+   * number. Missing means nothing happened.
+   */
+  waOrder?: {
+    orders: number;
+    total: number;
+    stopped: number;
+    waiting: number;
+    quota: { percent: number; used: number; limit: number } | null;
+  };
   /*
    * Hook for #151 (profit and loss): when that report lands, add `netProfit: number | null` here, fill
    * it in loadSummaryFacts from the P&L of the same date, and put "laba bersih" on line 1. Not built
@@ -58,7 +73,10 @@ export interface SummaryFacts {
 
 export interface SummaryContent {
   header: string;
-  /** Always six, in this order: sales, stores, cancellations, shifts, stock and food cost, suggestion. */
+  /**
+   * Six in this order: sales, stores, cancellations, shifts, stock and food cost, suggestion. Order-by-WhatsApp
+   * lines (at most four, only for what happened) come right after the sales line.
+   */
   lines: string[];
   body: string;
 }
@@ -248,7 +266,32 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   const suggestion: Line = { text: advice.text, link: advice.waOrder ? studio : null, linkPriority: 0 };
 
   // A * in the merchant's name would end the header's bold early, so it is left out.
-  return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion], studio);
+  const header = `${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`;
+  const rest = [stores, cancels, shifts, stock, suggestion];
+  // The WhatsApp lines are extra: when the body would pass WhatsApp's limit even without links, the last of them go first.
+  const wa = waOrderLines(facts.waOrder);
+  for (let keep = wa.length; keep > 0; keep--) {
+    try {
+      return fit(header, [sales, ...wa.slice(0, keep), ...rest], studio);
+    } catch {
+      // Too long with this many: try one fewer.
+    }
+  }
+  return fit(header, [sales, ...rest], studio);
+}
+
+/** "12.500", whole numbers only. */
+const count = (n: number) => formatRupiah(n);
+
+/** The order-by-WhatsApp lines, each only for something that happened (ORD2-07 d4). Counts and rupiah, never a person. */
+function waOrderLines(wa: SummaryFacts["waOrder"]): Line[] {
+  if (!wa) return [];
+  const lines: string[] = [];
+  if (wa.orders > 0) lines.push(`Pesanan WhatsApp: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.`);
+  if (wa.stopped > 0) lines.push(`Dibatalkan atau tidak dilanjutkan: ${wa.stopped}.`);
+  if (wa.waiting > 0) lines.push(`Menunggu staf: ${wa.waiting} percakapan.`);
+  if (wa.quota) lines.push(`Kuota pesanan AI terpakai ${wa.quota.percent} persen (${count(wa.quota.used)} dari ${count(wa.quota.limit)}) bulan ini.`);
+  return lines.map((text) => ({ text, link: null, linkPriority: 0 }));
 }
 
 function cleanFacts(facts: SummaryFacts): SummaryFacts {
@@ -330,7 +373,9 @@ export function renderBody(header: string, lines: readonly string[], studio: str
 /** The header and lines by name, stored with each message. */
 export function summaryVariables(content: Pick<SummaryContent, "header" | "lines">): Record<string, string> {
   const values = [content.header, ...content.lines];
-  return Object.fromEntries(SUMMARY_TEMPLATE_VARIABLES.map((key, i) => [key, values[i] ?? ""]));
+  // The six fixed names always, and baris_7 and on for the order-by-WhatsApp lines a day may add.
+  const keys = [...SUMMARY_TEMPLATE_VARIABLES, ...values.slice(SUMMARY_TEMPLATE_VARIABLES.length).map((_, i) => `baris_${SUMMARY_TEMPLATE_VARIABLES.length + i}`)];
+  return Object.fromEntries(keys.map((key, i) => [key, values[i] ?? ""]));
 }
 
 /** The confirmation a new recipient gets first; the link opens a page with only the merchant's name. */
