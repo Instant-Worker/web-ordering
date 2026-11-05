@@ -298,7 +298,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Keputusan dan aturan produk**
 
-- Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
+- Owner 5 Nov (menggantikan keputusan 3 Nov): bawaan "Ajak siapa" bagi merchant yang belum memilih adalah nilai 4-5 saja; "Semua yang menilai" tetap ada dan kartu Studio menyebut larangan Google dalam satu kalimat. Risiko kebijakan Google diketahui dan diterima owner (ADR-094, amandemen 5 Nov). Pilihan yang sudah tersimpan tidak diubah.
+- (Lama) Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
 - Satu ajakan per pesanan, satu per tamu per cabang per 90 hari, hangus bila belum terkirim 24 jam setelah penilaian, batal bila BERHENTI. Teks tanpa hadiah, diskon, atau imbalan.
 - Penilaian rendah (1 sampai 3) tetap masuk "Perlu ditindak".
 

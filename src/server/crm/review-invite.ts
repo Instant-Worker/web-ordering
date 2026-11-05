@@ -28,8 +28,8 @@ export const REVIEW_LINK_MAX = 500;
 
 export const REVIEW_AUDIENCES = ["satisfied", "all"] as const;
 export type ReviewAudience = (typeof REVIEW_AUDIENCES)[number];
-/** Bawaan: semua yang menilai (keputusan owner 3 Nov 2026, ADR-094). "Nilai 4-5 saja" dipilih per merchant dan melanggar kebijakan Google bila memilih-milih. */
-export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "all";
+/** Bawaan untuk merchant yang belum memilih: nilai 4-5 saja (keputusan owner 5 Nov 2026, ADR-094, risiko kebijakan Google diketahui). Pilihan yang sudah tersimpan tidak diubah. */
+export const DEFAULT_REVIEW_AUDIENCE: ReviewAudience = "satisfied";
 
 export const REVIEW_LINK_ERROR = "Link ini bukan link ulasan Google. Salin dari Google Business Profile, bagian Minta ulasan.";
 export const REVIEW_NEEDS_LINK_ERROR = "Isi link ulasan Google satu cabang dulu, baru saklar bisa dinyalakan.";
