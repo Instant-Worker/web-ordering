@@ -542,17 +542,312 @@
   .crm-table .crm-hide-sm {
     display: none;
   }
-
-  .feedback-table .feedback-show-sm {
-    display: block;
-  }
-
-  .feedback-table td {
-    padding: 12px 6px;
-  }
 }
 
 /* ---------------------------------------------------------------- Guest feedback (ADR-041) */
+
+/* Penilaian tamu (#878, design f2-ulasan-hp and f2-ulasan-desk): the Ulasan Google card above the list on a phone, a column beside it on desktop. */
+.feedback-page {
+  display: grid;
+  gap: 16px;
+  align-items: start;
+}
+
+.feedback-main {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+@media (min-width: 1000px) {
+  .feedback-page {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+
+  .feedback-side {
+    order: 2;
+    position: sticky;
+    top: 16px;
+  }
+
+  .feedback-main {
+    order: 1;
+  }
+}
+
+.feedback-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.feedback-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crm .feedback-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  color: var(--crm-ink);
+  font: inherit;
+  text-decoration: none;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-line);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.crm .feedback-chip[aria-current="page"],
+.crm .feedback-chip[aria-pressed="true"] {
+  color: #fff;
+  background: var(--crm-ink);
+  border-color: var(--crm-ink);
+}
+
+.feedback-chip:focus-visible,
+.feedback-segment input:focus-visible + span,
+.feedback-link-box:focus-within {
+  outline: 3px solid var(--crm-accent);
+  outline-offset: 2px;
+}
+
+.feedback-more > summary {
+  display: list-item;
+  min-height: 48px;
+  line-height: 48px;
+  color: var(--crm-muted);
+  cursor: pointer;
+}
+
+.feedback-review-fields {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.feedback-review-fields p,
+.feedback-review-fields h2 {
+  margin: 0;
+}
+
+.feedback-review-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.feedback-review-switch {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.feedback-review-count {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 6px;
+  color: #fff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: var(--crm-warn);
+  border-radius: 999px;
+}
+
+.feedback-review .studio-switch {
+  min-height: 44px;
+}
+
+.feedback-link {
+  display: grid;
+  gap: 6px;
+  font-size: 0.88rem;
+}
+
+.feedback-link[hidden] {
+  display: none;
+}
+
+.feedback-link-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-line);
+  border-radius: 12px;
+}
+
+.feedback-link-box[data-state="saved"] {
+  border-color: var(--crm-good);
+}
+
+.feedback-link-box[data-state="bad"] {
+  border-color: var(--crm-bad);
+}
+
+.feedback-link-box input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  font: inherit;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.feedback-link-saved {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  color: var(--crm-good);
+  font-size: 0.85rem;
+}
+
+.feedback-link-error {
+  display: flex;
+  gap: 8px;
+  color: var(--crm-bad);
+  font-size: 0.88rem;
+}
+
+.feedback-link-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.feedback-link-hint {
+  font-size: 0.82rem;
+}
+
+.feedback-segment-set {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.feedback-segment-set legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: 0.88rem;
+}
+
+.feedback-segment {
+  display: flex;
+  padding: 4px;
+  background: var(--crm-soft);
+  border-radius: 12px;
+}
+
+.feedback-segment label {
+  position: relative;
+  display: flex;
+  flex: 1;
+}
+
+.feedback-segment input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+}
+
+.feedback-segment span {
+  display: grid;
+  flex: 1;
+  min-height: 44px;
+  place-items: center;
+  padding: 0 8px;
+  color: var(--crm-muted);
+  font-size: 0.9rem;
+  text-align: center;
+  border-radius: 9px;
+}
+
+.feedback-segment input:checked + span {
+  color: var(--crm-ink);
+  font-weight: 600;
+  background: var(--crm-surface);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+}
+
+.feedback-message {
+  display: grid;
+  gap: 8px;
+}
+
+.feedback-bubble {
+  position: relative;
+  padding: 10px 12px 22px;
+  background: var(--crm-warm-soft);
+  border-radius: 12px;
+}
+
+.feedback-bubble p {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.feedback-bubble-stop {
+  margin-top: 6px;
+  color: var(--crm-muted);
+}
+
+.feedback-bubble-time {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
+  color: var(--crm-muted);
+  font-size: 0.75rem;
+}
+
+.feedback-test {
+  display: grid;
+  gap: 4px;
+}
+
+.feedback-test .admin-button {
+  width: 100%;
+}
+
+/* The list: a table on desktop, a card per rating on a phone. */
+.feedback-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-line);
+  border-radius: var(--crm-radius);
+}
+
+.feedback-table th {
+  padding: 10px 12px;
+  color: var(--crm-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+}
+
+.feedback-table td {
+  padding: 12px;
+  vertical-align: top;
+  border-top: 1px solid var(--crm-line);
+}
 
 .feedback-stars-text {
   font-size: 1rem;
@@ -561,7 +856,7 @@
 }
 
 .feedback-stars-text[data-tone="good"] {
-  color: var(--crm-good);
+  color: var(--crm-warm);
 }
 
 .feedback-stars-text[data-tone="warn"] {
@@ -570,10 +865,6 @@
 
 .feedback-stars-text[data-tone="bad"] {
   color: var(--crm-bad);
-}
-
-.feedback-table td {
-  vertical-align: top;
 }
 
 .feedback-comment {
@@ -612,8 +903,68 @@
   font-size: 0.9rem;
 }
 
-.feedback-show-sm {
+.feedback-invite-label {
   display: none;
+  margin-right: 8px;
+  color: var(--crm-muted);
+  font-size: 0.85rem;
+}
+
+@media (max-width: 999px) {
+  .feedback-table,
+  .feedback-table tbody {
+    display: block;
+    background: none;
+    border: 0;
+  }
+
+  .feedback-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .feedback-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px 12px;
+    margin-bottom: 10px;
+    padding: 12px 14px;
+    background: var(--crm-surface);
+    border: 1px solid var(--crm-line);
+    border-radius: var(--crm-radius);
+  }
+
+  .feedback-table td {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
+
+  .feedback-guest {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .feedback-rating {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .feedback-comment {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .feedback-invite {
+    grid-column: 1 / -1;
+  }
+
+  .feedback-invite-label {
+    display: inline;
+  }
 }
 
 .crm-ring {

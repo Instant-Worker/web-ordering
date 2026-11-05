@@ -55,9 +55,11 @@ export const gallerySpring = { stiffness: 260, damping: 28, mass: 1, duration: 4
 
 /**
  * A spring's step response as a CSS/WAAPI `linear()` easing, because Web Animations has no spring.
- * Underdamped or critically damped; starts at 0 and ends at exactly 1.
+ * Underdamped or critically damped; starts at 0 and ends at exactly 1. `steps` is rounded and kept
+ * between 2 and 120, so a bad value cannot yield a curve with no points or a huge string.
  */
 export function springEasing({ stiffness, damping, mass, duration }: { stiffness: number; damping: number; mass: number; duration: number }, steps = 24) {
+  steps = Number.isFinite(steps) ? Math.min(120, Math.max(2, Math.round(steps))) : 24;
   const omega = Math.sqrt(stiffness / mass);
   const zeta = damping / (2 * Math.sqrt(stiffness * mass));
   const at = (ms: number) => {

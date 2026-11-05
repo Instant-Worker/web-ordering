@@ -53,7 +53,7 @@ Servana Order v2 (ORD2-12, `order_ui_version`, ADR-095) has its own set from Fig
 | `spring.gallery` | `gallerySpring`, `gallerySpringEasing` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
 | `distance.step` | `distanceV2.step` | 24 px: a step slides this far while it fades |
 | error shake | `motionV2.shakeDuration`, `shakeCount`, `distanceV2.shake` | 200 ms, 2 times, 4 px |
-| `motion.reduced` | `motionV2.reducedFade` | Every transition becomes a 120 ms linear fade with no movement; dish animations hold their still frame from the start; no shake. The global rule in `motion.css` still applies to classic. |
+| `motion.reduced` | `motionV2.reducedFade` | Every transition becomes a 120 ms linear fade with no movement; dish animations hold their still frame from the start; no shake. Not applied yet: `reducedFade` is only a token, and the v2 screens apply it as they are built (ORD2-12 parts b to e); until then `motion.css` turns v2 motion into an instant change like classic. |
 
 The design's `slow`, `travel`, `ambient` and `stagger` are the existing tokens; v2 reuses them.
 

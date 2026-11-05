@@ -106,6 +106,17 @@ describe("motion tokens", () => {
     expect(Math.abs(points.at(-2)! - 1)).toBeLessThan(0.02);
   });
 
+  it("keeps the spring curve to a sane number of points", () => {
+    const count = (steps: number) => springEasing(gallerySpring, steps).split(", ").length;
+    expect(count(24)).toBe(25);
+    expect(count(0)).toBe(3);
+    expect(count(-5)).toBe(3);
+    expect(count(1e9)).toBe(121);
+    expect(count(7.6)).toBe(9);
+    expect(count(Number.NaN)).toBe(25);
+    expect(springEasing(gallerySpring, 0)).toMatch(/^linear\(0\.000, [\d.]+, 1\)$/);
+  });
+
   it("finds a raw duration or curve in a motion declaration", () => {
     expect(untokenizedMotion(".a { transition: opacity 200ms ease; }")).toHaveLength(1);
     expect(untokenizedMotion(".a { animation: spin 1.2s linear infinite; }")).toHaveLength(1);
