@@ -1,3 +1,4 @@
+import { pickCapacity } from "@/lib/menu/selection-rule";
 import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import type { ModifierGroup, ModifierOption } from "@/types/ordering";
 
@@ -24,14 +25,16 @@ export interface TreeOptionRow {
   name_en: string | null;
   /** The option's dish on the store's channel; false hides the option. */
   is_available: boolean | null;
+  /** Out of stock at this store (`stockSoldOut`); the server refuses such an option with 409, so the guest menu leaves it out. */
+  sold_out?: boolean;
+  /** The still photo of the option's dish, when the guest menu asks for photos; never an animation (PM C2.5). */
+  image?: string | null;
   /** The option's price on this store and channel, overrides applied. */
   priceDelta: number;
   /** Studio's "Langsung terpilih" (#447). */
   is_default?: boolean;
   /** Studio's "Boleh diambil berapa kali": how many one unit of the parent may take (#447). */
   max_qty?: number;
-  /** The option dish's cover photo as a still frame; read only for a merchant on UI v2 (ORD2-12d). */
-  imageSrc?: string;
 }
 
 export interface TreeRows {
@@ -43,7 +46,7 @@ export interface TreeRows {
 
 /**
  * The groups of `dishId`, with each option's own groups below it, down to `maxDepth` levels. `complete`
- * is false when a required group cannot be filled: too few options left, or a required group deeper
+ * is false when a required group cannot be filled: too little capacity left (see below), or a required group deeper
  * than `maxDepth`. Such an option is left out of its group, so the level above decides, the way a
  * required level-1 group with too few options marks the dish sold out.
  */
@@ -56,7 +59,7 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
   for (const row of groupRows) {
     const modifierOptions: ModifierOption[] = [];
     for (const option of rows.optionsByGroup.get(row.id) ?? []) {
-      if (option.is_available === false) continue;
+      if (option.is_available === false || option.sold_out) continue;
       const below = buildModifierTree(option.child_dish_id, rows, maxDepth, level + 1);
       if (!below.complete) continue;
       const maxQty = Math.min(option.max_qty ?? 1, GUEST_OPTION_QTY_MAX);
@@ -66,12 +69,13 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
         nameEn: option.name_en ?? undefined,
         priceDeltaRupiah: option.priceDelta,
         ...(maxQty > 1 ? { maxQty } : {}),
+        ...(option.image ? { images: [option.image] } : {}),
         ...(option.is_default ? { isDefault: true as const } : {}),
-        ...(option.imageSrc ? { imageSrc: option.imageSrc } : {}),
         ...(below.groups.length ? { modifierGroups: below.groups } : {}),
       });
     }
-    if (modifierOptions.length < row.min_select) complete = false;
+    // The group's min counts units, as the server does (buildOrderLines): one option taken up to 3 times fills "pilih 3".
+    if (pickCapacity(modifierOptions) < row.min_select) complete = false;
     // A group with nothing left to pick is not shown: below level 1 always, and at level 1 when it is
     // optional (#543). A required one stays at level 1, so the dish reads Habis and Studio can name
     // the group (#449, shortRequiredGroups).

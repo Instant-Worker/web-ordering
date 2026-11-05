@@ -18,7 +18,7 @@ vi.mock("next/image", () => ({
 }));
 
 const { PreviewArtwork, MAX_ACTIVE_ANIMATIONS, stillAfterMs } = await import("@/components/ordering/PreviewArtwork");
-const { motionDuration } = await import("@/lib/motion");
+const { motionDuration, motionV2 } = await import("@/lib/motion");
 
 type Watcher = { callback: IntersectionObserverCallback; target: Element };
 const watchers: Watcher[] = [];
@@ -125,6 +125,17 @@ describe("animated dish photo", () => {
     expect(clips()).toHaveLength(0);
     // It does not start over while it stays on screen.
     act(() => void vi.advanceTimersByTime(20_000));
+    expect(clips()).toHaveLength(0);
+  });
+
+  it("crossfades back over the shared-photo token (420 ms) on UI v2, and 320 ms in classic", () => {
+    expect(motionV2.shared).toBe(420);
+    act(() => root.render(createElement("div", { "data-order-ui": "v2" }, createElement(PreviewArtwork, { menuItem: item(1000), variant: "hero", playAnimation: true }))));
+    act(() => void vi.advanceTimersByTime(20));
+    play();
+    for (const step of [3000, motionDuration.emphasis]) act(() => void vi.advanceTimersByTime(step));
+    expect(clips()).toHaveLength(1);
+    act(() => void vi.advanceTimersByTime(motionV2.shared - motionDuration.emphasis));
     expect(clips()).toHaveLength(0);
   });
 

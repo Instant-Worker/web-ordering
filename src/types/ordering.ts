@@ -169,13 +169,10 @@ export interface ModifierOption {
   priceDeltaRupiah: number;
   /** How many times one portion may take the option (Studio's "Boleh diambil berapa kali"); absent means once (#447). */
   maxQty?: number;
+  /** The still photo of the option's dish (its primary photo), when it has one. Absent means none (ORD-13). */
+  images?: string[];
   /** Picked when the dish's sheet opens (Studio's "Langsung terpilih"); absent means not (#447). */
   isDefault?: true;
-  /**
-   * The option dish's cover photo as a still frame, even when the dish has an animation. Sent only to a
-   * merchant on UI v2, which shows it beside the option (ORD2-12d); absent when the dish has no photo.
-   */
-  imageSrc?: string;
   /**
    * The groups of the option's own dish (level 2 and deeper), shown under the option once it is picked.
    * Absent when there are none. The server sends them only as deep as a guest order may go (#364).

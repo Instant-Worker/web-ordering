@@ -14,7 +14,7 @@ export const SHEET_LEVELS = 3;
 export type OptionLayout = "tiles" | "rows-photo" | "rows";
 
 export function optionLayout(group: Pick<ModifierGroup, "modifierOptions">): OptionLayout {
-  const withPhoto = group.modifierOptions.filter((option) => option.imageSrc).length;
+  const withPhoto = group.modifierOptions.filter((option) => option.images?.[0]).length;
   if (withPhoto === 0) return "rows";
   return withPhoto === group.modifierOptions.length ? "tiles" : "rows-photo";
 }

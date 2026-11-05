@@ -816,45 +816,60 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     }
   });
 
-  it("sends an option's cover photo, as a still frame, only to a merchant on UI v2 (ORD2-12d)", async () => {
-    const paket = await dish("Paket Foto", 30000);
-    const bakso = await dish("Bakso Foto", 0, { kind: "modifier" });
-    const tahu = await dish("Tahu Foto", 0, { kind: "modifier" });
-    const telur = await dish("Telur Foto", 0, { kind: "modifier" });
-    const mie = await dish("Mie Foto", 0, { kind: "modifier" });
+  it("leaves out an option that is out of stock here, and gives an option its dish's still photo in one query (ORD-13)", async () => {
+    const paket = await dish("Paket Stok", 30000);
+    const telur = await dish("Telur Stok", 0, { kind: "modifier", track_stock: true });
+    const keju = await dish("Keju Stok", 0, { kind: "modifier", track_stock: true });
+    const nori = await dish("Nori Stok", 0, { kind: "modifier" });
+    // Tracked but never given a stock row: reads as none on hand, as for a dish, so it is not offered anywhere.
+    const wijen = await dish("Wijen Stok", 0, { kind: "modifier", track_stock: true });
     await db.insertInto("category_dishes").values({ category_id: ids.food, dish_id: paket, sort_order: 60 }).execute();
     const group = await db
       .insertInto("customization_groups")
-      .values({ merchant_id: merchantId, parent_dish_id: paket, name: "Isi", min_select: 1, max_select: 2 })
+      .values({ merchant_id: merchantId, parent_dish_id: paket, name: "Tambahan", min_select: 0, max_select: 3 })
       .returning("id")
       .executeTakeFirstOrThrow();
     const options = await db
       .insertInto("customization_options")
-      .values([bakso, tahu, telur, mie].map((child, index) => ({ merchant_id: merchantId, group_id: group.id, child_dish_id: child, price_delta: 0, sort_order: index })))
+      .values([
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: telur, price_delta: 3000, sort_order: 0 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: keju, price_delta: 4000, sort_order: 1 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: nori, price_delta: 1000, sort_order: 2 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: wijen, price_delta: 500, sort_order: 3 },
+      ])
       .returning("id")
+      .execute();
+    // Telur: tracked, none left, sells out by itself. Keju: tracked and in stock here, none at the other store.
+    await db
+      .insertInto("store_stock")
+      .values([
+        { store_id: storeId, dish_id: telur, qty_on_hand: 0, auto_sold_out: true },
+        { store_id: storeId, dish_id: keju, qty_on_hand: 5, auto_sold_out: true },
+        { store_id: otherStoreId, dish_id: keju, qty_on_hand: 0, auto_sold_out: true },
+      ])
       .execute();
     await db
       .insertInto("dish_images")
       .values([
-        { dish_id: bakso, url: "/img/bakso.webp", is_primary: true },
-        // An animated cover goes as its still frame; one without a stored still has no photo, it is not played.
-        { dish_id: tahu, url: "/img/tahu.webp", is_primary: true, is_animated: true, still_url: "/img/tahu-still.webp", duration_ms: 1500 },
-        { dish_id: telur, url: "/img/telur.webp", is_primary: true, is_animated: true },
-        // Only a cover counts.
-        { dish_id: mie, url: "/img/mie.webp", is_primary: false },
+        { dish_id: nori, url: "/media/nori.webp", is_primary: true, is_animated: true, still_url: "/media/nori-still.webp" },
+        { dish_id: keju, url: "/media/keju.webp", is_primary: true },
+        { dish_id: telur, url: "/media/telur-2.webp", is_primary: false },
       ])
       .execute();
-    const photos = async () => {
-      const item = (await loadMenuSnapshot(db, merchantId, storeId, "dine_in")).menuItems.find((i) => i.id === paket)!;
-      return item.modifierGroups[0].modifierOptions.map((o) => [o.name, o.imageSrc]);
-    };
     try {
-      expect(await photos()).toEqual([["Bakso Foto", undefined], ["Tahu Foto", undefined], ["Telur Foto", undefined], ["Mie Foto", undefined]]);
-      await db.updateTable("merchant_settings").set({ order_ui_version: "v2" }).where("merchant_id", "=", merchantId).execute();
-      expect(await photos()).toEqual([["Bakso Foto", "/img/bakso.webp"], ["Tahu Foto", "/img/tahu-still.webp"], ["Telur Foto", undefined], ["Mie Foto", undefined]]);
+      const names = async (store: string) =>
+        (await loadMenuSnapshot(db, merchantId, store, "dine_in")).menuItems.find((i) => i.id === paket)!.modifierGroups[0].modifierOptions;
+      const here = await names(storeId);
+      expect(here.map((o) => o.name)).toEqual(["Keju Stok", "Nori Stok"]);
+      expect(here.map((o) => o.images)).toEqual([["/media/keju.webp"], ["/media/nori-still.webp"]]);
+      expect((await names(otherStoreId)).map((o) => o.name)).toEqual(["Nori Stok"]);
+
+      // Studio's preview has no store, so no stock: all four stay.
+      const base = await loadModifierRows(db, merchantId, [paket], null);
+      expect(base.optionsByGroup.get(group.id)!.map((o) => o.sold_out)).toEqual([false, false, false, false]);
     } finally {
-      await db.updateTable("merchant_settings").set({ order_ui_version: "classic" }).where("merchant_id", "=", merchantId).execute();
-      await db.deleteFrom("dish_images").where("dish_id", "in", [bakso, tahu, telur, mie]).execute();
+      await db.deleteFrom("dish_images").where("dish_id", "in", [nori, keju, telur]).execute();
+      await db.deleteFrom("store_stock").where("dish_id", "in", [telur, keju]).execute();
       await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
       await db.deleteFrom("customization_groups").where("id", "=", group.id).execute();
       await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();

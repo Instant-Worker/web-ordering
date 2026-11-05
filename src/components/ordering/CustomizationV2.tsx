@@ -244,11 +244,11 @@ function Fold({ open, label, children }: { open: boolean; label?: string; childr
 
 function OptionMedia({ option, large = false }: { option: ModifierOption; large?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const photo = option.imageSrc && !failed;
+  const photo = option.images?.[0] && !failed;
   return (
     <span className={large ? "v2-media v2-media--large" : "v2-media"} aria-hidden="true">
       {photo ? (
-        <Image src={option.imageSrc!} alt="" fill sizes={large ? "(min-width: 620px) 280px, 46vw" : "48px"} unoptimized onError={() => setFailed(true)} />
+        <Image src={option.images![0]} alt="" fill sizes={large ? "(min-width: 620px) 280px, 46vw" : "48px"} unoptimized onError={() => setFailed(true)} />
       ) : (
         <span className="v2-media__initial">{initialOf(option.name)}</span>
       )}

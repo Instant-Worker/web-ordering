@@ -29,7 +29,7 @@ const lauk = group("lauk", 1, 1, [option("ayam", { modifierGroups: [potongan] })
 
 describe("how a group's options are drawn", () => {
   it("draws tiles when every option has a photo, rows with a photo slot when some do, plain rows when none", () => {
-    const photo = (id: string) => option(id, { imageSrc: `/${id}.webp` });
+    const photo = (id: string) => option(id, { images: [`/${id}.webp`] });
     expect(optionLayout(group("g", 0, 1, [photo("a"), photo("b")]))).toBe("tiles");
     expect(optionLayout(group("g", 0, 1, [photo("a"), option("b")]))).toBe("rows-photo");
     expect(optionLayout(group("g", 0, 1, [option("a"), option("b")]))).toBe("rows");

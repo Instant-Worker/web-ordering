@@ -144,7 +144,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("shows a photo tile for every option when all have a photo, and a letter for the one that has none", async () => {
-    const photo = (id: string) => option(id, { imageSrc: `/${id}.webp` });
+    const photo = (id: string) => option(id, { images: [`/${id}.webp`] });
     await render([group("Isi", 0, 2, [photo("Bakso"), photo("Tahu")]), group("Tambah", 0, 2, [photo("Telur"), option("Mie")]), group("Polos", 0, 2, [option("Satu"), option("Dua")])], "v2");
     const [tiles, mixed, plain] = [...host.querySelectorAll(".v2-group")];
     expect(tiles.querySelectorAll(".v2-tile")).toHaveLength(2);
@@ -159,7 +159,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("fills a failed photo with the letter", async () => {
-    await render([group("Isi", 0, 2, [option("Bakso", { imageSrc: "/rusak.webp" }), option("Tahu", { imageSrc: "/tahu.webp" })])], "v2");
+    await render([group("Isi", 0, 2, [option("Bakso", { images: ["/rusak.webp"] }), option("Tahu", { images: ["/tahu.webp"] })])], "v2");
     await act(async () => host.querySelector("img")!.dispatchEvent(new Event("error")));
     expect(host.querySelectorAll("img")).toHaveLength(1);
     expect(host.querySelector(".v2-media__initial")?.textContent).toBe("B");
