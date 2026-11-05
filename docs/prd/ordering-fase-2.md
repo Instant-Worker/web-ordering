@@ -389,8 +389,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian a dan b |
-| Progres kode | Belum | Migrasi indikatif 0133 (izin baru). Jalur berisiko: auth dan izin. |
+| Status keseluruhan | Berjalan | Rencana di PR (docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c sudah di main. |
+| Progres kode | Belum | Migrasi 0134 (izin baru `wa_order.manage`), hanya di d1. Jalur berisiko: auth dan izin. |
 | Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -400,7 +400,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Keputusan dan aturan produk**
 
-- Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin.
+- Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin. Nama izin: `wa_order.manage` (satu izin untuk pengaturan, nomor staf, dan kuota; reset kuota hanya admin platform).
 - Tangkapan layar 390 px wajib di PR.
 
 **Risiko**
@@ -409,11 +409,11 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
-- Nama izin baru.
+- Cabang bawaan di pengaturan (rencana induk) tidak dibangun di (d): percakapan memilih cabang dari kode toko; perlu keputusan PM ordering.
 
 **Langkah berikutnya**
 
-- Mulai setelah bagian b.
+- d1: migrasi 0134, layanan pengaturan, halaman Studio.
 
 **Pemilik.** Engineering; desainer.
 
