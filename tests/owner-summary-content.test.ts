@@ -311,17 +311,33 @@ describe("daily summary content", () => {
     }
   });
 
-  it("keeps the WhatsApp lines inside WhatsApp's limit by dropping the last of them first, and names every line in the variables", () => {
+  it("drops the WhatsApp lines in a fixed order when the body is too long: the quota first, \"Menunggu staf\" last (ORD2-07 d4)", () => {
     const wa = { orders: 3, total: 1_250_500, stopped: 2, waiting: 1, quota: { percent: 85, used: 4250, limit: 5000 } };
-    const long = nostroDay({
-      waOrder: wa,
-      merchantName: "N".repeat(40),
-      soldOut: Array.from({ length: 2 }, (_, i) => ({ dish: `Hidangan ${"x".repeat(90)} ${i}`, store: "T".repeat(60) })),
-      lowIngredients: [{ ingredient: "I".repeat(80), store: "R".repeat(60) }],
-    });
-    const content = buildSummary(long);
-    expect(content.body.length).toBeLessThanOrEqual(MAX_BODY);
-    expect(content.lines.slice(1, 5).filter((l) => /WhatsApp|persen|staf|dilanjutkan/.test(l)).length).toBeLessThanOrEqual(4);
+    const shape = (pad: number) => {
+      const content = buildSummary(nostroDay({ waOrder: wa, soldOut: [{ dish: "H".repeat(pad), store: "Nostro Tebet" }] }));
+      expect(content.body.length).toBeLessThanOrEqual(MAX_BODY);
+      return content.lines.filter((l) => /^(Pesanan WhatsApp masuk|Dibatalkan atau tidak|Menunggu staf|Kuota pesanan)/.test(l)).map((l) => l.split(":")[0].split(" ")[0]);
+    };
+    const seen = new Set<string>();
+    for (let pad = 0; pad <= 600; pad += 5) {
+      // Past this the six lines alone are too long, which is not what this test is about.
+      try {
+        buildSummary(nostroDay({ soldOut: [{ dish: "H".repeat(pad), store: "Nostro Tebet" }] }));
+      } catch {
+        break;
+      }
+      const kept = shape(pad);
+      seen.add(kept.join("|"));
+      // Whatever is left keeps "Menunggu staf" while any other line is kept.
+      if (kept.length > 0) expect(kept).toContain("Menunggu");
+    }
+    // Every step of the order shows up: all four, three without the quota, two, only the waiting, none.
+    expect([...seen].map((k) => (k ? k.split("|").length : 0)).sort()).toEqual(expect.arrayContaining([0, 1, 2, 3, 4]));
+    expect(seen.has("Menunggu")).toBe(true);
+  });
+
+  it("names every line in the variables, with extra lines as baris_7 and on", () => {
+    const wa = { orders: 3, total: 1_250_500, stopped: 2, waiting: 1, quota: { percent: 85, used: 4250, limit: 5000 } };
     const vars = summaryVariables(buildSummary(nostroDay({ waOrder: wa })));
     expect(Object.keys(vars)).toEqual(["judul", "baris_1", "baris_2", "baris_3", "baris_4", "baris_5", "baris_6", "baris_7", "baris_8", "baris_9", "baris_10"]);
     expect(Object.keys(summaryVariables(buildSummary(nostroDay())))).toHaveLength(7);

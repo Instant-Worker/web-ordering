@@ -24,6 +24,21 @@
   --motion-ambient: 1600ms;
   --motion-stagger: 40ms;
 
+  /*
+   * Servana Order v2 (ORD2-12, Figcraft board 12a). Separate from the tokens above, so the classic UI keeps
+   * its timings. Curves: --ease-enter is the design's "out", --ease-travel its "inOut".
+   */
+  --motion-v2-instant: 100ms;
+  --motion-v2-quick: 220ms;
+  --motion-v2-base: 280ms;
+  --motion-v2-card-detail: 300ms;
+  --motion-v2-shared: 420ms;
+  --motion-v2-amount: 300ms;
+  --motion-v2-reduced-fade: 120ms;
+  --motion-v2-shake: 200ms;
+  --distance-v2-step: 24px;
+  --distance-v2-shake: 4px;
+
   /* State changes in place. */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   /* Things arriving: quick start, soft landing. */

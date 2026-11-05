@@ -8,7 +8,7 @@ import type { DB } from "@/server/db/types";
 
 vi.mock("server-only", () => ({}));
 
-const { pickLanding, loadGuestLayout } = await import("@/server/order/landing");
+const { pickLanding, loadGuestLayout, toOrderUiVersion } = await import("@/server/order/landing");
 const { entryLanding, loadOrderPage } = await import("@/server/order/menu");
 
 describe("where a guest link lands", () => {
@@ -32,6 +32,13 @@ describe("where a guest link lands", () => {
   it("always sends a table QR, and a store just picked in the picker, straight to the menu", () => {
     expect(pickLanding({ request: table, viaPicker: false, landing: "welcome" })).toBe("menu");
     expect(pickLanding({ request: chosen, viaPicker: true, landing: "welcome" })).toBe("menu");
+  });
+});
+
+describe("which guest UI a merchant runs", () => {
+  it("is classic unless the stored value is exactly v2", () => {
+    expect(toOrderUiVersion("v2")).toBe("v2");
+    for (const value of ["classic", "V2", "v3", "", null, undefined, 2]) expect(toOrderUiVersion(value)).toBe("classic");
   });
 });
 
@@ -76,7 +83,7 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
     await db
       .insertInto("merchant_settings")
       .values([
-        { merchant_id: nostro, guest_landing: "welcome", back_url: "https://nostro.co.id" },
+        { merchant_id: nostro, guest_landing: "welcome", back_url: "https://nostro.co.id", order_ui_version: "v2" },
         { merchant_id: lain, back_url: "https://warunglain.id" },
       ])
       .execute();
@@ -112,16 +119,33 @@ describe.skipIf(!testDatabaseUrl)("guest page layout against PostgreSQL", () => 
   });
 
   it("reads the store's own value over the merchant's, and the merchant's before a store is picked", async () => {
-    expect(await loadGuestLayout(db, nostro, tebet)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
-    expect(await loadGuestLayout(db, nostro, bintaro)).toEqual({ landing: "menu", backUrl: "https://nostro.co.id/bintaro" });
-    expect(await loadGuestLayout(db, nostro, null)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
+    expect(await loadGuestLayout(db, nostro, tebet)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/", uiVersion: "v2" });
+    expect(await loadGuestLayout(db, nostro, bintaro)).toEqual({ landing: "menu", backUrl: "https://nostro.co.id/bintaro", uiVersion: "v2" });
+    expect(await loadGuestLayout(db, nostro, null)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/", uiVersion: "v2" });
   });
 
   it("never reads another merchant's store or settings", async () => {
     // Nostro asking for the other merchant's store gets its own defaults, not that store's "menu" and link.
-    expect(await loadGuestLayout(db, nostro, lainStore)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/" });
-    expect(await loadGuestLayout(db, lain, bintaro)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/" });
-    expect(await loadGuestLayout(db, lain, lainStore)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/toko" });
+    expect(await loadGuestLayout(db, nostro, lainStore)).toEqual({ landing: "welcome", backUrl: "https://nostro.co.id/", uiVersion: "v2" });
+    expect(await loadGuestLayout(db, lain, bintaro)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/", uiVersion: "classic" });
+    expect(await loadGuestLayout(db, lain, lainStore)).toEqual({ landing: "menu", backUrl: "https://warunglain.id/toko", uiVersion: "classic" });
+  });
+
+  it("defaults to classic, runs v2 only when set, and reads only the asked merchant's value", async () => {
+    // Nostro was set to v2 above; Warung Lain never was, so it keeps the column default.
+    expect((await loadGuestLayout(db, nostro, tebet)).uiVersion).toBe("v2");
+    expect((await loadGuestLayout(db, lain, lainStore)).uiVersion).toBe("classic");
+    expect((await loadGuestLayout(db, nostro, lainStore)).uiVersion).toBe("v2");
+    expect((await loadGuestLayout(db, lain, tebet)).uiVersion).toBe("classic");
+    // Every store link of one merchant shares one UI, and so does the brand link before a store is picked.
+    expect((await loadOrderPage(db, "nostro", { kind: "chosen", storeCode: "TBT" }))?.uiVersion).toBe("v2");
+    expect((await loadOrderPage(db, "nostro", { kind: "chosen", storeCode: "BTR" }))?.uiVersion).toBe("v2");
+    expect((await loadOrderPage(db, "nostro", { kind: "none" }))?.uiVersion).toBe("v2");
+    expect((await loadOrderPage(db, "warung-lain", { kind: "none" }))?.uiVersion).toBe("classic");
+    // The database refuses any other value.
+    await expect(
+      db.updateTable("merchant_settings").set({ order_ui_version: "v3" }).where("merchant_id", "=", lain).execute(),
+    ).rejects.toThrow(/order_ui_version_check/);
   });
 
   it("decides each link of a merchant from the store it opens", async () => {

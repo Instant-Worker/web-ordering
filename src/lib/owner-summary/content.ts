@@ -268,30 +268,33 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
   // A * in the merchant's name would end the header's bold early, so it is left out.
   const header = `${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`;
   const rest = [stores, cancels, shifts, stock, suggestion];
-  // The WhatsApp lines are extra: when the body would pass WhatsApp's limit even without links, the last of them go first.
+  // The WhatsApp lines are extra: when the body would pass WhatsApp's limit even without links, they go in WA_DROP_ORDER,
+  // so "Menunggu staf" (guests who need people) is the last to go.
   const wa = waOrderLines(facts.waOrder);
-  for (let keep = wa.length; keep > 0; keep--) {
+  const dropped = new Set<string>();
+  for (let step = 0; step < WA_DROP_ORDER.length; step++) {
     try {
-      return fit(header, [sales, ...wa.slice(0, keep), ...rest], studio);
+      return fit(header, [sales, ...wa.filter((l) => !dropped.has(l.key)), ...rest], studio);
     } catch {
-      // Too long with this many: try one fewer.
+      // Too long: drop the next one.
     }
+    dropped.add(WA_DROP_ORDER[step]);
   }
   return fit(header, [sales, ...rest], studio);
 }
 
-/** "12.500", whole numbers only. */
-const count = (n: number) => formatRupiah(n);
+/** Which order-by-WhatsApp line goes first when the body is too long: the quota, then the cancelled, then the orders, then the waiting. */
+const WA_DROP_ORDER = ["quota", "stopped", "orders", "waiting"] as const;
 
 /** The order-by-WhatsApp lines, each only for something that happened (ORD2-07 d4). Counts and rupiah, never a person. */
-function waOrderLines(wa: SummaryFacts["waOrder"]): Line[] {
+function waOrderLines(wa: SummaryFacts["waOrder"]): (Line & { key: (typeof WA_DROP_ORDER)[number] })[] {
   if (!wa) return [];
-  const lines: string[] = [];
-  if (wa.orders > 0) lines.push(`Pesanan WhatsApp masuk: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.`);
-  if (wa.stopped > 0) lines.push(`Dibatalkan atau tidak dilanjutkan: ${wa.stopped}.`);
-  if (wa.waiting > 0) lines.push(`Menunggu staf: ${wa.waiting} percakapan.`);
-  if (wa.quota) lines.push(`Kuota pesanan AI terpakai ${wa.quota.percent} persen (${count(wa.quota.used)} dari ${count(wa.quota.limit)}) bulan ini.`);
-  return lines.map((text) => ({ text, link: null, linkPriority: 0 }));
+  const lines: { key: (typeof WA_DROP_ORDER)[number]; text: string }[] = [];
+  if (wa.orders > 0) lines.push({ key: "orders", text: `Pesanan WhatsApp masuk: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.` });
+  if (wa.stopped > 0) lines.push({ key: "stopped", text: `Dibatalkan atau tidak dilanjutkan: ${wa.stopped}.` });
+  if (wa.waiting > 0) lines.push({ key: "waiting", text: `Menunggu staf: ${wa.waiting} percakapan.` });
+  if (wa.quota) lines.push({ key: "quota", text: `Kuota pesanan AI terpakai ${wa.quota.percent} persen (${formatRupiah(wa.quota.used)} dari ${formatRupiah(wa.quota.limit)}) bulan ini.` });
+  return lines.map((l) => ({ ...l, link: null, linkPriority: 0 }));
 }
 
 function cleanFacts(facts: SummaryFacts): SummaryFacts {
