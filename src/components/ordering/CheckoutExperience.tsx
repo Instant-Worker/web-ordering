@@ -421,6 +421,11 @@ function ServerCheckout({
       return;
     }
     if (result.error.code === "invalid_input" && result.error.details?.field === "buzzerNumber") {
+      // The store switched the number on after this page loaded: there is no field to fix it in, so the page says to reload.
+      if (!buzzerRules) {
+        setFailure({ code: "buzzer_reload", message: "" });
+        return;
+      }
       setBuzzerError(buzzer.trim() ? copy.buzzerRangeMsg(buzzerRules?.max ?? 99) : copy.buzzerRequiredMsg);
       document.getElementById("checkout-buzzer")?.focus();
       return;

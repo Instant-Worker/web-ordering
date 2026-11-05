@@ -349,6 +349,7 @@ const id = {
     rate_limited: "Sedang banyak pesanan masuk. Coba lagi sebentar lagi.",
     voucher_unavailable: "Voucher ini tidak bisa dipakai untuk pesanan ini. Hapus voucher atau cek totalnya lagi.",
     network: "Koneksi terputus. Pesanan belum pasti terkirim. Tekan kirim lagi, pesanan tidak akan dobel.",
+    buzzer_reload: "Toko baru meminta nomor buzzer. Muat ulang halaman ini, lalu isi nomornya.",
     other: "Pesanan belum terkirim. Coba lagi.",
   },
   // The Counter receipt page behind a WhatsApp receipt link (#402).
@@ -958,6 +959,7 @@ const en: OrderingCopy = {
     rate_limited: "Lots of orders are coming in right now. Try again in a moment.",
     voucher_unavailable: "This voucher can't be used on this order. Remove it or check the total again.",
     network: "The connection dropped, so we can't tell if the order went through. Tap send again; it won't be ordered twice.",
+    buzzer_reload: "The store now asks for a buzzer number. Reload this page, then enter it.",
     other: "The order wasn't sent. Please try again.",
   },
   receiptTitle: "Digital receipt",

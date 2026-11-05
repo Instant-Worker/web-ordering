@@ -40,6 +40,8 @@ export async function loadBuzzerRules(db: Kysely<DB>, merchantId: string, storeI
   return { mode: (row?.mode as BuzzerMode | undefined) ?? "off", max: row?.max ?? BUZZER_DEFAULT_MAX };
 }
 
+const REFUSED_NOTE = "Tamu mencoba mengubah nomor buzzer lebih dari 3 kali, ditolak";
+
 export type BuzzerActor = { type: "customer" } | { type: "staff"; membershipId: string };
 
 /**
@@ -54,7 +56,7 @@ export async function changeOrderBuzzer(
 ): Promise<{ buzzerNumber: number | null }> {
   const staff = input.actor.type === "staff";
   try {
-    return await db.transaction().execute(async (trx) => {
+    const done = await db.transaction().execute(async (trx) => {
       let query = trx
         .selectFrom("orders")
         .select(["store_id", "status", "buzzer_number"])
@@ -80,7 +82,20 @@ export async function changeOrderBuzzer(
           .where("note", "like", "Nomor buzzer diubah%")
           .executeTakeFirstOrThrow();
         if (Number(changes.n) >= GUEST_BUZZER_CHANGES_MAX) {
-          throw new BuzzerError("locked", `Nomor buzzer sudah diubah ${GUEST_BUZZER_CHANGES_MAX} kali. Minta bantuan kasir.`);
+          // The refusal is committed (the error is thrown after the transaction) so staff see the guest tried, once.
+          const seen = await trx
+            .selectFrom("order_status_history")
+            .select("id")
+            .where("order_id", "=", input.orderId)
+            .where("note", "=", REFUSED_NOTE)
+            .executeTakeFirst();
+          if (!seen) {
+            await trx
+              .insertInto("order_status_history")
+              .values({ order_id: input.orderId, from_status: order.status, to_status: order.status, actor_type: "customer", note: REFUSED_NOTE, created_at: now })
+              .execute();
+          }
+          return { refused: true as const };
         }
       }
       await trx
@@ -105,6 +120,8 @@ export async function changeOrderBuzzer(
         .execute();
       return { buzzerNumber: checked.value };
     });
+    if ("refused" in done) throw new BuzzerError("locked", `Nomor buzzer sudah diubah ${GUEST_BUZZER_CHANGES_MAX} kali. Minta bantuan kasir.`);
+    return done;
   } catch (error) {
     if (isBuzzerTaken(error)) throw new BuzzerError("taken", BUZZER_TAKEN_MESSAGE);
     throw error;

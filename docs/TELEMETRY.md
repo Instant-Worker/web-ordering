@@ -172,7 +172,7 @@ Studio form actions, each sent as `studio.<action>`:
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
-- order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_number_requested`, `wa_number_cancelled`
+- order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_order_handed_back`, `wa_number_requested`, `wa_number_cancelled`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
 
@@ -188,6 +188,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
 - `review_invite_settings_saved` (Ulasan Google card: switch, who is invited, review link per branch; #406, ADR-094)
+- `review_invite_tested` (#878: "Kirim tes ke nomor uji" on the Ulasan Google card sent the invite to the Owner's own WhatsApp; no number in the event)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
 - `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)

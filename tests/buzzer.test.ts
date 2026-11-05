@@ -247,6 +247,9 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     expect(await guestChange(placed.id, "12")).toEqual({ buzzerNumber: 12 });
     expect(await guestChange(placed.id, "13")).toEqual({ buzzerNumber: 13 });
     expect(await errorOf(guestChange(placed.id, "14"))).toMatchObject({ code: "locked" });
+    // The refused 4th try is logged once for staff, however often the guest presses it.
+    expect(await errorOf(guestChange(placed.id, "15"))).toMatchObject({ code: "locked" });
+    expect((await logOf(placed.id)).filter((row) => row.note?.includes("ditolak"))).toHaveLength(1);
     const log = await logOf(placed.id);
     const changes = log.filter((row) => row.note?.startsWith("Nomor buzzer diubah"));
     expect(changes.map((row) => row.note)).toEqual(["Nomor buzzer diubah: 10 menjadi 11", "Nomor buzzer diubah: 11 menjadi 12", "Nomor buzzer diubah: 12 menjadi 13"]);
