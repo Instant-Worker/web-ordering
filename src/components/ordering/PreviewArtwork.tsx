@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEffect, useState } from "react";
-import { motionDuration, prefersReducedMotion } from "@/lib/motion";
+import { motionDuration, motionV2, prefersReducedMotion } from "@/lib/motion";
 import type { DishImage, MenuItem } from "@/types/ordering";
 
 /*
@@ -126,9 +126,11 @@ function useStillAfterLoops(enabled: boolean, durationMs: number | undefined, fi
 
   useEffect(() => {
     if (phase !== "fading") return;
-    const timer = window.setTimeout(() => setDone(true), motionDuration.emphasis);
+    // The crossfade runs as long as its CSS says: the shared-photo token in UI v2, the surface token in classic.
+    const fade = node?.closest('[data-order-ui="v2"]') ? motionV2.shared : motionDuration.emphasis;
+    const timer = window.setTimeout(() => setDone(true), fade);
     return () => window.clearTimeout(timer);
-  }, [phase]);
+  }, [phase, node]);
 
   return {
     setNode,

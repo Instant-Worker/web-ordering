@@ -171,6 +171,8 @@ export interface ModifierOption {
   priceDeltaRupiah: number;
   /** How many times one portion may take the option (Studio's "Boleh diambil berapa kali"); absent means once (#447). */
   maxQty?: number;
+  /** The still photo of the option's dish (its primary photo), when it has one. Absent means none (ORD-13). */
+  images?: string[];
   /** Picked when the dish's sheet opens (Studio's "Langsung terpilih"); absent means not (#447). */
   isDefault?: true;
   /**
