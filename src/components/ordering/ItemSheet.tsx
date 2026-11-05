@@ -28,19 +28,16 @@ export function ItemSheet({
   item,
   onClose,
   playAnimation = false,
-  gallery = false,
   inline = false,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
   onClose: () => void;
   playAnimation?: boolean;
-  /** The swipeable photo gallery of UI v2 (ORD2-12b); the classic sheet shows the cover photo only. */
-  gallery?: boolean;
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
 }) {
-  const { tenant, cart, copy, addCartLine, showToast, orderingBlock, entry } = useOrder();
+  const { tenant, cart, copy, uiVersion, addCartLine, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
   const room = dishRoom(cart.lines, item.id, limit);
@@ -162,7 +159,7 @@ export function ItemSheet({
               <X size={21} aria-hidden="true" />
             </button>
           )}
-          {item.hasDishPhoto && gallery && item.images?.length ? (
+          {item.hasDishPhoto && uiVersion === "v2" && item.images?.length ? (
             <DishGallery item={item} />
           ) : item.hasDishPhoto ? (
             <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />

@@ -2746,6 +2746,10 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   transition: opacity var(--motion-emphasis) var(--ease-standard);
 }
 
+[data-order-ui="v2"] .preview-artwork > img.preview-artwork__motion {
+  transition-duration: var(--motion-v2-shared);
+}
+
 .preview-artwork > img.preview-artwork__motion[data-shown="true"] {
   opacity: 1;
 }

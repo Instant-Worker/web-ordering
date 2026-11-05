@@ -1,3 +1,4 @@
+import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -525,7 +526,7 @@ export async function loadMenuSnapshot(
 
   const [modifiers, photos, labels] = dishIds.length
     ? await Promise.all([
-        loadModifierRows(db, merchantId, dishIds, { storeId, channel }),
+        loadModifierRows(db, merchantId, dishIds, { storeId, channel }, { images: true }),
         db
           .selectFrom("dish_images as i")
           .innerJoin("dishes as d", "d.id", "i.dish_id")
@@ -568,7 +569,7 @@ export async function loadMenuSnapshot(
     // Every level the guest may send (#364). A required choice with too few options left, at any level,
     // cannot be completed, so the dish cannot be ordered.
     const { groups: modifierGroups, complete: choicesComplete } = buildModifierTree(row.id, modifiers, modifiers.maxDepth);
-    const soldOut = row.track_stock && (row.auto_sold_out ?? true) && Number(row.qty_on_hand ?? 0) <= 0;
+    const soldOut = stockSoldOut({ trackStock: row.track_stock, autoSoldOut: row.auto_sold_out ?? true, qtyOnHand: row.qty_on_hand === null ? null : Number(row.qty_on_hand) });
     const available = row.is_available !== false && !soldOut && choicesComplete && onSchedule(schedules.dishes.get(row.id));
     if (!available && hideSoldOut) continue;
 
