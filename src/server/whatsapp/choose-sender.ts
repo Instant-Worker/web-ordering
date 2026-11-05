@@ -8,7 +8,7 @@ import type { MessageSender } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import type { WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import type { DB } from "@/server/db/types";
-import { ownNumberUp, resolveChannel } from "./channels";
+import { numberStatusOf, ownNumberUp, resolveChannel } from "./channels";
 
 type Env = Record<string, string | undefined>;
 
@@ -80,6 +80,9 @@ const paused = async (q: Q, senderKey: string, now: Date) => {
 /** Where a merchant's messages go before the shared number's own state is asked: its own number, or the reason it does not. */
 async function ownRoute(q: Q, merchantId: string | null, now: Date, hasBase: boolean): Promise<{ row: ChannelRow | null; reason: SenderReason }> {
   if (!merchantId || !hasBase) return { row: null, reason: "merchant_none" };
+  // The merchant's number status (ORD2-08) comes first: its own number is used only while it is active.
+  const status = await numberStatusOf(q, merchantId);
+  if (status && status !== "active") return { row: null, reason: status === "blocked" ? "merchant_blocked" : status === "disconnected" ? "merchant_disconnected" : "merchant_none" };
   const row = await q
     .selectFrom("whatsapp_channels")
     .select(["id", "session_id", "state"])
