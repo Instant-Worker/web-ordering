@@ -289,7 +289,7 @@ describe("daily summary content", () => {
 
   it("suggests the WhatsApp guests who need people after a shift and a silent store, before a store that dropped (ADR-090, part d4)", () => {
     const base = { flaggedShifts: [], soldOut: [], lowIngredients: [] };
-    const words = (n: number) => `Saran: ${n} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka Studio untuk melihat daftarnya.`;
+    const words = (n: number) => `Saran: ${n} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya.`;
     // Before the store that dropped, with the link to Studio's home (where the list is), same words for one or many.
     expect(buildSummary(nostroDay({ ...base, waOrderAttention: 1 })).lines[5]).toBe(`${words(1)} Lihat https://servana.example.id/admin/m/nostro`);
     expect(buildSummary(nostroDay({ ...base, waOrderAttention: 7 })).lines[5]).toBe(`${words(7)} Lihat https://servana.example.id/admin/m/nostro`);

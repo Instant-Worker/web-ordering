@@ -282,7 +282,7 @@ function suggest(
   if (silent) return { text: `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.` };
   // PM ordering (5 Nov 2026): after a flagged shift and a silent store, before the store that dropped. Same words for one or many.
   const waiting = facts.waOrderAttention ?? 0;
-  if (waiting > 0) return { text: `Saran: ${waiting} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka Studio untuk melihat daftarnya.`, waOrder: true };
+  if (waiting > 0) return { text: `Saran: ${waiting} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya.`, waOrder: true };
   const drop = found.moved.find((m) => m.change < 0);
   if (drop) return { text: `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.` };
   const out = facts.soldOut[0];
