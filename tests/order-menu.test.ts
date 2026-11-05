@@ -787,6 +787,8 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
     const telur = await dish("Telur Stok", 0, { kind: "modifier", track_stock: true });
     const keju = await dish("Keju Stok", 0, { kind: "modifier", track_stock: true });
     const nori = await dish("Nori Stok", 0, { kind: "modifier" });
+    // Tracked but never given a stock row: reads as none on hand, as for a dish, so it is not offered anywhere.
+    const wijen = await dish("Wijen Stok", 0, { kind: "modifier", track_stock: true });
     await db.insertInto("category_dishes").values({ category_id: ids.food, dish_id: paket, sort_order: 60 }).execute();
     const group = await db
       .insertInto("customization_groups")
@@ -799,6 +801,7 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
         { merchant_id: merchantId, group_id: group.id, child_dish_id: telur, price_delta: 3000, sort_order: 0 },
         { merchant_id: merchantId, group_id: group.id, child_dish_id: keju, price_delta: 4000, sort_order: 1 },
         { merchant_id: merchantId, group_id: group.id, child_dish_id: nori, price_delta: 1000, sort_order: 2 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: wijen, price_delta: 500, sort_order: 3 },
       ])
       .returning("id")
       .execute();
@@ -827,9 +830,9 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(here.map((o) => o.images)).toEqual([["/media/keju.webp"], ["/media/nori-still.webp"]]);
       expect((await names(otherStoreId)).map((o) => o.name)).toEqual(["Nori Stok"]);
 
-      // Studio's preview has no store, so no stock: all three stay.
+      // Studio's preview has no store, so no stock: all four stay.
       const base = await loadModifierRows(db, merchantId, [paket], null);
-      expect(base.optionsByGroup.get(group.id)!.map((o) => o.sold_out)).toEqual([false, false, false]);
+      expect(base.optionsByGroup.get(group.id)!.map((o) => o.sold_out)).toEqual([false, false, false, false]);
     } finally {
       await db.deleteFrom("dish_images").where("dish_id", "in", [nori, keju, telur]).execute();
       await db.deleteFrom("store_stock").where("dish_id", "in", [telur, keju]).execute();

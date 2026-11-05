@@ -75,7 +75,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
-| ORD2-13 | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
+| ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -547,7 +547,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering.
 
-### ORD2-13. Refactor UI Order tamu, R5(c): data kustomisasi berjenjang
+### ORD2-12c. Refactor UI Order tamu, R5(c): data kustomisasi berjenjang
 
 **Tujuan.** Lapisan data dan server untuk kustomisasi berjenjang (stok opsi, kapasitas qty, batas pesanan, batas Studio dan flatten) sebelum UI baru, tanpa mengubah tampilan tamu. Kartu ini hanya bagian data R5(c); bendera `order_ui_version` dan UI punya kartu sendiri.
 
@@ -620,6 +620,6 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
-| 5 Nov 2026 | Kartu ORD2-13 (refactor UI Order, R5(c) bagian data), issue #880, ADR-096. |
+| 5 Nov 2026 | Kartu ORD2-12c (refactor UI Order, R5(c) bagian data), issue #880, ADR-096. |
 | 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |
