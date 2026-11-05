@@ -68,7 +68,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
-| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
+| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
@@ -298,9 +298,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode bagian b sudah merge (PR #827). Dua catatan review Hermes (indeks pembersihan 90 hari, satu muat menu per pesan) di PR tindak lanjut #855. Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
-| Progres kode | Ada di PR | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
-| Unit test | Ada di PR | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
+| Status keseluruhan | Berjalan | Kode bagian b merged lewat #827 (5 Nov 2026, `9dfc570e`). Dua catatan review Hermes (indeks pembersihan 90 hari, satu muat menu per pesan) di PR tindak lanjut #855. Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
+| Progres kode | Selesai | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
+| Unit test | Selesai | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
 | Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
 | QA manual | Belum | ORD-12 (109 kasus), menunggu bagian c dan d; sebelum itu hanya bisa dicoba dengan saklar dinyalakan lewat basis data dan `WA_ORDER_INTERPRETER=exact` di luar produksi. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
