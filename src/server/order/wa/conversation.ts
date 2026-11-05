@@ -4,7 +4,7 @@ import { loadSenderNames } from "@/server/crm-bridge";
 import { senderNameFor } from "@/server/crm/sender-names";
 import type { HttpTransport } from "@/server/crm/providers/http";
 import type { MessageSender } from "@/server/crm/sender";
-import { loadCatalog } from "@/server/counter/catalog";
+import { loadCatalog, type Catalog } from "@/server/counter/catalog";
 import type { DB } from "@/server/db/types";
 import { receiptBaseUrl } from "@/server/receipts/links";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
@@ -28,6 +28,7 @@ import {
   type WaDraft,
   type WaDraftRefusal,
 } from "./draft";
+import { chargeAiReply, claimQuotaWarning, giveBackWarning, refundAiReply } from "./quota";
 import type { Interpretation, Interpreter } from "./interpreter";
 import { waText, type TextKey, type TextVars, type Tone } from "./texts";
 
@@ -125,9 +126,10 @@ const ALLERGY = /\b(alergi|alergen|allergic|allergy|allergen|kandungan|bahan|glu
  * name, and also any run of two or more of its words in order ("kopi susu" for "Kopi Susu Gula Aren"). A lone
  * word that is only part of a longer name ("susu") is still the question.
  */
-export async function mentionsAllergy(db: Db, merchantId: string, storeId: string, text: string): Promise<boolean> {
+export async function mentionsAllergy(db: Db, merchantId: string, storeId: string, text: string, getCatalog: () => Promise<Catalog> = () => loadCatalog(db, merchantId, storeId)): Promise<boolean> {
   if (!ALLERGY.test(text)) return false;
-  const catalog = await loadCatalog(db, merchantId, storeId);
+  // The caller's loader, so a message that needs the menu twice (here and for the reader) loads it once.
+  const catalog = await getCatalog();
   const phrases = new Set<string>();
   for (const dish of catalog.dishes.values()) {
     const words = dish.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -315,6 +317,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
 
   const draft = await findOpenWaDraft(db, merchantId, storeId, conv.peer, now);
   const unpaidId = await findOpenWaOrder(db, merchantId, storeId, conv.peer, now);
+
+  // The menu is loaded once per message, however many of the checks below need it.
+  let catalogMemo: Promise<Catalog> | null = null;
+  const catalogOnce = () => (catalogMemo ??= loadCatalog(db, merchantId, storeId));
 
   // The model reader is metered: one message is charged to the quota once, however many reads it takes, and a failed call gives it back.
   let charged = false;
@@ -559,7 +565,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       say("panjang");
       return "too_long";
     }
-    if (await mentionsAllergy(db, merchantId, storeId, text)) {
+    if (await mentionsAllergy(db, merchantId, storeId, text, catalogOnce)) {
       say("alergi");
       return "allergy";
     }
@@ -591,10 +597,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     }
     // An unpaid order stands and nothing was asked: words that are no order (a thank-you) get the way to pay, not a new order's questions.
     // The reading is kept: when it is an order, the code below uses it instead of asking the reader again.
-    let catalog: Awaited<ReturnType<typeof loadCatalog>> | null = null;
+    let catalog: Catalog | null = null;
     let early: Awaited<ReturnType<NonNullable<typeof deps.interpreter>>> | null = null;
     if (!draft && unpaidId && !conv.awaiting && !conv.pendingText && deps.interpreter) {
-      catalog = await loadCatalog(db, merchantId, storeId);
+      catalog = await catalogOnce();
       early = await ask(body);
       if (early.kind === "unclear") {
         note.reading = { unclear: true };
@@ -612,7 +618,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       return "ai_off";
     }
 
-    catalog ??= await loadCatalog(db, merchantId, storeId);
+    catalog ??= await catalogOnce();
     let reasking = false;
     let reading = early ?? (await ask(body));
     // An order text held for a missing choice may have been replaced by a new order: read the new text alone.

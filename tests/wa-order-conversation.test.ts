@@ -16,6 +16,7 @@ const { exactInterpreter, interpreterFor } = await import("@/server/order/wa/int
 const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/wa/queue");
 const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
 const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
+const { loadCatalog } = await import("@/server/counter/catalog");
 
 /*
  * Order by WhatsApp, part b (ADR-090, #764): the conversation from "PESAN <kode>" to the order, against
@@ -715,6 +716,37 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(await conv(number)).toMatchObject({ pending_text: "2x Kopi", last_guest_snippet: "PESAN NOSTRO-TBT" });
       await pruneWaOrderMessages(db, new Date(clock + 91 * 86_400_000));
       expect(await conv(number)).toMatchObject({ pending_text: null, last_guest_snippet: null });
+    });
+  });
+
+  describe("the clean-up and the menu load", () => {
+    it("has partial indexes that serve the 90-day clean-up, so the minute tick does not read the whole table", async () => {
+      const rows = await db
+        .selectFrom("pg_indexes" as never)
+        .select(["indexname", "indexdef"] as never)
+        .where("tablename" as never, "in", ["wa_order_messages", "wa_order_conversations"] as never)
+        .execute();
+      const def = (name: string) => (rows as unknown as { indexname: string; indexdef: string }[]).find((row) => row.indexname === name)?.indexdef ?? "";
+      expect(def("wa_order_messages_prune")).toMatch(/\(created_at\) WHERE .*body IS NOT NULL.*'done'.*'sent'.*'skipped'.*'failed'/);
+      expect(def("wa_order_conversations_prune")).toMatch(/\(last_inbound_at\) WHERE .*last_guest_snippet IS NOT NULL.*pending_text IS NOT NULL/);
+    });
+
+    it("asks for the menu only when the text has an allergy word, and uses the loader it is given", async () => {
+      let loads = 0;
+      const provider = async () => {
+        loads += 1;
+        return loadCatalog(db, MERCHANT, STORE);
+      };
+      expect(await mentionsAllergy(db, MERCHANT, STORE, "1x Roti", provider)).toBe(false);
+      expect(loads).toBe(0);
+      expect(await mentionsAllergy(db, MERCHANT, STORE, "ada susu oat?", provider)).toBe(true);
+      expect(loads).toBe(1);
+    });
+
+    it("loads the menu in one place per message", () => {
+      const source = readFileSync("src/server/order/wa/conversation.ts", "utf8");
+      // The default of mentionsAllergy and the once-per-message memo; any other call is a second load of the same menu.
+      expect(source.match(/loadCatalog\(/g)).toHaveLength(2);
     });
   });
 

@@ -4,7 +4,7 @@
 
 ## 1. Ringkasan
 
-CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #768, #778, dan #790 (bagian c) masih terbuka. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner); WhatsApp nyata hanya ke nomor uji owner.
+CRM tahap 4 sampai 7 berjalan bersama Fase 2 ordering: ulasan Google, promo email dan kanal ganda, CRM lewat WhatsApp, dan satu profil lintas kanal. Bagian a (#761) sudah merge 3 Nov 2026 (`d84210bc`). #769 (`0346a641`), #765 (`92815fd0`), dan #779 (dokumen riset, `3d4e0bd0`) sudah merge 3 Nov 2026. #790 (`2a40fff1`) sudah merge 3 Nov 2026; #768 (`51f47b73`), #778 (`66a79da5`), #813 (`f430ae42`), #815 (`e31577af`), dan #832 (`3bdda6d6`) sudah merge 4 Nov 2026. #831 (`22aa26f6`, layar Counter), #835 (`61b89014`, rincian struk email), dan #844 (`5fcb80b9`, YA tanpa struk dan baris STEMPEL) sudah merge 4 Nov 2026. #838 (struk email asli) masih terbuka dan sedang diperbaiki setelah perubahan diminta. Status tiap PR tercatat sebagai fakta (terbuka atau merge, nomor commit) dan bukan label GitHub, karena label berubah beberapa kali sehari. PR rekonsiliasi #758 ada di PRD ordering. Uji email nyata boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner); WhatsApp nyata hanya ke nomor uji owner.
 
 ## 2. Tujuan dan hasil yang diukur
 
@@ -62,12 +62,12 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CRM2-01 | CRM lewat WhatsApp, bagian a: saluran WhatsApp dan pengaman pesan masuk | Selesai | Selesai | Ada | Belum | Sebagian | N/A | Belum |
 | CRM2-02 | CRM lewat WhatsApp, bagian b: `chooseSender` dan pengalihan semua titik kirim | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
-| CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
-| CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
-| CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
-| CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Berjalan | Sebagian | Ada di PR | Belum | Belum | Selesai | Belum |
+| CRM2-03 | CRM lewat WhatsApp, bagian c: kata kunci baca (POIN, STEMPEL, VOUCHER, BANTUAN) dan saklar | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
+| CRM2-04 | CRM lewat WhatsApp, bagian d: TUKAR, kode tukar, dan pemakaian di Counter | Berjalan | Sebagian | Ada | Belum | Belum | Selesai | Belum |
+| CRM2-05 | CRM lewat WhatsApp, bagian e: balasan YA dan baris di struk | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
+| CRM2-06 | Ajakan ulasan Google Maps, Langkah 1 (#406) | Selesai | Selesai | Ada | Belum | Belum | Selesai | Belum |
 | CRM2-07 | Ulasan Google, Langkah 2: tampil dan balas di Penilaian tamu (#746) | Ditunda | Belum | Belum | Belum | Belum | Sebagian | Belum |
-| CRM2-08 | "WhatsApp dan email" di saran harian dan form kampanye (#737, #756) | Berjalan | Sebagian | Ada di PR | Belum | Sebagian | Selesai | Belum |
+| CRM2-08 | "WhatsApp dan email" di saran harian dan form kampanye (#737, #756) | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Belum |
 | CRM2-09 | Undangan staf lewat email (#630 bagian c) | Selesai | Selesai | Ada | Belum | Sebagian | Sebagian | Belum |
 | CRM2-10 | Penghapusan data pelanggan: penanda hapus dan nomor mentah di pesanan (#748, #754) | Belum | Belum | Belum | Belum | Belum | N/A | Belum |
 | CRM2-11 | Satu profil semua kanal (tahap 7, C9) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
@@ -190,11 +190,11 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | Bagian b (#769) sudah merge; bagian c (#790) merged; bagian d1 (TUKAR, LANJUT, kode tukar; TUKAR dengan kode aktif menampilkan peringatan dulu, Q-CRM-22) di PR #813 (terbuka), d2 server (#815) merged, d2 layar Counter di PR terbuka, e (YA, struk) belum mulai |
-| Progres kode | Sebagian | PR #790 (Refs #745 bagian c), terbuka, head terbaru di PR: migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
-| Unit test | Ada di PR | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
+| Status keseluruhan | Selesai | Bagian c merged lewat #790 (3 Nov 2026, `2a40fff1`); bagian b (#769), d (#813 dan #815, lihat CRM2-04), dan e (#832, lihat CRM2-05) sudah merge |
+| Progres kode | Selesai | PR #790 (Refs #745 bagian c), merged (`2a40fff1`): migrasi 0119 (`whatsapp_chat_states`; `crm_programs.wa_replies_on`), `src/server/whatsapp/inbound/replies.ts`, `keywords.ts`, `settings.ts`, `wa-replies-actions.ts`, saklar `WaRepliesSwitch.tsx`. **Jalur auth dan poin: perlu persetujuan owner.** |
+| Unit test | Ada | `wa-keyword-replies`, `wa-keyword-guest`, `wa-replies-switch-dom`, `wa-stop-reply`, `testcase-625-stop-semua`, tambahan di `whatsapp-router.test.ts`. Kriteria rencana yang dicakup dicek saat PR merge. |
 | Automation / E2E | Belum | - |
-| QA manual | Belum | STU-19: 64 kasus, menunggu merge #790. |
+| QA manual | Belum | STU-19: 64 kasus, belum dijalankan penuh. |
 | Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: cek poin dan voucher (POIN); «Fase 2» / WhatsApp tamu: kata tak dikenal, batas, saklar mati, diabaikan; «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Selesai | Rencana #760, `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md`, `/mnt/project-files/servana-crm/fase2-jawaban-qa.md` |
@@ -220,8 +220,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian c |
-| Progres kode | Belum | Migrasi indikatif 0120 sampai 0122 (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`). **Jalur uang dan poin.** |
+| Status keseluruhan | Berjalan | Sisi server merged: d1 lewat #813 (`f430ae42`) dan d2 lewat #815 (`e31577af`), 4 Nov 2026; layar kasir lewat #831 (`22aa26f6`, merged 4 Nov 2026); tinggal QA STU-19 dan uji prod |
+| Progres kode | Sebagian | Migrasi 0120 sampai 0122 di main (`crm_wa_redeem_codes`, CHECK `counter_member_proofs.method`), 0124 (audit Counter); layar Counter lewat #831 (merged). **Jalur uang dan poin.** |
 | Unit test | Belum | Kriteria 4 dan 5: LANJUT dua kali hasilkan satu kode, kode baru membatalkan lama, kedaluwarsa dan terpakai ditolak, poin berubah sekali saat dipakai. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19, menunggu kode. |
@@ -249,9 +249,9 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR bagian e terbuka |
-| Progres kode | Sebagian | Migrasi 0125 dan 0126: `crm_messages.consent_ask`, `crm_consents.channel_id` dan `message_id`, sumber `whatsapp_reply`, jenis tanya cabang. Baris di tiga jenis struk lewat satu pintu (`queueReceipts`). Penangan `handlers/consent.ts`. |
-| Unit test | Ada di PR | `tests/wa-consent-yes.test.ts`, `tests/wa-receipts-flow.test.ts`, `tests/wa-keyword-replies.test.ts`: YA mencatat izin dengan id struk dan saluran; dua struk dua merchant menanyakan cabang; salah nama dua kali diam; lewat 24 jam dibalas BANTUAN; YA sesudah BERHENTI tanpa struk baru diabaikan; saklar mati diam. |
+| Status keseluruhan | Selesai | Merged lewat #832 (4 Nov 2026, `3bdda6d6`); tinggal QA STU-19 dan uji prod. Prod belum tentu menjalankannya: deploy tertahan runner, deploy sukses terakhir 3 Nov 2026 17:45 UTC |
+| Progres kode | Selesai | PR #832 merged (`3bdda6d6`). Migrasi 0125 dan 0126: `crm_messages.consent_ask`, `crm_consents.channel_id` dan `message_id`, sumber `whatsapp_reply`, jenis tanya cabang. Baris di tiga jenis struk lewat satu pintu (`queueReceipts`). Penangan `handlers/consent.ts`. |
+| Unit test | Ada | `tests/wa-consent-yes.test.ts`, `tests/wa-receipts-flow.test.ts`, `tests/wa-keyword-replies.test.ts`: YA mencatat izin dengan id struk dan saluran; dua struk dua merchant menanyakan cabang; salah nama dua kali diam; lewat 24 jam dibalas BANTUAN; YA sesudah BERHENTI tanpa struk baru diabaikan; saklar mati diam. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | STU-19. |
 | Desain (Figcraft) | Selesai | «Fase 2» / WhatsApp tamu: tukar hadiah, YA, BANTUAN |
@@ -287,14 +287,14 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR terbuka, menunggu QA smoke |
-| Progres kode | Sebagian | PR #778 (Closes #406), terbuka, head terbaru di PR: migrasi 0128 (`crm_review_settings`, `crm_review_links`, `crm_review_invites`), `src/server/crm/review-invite.ts`, kartu Studio, ADR-094. Rencana `docs/plans/2026-11-03-ulasan-google.md`. |
-| Unit test | Ada di PR | `tests/crm-review-invite.test.ts` (PostgreSQL lokal, pengirim palsu; jumlah tes di PR); `telemetry`, `guest-feedback`, `form-fields`, `db-migrations`, `crm-cron` lulus. |
+| Status keseluruhan | Selesai | Merged lewat #778 (4 Nov 2026, `66a79da5`); tinggal QA smoke dan uji prod |
+| Progres kode | Selesai | PR #778 (Closes #406), merged (`66a79da5`): migrasi 0128 (`crm_review_settings`, `crm_review_links`, `crm_review_invites`), `src/server/crm/review-invite.ts`, kartu Studio, ADR-094. Rencana `docs/plans/2026-11-03-ulasan-google.md`. |
+| Unit test | Ada | `tests/crm-review-invite.test.ts` (PostgreSQL lokal, pengirim palsu; jumlah tes di PR); `telemetry`, `guest-feedback`, `form-fields`, `db-migrations`, `crm-cron` lulus. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Belum | STU-20: 38 kasus tertulis, belum dijalankan. Smoke #778 belum ada. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: Penilaian tamu, kartu Ulasan Google dan kolom Ajakan ulasan; «Fase 2» / Studio desktop: Penilaian tamu dengan Ulasan Google dan Ajakan ulasan |
-| Deploy dan uji prod | Belum | Belum merge. Email nyata boleh diuji sejak 3 Nov 2026 21:28 UTC (keputusan owner), hanya ke alamat uji owner; WhatsApp nyata hanya ke nomor uji owner. |
-| Dokumen | Sebagian | ADR-094 ada di PR #778 (belum merge); rencana ulasan di PR yang sama, `/mnt/project-files/servana-crm/03-tambahan-dari-riset.md` |
+| Deploy dan uji prod | Belum | Sudah di main (#778); deploy tertahan runner (deploy sukses terakhir 3 Nov 2026 17:45 UTC). Email nyata boleh diuji sejak 3 Nov 2026 21:28 UTC (keputusan owner), hanya ke alamat uji owner; WhatsApp nyata hanya ke nomor uji owner. |
+| Dokumen | Sebagian | ADR-094 di main (#778); rencana ulasan ikut #778, `/mnt/project-files/servana-crm/03-tambahan-dari-riset.md` |
 
 **Keputusan dan aturan produk**
 
@@ -358,14 +358,14 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | PR terbuka, 3 temuan kecil dari smoke #768 |
-| Progres kode | Sebagian | PR #768 (Closes #737, Closes #756), terbuka, head terbaru di PR: `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
-| Unit test | Ada di PR | `tests/crm-promo-remaining.test.ts` (DB nyata), `crm-promo-remaining-dom.test.ts`; jumlah tes dan hasil suite penuh di PR. |
+| Status keseluruhan | Selesai | Merged lewat #768 (4 Nov 2026, `51f47b73`); 3 temuan kecil dari smoke #768 |
+| Progres kode | Selesai | PR #768 (Closes #737, Closes #756), merged (`51f47b73`): `createQuickPromo`, `saveCampaign`, `scheduleCampaign`, ADR-093, tanpa migrasi (memakai kolom 0111). |
+| Unit test | Ada | `tests/crm-promo-remaining.test.ts` (DB nyata), `crm-promo-remaining-dom.test.ts`; jumlah tes dan hasil suite penuh di PR. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #768: LULUS, 3 temuan kecil (T2, T3 area sentuh dan fokus di 390 px). Pengiriman email nyata boleh diuji sejak 3 Nov 2026 21:28 UTC (keputusan owner). |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «CRM» / CRM HP: Ringkasan + saran siap kirim; «Email & WA» / Email: satu layout, warna brand merchant |
-| Deploy dan uji prod | Belum | Belum merge. Fondasi #736 sudah di prod: `uji-prod-736.md` LULUS dengan batas (kanal email 0 pada data uji). |
-| Dokumen | Sebagian | ADR-088 di main; ADR-093 dan `docs/plans/2026-11-03-737-promo-sisa.md` ada di PR #768 (belum merge) |
+| Deploy dan uji prod | Belum | Sudah di main (#768); deploy tertahan runner. Fondasi #736 sudah di prod: `uji-prod-736.md` LULUS dengan batas (kanal email 0 pada data uji). |
+| Dokumen | Sebagian | ADR-088 di main; ADR-093 dan `docs/plans/2026-11-03-737-promo-sisa.md` di main (#768) |
 
 **Keputusan dan aturan produk**
 
