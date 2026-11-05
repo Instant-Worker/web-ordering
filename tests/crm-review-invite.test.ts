@@ -97,8 +97,8 @@ describe("the invite text and its rules", () => {
     expect(() => validateTemplate({ name: "Ajakan ulasan Google", channel: "whatsapp", purpose: "marketing", subject: null, body: REVIEW_INVITE_BODY })).not.toThrow();
   });
 
-  it("invites every guest who rates by default (owner, 3 Nov 2026), and the 4-5 threshold is the one the guest's own screen uses (ADR-094)", () => {
-    expect(DEFAULT_REVIEW_AUDIENCE).toBe("all");
+  it("invites ratings 4-5 only by default for a merchant who has not chosen (owner, 5 Nov 2026; a saved choice is untouched), and the 4-5 threshold is the one the guest's own screen uses (ADR-094)", () => {
+    expect(DEFAULT_REVIEW_AUDIENCE).toBe("satisfied");
     expect(readFileSync("db/migrations/0128_crm_review_invites.sql", "utf8")).toMatch(/audience\s+text\s+NOT NULL DEFAULT 'all'/);
     expect(SATISFIED_FROM).toBe(HIGH_RATING);
     expect(REVIEW_INVITE_DELAY_MS).toBe(HOUR);
@@ -192,9 +192,9 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
   };
 
   describe("the Ulasan Google card", () => {
-    it("starts off, invites everyone, and cannot be switched on without a link", async () => {
+    it("starts off, invites ratings 4-5 only, and cannot be switched on without a link", async () => {
       await reset(menu);
-      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "all", links: {} });
+      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "satisfied", links: {} });
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: {} }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: { [menu.storeIds[0]]: "  " } }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       expect((await getReviewSettings(c, menu.merchantId)).enabled).toBe(false);
