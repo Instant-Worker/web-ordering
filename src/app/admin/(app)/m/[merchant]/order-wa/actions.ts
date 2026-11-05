@@ -17,7 +17,7 @@ async function run(action: StudioAction, slug: string, change: (context: Context
     await change(context);
   } catch (error) {
     if (error instanceof WaOrderError) {
-      trackStaffActionRejected(action, context, "rule");
+      trackStaffActionRejected(action, context, error.kind);
       return { error: error.message, ...(error.field ? { field: error.field } : {}) };
     }
     throw error;

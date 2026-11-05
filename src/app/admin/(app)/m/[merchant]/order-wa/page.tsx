@@ -18,14 +18,16 @@ const TONE_LABEL = { santai: "Santai", formal: "Formal", english: "English" } as
 
 export default async function OrderWaPage({ params }: { params: Promise<{ merchant: string }> }) {
   const { merchant: slug } = await params;
-  const { access, wholeMerchant } = await requireWaOrderAccess(slug);
+  const { access, wholeMerchant, reach } = await requireWaOrderAccess(slug);
   const db = getDb();
-  const [settings, stores, phone, quota] = await Promise.all([
+  const [settings, allStores, phone, quota] = await Promise.all([
     getWaOrderSettings(db, access.merchantId),
     listStaffContacts(db, access.merchantId),
     sharedNumber(db),
     getQuotaStatus(db, access.merchantId),
   ]);
+  // Staff limited to some branches see only those.
+  const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
 
   return (
     <div className="crm summary-page">
