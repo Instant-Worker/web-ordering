@@ -36,8 +36,8 @@ export const SAMPLE_SITE = "https://contoh.example";
 /**
  * The order number, total and receipt link a struk text shows (#402). The sample fills them like the
  * real send does, so a test never reads "Struk pesanan () bisa dilihat di  ya." The link is the short
- * form of the real one, /order/<slug>/s/<code>, on the merchant's own slug and the configured address
- * (a placeholder host where none is set); the code is not a real one.
+ * form of the real one, /order/<slug>/s/<code>, on the merchant's own slug and the configured address only
+ * when that is https, otherwise the sample site (a placeholder host where none is set); the code is not a real one.
  */
 export function sampleReceiptVars(merchantSlug: string, env: Record<string, string | undefined>): Record<string, string> {
   // The sample link follows ORDER_BASE_URL on purpose, but only when it is https: the "Kirim tes" button then shows the address a real struk of this merchant would carry.

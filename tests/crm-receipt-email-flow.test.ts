@@ -274,6 +274,8 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       expect(detail.lines.filter((l: Loose) => l.heading).map((l: Loose) => l.name)).toHaveLength(3);
       expect(detail.lines.filter((l: Loose) => !l.heading)).toHaveLength(3);
       expect(detail.total).toBe(120_000);
+      // The item lines add up to the bill's subtotal, so a struk whose lines drift from it is caught.
+      expect(detail.lines.filter((l: Loose) => !l.heading && l.depth === 0).reduce((n: number, l: Loose) => n + l.lineTotal, 0)).toBe(detail.subtotal);
       expect(detail.orderNo).toMatch(/^Meja \S+, 3 kali pesan$/);
       // The one carrier is the first order that left a number; the other number gets no email of its own.
       expect(mails[0].to_address).toBe("bill@contoh.test");
