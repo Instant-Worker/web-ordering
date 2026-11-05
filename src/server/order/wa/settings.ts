@@ -13,6 +13,8 @@ export class WaOrderError extends Error {
   constructor(
     message: string,
     readonly field?: string,
+    /** What telemetry records: bad input (a typo) or a business rule (a limit, a taken prefix, a missing branch). */
+    readonly kind: "input" | "rule" = "rule",
   ) {
     super(message);
   }
@@ -47,7 +49,7 @@ export async function getWaOrderSettings(db: Kysely<DB>, merchantId: string): Pr
 export function parsePrefix(value: unknown): string | null {
   const text = typeof value === "string" ? value.trim().toUpperCase() : "";
   if (!text) return null;
-  if (!/^[A-Z0-9]{2,20}$/.test(text)) throw new WaOrderError("Awalan kode: 2 sampai 20 huruf atau angka, tanpa spasi.", "codePrefix");
+  if (!/^[A-Z0-9]{2,20}$/.test(text)) throw new WaOrderError("Awalan kode: 2 sampai 20 huruf atau angka, tanpa spasi.", "codePrefix", "input");
   return text;
 }
 
@@ -60,7 +62,7 @@ export interface SettingsInput {
 
 export async function saveWaOrderSettings(db: Kysely<DB>, merchantId: string, input: SettingsInput, now = new Date()): Promise<void> {
   const tone = TONES.find((t) => t === input.tone);
-  if (!tone) throw new WaOrderError("Pilih gaya bahasa.", "tone");
+  if (!tone) throw new WaOrderError("Pilih gaya bahasa.", "tone", "input");
   const prefix = parsePrefix(input.codePrefix);
   // The shared number finds the merchant by this prefix, so switching on without one would reach no store.
   if (input.enabled && !prefix) throw new WaOrderError("Isi awalan kode toko dulu, tamu memakainya untuk memilih toko.", "codePrefix");
@@ -118,9 +120,11 @@ async function ownStore(db: Kysely<DB>, merchantId: string, storeId: string): Pr
 
 export async function addStaffContact(db: Kysely<DB>, merchantId: string, storeId: string, rawPhone: unknown): Promise<void> {
   const phone = normalizePhone(typeof rawPhone === "string" ? rawPhone : null);
-  if (!phone || !/^\+[1-9][0-9]{7,14}$/.test(phone)) throw new WaOrderError("Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890.", "phone");
+  if (!phone || !/^\+[1-9][0-9]{7,14}$/.test(phone)) throw new WaOrderError("Nomor WhatsApp tidak valid. Contoh: 0812 3456 7890.", "phone", "input");
   await ownStore(db, merchantId, storeId);
   await db.transaction().execute(async (trx) => {
+    // One writer per merchant at a time, so two adds cannot both see room for the last number.
+    await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).forUpdate().executeTakeFirst();
     const { count } = await trx
       .selectFrom("wa_staff_contacts")
       .select((eb) => eb.fn.countAll<string>().as("count"))
