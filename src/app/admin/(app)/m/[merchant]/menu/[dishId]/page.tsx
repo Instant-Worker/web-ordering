@@ -1,3 +1,4 @@
+import { takeUpToLabel } from "@/lib/menu/selection-rule";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { choicesShortAt } from "@/server/menu/choice-availability";
@@ -166,7 +167,7 @@ function OptionRow({
             )}
             · {extraPrice(option.priceDelta)}
             {option.isDefault && " · langsung terpilih"}
-            {option.maxQty > 1 && ` · bisa sampai ${option.maxQty}×`}
+            {takeUpToLabel(option.maxQty) && ` · ${takeUpToLabel(option.maxQty)}`}
           </span>
         </span>
         {option.childGroupCount > 0 && (
@@ -655,8 +656,8 @@ function Photos({
             otomatis: luruskan, potong persegi, dan seimbangkan terang
           </label>
           <p className="admin-muted admin-span">
-            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (sampai
-            10 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
+            Pakai foto asli item Anda. JPG, PNG, WebP, atau GIF animasi (maksimal
+            48 frame, sekitar 4 detik), maksimal 10 MB. Foto utama tampil di menu tamu.
           </p>
           <div className="admin-span">
             <SubmitButton>Upload foto</SubmitButton>

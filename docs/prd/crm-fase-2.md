@@ -302,15 +302,16 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 - (Lama) Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
 - Satu ajakan per pesanan, satu per tamu per cabang per 90 hari, hangus bila belum terkirim 24 jam setelah penilaian, batal bila BERHENTI. Teks tanpa hadiah, diskon, atau imbalan.
 - Penilaian rendah (1 sampai 3) tetap masuk "Perlu ditindak".
+- #878 (susunan Penilaian tamu mengikuti Figcraft f2-ulasan-hp dan f2-ulasan-desk): kartu Ulasan Google di atas (HP) atau kolom kanan (desktop), saklar, chip cabang, segmen "Ajak siapa", gelembung pesan dengan "Kirim tes ke nomor uji" (ke nomor WhatsApp owner yang setuju di Ringkasan harian, batas 10 per jam bersama "Kirim tes"), chip filter Semua / Perlu ditindak / Ajakan belum terkirim, daftar Tamu / Nilai / Komentar / Ajakan ulasan. Kartu angka dan sebaran dihapus. Sengaja berbeda dari desain: "Pengaturan penilaian" (form tamu dan link ulasan publik) tetap ada di bawah daftar; saringan cabang, nilai, dan tanggal tetap ada di lipatan "Saring cabang, nilai, dan tanggal" agar unduhan CSV per tanggal tidak hilang; halaman tetap dibuka pada "Perlu ditindak" (keputusan #400), desain menandai "Semua".
 
 **Risiko**
 
 - Kebijakan Google soal solisitasi selektif.
-- "Kirim tes" dan "Ubah teks" ditunda; `chooseSender` (#769) sudah merge, jadi tinggal menunggu keputusan PM CRM.
+- "Ubah teks" ditunda: teks ajakan masih konstanta kode (`REVIEW_INVITE_BODY`), mengubahnya butuh penyimpanan dan migrasi baru. Tombol di desain belum ada di Studio; selisih ini dikirim ke sesi Desain (#878).
 
 **Pertanyaan terbuka**
 
-- PM CRM: apakah "Kirim tes" dan "Ubah teks" menyusul setelah #769.
+- PM CRM: apakah "Ubah teks" menyusul ("Kirim tes ke nomor uji" sudah ada lewat #878).
 - Menyatukan link per cabang dan `public_review_url` (ADR-041) sebagai tindak lanjut.
 
 **Langkah berikutnya**
