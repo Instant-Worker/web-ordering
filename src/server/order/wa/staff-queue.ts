@@ -16,7 +16,7 @@ export interface WaitingGuest {
   since: Date;
   /** Until when the agent stays quiet if nobody hands the chat back: 12 hours from the guest's last message, as `claimInbound` releases it. */
   holdsUntil: Date;
-  reason: "guest" | "allergy" | "ai_off" | "unclear";
+  reason: "guest" | "ai_off" | "unclear";
   snippet: string | null;
 }
 
@@ -44,7 +44,7 @@ export async function listWaitingGuests(db: Kysely<DB>, merchantId: string, reac
       storeName: r.store_name,
       since,
       holdsUntil: new Date(r.last_inbound_at.getTime() + STAFF_HOLD_MS),
-      reason: (r.needs_staff_reason ?? "guest") as WaitingGuest["reason"],
+      reason: r.needs_staff_reason === "ai_off" || r.needs_staff_reason === "unclear" ? r.needs_staff_reason : "guest",
       snippet: r.last_guest_snippet,
     };
   });

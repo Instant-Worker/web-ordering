@@ -7,7 +7,7 @@ import type { MerchantAccess } from "@/server/auth/service";
 import { handBackWaGuestAction } from "./staff-actions";
 
 const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
-const REASON = { guest: "Minta staf", allergy: "Tanya alergi", ai_off: "Balasan otomatis mati", unclear: "Pesan tidak terbaca" } as const;
+const REASON = { guest: "Minta staf", ai_off: "Balasan otomatis mati", unclear: "Pesan tidak terbaca" } as const;
 
 /** `10.43` as the design writes it. */
 const at = (d: Date) => clock.format(d).replace(":", ".");
