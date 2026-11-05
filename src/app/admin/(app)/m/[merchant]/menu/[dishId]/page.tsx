@@ -11,6 +11,7 @@ import {
 } from "@/components/admin/AiDishHelpers";
 import { getMenuAssistant } from "@/server/ai/anthropic";
 import { formatIdr } from "@/lib/ordering/cart";
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { aiAssistEnabled } from "@/server/telemetry/staff";
@@ -223,7 +224,13 @@ function OptionRow({
             />
             <p id={`qty-hint-${option.id}`} className="admin-muted admin-span">
               Biarkan 1. Isi lebih dari 1 untuk pilihan seperti extra shot yang
-              bisa diambil dobel.
+              bisa diambil dobel, paling banyak {GUEST_OPTION_QTY_MAX}.
+              {option.maxQty > GUEST_OPTION_QTY_MAX && (
+                <strong>
+                  {" "}Sekarang {option.maxQty}, tamu hanya bisa mengambil {GUEST_OPTION_QTY_MAX}.
+                  Turunkan dulu.
+                </strong>
+              )}
             </p>
             <label className="admin-check admin-span">
               <input

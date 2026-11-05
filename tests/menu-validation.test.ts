@@ -80,6 +80,10 @@ describe("text fields", () => {
     expect(parseMaxQty("")).toEqual({ ok: true, value: 1 });
     expect(parseMaxQty("3")).toEqual({ ok: true, value: 3 });
     expect(parseMaxQty("0").ok).toBe(false);
+    expect(parseMaxQty("10")).toEqual({ ok: true, value: 10 });
+    // A guest takes an option at most 10 times, so Studio no longer saves more (ORD-13).
+    expect(parseMaxQty("11")).toEqual({ ok: false, error: "Jumlah maksimal per pilihan harus 1 sampai 10." });
+    expect(parseMaxQty("99").ok).toBe(false);
     expect(parseMaxQty("100").ok).toBe(false);
   });
 
