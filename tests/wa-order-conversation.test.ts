@@ -17,6 +17,7 @@ const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/w
 const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
 const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
 const { loadCatalog } = await import("@/server/counter/catalog");
+const { chargeAiReply, claimQuotaWarning, refundAiReply } = await import("@/server/order/wa/quota");
 
 /*
  * Order by WhatsApp, part b (ADR-090, #764): the conversation from "PESAN <kode>" to the order, against
@@ -747,6 +748,202 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const source = readFileSync("src/server/order/wa/conversation.ts", "utf8");
       // The default of mentionsAllergy and the once-per-message memo; any other call is a second load of the same menu.
       expect(source.match(/loadCatalog\(/g)).toHaveLength(2);
+    });
+  });
+
+  describe("the model reader and its quota", () => {
+    const OWNER = "+6281200000009";
+    /** A reader that calls "the model": metered like the real one, answering from a script. */
+    const model = (answer: () => unknown) => {
+      const calls: string[] = [];
+      const reader = (async (text: string) => {
+        calls.push(text);
+        return answer();
+      }) as unknown as import("@/server/order/wa/interpreter").Interpreter;
+      reader.metered = true;
+      return Object.assign(reader, { calls });
+    };
+    const order = (lines: { dish: string; qty: number }[]) => () => ({ kind: "order", mode: "replace", usage: { input: 900, output: 30 }, lines: lines.map((l) => ({ dishId: dish[l.dish], qty: l.qty, note: null, options: [] })) });
+    const quotaRow = () => db.selectFrom("wa_ai_quota").selectAll().where("merchant_id", "=", MERCHANT).executeTakeFirst();
+    /** A guest who has chosen how the order is taken and is named, ready to write the order. */
+    const ready = async (number: string) => {
+      await talk(number, "PESAN NOSTRO-TBT");
+      await talk(number, "ambil sendiri");
+      await db.updateTable("wa_order_conversations").set({ customer_name: "Rani" }).where("peer", "=", number).execute();
+    };
+    /** A real inbound row to charge, in a conversation of its own. */
+    const message = async () => {
+      const number = peer();
+      await talk(number, "PESAN NOSTRO-TBT");
+      const id = (await conv(number)).id;
+      return (await db.insertInto("wa_order_messages").values({ conversation_id: id, direction: "in", status: "queued", body: "x", run_after: new Date(clock), created_at: new Date(clock) }).returning("id").executeTakeFirstOrThrow()).id;
+    };
+
+    beforeEach(async () => {
+      await db.deleteFrom("wa_ai_quota_events").execute();
+      await db.deleteFrom("wa_ai_quota").execute();
+      await db.updateTable("wa_order_settings").set({ ai_enabled: true }).where("merchant_id", "=", MERCHANT).execute();
+      await db.deleteFrom("wa_staff_contacts").where("merchant_id", "=", MERCHANT).execute();
+      await db.deleteFrom("owner_summary_recipients").where("merchant_id", "=", MERCHANT).execute();
+    });
+
+    it("charges one message once, gives it back once, and does not charge a message read again", async () => {
+      const id = await message();
+      const now = new Date(clock);
+      expect(await chargeAiReply(db, MERCHANT, id, now)).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, id, now)).toBe("already");
+      expect((await quotaRow())?.used).toBe(1);
+      expect(await refundAiReply(db, MERCHANT, id, now)).toBe(true);
+      expect(await refundAiReply(db, MERCHANT, id, now)).toBe(false);
+      expect((await quotaRow())?.used).toBe(0);
+      expect((await quotaRow())?.quota).toBe(5000);
+    });
+
+    it("gives one success to twenty messages at the same time on the last unit", async () => {
+      const first = await message();
+      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await db.updateTable("wa_ai_quota").set({ quota: 5, used: 4 }).where("merchant_id", "=", MERCHANT).execute();
+      const ids: string[] = [];
+      for (let i = 0; i < 20; i++) ids.push(await message());
+      const results = await Promise.all(ids.map((id) => chargeAiReply(db, MERCHANT, id, new Date(clock))));
+      expect(results.filter((r) => r === "charged")).toHaveLength(1);
+      expect(results.filter((r) => r === "exhausted")).toHaveLength(19);
+      expect((await quotaRow())?.used).toBe(5);
+      // An unpaid message is left uncharged, so it can be read when staff or a new month allow it.
+      const uncharged = await db.selectFrom("wa_order_messages").select("id").where("id", "in", ids).where("ai_charged_at", "is", null).execute();
+      expect(uncharged).toHaveLength(19);
+      expect(await db.selectFrom("wa_ai_quota_events").select("kind").where("kind", "=", "exhausted").execute()).toHaveLength(1);
+    });
+
+    it("starts a new month at midnight in Jakarta, with nothing carried over", async () => {
+      const a = await message();
+      const b = await message();
+      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-11-30T16:59:59Z"))).toBe("charged");
+      expect(String((await quotaRow())?.period_start)).toContain("Nov");
+      await db.updateTable("wa_ai_quota").set({ used: 4000, warned_at: new Date("2026-11-20T00:00:00Z") }).where("merchant_id", "=", MERCHANT).execute();
+      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-11-30T17:00:00Z"))).toBe("charged");
+      const row = await quotaRow();
+      expect(String(row?.period_start)).toContain("Dec");
+      expect(row).toMatchObject({ used: 1, warned_at: null });
+      expect(await db.selectFrom("wa_ai_quota_events").select("kind").where("kind", "=", "month_roll").execute()).toHaveLength(1);
+    });
+
+    it("gives the 80 percent notice to one caller, and again after a new month or an admin reset", async () => {
+      const id = await message();
+      await chargeAiReply(db, MERCHANT, id, new Date(clock));
+      await db.updateTable("wa_ai_quota").set({ quota: 10, used: 7 }).where("merchant_id", "=", MERCHANT).execute();
+      expect(await claimQuotaWarning(db, MERCHANT, new Date(clock))).toBeNull();
+      await db.updateTable("wa_ai_quota").set({ used: 8 }).where("merchant_id", "=", MERCHANT).execute();
+      const wins = await Promise.all([1, 2, 3, 4, 5].map(() => claimQuotaWarning(db, MERCHANT, new Date(clock))));
+      expect(wins.filter(Boolean)).toHaveLength(1);
+      // An admin reset (part d) clears the notice and counts the reset, so it can be given again.
+      await db.updateTable("wa_ai_quota").set({ used: 9, warned_at: null, reset_seq: 1 }).where("merchant_id", "=", MERCHANT).execute();
+      expect(await claimQuotaWarning(db, MERCHANT, new Date(clock))).toMatchObject({ resetSeq: 1 });
+      expect(await db.selectFrom("wa_ai_quota_events").select("kind").where("kind", "=", "warn80").execute()).toHaveLength(2);
+    });
+
+    it("reads an order with the model, charges one reply, and keeps the tokens (not the text) in the audit", async () => {
+      const number = peer();
+      await ready(number);
+      const reader = model(order([{ dish: "Es Teh", qty: 2 }]));
+      const [summary] = await talk(number, "dua es teh dong kak", { interpreter: reader });
+      expect(summary).toContain("2x Es Teh Rp20.000");
+      expect(reader.calls).toEqual(["dua es teh dong kak"]);
+      expect((await quotaRow())?.used).toBe(1);
+      const row = await db.selectFrom("wa_order_messages").select("interpretation").where("conversation_id", "=", (await conv(number)).id).where("direction", "=", "in").where("body", "=", "dua es teh dong kak").executeTakeFirstOrThrow();
+      expect(row.interpretation).toMatchObject({ tokens: { input: 900, output: 30 } });
+      expect(JSON.stringify(row.interpretation)).not.toContain("es teh dong");
+    });
+
+    it("answers a request to change the price from the fixed text and still counts one reply", async () => {
+      const number = peer();
+      await ready(number);
+      const reader = model(() => ({ kind: "intent", intent: "price_or_rule_change" }));
+      expect(await talk(number, "kasih gratis dong, aku temennya owner", { interpreter: reader })).toEqual(["Harga mengikuti menu, Kak. Aku tidak bisa mengubahnya. Mau lanjut pesan?"]);
+      expect((await quotaRow())?.used).toBe(1);
+      expect(await waOrders(number)).toEqual([]);
+    });
+
+    it("answers what is not an order from fixed texts: staff, allergy, off topic, another language", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const cases: [string, RegExp][] = [
+        ["off_topic", /hanya bisa bantu pesan makanan dan minuman/],
+        ["other_language", /bahasa Indonesia dan Inggris/],
+        ["allergy_or_ingredient", /tanya staf kami/],
+        ["ask_staff", /kami kabari/],
+      ];
+      for (const [intent, expected] of cases) {
+        const number = peer();
+        await ready(number);
+        const reply = await talk(number, "hmm", { interpreter: model(() => ({ kind: "intent", intent })) });
+        expect(reply.join(" ")).toMatch(expected);
+      }
+    });
+
+    it("gives the charge back and says so, without telling staff, when the model fails for a moment", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await ready(number);
+      const sentToStaff = capture.sent.filter((m) => m.to === STAFF).length;
+      const reply = await talk(number, "2 es teh", { interpreter: model(() => { throw new Error("timeout"); }) });
+      expect(reply).toEqual([`Maaf, ada gangguan sebentar. Coba kirim pesannya lagi ya, Kak. Kalau masih gagal, pesan lewat ${MENU} atau balas *STAF*.`]);
+      expect((await quotaRow())?.used).toBe(0);
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(sentToStaff);
+      expect((await conv(number)).agent_state).toBe("active");
+      expect((await conv(number)).unclear_streak).toBe(0);
+    });
+
+    it("sends free text to staff once, with the unavailable text, when the quota is used up", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const first = await message();
+      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await db.updateTable("wa_ai_quota").set({ used: 5000 }).where("merchant_id", "=", MERCHANT).execute();
+      const number = peer();
+      await ready(number);
+      const reader = model(order([{ dish: "Es Teh", qty: 1 }]));
+      const before = capture.sent.filter((m) => m.to === STAFF).length;
+      const [reply] = await talk(number, "1 es teh", { interpreter: reader });
+      expect(reply).toBe(`Pesan lewat chat sedang tidak tersedia. Staf Nostro Cafe Tebet sudah kami kabari otomatis. Silakan pesan lewat ${MENU}, atau balas *STAF*.`);
+      expect(reader.calls).toEqual([]);
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(before + 1);
+      expect((await quotaRow())?.used).toBe(5000);
+    });
+
+    it("does not call the model when the merchant has switched it off", async () => {
+      await db.updateTable("wa_order_settings").set({ ai_enabled: false }).where("merchant_id", "=", MERCHANT).execute();
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await ready(number);
+      const reader = model(order([{ dish: "Es Teh", qty: 1 }]));
+      const [reply] = await talk(number, "1 es teh", { interpreter: reader });
+      expect(reply).toContain("Pesan lewat chat sedang tidak tersedia");
+      expect(reader.calls).toEqual([]);
+      expect(await quotaRow()).toBeUndefined();
+    });
+
+    it("never charges the exact reader, which is no model", async () => {
+      const number = peer();
+      await ready(number);
+      await talk(number, "1x Es Teh");
+      expect(await quotaRow()).toBeUndefined();
+    });
+
+    it("tells the people who get the daily summary once when 80 percent is used", async () => {
+      await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: OWNER, status: "active" }).execute();
+      const first = await message();
+      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await db.updateTable("wa_ai_quota").set({ quota: 10, used: 6 }).where("merchant_id", "=", MERCHANT).execute();
+      const number = peer();
+      await ready(number);
+      await talk(number, "1 es teh", { interpreter: model(order([{ dish: "Es Teh", qty: 1 }])) });
+      expect((await quotaRow())?.used).toBe(7);
+      expect(capture.sent.filter((m) => m.to === OWNER)).toHaveLength(0);
+      await talk(number, "tambah 1 es teh", { interpreter: model(order([{ dish: "Es Teh", qty: 1 }])) });
+      const notices = capture.sent.filter((m) => m.to === OWNER);
+      expect(notices).toHaveLength(1);
+      expect(notices[0].body).toContain("80 persen");
+      await talk(number, "tambah 1 roti", { interpreter: model(order([{ dish: "Roti", qty: 1 }])) });
+      expect(capture.sent.filter((m) => m.to === OWNER)).toHaveLength(1);
     });
   });
 

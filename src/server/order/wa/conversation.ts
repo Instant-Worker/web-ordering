@@ -340,7 +340,9 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       if (reading.usage) note.tokens = reading.usage;
       return reading;
     } catch (error) {
-      if (reader.metered) await refundAiReply(db, merchantId, job.id, now);
+      // Only the model can "fail for a moment"; any other reader's error is the queue's to retry.
+      if (!reader.metered) throw error;
+      await refundAiReply(db, merchantId, job.id, now);
       throw new ReaderFailed(error instanceof Error ? error.message.slice(0, 200) : "failed");
     }
   };
