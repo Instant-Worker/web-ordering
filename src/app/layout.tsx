@@ -3,6 +3,7 @@ import { Bricolage_Grotesque, Figtree, Fraunces, Playfair_Display } from "next/f
 import "./motion.css";
 import "./serving-loader.css";
 import "./globals.css";
+import "./customization-v2.css";
 import { DOCUMENT_LANG } from "@/lib/document-lang";
 
 const figtree = Figtree({
