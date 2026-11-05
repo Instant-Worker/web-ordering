@@ -157,7 +157,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Selesai | Merged 3 Nov 2026 (`0346a641`); smoke QA lulus; tinggal uji prod QA |
-| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy). |
+| Progres kode | Selesai | PR #769 (Refs #745), merged 3 Nov 2026 (`0346a641`): `src/server/whatsapp/choose-sender.ts`, giliran promo per nomor, antrean bergiliran per merchant, `crm_messages.channel_id`, migrasi 0117 dan 0118. Issue #775 (hapus constraint dedupe lama setelah #769 terdeploy): migrasi 0135 `DROP CONSTRAINT IF EXISTS`, disetujui owner lewat kartu 5 Nov 2026 (PR menyusul nomornya di ROADMAP). |
 | Unit test | Ada | `tests/wa-choose-sender.test.ts` (19 tes, PostgreSQL nyata), tambahan di `whatsapp-router.test.ts`, pemindai "satu pintu" (daftar `EMAIL_ONLY` dilengkapi #793, `3f37a534`); suite penuh lulus saat merge. |
 | Automation / E2E | Belum | Tidak ada. |
 | QA manual | Sebagian | Smoke #769 lulus tanpa temuan Kritis atau Tinggi; dua temuan rendah di #787 (T1 diperbaiki: status antrean menyebut nomor pengirim, `promoSenderReady`; T2 menunggu #775, perubahan DB produksi butuh kartu owner). STU-19 menunggu. |
@@ -298,7 +298,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Keputusan dan aturan produk**
 
-- Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
+- Owner 5 Nov (menggantikan keputusan 3 Nov): bawaan "Ajak siapa" bagi merchant yang belum memilih adalah nilai 4-5 saja; "Semua yang menilai" tetap ada dan kartu Studio menyebut larangan Google dalam satu kalimat. Risiko kebijakan Google diketahui dan diterima owner (ADR-094, amandemen 5 Nov). Pilihan yang sudah tersimpan tidak diubah.
+- (Lama) Owner 3 Nov: ajak semua tamu yang menilai; "Nilai 4-5 saja" tetap bisa dipilih per merchant dengan peringatan, karena kebijakan Google melarang mengajak ulasan positif secara selektif.
 - Satu ajakan per pesanan, satu per tamu per cabang per 90 hari, hangus bila belum terkirim 24 jam setelah penilaian, batal bila BERHENTI. Teks tanpa hadiah, diskon, atau imbalan.
 - Penilaian rendah (1 sampai 3) tetap masuk "Perlu ditindak".
 
