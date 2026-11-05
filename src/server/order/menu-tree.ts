@@ -30,6 +30,8 @@ export interface TreeOptionRow {
   is_default?: boolean;
   /** Studio's "Boleh diambil berapa kali": how many one unit of the parent may take (#447). */
   max_qty?: number;
+  /** The option dish's cover photo as a still frame; read only for a merchant on UI v2 (ORD2-12d). */
+  imageSrc?: string;
 }
 
 export interface TreeRows {
@@ -65,6 +67,7 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
         priceDeltaRupiah: option.priceDelta,
         ...(maxQty > 1 ? { maxQty } : {}),
         ...(option.is_default ? { isDefault: true as const } : {}),
+        ...(option.imageSrc ? { imageSrc: option.imageSrc } : {}),
         ...(below.groups.length ? { modifierGroups: below.groups } : {}),
       });
     }

@@ -25,7 +25,7 @@ export const NO_MODIFIERS: ModifierRows = { groupsByDish: new Map(), optionsByGr
  * carry the most specific price: store and channel, then store, then channel, then the option's own.
  */
 export async function loadModifierRows(db: Kysely<DB>, merchantId: string, dishIds: readonly string[], pricing: ModifierPricing): Promise<ModifierRows> {
-  const settings = await db.selectFrom("merchant_settings").select("max_modifier_depth").where("merchant_id", "=", merchantId).executeTakeFirst();
+  const settings = await db.selectFrom("merchant_settings").select(["max_modifier_depth", "order_ui_version"]).where("merchant_id", "=", merchantId).executeTakeFirst();
   const maxDepth = Math.max(1, Math.min(settings?.max_modifier_depth ?? 1, GUEST_MAX_DEPTH));
   const groupsByDish = new Map<string, TreeGroupRow[]>();
   const optionsByGroup = new Map<string, TreeOptionRow[]>();
@@ -53,9 +53,12 @@ export async function loadModifierRows(db: Kysely<DB>, merchantId: string, dishI
     parents = [...new Set(options.map((option) => option.child_dish_id))].filter((id) => !seen.has(id));
   }
 
+  // UI v2 shows the option dish's photo beside the option (ORD2-12d): one query for all of them, and none for classic.
+  const stills = settings?.order_ui_version === "v2" ? await coverStills(db, merchantId, [...new Set(optionRows.map((option) => option.child_dish_id))]) : new Map<string, string>();
   const overrideFor = pricing ? await overrides(db, optionRows.map((option) => option.id), pricing) : new Map<string, number>();
   for (const { price_delta, ...option } of optionRows) {
-    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id) ?? Number(price_delta) };
+    const imageSrc = stills.get(option.child_dish_id);
+    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id) ?? Number(price_delta), ...(imageSrc ? { imageSrc } : {}) };
     optionsByGroup.set(option.group_id, [...(optionsByGroup.get(option.group_id) ?? []), row]);
   }
   return { groupsByDish, optionsByGroup, maxDepth };
@@ -87,6 +90,28 @@ function optionsOf(db: Kysely<DB>, merchantId: string, parents: string[], pricin
     )
     .select([...columns, "cp.is_available"])
     .execute();
+}
+
+/**
+ * The cover photo of each dish as a still frame, by dish id. An animated cover without a stored still
+ * has none: an option's photo never moves, so it is left out rather than played.
+ */
+async function coverStills(db: Kysely<DB>, merchantId: string, dishIds: string[]): Promise<Map<string, string>> {
+  if (!dishIds.length) return new Map();
+  const rows = await db
+    .selectFrom("dish_images as i")
+    .innerJoin("dishes as d", "d.id", "i.dish_id")
+    .select(["i.dish_id", "i.url", "i.is_animated", "i.still_url"])
+    .where("d.merchant_id", "=", merchantId)
+    .where("i.dish_id", "in", dishIds)
+    .where("i.is_primary", "=", true)
+    .execute();
+  const stills = new Map<string, string>();
+  for (const row of rows) {
+    const still = row.is_animated ? row.still_url : row.url;
+    if (still) stills.set(row.dish_id, still);
+  }
+  return stills;
 }
 
 async function overrides(db: Kysely<DB>, optionIds: string[], pricing: NonNullable<ModifierPricing>): Promise<Map<string, number>> {

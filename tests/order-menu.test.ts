@@ -815,4 +815,49 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
     }
   });
+
+  it("sends an option's cover photo, as a still frame, only to a merchant on UI v2 (ORD2-12d)", async () => {
+    const paket = await dish("Paket Foto", 30000);
+    const bakso = await dish("Bakso Foto", 0, { kind: "modifier" });
+    const tahu = await dish("Tahu Foto", 0, { kind: "modifier" });
+    const telur = await dish("Telur Foto", 0, { kind: "modifier" });
+    const mie = await dish("Mie Foto", 0, { kind: "modifier" });
+    await db.insertInto("category_dishes").values({ category_id: ids.food, dish_id: paket, sort_order: 60 }).execute();
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: merchantId, parent_dish_id: paket, name: "Isi", min_select: 1, max_select: 2 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const options = await db
+      .insertInto("customization_options")
+      .values([bakso, tahu, telur, mie].map((child, index) => ({ merchant_id: merchantId, group_id: group.id, child_dish_id: child, price_delta: 0, sort_order: index })))
+      .returning("id")
+      .execute();
+    await db
+      .insertInto("dish_images")
+      .values([
+        { dish_id: bakso, url: "/img/bakso.webp", is_primary: true },
+        // An animated cover goes as its still frame; one without a stored still has no photo, it is not played.
+        { dish_id: tahu, url: "/img/tahu.webp", is_primary: true, is_animated: true, still_url: "/img/tahu-still.webp", duration_ms: 1500 },
+        { dish_id: telur, url: "/img/telur.webp", is_primary: true, is_animated: true },
+        // Only a cover counts.
+        { dish_id: mie, url: "/img/mie.webp", is_primary: false },
+      ])
+      .execute();
+    const photos = async () => {
+      const item = (await loadMenuSnapshot(db, merchantId, storeId, "dine_in")).menuItems.find((i) => i.id === paket)!;
+      return item.modifierGroups[0].modifierOptions.map((o) => [o.name, o.imageSrc]);
+    };
+    try {
+      expect(await photos()).toEqual([["Bakso Foto", undefined], ["Tahu Foto", undefined], ["Telur Foto", undefined], ["Mie Foto", undefined]]);
+      await db.updateTable("merchant_settings").set({ order_ui_version: "v2" }).where("merchant_id", "=", merchantId).execute();
+      expect(await photos()).toEqual([["Bakso Foto", "/img/bakso.webp"], ["Tahu Foto", "/img/tahu-still.webp"], ["Telur Foto", undefined], ["Mie Foto", undefined]]);
+    } finally {
+      await db.updateTable("merchant_settings").set({ order_ui_version: "classic" }).where("merchant_id", "=", merchantId).execute();
+      await db.deleteFrom("dish_images").where("dish_id", "in", [bakso, tahu, telur, mie]).execute();
+      await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
+      await db.deleteFrom("customization_groups").where("id", "=", group.id).execute();
+      await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
+    }
+  });
 });
