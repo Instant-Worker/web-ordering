@@ -69,7 +69,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
-| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
@@ -298,7 +298,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode bagian b merged lewat #827 (5 Nov 2026, `9dfc570e`). Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
+| Status keseluruhan | Berjalan | Kode bagian b merged lewat #827 (5 Nov 2026, `9dfc570e`). Dua catatan review Hermes (indeks pembersihan 90 hari, satu muat menu per pesan) di PR tindak lanjut #855. Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
 | Progres kode | Selesai | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
 | Unit test | Selesai | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
 | Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
@@ -326,6 +326,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
+- Satu baris di ringkasan harian pemilik untuk percakapan yang berakhir `failed` atau dipegang staf (saran Hermes, review 5784762250): belum dibuat. Ia mengubah isi ringkasan pemilik (`src/lib/owner-summary/content.ts`, urutan baris, batas panjang, panduan teks pemilik), jadi dikerjakan bersama Studio bagian d, ketika pemilik juga punya kartu "Tamu minta staf".
 - Tautan Snap sandbox (K2): membatalkan pesanan yang menunggu bayar online memakai kode pembayaran yang dilarang di modul WA oleh tes penjaga bagian a. PR b2 memutuskan tempatnya (fungsi kecil di luar `src/server/order/wa/` yang disuntikkan) dan menambah saklar `pay_link_enabled` serta env `WA_PAY_LINK`.
 - Teks yang belum ada di papan dan dipinjam dari teks terdekat: pengingat "tulis pesanannya" setelah kanal saja dan setelah pesan tak terbaca (teks GANTI), pertanyaan pilihan wajib versi formal (kata pilihan dari menu, bukan "dingin atau panas"), pesan saklar order mati (diam, belum ada teks), kabar ke staf (teks engineering: nomor, pesan terakhir 80 karakter, tautan wa.me). Papan perlu menambahkan.
 - Bahasa dan gaya default per merchant: kolom `tone` menerima santai, formal, English; layar pengaturannya bagian d.
@@ -338,38 +339,47 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 ### ORD2-06. Order WhatsApp, bagian c: agen AI dan kuota
 
-**Tujuan.** Penafsir model memetakan kalimat tamu ke menu dengan skema alat terketik; kuota 5.000 balasan AI per merchant per bulan (WIB), peringatan 80 persen.
+**Tujuan.** Penafsir model memetakan kalimat tamu ke menu dengan skema alat terketik; kuota 5.000 balasan AI per merchant per bulan (WIB), peringatan 80 persen. Semua mati bawaan: tanpa `AI_ORDER_MODEL`, kunci API, dan `wa_order_settings.enabled`, produksi berperilaku seperti sebelumnya.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian a |
-| Progres kode | Belum | `src/server/ai/order-agent.ts`, `order-prompt.ts`; migrasi indikatif 0132 (`wa_ai_quota`, `wa_ai_quota_events`). |
-| Unit test | Belum | Rencana: manipulasi dan di luar topik, alergi, kuota atomik di batas WIB, transport model palsu. |
-| Automation / E2E | Belum | - |
-| QA manual | Belum | ORD-12, menunggu kode. |
+| Status keseluruhan | Berjalan | Kode ada di PR #860 (terbuka). Bergantung pada tindak lanjut #855 (indeks pembersihan, satu muat menu per pesan). |
+| Progres kode | Ada di PR | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
+| Unit test | Ada di PR | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab) dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
+| Automation / E2E | Belum | Set evaluasi 40 kalimat (`npm run test:wa-order-eval`, rencana butir 16) belum ada: perlu kunci asli dan nama model Kenari. |
+| QA manual | Belum | ORD-12, menunggu bagian d dan model sungguhan. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Servana Admin: reset kuota AI merchant |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | Rencana #763 |
+| Dokumen | Selesai | Rencana #763, ADR-090 (bagian "Part c"), `.env.example` (`AI_ORDER_MODEL`) |
 
 **Keputusan dan aturan produk**
 
-- Kuota 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100).
-- Kuota habis atau AI mati: agen mengirim tautan menu web dan staf dikabari. Balasan router CRM tidak memakai kuota.
-- Agen menyerahkan ke manusia saat diminta, ada keluhan, atau keyakinan rendah. Alergi selalu diserahkan ke staf.
+- Kuota 5.000 balasan per merchant per bulan (kalender Asia/Jakarta, sisa tidak dibawa), direset admin Servana (layar di bagian d), peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100). Satu balasan = satu pesan masuk yang dibaca model, dihitung sekali (`ai_charged_at`) walau dibaca ulang.
+- Kuota habis atau AI dimatikan merchant: tamu mendapat teks "pesan lewat chat sedang tidak tersedia" dengan tautan menu, staf dikabari satu kali. Perintah BENAR, BATAL, STAF dan draf yang ada tidak butuh model. Balasan router CRM dan semua templat tidak memakai kuota.
+- Kegagalan model sesaat: kuota dikembalikan, tamu mendapat teks "gangguan sebentar", staf tidak dikabari.
+- Peringatan 80 persen (teks PM ordering, 5 Nov): satu WA ke penerima ringkasan harian lewat `chooseSender`, sekali per siklus bulanan: "Balasan otomatis Servana untuk {nama merchant} bulan ini sudah terpakai 80% ({terpakai} dari {kuota}). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1." Angka dari data, tanpa janji tambah kuota. Bila tak ada yang bisa dikabari, peringatan dibuka lagi.
+- Teks Studio untuk bagian (d): hampir habis, judul "Kuota balasan otomatis hampir habis", isi "Terpakai {terpakai} dari {kuota} bulan ini. Kembali penuh tanggal 1."; habis, judul "Kuota balasan otomatis habis", isi "Tamu yang chat kini dikirimi tautan menu, dan staf diberi tahu. Kuota kembali penuh tanggal 1."
+- Model tidak menulis balasan. Niat bukan pesanan (minta staf, alergi atau bahan, ubah harga, di luar topik, bahasa lain, sapaan) dijawab dari teks tetap papan desain. Satu baris yang idnya tidak ada di menu cabang membuat seluruh bacaan "tak jelas" (lebih ketat dari rencana, yang membuang barisnya), supaya tamu tidak menerima pesanan dengan baris hilang diam-diam.
 - Jalur berisiko: `src/server/ai` dan migrasi.
 
 **Risiko**
 
-- Biaya AI per merchant; hitung sejak awal.
-- Manipulasi prompt oleh tamu.
+- Biaya AI per merchant; token tiap pesan dicatat di jejak (tanpa teks tamu) sejak awal.
+- Manipulasi prompt oleh tamu: ia paling jauh menghasilkan keranjang berisi menu nyata yang masih harus disetujui tamu dengan BENAR dan dihargai server.
+- Nama model Kenari, dukungan alat terpaksa, dan pelaporan token adalah asumsi (B1) sampai set evaluasi dijalankan.
+- Ukuran potret menu belum dibatasi: menu 300 hidangan dikali 5.000 pesan berarti puluhan juta token sebulan. Ukur menu asli sebelum model dinyalakan; batas ukuran (potong dengan penanda atau jatuh ke "tak jelas") menunggu angka itu.
+- Jalankan set evaluasi 40 kalimat dengan kunci asli sebelum `AI_ORDER_MODEL` diisi. Kontainer produksi sudah punya `ANTHROPIC_API_KEY` dan `AI_ANTHROPIC_BASE_URL`, jadi satu variabel `AI_ORDER_MODEL` menyalakan model: keputusan owner.
 
 **Pertanyaan terbuka**
 
 - Satuan kuota per merchant adalah asumsi PM (R-WA-06).
+- Celah: balasan "tidak tersedia" ke tamu memuat tautan menu hanya bila alamat dasar order (`ORDER_BASE_URL`/`SITE_URL`) terisi di server; tanpa itu tautan dihilangkan, padahal teks pemberitahuan pemilik menyebut tamu dikirimi tautan. Produksi mengisinya; tes menegaskan kedua kasus.
+- Kanal dan nama yang disebut di dalam kalimat pesanan belum diambil dari bacaan model (tetap dari kata tetap dan pertanyaan terpisah).
 
 **Langkah berikutnya**
 
-- Mulai setelah bagian a; boleh bersamaan dengan d tetapi dikirim berurutan.
+- Bagian (d): saklar order dan AI di Studio, banner 80 persen, reset kuota di admin Servana, kartu "Tamu minta staf".
+- Baris ringkasan harian untuk percakapan gagal atau dipegang staf: ditunda ke bagian (d) (disetujui PM). Set evaluasi 40 kalimat dan `npm run test:wa-order-eval` belum dibangun (disetujui PM); menunggu kunci dan nama model.
 
 **Pemilik.** Engineering; PM CRM untuk kuota.
 
