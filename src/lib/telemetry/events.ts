@@ -79,7 +79,6 @@ export type EventCatalog = {
   "order.category_jumped": { category_id: string };
   "order.service_mode_changed": { from: ServiceMode | null; to: ServiceMode };
   "order.language_changed": { from: string; to: string };
-  "order.motion_toggled": { paused: boolean };
   "order.checkout_started": CartTotals;
   "order.payment_channel_selected": { channel: PaymentChannel };
   "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
