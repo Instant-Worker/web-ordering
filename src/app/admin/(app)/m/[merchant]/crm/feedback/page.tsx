@@ -316,12 +316,12 @@ export default async function FeedbackPage({
             <label>
               <span>Ajak siapa</span>
               <select name="reviewAudience" defaultValue={reviewSettings.audience}>
-                <option value="all">Semua yang menilai</option>
                 <option value="satisfied">Nilai 4-5 saja</option>
+                <option value="all">Semua yang menilai</option>
               </select>
             </label>
             <p className="admin-muted">
-              Bawaannya semua yang menilai. Kebijakan Google melarang memilih-milih tamu yang diminta mengulas, jadi memilih nilai 4-5 saja berisiko melanggarnya. Nilai 1-3 tetap masuk &ldquo;Perlu ditindak&rdquo;.
+              Google melarang mengajak ulasan hanya dari tamu yang puas. Pilih Semua bila ingin sesuai kebijakan Google. Nilai 1-3 tetap masuk &ldquo;Perlu ditindak&rdquo;.
             </p>
             <div>
               <strong>Pesan yang dikirim</strong>

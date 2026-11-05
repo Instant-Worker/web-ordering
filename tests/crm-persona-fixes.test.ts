@@ -11,7 +11,7 @@ import { applyOrderSnapshot } from "@/server/crm/orders";
 import { DEFAULT_TIERS } from "@/server/crm/program";
 import { listSuggestions, refreshSuggestions } from "@/server/crm/suggestions";
 import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabaseUrl, type Menu } from "./crm-fixtures";
-import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus, senderOffMessage } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
+import { WAITING_FOR_EMAIL, WAITING_FOR_WHATSAPP, campaignStatus, promoSenderReady, senderOffMessage } from "@/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status";
 import { PROMO_SENTENCE_MAX, promoAgainHref, promoAgainId, promoHref, promoSentence } from "@/app/admin/(app)/m/[merchant]/crm/_lib/promo-links";
 import { customerExportHref, customerListHref, panelCustomerId } from "@/app/admin/(app)/m/[merchant]/crm/_lib/customer-links";
 import { CampaignSendChoice } from "@/app/admin/(app)/m/[merchant]/crm/_ui/CampaignSendChoice";
@@ -121,7 +121,11 @@ describe("honest promo status and Kirim lagi on Ringkasan (#544 points 3 and 6)"
   it("waits on the promo's own channel: an email promo never waits for WhatsApp (review of #559)", () => {
     expect(campaignStatus({ status: "sent", channel: "email", counts: counts({ queued: 3 }) }, false).label).toBe(WAITING_FOR_EMAIL);
     expect(campaignStatus({ status: "sent", channel: "email", counts: counts({ queued: 3 }) }, true).label).toBe("Menunggu dikirim");
-    for (const file of [`${CRM_UI}/page.tsx`, `${CRM_UI}/messages/page.tsx`]) expect(read(file), file).toMatch(/senderModes\(\)\[lastPromo\.channel\]|modes\[c\.channel\]/);
+    expect(read(`${CRM_UI}/page.tsx`)).toMatch(/senderModes\(\)\[lastPromo\.channel\]|modes\[c\.channel\]/);
+    // The messages page asks promoSenderReady (#787 T1), which keeps an email promo off WhatsApp's state.
+    expect(read(`${CRM_UI}/messages/page.tsx`)).toMatch(/promoSenderReady\(c, modes, numbers\.via\)/);
+    expect(promoSenderReady({ channel: "email" }, { whatsapp: "live", email: "live" }, null)).toBe(true);
+    expect(promoSenderReady({ channel: "email" }, { whatsapp: "live", email: "off" }, "shared")).toBe(false);
   });
 
   it("gates the old form's Sekarang and Jadwalkan on the chosen message's channel, and names it (review of #559)", () => {

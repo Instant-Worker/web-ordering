@@ -442,3 +442,36 @@ describe.skipIf(!testDatabaseUrl)("Kirim promo lewat WhatsApp dan email (#540, A
     });
   });
 });
+
+describe("promoSenderReady (#787 T1)", () => {
+  const modes = { whatsapp: "live", email: "off" };
+  it("WhatsApp promo is not ready when no number carries it, even if the env mode is on", async () => {
+    const { promoSenderReady, campaignStatus } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    const promo = { channel: "whatsapp", both: false };
+    expect(promoSenderReady(promo, modes, null)).toBe(false);
+    expect(promoSenderReady(promo, modes, "shared")).toBe(true);
+    expect(promoSenderReady(promo, modes, "merchant")).toBe(true);
+    // The status then says it waits for WhatsApp.
+    const counts = { queued: 3, sent: 0, delivered: 0, read: 0 };
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, promoSenderReady(promo, modes, null)).label).toMatch(/WhatsApp/);
+  });
+  it("email and both-channel promos keep their own rule", async () => {
+    const { promoSenderReady } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    expect(promoSenderReady({ channel: "email" }, { whatsapp: "live", email: "live" }, null)).toBe(true);
+    expect(promoSenderReady({ channel: "email" }, modes, "shared")).toBe(false);
+    expect(promoSenderReady({ channel: "whatsapp", both: true }, { whatsapp: "live", email: "live" }, null)).toBe(true);
+    expect(promoSenderReady({ channel: "whatsapp", both: true }, modes, null)).toBe(false);
+  });
+});
+
+describe("campaignStatus names the sender where the number still matters (#787 T1)", () => {
+  it("adds 'Pengirim' to a ready WhatsApp promo that waits for send hours, and never to an email promo", async () => {
+    const { campaignStatus } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    const counts = { queued: 3, sent: 0, delivered: 0, read: 0 };
+    const gate = { inHours: false, capped: false, paused: false, stoppedForDay: false, resumeAt: "09.00", resumeTomorrow: true } as never;
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, "merchant").detail).toMatch(/Pengirim: nomor cabang\.$/);
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, "shared").detail).toMatch(/Pengirim: nomor Servana\.$/);
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, null).detail).not.toMatch(/Pengirim/);
+    expect(campaignStatus({ status: "sending", channel: "email", counts }, true, null, null, "shared").detail ?? "").not.toMatch(/Pengirim/);
+  });
+});
