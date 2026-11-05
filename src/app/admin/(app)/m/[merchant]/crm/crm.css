@@ -618,7 +618,9 @@
 }
 
 .feedback-more > summary {
-  min-height: 44px;
+  display: list-item;
+  min-height: 48px;
+  line-height: 48px;
   color: var(--crm-muted);
   cursor: pointer;
 }
