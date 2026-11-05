@@ -1,0 +1,49 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import type { ActionState } from "@/components/admin/action-state";
+import type { StudioAction } from "@/lib/telemetry/events";
+import { getDb } from "@/server/db/client";
+import { isUuid } from "@/server/menu/validation";
+import { addStaffContact, removeStaffContact, saveWaOrderSettings, WaOrderError } from "@/server/order/wa/settings";
+import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
+import { requireWaOrderWrite } from "./access";
+
+type Context = Awaited<ReturnType<typeof requireWaOrderWrite>>;
+
+async function run(action: StudioAction, slug: string, change: (context: Context) => Promise<unknown>): Promise<ActionState> {
+  const context = await requireWaOrderWrite(slug);
+  try {
+    await change(context);
+  } catch (error) {
+    if (error instanceof WaOrderError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message, ...(error.field ? { field: error.field } : {}) };
+    }
+    throw error;
+  }
+  trackStaffAction("studio", action, context);
+  revalidatePath(`/admin/m/${slug}/order-wa`);
+  return { saved: Date.now() };
+}
+
+export async function saveWaOrderSettingsAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  return run("wa_order_saved", slug, ({ access }) =>
+    saveWaOrderSettings(getDb(), access.merchantId, {
+      enabled: formData.get("enabled") === "on",
+      aiEnabled: formData.get("aiEnabled") === "on",
+      tone: formData.get("tone"),
+      codePrefix: formData.get("codePrefix"),
+    }),
+  );
+}
+
+export async function addWaStaffAction(slug: string, storeId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isUuid(storeId)) return { error: "Cabang tidak ditemukan." };
+  return run("wa_order_staff_added", slug, ({ access }) => addStaffContact(getDb(), access.merchantId, storeId, formData.get("phone")));
+}
+
+export async function removeWaStaffAction(slug: string, storeId: string, phone: string): Promise<ActionState> {
+  if (!isUuid(storeId)) return { error: "Cabang tidak ditemukan." };
+  return run("wa_order_staff_removed", slug, ({ access }) => removeStaffContact(getDb(), access.merchantId, storeId, phone));
+}

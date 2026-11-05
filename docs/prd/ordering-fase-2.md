@@ -390,8 +390,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Rencana di PR (docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c sudah di main. |
-| Progres kode | Belum | Migrasi 0134 (izin baru `wa_order.manage`), hanya di d1. Jalur berisiko: auth dan izin. |
-| Unit test | Belum | - |
+| Progres kode | Sebagian | d1 ada di PR #PRN: migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 sampai d4 belum. Jalur berisiko: auth dan izin. |
+| Unit test | Sebagian | d1: `tests/wa-order-settings.test.ts` (izin hanya Owner, nyala butuh awalan, awalan unik antar merchant, nomor staf per cabang dan per merchant, batas 5, tautan `wa.me`) dan `tests/studio-nav.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: Pengaturan > WhatsApp, tautan pesan dan QR per cabang; «Fase 2» / Studio HP: tamu minta staf; «Fase 2» / Servana Admin: reset kuota AI merchant |

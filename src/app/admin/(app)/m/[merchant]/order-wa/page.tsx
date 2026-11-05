@@ -1,0 +1,119 @@
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
+import { formatPhone } from "@/server/crm/contact";
+import { getDb } from "@/server/db/client";
+import { getWaOrderSettings, listStaffContacts, orderLink, sharedNumber } from "@/server/order/wa/settings";
+import { addWaStaffAction, removeWaStaffAction, saveWaOrderSettingsAction } from "./actions";
+import { requireWaOrderAccess } from "./access";
+import "../crm/crm.css";
+import "../ringkasan-harian/summary.css";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Order WhatsApp · Servana Studio" };
+
+const TONE_LABEL = { santai: "Santai", formal: "Formal", english: "English" } as const;
+
+export default async function OrderWaPage({ params }: { params: Promise<{ merchant: string }> }) {
+  const { merchant: slug } = await params;
+  const { access, wholeMerchant } = await requireWaOrderAccess(slug);
+  const db = getDb();
+  const [settings, stores, phone] = await Promise.all([getWaOrderSettings(db, access.merchantId), listStaffContacts(db, access.merchantId), sharedNumber(db)]);
+
+  return (
+    <div className="crm summary-page">
+      <header className="crm-head crm-rise">
+        <div>
+          <h1>Order WhatsApp</h1>
+          <p className="admin-muted">
+            Tamu menulis &quot;PESAN&quot; dan kode toko ke WhatsApp Servana, menyebut pesanannya, lalu membayar di kasir. Semua mati sampai Anda menyalakannya di sini.
+          </p>
+        </div>
+      </header>
+      {!wholeMerchant && <PermissionNotice label="Ubah pengaturan order WhatsApp (perlu akses ke semua cabang)" />}
+
+      <section className="crm-card crm-section crm-rise" aria-labelledby="wa-settings">
+        <h2 id="wa-settings">Pengaturan</h2>
+        <ActionForm action={saveWaOrderSettingsAction.bind(null, slug)} className="summary-form" aria-label="Pengaturan order WhatsApp">
+          <label className="summary-switch">
+            <input type="checkbox" name="enabled" defaultChecked={settings.enabled} disabled={!wholeMerchant} />
+            <span>Terima pesanan lewat WhatsApp</span>
+          </label>
+          <label className="summary-switch">
+            <input type="checkbox" name="aiEnabled" defaultChecked={settings.aiEnabled} disabled={!wholeMerchant} />
+            <span>Balas pesan bebas tamu dengan agen otomatis</span>
+          </label>
+          <p className="admin-muted">Dimatikan: tamu tetap bisa BENAR, BATAL, dan STAF, tetapi kalimat bebas dialihkan ke staf.</p>
+          <label>
+            Gaya bahasa
+            <select name="tone" defaultValue={settings.tone} disabled={!wholeMerchant}>
+              {Object.entries(TONE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ActionField
+            name="codePrefix"
+            label="Awalan kode toko"
+            hint="Huruf atau angka, 2 sampai 20. Tamu menulis, misalnya, PESAN NOSTRO-TEBET: NOSTRO awalan ini, TEBET kode cabang."
+            defaultValue={settings.codePrefix ?? ""}
+            autoCapitalize="characters"
+            maxLength={20}
+            disabled={!wholeMerchant}
+          />
+          {wholeMerchant && (
+            <div className="reports-actions">
+              <SubmitButton>Simpan</SubmitButton>
+            </div>
+          )}
+        </ActionForm>
+      </section>
+
+      <section className="crm-card crm-section crm-rise" aria-labelledby="wa-staff">
+        <h2 id="wa-staff">Nomor staf yang dikabari</h2>
+        <p className="admin-muted">
+          Staf dikabari saat tamu minta staf atau agen tidak bisa membantu, dan menghubungi tamu sendiri lewat WhatsApp mereka. Cabang tanpa nomor mengabari penerima
+          ringkasan harian.
+        </p>
+        {stores.map((store) => {
+          const link = orderLink(phone, settings.codePrefix, store.storeCode);
+          return (
+            <div key={store.storeId} className="summary-form">
+              <h3>{store.storeName}</h3>
+              {store.phones.length === 0 ? (
+                <p className="admin-muted">Belum ada nomor: penerima ringkasan harian yang dikabari.</p>
+              ) : (
+                <ul>
+                  {store.phones.map((p) => (
+                    <li key={p}>
+                      {formatPhone(p)}
+                      {wholeMerchant && (
+                        <ActionForm action={removeWaStaffAction.bind(null, slug, store.storeId, p)} aria-label={`Hapus ${formatPhone(p)} dari ${store.storeName}`}>
+                          <SubmitButton variant="quiet">Hapus</SubmitButton>
+                        </ActionForm>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {wholeMerchant && (
+                <ActionForm action={addWaStaffAction.bind(null, slug, store.storeId)} aria-label={`Tambah nomor staf ${store.storeName}`} resetOnSave>
+                  <ActionField name="phone" label="Tambah nomor" hint="Nomor WhatsApp, contoh 0812 3456 7890." type="tel" inputMode="tel" autoComplete="off" />
+                  <SubmitButton>Tambah</SubmitButton>
+                </ActionForm>
+              )}
+              {link ? (
+                <p>
+                  Tautan pesan: <a href={link}>{link}</a>
+                </p>
+              ) : (
+                <p className="admin-muted">Tautan pesan muncul setelah awalan kode diisi, cabang punya kode, dan nomor WhatsApp Servana tersambung.</p>
+              )}
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+}
