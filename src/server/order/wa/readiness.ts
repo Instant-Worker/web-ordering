@@ -2,6 +2,7 @@ import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { guestLinkChannels } from "@/server/order/menu";
+import { ownNumberUp } from "@/server/whatsapp/channels";
 import { getWaOrderSettings, sharedNumber } from "./settings";
 
 /**
@@ -24,17 +25,22 @@ export interface ReadinessItem {
 
 const count = (n: unknown) => Number(n ?? 0);
 
-export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string): Promise<ReadinessItem[]> {
+export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: string, now = new Date()): Promise<ReadinessItem[]> {
   const base = `/admin/m/${slug}`;
   const [settings, shared, own, methods, stores, dishes] = await Promise.all([
     getWaOrderSettings(db, merchantId),
     sharedNumber(db),
-    db.selectFrom("merchant_wa_numbers").select("status").where("merchant_id", "=", merchantId).executeTakeFirst(),
+    // "up" is the picker's own question (an active row, a connected channel, no session reported down), so a number
+    // that is active on paper but cannot send does not count.
+    db.selectFrom("merchant_wa_numbers").select(["status", ownNumberUp("merchant_wa_numbers.merchant_id", now).as("up")]).where("merchant_id", "=", merchantId).executeTakeFirst(),
+    // The merchant has it on and the catalog still keeps it active, as `loadMethodOffers` reads it.
     db
-      .selectFrom("merchant_payment_methods")
+      .selectFrom("merchant_payment_methods as m")
+      .innerJoin("payment_methods as p", "p.code", "m.payment_method_code")
       .select((eb) => eb.fn.countAll().as("n"))
-      .where("merchant_id", "=", merchantId)
-      .where("is_enabled", "=", true)
+      .where("m.merchant_id", "=", merchantId)
+      .where("m.is_enabled", "=", true)
+      .where("p.is_active", "=", true)
       .executeTakeFirst(),
     // A store counts when it is active, has a code (the guest's PESAN text names it) and a guest can order from its link:
     // the same rule as the store picker (`guestLinkChannels`), so dine in at a table-QR store alone does not count.
@@ -57,6 +63,8 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
       .where("d.kind", "=", "item")
       .where("d.is_active", "=", true)
       .where("d.deleted_at", "is", null)
+      // A guest cannot order an open-price dish (only the till types its price), as `menu.ts` leaves it off.
+      .where("d.is_open_price", "=", false)
       .where((eb) =>
         eb.exists(
           eb.selectFrom("category_dishes as cd").innerJoin("categories as ct", "ct.id", "cd.category_id").select("cd.dish_id").whereRef("cd.dish_id", "=", "d.id").whereRef("ct.merchant_id", "=", "d.merchant_id"),
@@ -66,7 +74,7 @@ export async function getReadiness(db: Kysely<DB>, merchantId: string, slug: str
   ]);
   const prefixSet = settings.codePrefix !== null;
   // The merchant's own number comes first, only while it is active; the shared Servana number is the fallback.
-  const ownActive = own?.status === "active";
+  const ownActive = own?.status === "active" && own.up === true;
   const byStore = new Map<string, { channel: string | null; dine_in_mode: string | null }[]>();
   for (const row of stores) byStore.set(row.store_id, [...(byStore.get(row.store_id) ?? []), row]);
   const storeCount = [...byStore.values()].filter((rows) => guestLinkChannels(rows).length > 0).length;
