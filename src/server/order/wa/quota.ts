@@ -48,7 +48,7 @@ export async function chargeAiReply(db: Db, merchantId: string, messageId: strin
     }
     const used = await sql<{ used: number; quota: number; period_start: string; reset_seq: number }>`
       UPDATE wa_ai_quota SET used = used + 1, updated_at = ${now}
-      WHERE merchant_id = ${merchantId} AND period_start = ${month} AND used < quota
+      WHERE merchant_id = ${merchantId} AND used < quota
       RETURNING used, quota, period_start::text, reset_seq`.execute(trx);
     if (used.rows.length === 0) {
       // Nothing to charge: the mark goes back with the rest of this transaction's work.
@@ -63,6 +63,8 @@ export async function chargeAiReply(db: Db, merchantId: string, messageId: strin
       }
       return "exhausted";
     }
+    // The refund goes back to the period this charge was counted in, whatever month it is by then or by the caller's clock.
+    await trx.updateTable("wa_order_messages").set({ ai_charged_period: used.rows[0].period_start as never }).where("id", "=", messageId).execute();
     return "charged";
   });
 }
@@ -70,15 +72,15 @@ export async function chargeAiReply(db: Db, merchantId: string, messageId: strin
 /** Gives back the charge of a message whose model call failed. Once: a message not charged gives nothing back. */
 export async function refundAiReply(db: Db, merchantId: string, messageId: string, now: Date): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
-    const unmarked = await trx
-      .updateTable("wa_order_messages")
-      .set({ ai_charged_at: null })
-      .where("id", "=", messageId)
-      .where("ai_charged_at", "is not", null)
-      .returning("id")
-      .executeTakeFirst();
-    if (!unmarked) return false;
-    await sql`UPDATE wa_ai_quota SET used = used - 1, updated_at = ${now} WHERE merchant_id = ${merchantId} AND period_start = ${monthOf(now)} AND used > 0`.execute(trx);
+    // The row is locked first: RETURNING would show the cleared value, and the period is what the refund needs.
+    const charged = await sql<{ period: string | null }>`
+      SELECT ai_charged_period::text AS period FROM wa_order_messages WHERE id = ${messageId} AND ai_charged_at IS NOT NULL FOR UPDATE`.execute(trx);
+    if (charged.rows.length === 0) return false;
+    await sql`UPDATE wa_order_messages SET ai_charged_at = NULL, ai_charged_period = NULL WHERE id = ${messageId}`.execute(trx);
+    const unmarked = charged;
+    // A quota row that has moved on to a later month no longer holds this charge: nothing to give back.
+    const period = unmarked.rows[0].period;
+    if (period) await sql`UPDATE wa_ai_quota SET used = used - 1, updated_at = ${now} WHERE merchant_id = ${merchantId} AND period_start = ${period}::date AND used > 0`.execute(trx);
     return true;
   });
 }

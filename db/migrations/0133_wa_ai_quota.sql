@@ -8,6 +8,8 @@ ALTER TABLE wa_order_settings ADD COLUMN ai_enabled boolean NOT NULL DEFAULT tru
 -- One reply charged to the quota is one inbound message. `ai_charged_at` makes the charge once per message: a
 -- message read again after a crash is not charged twice, and a failed model call gives the charge back once.
 ALTER TABLE wa_order_messages ADD COLUMN ai_charged_at timestamptz;
+-- The quota period the charge was counted in, so a refund goes back to that period and to no other.
+ALTER TABLE wa_order_messages ADD COLUMN ai_charged_period date;
 
 -- One row per merchant. `period_start` is the first day of the month in Asia/Jakarta (a date, so the Jakarta
 -- month does not depend on the server's zone). The first use in a later month resets `used` and `warned_at`;

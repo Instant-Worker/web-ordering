@@ -2515,6 +2515,7 @@ export interface WaOrderDrafts {
 
 export interface WaOrderMessages {
   ai_charged_at: Timestamp | null;
+  ai_charged_period: Timestamp | null;
   attempts: Generated<number>;
   body: string | null;
   claimed_at: Timestamp | null;

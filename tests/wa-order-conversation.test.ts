@@ -828,6 +828,48 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect(await db.selectFrom("wa_ai_quota_events").select("kind").where("kind", "=", "month_roll").execute()).toHaveLength(1);
     });
 
+    it("charges a message even when the quota row is already in a later month than the caller's clock", async () => {
+      const a = await message();
+      const b = await message();
+      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
+      // A second worker whose clock is a minute behind the first: the row is in December, its "now" is November.
+      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-11-30T23:59:30+07:00"))).toBe("charged");
+      expect(await quotaRow()).toMatchObject({ used: 2 });
+    });
+
+    it("gives a failed call back to the month it was charged in, not the month of the failure", async () => {
+      const a = await message();
+      const b = await message();
+      // No one else charged after midnight: the November count goes back down.
+      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-11-30T23:59:00+07:00"))).toBe("charged");
+      expect(await refundAiReply(db, MERCHANT, a, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
+      expect(await quotaRow()).toMatchObject({ used: 0 });
+      // Someone charged in December first: the December count must not lose a reply that was November's.
+      const c = await message();
+      expect(await chargeAiReply(db, MERCHANT, c, new Date("2026-11-30T23:59:10+07:00"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
+      expect(await refundAiReply(db, MERCHANT, c, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
+      expect(await quotaRow()).toMatchObject({ used: 1 });
+    });
+
+    it("opens the 80 percent notice again when sending it fails", async () => {
+      await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: OWNER, status: "active" }).execute();
+      const first = await message();
+      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await db.updateTable("wa_ai_quota").set({ quota: 10, used: 7 }).where("merchant_id", "=", MERCHANT).execute();
+      const number = peer();
+      await ready(number);
+      capture.failTo = OWNER;
+      try {
+        await talk(number, "1 es teh", { interpreter: model(order([{ dish: "Es Teh", qty: 1 }])) });
+      } finally {
+        capture.failTo = null;
+      }
+      expect((await quotaRow())?.used).toBe(8);
+      expect((await quotaRow())?.warned_at).toBeNull();
+      expect(await db.selectFrom("wa_ai_quota_events").select("kind").where("kind", "=", "warn80").execute()).toHaveLength(0);
+    });
+
     it("gives the 80 percent notice to one caller, and again after a new month or an admin reset", async () => {
       const id = await message();
       await chargeAiReply(db, MERCHANT, id, new Date(clock));

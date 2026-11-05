@@ -367,6 +367,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Biaya AI per merchant; token tiap pesan dicatat di jejak (tanpa teks tamu) sejak awal.
 - Manipulasi prompt oleh tamu: ia paling jauh menghasilkan keranjang berisi menu nyata yang masih harus disetujui tamu dengan BENAR dan dihargai server.
 - Nama model Kenari, dukungan alat terpaksa, dan pelaporan token adalah asumsi (B1) sampai set evaluasi dijalankan.
+- Ukuran potret menu belum dibatasi: menu 300 hidangan dikali 5.000 pesan berarti puluhan juta token sebulan. Ukur menu asli sebelum model dinyalakan; batas ukuran (potong dengan penanda atau jatuh ke "tak jelas") menunggu angka itu.
+- Jalankan set evaluasi 40 kalimat dengan kunci asli sebelum `AI_ORDER_MODEL` diisi. Kontainer produksi sudah punya `ANTHROPIC_API_KEY` dan `AI_ANTHROPIC_BASE_URL`, jadi satu variabel `AI_ORDER_MODEL` menyalakan model: keputusan owner.
 
 **Pertanyaan terbuka**
 

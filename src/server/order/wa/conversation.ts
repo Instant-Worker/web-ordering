@@ -348,12 +348,19 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   };
   /** At 80 percent used, once: the people who get the daily summary hear it; if no one can be told, the notice stays open. */
   const warnIfDue = async () => {
+    let warning;
     try {
-      const warning = await claimQuotaWarning(db, merchantId, now);
-      if (!warning) return;
+      warning = await claimQuotaWarning(db, merchantId, now);
+    } catch (error) {
+      console.error("quota notice failed", error instanceof Error ? error.message : error);
+      return;
+    }
+    if (!warning) return;
+    // From here the notice is ours: if anything fails before someone is told, it is given back so a later message tries again.
+    let any = false;
+    try {
       const phones = await ownerSummaryPhones(db, merchantId);
       const chosen = phones.length ? await chooseSender(db, { merchantId, purpose: "transactional", kind: "staff_notice", now }, { shared: { sender: deps.sender, guard: null }, env: deps.env, transport: deps.transport }) : null;
-      let any = false;
       if (chosen?.ok) {
         const body = `Balasan otomatis Servana untuk ${voice.merchantName} bulan ini sudah terpakai ${Math.trunc((warning.used * 100) / warning.quota)}% (${warning.used} dari ${warning.quota}). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1.`;
         for (const phone of phones) {
@@ -365,10 +372,10 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
           }
         }
       }
-      if (!any) await giveBackWarning(db, merchantId, warning);
     } catch (error) {
       console.error("quota notice failed", error instanceof Error ? error.message : error);
     }
+    if (!any) await giveBackWarning(db, merchantId, warning).catch((error) => console.error("quota notice was not reopened", error instanceof Error ? error.message : error));
   };
 
   const orderNoOf = async (orderId: string | null) => (orderId ? (await db.selectFrom("orders").select("order_no").where("id", "=", orderId).where("merchant_id", "=", merchantId).executeTakeFirst())?.order_no : undefined);
@@ -599,10 +606,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     }
     // An unpaid order stands and nothing was asked: words that are no order (a thank-you) get the way to pay, not a new order's questions.
     // The reading is kept: when it is an order, the code below uses it instead of asking the reader again.
-    let catalog: Catalog | null = null;
     let early: Awaited<ReturnType<NonNullable<typeof deps.interpreter>>> | null = null;
     if (!draft && unpaidId && !conv.awaiting && !conv.pendingText && deps.interpreter) {
-      catalog = await catalogOnce();
       early = await ask(body);
       if (early.kind === "unclear") {
         note.reading = { unclear: true };
@@ -620,7 +625,6 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       return "ai_off";
     }
 
-    catalog ??= await catalogOnce();
     let reasking = false;
     let reading = early ?? (await ask(body));
     // An order text held for a missing choice may have been replaced by a new order: read the new text alone.
