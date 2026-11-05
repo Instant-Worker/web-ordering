@@ -69,8 +69,8 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
 | ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
-| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
-| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
+| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
@@ -343,9 +343,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode ada di PR #860 (terbuka). Bergantung pada tindak lanjut #855 (indeks pembersihan, satu muat menu per pesan). |
-| Progres kode | Ada di PR | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
-| Unit test | Ada di PR | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab) dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
+| Status keseluruhan | Berjalan | Kode merged lewat #860 (5 Nov 2026, `77b0290f`). Termasuk tindak lanjut #855 (indeks pembersihan, satu muat menu per pesan). |
+| Progres kode | Selesai | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
+| Unit test | Selesai | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab) dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
 | Automation / E2E | Belum | Set evaluasi 40 kalimat (`npm run test:wa-order-eval`, rencana butir 16) belum ada: perlu kunci asli dan nama model Kenari. |
 | QA manual | Belum | ORD-12, menunggu bagian d dan model sungguhan. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Servana Admin: reset kuota AI merchant |
@@ -390,7 +390,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Rencana di PR (docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c sudah di main. |
-| Progres kode | Sebagian | d1 ada di PR #PRN: migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 sampai d4 belum. Jalur berisiko: auth dan izin. |
+| Progres kode | Sebagian | d1 ada di PR #863: migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 sampai d4 belum. Jalur berisiko: auth dan izin. |
 | Unit test | Sebagian | d1: `tests/wa-order-settings.test.ts` (izin hanya Owner, nyala butuh awalan, awalan unik antar merchant, nomor staf per cabang dan per merchant, batas 5, tautan `wa.me`) dan `tests/studio-nav.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
