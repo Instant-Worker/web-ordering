@@ -206,7 +206,7 @@ describe("export rows", () => {
     const lines = [
       ...salesCsvLines(
         {
-          summary: { orders: 2, cancelledOrders: 1, unpaidOrders: 0, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
+          summary: { orders: 2, cancelledOrders: 1, unpaidOrders: 0, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0, compedOrders: 0, compedMenuValue: 0 },
           daily: [{ date: "2026-10-01", orders: 2, net: 50000 }],
           hours,
           stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000 }],

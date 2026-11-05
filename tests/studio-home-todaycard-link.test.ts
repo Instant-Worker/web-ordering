@@ -31,7 +31,7 @@ describe("Studio home TodayCard: the link opens what the card says", () => {
   // Branches on different business dates: no single date describes the total, so the card must not
   // hand the report the first branch's date, and must say it covers every branch (#262).
   it("drops the date from the link and says it covers all branches", () => {
-    const host = renderCard({ date: "2026-10-01", orders: 2, net: 70000, unpaidOrders: 0, datesDiffer: true });
+    const host = renderCard({ date: "2026-10-01", orders: 2, net: 70000, unpaidOrders: 0, datesDiffer: true, compedOrders: 0, compedMenuValue: 0 });
 
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/admin/m/test/sales");
     expect(host.textContent).toContain("semua cabang");
@@ -39,7 +39,7 @@ describe("Studio home TodayCard: the link opens what the card says", () => {
   });
 
   it("links to that one date and stays quiet about branches when they agree", () => {
-    const host = renderCard({ date: "2026-10-01", orders: 2, net: 70000, unpaidOrders: 0, datesDiffer: false });
+    const host = renderCard({ date: "2026-10-01", orders: 2, net: 70000, unpaidOrders: 0, datesDiffer: false, compedOrders: 0, compedMenuValue: 0 });
 
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/admin/m/test/sales?from=2026-10-01&to=2026-10-01");
     expect(host.textContent).not.toContain("semua cabang");
