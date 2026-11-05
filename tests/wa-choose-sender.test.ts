@@ -279,9 +279,12 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
 
   it("names the number a waiting promo waits for, and keeps the Studio texts the owner wrote", () => {
     const campaign = { status: "sent", channel: "whatsapp", counts: { queued: 2, sent: 0, delivered: 0, read: 0 } };
-    expect(campaignStatus(campaign, false, null, null, "shared")).toMatchObject({ label: "Menunggu WhatsApp tersambung", detail: "Menunggu WhatsApp tersambung. Pengirim: nomor Servana." });
-    expect(campaignStatus(campaign, false, null, null, "merchant").detail).toContain("nomor cabang");
-    expect(campaignStatus(campaign, false)).toEqual({ label: "Menunggu WhatsApp tersambung", tone: "warn" });
+    // No number carries it: waits for WhatsApp, and there is no number to name (#787 T1).
+    expect(campaignStatus(campaign, false, null, null, null)).toEqual({ label: "Menunggu WhatsApp tersambung", tone: "warn" });
+    // A number that will carry it is named where the promo waits for its hours.
+    const gate = { inHours: false, capped: false, paused: false, stoppedForDay: false, resumeAt: "09.00", resumeTomorrow: false } as never;
+    expect(campaignStatus(campaign, true, gate, null, "shared").detail).toContain("Pengirim: nomor Servana.");
+    expect(campaignStatus(campaign, true, gate, null, "merchant").detail).toContain("nomor cabang");
     expect(SHARED_NUMBER_NOTE).toBe("Sementara dikirim lewat nomor Servana. Nomor WhatsApp toko terputus.");
   });
 });
