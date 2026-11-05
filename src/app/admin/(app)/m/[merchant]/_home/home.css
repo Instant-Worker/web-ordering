@@ -365,3 +365,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+.home .quota-banner { margin: 0 0 16px; padding: 12px 14px; border-radius: var(--crm-radius); background: var(--crm-warn-soft); color: var(--crm-warn); font-weight: 600; line-height: 1.45; }
+.home .quota-banner a { color: inherit; text-decoration: underline; }
