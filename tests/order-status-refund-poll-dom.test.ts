@@ -16,7 +16,7 @@ import type { PlacedOrder } from "@/types/ordering";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const state = vi.hoisted(() => ({ value: {} as Record<string, unknown>, next: null as PlacedOrder | null, fetches: 0, gate: null as Promise<void> | null }));
-vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => state.value }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => state.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/components/ordering/WinCampaignCard", () => ({ WinCampaignCard: () => null }));
 vi.mock("@/components/ordering/OrderFeedback", () => ({ OrderFeedback: () => null }));
