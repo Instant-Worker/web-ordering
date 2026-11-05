@@ -425,8 +425,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | e1 (nomor per merchant) di PR #875; daftar siap-pakai (R-WA-18) di PR terpisah; e2 (sesi OpenWA nyata dan QR) belum |
-| Progres kode | Sebagian | e1 (PR #875): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai: PR terpisah. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
+| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) di PR #876; e2 (sesi OpenWA nyata dan QR) belum |
+| Progres kode | Sebagian | e1 (PR #875): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai (PR #876): `src/server/order/wa/readiness.ts` menghitung empat butir dari data merchant (nomor WA: saklar order menyala dan nomor merchant `active` dengan kanal hidup, cadangannya awalan kode terisi dengan nomor Servana tersambung; metode pembayaran menyala; cabang aktif dengan kode dan cara pesan yang bisa dipakai tamu lewat `guestLinkChannels`; menu aktif di kategori), kartu "Siap menerima pesanan" di `/admin/m/<slug>/order-wa`. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
 | Unit test | Sebagian | `tests/wa-merchant-number.test.ts` (mesin status, satu nomor satu merchant, `chooseSender` per status, isolasi merchant, guard rahasia sesi) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -554,8 +554,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Disetujui owner 5 Nov 2026. Issue #880. |
-| Progres kode | Sebagian | PR 1 (sisi tamu: saring stok opsi, kelengkapan grup dari kapasitas qty, batas 60/400 baris, `ModifierOption.images`) terbuka. PR 2 (Studio: `max_modifier_depth` 1..5, peringatan `max_qty` >10 dan data lama; flatten: peringatan >500 opsi) menyusul. Tanpa migrasi. |
-| Unit test | Sebagian | PR 1: `tests/guest-menu-tree-capacity.test.ts`, `tests/guest-order-size.test.ts`, kasus PostgreSQL di `tests/order-menu.test.ts`. |
+| Progres kode | Sebagian | PR 1 (#882, sisi tamu: saring stok opsi, kelengkapan grup dari kapasitas qty, batas 60/400 baris, `ModifierOption.images`, ADR-096) terbuka. PR 2 (#884, Studio: `max_modifier_depth` 1..5, `max_qty` opsi 1..10 dengan petunjuk data lama; flatten: peringatan >500 opsi, ADR-097) merged (`d70c7f87`). #890 (minor Hermes #884: judul peringatan POS, ringkasan qty opsi tertutup 10) terbuka. Tanpa migrasi. |
+| Unit test | Sebagian | #884: `tests/store-config.test.ts`, `tests/menu-validation.test.ts`, `tests/pos-flatten.test.ts`; #890: `tests/option-qty-label.test.ts`. PR 1: `tests/guest-menu-tree-capacity.test.ts`, `tests/guest-order-size.test.ts`, kasus PostgreSQL di `tests/order-menu.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-13 (`/mnt/project-files/servana-qa/flow/ORD-13-kustomisasi-berjenjang-galeri.md`): T-KB-38, T-KB-155, T-KB-156 dan batas pesanan setelah deploy. |
 | Desain (Figcraft) | Tidak berlaku | Tidak ada perubahan tampilan. |
