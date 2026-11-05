@@ -85,8 +85,10 @@ describe("setting fields", () => {
     for (const bad of ["101", "-1", "12.5", "", "dua puluh"]) expect(parseSetting(limit, bad).ok, bad).toBe(false);
     // Owner (every permission) and Manajer toko (store.write and order.discount) may change it; anyone else sees it locked.
     const holding = (...codes: string[]) => (code: string) => codes.includes(code);
-    expect(lockedSettingKeys(holding("store.write", "order.discount"), true)).toEqual([]);
-    expect(lockedSettingKeys(holding("store.write"), true)).toEqual(["discount_pin_over_percent"]);
+    expect(lockedSettingKeys(holding("store.write", "order.discount"), true)).toEqual(["order_ui_version"]);
+    expect(lockedSettingKeys(holding("store.write"), true)).toEqual(["order_ui_version", "discount_pin_over_percent"]);
+    // Only a platform admin (every code, including platform.admin) unlocks the guest UI version.
+    expect(lockedSettingKeys(() => true, true)).toEqual([]);
   });
 
   it("shows the manual-discount limit read-only, with the reason, to staff who may not change it (#374)", async () => {
@@ -104,6 +106,18 @@ describe("setting fields", () => {
     expect(shut.match(/<input[^>]*name="payment_timeout_min"[^>]*>/)?.[0]).not.toContain("disabled");
   });
 
+  it("keeps the guest UI version to the merchant and to platform admins (ORD2-12)", () => {
+    const version = field("order_ui_version");
+    expect(version.merchantOnly).toBe(true);
+    expect(STORE_FIELDS.map((f) => f.key)).not.toContain("order_ui_version");
+    expect(parseSetting(version, "v2")).toEqual({ ok: true, value: "v2" });
+    expect(parseSetting(version, "v3").ok).toBe(false);
+    // A role never holds the code; a platform admin passes every permission check.
+    expect(lockedSettingKeys(() => false, true)).toContain("order_ui_version");
+    expect(lockedSettingKeys((code) => code !== "platform.admin", true)).toContain("order_ui_version");
+    expect(lockedSettingKeys(() => true, true)).not.toContain("order_ui_version");
+  });
+
   it("covers every column of merchant_settings it names, and nothing twice", () => {
     const keys = SETTING_FIELDS.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -115,6 +129,7 @@ describe("setting fields", () => {
     allow_item_notes: true,
     max_qty_per_item: 20,
     max_modifier_depth: 5,
+    order_ui_version: "classic",
     allow_guest: true,
     require_name: true,
     require_phone: true,
@@ -836,6 +851,27 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     const last = await config.getStoreSettings(db, owner.merchantId, kemang);
     await config.saveStoreSettings(db, owner, kemang, { print_table_checker: null }, last.version);
     await config.saveMerchantSettings(db, owner, { print_sold_out: false });
+  });
+
+  it("saves the guest UI version for one merchant only, platform admins only, with an audit row (ORD2-12)", async () => {
+    const stored = async (merchantId: string) =>
+      (await db.selectFrom("merchant_settings").select("order_ui_version").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow()).order_ui_version;
+    const locked = lockedSettingKeys(() => false, true);
+    expect(await stored(owner.merchantId)).toBe("classic");
+    await expect(config.saveMerchantSettings(db, owner, { order_ui_version: "v2" }, { locked })).rejects.toThrow(/Perlu izin “Admin platform Servana”/);
+    expect(await stored(owner.merchantId)).toBe("classic");
+    const audits = await auditCount("merchant_settings");
+    await config.saveMerchantSettings(db, owner, { order_ui_version: "v2" });
+    expect(await stored(owner.merchantId)).toBe("v2");
+    expect(await stored(other.merchantId)).toBe("classic");
+    expect(await auditCount("merchant_settings")).toBe(audits + 1);
+    const row = await db.selectFrom("settings_audit_log").select(["old_value", "new_value"]).where("table_name", "=", "merchant_settings").orderBy("id", "desc").executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ old_value: { order_ui_version: "classic" }, new_value: { order_ui_version: "v2" } });
+    // A store cannot hold its own value, and a bad value is refused by the database.
+    const current = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { order_ui_version: "classic" } as never, current.version)).rejects.toThrow(/semua toko/);
+    await expect(config.saveMerchantSettings(db, owner, { order_ui_version: "v3" })).rejects.toThrow();
+    await config.saveMerchantSettings(db, owner, { order_ui_version: "classic" });
   });
 
   it("saves the manual-discount limit for all stores and per store, by an owner or manager only, with an audit row and without rewriting what is stored (#374)", async () => {

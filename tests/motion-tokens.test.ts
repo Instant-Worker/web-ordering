@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
-import { motionDuration, motionEasing } from "@/lib/motion";
+import { distanceV2, gallerySpring, motionDuration, motionEasing, motionV2, springEasing } from "@/lib/motion";
 
 const root = join(__dirname, "..");
 const motionCss = readFileSync(join(root, "src/app/motion.css"), "utf8");
@@ -75,6 +75,35 @@ describe("motion tokens", () => {
     for (const [name, curve] of Object.entries(motionEasing)) {
       expect(cssToken(`ease-${name}`), name).toBe(curve);
     }
+  });
+
+  it("keeps the v2 CSS and TypeScript values the same", () => {
+    const css: Record<string, string> = {
+      instant: "instant", quick: "quick", base: "base", cardDetail: "card-detail", shared: "shared", amount: "amount",
+      reducedFade: "reduced-fade", shakeDuration: "shake",
+    };
+    for (const [name, suffix] of Object.entries(css)) {
+      expect(cssToken(`motion-v2-${suffix}`), name).toBe(`${motionV2[name as keyof typeof motionV2]}ms`);
+    }
+    expect(Object.keys(css).concat("shakeCount")).toEqual(Object.keys(motionV2));
+    expect(cssToken("distance-v2-step")).toBe(`${distanceV2.step}px`);
+    expect(cssToken("distance-v2-shake")).toBe(`${distanceV2.shake}px`);
+  });
+
+  it("does not touch the classic tokens", () => {
+    expect(motionDuration).toEqual({ press: 120, fast: 160, base: 240, emphasis: 320, slow: 480, travel: 640, ambient: 1600, stagger: 40 });
+    expect(Object.values(motionEasing)).toHaveLength(5);
+  });
+
+  it("turns the gallery spring into a linear() curve from 0 to 1", () => {
+    const curve = springEasing(gallerySpring);
+    const points = curve.replace(/^linear\(|\)$/g, "").split(", ").map(Number);
+    expect(points[0]).toBe(0);
+    expect(points.at(-1)).toBe(1);
+    // Underdamped (zeta about 0.87): it overshoots a little, then settles.
+    expect(Math.max(...points)).toBeGreaterThan(1);
+    expect(Math.max(...points)).toBeLessThan(1.1);
+    expect(Math.abs(points.at(-2)! - 1)).toBeLessThan(0.02);
   });
 
   it("finds a raw duration or curve in a motion declaration", () => {

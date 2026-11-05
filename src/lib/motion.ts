@@ -21,6 +21,59 @@ export const motionEasing = {
   pop: "cubic-bezier(0.34, 1.56, 0.64, 1)",
 } as const;
 
+/**
+ * Servana Order v2 motion (ORD2-12, Figcraft board 12a). Separate from the tokens above so the classic UI
+ * keeps its timings: a v2 screen uses these, a classic screen never does. The curves are the existing
+ * `enter` (design "out") and `travel` (design "inOut"). Mirrors the `--motion-v2-*` and `--distance-v2-*`
+ * properties in src/app/motion.css; tests/motion-tokens.test.ts fails when the two differ.
+ */
+export const motionV2 = {
+  /** ms: a stepper tap, a small change. */
+  instant: 100,
+  /** ms: an accordion, an error. */
+  quick: 220,
+  /** ms: a sheet rising, the next step. */
+  base: 280,
+  /** ms: a card opening into its dish (the shared photo is `shared`). */
+  cardDetail: 300,
+  /** ms: the photo that carries over between screens, or flies to the cart. */
+  shared: 420,
+  /** ms: a changing rupiah amount. */
+  amount: 300,
+  /** ms: every transition under reduced motion, as a plain fade with no movement. */
+  reducedFade: 120,
+  /** ms and px: a rejected form shakes twice. */
+  shakeDuration: 200,
+  shakeCount: 2,
+} as const;
+
+/** px: how far a step slides while it fades (1 step) and how far a rejected form shakes. */
+export const distanceV2 = { step: 24, shake: 4 } as const;
+
+/** The gallery swipe settles like this spring (design: stiffness 260, damping 28, mass 1, about 400 ms). */
+export const gallerySpring = { stiffness: 260, damping: 28, mass: 1, duration: 400 } as const;
+
+/**
+ * A spring's step response as a CSS/WAAPI `linear()` easing, because Web Animations has no spring.
+ * Underdamped or critically damped; starts at 0 and ends at exactly 1.
+ */
+export function springEasing({ stiffness, damping, mass, duration }: { stiffness: number; damping: number; mass: number; duration: number }, steps = 24) {
+  const omega = Math.sqrt(stiffness / mass);
+  const zeta = damping / (2 * Math.sqrt(stiffness * mass));
+  const at = (ms: number) => {
+    const t = ms / 1000;
+    if (zeta < 1) {
+      const wd = omega * Math.sqrt(1 - zeta * zeta);
+      return 1 - Math.exp(-zeta * omega * t) * (Math.cos(wd * t) + ((zeta * omega) / wd) * Math.sin(wd * t));
+    }
+    return 1 - Math.exp(-omega * t) * (1 + omega * t);
+  };
+  const points = Array.from({ length: steps }, (_, i) => (i === 0 ? 0 : at((duration * i) / steps)).toFixed(3));
+  return `linear(${[...points, "1"].join(", ")})`;
+}
+
+export const gallerySpringEasing = springEasing(gallerySpring);
+
 export type MotionDuration = keyof typeof motionDuration;
 
 /** True on the server and when the visitor asked for less motion, so callers skip the animation. */
