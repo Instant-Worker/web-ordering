@@ -519,7 +519,7 @@ export async function loadMenuSnapshot(
 
   const [modifiers, photos, labels] = dishIds.length
     ? await Promise.all([
-        loadModifierRows(db, merchantId, dishIds, { storeId, channel }),
+        loadModifierRows(db, merchantId, dishIds, { storeId, channel }, { images: true }),
         db
           .selectFrom("dish_images")
           .select(["dish_id", "url", "alt", "is_animated", "still_url"])
