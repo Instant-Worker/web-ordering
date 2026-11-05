@@ -789,25 +789,6 @@ button.service-chip:active .service-chip__swap {
   letter-spacing: -0.03em;
 }
 
-/* Small and quiet on purpose; the 44px box keeps it easy to tap. */
-.motion-toggle {
-  width: 44px;
-  height: 44px;
-  margin-right: -12px;
-  display: grid;
-  place-items: center;
-  border: 0;
-  border-radius: 50%;
-  color: #8b837c;
-  background: transparent;
-  cursor: pointer;
-  transition: color var(--motion-fast) var(--ease-standard);
-}
-
-.motion-toggle:hover {
-  color: var(--tenant-primary-strong);
-}
-
 .featured-rail {
   margin-top: 12px;
   padding: 0 16px 10px;
@@ -2702,6 +2683,99 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 
 .item-sheet .preview-artwork--hero > img {
   animation: hero-settle var(--motion-travel) var(--ease-enter);
+}
+
+/* Photo gallery of UI v2 (ORD2-12b): the sheet's photo is a row to swipe, with a page indicator and no play button. */
+.dish-gallery {
+  position: relative;
+}
+
+.dish-gallery__track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+
+.dish-gallery__track::-webkit-scrollbar {
+  display: none;
+}
+
+.dish-gallery__track:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: -3px;
+}
+
+.dish-gallery__slide {
+  position: relative;
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  background: #e0ddd5;
+}
+
+.dish-gallery__slide[data-loading="true"]::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  content: "";
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 45%) 50%, transparent 70%) 150% 0 / 200% 100% no-repeat;
+  animation: motion-shimmer var(--motion-ambient) linear infinite;
+  pointer-events: none;
+}
+
+.dish-gallery .preview-artwork--hero {
+  aspect-ratio: 13 / 12;
+  background: transparent;
+}
+
+.dish-gallery__failed {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 13 / 12;
+  padding: 16px;
+  color: #5f574f;
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+/* The photo's last moments crossfade back to its still frame. */
+.preview-artwork > img.preview-artwork__motion {
+  opacity: 0;
+  transition: opacity var(--motion-emphasis) var(--ease-standard);
+}
+
+.preview-artwork > img.preview-artwork__motion[data-shown="true"] {
+  opacity: 1;
+}
+
+/* A dark pill keeps the white dots readable on a light photo. */
+.dish-gallery__dots {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 2;
+  padding: 6px 8px;
+  display: flex;
+  gap: 6px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: rgb(26 20 17 / 40%);
+  pointer-events: none;
+}
+
+.dish-gallery__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 60%);
+  transition: width var(--motion-base) var(--ease-standard), background-color var(--motion-base) var(--ease-standard);
+}
+
+.dish-gallery__dot--active {
+  width: 24px;
+  background: white;
 }
 
 .item-sheet__header,

@@ -114,6 +114,7 @@ export async function insertDishPhotoRow(
       is_primary: count === 0,
       is_animated: photo.animated,
       still_url: stillUrl,
+      duration_ms: photo.durationMs ?? null,
     })
     .returning("id")
     .executeTakeFirstOrThrow();
