@@ -38,8 +38,8 @@ export type { EmailHoursView, PromoGate };
 const count = (n: number) => new Intl.NumberFormat("id-ID").format(n);
 
 /**
- * `senderReady`: whether the promo's own channel has a sender (`senderModes()[campaign.channel]`), so an
- * email promo never waits for WhatsApp (review of #559). A promo nobody received because every message
+ * `senderReady`: whether the promo's own channel has a sender (`promoSenderReady`: email from its env mode,
+ * WhatsApp from the number that will carry it), so an email promo never waits for WhatsApp (review of #559). A promo nobody received because every message
  * failed is "Gagal terkirim", and one where some failed is "Sebagian gagal": never a green "Terkirim".
  */
 export function campaignStatus(
@@ -56,6 +56,8 @@ export function campaignStatus(
   // "WhatsApp dan email" counts guests, not their two messages. A guest counts as reached once either channel
   // went, so those who still wait on the other channel are said apart (#540).
   const progress = () => (campaign.people ? `Terjangkau ${count(campaign.people.reached)} dari ${count(campaign.people.total)} orang` : `Terkirim ${count(reached)} dari ${count(reached + c.queued)}`);
+  // A ready WhatsApp promo that waits for hours or the number's guards says whose number it waits for (D16, #787 T1).
+  const sender = campaign.channel !== "email" && via ? ` Pengirim: ${via === "merchant" ? "nomor cabang" : "nomor Servana"}.` : "";
   const waitingNote = campaign.people && campaign.people.waiting > 0 ? ` ${count(campaign.people.waiting)} orang masih punya pesan yang menunggu dikirim, di salah satu kanal.` : "";
   // Cancelling stops only what the dispatcher has not taken (ADR-069). Messages it took are sent or
   // still retrying, so a promo some customers received is not called "Dibatalkan" (review of #412).
@@ -71,8 +73,7 @@ export function campaignStatus(
     }
     if (c.queued > 0) {
       if (!senderReady && reached === 0) {
-        const number = campaign.channel !== "email" && via ? { detail: `${WAITING_FOR_WHATSAPP}. Pengirim: ${via === "merchant" ? "nomor cabang" : "nomor Servana"}.` } : {};
-        return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn", ...number };
+        return { label: campaign.channel === "email" ? WAITING_FOR_EMAIL : WAITING_FOR_WHATSAPP, tone: "warn" };
       }
       // An email promo waits only for its send hours (ADR-082), and says from when (QA N1 on #673).
       if (campaign.channel === "email" && senderReady && emailHours && !emailHours.inHours) {
@@ -84,10 +85,10 @@ export function campaignStatus(
       // Only WhatsApp promos wait for the number's guards; email has none.
       const guarded = campaign.channel !== "email" && senderReady ? gate : null;
       if (guarded?.stoppedForDay) return { label: "Dihentikan sampai besok", tone: "warn", detail: PROMO_STOPPED_TODAY };
-      if (guarded?.paused) return { label: "Dijeda", tone: "warn", detail: PROMO_PAUSED };
+      if (guarded?.paused) return { label: "Dijeda", tone: "warn", detail: `${PROMO_PAUSED}${sender}` };
       const later = guarded && (guarded.capped || !guarded.inHours) ? `${guarded.resumeTomorrow ? "besok " : ""}mulai ${guarded.resumeAt}` : null;
       if (reached === 0) {
-        if (guarded && !guarded.inHours && !guarded.capped) return { label: "Menunggu jam kirim", tone: "warn", detail: `Menunggu jam kirim. Mulai ${guarded.resumeTomorrow ? "besok " : ""}${guarded.resumeAt}.` };
+        if (guarded && !guarded.inHours && !guarded.capped) return { label: "Menunggu jam kirim", tone: "warn", detail: `Menunggu jam kirim. Mulai ${guarded.resumeTomorrow ? "besok " : ""}${guarded.resumeAt}.${sender}` };
         return later ? { label: "Menunggu dikirim", tone: "warn", detail: `Dikirim ${later}.` } : { label: "Menunggu dikirim", tone: "warn" };
       }
       // Never a bare "Terkirim" while some still wait (guard 10): say how many went, of how many.

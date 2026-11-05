@@ -463,3 +463,15 @@ describe("promoSenderReady (#787 T1)", () => {
     expect(promoSenderReady({ channel: "whatsapp", both: true }, modes, null)).toBe(false);
   });
 });
+
+describe("campaignStatus names the sender where the number still matters (#787 T1)", () => {
+  it("adds 'Pengirim' to a ready WhatsApp promo that waits for send hours, and never to an email promo", async () => {
+    const { campaignStatus } = await import("../src/app/admin/(app)/m/[merchant]/crm/_lib/campaign-status");
+    const counts = { queued: 3, sent: 0, delivered: 0, read: 0 };
+    const gate = { inHours: false, capped: false, paused: false, stoppedForDay: false, resumeAt: "09.00", resumeTomorrow: true } as never;
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, "merchant").detail).toMatch(/Pengirim: nomor cabang\.$/);
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, "shared").detail).toMatch(/Pengirim: nomor Servana\.$/);
+    expect(campaignStatus({ status: "sending", channel: "whatsapp", counts }, true, gate, null, null).detail).not.toMatch(/Pengirim/);
+    expect(campaignStatus({ status: "sending", channel: "email", counts }, true, null, null, "shared").detail ?? "").not.toMatch(/Pengirim/);
+  });
+});
