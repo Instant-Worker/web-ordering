@@ -145,15 +145,6 @@ export function validateTemplate(input: TemplateInput): void {
   if (new Set(order).size !== order.length) throw new CrmError("Urutan variabel tidak boleh memuat variabel yang sama dua kali.");
 }
 
-/** Staff type the order as "nama, poin" or "{{nama}} {{poin}}"; empty means the order of first use in the body. */
-export function parseProviderVariables(text: string): string[] | null {
-  const keys = text
-    .split(/[\s,;]+/)
-    .map((part) => part.replace(/[{}]/g, "").trim())
-    .filter(Boolean);
-  return keys.length ? keys : null;
-}
-
 const templateColumns = [
   "id",
   "name",
@@ -1493,10 +1484,6 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
       .returning("id")
       .executeTakeFirstOrThrow()
   ).id;
-}
-
-export async function setAutomationActive(db: CrmConn, merchantId: string, id: string, isActive: boolean) {
-  await db.updateTable("crm_automations").set({ is_active: isActive }).where("merchant_id", "=", merchantId).where("id", "=", id).execute();
 }
 
 type AutomationRow = Awaited<ReturnType<typeof listAutomations>>[number];

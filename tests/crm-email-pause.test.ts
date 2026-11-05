@@ -5,7 +5,6 @@
  */
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { sql } from "kysely";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";

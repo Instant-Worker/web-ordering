@@ -143,27 +143,6 @@ export function Meters({ rows }: { rows: { label: string; value: number; display
   );
 }
 
-/** Shares of a whole as one stacked bar with a legend. */
-export function StackBar({ parts, label }: { parts: { label: string; value: number; color: string }[]; label: string }) {
-  const total = parts.reduce((s, p) => s + p.value, 0);
-  return (
-    <div>
-      <div className="crm-stack" role="img" aria-label={`${label}: ${parts.map((p) => `${p.label} ${p.value}`).join(", ")}`}>
-        {parts.map((p, i) =>
-          p.value > 0 ? <span key={p.label} style={{ width: `${(p.value / Math.max(total, 1)) * 100}%`, "--swatch": p.color, "--i": i } as CSSProperties} /> : null,
-        )}
-      </div>
-      <ul className="crm-legend">
-        {parts.map((p) => (
-          <li key={p.label} style={{ "--swatch": p.color } as CSSProperties}>
-            {p.label} · {formatNumber(p.value)}
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 /** Progress toward a goal as a ring, e.g. spend toward the next tier. */
 export function Ring({ value, color, title, caption }: { value: number; color: string; title: string; caption: string }) {
   const clamped = Math.max(0, Math.min(1, value));

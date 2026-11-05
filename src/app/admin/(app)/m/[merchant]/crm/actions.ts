@@ -22,7 +22,6 @@ import {
   saveCampaign,
   saveTemplate,
   senderModes,
-  setAutomationActive,
   type AutomationTrigger,
   type MessageChannel,
   type MessagePurpose,
@@ -733,13 +732,6 @@ export async function saveAutomationAction(slug: string, _prev: ActionState, for
       cooldownDays: whole(formData, "cooldownDays", "Jeda antar pesan", 30),
       isActive: checked(formData, "isActive"),
     });
-  });
-}
-
-export async function toggleAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("automation_toggled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "pesan otomatis");
-    await setAutomationActive(crm, merchantId, uuid(formData, "id"), text(formData, "active") === "true");
   });
 }
 
