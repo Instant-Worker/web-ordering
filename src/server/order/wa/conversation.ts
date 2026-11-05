@@ -355,7 +355,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       const chosen = phones.length ? await chooseSender(db, { merchantId, purpose: "transactional", kind: "staff_notice", now }, { shared: { sender: deps.sender, guard: null }, env: deps.env, transport: deps.transport }) : null;
       let any = false;
       if (chosen?.ok) {
-        const body = `Pemakaian balasan AI untuk pesan lewat chat ${voice.merchantName} sudah ${Math.trunc((warning.used * 100) / warning.quota)} persen (${warning.used} dari ${warning.quota} bulan ini). Setelah habis, pesan lewat chat dialihkan ke staf sampai bulan depan.`;
+        const body = `Balasan otomatis Servana untuk ${voice.merchantName} bulan ini sudah terpakai ${Math.trunc((warning.used * 100) / warning.quota)}% (${warning.used} dari ${warning.quota}). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1.`;
         for (const phone of phones) {
           try {
             await chosen.sender.send({ id: `quota80:${merchantId}:${warning.periodStart}:${warning.resetSeq}:${phone}`, channel: "whatsapp", to: phone, subject: null, body, purpose: "transactional", providerTemplateName: null });

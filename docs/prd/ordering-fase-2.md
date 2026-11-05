@@ -357,7 +357,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Kuota 5.000 balasan per merchant per bulan (kalender Asia/Jakarta, sisa tidak dibawa), direset admin Servana (layar di bagian d), peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100). Satu balasan = satu pesan masuk yang dibaca model, dihitung sekali (`ai_charged_at`) walau dibaca ulang.
 - Kuota habis atau AI dimatikan merchant: tamu mendapat teks "pesan lewat chat sedang tidak tersedia" dengan tautan menu, staf dikabari satu kali. Perintah BENAR, BATAL, STAF dan draf yang ada tidak butuh model. Balasan router CRM dan semua templat tidak memakai kuota.
 - Kegagalan model sesaat: kuota dikembalikan, tamu mendapat teks "gangguan sebentar", staf tidak dikabari.
-- Peringatan 80 persen: satu WA ke penerima ringkasan harian lewat `chooseSender`; bila tak ada yang bisa dikabari, peringatan dibuka lagi. Banner di Studio menyusul di bagian d.
+- Peringatan 80 persen (teks PM ordering, 5 Nov): satu WA ke penerima ringkasan harian lewat `chooseSender`, sekali per siklus bulanan: "Balasan otomatis Servana untuk {nama merchant} bulan ini sudah terpakai 80% ({terpakai} dari {kuota}). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1." Angka dari data, tanpa janji tambah kuota. Bila tak ada yang bisa dikabari, peringatan dibuka lagi.
+- Teks Studio untuk bagian (d): hampir habis, judul "Kuota balasan otomatis hampir habis", isi "Terpakai {terpakai} dari {kuota} bulan ini. Kembali penuh tanggal 1."; habis, judul "Kuota balasan otomatis habis", isi "Tamu yang chat kini dikirimi tautan menu, dan staf diberi tahu. Kuota kembali penuh tanggal 1."
 - Model tidak menulis balasan. Niat bukan pesanan (minta staf, alergi atau bahan, ubah harga, di luar topik, bahasa lain, sapaan) dijawab dari teks tetap papan desain. Satu baris yang idnya tidak ada di menu cabang membuat seluruh bacaan "tak jelas" (lebih ketat dari rencana, yang membuang barisnya), supaya tamu tidak menerima pesanan dengan baris hilang diam-diam.
 - Jalur berisiko: `src/server/ai` dan migrasi.
 
@@ -370,13 +371,13 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 **Pertanyaan terbuka**
 
 - Satuan kuota per merchant adalah asumsi PM (R-WA-06).
-- Teks peringatan 80 persen untuk pemilik tidak ada di papan desain; kalimat di kode sementara.
+- Celah: balasan "tidak tersedia" ke tamu memuat tautan menu hanya bila alamat dasar order (`ORDER_BASE_URL`/`SITE_URL`) terisi di server; tanpa itu tautan dihilangkan, padahal teks pemberitahuan pemilik menyebut tamu dikirimi tautan. Produksi mengisinya; tes menegaskan kedua kasus.
 - Kanal dan nama yang disebut di dalam kalimat pesanan belum diambil dari bacaan model (tetap dari kata tetap dan pertanyaan terpisah).
 
 **Langkah berikutnya**
 
 - Bagian (d): saklar order dan AI di Studio, banner 80 persen, reset kuota di admin Servana, kartu "Tamu minta staf".
-- Set evaluasi 40 kalimat dan `npm run test:wa-order-eval` bersama nama model.
+- Baris ringkasan harian untuk percakapan gagal atau dipegang staf: ditunda ke bagian (d) (disetujui PM). Set evaluasi 40 kalimat dan `npm run test:wa-order-eval` belum dibangun (disetujui PM); menunggu kunci dan nama model.
 
 **Pemilik.** Engineering; PM CRM untuk kuota.
 

@@ -941,7 +941,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       await talk(number, "tambah 1 es teh", { interpreter: model(order([{ dish: "Es Teh", qty: 1 }])) });
       const notices = capture.sent.filter((m) => m.to === OWNER);
       expect(notices).toHaveLength(1);
-      expect(notices[0].body).toContain("80 persen");
+      expect(notices[0].body).toBe("Balasan otomatis Servana untuk Nostro Cafe bulan ini sudah terpakai 80% (8 dari 10). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1.");
       await talk(number, "tambah 1 roti", { interpreter: model(order([{ dish: "Roti", qty: 1 }])) });
       expect(capture.sent.filter((m) => m.to === OWNER)).toHaveLength(1);
     });
