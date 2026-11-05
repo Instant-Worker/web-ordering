@@ -6,7 +6,8 @@ import { cashierNumbers, listFlaggedShifts } from "@/server/anomaly/shifts";
 import { foodCostSummary } from "@/server/costing/report";
 import type { DB } from "@/server/db/types";
 import type { ReportFilter } from "@/server/reports/filters";
-import { AWAITING_PAYMENT, REACHED_TILL, salesReport } from "@/server/reports/sales";
+import { getQuotaStatus } from "@/server/order/wa/quota-status";
+import { AWAITING_PAYMENT, COUNTED, REACHED_TILL, salesReport } from "@/server/reports/sales";
 import { ordersWhere, type ReportScope } from "@/server/reports/scope";
 
 /*
@@ -70,12 +71,12 @@ export function studioBaseUrl(env: Record<string, string | undefined> = process.
   return env.NODE_ENV === "production" ? null : "http://localhost:3000";
 }
 
-export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date: string, baseUrl: string | null): Promise<SummaryFacts> {
+export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date: string, baseUrl: string | null, at = new Date()): Promise<SummaryFacts> {
   const scope: ReportScope = { merchantId, storeIds: null };
   const day: ReportFilter = { storeId: null, from: date, to: date, channel: null };
   const lastWeek: ReportFilter = { ...day, from: addDays(date, -7), to: addDays(date, -7) };
   const merchant = await db.selectFrom("merchants").select(["name", "slug"]).where("id", "=", merchantId).executeTakeFirstOrThrow();
-  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid, waOrderAttention] = await Promise.all([
+  const [now, before, stores, closures, voids, flagged, food, soldOut, low, unpaid, waOrderAttention, waOrder] = await Promise.all([
     salesReport(db, scope, day),
     salesReport(db, scope, lastWeek),
     db
@@ -100,6 +101,7 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     lowIngredients(db, merchantId),
     unpaidOrders(db, scope, day),
     countWaOrderAttention(db, merchantId, date),
+    waOrderFacts(db, scope, day, at),
   ]);
   const shiftTimes = flagged.length
     ? await db
@@ -156,23 +158,65 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
     soldOut,
     lowIngredients: low,
     waOrderAttention,
+    waOrder,
   };
 }
 
 /**
- * Order-by-WhatsApp conversations that need people on the Jakarta date: staff were asked, nobody has handed the
- * guest back and the guest wrote on that date (`last_inbound_at`, the clock of the agent's hold), or a message of the conversation failed (a reply the agent could not send, a message it could not
- * read). One count of conversations, never a number or a text (ADR-090, part d4).
+ * Order-by-WhatsApp conversations with a message that failed on the Jakarta date (a reply the agent could not send, a
+ * message it could not read) and that are not already counted in the "Menunggu staf" line (asked to staff, guest wrote
+ * that day), so the "Saran" line never repeats it (PM, #893). One count of conversations, never a number or a text (ADR-090, part d4).
  */
 async function countWaOrderAttention(db: Kysely<DB>, merchantId: string, date: string): Promise<number> {
   const { rows } = await sql<{ n: number }>`
     SELECT count(*)::int AS n
       FROM wa_order_conversations c
      WHERE c.merchant_id = ${merchantId}::uuid
-       AND ((c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
-            OR EXISTS (SELECT 1 FROM wa_order_messages m
-                        WHERE m.conversation_id = c.id AND m.status = 'failed' AND (m.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date))`.execute(db);
+       AND NOT (c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
+       AND EXISTS (SELECT 1 FROM wa_order_messages m
+                    WHERE m.conversation_id = c.id AND m.status = 'failed' AND (m.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)`.execute(db);
   return rows[0]?.n ?? 0;
+}
+
+/**
+ * The day's order-by-WhatsApp figures (ORD2-07 d4). Orders are the merchant's `source = 'whatsapp'` orders of the
+ * business date, read like the report reads them (`ordersWhere`: merchant, no test orders): the ones that reached
+ * the till and were not cancelled count with their grand total; cancelled or expired orders, and drafts with lines
+ * the guest cancelled or let expire on that day in the store's own time zone, are "stopped". Waiting is the
+ * conversations asked to staff that the guest wrote to that Jakarta day. Whole numbers only; no name, phone or text is read.
+ */
+async function waOrderFacts(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter, now: Date): Promise<NonNullable<SummaryFacts["waOrder"]>> {
+  const merchantId = scope.merchantId;
+  const [orders, drafts, waiting, quota] = await Promise.all([
+    sql<{ orders: number; total: string; stopped: number }>`
+      SELECT count(*) FILTER (WHERE ${COUNTED})::int AS orders,
+             coalesce(sum(o.grand_total) FILTER (WHERE ${COUNTED}), 0)::text AS total,
+             count(*) FILTER (WHERE o.status IN ('cancelled', 'expired'))::int AS stopped
+        FROM orders o
+       WHERE ${ordersWhere(scope, filter)} AND o.source = 'whatsapp'`.execute(db),
+    sql<{ n: number }>`
+      SELECT count(*)::int AS n
+        FROM wa_order_drafts d
+        JOIN stores s ON s.id = d.store_id AND s.merchant_id = d.merchant_id
+       WHERE d.merchant_id = ${merchantId}::uuid
+         AND d.status IN ('cancelled', 'expired')
+         AND jsonb_array_length(d.lines) > 0
+         AND (d.updated_at AT TIME ZONE s.timezone)::date = ${filter.from}::date`.execute(db),
+    sql<{ n: number }>`
+      SELECT count(*)::int AS n
+        FROM wa_order_conversations c
+       WHERE c.merchant_id = ${merchantId}::uuid AND c.agent_state = 'needs_staff'
+         AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${filter.from}::date`.execute(db),
+    getQuotaStatus(db, merchantId, now),
+  ]);
+  return {
+    orders: orders.rows[0]?.orders ?? 0,
+    total: Number(orders.rows[0]?.total ?? 0),
+    stopped: (orders.rows[0]?.stopped ?? 0) + (drafts.rows[0]?.n ?? 0),
+    waiting: waiting.rows[0]?.n ?? 0,
+    // Only from 80 percent of the cycle (the banner's own rule), so a quiet month adds no line.
+    quota: quota.state === "ok" ? null : { percent: quota.percent, used: quota.used, limit: quota.quota },
+  };
 }
 
 /**
