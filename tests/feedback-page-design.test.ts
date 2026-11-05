@@ -171,10 +171,11 @@ describe("the Penilaian tamu page", () => {
     expect(readFileSync("src/app/admin/(app)/m/[merchant]/crm/_ui/ReviewInviteCard.tsx", "utf8")).not.toContain('split("\\n\\n")');
   });
 
-  it("marks only a refused link as the link field's error, not a permission or scope refusal", () => {
+  it("passes the field a CrmError names to the form, and matches no sentence", () => {
     const actions = readFileSync("src/app/admin/(app)/m/[merchant]/crm/actions.ts", "utf8");
-    expect(actions).toContain("REVIEW_LINK_ERRORS.some");
-    expect(actions).not.toMatch(/result\.error \? \{ \.\.\.result, field: "reviewLink" \}/);
+    expect(actions).toContain("error instanceof CrmError && error.field");
+    expect(actions).not.toContain("REVIEW_LINK_ERRORS");
+    expect(actions).not.toMatch(/result\.error!?\.includes/);
   });
 
   it("styles the desktop layout as the card in a column beside the list", () => {

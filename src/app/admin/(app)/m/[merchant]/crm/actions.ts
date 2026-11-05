@@ -31,7 +31,7 @@ import {
 import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
-import { REVIEW_LINK_EMPTY_WHILE_ON_ERROR, REVIEW_LINK_ERROR, REVIEW_NEEDS_LINK_ERROR, getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
+import { getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
 import { sendReviewInviteTest } from "@/server/crm/review-invite-test";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
@@ -127,7 +127,7 @@ async function run(action: CrmAction, slug: string, permission: string, change: 
   } catch (error) {
     if (error instanceof InputError || error instanceof CrmError || error instanceof FeedbackError) {
       trackStaffActionRejected(action, context, error instanceof CrmError ? "rule" : "input");
-      return { error: error.message };
+      return { error: error.message, ...(error instanceof CrmError && error.field ? { field: error.field } : {}) };
     }
     throw error;
   }
@@ -200,22 +200,18 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
   });
 }
 
-const REVIEW_LINK_ERRORS = [REVIEW_LINK_ERROR, REVIEW_NEEDS_LINK_ERROR, REVIEW_LINK_EMPTY_WHILE_ON_ERROR];
-
 /**
  * The "Ulasan Google" card (#406, ADR-094): the switch, who is invited, and one review link per branch.
  * Owner-level like the other settings that apply to every store; the server checks each link again.
  */
 export async function saveReviewInviteSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
-  const result = await run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+  return run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
     if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) throw new InputError("Hanya owner yang bisa mengatur ajakan ulasan Google.");
     requireAllStores(storeScope, "ajakan ulasan Google");
     const stores = await loadStoreNames(getDb(), merchantId);
     const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
     await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links, storeNames: stores }, new Set(stores.keys()));
   });
-  // The card saves on its own: a refused link shows under the link field, any other refusal (permission, branch scope) stays the form's own line (#878).
-  return result.error && REVIEW_LINK_ERRORS.some((sentence) => result.error!.includes(sentence)) ? { ...result, field: "reviewLink" } : result;
 }
 
 export interface ReviewInviteTestState {

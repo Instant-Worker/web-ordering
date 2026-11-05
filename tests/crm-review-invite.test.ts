@@ -9,6 +9,7 @@ import { addTestCustomer } from "@/server/crm/test-customers";
 import { FakeMessageSender, dispatchDueMessages, validateTemplate } from "@/server/crm/messaging";
 import {
   DEFAULT_REVIEW_AUDIENCE,
+  REVIEW_LINK_FIELD,
   REVIEW_FORBIDDEN_WORDS,
   REVIEW_INVITE_BODY,
   REVIEW_INVITE_DELAY_MS,
@@ -207,6 +208,21 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
         saveReviewSettings(c, menu.merchantId, { enabled: false, audience: "all", links: { [menu.storeIds[0]]: "https://g.page/r/baru", [menu.storeIds[1]]: "https://contoh.com/ulasan" } }, storeIds()),
       ).rejects.toThrow(REVIEW_LINK_ERROR);
       expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: true, audience: "all", links: { [menu.storeIds[0]]: LINK } });
+    });
+
+    it("marks every refused link by field, whatever its sentence says, and leaves other refusals unmarked (#878)", async () => {
+      await reset(menu);
+      const refused = async (input: Parameters<typeof saveReviewSettings>[2], ids = storeIds()) => saveReviewSettings(c, menu.merchantId, input, ids).catch((error: unknown) => error);
+      const links = (url: string) => ({ [menu.storeIds[0]]: url });
+      expect(await refused({ enabled: false, audience: "all", links: links("https://contoh.com/ulasan") })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      expect(await refused({ enabled: true, audience: "all", links: {} })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      await turnOn(menu);
+      expect(await refused({ enabled: true, audience: "all", links: links("") })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      // The branch name in the sentence keeps the field.
+      expect(await refused({ enabled: false, audience: "all", links: links("bukan link"), storeNames: new Map([[menu.storeIds[0], "Tebet"]]) })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      // An unknown audience or branch is not about a link.
+      expect((await refused({ enabled: false, audience: "semua-orang", links: {} })) as { field?: string }).toHaveProperty("field", undefined);
+      expect((await refused({ enabled: false, audience: "all", links: { [other.storeIds[0]]: LINK } })) as { field?: string }).toHaveProperty("field", undefined);
     });
 
     it("names the branch whose link it refused, so a card with several links says which one (#878)", async () => {
