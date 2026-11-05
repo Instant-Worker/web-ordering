@@ -423,9 +423,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian d |
-| Progres kode | Belum | Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
-| Unit test | Belum | - |
+| Status keseluruhan | Sebagian | e1 (nomor per merchant) di PR {PR1}; daftar siap-pakai (R-WA-18) di PR terpisah; e2 (sesi OpenWA nyata dan QR) belum |
+| Progres kode | Sebagian | e1 (PR {PR1}): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai: PR terpisah. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
+| Unit test | Sebagian | `tests/wa-merchant-number.test.ts` (mesin status, satu nomor satu merchant, `chooseSender` per status, isolasi merchant, guard rahasia sesi) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Tujuh status nomor WhatsApp: kalimat dan langkah berikutnya; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus |
@@ -450,7 +450,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Tunggu hasil Hermes, lalu bagian e setelah d.
+- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana (ADR-091); papan desain menandainya sebagai pertanyaan untuk PM ordering.
 
 **Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
 
