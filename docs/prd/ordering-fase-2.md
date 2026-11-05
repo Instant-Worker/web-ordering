@@ -405,8 +405,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Rencana merged lewat #862 (`30bcc5cb`, docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c, d1 (#863), d2 (#864, #867, #868) dan d4 (#866, `2c076d70`) sudah di main; d3 (#865) belum. |
-| Progres kode | Sebagian | d1 merged lewat #863 (5 Nov 2026, `61c675b3`): migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 merged lewat #864 (5 Nov 2026, `f90e105f`): `src/server/order/wa/quota-status.ts`, kartu kuota di halaman itu (normal, hampir habis, habis) dan reset kuota di konsol platform (hanya admin platform, satu transaksi, `admin_reset` dan `platform_audit_log`). d4 merged lewat #866 (5 Nov 2026, `2c076d70`, tanpa migrasi): baris "Saran" di Ringkasan harian menyebut jumlah percakapan WhatsApp yang perlu staf atau gagal dibalas. d3 belum. Banner kuota di Ringkasan: merged lewat #867 (5 Nov 2026, `81f97c38`; hanya dari 80 persen terpakai dan bila saklar order dan balasan otomatis menyala); petunjuk kolom Kuota di 390 px: #868 (`f90e105f`). Jalur berisiko: auth dan izin. |
+| Status keseluruhan | Berjalan | Rencana merged lewat #862 (`30bcc5cb`, docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c, d1 (#863), d2 (#864, #867, #868) dan d4 (#866, `2c076d70`) sudah di main; d3 (#865, `41765329`) sudah. |
+| Progres kode | Sebagian | d1 merged lewat #863 (5 Nov 2026, `61c675b3`): migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 merged lewat #864 (5 Nov 2026, `f90e105f`): `src/server/order/wa/quota-status.ts`, kartu kuota di halaman itu (normal, hampir habis, habis) dan reset kuota di konsol platform (hanya admin platform, satu transaksi, `admin_reset` dan `platform_audit_log`). d4 merged lewat #866 (5 Nov 2026, `2c076d70`, tanpa migrasi): baris "Saran" di Ringkasan harian menyebut jumlah percakapan WhatsApp yang perlu staf atau gagal dibalas. d3 merged lewat #865 (`41765329`, 5 Nov 2026): kartu "Tamu minta staf" dan "Kembalikan ke agen". Banner kuota di Ringkasan: merged lewat #867 (5 Nov 2026, `81f97c38`; hanya dari 80 persen terpakai dan bila saklar order dan balasan otomatis menyala); petunjuk kolom Kuota di 390 px: #868 (`f90e105f`). Jalur berisiko: auth dan izin. |
 | Unit test | Sebagian | d1: `tests/wa-order-settings.test.ts` (izin hanya Owner, nyala butuh awalan, awalan unik antar merchant, nomor staf per cabang dan per merchant, batas 5, tautan `wa.me`) dan `tests/studio-nav.test.ts`; d2: `tests/wa-ai-quota-status.test.ts` (tiga keadaan, baris bulan lama dibaca kosong, reset: pakai nol, pemberitahuan terbuka lagi, satu peristiwa, hanya merchant itu, kuota baru, gagal tanpa peristiwa). |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
@@ -570,7 +570,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, issue #886), disambungkan ke bendera v2 di PR lanjutan; (c) sampai (e) belum. |
+| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) sisi data merged (#882, #884, #890), UI dan (d) sampai (e) belum. |
 | Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) bagian data dikerjakan sesi lain. |
 | Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts` |
 | Automation / E2E | Belum | - |
@@ -594,7 +594,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
-- Batas ukuran pesanan (usul 60 baris opsi per item dan 400 baris per pesanan) menunggu persetujuan PM.
+- Batas ukuran pesanan (60 baris opsi per item dan 400 baris per pesanan) disetujui PM ordering 5 Nov 2026 (ADR-096) dan berlaku sejak #882 (`291bbc10`).
 
 **Langkah berikutnya**
 
@@ -609,7 +609,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Disetujui owner 5 Nov 2026. Issue #880. |
-| Progres kode | Sebagian | PR 1 (#882, sisi tamu: saring stok opsi, kelengkapan grup dari kapasitas qty, batas 60/400 baris, `ModifierOption.images`, ADR-096) terbuka. PR 2 (#884, Studio: `max_modifier_depth` 1..5, `max_qty` opsi 1..10 dengan petunjuk data lama; flatten: peringatan >500 opsi, ADR-097) merged (`d70c7f87`). #890 (minor Hermes #884: judul peringatan POS, ringkasan qty opsi tertutup 10) terbuka. Tanpa migrasi. |
+| Progres kode | Sebagian | PR 1 (#882, sisi tamu: saring stok opsi, kelengkapan grup dari kapasitas qty, batas 60/400 baris, `ModifierOption.images`, ADR-096) merged (`291bbc10`, 5 Nov 2026). PR 2 (#884, Studio: `max_modifier_depth` 1..5, `max_qty` opsi 1..10 dengan petunjuk data lama; flatten: peringatan >500 opsi, ADR-097) merged (`d70c7f87`). #890 (minor Hermes #884: judul peringatan POS, ringkasan qty opsi tertutup 10) merged (`ef78263f`). Tanpa migrasi. |
 | Unit test | Sebagian | #884: `tests/store-config.test.ts`, `tests/menu-validation.test.ts`, `tests/pos-flatten.test.ts`; #890: `tests/option-qty-label.test.ts`. PR 1: `tests/guest-menu-tree-capacity.test.ts`, `tests/guest-order-size.test.ts`, kasus PostgreSQL di `tests/order-menu.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-13 (`/mnt/project-files/servana-qa/flow/ORD-13-kustomisasi-berjenjang-galeri.md`): T-KB-38, T-KB-155, T-KB-156 dan batas pesanan setelah deploy. |
