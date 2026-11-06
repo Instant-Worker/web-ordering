@@ -1,0 +1,429 @@
+/*
+ * Checkout, payment page, order error and success of Servana Order v2 (ORD2-12 part d, Figcraft board 12e). v2 is the only
+ * guest UI (ADR-101), so every rule sits under .tenant-canvas, which keeps the specificity above globals.css. Spacing runs on a 4/8 grid,
+ * the primary action stays in the thumb zone (a fixed dock), and durations and curves come from the v2 tokens in
+ * motion.css; with reduced motion motion.css turns them into instant changes.
+ */
+
+.tenant-canvas .checkout-screen {
+  padding-bottom: 176px;
+}
+
+/* One card per step, rising in order; the classic stagger is a single delay for every card after the first. */
+.tenant-canvas .checkout-section {
+  margin: 12px 16px 0;
+  padding: 20px 16px;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgb(47 39 33 / 6%), 0 8px 24px rgb(47 39 33 / 4%);
+  animation: motion-rise-in var(--motion-v2-base) var(--ease-enter) both;
+}
+
+.tenant-canvas .checkout-screen > :nth-child(3) { animation-delay: var(--motion-stagger); }
+.tenant-canvas .checkout-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 2); }
+.tenant-canvas .checkout-screen > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 3); }
+.tenant-canvas .checkout-screen > :nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 4); }
+
+.tenant-canvas .checkout-section__heading h2 {
+  margin-top: 4px;
+  font-size: 1.375rem;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.tenant-canvas .checkout-section__heading > p:not(.eyebrow) {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+
+/* The order's lines: quantity in a small tile, the price in tabular figures. */
+.tenant-canvas .checkout-items {
+  margin-top: 16px;
+  display: grid;
+  gap: 4px;
+  border-top: 0;
+}
+
+.tenant-canvas .checkout-item {
+  padding: 12px 0;
+  grid-template-columns: 32px 1fr auto;
+  gap: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tenant-canvas .checkout-item:last-child {
+  border-bottom: 0;
+}
+
+.tenant-canvas .checkout-item > span {
+  min-height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 10%, white);
+  font-size: 0.8125rem;
+  font-weight: 800;
+}
+
+.tenant-canvas .checkout-item strong {
+  font-size: 0.9375rem;
+  line-height: 1.35;
+}
+
+.tenant-canvas .checkout-item > strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-canvas .checkout-item small {
+  font-size: 0.8125rem;
+}
+
+/* Inputs: a 52px field is easy to hit with a thumb, and the label sits close above it. */
+.tenant-canvas .checkout-section .text-field {
+  margin-top: 20px;
+  gap: 8px;
+  font-size: 0.875rem;
+}
+
+.tenant-canvas .checkout-section .text-field input {
+  min-height: 52px;
+  border-radius: 14px;
+}
+
+/* The bill: quiet rows, then a total large enough to read at arm's length. */
+.tenant-canvas .checkout-bill__rows {
+  gap: 12px;
+}
+
+.tenant-canvas .checkout-bill__rows .checkout-bill__total {
+  margin-top: 4px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 1.375rem;
+  letter-spacing: -0.01em;
+}
+
+.tenant-canvas .checkout-alert {
+  padding: 12px 16px;
+  border-radius: 14px;
+  animation: motion-rise-in var(--motion-v2-quick) var(--ease-enter) both;
+}
+
+/* The dock: the total on the left, the one action on the right, both inside the thumb's reach. */
+.tenant-canvas .payment-dock {
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  gap: 8px 16px;
+  border-radius: 24px 24px 0 0;
+  /* dock-in moves with `translate`, so the dock keeps the transform that centres it. */
+  animation: dock-in var(--motion-v2-base) var(--ease-enter) both;
+  animation-delay: calc(var(--motion-stagger) * 4);
+}
+
+.tenant-canvas .payment-dock > div strong {
+  font-size: 1.25rem;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-canvas .payment-dock .primary-button {
+  min-height: 56px;
+  border-radius: 16px;
+  transition: background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard), opacity var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas .payment-dock .primary-button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* The classic flat list of channels, in the v2 rhythm. */
+.tenant-canvas .payment-options {
+  margin-top: 16px;
+  gap: 8px;
+}
+
+.tenant-canvas .payment-option {
+  min-height: 64px;
+  border-radius: 16px;
+  transition: border-color var(--motion-v2-instant) var(--ease-standard), background-color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas .payment-option:has(input:checked) {
+  transform: none;
+}
+
+/* The grouped picker (ORD2-14). One row per method, 64px tall, a group name above each group. */
+.tenant-canvas .pay-v2 {
+  margin-top: 16px;
+  display: grid;
+  gap: 16px;
+}
+
+.tenant-canvas .pay-v2__group {
+  display: grid;
+  gap: 8px;
+}
+
+.tenant-canvas .pay-v2__group-name {
+  color: var(--tenant-muted-ink);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.tenant-canvas .pay-v2__row {
+  min-height: 64px;
+  padding: 12px 16px 12px 12px;
+  display: grid;
+  grid-template-columns: 40px 1fr 24px;
+  gap: 12px;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: white;
+  cursor: pointer;
+  transition: border-color var(--motion-v2-instant) var(--ease-standard), background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas .pay-v2__row:active:not([data-off]) {
+  transform: scale(0.99);
+}
+
+.tenant-canvas .pay-v2__row:has(input:checked) {
+  border-color: var(--tenant-primary);
+  box-shadow: inset 0 0 0 1px var(--tenant-primary);
+  background: color-mix(in srgb, var(--tenant-primary) 5%, white);
+}
+
+.tenant-canvas .pay-v2__row:has(input:focus-visible) {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+  outline-offset: 2px;
+}
+
+.tenant-canvas .pay-v2__row[data-off] {
+  cursor: not-allowed;
+  background: var(--surface-muted);
+}
+
+.tenant-canvas .pay-v2__icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 10%, white);
+}
+
+.tenant-canvas .pay-v2__row[data-off] .pay-v2__icon {
+  color: var(--tenant-muted-ink);
+  background: white;
+}
+
+.tenant-canvas .pay-v2__text {
+  min-inline-size: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.tenant-canvas .pay-v2__text strong {
+  font-size: 0.9375rem;
+}
+
+.tenant-canvas .pay-v2__text small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+/* Why a method is off, in the notice's ink so it reads as a reason, not as an error. */
+.tenant-canvas .pay-v2__text .pay-v2__why {
+  margin-top: 2px;
+  color: var(--notice-ink);
+  font-weight: 700;
+}
+
+.tenant-canvas .pay-v2__row input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  accent-color: var(--tenant-primary);
+}
+
+/* The order error: the reason in plain words and one next step, shaken once in, never a bare red line. */
+.tenant-canvas .order-error-v2 {
+  margin-top: 16px;
+  padding: 16px;
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 12px 12px;
+  align-items: start;
+  border-radius: 16px;
+  color: var(--tenant-ink);
+  background: #feeceb;
+  outline-offset: 2px;
+  animation: v2-order-error-in var(--motion-v2-shake) var(--ease-standard) 2;
+}
+
+.tenant-canvas .order-error-v2:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
+}
+
+.tenant-canvas .order-error-v2__icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--danger);
+  background: white;
+}
+
+.tenant-canvas .order-error-v2 h2 {
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+}
+
+.tenant-canvas .order-error-v2 p {
+  margin-top: 4px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.tenant-canvas .order-error-v2 .secondary-button {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+}
+
+@keyframes v2-order-error-in {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(calc(var(--distance-v2-shake) * -1)); }
+  75% { transform: translateX(var(--distance-v2-shake)); }
+}
+
+/* Payment page, order error and success share one screen frame: a mark, the order number, a card, the action. */
+.tenant-canvas .success-screen {
+  padding: max(72px, env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));
+}
+
+.tenant-canvas .success-screen > * {
+  animation: motion-rise-in var(--motion-v2-base) var(--ease-enter) both;
+}
+
+.tenant-canvas .success-screen > :nth-child(2) { animation-delay: var(--motion-stagger); }
+.tenant-canvas .success-screen > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.tenant-canvas .success-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.tenant-canvas .success-screen > :nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
+
+.tenant-canvas .success-screen__seal {
+  width: 88px;
+  height: 88px;
+  margin-bottom: 24px;
+  animation: motion-pop-in var(--motion-v2-shared) var(--ease-pop) both;
+}
+
+.tenant-canvas .success-screen h1 {
+  line-height: 1.05;
+}
+
+.tenant-canvas .success-screen__number {
+  font-size: clamp(2.5rem, 13vw, 3.5rem);
+}
+
+.tenant-canvas .success-screen__lead {
+  margin-top: 16px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+/* The payment deadline and the live-update note are the two things a waiting guest looks for. */
+.tenant-canvas .success-screen__live {
+  max-width: 360px;
+  margin-top: 16px;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  color: var(--tenant-muted-ink);
+  background: color-mix(in srgb, var(--tenant-primary) 8%, white);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.tenant-canvas .success-screen__live::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--success);
+  background: currentColor;
+  animation: motion-pulse var(--motion-ambient) var(--ease-standard) infinite;
+}
+
+.tenant-canvas .success-card {
+  margin: 24px 0;
+  padding: 4px 16px;
+  border: 0;
+  border-radius: 20px;
+  box-shadow: 0 1px 2px rgb(47 39 33 / 6%), 0 8px 24px rgb(47 39 33 / 4%);
+}
+
+.tenant-canvas .success-card div {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+  animation: none;
+}
+
+.tenant-canvas .success-card div:last-child {
+  border-bottom: 0;
+}
+
+.tenant-canvas .success-card strong {
+  font-size: 0.9375rem;
+}
+
+.tenant-canvas .success-screen > .primary-button {
+  min-height: 56px;
+  border-radius: 16px;
+  transition: background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas .success-screen > .primary-button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Order error and empty states: the icon sits in a tile like the success seal; a cancelled or failed order reads as one. */
+.tenant-canvas .success-screen--empty > svg:first-child {
+  box-sizing: content-box;
+  padding: 26px;
+  border-radius: 28px;
+  color: var(--tenant-primary-strong);
+  background: color-mix(in srgb, var(--tenant-primary) 10%, white);
+}
+
+.tenant-canvas .success-screen--empty > svg.lucide-circle-x {
+  color: var(--danger);
+  background: #feeceb;
+}
+
+.tenant-canvas .success-screen--empty h1 {
+  margin-top: 24px;
+}
+
+.tenant-canvas .success-screen--empty p {
+  margin: 12px 0 32px;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.tenant-canvas .success-screen--empty p.success-screen__number {
+  margin: 8px 0 0;
+  color: var(--tenant-ink);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
