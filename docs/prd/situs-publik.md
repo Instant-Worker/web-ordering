@@ -12,8 +12,8 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Desain disetujui owner 6 Nov 2026; PR ada di #953 (lihat PR yang menutupnya) |
-| Progres kode | Berjalan | `src/lib/marketing/content.ts`, `src/components/marketing/HomePage.tsx`, `src/app/marketing.css` |
+| Status keseluruhan | Selesai | Merged lewat #955 (6 Nov 2026, `5013dd8f`); tinggal QA HP dan uji prod |
+| Progres kode | Selesai | `src/lib/marketing/content.ts`, `src/components/marketing/HomePage.tsx`, `src/app/marketing.css` |
 | Unit test | Selesai | `tests/marketing-site.test.ts` (tanpa kalimat berulang, kolom komparasi sejajar ID dan EN, WhatsApp dan Email tersedia) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | Cek HP 390 px, gulir, transisi |
@@ -31,8 +31,30 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 
 **Pemilik.** Engineering, PM ordering.
 
+### SITE-03. Halaman legal: privasi, syarat, hapus akun, daftar periksa rilis (#956)
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | PR #957 (6 Nov 2026). Teks adalah draf: menunggu tinjauan owner dan penasihat hukum |
+| Progres kode | Selesai | `src/lib/marketing/legal.ts`, `src/components/marketing/LegalPage.tsx`, rute `/kebijakan-privasi`, `/syarat-ketentuan`, `/hapus-akun` dan `/en/privacy`, `/en/terms`, `/en/delete-account`, tautan footer, sitemap, robots |
+| Unit test | Selesai | `tests/marketing-site.test.ts` (ID dan EN sejajar, tidak menjanjikan hapus otomatis) |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Belum | Halaman teks biasa memakai gaya situs yang ada; papan Figcraft belum dibuat |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | `docs/release/produksi-dan-play-store.md` |
+
+**Keputusan produk.** Teks hanya menjelaskan yang dilakukan kode hari ini: hapus akun dan data lewat permintaan WhatsApp (bukan swalayan), pembayaran online belum ada. Penghapusan lengkap mengikuti CRM2-10.
+
+**Risiko.** Janji 30 hari, batas usia 13 tahun, dan nama badan hukum belum disetujui owner. Play bisa meminta hapus akun dari dalam aplikasi.
+
+**Pertanyaan terbuka.** Nama badan hukum, alamat, email kontak resmi; penandatanganan rilis Android.
+
+**Pemilik.** Owner (teks), engineering (rilis).
+
 ## Riwayat
 
 | Tanggal | Perubahan | Oleh |
 | --- | --- | --- |
 | 6 Nov | SITE-02 dibuat | Claude |
+| 6 Nov | SITE-02 merged; SITE-03 dibuat | Claude |
