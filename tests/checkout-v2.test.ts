@@ -1,22 +1,10 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { methodGroups, orderErrorAction, paymentPickerV2On } from "@/lib/ordering/checkout-v2";
+import { describe, expect, it } from "vitest";
+import { methodGroups, orderErrorAction } from "@/lib/ordering/checkout-v2";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 
 /* Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14): the rules its screens draw, and the stylesheet's scope. */
-
-afterEach(() => vi.unstubAllEnvs());
-
-describe("the payment picker flag", () => {
-  it("is off unless the build turns it on, so the gateway stays unapproved by default", () => {
-    expect(paymentPickerV2On()).toBe(false);
-    vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "yes");
-    expect(paymentPickerV2On()).toBe(false);
-    vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "on");
-    expect(paymentPickerV2On()).toBe(true);
-  });
-});
 
 describe("the payment method groups", () => {
   it("lists cashier, QRIS, virtual account and card, in that order, with Studio's channels in their groups", () => {

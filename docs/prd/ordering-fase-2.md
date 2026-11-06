@@ -649,7 +649,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Tampilan di PR #910 (issue #908), di balik flag build `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2=on` (bawaan mati; v2 adalah satu-satunya UI tamu, ADR-101). Payment gateway belum disetujui owner: tidak ada panggilan Midtrans baru dan alur bayar tidak berubah. |
+| Status keseluruhan | Berjalan | Tampilan di PR #910 (issue #908), merged; pemilih selalu aktif, flag build `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2` dihapus (ADR-103; v2 adalah satu-satunya UI tamu, ADR-101). Payment gateway belum disetujui owner: tidak ada panggilan Midtrans baru dan alur bayar tidak berubah. |
 | Progres kode | Sebagian | `PaymentMethodsV2` memakai `tenant.paymentChannels` yang sudah disaring rentang Studio; tap kartu dan kartu belum menjadi channel, jadi selalu tampil nonaktif dengan alasan "Belum diaktifkan di cabang ini." Memilih hanya mengubah channel yang sudah dikirim checkout. Belum: `loadMethodOffers` per saluran, ingat metode terakhir per perangkat, halaman VA (nomor, salin, hitung mundur), kode QRIS dan kartu di layar sendiri. |
 | Unit test | Sebagian | `tests/checkout-v2.test.ts`, `tests/checkout-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |
