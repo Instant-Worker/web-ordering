@@ -7,7 +7,7 @@ import { firstShortfall } from "@/lib/ordering/customization-v2";
 import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
-import { motionDuration, motionV2 } from "@/lib/motion";
+import { motionV2 } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
 import { CartChoicesV2 } from "./CartChoicesV2";
@@ -16,17 +16,15 @@ import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
 import { LanguageToggle, PairingRail, ServiceModeChip, StoreNotice } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
-import { PickedOptions } from "./PickedOptions";
 import { PreviewArtwork } from "./PreviewArtwork";
 import { QuantityControl } from "./QuantityControl";
 import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, entry, uiVersion, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
-  // UI v2 (ORD2-12e): the cart line whose choices the guest is changing, in the same sheet the dish opened in.
-  const v2 = uiVersion === "v2";
+  // The cart line whose choices the guest is changing, in the same sheet the dish opened in (ORD2-12e).
   const [editing, setEditing] = useState<{ line: CartLine; item: MenuItem } | null>(null);
   // Where focus goes when the sheet closes: the saved line, or the twin it merged into, whose button the opener is not (#905 review).
   const editFocusId = useRef<string | null>(null);
@@ -57,7 +55,7 @@ export function CartExperience() {
     window.setTimeout(() => {
       updateLineQuantity(lineId, 0);
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
-    }, v2 ? motionV2.quick : motionDuration.base);
+    }, motionV2.quick);
   }
   const { quote: promoQuote, unitPrices } = useCartQuote();
   // The server's price for each line once its quote differs from what the cart holds, e.g. back from
@@ -106,8 +104,8 @@ export function CartExperience() {
               {cart.lines.map((line, index) => {
                 const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
                 // What a group in this line still needs, e.g. when the menu changed under a saved cart.
-                const missing = v2 && menuItem ? firstShortfall(menuItem.modifierGroups, selectionsOfLine(line.selectedModifierOptions)) : null;
-                const editable = v2 && menuItem !== undefined && menuItem.available && menuItem.modifierGroups.length > 0;
+                const missing = menuItem ? firstShortfall(menuItem.modifierGroups, selectionsOfLine(line.selectedModifierOptions)) : null;
+                const editable = menuItem !== undefined && menuItem.available && menuItem.modifierGroups.length > 0;
                 return (
                   <article
                     className={removingIds.includes(line.id) ? "cart-line cart-line--removing" : "cart-line"}
@@ -118,7 +116,7 @@ export function CartExperience() {
                     <div className="cart-line__top">
                       <div>
                         <h3>{line.menuItemName}</h3>
-                        {v2 ? <CartChoicesV2 options={line.selectedModifierOptions} empty={copy.noChoices} /> : <PickedOptions options={line.selectedModifierOptions} empty={copy.noChoices} as="p" />}
+                        <CartChoicesV2 options={line.selectedModifierOptions} empty={copy.noChoices} />
                         {missing ? (
                           <p className="v2-cart-line__missing" role="status">
                             <span className="status-chip">{copy.stepNeeded}</span>

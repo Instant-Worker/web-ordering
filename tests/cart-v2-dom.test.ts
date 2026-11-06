@@ -59,7 +59,7 @@ const complete = [
 /** Pedas missing under Matah, as after the menu changed under a saved cart. */
 const incomplete = complete.slice(0, 5);
 
-describe("the cart of UI v2", () => {
+describe("the cart", () => {
   let root: Root;
   let host: HTMLElement;
   const seen: { current: ReturnType<typeof useOrder> | null } = { current: null };
@@ -86,8 +86,8 @@ describe("the cart of UI v2", () => {
     vi.unstubAllGlobals();
   });
 
-  async function render(lines: Omit<CartLine, "id">[], uiVersion?: "classic" | "v2") {
-    const props = { tenant, menu, entry, ordering: { mode: "order", open: true }, uiVersion } as Parameters<typeof OrderProvider>[0];
+  async function render(lines: Omit<CartLine, "id">[]) {
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
     await act(async () => root.render(createElement(OrderProvider, props, createElement(Probe), createElement(CartExperience))));
     await act(async () => lines.forEach((line) => seen.current!.addCartLine(line)));
   }
@@ -101,7 +101,7 @@ describe("the cart of UI v2", () => {
   const rows = () => [...host.querySelectorAll(".v2-cart-choices li")].map((li) => li.textContent?.replace(/\s+/g, " ").trim());
 
   it("sums a tiered line up by group, with a count for an option taken more than once", async () => {
-    await render([lineOf(dish, complete)], "v2");
+    await render([lineOf(dish, complete)]);
     expect(rows()).toEqual(["Topping › : Boba ×2, Jelly", "Lauk › : Ayam", "Potongan › : Paha", "Sambal › : Matah", "Pedas › : Level2"]);
     expect([...host.querySelectorAll(".v2-cart-choices li")].map((li) => li.getAttribute("data-depth"))).toEqual(["0", "0", "1", "2", "3"]);
     // The arrow is for the eye; a reader hears "Topping: Boba ×2, Jelly".
@@ -111,24 +111,13 @@ describe("the cart of UI v2", () => {
 
   it("sets each row's indent from its level, so a fifth level steps in further than a fourth", async () => {
     const deep = [...complete, pick("Extra", "Keju", { parentOptionIds: ["Ayam", "Paha", "Matah", "Level2"] })];
-    await render([lineOf(dish, deep)], "v2");
+    await render([lineOf(dish, deep)]);
     const depths = [...host.querySelectorAll<HTMLElement>(".v2-cart-choices li")].map((li) => li.style.getPropertyValue("--depth"));
     expect(depths).toEqual(["0", "0", "1", "2", "3", "4"]);
   });
 
-  it("keeps the classic list and gives classic no edit button or marker", async () => {
-    for (const version of ["classic", undefined] as const) {
-      await render([lineOf(dish, incomplete)], version);
-      expect(host.querySelector(".v2-cart-choices")).toBeNull();
-      expect(host.querySelector(".picked-options")).not.toBeNull();
-      expect(editButton()).toBeNull();
-      expect(host.querySelector(".v2-cart-line__missing")).toBeNull();
-      window.localStorage.clear();
-    }
-  });
-
   it("flags a line whose group still needs a pick, names it, and offers the change in the same button", async () => {
-    await render([lineOf(dish, incomplete), lineOf(plainDish, [])], "v2");
+    await render([lineOf(dish, incomplete), lineOf(plainDish, [])]);
     const flag = host.querySelector(".v2-cart-line__missing");
     expect(flag?.textContent).toBe("Belum lengkapPilih 1 lagi di Pedas");
     expect(flag?.getAttribute("role")).toBe("status");
@@ -139,7 +128,7 @@ describe("the cart of UI v2", () => {
   });
 
   it("opens the line's choices in the item sheet with its steps, and saves them back to the same line", async () => {
-    await render([lineOf(dish, incomplete, 2)], "v2");
+    await render([lineOf(dish, incomplete, 2)]);
     await tap(editButton()!);
     const save = () => host.querySelector<HTMLButtonElement>(".item-sheet__footer .primary-button")!;
     expect(host.querySelector(".item-sheet")).not.toBeNull();
@@ -171,7 +160,7 @@ describe("the cart of UI v2", () => {
   });
 
   it("refuses to save while a group is short, and takes the guest to it", async () => {
-    await render([lineOf(dish, incomplete)], "v2");
+    await render([lineOf(dish, incomplete)]);
     await tap(editButton()!);
     await tap(host.querySelector<HTMLButtonElement>(".item-sheet__footer .primary-button")!);
     expect(host.querySelector(".item-sheet")).not.toBeNull();
@@ -181,7 +170,7 @@ describe("the cart of UI v2", () => {
 
   it("puts focus on the twin's button when saving merges the line into another one", async () => {
     // Same dish and choices as `other` once Level2 is picked; `incomplete` lacks it.
-    await render([lineOf(dish, incomplete, 1), lineOf(dish, complete, 2)], "v2");
+    await render([lineOf(dish, incomplete, 1), lineOf(dish, complete, 2)]);
     const [first, second] = seen.current!.cart.lines;
     await tap(host.querySelector<HTMLButtonElement>(`#edit-choices-${first.id}`)!);
     await tap(host.querySelector('button[aria-label="Atur pilihan untuk Matah"]')!);
