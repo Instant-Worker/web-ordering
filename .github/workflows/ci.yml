@@ -37,7 +37,13 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A push to `main` gets its own group per commit. The old shared `ci-CI-refs/heads/main` group
+  # deadlocked on 2026-11-06: a run sat `pending` with zero jobs for seven minutes while three
+  # `light` runners idled, and every push behind it waited on a group no run was holding. Deploy
+  # overlap is already prevented where it matters — the deploy job carries its own
+  # `deploy-servana` group and the build takes a `flock` — so serialising the whole run buys
+  # nothing and can wedge the queue.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
   # A pull request may cancel its own earlier runs (a push supersedes them); a push to `main` may
   # not. Cancelling a main run can kill a deploy between pushing the image and restarting the
   # container, which leaves the registry ahead of the running app — the drift this pipeline exists
