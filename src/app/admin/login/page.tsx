@@ -1,3 +1,4 @@
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
@@ -18,9 +19,9 @@ export default async function AdminLoginPage({ searchParams }: { searchParams: P
         className="admin-card studio-auth-card"
         aria-labelledby="login-title"
       >
-        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
-          S
-        </span>
+        <div className="studio-auth-mark">
+          <ServanaLogo kind="lambang" height={48} />
+        </div>
         <h1 id="login-title">Masuk ke Servana Studio</h1>
         <p className="admin-muted">
           Gunakan email dan password akun staf Anda.

@@ -270,57 +270,6 @@ html:has(.site) {
   margin-top: 2px;
 }
 
-/* Logo */
-
-.site-logo {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.site-logo__mark {
-  width: 36px;
-  height: 36px;
-}
-
-.site-logo__tile {
-  fill: var(--site-green);
-}
-
-.site-logo__lid,
-.site-logo__knob,
-.site-logo__plate {
-  fill: #fff;
-}
-
-.site-logo__steam {
-  fill: none;
-  stroke: var(--site-saffron);
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-
-.site-logo__word {
-  font-family: var(--site-font-display);
-  font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.03em;
-}
-
-.site-logo--light .site-logo__tile {
-  fill: var(--site-cream);
-}
-
-.site-logo--light .site-logo__lid,
-.site-logo--light .site-logo__knob,
-.site-logo--light .site-logo__plate {
-  fill: var(--site-green-deep);
-}
-
-.site-logo--light .site-logo__word {
-  color: var(--site-cream);
-}
-
 /* Header */
 
 .site-header {

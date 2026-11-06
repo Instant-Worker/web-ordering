@@ -13,6 +13,6 @@ export function siteMetadata(locale: SiteLocale, page: SitePage, title: string, 
       canonical: pathFor(locale, page),
       languages: { id: pathFor("id", page), en: pathFor("en", page), "x-default": pathFor("id", page) },
     },
-    openGraph: { title, description, siteName: "Servana", locale: locale === "id" ? "id_ID" : "en_US", type: "website" },
+    openGraph: { title, description, siteName: "Servana", locale: locale === "id" ? "id_ID" : "en_US", type: "website", images: [{ url: "/brand/og.png", width: 1200, height: 630, alt: "Servana" }] },
   };
 }

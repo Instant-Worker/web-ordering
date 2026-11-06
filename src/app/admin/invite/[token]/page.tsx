@@ -1,3 +1,4 @@
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import Link from "next/link";
 import { getCurrentUser } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
@@ -16,9 +17,9 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="invite-title">
-        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
-          S
-        </span>
+        <div className="studio-auth-mark">
+          <ServanaLogo kind="lambang" height={48} />
+        </div>
         {invite.state !== "open" ? (
           <>
             <h1 id="invite-title">{invite.state === "expired" ? "Link sudah kedaluwarsa" : "Link tidak berlaku"}</h1>

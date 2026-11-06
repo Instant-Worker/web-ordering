@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { PLATFORM_PATH_HEADER } from "@/lib/auth/platform-path";
 import { getCurrentUser, loginRedirectPath } from "@/server/auth/session";
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import { logout } from "../actions";
 
 export const dynamic = "force-dynamic";
@@ -21,8 +22,8 @@ export default async function AdminAppLayout({ children }: Readonly<{ children: 
       <StudioTelemetry userId={user.userId} />
       <header className="admin-header">
         <a href="/admin" className="admin-brand">
-          <span className="admin-brand-mark" aria-hidden="true">S</span>
-          Servana Studio
+          <ServanaLogo height={28} />
+          Studio
         </a>
         <div className="admin-header-user">
           {user.isPlatformAdmin && (

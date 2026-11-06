@@ -1,3 +1,4 @@
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/session";
@@ -16,9 +17,9 @@ export default async function SignupPage() {
         className="admin-card studio-auth-card"
         aria-labelledby="signup-title"
       >
-        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
-          S
-        </span>
+        <div className="studio-auth-mark">
+          <ServanaLogo kind="lambang" height={48} />
+        </div>
         <p className="studio-auth-step">Langkah 1 dari 4</p>
         <h1 id="signup-title">Buka toko di Servana</h1>
         <p className="admin-muted">Empat kolom. Menu, QR, dan pembayaran diatur setelah ini.</p>

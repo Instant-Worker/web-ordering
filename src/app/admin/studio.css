@@ -102,17 +102,6 @@
   letter-spacing: -0.01em;
 }
 
-.admin-brand-mark {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 9px;
-  background: linear-gradient(140deg, var(--studio-primary), #2f8a6f);
-  color: #fff;
-  box-shadow: var(--studio-shadow-sm);
-}
-
 .admin-main {
   max-width: 1180px;
   padding: 24px 20px 64px;
@@ -2812,14 +2801,12 @@ details[open] > :not(summary) {
 
 /* ---------------------------------------------------------------- sign-in brand mark */
 
+.studio-auth-mark img {
+  display: block;
+}
+
 .studio-auth-mark {
-  width: 48px;
-  height: 48px;
   margin-bottom: 12px;
-  border-radius: 14px;
-  font-size: 1.4rem;
-  font-weight: 800;
-  box-shadow: var(--studio-shadow-md);
   animation: studio-pop var(--studio-slow) var(--studio-ease) both;
 }
 
