@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowRight, Check, HandCoins, Languages, Palette, Plug, Store } from "lucide-react";
+import { ArrowDown, ArrowRight, Calculator, Check, Gift, HandCoins, Languages, MessageCircle, Minus, Palette, Plug, QrCode, Rocket, Store, Wallet } from "lucide-react";
 import type { CSSProperties } from "react";
 import { integrations, products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
@@ -16,6 +16,7 @@ const nth = (i: number) => ({ "--i": i }) as CSSProperties;
 /** Scenes and icons for the home page's cards, by position. A card past the end reuses the first. */
 export const salesScenes: SceneName[] = ["scan", "addon", "return", "sync"];
 export const startScenes: SceneName[] = ["hello", "demo", "live"];
+export const strengthIcons = [QrCode, Gift, MessageCircle, Calculator, Wallet, Rocket];
 export const localIcons = [Palette, HandCoins, Languages, Plug];
 
 export function HomePage({ locale }: { locale: SiteLocale }) {
@@ -112,6 +113,38 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
+      <section className="site-section" id="kekuatan" aria-labelledby="strengths-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.strengthsEyebrow}</p>
+            <h2 id="strengths-title">{home.strengthsTitle}</h2>
+            <p>{home.strengthsBody}</p>
+          </header>
+          <ul className="strength-grid">
+            {home.strengths.map((item, i) => {
+              const Icon = strengthIcons[i] ?? strengthIcons[0];
+              return (
+                <li key={item.title} className="strength-card" data-reveal style={nth(i)}>
+                  <span className="strength-card__icon">
+                    <Icon aria-hidden="true" />
+                  </span>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
+                  <ul>
+                    {item.points.map((point) => (
+                      <li key={point}>
+                        <Check aria-hidden="true" />
+                        {point}
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </section>
+
       <section className="site-section site-section--tint" id="cara-kerja" aria-labelledby="journey-title">
         <div className="site-container">
           <header className="site-section__head" data-reveal>
@@ -155,6 +188,25 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
+      <section className="site-section site-section--tint" id="segera" aria-labelledby="roadmap-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.roadmapEyebrow}</p>
+            <h2 id="roadmap-title">{home.roadmapTitle}</h2>
+            <p>{home.roadmapBody}</p>
+          </header>
+          <ul className="roadmap-grid">
+            {home.roadmapSoon.map((item, i) => (
+              <li key={item.title} className="roadmap-card" data-reveal style={nth(i)}>
+                <span className="site-badge">{copy.status.soon}</span>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
       <section className="site-section site-section--dark" aria-labelledby="local-title">
         <div className="site-container">
           <header className="site-section__head" data-reveal>
@@ -176,6 +228,44 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
         </div>
       </section>
 
+      <section className="site-section" id="bandingkan" aria-labelledby="compare-title">
+        <div className="site-container">
+          <header className="site-section__head" data-reveal>
+            <p className="site-eyebrow">{home.compareEyebrow}</p>
+            <h2 id="compare-title">{home.compareTitle}</h2>
+            <p>{home.compareBody}</p>
+          </header>
+          <div className="compare" data-reveal>
+            <table className="compare__table">
+              <thead>
+                <tr>
+                  <td />
+                  {home.compareColumns.map((column, i) => (
+                    <th key={column} scope="col" className={i === 0 ? "compare__us" : undefined}>
+                      {column}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {home.compareRows.map((row) => (
+                  <tr key={row.label}>
+                    <th scope="row">{row.label}</th>
+                    {row.cells.map((cell, i) => (
+                      <td key={i} className={`compare__cell compare__cell--${cell}${i === 0 ? " compare__us" : ""}`}>
+                        {cell === "yes" ? <Check aria-hidden="true" /> : cell === "no" ? <Minus aria-hidden="true" /> : null}
+                        <span>{home.compareLegend[cell as keyof typeof home.compareLegend]}</span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="compare__note">{home.compareNote}</p>
+          </div>
+        </div>
+      </section>
+
       <section className="site-section" aria-labelledby="integrations-title">
         <div className="site-container integrations-teaser" data-reveal>
           <header className="site-section__head">
@@ -193,6 +283,16 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
             {home.integrationsCta}
             <ArrowRight aria-hidden="true" />
           </Link>
+        </div>
+      </section>
+
+      <section className="site-section site-section--tint" id="harga" aria-labelledby="pricing-title">
+        <div className="site-container pricing" data-reveal>
+          <span className="site-badge">{home.pricingBadge}</span>
+          <p className="site-eyebrow">{home.pricingEyebrow}</p>
+          <h2 id="pricing-title">{home.pricingTitle}</h2>
+          <p>{home.pricingBody}</p>
+          <WhatsAppButton locale={locale} placement="pricing" message={wa.message.pricing} label={home.pricingCta} hint={wa.opensNewTab} />
         </div>
       </section>
 

@@ -3006,3 +3006,178 @@ html:has(.site) {
     gap: 8px;
   }
 }
+
+/* Strengths, roadmap, comparison, pricing (SITE-02) */
+
+.strength-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 24px;
+}
+
+.strength-card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding: 32px;
+  border: 1px solid var(--site-line);
+  border-radius: 24px;
+  background: var(--site-card);
+  box-shadow: var(--site-shadow-soft);
+}
+
+.strength-card__icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: var(--site-green-soft);
+  color: var(--site-green);
+}
+
+.strength-card__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.strength-card h3 {
+  font-size: 1.3rem;
+}
+
+.strength-card > p {
+  color: var(--site-muted);
+}
+
+.strength-card ul {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 16px;
+  border-top: 1px solid var(--site-line);
+}
+
+.strength-card li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  font-size: 0.95rem;
+}
+
+.strength-card li svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+  color: var(--site-green);
+}
+
+.roadmap-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+.roadmap-card {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  padding: 24px;
+  border: 1px dashed color-mix(in srgb, var(--site-green) 40%, var(--site-line));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--site-card) 70%, transparent);
+}
+
+.roadmap-card h3 {
+  font-size: 1.15rem;
+}
+
+.roadmap-card p {
+  color: var(--site-muted);
+}
+
+.compare {
+  overflow-x: auto;
+  border: 1px solid var(--site-line);
+  border-radius: 24px;
+  background: var(--site-card);
+  box-shadow: var(--site-shadow-soft);
+}
+
+.compare__table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+}
+
+.compare__table th,
+.compare__table td {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--site-line);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.compare__table thead th {
+  font-family: var(--site-font-display);
+  font-size: 0.95rem;
+}
+
+.compare__table tbody th {
+  font-weight: 500;
+}
+
+.compare__table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.compare__us {
+  background: var(--site-green-soft);
+}
+
+.compare__cell {
+  color: var(--site-muted);
+  font-size: 0.92rem;
+}
+
+.compare__cell svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  vertical-align: -3px;
+}
+
+.compare__cell--yes {
+  color: var(--site-green-deep);
+  font-weight: 600;
+}
+
+.compare__cell--soon {
+  color: var(--site-tomato-text);
+  font-weight: 600;
+}
+
+.compare__note {
+  padding: 16px 20px;
+  color: var(--site-muted);
+  font-size: 0.85rem;
+}
+
+.pricing {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  max-width: 640px;
+  text-align: center;
+}
+
+.pricing p {
+  color: var(--site-muted);
+}
+
+@media (max-width: 640px) {
+  .strength-card {
+    padding: 22px;
+  }
+}

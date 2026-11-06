@@ -13,7 +13,7 @@ import {
 } from "@/lib/marketing/demo-request";
 import { isProductSlug, pathFor, PRODUCT_SLUGS } from "@/lib/marketing/routes";
 import { siteUrl } from "@/lib/marketing/site-url";
-import { localIcons, salesScenes, startScenes } from "@/components/marketing/HomePage";
+import { localIcons, strengthIcons, salesScenes, startScenes } from "@/components/marketing/HomePage";
 import { SCENES } from "@/components/marketing/Illustrations";
 
 /** Every string in a copy tree with its path, calling functions with a sample argument. */
@@ -142,6 +142,7 @@ describe("site routes and copy", () => {
       expect(siteCopy[locale].home.sales.length).toBeLessThanOrEqual(salesScenes.length);
       expect(siteCopy[locale].home.start.length).toBeLessThanOrEqual(startScenes.length);
       expect(siteCopy[locale].home.local.length).toBeLessThanOrEqual(localIcons.length);
+      expect(siteCopy[locale].home.strengths.length).toBeLessThanOrEqual(strengthIcons.length);
       for (const slug of PRODUCT_SLUGS) expect(products[locale][slug].sales.length, slug).toBeGreaterThan(0);
     }
   });
@@ -150,7 +151,9 @@ describe("site routes and copy", () => {
     for (const locale of ["id", "en"] as const) {
       const copy = siteCopy[locale];
       const shown = [
-        ...strings(copy.home).map(([, value]) => value),
+        ...strings(copy.home)
+          .filter(([path]) => !/compareRows\[\d+\]\.cells/.test(path))
+          .map(([, value]) => value),
         ...Object.values(copy.nav),
         copy.whatsapp.cta,
         copy.whatsapp.ctaStart,
@@ -173,6 +176,20 @@ describe("site routes and copy", () => {
     expect(siteUrl({ ORDER_BASE_URL: "https://order.test" })?.toString()).toBe("https://order.test/");
     expect(siteUrl({ SITE_URL: "not a url" })).toBeNull();
     expect(siteUrl({})).toBeNull();
+  });
+
+  it("keeps the comparison rows aligned with its columns in both languages", () => {
+    for (const locale of ["id", "en"] as const) {
+      const home = siteCopy[locale].home;
+      for (const row of home.compareRows) expect(row.cells.length, row.label).toBe(home.compareColumns.length);
+      expect(home.roadmapSoon.length).toBeGreaterThan(0);
+    }
+    expect(siteCopy.id.home.compareRows.length).toBe(siteCopy.en.home.compareRows.length);
+    expect(siteCopy.id.home.roadmapSoon.length).toBe(siteCopy.en.home.roadmapSoon.length);
+  });
+
+  it("marks WhatsApp and email as available, since CRM sends through them", () => {
+    for (const name of ["WhatsApp", "Email"]) expect(integrations.find((i) => i.name === name)?.status).toBe("available");
   });
 
   it("marks Servana Kiosk as coming soon, since it is not built yet", () => {
