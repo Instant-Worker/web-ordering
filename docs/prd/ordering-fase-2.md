@@ -623,7 +623,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Keputusan dan aturan produk**
 
-- Tanpa bendera (owner, 6 Nov 2026, ADR-101): v2 satu-satunya UI tamu; bendera `order_ui_version`, pengaturannya di Studio, `useUiVersion`, `data-order-ui` dan kode classic (kecuali checkout, tahap 2 setelah #910) dihapus. Kolom `merchant_settings.order_ui_version` di-drop lewat migrasi 0142 (keputusan owner 6 Nov 2026; jalan di produksi setelah kartu persetujuan owner).
+- Tanpa bendera (owner, 6 Nov 2026, ADR-101): v2 satu-satunya UI tamu; bendera `order_ui_version`, pengaturannya di Studio, `useUiVersion`, `data-order-ui` dan kode classic (kecuali checkout; tahap 2: #910 merged, flag pemilih bayar dihapus di PR #930, ADR-103) dihapus. Kolom `merchant_settings.order_ui_version` di-drop lewat migrasi 0142 (keputusan owner 6 Nov 2026; jalan di produksi setelah kartu persetujuan owner).
 - Gerak tetap CSS dan Web Animations API, tanpa pustaka baru; token v2 terpisah dari token classic.
 - Potongan: (a) token dan bendera, (b) galeri dish, (c) kustomisasi berjenjang (data lalu UI), (d) keranjang dan checkout, (e) status.
 - Grup wajib di tingkat 2 ke atas hanya ditegakkan Servana, bukan ESB (keputusan PM, 5 Nov 2026).
