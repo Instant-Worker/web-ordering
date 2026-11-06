@@ -4,7 +4,7 @@ import type { SelectedModifierOption } from "@/types/ordering";
 
 /*
  * A cart line's picks in UI v2 (ORD2-12e): one row per group, "Topping › Boba ×2, Jelly", a group under a
- * picked option indented one step. Classic keeps `PickedOptions`.
+ * picked option indented one step.
  */
 export function CartChoicesV2({ options, empty }: { options: readonly SelectedModifierOption[]; empty: string }) {
   if (!options.length) return <p className="v2-cart-choices v2-cart-choices--empty">{empty}</p>;

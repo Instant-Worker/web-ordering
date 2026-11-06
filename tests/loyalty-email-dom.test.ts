@@ -7,7 +7,7 @@ import type { LoyaltyEmail } from "@/lib/ordering/loyalty";
 
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => {} }));
 vi.mock("@/components/ordering/OrderProvider", () => ({
-  useUiVersion: () => "classic" as const, useOrder: () => ({ tenant: { slug: "kedai" }, copy: getOrderingCopy("id"), locale: "id", setLoyalty: () => {}, showToast: () => {} }),
+  useOrder: () => ({ tenant: { slug: "kedai" }, copy: getOrderingCopy("id"), locale: "id", setLoyalty: () => {}, showToast: () => {} }),
 }));
 vi.mock("@/app/admin/email/konfirmasi/[token]/actions", () => ({ confirmEmail: async () => ({ link: null }) }));
 const requestMemberEmail = vi.fn();

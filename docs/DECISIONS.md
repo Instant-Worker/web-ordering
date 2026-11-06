@@ -1102,7 +1102,7 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 
 ### ADR-095: One `order_ui_version` per merchant switches Servana Order between the classic UI and v2, set by a platform admin (ORD2-12, owner 2026-11-05)
 
-**Status:** accepted (2026-11-05, issue #881; the owner approved the Servana Order UI refactor on 5 Nov 2026). Migration 0137. Part R5(a) of the refactor plan; parts (b) to (e) build the v2 screens behind this flag. Supersedes nothing. Amends ADR-015 only in that the refactor will replace its "first level only" UI, in a later part.
+**Status:** superseded by ADR-101 (2026-11-06): the flag is gone and v2 is the only UI. Was: accepted (2026-11-05, issue #881; the owner approved the Servana Order UI refactor on 5 Nov 2026). Migration 0137. Part R5(a) of the refactor plan; parts (b) to (e) build the v2 screens behind this flag. Supersedes nothing. Amends ADR-015 only in that the refactor will replace its "first level only" UI, in a later part.
 
 - **What it is.** `merchant_settings.order_ui_version` is `classic` (default) or `v2`, with a database CHECK. `classic` is the UI every merchant has today, so the migration and the default change nothing on screen.
 - **Why a column, not a PostHog flag.** ADR-029 keeps PostHog for analytics and flags, but this switch must be set per merchant by the owner of the rollout and read on the server before the first byte of HTML. The guest layout already reads `merchant_settings` (`loadGuestLayout`), so the flag costs no extra query.
@@ -1156,3 +1156,13 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **Order flow without ESB.** A paid order stays `placed` with `payment_status = paid`, the state a store without a POS has always had. Counter and the kitchen ticket take it from there (`preparing`, `ready`, `completed`), and the guest status page reads those states unchanged. No new order ends in `sent_to_pos` or `pos_failed`. Jobs already queued stay untouched (not deleted) and run again only if the switch is turned on; an order that is already `pos_failed` keeps that state and still moves on in Counter.
 - **Unchanged.** The payment provider, finality policy, and the rule that an order is never marked paid from a browser callback.
 - **Permanent removal is the next step.** The ESB code (`src/server/pos/`, the Studio POS panel, "Ubah di POS" follow-ups, ESB seeds and tests) carries the marker `ESB: dihapus permanen nanti`. A later change deletes it, with a migration for the `pos_failed` and `sent_to_pos` statuses if the owner wants them gone. Until then it is not extended.
+
+### ADR-101: Servana Order v2 is the only guest UI; the `order_ui_version` flag and the classic code are removed (owner, 6 Nov 2026)
+
+**Status:** accepted (owner, 2026-11-06: no flag, v2 is used and the old code is deleted; no merchant runs on the flag). Supersedes ADR-095. Stage 1 of 2: everything except checkout.
+
+- **One UI.** `useUiVersion`, `OrderPage.uiVersion`, `GuestLayout.uiVersion`, the `data-order-ui` attribute and the platform-admin setting in Studio are removed. The v2 stylesheets (`customization-v2.css`, `cart-v2.css`) no longer sit under `.tenant-canvas[data-order-ui="v2"]`; their rules are plain selectors. The classic sheet groups (`CustomizationGroups`, `.modifier-*` rules), the classic cart choices list and the classic crossfade timing are deleted. Studio's dish preview now draws the v2 sheet, as guests see it.
+- **Behaviour that follows.** Tapping the picked option of an optional one-pick group clears it for everyone (`toggleOption` lost its `clearable` argument). The dish photo crossfade uses `motionV2.shared` (420 ms).
+- **The column stays.** `merchant_settings.order_ui_version` (migration 0137) is neither read nor written any more but is not dropped: a production schema change needs the owner's approval card. Until then it is an orphan column with its CHECK and default; `src/server/db/types.ts` is generated, so it still lists it.
+- **Stage 2 (not here).** Checkout (`CheckoutExperience`, `CheckoutV2`, `checkout-v2.*`, `OrderSuccessExperience`, the `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2` flag and `copy.checkoutV2`) waits for #910 and goes in a later PR.
+- **Numbering.** Checked 2026-11-06 against `origin/main` (ADR-100 last) and the open PRs: none holds ADR-101.

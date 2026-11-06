@@ -5,7 +5,7 @@ import { getOrderingCopy } from "@/lib/ordering/copy";
 import { fetchWinState, playWin, WIN_ERROR_CODES, winErrorText, type GuestWinDraw } from "@/lib/ordering/win-campaign";
 
 vi.mock("@/components/ordering/OrderProvider", () => ({
-  useUiVersion: () => "classic" as const, useOrder: () => ({ tenant: { slug: "nostro" }, copy: getOrderingCopy("id"), locale: "id" }),
+  useOrder: () => ({ tenant: { slug: "nostro" }, copy: getOrderingCopy("id"), locale: "id" }),
 }));
 
 const { ScratchFace } = await import("@/components/ordering/WinCampaignCard");

@@ -91,10 +91,10 @@ async function open(item: MenuItem) {
 }
 
 const checkbox = (name: string) =>
-  [...host.querySelectorAll<HTMLLabelElement>(".modifier-option")].find((label) => label.querySelector("strong")?.textContent === name)!.querySelector("input")!;
+  [...host.querySelectorAll<HTMLLabelElement>(".v2-option")].find((label) => label.querySelector("strong")?.textContent === name)!.querySelector("input")!;
 const button = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
 /** What a screen reader hears when the count changes: the live region's text (#525 QA N2). */
-const count = () => host.querySelector(".modifier-option__qty [aria-live='polite'] .sr-only")?.textContent?.trim();
+const count = () => host.querySelector(".v2-stepper [aria-live='polite'] .sr-only")?.textContent?.trim();
 const addButton = () => host.querySelector<HTMLButtonElement>(".item-sheet__footer .primary-button")!;
 
 describe("Studio's per-option settings on the item sheet (#447)", () => {
@@ -135,7 +135,7 @@ describe("Studio's per-option settings on the item sheet (#447)", () => {
   it("announces each change of the count, by option name (#525 QA N2)", async () => {
     await open(esTeh);
     await act(async () => checkbox("A").click());
-    const live = host.querySelector(".modifier-option__qty [aria-live='polite']")!;
+    const live = host.querySelector(".v2-stepper [aria-live='polite']")!;
     expect(live.getAttribute("aria-atomic")).toBe("true");
     expect(count()).toBe("A 1×");
     await act(async () => button("Tambah A")!.click());
@@ -145,9 +145,8 @@ describe("Studio's per-option settings on the item sheet (#447)", () => {
   });
 
   it("gives the option's − and + a 44 by 44 target (#525 QA N2)", () => {
-    const css = readFileSync(join(process.cwd(), "src/app/globals.css"), "utf8");
-    // Two classes: a lone .modifier-option__qty rule would lose to .quantity-control--compact further down.
-    const rule = css.match(/\.quantity-control\.modifier-option__qty button \{([^}]*)\}/)?.[1] ?? "";
+    const css = readFileSync(join(process.cwd(), "src/app/customization-v2.css"), "utf8");
+    const rule = css.match(/\.v2-stepper button \{([^}]*)\}/)?.[1] ?? "";
     expect(rule).toMatch(/min-width:\s*44px/);
     expect(rule).toMatch(/min-height:\s*44px/);
   });
