@@ -46,8 +46,8 @@ export interface SummaryFacts {
   foodCost: { foodCost: number; costedSales: number; itemSales: number; uncostedItems: number };
   soldOut: { dish: string; store: string }[];
   /**
-   * Order-by-WhatsApp conversations of the Jakarta date that still wait for staff or that the agent failed to
-   * answer (ADR-090, part d4): a count only, never a number or a message. Missing means 0.
+   * Order-by-WhatsApp conversations of the Jakarta date with a failed message that "Menunggu staf" does not
+   * already count (ADR-090, part d4; PM, #893): a count only, never a number or a message. Missing means 0.
    */
   waOrderAttention?: number;
   lowIngredients: { ingredient: string; store: string }[];
