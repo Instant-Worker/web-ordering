@@ -3,7 +3,7 @@ import { runCrmTick } from "@/server/crm-bridge";
 import { cronAuthorized } from "@/server/crm-bridge/cron";
 import { configuredSender } from "@/server/crm/messaging";
 import { getDb } from "@/server/db/client";
-import { interpreterFor } from "@/server/order/wa/interpreter";
+import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { pruneWaOrderMessages, runWaOrderQueue } from "@/server/order/wa/queue";
 import { captureServerError, isFlagEnabled, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
   } else trackServer("crm.tick_skipped", { reason: "flag_off" }, CRM_JOB);
   // The order conversation (ADR-090): what the webhook left unread or unsent, and the 90-day clean-up of its text.
   try {
-    const queue = await runWaOrderQueue(db, { env: process.env, interpreter: interpreterFor(process.env), sender: configuredSender() });
+    const queue = await runWaOrderQueue(db, { env: process.env, interpreter: getOrderInterpreter(process.env), sender: configuredSender() });
     await pruneWaOrderMessages(db, new Date());
     // Every failed conversation counts, so the scheduler's alerting sees the damage and not only that the step failed.
     for (const message of queue.errors.slice(0, 20)) errors.push(`wa_order: ${message}`);

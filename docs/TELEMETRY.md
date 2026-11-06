@@ -37,7 +37,7 @@ Servana does not use `npx @sentry/wizard`. The wizard writes its own `sentry.*.c
 - `src/instrumentation.ts` starts Sentry on the server and edge runtimes and reports every error a page, route handler or server action throws (`onRequestError`).
 - `src/app/global-error.tsx` reports crashes no nearer boundary caught and offers a reload.
 - `src/lib/telemetry/events.ts` is the event catalogue. `track()` and `trackServer()` accept only names from it, with the properties it declares.
-- `src/lib/telemetry/browser.ts`: `track`, `setTelemetryContext`, `identifyStaff`, `forgetStaff`, `reportError`, `useFeatureFlag`.
+- `src/lib/telemetry/browser.ts`: `track`, `setTelemetryContext`, `identifyStaff`, `forgetStaff`, `reportError`.
 - `src/server/telemetry/posthog.ts`: `trackServer`, `isFlagEnabled`, `captureServerError`, `captureServerMessage`. None of them throws.
 - `src/server/telemetry/staff.ts` records Studio and CRM form actions; `src/server/telemetry/counter.ts` records Counter commands.
 - `src/lib/telemetry/scrub.ts` removes personal data from events, URLs and Sentry reports.
@@ -301,7 +301,7 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 | `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
 | `pos-background-jobs` | on | Off pauses the POS minute tick (order and menu pushes) for every merchant; queued pushes resume when it is back on. Payment is never affected. Evaluated as `system:pos`. |
 
-On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
+Flags are read on the server with `isFlagEnabled(flag, actor)`. Tests pin values with `recordTelemetry({ flag: value })`.
 
 ## Adding an event
 
