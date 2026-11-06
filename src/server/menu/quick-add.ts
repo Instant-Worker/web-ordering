@@ -6,12 +6,9 @@ import type { ObjectStorage } from "@/server/storage/object-storage";
 import { groupIdentity, reusableGroups, type GroupRow, type ReusableGroup } from "@/lib/menu/reusable-groups";
 import type { ProcessedPhoto } from "./photo";
 import { insertDishPhotoRow, putDishPhoto, removeDishPhotoFiles, type StoredDishPhoto } from "./photos";
-import { PUSH_MENU } from "@/server/pos/menu-jobs";
-import { DEFAULT_PRICE_CHANNEL, posPriceChannelOf } from "@/server/pos/factory";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 import { notSoldElsewhere } from "./not-sold";
-import { esbDisabled } from "@/server/pos/esb-switch";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
@@ -227,22 +224,6 @@ async function copyGroups(
       if (prices.length > 0) {
         await trx.insertInto("option_price_overrides").values(prices.map((price) => ({ ...price, option_id: copy.id }))).execute();
       }
-      // Same option dish, same POS code: without it the next menu push stops at the copy (PosMappingError).
-      // Only this merchant's integrations, so a mapping is never copied across merchants.
-      const codes = await trx
-        .selectFrom("external_mappings as m")
-        .innerJoin("integrations as i", "i.id", "m.integration_id")
-        .select(["m.integration_id", "m.external_id", "m.external_code", "m.send_as", "m.extra"])
-        .where("i.merchant_id", "=", actor.merchantId)
-        .where("m.entity_type", "=", "customization_option")
-        .where("m.entity_id", "=", option.id)
-        .execute();
-      if (codes.length > 0) {
-        await trx
-          .insertInto("external_mappings")
-          .values(codes.map((code) => ({ ...code, entity_type: "customization_option", entity_id: copy.id })))
-          .execute();
-      }
     }
     await audit(trx, actor, "customization_groups", group.id, undefined, { dishId, copiedFrom: sourceId, sharedGroupId, source });
   }
@@ -434,104 +415,5 @@ export async function hideDish(db: Kysely<DB>, actor: Actor, dishId: string): Pr
     if (!dish.is_active) return;
     await trx.updateTable("dishes").set({ is_active: false }).where("merchant_id", "=", actor.merchantId).where("id", "=", dishId).execute();
     await audit(trx, actor, "dishes", dishId, { is_active: true }, { is_active: false, source: "quick_add_undo" });
-  });
-}
-
-export type NewItemPosState = "sent" | "waiting" | "retrying" | "not_sent" | "off";
-
-/**
- * Whether a just-added item has reached each store's POS. Adding an item queues no menu push (staff
- * send the menu from the store page), so this only reports the latest push against the item's
- * creation time: sent after it, queued or retrying after it, or nothing since. An item the menu push
- * leaves out at that store (switched off for the integration's price channel) is "off", whatever the
- * push did, so the card never claims a delivery the payload did not carry.
- */
-export async function newItemPosStatus(
-  db: Kysely<DB>,
-  merchantId: string,
-  dishId: string,
-): Promise<{ storeId: string; storeName: string; provider: string; state: NewItemPosState }[]> {
-  const dish = await db.selectFrom("dishes").select("created_at").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
-  if (!dish) return [];
-  const created = new Date(dish.created_at);
-  // ESB: dihapus permanen nanti (ADR-100). Switched off, there is no POS state to show.
-  if (esbDisabled()) return [];
-  // Two queries for any number of stores: the POS integrations, then the latest menu push per store.
-  const [stores, integrations] = await Promise.all([
-    db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute(),
-    db
-      .selectFrom("integrations as i")
-      .innerJoin("integration_providers as p", "p.code", "i.provider_code")
-      .select(["i.id", "i.store_id", "i.config", "p.name"])
-      .where("i.merchant_id", "=", merchantId)
-      .where("p.category", "=", "pos")
-      .where("i.status", "=", "active")
-      .orderBy("i.created_at")
-      .orderBy("i.id")
-      .execute(),
-  ]);
-  // A store's own POS wins over the merchant-wide one, as in findPosIntegration.
-  const merchantWide = integrations.find((i) => i.store_id === null);
-  const served = stores.flatMap((store) => {
-    const integration = integrations.find((i) => i.store_id === store.id) ?? merchantWide;
-    return integration ? [{ store, integration }] : [];
-  });
-  if (served.length === 0) return [];
-  // The same rules loadPosMenu applies: not sold at the store (#421), or a row with
-  // is_available = false for the push's price channel.
-  const notSold = await db
-    .selectFrom("store_dish_not_sold as ns")
-    .innerJoin("stores as s", "s.id", "ns.store_id")
-    .select("ns.store_id")
-    .where("s.merchant_id", "=", merchantId)
-    .where("ns.dish_id", "=", dishId)
-    .execute();
-  const switchedOff = await db
-    .selectFrom("store_dish_prices as sp")
-    .innerJoin("stores as s", "s.id", "sp.store_id")
-    .select(["sp.store_id", "sp.channel"])
-    .where("s.merchant_id", "=", merchantId)
-    .where("sp.dish_id", "=", dishId)
-    .where("sp.is_available", "=", false)
-    .execute();
-  const channelOf = (config: unknown) => {
-    try {
-      return posPriceChannelOf(config);
-    } catch {
-      return DEFAULT_PRICE_CHANNEL;
-    }
-  };
-  const pushes = await db
-    .selectFrom("integration_jobs as j")
-    .innerJoin("integrations as i", "i.id", "j.integration_id")
-    .distinctOn(["j.integration_id", "j.entity_id"])
-    .select(["j.integration_id", "j.entity_id", "j.status", "j.created_at"])
-    .where("i.merchant_id", "=", merchantId)
-    .where("j.integration_id", "in", [...new Set(served.map((s) => s.integration.id))])
-    .where("j.entity_type", "=", "store")
-    .where("j.entity_id", "in", served.map((s) => s.store.id))
-    .where("j.action", "=", PUSH_MENU)
-    .orderBy("j.integration_id")
-    .orderBy("j.entity_id")
-    .orderBy("j.created_at", "desc")
-    .orderBy("j.id", "desc")
-    .execute();
-  return served.map(({ store, integration }) => {
-    const channel = channelOf(integration.config);
-    if (notSold.some((row) => row.store_id === store.id) || switchedOff.some((row) => row.store_id === store.id && row.channel === channel)) {
-      return { storeId: store.id, storeName: store.name, provider: integration.name, state: "off" as const };
-    }
-    const push = pushes.find((j) => j.integration_id === integration.id && j.entity_id === store.id);
-    const after = push !== undefined && new Date(push.created_at) >= created;
-    const state: NewItemPosState = !after
-      ? "not_sent"
-      : push.status === "succeeded"
-        ? "sent"
-        : push.status === "failed"
-          ? "retrying"
-          : push.status === "dead"
-            ? "not_sent"
-            : "waiting";
-    return { storeId: store.id, storeName: store.name, provider: integration.name, state };
   });
 }

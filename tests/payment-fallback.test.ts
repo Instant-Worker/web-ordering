@@ -13,7 +13,6 @@ const { parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import(
 const { loadOrderPage } = await import("@/server/order/menu");
 const { saveMidtransAccount } = await import("@/server/payments/gateway");
 const { onlinePaymentFallback } = await import("@/server/payments/fallback");
-const { pushBlocker } = await import("@/server/pos/jobs");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { hashPassword } = await import("@/server/auth/password");
@@ -82,15 +81,6 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     const category = await db.insertInto("categories").values({ merchant_id: MERCHANT, name: "Kopi", sort_order: 0 }).returning("id").executeTakeFirstOrThrow();
     await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: dishId, sort_order: 0 }).execute();
     await db.insertInto("merchant_payment_methods").values({ merchant_id: MERCHANT, payment_method_code: "cash_at_counter" }).onConflict((oc) => oc.doNothing()).execute();
-    // Nostro's POS, so a counter order gets a push job.
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "NOSTRO-TEBET" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: dishId, external_code: "KS-01" },
-      ])
-      .execute();
     // The owner chose "bayar tiap pesan", and no gateway is connected yet.
     await db.updateTable("store_channels").set({ payment_timing: "pay_per_order" }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
 
@@ -106,18 +96,12 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
     await db?.destroy();
   });
 
-  it("1. saves the order as a pay-at-counter order and shows it on Counter, without changing the channel; the POS waits for the payment (#442)", async () => {
+  it("1. saves the order as a pay-at-counter order and shows it on Counter, without changing the channel", async () => {
     const placed = await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON);
     orderId = placed.order.id;
     expect(placed.order.payment).toBeFalsy();
     const row = await db.selectFrom("orders").select(["status", "payment_status"]).where("id", "=", orderId).executeTakeFirstOrThrow();
     expect(row).toEqual({ status: "placed", payment_status: "pay_at_counter" });
-    // Owed at the counter, so not for ESB yet (owner, 20 Okt: "harus lunas baru kirim").
-    expect(pushBlocker(row)).toMatch(/payment pay_at_counter before push/);
-    // Paid per order at the counter: it reaches the kitchen and the POS once it is paid (R-ORD-5-04).
-    expect(pushBlocker({ ...row, kitchen_awaits_payment: true })).toMatch(/awaits payment/);
-    const jobs = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute();
-    expect(jobs).toEqual([]);
     expect(await db.selectFrom("payments").select("id").where("order_id", "=", orderId).execute()).toEqual([]);
     expect((await call("GET", "orders?scope=open")).map((o: Loose) => o.id)).toContain(orderId);
     // Counter is told what guests get now; the stored choice is kept.
@@ -145,8 +129,6 @@ describe.skipIf(!testDatabaseUrl)("pay-first channel without a gateway is paid a
       .where("p.order_id", "=", orderId)
       .execute();
     expect(payments).toEqual([{ payment_method_code: "cash_at_counter", status: "paid" }]);
-    // Paid in full, so it goes to the POS now (#442).
-    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(1);
     const report = await salesReport(db, { merchantId: MERCHANT, storeIds: null }, parseReportFilter({ from: DAY, to: DAY }, DAY));
     expect(report.payments).toEqual([expect.objectContaining({ method: "cash_at_counter", amount: 40_000 })]);
   });

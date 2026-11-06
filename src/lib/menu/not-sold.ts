@@ -30,9 +30,3 @@ export function notSoldSentence(names: readonly string[]): string | null {
 export function stockLine(state: string, qtyOnHand: number): string {
   return state === "not_sold" ? NOT_SOLD_HERE : `${qtyOnHand.toLocaleString("id-ID")} tersisa`;
 }
-
-/** After "Jual di cabang ini" when the branch's POS menu push could not be queued (#552). */
-export const SELL_PUSH_FAILED = "Item sudah dijual di cabang ini, tetapi menu POS belum terkirim. Kirim ulang dari halaman cabang.";
-
-/** The item editor's query that shows SELL_PUSH_FAILED once, after the redirect from the action. */
-export const SELL_PUSH_FAILED_PARAM = "pos=belum-terkirim";

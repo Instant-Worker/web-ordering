@@ -243,7 +243,6 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const [order] = await live(number);
       expect(done).toBe(`Pesanan Kakak sudah diteruskan ke kasir. Bayar di kasir ya, Kak. Nomor pesanan #${order.order_no}.`);
       expect(order).toMatchObject({ grand_total: "38500", payment_status: "pay_at_counter", kitchen_awaits_payment: true, customer_phone_origin: "wa_inbound", customer_name: "Rani" });
-      expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
       // A thank-you after the order is made is not a reason to ask for a new order.
       const [thanks] = await talk(number, "terima kasih");
       expect(thanks).not.toContain("Tulis pesanan barunya");

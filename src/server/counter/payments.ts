@@ -2,7 +2,6 @@ import { sql } from "kysely";
 import { commitOrderLoyalty } from "@/server/crm-bridge/holds";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { keptAmount, takeOrderStock } from "@/server/payments/settlement";
-import { enqueueOrderPush } from "@/server/pos/jobs";
 import { lockKey, requirePermission } from "./auth";
 import { requireShift, type CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
@@ -313,7 +312,6 @@ export async function settle(ctx: CounterContext, target: { kind: "order" | "ses
       status = "placed";
     }
     if (await allServed(ctx, order.id)) await setOrderStatus(ctx, order.id, status, "completed", "Lunas dan sudah diantar");
-    await enqueueOrderPush(ctx.db, order.id);
   }
   if (target.kind === "session") {
     await ctx.db.updateTable("table_sessions").set({ status: "paid" }).where("id", "=", target.id).execute();

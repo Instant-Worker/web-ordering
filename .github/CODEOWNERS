@@ -17,9 +17,6 @@
 /db/migrations/        @jamalbaharun-umk
 /src/server/db/        @jamalbaharun-umk
 
-# POS (ESB push)
-/src/server/pos/       @jamalbaharun-umk
-
 # AI seam
 /src/server/ai/        @jamalbaharun-umk
 

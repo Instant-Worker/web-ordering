@@ -38,9 +38,6 @@ const { guestStatusView } = await import("@/lib/ordering/status-view");
 const { payFirstRule } = await import("@/server/payments/methods");
 const { getPublicGateway, publicGatewayState } = await import("@/server/payments/gateway");
 const { recordTelemetry, stopRecordingTelemetry } = await import("@/server/telemetry/posthog");
-const { runOrderPushJob } = await import("@/server/pos/jobs");
-const { EsbPosAdapter } = await import("@/server/pos/esb/adapter");
-const { FixtureEsbTransport } = await import("@/server/pos/esb/fixture-transport");
 const { PaymentConfigError, saveMerchantMethods, saveStoreMethods } = await import("@/server/payments/methods");
 const { listCounterPaymentMethods, takePayment } = await import("@/server/counter/payments");
 const { applyDiscount, cancelOrder, voidItems } = await import("@/server/counter/orders");
@@ -50,7 +47,7 @@ const { registerCounterDevice } = await import("@/server/counter/auth");
 /*
  * Stores paid online first, end to end against PostgreSQL and a fake Midtrans (ADR-034): the order is
  * saved waiting for payment, one Snap payment is opened, a signed notification is confirmed with a
- * status check, and only then does the order reach the kitchen and the POS queue.
+ * status check, and only then does the order reach the kitchen.
  *
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
  */
@@ -166,7 +163,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   const paymentsOf = (orderId: string) => db.selectFrom("payments").selectAll().where("order_id", "=", orderId).orderBy("created_at").execute();
   const refundsOf = (orderId: string) => db.selectFrom("refunds").selectAll().where("order_id", "=", orderId).execute();
-  const jobsOf = (orderId: string) => db.selectFrom("integration_jobs").selectAll().where("entity_id", "=", orderId).execute();
   const stockOnHand = async () =>
     Number((await db.selectFrom("store_stock").select("qty_on_hand").where("store_id", "=", STORE).where("dish_id", "=", kopi).executeTakeFirstOrThrow()).qty_on_hand);
   // Kopi's recipe takes 18 g of beans (ADR-051); the store's beans on hand, in thousandths of a gram.
@@ -263,8 +259,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       .insertInto("merchant_payment_methods")
       .values(["dana", "cash_at_counter", "edc_debit"].map((code) => ({ merchant_id: MERCHANT, payment_method_code: code })))
       .execute();
-    // Nostro's POS, so a paid order gets a push job.
-    await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).execute();
   });
 
   beforeEach(() => {
@@ -363,11 +357,10 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       ],
     });
     expect(kitchen.calls).toEqual([]);
-    expect(await jobsOf(order.id)).toEqual([]);
     expect(await stockOnHand()).toBe(stockBefore);
   });
 
-  it("places an Rp0 cart with no payment: no Snap, no pending_payment order, and on to the kitchen and the POS (#547)", async () => {
+  it("places an Rp0 cart with no payment: no Snap, no pending_payment order, and on to the kitchen (#547)", async () => {
     const category = await db.selectFrom("categories").select("id").where("merchant_id", "=", MERCHANT).where("name", "=", "Kopi").executeTakeFirstOrThrow();
     const air = (await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Air Mineral Gratis", base_price: 0 }).returning("id").executeTakeFirstOrThrow()).id;
     await db.insertInto("category_dishes").values({ category_id: category.id, dish_id: air, sort_order: 1 }).execute();
@@ -382,7 +375,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await orderRow(result.order.id)).toMatchObject({ status: "placed", kitchen_awaits_payment: false });
     expect(kitchen.calls).toEqual([result.order.id]);
     // Nothing to pay is paid in full, so ESB gets it now (CLAUDE.md: ESB once fully paid).
-    expect(await jobsOf(result.order.id)).toHaveLength(1);
     // A retried checkout returns the same order, still with no payment.
     const again = await place({ key, items });
     expect(again.result).toMatchObject({ created: false, order: { id: result.order.id, status: "placed", payment: null } });
@@ -409,7 +401,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await db.selectFrom("orders").select("id").where("idempotency_key", "=", key).execute()).toEqual([]);
   });
 
-  it("marks the order paid only after a signed notification is confirmed by the status API, then queues the POS push and the kitchen once", async () => {
+  it("marks the order paid only after a signed notification is confirmed by the status API, then queues the kitchen once", async () => {
     const stockBefore = await stockOnHand();
     const beansBefore = await beansOnHand();
     const { result } = await place();
@@ -431,9 +423,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       provider_payment_type: "qris",
       verified_via: "notification",
     });
-    const jobs = await jobsOf(order.id);
-    expect(jobs).toHaveLength(1);
-    expect(jobs[0]).toMatchObject({ action: "push_order", status: "queued" });
     expect(kitchen.calls).toEqual([order.id]);
     expect(await stockOnHand()).toBe(stockBefore - 1);
     // Its ingredients go with it, valued at the purchase price: 18 g at Rp250 per g.
@@ -448,7 +437,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
     // Midtrans resends it: nothing happens twice.
     expect(await handleMidtransNotification(db, body, deps(), NOON)).toEqual({ status: 200, outcome: "duplicate" });
-    expect(await jobsOf(order.id)).toHaveLength(1);
     expect(kitchen.calls).toEqual([order.id]);
     expect(await stockOnHand()).toBe(stockBefore - 1);
     expect(await beansOnHand()).toBe(beansBefore - 18_000);
@@ -467,22 +455,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(account?.serverKeyHint).toBe("WXYZ");
     expect(JSON.stringify(account)).not.toContain(SERVER_KEY);
     expect(JSON.stringify(await db.selectFrom("settings_audit_log").selectAll().execute())).not.toContain(SERVER_KEY);
-  });
-
-  it("with ESB switched off (ADR-100), places and pays in full: the order stays placed and paid and no ESB job exists", async () => {
-    vi.stubEnv("ESB_ENABLED", "0");
-    try {
-      const { result } = await place();
-      const order = result.order;
-      const paymentId = order.payment!.paymentId;
-      midtrans.set(paymentId, order.grandTotal, "settlement");
-      expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
-      expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
-      expect(await jobsOf(order.id)).toEqual([]);
-      expect(kitchen.calls).toEqual([order.id]);
-    } finally {
-      vi.unstubAllEnvs();
-    }
   });
 
   it("refuses an unsigned notification, and the real one still counts afterwards", async () => {
@@ -534,7 +506,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement", { transaction_id: "tx-other" }), deps(), NOON)).toEqual({ status: 200, outcome: "pending" });
 
     expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending" });
-    expect(await jobsOf(order.id)).toEqual([]);
     expect(kitchen.calls).toEqual([]);
     const errors = await db.selectFrom("webhook_events").select("error").where("external_event_id", "like", `tx-%`).where("error", "is not", null).execute();
     expect(errors.map((e) => e.error)).toEqual(expect.arrayContaining(["amount_mismatch", "status_mismatch"]));
@@ -603,7 +574,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     midtrans.set(paymentId, order.grandTotal, "settlement");
     expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), new Date(NOON.getTime() + 16 * 60_000))).toMatchObject({ outcome: "paid" });
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
-    expect(await jobsOf(order.id)).toHaveLength(1);
     expect(kitchen.calls).toEqual([order.id]);
   });
 
@@ -653,7 +623,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await orderRow(order.id)).toMatchObject({ status: "pending_payment", payment_status: "pending", grand_total: String(order.grandTotal) });
     expect(await getGuestOrder(db, MERCHANT, order.id)).toMatchObject({ payment: { status: "pending", token: payment.provider_token } });
     expect(payment.provider_token).toBeTruthy();
-    expect(await jobsOf(order.id)).toEqual([]);
     // The guest finishes paying: it counts once, with no duplicate.
     midtrans.set(payment.id, order.grandTotal, "settlement");
     expect(await handleMidtransNotification(db, notification(payment.id, order.grandTotal, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
@@ -679,12 +648,11 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
     const paid = await atCounter(later, (ctx) => takePayment(ctx, { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: order.grandTotal }));
     expect(paid).not.toBeInstanceOf(Error);
-    // The online payment ended; the cash paid the order, which now goes to the kitchen and the POS.
+    // The online payment ended; the cash paid the order, which now goes to the kitchen.
     const payments = await paymentsOf(order.id);
     expect(payments.find((p) => p.id === payment.id)).toMatchObject({ status: "expired", provider_status: "servana:counter_after_expiry" });
     expect(payments.filter((p) => p.integration_id === null).map((p) => [p.status, p.amount])).toEqual([["paid", String(order.grandTotal)]]);
     expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
-    expect(await jobsOf(order.id)).toHaveLength(1);
     expect(await stockOnHand()).toBe(stockBefore - 1);
     expect(await beansOnHand()).toBe(beansBefore - 18_000);
 
@@ -807,21 +775,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     }
   });
 
-  it("keeps the order paid when the POS push fails, and never asks for another payment", async () => {
-    const { result } = await place();
-    const order = result.order;
-    midtrans.set(order.payment!.paymentId, order.grandTotal, "settlement");
-    await handleMidtransNotification(db, notification(order.payment!.paymentId, order.grandTotal, "settlement"), deps(), NOON);
-    const [job] = await jobsOf(order.id);
-
-    // Nostro's dishes have no ESB codes yet, so the POS push cannot succeed and stops.
-    expect(await runOrderPushJob(db, job.id, new EsbPosAdapter(new FixtureEsbTransport()))).toBe("dead");
-    expect(await orderRow(order.id)).toMatchObject({ status: "pos_failed", payment_status: "paid" });
-    expect((await paymentsOf(order.id)).map((p) => p.status)).toEqual(["paid"]);
-    expect(await getGuestOrder(db, MERCHANT, order.id)).toMatchObject({ paymentStatus: "paid", payment: { status: "paid", token: null } });
-  });
-
-  it("takes payment for a scheduled order at checkout, holds its POS push until pickup, and re-checks the slot before a new payment (ADR-043)", async () => {
+  it("takes payment for a scheduled order at checkout, holds its kitchen ticket until pickup, and re-checks the slot before a new payment (ADR-043)", async () => {
     await db
       .updateTable("store_channels")
       .set({ allow_scheduled: true, max_days_ahead: 1, preorder_slot_min: 30, preorder_lead_min: 30, preorder_kitchen_min: 30 })
@@ -829,7 +783,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       .where("channel", "=", "takeaway")
       .execute();
     try {
-      // Saturday noon; pickup at 14:00, so the kitchen and POS get it at 13:30.
+      // Saturday noon; pickup at 14:00, so the kitchen gets it at 13:30.
       const pickup = "2026-09-26T07:00:00.000Z";
       const release = new Date("2026-09-26T06:30:00.000Z");
       const scheduled = async (key: string, at: Date) => {
@@ -841,15 +795,11 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
 
       const { order } = await scheduled(randomUUID(), NOON);
       expect(order).toMatchObject({ status: "pending_payment", paymentStatus: "pending", pickup: { at: new Date(pickup) } });
-      expect(await jobsOf(order.id)).toEqual([]);
       midtrans.set(order.payment!.paymentId, order.grandTotal, "settlement");
       await handleMidtransNotification(db, notification(order.payment!.paymentId, order.grandTotal, "settlement"), deps(), NOON);
       expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
-      // Paid now; the push is queued but due only at the release time.
-      const [job] = await jobsOf(order.id);
-      expect(job.next_run_at.toISOString()).toBe(release.toISOString());
-      expect(await runOrderPushJob(db, job.id, new EsbPosAdapter(new FixtureEsbTransport()), NOON)).toBe("skipped");
-      expect(await runOrderPushJob(db, job.id, new EsbPosAdapter(new FixtureEsbTransport()), release)).not.toBe("skipped");
+      // Paid now; the kitchen ticket is held until the release time.
+      expect((await orderRow(order.id)).kitchen_release_at?.toISOString()).toBe(release.toISOString());
 
       // Snap failed at checkout; by the time the guest taps again, 14:00 is inside the 30-minute lead.
       midtrans.snapFailures.push({ status: 503, body: { error_messages: ["Service unavailable"] } });
@@ -987,7 +937,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(await paymentsOf(order.id)).toEqual([expect.objectContaining({ id: payment.id, status: "paid", provider_transaction_id: `tx-${payment.id}`, verified_via: "notification" })]);
     expect(await refundsOf(order.id)).toEqual([expect.objectContaining({ payment_id: payment.id, amount: String(order.grandTotal), status: "pending" })]);
     expect(await stockOnHand()).toBe(stockBefore);
-    expect(await jobsOf(order.id)).toEqual([]);
     expect(kitchen.calls).toEqual([]);
 
     // Midtrans resending it changes nothing more, and the guest's page says the order was cancelled after they paid.
@@ -1119,7 +1068,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const taken = (await paymentsOf(order.id)).filter((p) => p.status === "paid").reduce((sum, p) => sum + Number(p.amount), 0);
     const refunded = (await refundsOf(order.id)).reduce((sum, r) => sum + Number(r.amount), 0);
     expect(taken - refunded).toBe(order.grandTotal);
-    expect(await jobsOf(order.id)).toHaveLength(1);
   });
 
   it("counts a payment's notification limit only for new signed notifications, so forged ones and resends cannot block the real one", async () => {
@@ -1196,7 +1144,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(refunds).toEqual([expect.objectContaining({ payment_id: paymentId, amount: String(amount), status: "pending" })]);
       expect(refunds[0].reason).toMatch(reason);
       expect(refunds[0].reason).toMatch(/^Pembayaran online masuk setelah waktu bayar habis, /);
-      expect(await jobsOf(orderId)).toEqual([]);
       expect(kitchen.calls).toEqual([]);
       expect(await stockOnHand()).toBe(stockBefore);
       // The guest is told the money comes back, never asked to pay again.
@@ -1210,7 +1157,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(await settleLate(paymentId, order.grandTotal, new Date(expiredAt.getTime() + 60_000))).toEqual({ status: 200, outcome: "paid" });
       expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
       expect(await refundsOf(order.id)).toEqual([]);
-      expect(await jobsOf(order.id)).toHaveLength(1);
       expect(kitchen.calls).toEqual([order.id]);
       expect(await stockOnHand()).toBe(stockBefore - 1);
     });
@@ -1249,7 +1195,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       const stockAfter = await stockOnHand();
       expect(await settleLate(revived.paymentId, revived.order.grandTotal, later)).toEqual({ status: 200, outcome: "duplicate" });
       expect(await applyProviderStatus(db, MERCHANT, revived.paymentId, settled(revived.paymentId, revived.order.grandTotal), "status_check", later)).toMatchObject({ outcome: "unchanged" });
-      expect(await jobsOf(revived.order.id)).toHaveLength(1);
       expect(kitchen.calls).toEqual([revived.order.id]);
       expect(await stockOnHand()).toBe(stockAfter);
       expect(await db.selectFrom("order_status_history").select("to_status").where("order_id", "=", revived.order.id).where("to_status", "=", "placed").execute()).toHaveLength(1);
@@ -1266,7 +1211,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(await applyProviderStatus(db, MERCHANT, refunded.paymentId, settled(refunded.paymentId, refunded.order.grandTotal), "status_check", at)).toMatchObject({ outcome: "unchanged" });
       expect(await refundsOf(refunded.order.id)).toHaveLength(1);
       expect(await orderRow(refunded.order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
-      expect(await jobsOf(refunded.order.id)).toEqual([]);
     });
 
     it("refuses a late settlement whose gross amount does not match the payment, and changes nothing", async () => {
@@ -1280,7 +1224,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(await orderRow(order.id)).toMatchObject({ status: "expired", payment_status: "unpaid" });
       expect((await paymentsOf(order.id))[0]).toMatchObject({ status: "expired", paid_at: null, provider_transaction_id: null });
       expect(await refundsOf(order.id)).toEqual([]);
-      expect(await jobsOf(order.id)).toEqual([]);
       expect(kitchen.calls).toEqual([]);
     });
 
@@ -1310,7 +1253,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     const LATER = new Date(NOON.getTime() + 2 * 60_000);
     const ENDED = "Pembayaran online masuk setelah pesanan ini berakhir karena pembayarannya gagal, jadi pesanan tidak diteruskan ke dapur.";
 
-    it("refunds a late settlement once through the gateway, with the store open and every item on sale, and sends nothing to the kitchen or the POS", async () => {
+    it("refunds a late settlement once through the gateway, with the store open and every item on sale, and sends nothing to the kitchen", async () => {
       const { order, paymentId } = await endedOrder();
       const stockBefore = await stockOnHand();
       expect(await settleLate(paymentId, order.grandTotal, LATER)).toEqual({ status: 200, outcome: "needs_refund" });
@@ -1325,7 +1268,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(refund.auto_attempted_at).not.toBeNull();
       expect(refund.provider_response).toMatchObject({ status_code: "200", transaction_status: "refund" });
       expect(JSON.stringify(refund.provider_response)).not.toContain(SERVER_KEY);
-      expect(await jobsOf(order.id)).toEqual([]);
       expect(kitchen.calls).toEqual([]);
       expect(await stockOnHand()).toBe(stockBefore);
       // Nothing waits in Studio's Refund menunggu, and the guest is told the money is on its way back.
@@ -1366,7 +1308,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       expect(midtrans.refundCalls).toHaveLength(1);
       expect((await getGuestOrder(db, MERCHANT, order.id))!.refundPending).toBe(order.grandTotal);
       expect(await orderRow(order.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
-      expect(await jobsOf(order.id)).toEqual([]);
     });
 
     it("tells staff to check the dashboard first when the gateway does not answer the refund", async () => {
@@ -1388,8 +1329,6 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
       // The first payment settles after all.
       expect(await settleLate(paymentId, first.grandTotal, LATER)).toMatchObject({ outcome: "needs_refund" });
       expect(kitchen.calls).toEqual([second.id]);
-      expect(await jobsOf(first.id)).toEqual([]);
-      expect(await jobsOf(second.id)).toHaveLength(1);
       expect(await orderRow(first.id)).toMatchObject({ status: "cancelled", payment_status: "unpaid" });
       expect(await orderRow(second.id)).toMatchObject({ status: "placed", payment_status: "paid" });
       expect(await refundsOf(first.id)).toEqual([expect.objectContaining({ status: "succeeded", amount: String(first.grandTotal) })]);

@@ -6,7 +6,6 @@ import { requirePermission } from "./auth";
 import type { CounterContext } from "./context";
 import { CounterError, notFound } from "./errors";
 import { getOrder, type OrderItemView, type OrderView } from "./orders";
-import { PUSHABLE_ORDER_STATUS, PUSHABLE_PAYMENT } from "@/server/pos/jobs";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { shiftSummary } from "./shifts";
 import { getTableSession } from "./tables";
@@ -374,6 +373,14 @@ export async function queueKitchenTicketsForOrder(db: Kysely<DB>, storeId: strin
 }
 
 /**
+ * Statuses and payment states that let the kitchen start: paid, paid by an aggregator, open bill,
+ * pay at counter, and partly refunded (still a sale). A full refund is not. `sent_to_pos` and
+ * `pos_failed` stay for old orders (ADR-102).
+ */
+const KITCHEN_PAYMENT = ["paid", "paid_by_partner", "on_bill", "pay_at_counter", "partially_refunded"];
+const KITCHEN_ORDER_STATUS = ["placed", "sent_to_pos", "pos_failed", "preparing", "ready", "completed"];
+
+/**
  * Queues the kitchen tickets of scheduled orders whose release time has come (ADR-043), once each: the
  * order is claimed (`kitchen_released_at`) in the same transaction that queues its tickets, so a
  * repeat or a parallel tick prints nothing twice, and a failure leaves it for the next tick. Only
@@ -385,8 +392,8 @@ export async function releaseScheduledKitchenTickets(db: Kysely<DB>, now: Date =
     .select(["id", "store_id", "merchant_id"])
     .where("kitchen_release_at", "<=", now)
     .where("kitchen_released_at", "is", null)
-    .where("status", "in", PUSHABLE_ORDER_STATUS)
-    .where("payment_status", "in", PUSHABLE_PAYMENT)
+    .where("status", "in", KITCHEN_ORDER_STATUS)
+    .where("payment_status", "in", KITCHEN_PAYMENT)
     // A guest order paid at the counter and not paid yet (#442) waits for its payment, which releases it.
     .where("kitchen_awaits_payment", "=", false)
     .orderBy("kitchen_release_at")

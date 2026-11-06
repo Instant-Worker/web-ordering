@@ -20,7 +20,6 @@ Order application ── PostgreSQL
        │                 ├─ dishes, categories, customization groups/options
        │                 ├─ table sessions, orders, order items
        │                 └─ payments, integration jobs, webhook events
-       ├─ POS integration: ESB
        └─ Payment integration: Midtrans Snap
                          └─ QRIS / e-wallet / virtual account / card rails
 ```
@@ -33,9 +32,8 @@ Terms and service names follow [GLOSSARY.md](GLOSSARY.md), which matches the dat
 | --- | --- |
 | `merchants` | Resolve the merchant and store from hostname/slug; load channels, settings, theme and feature flags. |
 | `menu` | Dishes, categories and multi-level customizations managed in Servana Studio; enforce min/max selection rules. |
-| `ordering` | Cart validation, IDR pricing, charge rules, order status, and the jobs that push orders to the POS. |
+| `ordering` | Cart validation, IDR pricing, charge rules, order status. |
 | `payments` | Provider-neutral payments, checkout sessions, server-side payment verification, refunds/manual review. |
-| `integrations/esb` | ESB request/response mapping, menu flattening, authentication, retries, and capability isolation. Lives in `src/server/pos` (neutral contract, flattening, push jobs) and `src/server/pos/esb`. |
 | `integrations/midtrans` | Snap token creation, status mapping, notification verification, refunds, and reconciliation. Lives in `src/server/payments/midtrans`; the provider-neutral payment lifecycle is `src/server/payments/online.ts`. |
 | `counter` | Servana Counter API (`/api/counter/v1`, `docs/COUNTER_API.md`): device pairing, cashier sessions, orders, payments, tables, printing, stock, shifts, day close and offline sync. Lives in `src/server/counter`; order pricing it shares is in `src/server/pricing`. |
 | `costing` | Ingredients, recipes, ingredient stock per store, and food cost (ADR-051). A paid order takes its recipes' ingredients once; `src/server/costing/report.ts` gives the food cost of a period for reports. Lives in `src/server/costing` and `src/lib/costing`. |
@@ -106,4 +104,4 @@ interface PosAdapter {
 }
 ```
 
-`EsbPosAdapter` is the only module allowed to know ESB endpoint shapes. Use an adapter fixture for development until ESB's contract is provided. `pushMenu` sends the platform menu flattened to the POS's customization depth. Every outgoing request is an `integration_jobs` row with its own idempotency, and ESB codes live in `external_mappings`. A minute tick (`POST /api/internal/pos/tick`, ADR-036) runs the due jobs with the adapter each integration's config picks.
+ESB is not used (ADR-102) and its adapter is deleted. The minute tick (`POST /api/internal/pos/tick`, ADR-036) now only releases the kitchen tickets of scheduled orders (ADR-043).
