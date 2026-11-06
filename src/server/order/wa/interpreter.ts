@@ -19,10 +19,15 @@ export interface ModelUsage {
 }
 
 export type Interpretation =
-  /** `replace`: these lines are the whole order. `add`: they come on top of what the draft already has. */
-  | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add"; usage?: ModelUsage }
+  /**
+   * `replace`: these lines are the whole order. `add`: they come on top of what the draft already has. `unmatched`:
+   * what the guest asked for that is not on the menu or could not be told apart (ADR-106); the conversation asks
+   * about each by name, and the lines stay as they are until the guest answers.
+   */
+  | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add"; unmatched?: string[]; usage?: ModelUsage }
   | { kind: "intent"; intent: GuestIntent; usage?: ModelUsage }
-  | { kind: "unclear"; usage?: ModelUsage };
+  /** `unmatched`: the parts the reader could not place, when it knows which; the guest is asked about them by name. */
+  | { kind: "unclear"; unmatched?: string[]; usage?: ModelUsage };
 
 export interface InterpretContext {
   catalog: Catalog;
