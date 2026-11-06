@@ -1028,7 +1028,7 @@ button.service-chip:active .service-chip__swap {
 
 .dish-add {
   min-width: 44px;
-  height: 40px;
+  height: 44px;
   padding: 0 10px;
   display: inline-flex;
   align-items: center;
@@ -1049,9 +1049,9 @@ button.service-chip:active .service-chip__swap {
 }
 
 .dish-stepper {
-  height: 40px;
+  height: 44px;
   display: inline-grid;
-  grid-template-columns: 38px 28px 38px;
+  grid-template-columns: 44px 28px 44px;
   align-items: center;
   border-radius: 12px;
   color: white;
@@ -1061,7 +1061,7 @@ button.service-chip:active .service-chip__swap {
 }
 
 .dish-stepper button {
-  height: 40px;
+  height: 44px;
   display: grid;
   place-items: center;
   border: 0;
@@ -1529,13 +1529,8 @@ button.service-chip:active .service-chip__swap {
 
 .quantity-control--compact {
   min-height: 44px;
-  grid-template-columns: 36px 30px 36px;
+  grid-template-columns: 44px 30px 44px;
   border-radius: 12px;
-}
-
-.quantity-control--compact button {
-  min-width: 36px;
-  min-height: 40px;
 }
 
 /* Cart */
