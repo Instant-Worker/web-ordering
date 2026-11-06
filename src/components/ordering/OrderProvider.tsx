@@ -564,6 +564,11 @@ export function OrderPreviewProvider({
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
 }
 
+/** The merchant's UI version; classic outside a provider, so a component can ask without requiring one. */
+export function useUiVersion() {
+  return useContext(OrderContext)?.uiVersion ?? "classic";
+}
+
 export function useOrder() {
   const value = useContext(OrderContext);
 
