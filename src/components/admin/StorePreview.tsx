@@ -225,6 +225,13 @@ function PreviewLayout({ setup, children }: { setup: StorePreviewSetup; children
     setup.draft.channels.dine_in.isEnabled && setup.draft.channels.dine_in.dineInMode === "table_qr" ? "table" : "link",
   );
   const [status, setStatus] = useState<PreviewStatus>(setup.status);
+  // The saved status changes after a save (e.g. "Hapus semua jam" makes the branch always open): follow it,
+  // but leave the staff's own pick alone while the saved status stays the same.
+  const [savedStatus, setSavedStatus] = useState(setup.status);
+  if (savedStatus !== setup.status) {
+    setSavedStatus(setup.status);
+    setStatus(setup.status);
+  }
   const [serviceMode, setServiceMode] = useState<ServiceMode | null>(null);
   const [screen, setScreen] = useState<PreviewScreen>("menu");
   const [locale, setLocale] = useState<Locale>(defaultLocale);

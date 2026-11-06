@@ -640,7 +640,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- (a), (b), (c) merged; (d) keranjang merged (#905). Sisa: (e) status, tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, ukur performa di HP menengah, seed demo tester. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
+- (a), (b), (c) merged; (d) keranjang merged lewat #905 (`cf073970`). Sisa: (e) status, tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, ukur performa di HP menengah, seed demo tester. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
 
 **Pemilik.** PM ordering; engineering.
 

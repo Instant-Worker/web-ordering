@@ -95,23 +95,23 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
       <p className="success-screen__lead">
         {/* First: an Rp0 order on a bill, or settled by closing it, was never paid, so never "Lunas" (#556 N-2). */}
-        {nothingDue
+        {refundPending
+          ? // A card or QRIS refund is pending until staff return it (ADR-034, #488): whatever the order's own status says, the guest sees this first.
+            copy.orderRefundPending
+          : nothingDue
           ? copy.orderNothingDue
           : order.paymentStatus === "paid"
           ? // Paid online first, it goes to the kitchen now; paid at the counter, it goes when Counter takes the money (#442); on the bill, when placed (#387).
             order.payment
             ? copy.orderReceivedPaid
             : copy.orderPaidAtCounter
-          : // A card or QRIS refund is pending until staff return it (ADR-034); only then is it "returned".
-            (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") && (order.refundPending ?? 0) > 0
-            ? copy.orderRefundPending
-            : order.paymentStatus === "refunded"
-              ? copy.orderRefunded
-              : order.paymentStatus === "partially_refunded"
-                ? copy.orderPartlyRefunded
-                : onBill && order.tableCode
-                ? copy.orderReceivedBill(order.tableCode)
-                : copy.orderReceivedCounter}
+          : order.paymentStatus === "refunded"
+            ? copy.orderRefunded
+            : order.paymentStatus === "partially_refunded"
+              ? copy.orderPartlyRefunded
+              : onBill && order.tableCode
+              ? copy.orderReceivedBill(order.tableCode)
+              : copy.orderReceivedCounter}
       </p>
       {refundOnly && refundPaused ? (
         <p className="success-screen__refund-paused" role="status">

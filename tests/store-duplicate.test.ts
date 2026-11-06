@@ -294,7 +294,7 @@ describe.skipIf(!testDatabaseUrl)("copying a store's setup against PostgreSQL", 
     expect(prices.after).toContain("Butter Croissant: tidak dijual di cabang ini");
     // Bintaro's own price for a croissant Tebet does not override is removed: named, with the price it falls back to.
     expect(prices.before).toContain("Butter Croissant (makan di tempat): Rp35.000, tersedia");
-    expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (aturan khusus cabang ini dihapus)");
+    expect(prices.after).toContain("Butter Croissant (makan di tempat): harga dasar Rp32.000, tersedia (harga khusus cabang ini dihapus)");
     expect(prices.before).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp6.000 (harga semua toko)");
     expect(prices.after).toContain("Kopi Susu Nostro – Extra shot (semua cara pesan): +Rp7.000");
 
