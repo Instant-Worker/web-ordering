@@ -71,6 +71,11 @@ describe("halaman pesanan tamu saat refund tagihan meja menunggu (#488)", () => 
     expect(host.textContent).not.toContain("Bayar di kasir saat selesai");
   });
 
+  it("says it too once the bill is closed and its rounds read paid", () => {
+    show(round({ paymentStatus: "paid", refundPending: 40_000 }));
+    expect(host.querySelector(".success-screen__lead")!.textContent).toBe(copy.orderRefundPending);
+  });
+
   it("keeps the bill sentence once the money is back, so nothing else on the page changes", () => {
     show(round({ refundPending: 0 }));
     expect(host.querySelector(".success-screen__lead")!.textContent).toBe(copy.orderReceivedBill("1"));
