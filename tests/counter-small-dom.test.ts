@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * - #414: a decimal discount percent is written with a decimal comma ("33,333%"), never "33.333%",
  *   which an Indonesian reader takes for thirty-three thousand.
  * - #456: the pairing screen brings focus back to "Kode pasang" when the code is missing, and points to
- *   Studio's real menu (Cabang › the branch › Perangkat & printer; there is no "Toko").
+ *   Studio's real menu (Cabang › the branch › tab Kasir; there is no "Toko").
  */
 
 const counter = {
@@ -149,7 +149,7 @@ describe("the pairing screen (#456)", () => {
   it("points to the menu Studio really has", () => {
     act(() => root!.render(createElement(PairScreen)));
     const lead = host.querySelector(".c-gate-card > p")!.textContent;
-    expect(lead).toBe("Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › Perangkat & printer. Kode hanya berlaku sekali.");
+    expect(lead).toBe("Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › tab Kasir. Kode hanya berlaku sekali.");
     expect(lead).not.toContain("Toko");
   });
 });

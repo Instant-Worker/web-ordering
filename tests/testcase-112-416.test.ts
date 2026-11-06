@@ -12,7 +12,7 @@
  *   2. Riwayat penyalinan menulis jam yang berbeda untuk entri yang sama, tergantung cabang "Dari"
  *      yang sedang dipilih: 19 Okt 07.26 UTC tertulis "14.26" saat sumbernya cabang WITA dan "15.26"
  *      saat sumbernya cabang WIB.
- *   7. Layar pasang Counter menunjuk "Cabang › (nama cabang) › Perangkat & printer", padahal halaman
+ *   7. (sudah dikunci di counter-small-dom.test.ts)
  *      itu dibuka dari tab "Kasir" (`StoreTabs`), dan tidak ada menu bernama "Perangkat & printer".
  *
  * Butir 6, 8 dan 9 tidak dikunci di sini; alasannya di laporan tugas 112.
@@ -141,7 +141,8 @@ describe.skipIf(!testDatabaseUrl)("#416 sisa QA putaran 2 Studio", () => {
     };
 
     it("prints the same clock whichever branch the page is opened from", async () => {
-      expect(await historyClock(tebet)).toBe(await historyClock(kemang));
+      expect(await historyClock(tebet)).toBe("15.26");
+      expect(await historyClock(kemang)).toBe("15.26");
     });
 
     it("keeps the entry and its undo, so the fix only changed the clock", async () => {
