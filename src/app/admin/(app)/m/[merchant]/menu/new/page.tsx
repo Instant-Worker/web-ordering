@@ -5,7 +5,7 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getGuestLook } from "@/server/brand/guest-look";
 import { getDb } from "@/server/db/client";
-import { dishShownAt, lastUsedCategoryId, listReusableGroups, newItemPosStatus, type NewItemPosState } from "@/server/menu/quick-add";
+import { dishShownAt, lastUsedCategoryId, listReusableGroups } from "@/server/menu/quick-add";
 import { getDishDetail, getMenuOverview } from "@/server/menu/service";
 import { isUuid } from "@/server/menu/validation";
 import { getObjectStorage } from "@/server/storage/object-storage";
@@ -16,22 +16,6 @@ import { hideQuickAddedAction, quickAddDishAction } from "../actions";
 import { QuickAddForm } from "./QuickAddForm";
 
 export const metadata = { title: "Tambah item cepat · Servana Studio" };
-
-/** What the item's state in a store's POS means for the owner; only what the menu push records say. */
-function posLine(state: NewItemPosState, provider: string, store: string): string {
-  switch (state) {
-    case "sent":
-      return `Dikirim ke ${provider} di ${store}.`;
-    case "waiting":
-      return `Sedang dikirim ke ${provider} di ${store}.`;
-    case "retrying":
-      return `Belum terkirim ke ${provider} di ${store}, dicoba lagi otomatis.`;
-    case "off":
-      return `Tidak dikirim ke ${provider} di ${store}: item ini dimatikan di cabang ini.`;
-    default:
-      return `Belum dikirim ke ${provider} di ${store}. Kirim menu dari halaman cabang.`;
-  }
-}
 
 export default async function QuickAddPage({
   params,
@@ -61,8 +45,7 @@ export default async function QuickAddPage({
   // After a save: the item's card with the three next steps instead of the form.
   const addedDish = added && isUuid(added) ? await getDishDetail(db, access.merchantId, added) : null;
   if (addedDish) {
-    const [pos, shownAt, allStores, notSold] = await Promise.all([
-      newItemPosStatus(db, access.merchantId, addedDish.id),
+    const [shownAt, allStores, notSold] = await Promise.all([
       dishShownAt(db, access.merchantId, addedDish.id),
       listStores(db, access.merchantId, access.membershipId),
       dishNotSoldStores(db, access.merchantId, addedDish.id, access.membershipId),
@@ -86,17 +69,6 @@ export default async function QuickAddPage({
                 : "Tamu yang membuka menu sekarang bisa memesannya."
               : "Item ini masih tersimpan. Tampilkan lagi lewat editor kapan saja."}
           </p>
-          {addedDish.isActive && pos.length > 0 && (
-            <ul className="studio-quick-pos">
-              {pos.map((row) => (
-                <li key={row.storeId} data-state={row.state}>
-                  {posLine(row.state, row.provider, row.storeName)}{" "}
-                  {(row.state === "not_sent" || row.state === "off") && <Link href={`/admin/m/${slug}/stores/${row.storeId}`}>Buka {row.storeName}</Link>}
-                </li>
-              ))}
-              <li>Di menu tamu Servana, item ini sudah tampil.</li>
-            </ul>
-          )}
           <div className="studio-quick-done-actions">
             <Link href={shownAt.length === 1 && branches ? `${menu}/new?toko=${shownAt[0].id}` : `${menu}/new`} className="admin-button">
               Tambah item lagi

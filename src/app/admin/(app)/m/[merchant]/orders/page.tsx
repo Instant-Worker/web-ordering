@@ -1,6 +1,4 @@
 import Link from "next/link";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
-import { listPosFollowups } from "@/server/pos/followups";
 import type { CSSProperties } from "react";
 import { BUZZER_STALE_HOURS, buzzerStale } from "@/lib/ordering/buzzer";
 import { channelLabel, ORDER_STATUS, PAYMENT_STATUS, statusTone } from "@/lib/reports/labels";
@@ -12,7 +10,6 @@ import { ReportFilters } from "../_reports/ReportFilters";
 import { formatIdr, formatNumber } from "../crm/_ui/format";
 import "../crm/crm.css";
 import "../_reports/reports.css";
-import { markPosFollowupAction } from "./actions";
 
 export const metadata = { title: "Pesanan · Servana Studio" };
 
@@ -37,10 +34,9 @@ export default async function OrdersPage({
   const store = typeof query.store === "string" ? query.store : null;
   const filter = parseOrderFilter(query, todayFor(stores, store));
   const page = parsePage(query);
-  const [result, methods, followups] = await Promise.all([
+  const [result, methods] = await Promise.all([
     listStudioOrders(db, scope, filter, page),
     listMerchantPaymentMethods(db, access.merchantId),
-    listPosFollowups(db, { merchantId: access.merchantId, membershipId: access.membershipId, permissions: access.permissions }),
   ]);
   const pages = Math.max(1, Math.ceil(result.total / result.pageSize));
   const base = `/admin/m/${slug}/orders`;
@@ -63,60 +59,6 @@ export default async function OrdersPage({
           </p>
         </div>
       </header>
-
-      {followups.length ? (
-        <section className="crm-card crm-rise" style={{ "--i": 1, padding: "12px 14px" } as CSSProperties} aria-labelledby="judul-ubah-pos">
-          <h2 id="judul-ubah-pos">Ubah di POS</h2>
-          <p className="admin-muted">
-            Item atau pesanan ini dibatalkan di Counter setelah masuk ke POS. Ubah juga di POS, lalu tandai di sini. Laporan Servana sudah mencatat
-            pembatalan dan pengembalian uangnya.
-          </p>
-          <table className="crm-table">
-            <thead>
-              <tr>
-                <th scope="col">Pesanan</th>
-                <th scope="col">Yang diubah</th>
-                <th scope="col" className="crm-hide-sm">
-                  Dicatat
-                </th>
-                <th scope="col">
-                  <span className="sr-only">Tindakan</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {followups.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    {row.orderNo}
-                    {showStore ? (
-                      <>
-                        <br />
-                        <small className="admin-muted">{row.storeName}</small>
-                      </>
-                    ) : null}
-                  </td>
-                  <td>{row.detail}</td>
-                  <td className="crm-hide-sm">
-                    {row.createdAt.toLocaleString("id-ID", { timeZone: row.timezone, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-                  </td>
-                  <td>
-                    <ActionForm
-                      action={markPosFollowupAction.bind(null, slug)}
-                      aria-label={`Tandai pesanan ${row.orderNo} sudah diubah di POS`}
-                      confirm={`Pesanan ${row.orderNo} sudah diubah di POS?`}
-                    >
-                      <input type="hidden" name="id" value={row.id} />
-                      <input type="hidden" name="storeId" value={row.storeId} />
-                      <SubmitButton>Sudah diubah</SubmitButton>
-                    </ActionForm>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      ) : null}
 
       <ReportFilters action={base} filter={filter} stores={stores} methods={methods} exportHref={`${base}/export?${qs}`} submitLabel="Tampilkan" />
 

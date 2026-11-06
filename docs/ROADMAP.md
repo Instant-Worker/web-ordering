@@ -105,7 +105,7 @@ Status: **selesai**. ADR yang mengatur tiap bagian ada di kolom terakhir.
 | Servana Studio  | Konfigurasi toko, metode bayar, pajak dan service charge yang bisa diatur, staf lewat undangan, brand, struk, printer                                   | 018, 020, 023, 024, 026, 061           |
 | Servana Counter | Next.js dalam cangkang Android, offline lalu sinkron, status dapur per item, tutup harian, printer, WebSocket                                           | 014, 017, 022, 025, 027                |
 | Pembayaran      | Midtrans Snap dengan akun PG milik tiap merchant; status bayar hanya dari notifikasi atau cek server                                                    | 003, 004, 034                          |
-| ESB POS         | Dimatikan owner 6 Nov 2026 (saklar `ESB_ENABLED`, kode dihapus permanen di tahap berikut); sebelumnya push dari tick per menit lewat adapter, memakai fake | 002, 036, 100                          |
+| ESB POS         | Tidak dipakai (owner 6 Nov 2026). Kode `src/server/pos`, saklar, dan layar Studio-nya dihapus (ADR-102); status `sent_to_pos` dan `pos_failed` serta tabel integrasi dipertahankan di database | 002, 036, 100, 102                     |
 | CRM dasar       | Modul terpisah di app yang sama; member, poin, voucher, segmen, kampanye, kartu gosok                                                                   | 019, 035, 044, 048                     |
 | Multi-brand     | Satu merchant bisa punya beberapa brand                                                                                                                 | 049                                    |
 | Admin platform  | Satu konsol untuk semua merchant                                                                                                                        | 033                                    |
@@ -525,7 +525,7 @@ Cara melanjutkan:
 | Midtrans Snap                                             | Kode siap; setiap merchant memakai akun PG sendiri. Refund dan cancel otomatis (#489) perlu uji sandbox sebelum prod                                 |
 | Resend (email)                                            | Domain jamalullail.id. Kuota bulanan sempat habis dan dijadwalkan pulih 24 Okt 2026 09:39 UTC; uji email tidak lagi terblokir kuota                  |
 | AI (Kenari, model Anthropic)                              | Hidup. Kuncinya perlu dirotasi (bagian 12)                                                                                                           |
-| ESB POS                                                   | Masih fake. Butuh dokumen API OMS asli (#62)                                                                                                         |
+| ESB POS                                                   | Tidak dipakai; kodenya dihapus (ADR-102)                                                                                                             |
 | Sentry, PostHog                                           | Hidup. Kunci PostHog untuk build prod: #258                                                                                                          |
 | Xendit, Cashlez (kartu)                                   | Belum mulai, setelah Midtrans                                                                                                                        |
 

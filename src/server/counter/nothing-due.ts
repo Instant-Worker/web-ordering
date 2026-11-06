@@ -1,7 +1,6 @@
 import { commitOrderLoyalty } from "@/server/crm-bridge/holds";
 import { takeOrderIngredients } from "@/server/costing/deduction";
 import { nothingDue } from "@/lib/ordering/nothing-due";
-import { enqueueOrderPush } from "@/server/pos/jobs";
 import type { CounterContext } from "./context";
 import { paidAmount, releaseAwaitingKitchen, settle } from "./payments";
 import { printKitchenTickets } from "./printing";
@@ -31,13 +30,11 @@ export async function releaseIfNothingDue(ctx: CounterContext, orderId: string):
   if (!order || order.status === "cancelled" || order.status === "expired") return;
   if (!order.kitchen_awaits_payment) {
     // Already in the kitchen (a cashier's own order, or an order on a table bill): at Rp0 nothing will
-    // settle it, so it goes to the POS now, as an Rp0 order does when placed (CLAUDE.md: ESB once fully
-    // paid; nothing to pay is paid in full, posPaid in pos/jobs.ts).
+    // settle it, so its voucher or points are made final here.
     if (nothingDue({ grandTotal: Number(order.grand_total), paymentStatus: order.payment_status })) {
       // Paid in full at Rp0: a voucher or points held for it are final now, as a payment would make
-      // them (`loyaltySettled`, QA C1 on #607), so they never outlive an order the POS already has.
+      // them (`loyaltySettled`, QA C1 on #607).
       await commitOrderLoyalty(ctx.db, ctx.device.merchantId, order.id, ctx.at);
-      await enqueueOrderPush(ctx.db, order.id);
     }
     return;
   }
@@ -48,5 +45,4 @@ export async function releaseIfNothingDue(ctx: CounterContext, orderId: string):
   if (!(await releaseAwaitingKitchen(ctx, order.id))) return;
   await takeOrderIngredients(ctx.db, ctx.device.merchantId, order.id);
   await printKitchenTickets(ctx, { orderId: order.id });
-  await enqueueOrderPush(ctx.db, order.id);
 }

@@ -171,8 +171,6 @@ export const STUDIO_ACTIONS = [
   "reservation_settings_saved", "reservation_hours_saved",
   // order forms and order modes (ADR-038)
   "form_template_saved", "form_template_deleted", "order_mode_saved", "order_mode_deleted",
-  // POS
-  "pos_menu_push_requested",
   // devices and printers
   "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
   "printer_saved", "printer_removed", "printer_routes_saved",
@@ -187,7 +185,7 @@ export const STUDIO_ACTIONS = [
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
-  "staff_pin_set", "staff_pin_cleared", "pos_followup_done", "order_buzzer_changed",
+  "staff_pin_set", "staff_pin_cleared", "order_buzzer_changed",
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
@@ -312,21 +310,7 @@ type SystemEvents = {
     /** For a BERHENTI that stopped promos: whether its reply went out (ADR-071). */
     reply?: "sent" | "failed" | "no_sender";
   };
-  "pos.order_pushed": { order_id: string; provider: string; attempt: number };
-  "pos.order_push_failed": { order_id: string; provider: string; attempt: number; retryable: boolean; gave_up: boolean };
-  "pos.menu_pushed": { provider: string; attempt: number; item_count: number; warning_count: number };
-  "pos.menu_push_failed": { provider: string; attempt: number; retryable: boolean; gave_up: boolean };
-  "pos.tick_completed": {
-    orders_succeeded: number;
-    orders_retry: number;
-    orders_dead: number;
-    menus_succeeded: number;
-    menus_retry: number;
-    menus_dead: number;
-    held: number;
-    errors: number;
-  };
-  "pos.tick_skipped": { reason: "flag_off" };
+  "pos.tick_completed": { kitchen_released: number; errors: number };
 };
 
 export type TelemetryEvent = keyof EventCatalog;

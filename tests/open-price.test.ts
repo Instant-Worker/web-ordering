@@ -18,7 +18,6 @@ import { registerCounterDevice, type CounterActor } from "@/server/counter/auth"
 import type { CounterContext } from "@/server/counter/context";
 import { CounterError } from "@/server/counter/errors";
 import { createOrder } from "@/server/counter/orders";
-import { takePayment } from "@/server/counter/payments";
 import { printDocument } from "@/server/counter/printing";
 import { buildSnapshot } from "@/server/counter/snapshot";
 import { migrate } from "@/server/db/migrations";
@@ -27,13 +26,6 @@ import { MenuError, addOption, createGroup, getDishDetail, getMenuOverview, list
 import { parseCounterColor, parseOpenPriceRange } from "@/server/menu/validation";
 import { loadMenuSnapshot } from "@/server/order/menu";
 import { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } from "@/server/order/place";
-import { toEsbMenu } from "@/server/pos/esb/adapter";
-import { EsbPosAdapter } from "@/server/pos/esb/adapter";
-import { FixtureEsbTransport } from "@/server/pos/esb/fixture-transport";
-import { flattenMenu } from "@/server/pos/flatten";
-import { runOrderPushJob } from "@/server/pos/jobs";
-import { loadPosMenu } from "@/server/pos/menu-jobs";
-import { emptyMappings } from "@/server/pos/types";
 
 /*
  * Open-price dishes and button colours on Servana Counter (#124): the Studio rules, the cart maths the
@@ -221,16 +213,6 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     deviceId = (await registerCounterDevice(db, { merchantId: MERCHANT, storeId: STORE, code: "POS-41", name: "Kasir uji" }, NOON)).deviceId;
     await db.insertInto("cashier_shifts").values({ store_id: STORE, device_id: deviceId, opened_by: membershipId, opened_at: NOON }).execute();
     await db.insertInto("printers").values({ store_id: STORE, name: "Struk", role: "receipt", driver: "sunmi", connection: "sunmi_builtin" }).execute();
-
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "NOSTRO-TEBET" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: kue, external_code: "KUE-01" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: kopi, external_code: "KSU-01" },
-      ])
-      .execute();
   });
 
   afterAll(async () => {
@@ -300,7 +282,7 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     expect(snapshot.menu.dishes.find((d) => d.id === kopi)).toMatchObject({ openPrice: null, buttonColor: null });
   });
 
-  it("sells an open-price dish at the typed price: order line, totals, receipt and ESB push", async () => {
+  it("sells an open-price dish at the typed price: order line, totals and receipt", async () => {
     // 2 × 12.500 + 22.000 = 47.000; PB1 10% 4.700; total 51.700.
     const order = await sell({
       items: [
@@ -320,21 +302,6 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     const text = renderText(layoutDocument(row.document as unknown as PrintDocument, { paperWidthMm: 58, timeZone: "Asia/Jakarta" }), 58);
     expect(text).toMatch(/2 x Kue titipan\s+25\.000/);
     expect(text).toMatch(/TOTAL\s+51\.700/);
-
-    // It goes to ESB once paid in full (owner, 20 Okt): nothing is queued before.
-    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
-    await db.transaction().execute((trx) =>
-      takePayment(ctx(trx, [...CASHIER, "payment.take"]), { id: randomUUID(), orderId: order.id, method: "cash_at_counter", amount: 51_700, tendered: 51_700 }),
-    );
-    const push = await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).executeTakeFirstOrThrow();
-    const transport = new FixtureEsbTransport();
-    expect(await runOrderPushJob(db, push.id, new EsbPosAdapter(transport))).toBe("succeeded");
-    const body = transport.requests[0].body as { items: unknown[]; subtotal: number; grandTotal: number };
-    expect(body.items).toEqual([
-      { menuCode: "KUE-01", qty: 2, price: 12_500, notes: null, extras: [] },
-      { menuCode: "KSU-01", qty: 1, price: 22_000, notes: null, extras: [] },
-    ]);
-    expect(body).toMatchObject({ subtotal: 47_000, grandTotal: 51_700 });
   });
 
   it("refuses a missing, out-of-range or fractional price, and a cashier without the permission", async () => {
@@ -428,20 +395,5 @@ describe.skipIf(!testDatabaseUrl)("open-price dishes against PostgreSQL", () => 
     ).catch((e: unknown) => e);
     expect(placed).toMatchObject({ code: "unavailable" });
     expect(await db.selectFrom("orders").select("id").where("source", "!=", "console").execute()).toEqual([]);
-  });
-
-  it("pushes the open-price dish to ESB like any other, with no invented fields", async () => {
-    const mappings = emptyMappings();
-    mappings.dishes.set(kue, { code: "KUE-01", sendAs: "item" });
-    mappings.dishes.set(kopi, { code: "KSU-01", sendAs: "item" });
-    const menu = (await loadPosMenu(db, MERCHANT, STORE)).filter((d) => d.id === kue || d.id === kopi);
-    const payload = toEsbMenu({ storeId: STORE, storeCode: "NOSTRO-TEBET", items: flattenMenu(menu, mappings).items });
-    expect(payload).toEqual({
-      branchCode: "NOSTRO-TEBET",
-      menus: [
-        { menuCode: "KSU-01", name: "Kopi Susu Gula Aren", price: 22_000, extraGroups: [] },
-        { menuCode: "KUE-01", name: "Kue titipan", price: 0, extraGroups: [] },
-      ],
-    });
   });
 });

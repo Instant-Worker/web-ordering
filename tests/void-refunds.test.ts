@@ -14,7 +14,6 @@ import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { listPendingRefunds } from "@/server/payments/refunds";
 import { profitAndLoss } from "@/server/pnl/report";
-import { listPosFollowups, markPosFollowupDone } from "@/server/pos/followups";
 import { shiftSummary } from "@/server/counter/shifts";
 import { addDays } from "@/server/reports/filters";
 import { salesReport } from "@/server/reports/sales";
@@ -509,35 +508,6 @@ describe.skipIf(!testDatabaseUrl)("void and cancel after payment against Postgre
     );
     expect(pushed.results[0]).toMatchObject({ status: "rejected", error: { message: REFUND_OFFLINE_MESSAGE } });
     expect(await refundsOf(order.id)).toEqual([]);
-  });
-
-  it("adds an 'ubah di POS' row when the POS already has the order, which a manager ticks once in Studio", async () => {
-    const order = await newOrder(false);
-    await pay(order.id, order.order.grandTotal);
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb", status: "paused" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("integration_jobs")
-      .values({ integration_id: integration.id, entity_type: "order", entity_id: order.id, action: "push_order", status: "succeeded", external_ref: "ESB-1" })
-      .execute();
-    const approval = data(await approve({ action: "void", orderId: order.id, lines: [{ itemId: order.croissant, qty: 1 }] }));
-    const voidOnce = { session: rina, key: randomUUID(), body: { lines: [{ itemId: order.croissant, qty: 1 }], reason: "Tamu batal", approvalId: approval.approvalId } };
-    data(await call("POST", `orders/${order.id}/void`, voidOnce));
-    // A retried command replays its stored answer and writes no second row (review of #222).
-    data(await call("POST", `orders/${order.id}/void`, voidOnce));
-    const rows = await db.selectFrom("pos_followups").select(["kind", "detail", "store_id", "done_at"]).where("order_id", "=", order.id).execute();
-    expect(rows).toEqual([{ kind: "void", detail: "Void 1× Croissant. Alasan: Tamu batal", store_id: STORE, done_at: null }]);
-
-    // Studio: a manager sees it and ticks it once; a cashier without void or cancel sees nothing and cannot tick it.
-    const manager = { merchantId: MERCHANT, membershipId: member.budi, permissions: new Set(["order.void"]) };
-    const cashier = { merchantId: MERCHANT, membershipId: member.rina, permissions: new Set(["order.create"]) };
-    const [listed] = (await listPosFollowups(db, manager)).filter((f) => f.orderNo === order.order.orderNo);
-    expect(listed).toMatchObject({ kind: "void", storeId: STORE, detail: "Void 1× Croissant. Alasan: Tamu batal" });
-    expect(await listPosFollowups(db, cashier)).toEqual([]);
-    await expect(markPosFollowupDone(db, cashier, { id: listed.id, storeId: STORE })).rejects.toThrow("tidak punya izin");
-    await expect(markPosFollowupDone(db, { ...manager, merchantId: randomUUID() }, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai atau tidak ditemukan");
-    await markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE });
-    await expect(markPosFollowupDone(db, manager, { id: listed.id, storeId: STORE })).rejects.toThrow("sudah ditandai");
-    expect((await listPosFollowups(db, manager)).some((f) => f.id === listed.id)).toBe(false);
   });
 
   it("refunds one order of a paid bill and leaves its paid sibling as it was (review of #235)", async () => {

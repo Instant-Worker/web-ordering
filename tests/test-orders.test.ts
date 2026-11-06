@@ -17,7 +17,6 @@ const { requestApproval } = await import("@/server/counter/approvals");
 const { CounterError } = await import("@/server/counter/errors");
 const { salesReport } = await import("@/server/reports/sales");
 const { buildOrderSnapshot } = await import("@/server/crm-bridge/index");
-const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { takeOrderStock } = await import("@/server/payments/settlement");
 const { takeOrderIngredients } = await import("@/server/costing/deduction");
 const { createMerchantAccount } = await import("@/server/onboarding/service");
@@ -71,8 +70,8 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     await client.end();
     db = new Kysely<DB>({ dialect: new PostgresDialect({ pool: new Pool({ connectionString: testDatabaseUrl }) }) });
 
-    // One tracked dish with stock and a recipe, a POS integration, and takeaway paid at the counter, so a
-    // real order takes stock and ingredients, goes to the POS and to CRM (once paid at the counter, #442).
+    // One tracked dish with stock and a recipe, and takeaway paid at the counter, so a
+    // real order takes stock and ingredients, goes to CRM (once paid at the counter, #442).
     dishId = (
       await db.insertInto("dishes").values({ merchant_id: MERCHANT, name: "Kopi Uji", base_price: 20000, track_stock: true }).returning("id").executeTakeFirstOrThrow()
     ).id;
@@ -85,14 +84,6 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
       .returning("id")
       .executeTakeFirstOrThrow();
     await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: dishId, ingredient_id: ingredient.id, qty_milli: 18_000 }).execute();
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "NOSTRO-TEBET" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: dishId, external_code: "KUJ-01" },
-      ])
-      .execute();
     await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter" }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
 
     const other = await createMerchantAccount(db, { businessName: "Warung Lain", fullName: "Lain", email: "lain@warung.test", password: "password-lain-1" });
@@ -103,7 +94,7 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     token = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON)).token;
     testOrderId = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON, { testToken: token })).order.id;
     realOrderId = (await placeGuestOrder(db, "nostro-cafe", TAKEAWAY, order(), NOON)).order.id;
-    // The real one is paid at the counter, which sends it to the kitchen, stock and the POS (#442); the test order went at once.
+    // The real one is paid at the counter, which sends it to the kitchen and stock (#442); the test order went at once.
     await settle(
       { db, device: { id: null, storeId: STORE, merchantId: MERCHANT }, actor: { membershipId: null, permissions: new Set() }, now: NOON, at: NOON, offline: false } as unknown as CounterContext,
       { kind: "order", id: realOrderId },
@@ -131,14 +122,6 @@ describe.skipIf(!testDatabaseUrl)("test orders against PostgreSQL (ADR-058)", ()
     await takeOrderIngredients(db, MERCHANT, testOrderId);
     expect(await moves(testOrderId)).toHaveLength(0);
     expect(await ingredients(testOrderId)).toHaveLength(0);
-  });
-
-  it("never reaches the POS", async () => {
-    const jobs = (orderId: string) => db.selectFrom("integration_jobs").select("id").where("entity_type", "=", "order").where("entity_id", "=", orderId).execute();
-    expect(await jobs(realOrderId)).toHaveLength(1);
-    expect(await enqueueOrderPush(db, testOrderId)).toBeNull();
-    expect(await jobs(testOrderId)).toHaveLength(0);
-    expect(pushBlocker({ status: "placed", payment_status: "pay_at_counter", is_test: true })).toMatch(/test order/);
   });
 
   it("is not told to CRM, so it earns no points and makes no member", async () => {
