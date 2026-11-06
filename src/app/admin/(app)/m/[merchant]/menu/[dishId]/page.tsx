@@ -88,7 +88,7 @@ export const metadata = { title: "Item menu · Servana Studio" };
 const historyTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 /** The saved dish as the guest preview starts from it. */
-function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows, artOf: (dishId: string) => ArtKind): DishDraft {
+function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows, dishArt: (dishId: string) => ArtKind, optionArt: (dishId: string) => ArtKind): DishDraft {
   return {
     id: dish.id,
     merchantId,
@@ -99,7 +99,7 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
     price: dish.basePrice,
     isActive: dish.isActive,
     photoUrl,
-    artKind: artOf(dish.id),
+    artKind: dishArt(dish.id),
     groups: dish.groups.map((group) => ({
       id: group.id,
       name: group.name,
@@ -114,7 +114,7 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
         isDefault: option.isDefault,
         maxQty: option.maxQty,
         isActive: option.childIsActive,
-        artKind: artOf(option.childDishId),
+        artKind: optionArt(option.childDishId),
         // The option's own groups, from level 2, as guests would get them (#364).
         below: belowOption(option.childDishId, rows),
       })),
@@ -869,16 +869,19 @@ export default async function DishPage({
   const [look, modifierRows] = dish.kind === "item"
     ? await Promise.all([getGuestLook(db, access.merchantId), loadModifierRows(db, access.merchantId, [dish.id], null)])
     : [null, null];
-  // The kind of a dish is its first category that is not on "umum" (the guest menu reads it the same way).
+  // The guest menu shows a dish under the first category in menu order and takes its kind from that one
+  // (loadMenuSnapshot); an option dish takes the first of its categories that is not "umum" (loadModifierRows).
+  // Studio ignores category schedules here.
   const kindsOf = new Map<string, ArtKind[]>();
   for (const category of overview.categories) {
     for (const listed of category.dishes) kindsOf.set(listed.id, [...(kindsOf.get(listed.id) ?? []), category.artKind]);
   }
-  const artOf = (dishId: string) => artKindOfCategories(kindsOf.get(dishId) ?? []);
+  const dishArt = (dishId: string): ArtKind => kindsOf.get(dishId)?.[0] ?? "umum";
+  const optionArt = (dishId: string) => artKindOfCategories(kindsOf.get(dishId) ?? []);
   const preview = look && modifierRows && {
     merchantSlug: slug,
     look,
-    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows, artOf),
+    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows, dishArt, optionArt),
   };
 
   const body = (
@@ -1112,7 +1115,7 @@ export default async function DishPage({
         dishId={dish.id}
         dishName={dish.name}
         photos={photos}
-        artKind={artOf(dish.id)}
+        artKind={dishArt(dish.id)}
         canWrite={permissions.canWrite}
         uploadEnabled={getObjectStorage() !== null}
       />
