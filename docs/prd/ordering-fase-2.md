@@ -79,7 +79,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-12 | Refactor UI Servana Order (v2), satu-satunya UI tamu | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 | ORD2-14 | Pemilih metode bayar v2 (kasir tap kartu, QRIS, virtual account, kartu) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
-| ORD2-16 | Halaman setelah masuk Studio (`/admin`) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
+| ORD2-16 | Halaman setelah masuk Studio (`/admin`) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -684,7 +684,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Unit test | Ada di PR | `tests/admin-home.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Sebagian | Frame «ORD2-16: Pilih toko» di halaman «Fase 2» belum digambar (butuh kunci server Figcraft); aturan di atas menjadi spesifikasinya. Tautan: `servana-design/figcraft-tautan.md`. |
+| Desain (Figcraft) | Selesai | 4 frame di file «Servana Fase 2» (6 Nov 2026): «ORD2-16: Studio HP/desktop: pilih toko saat akun punya banyak toko» (HP dan desktop), «ORD2-16: Studio HP: akun belum terhubung ke toko», «ORD2-16: Studio: akun satu toko langsung masuk». Satu baris per toko dengan tombol Buka 48 px, tanpa peran atau izin. Tautan hanya-lihat: `{{FIG:Fase 2}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 2»). |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Ada | Kartu ini |
 
@@ -788,6 +788,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Tanggal | Perubahan |
 | --- | --- |
 | 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |
+| 6 Nov 2026 | ORD2-16: desain Figcraft selesai (4 frame di «Servana Fase 2»), status Desain jadi Selesai. |
 | 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |
 | 6 Nov 2026 | ORD2-15 irisan 15b: jenis gambar contoh per kategori (migrasi 0143, ADR-105). |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |

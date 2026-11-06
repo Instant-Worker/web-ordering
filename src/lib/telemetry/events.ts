@@ -15,7 +15,11 @@ export type TelemetryService = "order" | "studio" | "counter" | "crm" | "pos" | 
 /** How a guest reached the menu: a table's QR code, or a store link (takeaway QR, plain menu link). */
 export type OrderEntryKind = "table" | "store";
 /** Which WhatsApp button on the public site was pressed. */
+<<<<<<< HEAD
 export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations" | "legal";
+=======
+export type SiteCtaPlacement = "header" | "hero" | "float" | "start" | "contact" | "cta_band" | "product_hero" | "integrations" | "pricing";
+>>>>>>> origin/main
 
 /** Where a guest opened a dish from. */
 export type DishOpenSource = "menu" | "search" | "featured" | "pairing" | "cart_pairing" | "banner";
