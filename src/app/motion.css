@@ -12,6 +12,7 @@
  * - slow: a page or section settles in, or a result is celebrated.
  * - travel: something moves from one place to another (a dish flying to the cart).
  * - ambient: loops that show ongoing work or a live state (a spinner turn, a live dot).
+ * - pulse: one slow flash that says a live thing just changed (a number turning ready on the queue screen).
  */
 
 :root {
@@ -22,6 +23,7 @@
   --motion-slow: 480ms;
   --motion-travel: 640ms;
   --motion-ambient: 1600ms;
+  --motion-pulse: 1200ms;
   --motion-stagger: 40ms;
 
   /*
