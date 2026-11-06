@@ -87,6 +87,7 @@ Fase PRD tidak memakai tanggal. Urutannya mengikuti ketergantungan antarfitur. S
 | Fase 0: fondasi        | Order, Studio, Counter, pembayaran, CRM dasar, integrasi lewat adapter        | Semua merchant       | Selesai                   | -                                              |
 | Fase 1: uang terlihat  | Owner melihat uang dan kecurangan tanpa ke outlet                             | 1 sampai 100 outlet  | Hampir selesai            | -                                              |
 | CRM tahap 1 sampai 3   | CRM yang bisa dipakai orang awam, struk WA, pelanggan di kasir, kartu stempel | Kafe dan resto kecil | Selesai, tinggal lanjutan | -                                              |
+| Situs publik (SITE)    | Landing menunjukkan kekuatan, roadmap, komparasi, harga segera hadir          | Calon client         | Berjalan                  | -                                              |
 | Peluncuran Nostro      | Cabang pertama melayani tamu sungguhan                                        | Nostro Cafe          | Belum mulai               | Daftar "harus beres" di bagian 12              |
 | Fase 2: semua kanal    | Order WhatsApp dengan agen AI, rekonsiliasi, ulasan, edit massal, tema, PB1   | 1 sampai 100 outlet  | Berjalan sejak 3 Nov 2026 (rekonsiliasi) | **G1:** 20 sampai 40 wawancara owner sungguhan |
 | CRM tahap 4 sampai 7   | Ulasan Google, promo email, CRM lewat WhatsApp, satu profil lintas kanal      | Semua                | Belum mulai               | Ikut Fase 2                                    |
