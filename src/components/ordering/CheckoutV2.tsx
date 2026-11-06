@@ -20,14 +20,13 @@ export function PaymentMethodsV2({ channels, selected, onSelect, labelledBy }: {
     <div className="pay-v2" role="radiogroup" aria-labelledby={labelledBy}>
       {methodGroups(channels).map((group) => {
         const GroupIcon = groupIcons[group.kind];
-        // What a switched-off group calls itself; a wallet group is only drawn when it has a channel on.
+        // What a switched-off group calls itself; a wallet group is only drawn when it has a channel on, so it never reaches here.
         const off = {
           tap: [words.tapTitle, words.tapHint],
           qris: [copy.channelTitle.QRIS, copy.onlineChannelSubtitle.QRIS],
           va: [copy.channelTitle.VIRTUAL_ACCOUNT, copy.onlineChannelSubtitle.VIRTUAL_ACCOUNT],
-          wallet: ["", ""],
           card: [words.cardTitle, words.cardHint],
-        }[group.kind];
+        }[group.kind as Exclude<MethodKind, "wallet">];
         return (
           <div className="pay-v2__group" role="group" aria-label={words.methodGroups[group.kind]} key={group.kind}>
             <p className="pay-v2__group-name" aria-hidden="true">{words.methodGroups[group.kind]}</p>
