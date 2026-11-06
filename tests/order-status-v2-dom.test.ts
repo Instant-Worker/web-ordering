@@ -103,9 +103,23 @@ describe("the v2 success screen", () => {
     expect(host.querySelector(".picked-options__toggle")!.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("does not fold picks that have no levels: they read as one line", async () => {
+    await show(placed({ items: [{ name: "Kopi", qty: 1, lineTotal: 1000, options: ["A", "B", "C", "D", "E"], note: null }] }));
+    expect(host.querySelector(".picked-options__toggle")).toBeNull();
+    expect(host.querySelector(".success-card__items small")!.textContent).toBe("A, B, C, D, E");
+  });
+
   it("says how an order without a buzzer number is called, while the store asks for numbers", async () => {
     await show(placed({ buzzerNumber: null }), { buzzer: { max: 99 } });
     expect(host.querySelector(".buzzer-line strong")!.textContent).toBe(copy.buzzerByCode);
+  });
+
+  it("does not say it once the payment time ran out", async () => {
+    await show(placed({ status: "expired", paymentStatus: "unpaid", buzzerNumber: null }), { buzzer: { max: 99 } });
+    expect(host.querySelector(".buzzer-line")).toBeNull();
+  });
+
+  it("says nothing of a buzzer when the store does not ask for numbers", async () => {
     await show(placed({ buzzerNumber: null }), { buzzer: null });
     expect(host.querySelector(".buzzer-line")).toBeNull();
   });

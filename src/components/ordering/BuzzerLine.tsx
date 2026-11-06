@@ -13,7 +13,7 @@ export function BuzzerLine({ order, onChanged }: { order: PlacedOrder; onChanged
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const final = ["completed", "cancelled", "refunded"].includes(order.status);
+  const final = ["completed", "cancelled", "refunded", "expired"].includes(order.status);
   // The store asks for buzzer numbers but this order has none (staff released it, or the guest left it blank): say how it is called.
   if (!order.buzzerNumber) return tenant.buzzer && !final ? <div className="buzzer-line"><span>{copy.buzzerLabel}</span><strong>{copy.buzzerByCode}</strong></div> : null;
   const max = tenant.buzzerMax ?? tenant.buzzer?.max ?? BUZZER_DEFAULT_MAX;

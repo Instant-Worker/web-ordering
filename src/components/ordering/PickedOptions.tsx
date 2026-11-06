@@ -28,20 +28,15 @@ export function PickedOptions({
   const [open, setOpen] = useState(false);
   if (!options.length) return empty ? <Text className={className}>{empty}</Text> : null;
   const tree = pickedTree(options);
-  const toggle = (hidden: number) =>
-    fold && hidden > 0 ? (
-      <button className="text-button picked-options__toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? fold.less : fold.all}</button>
-    ) : null;
-  if (tree.every((node) => !node.children.length)) {
-    const names = tree.map((node) => node.name);
-    const shown = fold && !open ? names.slice(0, fold.limit) : names;
-    return <Text className={className}>{shown.join(", ")}{toggle(names.length - (fold?.limit ?? names.length))}</Text>;
-  }
+  // Picks with no levels read as one wrapped line, so there is nothing to fold.
+  if (tree.every((node) => !node.children.length)) return <Text className={className}>{tree.map((node) => node.name).join(", ")}</Text>;
   const rows = lines(tree);
   return (
     <ul className={className ? `${className} picked-options` : "picked-options"}>
       <Level rows={fold && !open ? rows.slice(0, fold.limit) : rows} />
-      {fold && rows.length > fold.limit ? <li>{toggle(1)}</li> : null}
+      {fold && rows.length > fold.limit ? (
+        <li><button className="text-button picked-options__toggle" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? fold.less : fold.all}</button></li>
+      ) : null}
     </ul>
   );
 }
