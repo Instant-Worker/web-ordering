@@ -126,6 +126,8 @@ export async function printerRoutesAction(slug: string, _state: ActionState, for
 async function runLink(
   action: StudioAction,
   slug: string,
+  /** Create and rotate show a link and so need the public address; revoke does not, and must work without it. */
+  showsLink: boolean,
   change: (actor: Actor) => Promise<{ token: string; storeCode: string; name: string } | null>,
 ): Promise<QueueScreenState> {
   const context = await requireMerchant(slug);
@@ -135,8 +137,8 @@ async function runLink(
     return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   }
   // The link goes onto a wall display, so it uses the public order address, not the Studio host.
-  const base = await orderBaseUrl();
-  if (!base) return { error: "Alamat publik Servana Order belum diatur (ORDER_BASE_URL). Hubungi tim Servana." };
+  const base = showsLink ? await orderBaseUrl() : null;
+  if (showsLink && !base) return { error: "Alamat publik Servana Order belum diatur (ORDER_BASE_URL). Hubungi tim Servana." };
   let made: Awaited<ReturnType<typeof change>>;
   try {
     made = await change({ merchantId: access.merchantId, membershipId: access.membershipId });
@@ -149,19 +151,19 @@ async function runLink(
   }
   trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}/stores`, "layout");
-  return { saved: Date.now(), link: made ? { url: queueScreenUrl(base, access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
+  return { saved: Date.now(), link: made && base ? { url: queueScreenUrl(base, access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
 }
 
 export async function createQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
-  return runLink("queue_screen_created", slug, (actor) => createQueueScreen(getDb(), actor, { storeId: field(formData, "storeId"), name: field(formData, "name") }));
+  return runLink("queue_screen_created", slug, true, (actor) => createQueueScreen(getDb(), actor, { storeId: field(formData, "storeId"), name: field(formData, "name") }));
 }
 
 export async function rotateQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
-  return runLink("queue_screen_rotated", slug, (actor) => rotateQueueScreen(getDb(), actor, field(formData, "screenId")));
+  return runLink("queue_screen_rotated", slug, true, (actor) => rotateQueueScreen(getDb(), actor, field(formData, "screenId")));
 }
 
 export async function revokeQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
-  return runLink("queue_screen_revoked", slug, async (actor) => {
+  return runLink("queue_screen_revoked", slug, false, async (actor) => {
     await revokeQueueScreen(getDb(), actor, field(formData, "screenId"));
     return null;
   });
