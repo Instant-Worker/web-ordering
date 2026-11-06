@@ -1,0 +1,62 @@
+/*
+ * The queue screen (ORD2-13b, ADR-099): full screen, high contrast, readable from 3 metres. Own colours on purpose: it hangs
+ * on a wall, not in the guest's hand, so it does not follow the merchant's palette. Timings come from the motion tokens.
+ */
+
+.queue-screen {
+  --queue-bg: #0b0f14;
+  --queue-card: #17202b;
+  --queue-ink: #ffffff;
+  --queue-muted: #b8c4d2;
+  --queue-ready: #7ee2a8;
+  --queue-flash: #ffd166;
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px;
+  background: var(--queue-bg);
+  color: var(--queue-ink);
+  font-family: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+}
+
+.queue-screen__columns { flex: 1; display: grid; gap: 16px; grid-template-columns: 1fr; align-content: start; }
+@media (min-width: 900px) { .queue-screen__columns { grid-template-columns: 1fr 1fr; } }
+
+.queue-col { min-inline-size: 0; padding: 16px; border-radius: 16px; border: 2px solid var(--queue-card); }
+.queue-col[data-column="ready"] { border-color: var(--queue-ready); }
+.queue-col h2 { margin: 0 0 12px; font-size: clamp(1.25rem, 3vw, 2rem); color: var(--queue-muted); }
+.queue-col[data-column="ready"] h2 { color: var(--queue-ready); }
+.queue-col ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(6.5rem, 22vw, 11rem), 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.queue-col__empty { margin: 0; color: var(--queue-muted); font-size: 1.125rem; }
+
+.queue-card {
+  display: grid;
+  place-items: center;
+  min-block-size: clamp(5.5rem, 16vw, 9rem);
+  padding: 8px;
+  border-radius: 12px;
+  border: 3px solid transparent;
+  background: var(--queue-card);
+  text-align: center;
+}
+.queue-card strong { font-size: clamp(3rem, 9vw, 6.5rem); line-height: 1; font-variant-numeric: tabular-nums; }
+/* A code ("A013") is longer than a pager number: smaller so it stays inside its card. */
+.queue-card[data-kind="code"] strong { font-size: clamp(1.75rem, 4.2vw, 3.25rem); overflow-wrap: anywhere; }
+.queue-card small { color: var(--queue-muted); font-size: 1rem; }
+.queue-card[data-taken] { opacity: 0.6; }
+
+/* A number that just became ready: one slow flash. Under reduced motion the same moment is a still gold border instead. */
+.queue-card[data-new] { animation: queue-flash var(--motion-ambient) var(--ease-standard) 1; border-color: var(--queue-flash); }
+@keyframes queue-flash {
+  0%, 100% { background: var(--queue-card); }
+  35%, 65% { background: var(--queue-flash); color: #0b0f14; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .queue-card[data-new] { animation: none; }
+}
+
+.queue-screen__foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; color: var(--queue-muted); font-size: 1rem; }
+.queue-screen__foot[data-offline] { color: var(--queue-flash); font-weight: 700; }
+
+.queue-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

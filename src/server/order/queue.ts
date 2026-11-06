@@ -1,0 +1,47 @@
+import "server-only";
+import { sql, type Kysely } from "kysely";
+import { QUEUE_PREPARING_STATUSES, QUEUE_TAKEN_VISIBLE_MS, queueEntry, type QueueEntry } from "@/lib/ordering/queue";
+import type { DB } from "@/server/db/types";
+
+const ROWS_MAX = 120;
+
+/**
+ * The queue of one store: orders the kitchen has and has not finished, plus those completed in the last 2 minutes.
+ * "The kitchen has it" is the rule of the Counter's kitchen list: not waiting for a payment at the counter, not a
+ * scheduled order before its release, never a test order. The number comes from `orders.buzzer_number`, the column the
+ * status page and Studio read (ADR-098). Reads one merchant's one store, and returns no id, name or amount.
+ */
+export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: string, now: Date = new Date()): Promise<QueueEntry[]> {
+  const since = new Date(now.getTime() - QUEUE_TAKEN_VISIBLE_MS);
+  const rows = await db
+    .selectFrom("orders")
+    .select(["order_no", "buzzer_number", "status"])
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .where("is_test", "=", false)
+    .where("kitchen_awaits_payment", "=", false)
+    .where(sql<boolean>`(kitchen_release_at IS NULL OR kitchen_released_at IS NOT NULL)`)
+    .where((eb) =>
+      eb.or([eb("status", "in", [...QUEUE_PREPARING_STATUSES, "ready"]), eb.and([eb("status", "=", "completed"), eb("completed_at", ">", since)])]),
+    )
+    .orderBy("placed_at", "asc")
+    .limit(ROWS_MAX)
+    .execute();
+  return rows.map((row) => queueEntry({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status }));
+}
+
+/** The store a screen shows, by its code, within an active merchant. */
+export async function findQueueStore(db: Kysely<DB>, tenantSlug: string, storeCode: string) {
+  return (
+    (await db
+      .selectFrom("stores as st")
+      .innerJoin("merchants as m", "m.id", "st.merchant_id")
+      .select(["m.id as merchant_id", "st.id as store_id", "st.name as store_name", "st.timezone"])
+      .where("m.slug", "=", tenantSlug)
+      .where("m.status", "=", "active")
+      .where("m.deleted_at", "is", null)
+      .where("st.code", "=", storeCode)
+      .where("st.is_active", "=", true)
+      .executeTakeFirst()) ?? null
+  );
+}

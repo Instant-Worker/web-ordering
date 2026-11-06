@@ -23,6 +23,10 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!(await consumeRate(db, "guest_buzzer_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
     return problem(429, "rate_limited", "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
   }
+  // Per order as well as per address (ADR-099): the order id in the link is the only key to the order.
+  if (!(await consumeRate(db, "guest_buzzer_order", orderId.toLowerCase()))) {
+    return problem(429, "rate_limited", "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
+  }
   const body: unknown = await request.json().catch(() => null);
   const raw = typeof body === "object" && body !== null ? (body as Record<string, unknown>).buzzerNumber : undefined;
   const merchant = await db
