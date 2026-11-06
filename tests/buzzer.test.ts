@@ -357,4 +357,17 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "preparing" }).where("id", "=", a.order.id).execute();
     expect(await loadQueue(db, MERCHANT, STORE, NOON)).toEqual([{ label: a.order.orderNo, kind: "code", column: "preparing", taken: false }]);
   });
+  it("keeps the newest orders and drops the oldest when more are open than the screen holds", async () => {
+    // Orders placed in the same test share one clock, so give each its own minute.
+    for (const [minute, n] of ["31", "32", "33", "34"].entries()) {
+      const o = await place({ buzzer: n });
+      await db
+        .updateTable("orders")
+        .set({ kitchen_awaits_payment: false, status: n === "34" ? "ready" : "preparing", placed_at: new Date(NOON.getTime() + minute * 60_000) })
+        .where("id", "=", o.order.id)
+        .execute();
+    }
+    const shown = await loadQueue(db, MERCHANT, STORE, NOON, 2);
+    expect(shown.map((e) => e.label)).toEqual(["33", "34"]);
+  });
 });

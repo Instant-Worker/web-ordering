@@ -11,7 +11,7 @@ const ROWS_MAX = 120;
  * scheduled order before its release, never a test order. The number comes from `orders.buzzer_number`, the column the
  * status page and Studio read (ADR-098). Reads one merchant's one store, and returns no id, name or amount.
  */
-export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: string, now: Date = new Date()): Promise<QueueEntry[]> {
+export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: string, now: Date = new Date(), limit: number = ROWS_MAX): Promise<QueueEntry[]> {
   const since = new Date(now.getTime() - QUEUE_TAKEN_VISIBLE_MS);
   const rows = await db
     .selectFrom("orders")
@@ -24,10 +24,12 @@ export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: str
     .where((eb) =>
       eb.or([eb("status", "in", [...QUEUE_PREPARING_STATUSES, "ready"]), eb.and([eb("status", "=", "completed"), eb("completed_at", ">", since)])]),
     )
-    .orderBy("placed_at", "asc")
-    .limit(ROWS_MAX)
+    // Newest first, so a store with more open orders than fits drops the oldest, never the number that just turned ready; shown oldest first.
+    .orderBy("placed_at", "desc")
+    .orderBy("id", "desc")
+    .limit(limit)
     .execute();
-  return rows.map((row) => queueEntry({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status }));
+  return rows.reverse().map((row) => queueEntry({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status }));
 }
 
 /** The store a screen shows, by its code, within an active merchant. */
