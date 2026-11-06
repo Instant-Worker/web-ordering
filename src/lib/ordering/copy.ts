@@ -131,6 +131,21 @@ const id = {
   optionFewer: (option: string) => `Kurangi ${option}`,
   optionMore: (option: string) => `Tambah ${option}`,
   optionCount: (count: number, option: string) => `${option} ${count}×`,
+  /* UI v2 customization (ORD2-12d). */
+  /** The count under a group that takes several: units picked of the most it takes. */
+  pickedOf: (count: number, max: number) => `Terpilih ${count} dari ${max}`,
+  /** The add button while a group still needs picks, so the reason is on the button. */
+  pickMoreIn: (need: number, group: string) => `Pilih ${need} lagi di ${group}`,
+  /** The step header; the sheet is step 1. */
+  stepOf: (n: number, total: number) => `Langkah ${n} dari ${total}`,
+  stepBack: "Kembali",
+  /** The row that opens the choices of a picked option as a step of its own. */
+  stepOpen: "Atur pilihan",
+  stepOpenFor: (option: string) => `Atur pilihan untuk ${option}`,
+  /** Names the trail of picks above a step, such as "Nasi Goreng, Ayam, Level pedas". */
+  stepTrail: "Pilihan sejauh ini",
+  /** A required group below the row is still empty. */
+  stepNeeded: "Belum lengkap",
   /** A saved cart line whose choices no longer fit the menu, dropped when the page loads (#525 QA N3). */
   choicesChanged: (dishes: readonly string[]) =>
     `Pilihan untuk ${new Intl.ListFormat("id", { type: "conjunction" }).format([...new Set(dishes)])} berubah di menu, jadi dikeluarkan dari keranjang. Silakan tambahkan lagi.`,
@@ -755,6 +770,14 @@ const en: OrderingCopy = {
   optionFewer: (option) => `Fewer ${option}`,
   optionMore: (option) => `More ${option}`,
   optionCount: (count, option) => `${option} ${count}×`,
+  pickedOf: (count, max) => `Selected ${count} of ${max}`,
+  pickMoreIn: (need, group) => `Choose ${need} more in ${group}`,
+  stepOf: (n, total) => `Step ${n} of ${total}`,
+  stepBack: "Back",
+  stepOpen: "Choose options",
+  stepOpenFor: (option) => `Choose options for ${option}`,
+  stepTrail: "Your choices so far",
+  stepNeeded: "Not complete",
   choicesChanged: (dishes) =>
     `The choices for ${new Intl.ListFormat("en", { type: "conjunction" }).format([...new Set(dishes)])} changed on the menu, so we took them out of your cart. Please add them again.`,
   noteLabel: "Note for the kitchen",

@@ -76,9 +76,12 @@ function Group({
       tabIndex={-1}
       aria-describedby={errors[key] ? errorId : undefined}
     >
+      <legend className="sr-only">{group.name}</legend>
       <div className="modifier-group__heading">
         <div>
-          <legend>{group.name}</legend>
+          <span className="modifier-group__title" aria-hidden="true">
+            {group.name}
+          </span>
           <p>{group.helperText || guestRuleHint(group.minSelections, group.maxSelections, copy)}</p>
         </div>
         {group.minSelections > 0 ? (
