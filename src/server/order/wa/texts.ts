@@ -49,6 +49,9 @@ export interface TextVars {
   changes?: { name: string; was: number; now: number }[];
   /** Whether the order being cancelled had a payment link. */
   link?: boolean;
+  /** What the guest asked for that could not be placed (as the guest wrote it), and whether the lines read so far stand in a summary above. */
+  names?: string[];
+  partial?: boolean;
 }
 
 export type TextKey =
@@ -79,7 +82,9 @@ export type TextKey =
   | "modelgagal"
   | "manipulasi"
   | "luar"
-  | "bahasalain";
+  | "bahasalain"
+  | "tidakdikenal"
+  | "jumlahbesar";
 
 const lines = (...parts: (string | false | null | undefined)[]) => parts.filter((p): p is string => typeof p === "string").join("\n");
 const hon = (tone: Tone, name?: string | null) => (tone === "santai" ? (name ? `Kak ${name}` : "Kak") : tone === "formal" ? (name ? `Bapak/Ibu ${name}` : "Bapak/Ibu") : (name ?? ""));
@@ -89,6 +94,7 @@ const way = (tone: Tone, channel: TextVars["channel"]) =>
   channel === "dine_in" ? (tone === "english" ? "dine-in" : "makan di tempat") : tone === "santai" ? "ambil sendiri" : tone === "formal" ? "diambil sendiri" : "pickup";
 const orderLine = (l: SummaryLine) => `${l.qty}x ${l.name}${l.options.length ? ` (${l.options.join(", ")})` : ""} ${waRupiah(l.lineTotal)}`;
 const menuTail = (v: TextVars) => (v.menuUrl ? ` Menu lengkap: ${v.menuUrl}` : "");
+const quoted = (names: readonly string[] | undefined) => (names ?? []).map((name) => `"${name}"`).join(", ");
 const menuOrder = (tone: Tone, v: TextVars) => (v.menuUrl ? (tone === "english" ? ` You can also order at ${v.menuUrl}` : ` ${tone === "formal" ? "Anda juga dapat memesan melalui" : "Kakak juga bisa pesan lewat"} ${v.menuUrl}`) : "");
 
 type Maker = (v: TextVars) => string;
@@ -233,6 +239,17 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: (v) => lines("Maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
     formal: (v) => lines("Mohon maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
     english: (v) => lines("Maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
+  },
+  // Not on the design board yet (ADR-106): an engineering text until the board writes these two.
+  tidakdikenal: {
+    santai: (v) => (v.partial ? `Yang ini belum masuk ke pesanan di atas, Kak: ${quoted(v.names)}. Aku tidak menemukannya di menu. Tulis nama menunya untuk menambah, balas *BENAR* kalau lanjut tanpa itu, atau *GANTI* untuk mulai ulang.` : `Maaf Kak, aku belum menemukan ${quoted(v.names)} di menu. Tulis nama menunya sesuai menu ya, atau balas *STAF*.`),
+    formal: (v) => (v.partial ? `Bagian ini belum masuk ke pesanan di atas: ${quoted(v.names)}. Kami tidak menemukannya di menu. Silakan tulis nama menunya untuk menambah, balas *BENAR* untuk melanjutkan tanpa itu, atau *GANTI* untuk mengulang.` : `Mohon maaf, kami belum menemukan ${quoted(v.names)} di menu. Silakan tulis nama menunya sesuai menu, atau balas *STAF*.`),
+    english: (v) => (v.partial ? `This is not in the order above: ${quoted(v.names)}. I could not find it on the menu. Write the menu name to add it, reply *BENAR* or *CONFIRM* to go on without it, or *GANTI* or *CHANGE* to start over.` : `Sorry, I could not find ${quoted(v.names)} on the menu. Please write the name as on the menu, or reply *STAF* or *STAFF*.`),
+  },
+  jumlahbesar: {
+    santai: (v) => `Pesan lewat chat maksimal ${v.max} per menu, Kak. Untuk jumlah lebih banyak, staf ${v.branch} yang bantu. Mohon tunggu sebentar ya.`,
+    formal: (v) => `Pemesanan melalui chat maksimal ${v.max} per menu. Untuk jumlah lebih banyak, staf ${v.branch} akan membantu. Mohon menunggu sebentar.`,
+    english: (v) => `Chat orders take up to ${v.max} of one item. For more, the staff at ${v.branch} will help. Please wait a moment.`,
   },
 };
 

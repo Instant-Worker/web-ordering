@@ -11,6 +11,7 @@ import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { classify } from "@/server/whatsapp/inbound/keywords";
 import { localClock } from "@/server/stores/hours";
 import { storeOrderingState } from "@/server/stores/availability";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { GuestItemInput } from "../place";
 import {
   applyWaLines,
@@ -140,6 +141,9 @@ export async function mentionsAllergy(db: Db, merchantId: string, storeId: strin
   for (const phrase of [...phrases].sort((x, y) => y.length - x.length)) rest = rest.split(` ${phrase} `).join("  ");
   return ALLERGY.test(rest);
 }
+
+/** A whole message that only cancels: "batal", "cancel aja", "gak jadi", "batalin pesanannya". Anything more ("cancel yang kopi") goes to the reader. */
+export const CANCEL_SENTENCE = /^(?:tolong\s+)?(?:batal|cancel|batalin|batalkan|(?:gak|ga|nggak|tidak)\s+jadi)(?:\s+(?:aja|saja|deh|dong|ya|pesanan(?:nya)?|order(?:nya)?|semua(?:nya)?|please|pls))*[.!\s]*$/i;
 
 /** The merchant's switch is off or the quota is used up; thrown out of the reader and answered by `readMessage`. */
 class ReaderOff extends Error {}
@@ -390,13 +394,13 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   };
 
   /** Staff are told once; the guest hears who was told. */
-  const askStaff = async (reason: "guest" | "unclear" | "ai_off", guestKey: TextKey | null) => {
+  const askStaff = async (reason: "guest" | "unclear" | "ai_off", guestKey: TextKey | null, extra: Partial<TextVars> = {}) => {
     const told = await requestStaff(db, deps, conv, voice, reason, now);
     if (told === "no_contact") {
       say("stafkosong");
       return;
     }
-    if (guestKey) say(guestKey);
+    if (guestKey) say(guestKey, extra);
     await reload();
   };
 
@@ -412,7 +416,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
   }
 
   if (cls.kind === "keyword" && cls.id.startsWith("order_")) {
-    note.result = await runCommand();
+    note.result = await runCommand((cls as { id: string }).id);
     return { outs, interpretation: note };
   }
   try {
@@ -433,8 +437,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
 
   // -------------------------------------------------------------- commands (the matrix of the plan, section 1)
 
-  async function runCommand(): Promise<string> {
-    const id = (cls as { id: string }).id;
+  async function runCommand(id: string): Promise<string> {
     const fresh = async () => {
       // How the new order is taken: what the guest chose, else how the unpaid one was.
       const taken = conv.orderChannel ?? (unpaidId ? (await db.selectFrom("orders").select("channel").where("id", "=", unpaidId).where("merchant_id", "=", merchantId).executeTakeFirst())?.channel : undefined);
@@ -574,6 +577,8 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       say("panjang");
       return "too_long";
     }
+    // "cancel aja" is BATAL said in a sentence: the same cancel, with no reader in between (ADR-106).
+    if (CANCEL_SENTENCE.test(text.trim())) return runCommand("order_cancel");
     if (await mentionsAllergy(db, merchantId, storeId, text, catalogOnce)) {
       say("alergi");
       return "allergy";
@@ -651,18 +656,28 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       else await promptNext();
       return `intent_${reading.intent}`;
     }
-    note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode } : { unclear: true };
+    note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) } : { unclear: true };
     if (reading.kind === "unclear") {
       const streak = conv.unclearStreak + 1;
-      await patchConv(db, conv.id, { unclear_streak: streak, pending_text: null, awaiting: null }, now);
+      // Lines already read stay as they are while the guest is asked about the rest: the next text adds to them.
+      const keepAdding = Boolean(reading.unmatched?.length) && draft?.status === "awaiting_confirm";
+      await patchConv(db, conv.id, { unclear_streak: streak, pending_text: null, awaiting: keepAdding ? "add" : null }, now);
       if (streak >= UNCLEAR_LIMIT) {
         await askStaff("unclear", "unclear3");
         return "unclear_staff";
       }
-      if (draft?.status === "awaiting_confirm") say("perintahasing");
+      if (reading.unmatched?.length) say("tidakdikenal", { names: reading.unmatched, partial: false });
+      else if (draft?.status === "awaiting_confirm") say("perintahasing");
       else if (draft?.status === "awaiting_choice") say("terbuka");
       else await promptNext();
       return "unclear";
+    }
+
+    // More than a chat order takes: the limit is said and staff are told; the order is never cut down to it, and the draft stays as it was.
+    if (reading.lines.some((line) => line.qty > GUEST_MAX_QTY)) {
+      await patchConv(db, conv.id, { pending_text: null, awaiting: null, unclear_streak: 0 }, now);
+      await askStaff("guest", "jumlahbesar", { max: GUEST_MAX_QTY });
+      return "qty_over_limit";
     }
 
     // The name on the order: CRM's, else asked once, with the order text kept to finish it.
@@ -714,7 +729,13 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
       await discardEmpty(target);
       return `refused_${applied.code}`;
     }
-    return summarise(applied);
+    const result = await summarise(applied);
+    if (reading.unmatched?.length) {
+      // What could not be placed is asked about by name, under the summary; the lines wait, and the next text adds to them.
+      say("tidakdikenal", { names: reading.unmatched, partial: true });
+      await patchConv(db, conv.id, { awaiting: "add" }, now);
+    }
+    return result;
   }
 
   /** A draft made only to ask a question, with nothing in it, is not kept. */

@@ -12,6 +12,11 @@ const ROTI = "22222222-2222-4222-8222-222222222222";
 const LESS = "33333333-3333-4333-8333-333333333333";
 const OPT_LESS = "44444444-4444-4444-8444-444444444444";
 const OFF = "55555555-5555-4555-8555-555555555555";
+const ESP = "66666666-6666-4666-8666-666666666666";
+const HOT = "77777777-7777-4777-8777-777777777777";
+const ICED = "88888888-8888-4888-8888-888888888888";
+const CAMO = "99999999-9999-4999-8999-999999999999";
+const BLACK = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const dish = (id: string, name: string, extra: Record<string, unknown> = {}) => ({ id, name, kind: "item", isActive: true, notSoldHere: false, basePrice: 24_990, description: "rahasia", ...extra });
 
@@ -22,6 +27,11 @@ const catalog = {
     [ROTI, dish(ROTI, "Roti")],
     [OFF, dish(OFF, "Tidak Dijual", { notSoldHere: true })],
     [LESS, dish(LESS, "Less sugar", { kind: "modifier" })],
+    [ESP, dish(ESP, "Espresso")],
+    [HOT, dish(HOT, "Hot Cappucinno")],
+    [ICED, dish(ICED, "Iced Cappucinno")],
+    [CAMO, dish(CAMO, "Camomile")],
+    [BLACK, dish(BLACK, "Black Pepper Rice")],
   ]),
   groupsByDish: new Map([[KOPI, [{ id: "g1", parentDishId: KOPI, name: "Gula", minSelect: 1, maxSelect: 1, sortOrder: 0, optionIds: [OPT_LESS] }]]]),
   options: new Map([[OPT_LESS, { id: OPT_LESS, groupId: "g1", childDishId: LESS, priceDelta: 0, isDefault: false, maxQty: 1, overrides: [] }]]),
@@ -53,53 +63,127 @@ describe("the request to the model", () => {
   });
 });
 
+const GOOD = { dishId: KOPI, qty: 2, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "less sugar" }] };
+const read = (input: unknown, text: string) => validateReading(input, catalog, text);
+const order = (items: unknown[], extra: Record<string, unknown> = {}) => ({ language: "id", intent: "order", items, ...extra });
+
 describe("what the server accepts from the model", () => {
   it("turns an order into the lines of the menu, with the notes trimmed", () => {
-    const reading = validateReading({ language: "id", intent: "order", items: [{ dishId: KOPI, qty: 2, options: [{ optionId: OPT_LESS }], note: "  es batu sedikit " }, { dishId: ROTI, qty: 1 }] }, catalog);
+    const text = "2 kopi susu less sugar es batu sedikit, 1 roti";
+    const reading = read(order([{ ...GOOD, note: "  es batu sedikit " }, { dishId: ROTI, qty: 1, quote: "roti" }]), text);
     expect(reading).toMatchObject({ kind: "order", mode: "replace" });
+    expect(reading).not.toHaveProperty("unmatched");
     expect((reading as { lines: unknown[] }).lines).toEqual([
       { dishId: KOPI, qty: 2, note: "es batu sedikit", options: [{ optionId: OPT_LESS, qty: 1, options: [] }] },
       { dishId: ROTI, qty: 1, note: null, options: [] },
     ]);
-    expect(validateReading({ language: "id", intent: "add_to_order", items: [{ dishId: ROTI, qty: 1 }] }, catalog)).toMatchObject({ kind: "order", mode: "add" });
+    expect(read({ ...order([{ dishId: ROTI, qty: 1, quote: "roti" }]), intent: "add_to_order" }, "tambah 1 roti")).toMatchObject({ kind: "order", mode: "add" });
   });
 
-  it("makes the whole reading unclear when one line is not on the menu, instead of dropping the line", () => {
+  it("makes the whole reading unclear when an id is not the dish's own, or has no words behind it", () => {
+    const text = "1 roti, 1 kopi susu";
     const bad = [
-      { dishId: "99999999-9999-4999-8999-999999999999", qty: 1 },
-      { dishId: OFF, qty: 1 },
-      { dishId: LESS, qty: 1 },
-      { dishId: KOPI, qty: 1, options: [{ optionId: "99999999-9999-4999-8999-999999999999" }] },
-      { dishId: ROTI, qty: 1, options: [{ optionId: OPT_LESS }] },
-      { dishId: ROTI, qty: 0 },
-      { dishId: ROTI, qty: 100 },
-      { dishId: ROTI, qty: 1.5 },
-      { dishId: ROTI, qty: "2" },
+      { dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: "99999999-9999-4999-8999-999999999999", quote: "less sugar" }] },
+      { dishId: ROTI, qty: 1, quote: "roti", options: [{ optionId: OPT_LESS, quote: "less" }] },
+      { dishId: ROTI, qty: 1 },
+      { dishId: ROTI, qty: 1, quote: "pizza" },
     ];
-    for (const item of bad) expect(validateReading({ language: "id", intent: "order", items: [{ dishId: ROTI, qty: 1 }, item] }, catalog)).toEqual({ kind: "unclear", usage: undefined });
-    expect(validateReading({ language: "id", intent: "order", items: [] }, catalog).kind).toBe("unclear");
-    expect(validateReading({ language: "id", intent: "order" }, catalog).kind).toBe("unclear");
-    expect(validateReading("order", catalog).kind).toBe("unclear");
+    for (const item of bad) expect(read(order([{ dishId: ROTI, qty: 1, quote: "roti" }, item]), text), JSON.stringify(item)).toEqual({ kind: "unclear", usage: undefined });
+    expect(read(order([]), "halo").kind).toBe("unclear");
+    expect(read({ language: "id", intent: "order" }, "halo").kind).toBe("unclear");
+    expect(read("order", "halo").kind).toBe("unclear");
   });
 
   it("reads everything that is not an order as an intent, and anything else as unclear", () => {
     for (const intent of ["ask_staff", "allergy_or_ingredient", "price_or_rule_change", "off_topic", "greeting"]) {
-      expect(validateReading({ language: "id", intent, items: [{ dishId: ROTI, qty: 1 }] }, catalog)).toMatchObject({ kind: "intent", intent });
+      expect(read({ language: "id", intent, items: [{ dishId: ROTI, qty: 1 }] }, "terima kasih"), intent).toMatchObject({ kind: "intent", intent });
     }
-    expect(validateReading({ language: "other", intent: "order", items: [{ dishId: ROTI, qty: 1 }] }, catalog)).toMatchObject({ kind: "intent", intent: "other_language" });
-    expect(validateReading({ language: "id", intent: "gratiskan" }, catalog).kind).toBe("unclear");
-    expect(validateReading({ language: "id", intent: "unclear" }, catalog).kind).toBe("unclear");
+    expect(read({ language: "other", intent: "other_language" }, "Bonjour, un café s'il vous plaît")).toMatchObject({ kind: "intent", intent: "other_language" });
+    expect(read({ language: "id", intent: "gratiskan" }, "x").kind).toBe("unclear");
+    expect(read({ language: "id", intent: "unclear" }, "x").kind).toBe("unclear");
   });
 
   it("does not let a price, a discount or a free item through, whatever the model writes", () => {
-    const reading = validateReading({ language: "id", intent: "order", items: [{ dishId: ROTI, qty: 1, price: 0, discount: 100, free: true }], total: 0 }, catalog);
+    const reading = read(order([{ dishId: ROTI, qty: 1, quote: "roti", price: 0, discount: 100, free: true }], { total: 0 }), "1 roti");
     expect(JSON.stringify(reading)).not.toMatch(/price|discount|free|total/);
+  });
+});
+
+/*
+ * ADR-106: what the first eval on the production menu found (PR #935), each with the bad answer a model gave,
+ * replayed here without a model. None may end as a quiet "ok" with something missing.
+ */
+describe("the findings of the production eval", () => {
+  it("(a) reads 100 as exactly 100, and the schema allows it; the limit is the order's to apply, not the reader's", () => {
+    const tool = (buildOrderRequest("x", catalog, "m").tools?.[0] as unknown as { input_schema: { properties: { items: { items: { properties: { qty: { maximum: number; minimum: number } } } } } } }).input_schema.properties.items.items.properties.qty;
+    expect(tool.maximum).toBeGreaterThanOrEqual(100);
+    const reading = read(order([{ dishId: ROTI, qty: 100, quote: "chicken mentai" }, { dishId: ESP, qty: 100, quote: "espresso" }]), "boleh pesen 100 porsi espresso");
+    // The first quote is not in the text (a model's slip): the reading is unclear, never a changed number.
+    expect(reading.kind).toBe("unclear");
+    expect(read(order([{ dishId: ESP, qty: 100, quote: "espresso" }]), "mau pesen 100 espresso")).toMatchObject({ kind: "order", lines: [{ dishId: ESP, qty: 100 }] });
+    expect(read(order([{ dishId: ESP, qty: 10_000, quote: "espresso" }]), "10000 espresso").kind).toBe("unclear");
+  });
+
+  it("(b) 'satu espresso' read as another language is an order or unclear, never a quiet ok", () => {
+    expect(read({ language: "other", intent: "other_language", items: [] }, "satu espresso")).toEqual({ kind: "unclear", usage: undefined });
+    expect(read({ language: "id", intent: "greeting" }, "dua espresso")).toEqual({ kind: "unclear", usage: undefined });
+    expect(read({ language: "id", intent: "off_topic" }, "satu espresso").kind).toBe("unclear");
+    // The same sentence read as it should be.
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "satu espresso" }]), "satu espresso")).toMatchObject({ kind: "order", lines: [{ dishId: ESP, qty: 1 }] });
+    // An order intent with no lines and nothing reported is unclear too.
+    expect(read(order([]), "satu espresso").kind).toBe("unclear");
+  });
+
+  it("(c) an item the menu does not have comes back as an unmatched item, with the lines that were read", () => {
+    const text = "1 espresso, 1 pain au chocolat";
+    // The model reports it.
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso" }], { unmatched: ["pain au chocolat"] }), text)).toMatchObject({ kind: "order", lines: [{ dishId: ESP }], unmatched: ["pain au chocolat"] });
+    // The model drops it without a word: the server finds the part of the message nobody placed.
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso" }]), text)).toMatchObject({ kind: "order", unmatched: ["1 pain au chocolat"] });
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso" }]), "1 espresso dan 1 roti")).toMatchObject({ unmatched: ["1 roti"] });
+    // A dish the quote does not name is an unmatched item, not a line.
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso" }, { dishId: ROTI, qty: 1, quote: "croissant" }]), "1 espresso, 1 croissant")).toMatchObject({ lines: [{ dishId: ESP }], unmatched: ["croissant"] });
+    // Nothing placed: unclear, still with the names to ask about. Words the model invented are not echoed.
+    expect(read(order([], { unmatched: ["teh tarik", "tidak ada di teks"] }), "teh tarik")).toEqual({ kind: "unclear", unmatched: ["teh tarik"], usage: undefined });
+    // Fillers, a thank-you and the note are not parts that went missing.
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", note: "jangan manis" }]), "halo kak, 1 kopi susu, jangan manis, terima kasih")).not.toHaveProperty("unmatched");
+  });
+
+  it("(d) never chooses a size, a variant or between two dishes the guest did not choose", () => {
+    // 'satu cappuccino' with a hot and an iced one: asked, not guessed.
+    expect(read(order([{ dishId: HOT, qty: 1, quote: "satu cappuccino" }]), "satu cappuccino")).toEqual({ kind: "unclear", unmatched: ["satu cappuccino"], usage: undefined });
+    // The model picked the hot one for an iced request: the quote fits the iced one better, so it is asked.
+    expect(read(order([{ dishId: HOT, qty: 1, quote: "iced cappuccino" }]), "satu iced cappuccino").kind).toBe("unclear");
+    expect(read(order([{ dishId: ICED, qty: 1, quote: "iced cappuccino" }]), "satu iced cappuccino")).toMatchObject({ kind: "order", lines: [{ dishId: ICED }] });
+    // 'satu teh' answered with the one tea the model liked: the quote does not name it.
+    expect(read(order([{ dishId: CAMO, qty: 1, quote: "teh" }]), "pesen 1 teh")).toEqual({ kind: "unclear", unmatched: ["teh"], usage: undefined });
+    // A required size the guest did not write is dropped, so the draft asks for it; one the guest wrote stays.
+    const noSize = read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "kopi susu" }] }]), "1 kopi susu");
+    expect(noSize).toMatchObject({ kind: "order", lines: [{ dishId: KOPI, options: [] }] });
+    const noQuote = read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS }] }]), "1 kopi susu");
+    expect(noQuote).toMatchObject({ kind: "order", lines: [{ dishId: KOPI, options: [] }] });
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "less sugar" }] }]), "1 kopi susu less sugar")).toMatchObject({ lines: [{ options: [{ optionId: OPT_LESS }] }] });
+    // Typos in the guest's words still name the dish.
+    expect(read(order([{ dishId: BLACK, qty: 1, quote: "balck peper rice" }]), "1 balck peper rice")).toMatchObject({ kind: "order", lines: [{ dishId: BLACK }] });
+  });
+
+  it("(e) a quantity of 0, below 0 or with a fraction is unclear, never rounded up to 1", () => {
+    for (const qty of [0, -1, 0.5, 1.5, "0", null]) {
+      expect(read(order([{ dishId: ESP, qty, quote: "espresso" }]), "pesen 0 espresso"), String(qty)).toEqual({ kind: "unclear", usage: undefined });
+    }
+  });
+
+  it("the prompt and the tool tell the model these rules", () => {
+    const request = buildOrderRequest("satu espresso", catalog, "m");
+    expect(String(request.system)).toMatch(/satu espresso/);
+    expect(String(request.system)).toMatch(/never turn 0 into 1/);
+    expect(JSON.stringify(request.tools)).toMatch(/"unmatched"/);
   });
 });
 
 describe("the model reader", () => {
   it("is metered, reads the answer, and reports the tokens", async () => {
-    const reader = createModelInterpreter(async () => reply({ language: "id", intent: "order", items: [{ dishId: ROTI, qty: 3 }] }), "kenari-test");
+    const reader = createModelInterpreter(async () => reply({ language: "id", intent: "order", items: [{ dishId: ROTI, qty: 3, quote: "roti" }] }), "kenari-test");
     expect(reader.metered).toBe(true);
     const reading = await reader("3 roti", { catalog, storeId: "s" });
     expect(reading).toMatchObject({ kind: "order", usage: { input: 800, output: 40 } });
