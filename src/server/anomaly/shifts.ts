@@ -940,8 +940,6 @@ export async function shiftAnomalyDetail(db: Kysely<DB>, scope: AnomalyScope, sh
   };
 }
 
-export type ShiftAnomalyDetail = NonNullable<Awaited<ReturnType<typeof shiftAnomalyDetail>>>;
-
 export interface LabelActor extends AnomalyScope {
   membershipId: string | null;
   /** `staff.manage`: the owner-level permission. */

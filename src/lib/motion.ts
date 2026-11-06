@@ -76,8 +76,6 @@ export function springEasing({ stiffness, damping, mass, duration }: { stiffness
 
 export const gallerySpringEasing = springEasing(gallerySpring);
 
-export type MotionDuration = keyof typeof motionDuration;
-
 /** True on the server and when the visitor asked for less motion, so callers skip the animation. */
 export function prefersReducedMotion() {
   return typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
