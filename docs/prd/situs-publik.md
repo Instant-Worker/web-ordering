@@ -1,0 +1,38 @@
+# PRD Situs publik Servana
+
+Landing page `/` dan halaman produk untuk calon client restoran dan UMKM.
+
+## 1. Ringkasan
+
+Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, bukan membuatnya ulang: beranda kini memuat kekuatan yang sudah jalan, yang akan hadir, komparasi jenis alat, dan harga "Segera hadir".
+
+## 6. Matriks progres
+
+### SITE-02. Redesain landing: kekuatan, roadmap, komparasi, harga (#953)
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Desain disetujui owner 6 Nov 2026; PR ada di #953 (lihat PR yang menutupnya) |
+| Progres kode | Berjalan | `src/lib/marketing/content.ts`, `src/components/marketing/HomePage.tsx`, `src/app/marketing.css` |
+| Unit test | Selesai | `tests/marketing-site.test.ts` (tanpa kalimat berulang, kolom komparasi sejajar ID dan EN, WhatsApp dan Email tersedia) |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | Cek HP 390 px, gulir, transisi |
+| Desain (Figcraft) | Sebagian | Papan Figcraft belum digambar (butuh kunci server). Tautan hanya-lihat: `{{FIG:Landing}}` (penanda; nilainya di `/mnt/project-files/servana-design/figcraft-tautan.md` setelah papan dibuat). Tangkapan layar draf: `/mnt/project-files/servana-landing/` |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Berkas ini, `/mnt/project-files/servana-landing/rancangan-landing-v2.md` |
+
+**Keputusan produk (owner, 6 Nov 2026).** Landing memuat yang sudah ada dan yang akan ada, dengan label jelas "Tersedia" dan "Segera". Ada komparasi dengan alat lain. Harga ditulis "Segera hadir", tanpa angka.
+
+**Komparasi.** Dibuat per jenis alat (aplikasi kasir umum, aplikasi QR order saja), tanpa merek dan tanpa angka harga. Sel "tergantung produk" sengaja netral. Kolom Servana hanya memuat fitur yang berjalan per 6 Nov 2026; bayar online dan order lewat chat WhatsApp ditulis Segera. Sumber kategori (dibaca 6 Nov 2026, cek ulang sebelum rilis): isellercommerce.com/online-ordering (QR table), help.kasirpintar.co.id (QR Order dan QR Meja), olsera.com/en/pos/restoran (QRIS). Harga dari blog pihak ketiga (HitPay) tidak dipakai karena tidak seragam.
+
+**Risiko.** Kolom penyedia lain bisa kedaluwarsa; catatan di halaman menyebut tanggal. Isi roadmap berasal dari ORD2-01 sampai ORD2-11 dan Kiosk; bila prioritas berubah, ubah `roadmapSoon`.
+
+**Pertanyaan terbuka.** Apakah merek boleh disebut di komparasi (default: tidak). Papan Figcraft.
+
+**Pemilik.** Engineering, PM ordering.
+
+## Riwayat
+
+| Tanggal | Perubahan | Oleh |
+| --- | --- | --- |
+| 6 Nov | SITE-02 dibuat | Claude |
