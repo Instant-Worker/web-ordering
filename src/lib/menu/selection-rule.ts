@@ -95,7 +95,7 @@ export interface PricedGroup {
   minSelect: number;
   maxSelect: number;
   /** `maxQty` is how many times one portion may take the option; absent means once (#447). */
-  options: { priceDelta: number; maxQty?: number }[];
+  options: { priceDelta: number; maxQty?: number; /** A switched-off option never reaches the guest; absent counts as on. */ isActive?: boolean }[];
 }
 
 /**
@@ -109,7 +109,7 @@ export function priceRange(basePrice: number, groups: readonly PricedGroup[]): {
   let min = basePrice;
   let max = basePrice;
   for (const group of groups) {
-    const deltas = group.options.flatMap((o) => Array.from({ length: Math.min(GUEST_OPTION_QTY_MAX, Math.max(1, o.maxQty ?? 1)) }, () => o.priceDelta));
+    const deltas = group.options.filter((o) => o.isActive !== false).flatMap((o) => Array.from({ length: Math.min(GUEST_OPTION_QTY_MAX, Math.max(1, o.maxQty ?? 1)) }, () => o.priceDelta));
     const take = Math.min(group.maxSelect, deltas.length);
     const must = Math.min(group.minSelect, take);
     const low = [...deltas].sort((a, b) => a - b);
