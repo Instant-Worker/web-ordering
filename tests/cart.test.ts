@@ -7,9 +7,10 @@ import {
   resolveSelectedModifierOptions,
   validateModifierSelections,
   repriceCartLines,
+  setLineChoices,
   setLineNote,
 } from "@/lib/ordering/cart";
-import type { CartLine, MenuItem } from "@/types/ordering";
+import type { CartLine, MenuItem, SelectedModifierOption } from "@/types/ordering";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 
 const configurableMenuItem: MenuItem = {
@@ -146,5 +147,34 @@ describe("changing a line's note from the cart (#367)", () => {
     const lines = [base];
     expect(setLineNote(lines, "zzz", "x")).toBe(lines);
     expect(setLineNote(lines, "a", "Tidak pedas ")).toBe(lines);
+  });
+});
+
+describe("changing a line's choices from the cart (UI v2, ORD2-12e)", () => {
+  const pick = (id: string, extra: Partial<SelectedModifierOption> = {}): SelectedModifierOption => ({
+    modifierGroupId: "g", modifierGroupName: "Base", modifierOptionId: id, modifierOptionName: id, priceDeltaRupiah: 0, ...extra,
+  });
+  const line = (id: string, selected: SelectedModifierOption[], quantity = 1): CartLine => ({
+    id, tenantId: configurableMenuItem.tenantId, menuSnapshotId: nostroFixtureMenu.id, menuItemId: configurableMenuItem.id,
+    menuItemName: configurableMenuItem.name, basePriceRupiah: configurableMenuItem.priceRupiah, quantity, selectedModifierOptions: selected, note: "",
+  });
+
+  it("replaces the choices and keeps quantity, note and the other lines", () => {
+    const a = { ...line("a", [pick("test-a")], 2), note: "Tanpa es" };
+    const other = line("b", [pick("test-b")]);
+    const result = setLineChoices([a, other], "a", [pick("test-b", { quantity: 2 })]);
+    expect(result).toEqual([{ ...a, selectedModifierOptions: [pick("test-b", { quantity: 2 })] }, other]);
+  });
+
+  it("makes one line of two that become the same, keeping the dish's quantity", () => {
+    const a = line("a", [pick("test-a")], 2);
+    const b = line("b", [pick("test-b")], 3);
+    expect(setLineChoices([a, b], "a", [pick("test-b")])).toEqual([{ ...b, quantity: 5 }]);
+  });
+
+  it("changes nothing for an unknown line or the same choices", () => {
+    const lines = [line("a", [pick("test-a")])];
+    expect(setLineChoices(lines, "zzz", [])).toBe(lines);
+    expect(setLineChoices(lines, "a", [pick("test-a")])).toBe(lines);
   });
 });

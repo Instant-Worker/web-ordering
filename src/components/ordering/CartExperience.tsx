@@ -1,14 +1,16 @@
 "use client";
 
-import { AlertCircle, ArrowLeft, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
-import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin } from "@/lib/ordering/cart";
+import { AlertCircle, ArrowLeft, ListChecks, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin, selectionsOfLine } from "@/lib/ordering/cart";
+import { firstShortfall } from "@/lib/ordering/customization-v2";
 import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
 import { cartSignature, requestQuote } from "@/lib/ordering/guest-order";
 import { track } from "@/lib/telemetry/browser";
-import { motionDuration } from "@/lib/motion";
+import { motionDuration, motionV2 } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
+import { CartChoicesV2 } from "./CartChoicesV2";
 import { ItemSheet } from "./ItemSheet";
 import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
@@ -21,8 +23,13 @@ import { useMotionRouter } from "./RouteTransition";
 
 export function CartExperience() {
   const router = useMotionRouter();
-  const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
+  const { tenant, menu, cart, copy, entry, uiVersion, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
+  // UI v2 (ORD2-12e): the cart line whose choices the guest is changing, in the same sheet the dish opened in.
+  const v2 = uiVersion === "v2";
+  const [editing, setEditing] = useState<{ line: CartLine; item: MenuItem } | null>(null);
+  // Where focus goes when the sheet closes: the saved line, or the twin it merged into, whose button the opener is not (#905 review).
+  const editFocusId = useRef<string | null>(null);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
   // The line whose note is open for editing, and what the guest has typed so far (#367).
   const [noteEdit, setNoteEdit] = useState<{ lineId: string; text: string } | null>(null);
@@ -50,7 +57,7 @@ export function CartExperience() {
     window.setTimeout(() => {
       updateLineQuantity(lineId, 0);
       setRemovingIds((ids) => ids.filter((id) => id !== lineId));
-    }, motionDuration.base);
+    }, v2 ? motionV2.quick : motionDuration.base);
   }
   const { quote: promoQuote, unitPrices } = useCartQuote();
   // The server's price for each line once its quote differs from what the cart holds, e.g. back from
@@ -98,6 +105,9 @@ export function CartExperience() {
             <div className="cart-lines">
               {cart.lines.map((line, index) => {
                 const menuItem = menu.menuItems.find((item) => item.id === line.menuItemId);
+                // What a group in this line still needs, e.g. when the menu changed under a saved cart.
+                const missing = v2 && menuItem ? firstShortfall(menuItem.modifierGroups, selectionsOfLine(line.selectedModifierOptions)) : null;
+                const editable = v2 && menuItem !== undefined && menuItem.available && menuItem.modifierGroups.length > 0;
                 return (
                   <article
                     className={removingIds.includes(line.id) ? "cart-line cart-line--removing" : "cart-line"}
@@ -108,10 +118,31 @@ export function CartExperience() {
                     <div className="cart-line__top">
                       <div>
                         <h3>{line.menuItemName}</h3>
-                        <PickedOptions options={line.selectedModifierOptions} empty={copy.noChoices} as="p" />
+                        {v2 ? <CartChoicesV2 options={line.selectedModifierOptions} empty={copy.noChoices} /> : <PickedOptions options={line.selectedModifierOptions} empty={copy.noChoices} as="p" />}
+                        {missing ? (
+                          <p className="v2-cart-line__missing" role="status">
+                            <span className="status-chip">{copy.stepNeeded}</span>
+                            {copy.pickMoreIn(missing.need, missing.group.name)}
+                          </p>
+                        ) : null}
                       </div>
                       {menuItem?.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
                     </div>
+                    {editable ? (
+                      <button
+                        className={missing ? "v2-cart-line__edit v2-cart-line__edit--needed" : "v2-cart-line__edit"}
+                        id={`edit-choices-${line.id}`}
+                        type="button"
+                        aria-label={copy.editChoicesFor(line.menuItemName)}
+                        onClick={() => {
+                          editFocusId.current = line.id;
+                          setEditing({ line, item: menuItem });
+                        }}
+                      >
+                        <ListChecks size={15} aria-hidden="true" />
+                        {copy.editChoices}
+                      </button>
+                    ) : null}
                     {noteEdit?.lineId === line.id ? (
                       <div className="cart-line__note-editor">
                         <NoteField
@@ -263,6 +294,13 @@ export function CartExperience() {
         </>
       ) : null}
 
+      {editing && menu ? <ItemSheet key={editing.line.id} menu={menu} item={editing.item} editLine={editing.line}
+          onChoicesSaved={(lineId) => (editFocusId.current = lineId)}
+          onClose={() => {
+            setEditing(null);
+            window.requestAnimationFrame(() => document.getElementById(`edit-choices-${editFocusId.current}`)?.focus());
+          }}
+        /> : null}
       {activeItem && menu ? <ItemSheet key={activeItem.id} menu={menu} item={activeItem} onClose={() => setActiveItem(null)} /> : null}
     </div>
   );
