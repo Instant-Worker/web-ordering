@@ -22,6 +22,7 @@ import { PickedOptions } from "./PickedOptions";
 import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
+import { checkBuzzer } from "@/lib/ordering/buzzer";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
@@ -283,6 +284,16 @@ function ServerCheckout({
   };
   const scheduled = Boolean(preorder) && pickupMode === "later";
   const slotAt = scheduled && pickedSlot && preorder!.slots.some((slot) => slot.at === pickedSlot) ? pickedSlot : null;
+  // "Nomor buzzer" (ADR-098): not on a table QR, and not for a scheduled pickup, where the server ignores it. It judges the setting again.
+  const buzzerRules = !modeExempt && !scheduled ? tenant.buzzer : undefined;
+  const [buzzer, setBuzzer] = useState("");
+  const [buzzerError, setBuzzerError] = useState<string | null>(null);
+  const buzzerProblem = (): string | null => {
+    if (!buzzerRules) return null;
+    const checked = checkBuzzer(buzzer, buzzerRules.mode, buzzerRules.max);
+    if (checked.ok) return null;
+    return buzzer.trim() ? copy.buzzerRangeMsg(buzzerRules.max) : copy.buzzerRequiredMsg;
+  };
 
   /** Every quote the page takes, from a quote request or from a refused total, also prices the line list (#389). */
   const applyQuote = (fresh: OrderQuote) => {
@@ -341,6 +352,12 @@ function ServerCheckout({
     // The same checks the server makes, so a gap or a typo is fixed here instead of coming back as a failed order.
     const noName = nameRequired && !customerName.trim();
     const noPhone = phoneRequired && !customerPhone.trim();
+    const noBuzzer = buzzerProblem();
+    if (noBuzzer) {
+      setBuzzerError(noBuzzer);
+      document.getElementById("checkout-buzzer")?.focus();
+      return;
+    }
     if (noName || noPhone) {
       setNameMissing(noName);
       setPhoneMissing(noPhone);
@@ -364,6 +381,7 @@ function ServerCheckout({
       paymentChannel: online ? selectedChannel : undefined,
       scheduledFor: slotAt ?? undefined,
       formAnswers,
+      buzzerNumber: buzzerRules ? buzzer : undefined,
     });
     if (result.ok && result.value.status === "pending_payment") {
       const order = result.value;
@@ -401,6 +419,22 @@ function ServerCheckout({
     if (typeof refusedField === "string" && formFields.some((field) => field.id === refusedField)) {
       setAnswerErrors({ [refusedField]: locale === "id" && result.error.message ? result.error.message : copy.orderError.invalid_form });
       document.getElementById(`order-form-${refusedField}`)?.focus();
+      return;
+    }
+    // The number is taken, or the store started asking for one after the page loaded.
+    if (result.error.code === "buzzer_taken") {
+      setBuzzerError(copy.buzzerTakenMsg);
+      document.getElementById("checkout-buzzer")?.focus();
+      return;
+    }
+    if (result.error.code === "invalid_input" && result.error.details?.field === "buzzerNumber") {
+      // The store switched the number on after this page loaded: there is no field to fix it in, so the page says to reload.
+      if (!buzzerRules) {
+        setFailure({ code: "buzzer_reload", message: "" });
+        return;
+      }
+      setBuzzerError(buzzer.trim() ? copy.buzzerRangeMsg(buzzerRules?.max ?? 99) : copy.buzzerRequiredMsg);
+      document.getElementById("checkout-buzzer")?.focus();
       return;
     }
     // The store started requiring a name or phone after the page loaded.
@@ -505,6 +539,38 @@ function ServerCheckout({
         ) : (
           <PaymentIntro payment={asked} scheduled={scheduled} />
         )}
+        {buzzerRules ? (
+          <label className="text-field">
+            <span>
+              {copy.buzzerLabel}
+              <em className="text-field__required"> ({buzzerRules.mode === "required" ? copy.requiredMark : copy.buzzerOptionalMark})</em>
+            </span>
+            <input
+              id="checkout-buzzer"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              autoComplete="off"
+              maxLength={4}
+              value={buzzer}
+              onChange={(event) => {
+                setBuzzer(event.target.value.replace(/\D/g, ""));
+                setBuzzerError(null);
+              }}
+              required={buzzerRules.mode === "required"}
+              aria-invalid={buzzerError ? true : undefined}
+              aria-describedby={buzzerError ? "checkout-buzzer-hint checkout-buzzer-error" : "checkout-buzzer-hint"}
+            />
+            <small id="checkout-buzzer-hint" className="text-field__hint">
+              {copy.buzzerHint(buzzerRules.max)}
+            </small>
+            {buzzerError ? (
+              <small id="checkout-buzzer-error" className="text-field__hint text-field__hint--error" role="alert">
+                {buzzerError}
+              </small>
+            ) : null}
+          </label>
+        ) : null}
         <label className="text-field">
           <span>
             {copy.nameLabel}

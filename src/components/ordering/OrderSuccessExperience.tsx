@@ -15,6 +15,7 @@ import { ServingArt } from "@/components/motion/ServingLoader";
 import { placedPicks } from "@/lib/ordering/customization";
 import { OrderFeedback } from "./OrderFeedback";
 import { PickedOptions } from "./PickedOptions";
+import { BuzzerLine } from "./BuzzerLine";
 import { useOrder } from "./OrderProvider";
 import { useMotionRouter } from "./RouteTransition";
 import { WinCampaignCard } from "./WinCampaignCard";
@@ -128,6 +129,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
       <section className="success-card" aria-label={copy.yourItems}>
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
+        <BuzzerLine order={order} onChanged={setOrder} />
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
             <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents, item.optionQtys)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>

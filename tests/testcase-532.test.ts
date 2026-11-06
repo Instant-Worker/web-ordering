@@ -179,4 +179,23 @@ describe("Issue #532 - form-fields scanner fixes", () => {
       { kind: "name", value: "size", line: 6 },
     ]);
   });
+
+  // Review 9baa2697: a marker in visible text must not ride on a real comment elsewhere in the form
+  it("reports the duplicate when the only marker near it is visible text, even if another comment has a marker", () => {
+    const fixture = `
+      export function Test() {
+        return (
+          <form>
+            <input name="q" />
+            <span>{/* form-fields-allow one */}</span>
+            <p>
+              // form-fields-allow two
+            </p>
+            <input name="q" />
+          </form>
+        );
+      }
+    `;
+    expect(scanFormFields("test.tsx", fixture)).toMatchObject([{ kind: "name", value: "q", line: 10 }]);
+  });
 });
