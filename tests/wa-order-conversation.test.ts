@@ -12,7 +12,7 @@ import { KEYWORDS, classify, duplicateWords, isOrderCommand } from "@/server/wha
 
 vi.mock("server-only", () => ({}));
 const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
-const { exactInterpreter } = await import("@/server/order/wa/interpreter");
+const { exactInterpreter } = await import("./exact-interpreter");
 const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/wa/queue");
 const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
 const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
