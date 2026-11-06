@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { hasPermission } from "@/server/auth/policy";
 import { getMerchantAccess, requireUser } from "@/server/auth/session";
 
 export default async function AdminHomePage() {
@@ -8,36 +7,36 @@ export default async function AdminHomePage() {
   // A platform admin's home is the console, which lists every merchant with its state.
   if (user.isPlatformAdmin) redirect("/admin/platform");
   const merchants = await getMerchantAccess(user);
+  // One merchant: nothing to choose, so go straight to its Studio.
+  if (merchants.length === 1) redirect(`/admin/m/${merchants[0].merchantSlug}`);
+
+  if (merchants.length === 0) {
+    return (
+      <>
+        <h1>Halo, {user.fullName}</h1>
+        <p className="admin-muted">
+          Akun {user.email} belum terhubung ke toko mana pun. Minta pemilik toko mengundang email ini, lalu masuk lagi.
+        </p>
+      </>
+    );
+  }
 
   return (
     <>
       <h1>Halo, {user.fullName}</h1>
-      {merchants.length === 0 ? (
-        <p className="admin-muted">
-          Akun ini belum terhubung ke merchant mana pun. Minta pemilik merchant mengundang email {user.email}.
-        </p>
-      ) : (
-        <section aria-labelledby="merchants-title">
-          <h2 id="merchants-title">Merchant yang bisa Anda kelola</h2>
-          <ul className="admin-list">
-            {merchants.map((merchant) => (
-              <li key={merchant.merchantId}>
-                <strong>
-                  {hasPermission(merchant, "menu.read") ? (
-                    <Link href={`/admin/m/${merchant.merchantSlug}/menu`}>Menu {merchant.merchantName}</Link>
-                  ) : (
-                    merchant.merchantName
-                  )}
-                </strong>
-                <Link href={`/admin/m/${merchant.merchantSlug}`}>Buka Studio</Link>
-                <span className="admin-muted">
-                  {merchant.roleName ?? "Admin platform"} · {merchant.permissions.size} izin
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <section aria-labelledby="merchants-title">
+        <h2 id="merchants-title">Mau mengelola toko yang mana?</h2>
+        <ul className="admin-list">
+          {merchants.map((merchant) => (
+            <li key={merchant.merchantId}>
+              <Link className="admin-row-link" href={`/admin/m/${merchant.merchantSlug}`}>
+                <strong>{merchant.merchantName}</strong>
+                <span aria-hidden="true">Buka →</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
     </>
   );
 }
