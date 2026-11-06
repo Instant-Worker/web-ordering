@@ -1,20 +1,34 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
-import { QueueDisplay } from "@/components/ordering/QueueDisplay";
+import { headers } from "next/headers";
+import { QueueDisplay, QueueUnpaired } from "@/components/ordering/QueueDisplay";
 import { getDb } from "@/server/db/client";
-import { findQueueStore, loadQueue } from "@/server/order/queue";
+import { clientIp } from "@/server/http/client-ip";
+import { loadQueue } from "@/server/order/queue";
+import { openQueueScreen } from "@/server/order/queue-screens";
 import "../../../../queue-display.css";
 
-// TEMPORARY (ADR-099): this address has no token. 13c replaces it with the paired device's token before production use; Studio links to it only after that.
+// A queue screen shows a store's queue only with a paired screen's token in the link (`?k=`, ADR-104). Without one, or with a
+// wrong or revoked one, the page says how to pair and holds no data. The link is never sent on as a referrer.
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Antrean", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Antrean", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
-export default async function QueuePage({ params }: { params: Promise<{ tenantSlug: string; storeCode: string }> }) {
+export default async function QueuePage({ params, searchParams }: { params: Promise<{ tenantSlug: string; storeCode: string }>; searchParams: Promise<{ k?: string | string[] }> }) {
   const { tenantSlug, storeCode } = await params;
-  if (!process.env.DATABASE_URL) notFound();
+  const { k } = await searchParams;
+  const token = typeof k === "string" ? k : null;
+  if (!process.env.DATABASE_URL || !token) return <QueueUnpaired />;
   const db = getDb();
-  const store = await findQueueStore(db, tenantSlug, storeCode);
-  if (!store) notFound();
+  const h = await headers();
+  const opened = await openQueueScreen(db, clientIp((name) => h.get(name)) ?? "unknown", tenantSlug, storeCode, token);
+  if (opened.status !== "ok") return <QueueUnpaired />;
+  const { store } = opened;
   const now = new Date();
-  return <QueueDisplay dataUrl={`/order/${tenantSlug}/antrean/${storeCode}/data`} initial={await loadQueue(db, store.merchant_id, store.store_id, store.timezone, now)} initialAt={now.toISOString()} timeZone={store.timezone} />;
+  return (
+    <QueueDisplay
+      dataUrl={`/order/${encodeURIComponent(tenantSlug)}/antrean/${encodeURIComponent(storeCode)}/data?k=${encodeURIComponent(token)}`}
+      initial={await loadQueue(db, store.merchant_id, store.store_id, store.timezone, now)}
+      initialAt={now.toISOString()}
+      timeZone={store.timezone}
+    />
+  );
 }

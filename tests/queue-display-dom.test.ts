@@ -48,6 +48,21 @@ describe("QueueDisplay (ORD2-13b)", () => {
     expect(cards("preparing")[0].querySelector("strong")?.getAttribute("aria-label")).toBe("Kode A012, pukul 23:10");
   });
 
+  it("stops asking and says how to pair when the server answers 401 (revoked or re-keyed in Studio), and keeps no number on screen", async () => {
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => {
+      asked += 1;
+      return { ok: false, status: 401, json: async () => ({}) };
+    });
+    show([e("27", "ready")]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(QUEUE_POLL_MS * 3);
+    });
+    expect(host.textContent).toContain("Pasang layar ini dengan kode dari Studio");
+    expect(host.textContent).not.toContain("27");
+    expect(asked).toBe(1);
+  });
+
   it("draws two named columns of numbers, with the code labelled only for an order without a number", () => {
     show([e("27", "preparing"), e("A012", "preparing", { kind: "code" }), e("5", "ready")]);
     expect(host.querySelector("#queue-preparing")?.textContent).toBe("Sedang disiapkan");

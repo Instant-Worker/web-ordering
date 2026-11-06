@@ -35,19 +35,3 @@ export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: str
     .execute();
   return queueEntries(rows.reverse().map((row) => ({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status, placedAt: row.placed_at })), timeZone);
 }
-
-/** The store a screen shows, by its code, within an active merchant. */
-export async function findQueueStore(db: Kysely<DB>, tenantSlug: string, storeCode: string) {
-  return (
-    (await db
-      .selectFrom("stores as st")
-      .innerJoin("merchants as m", "m.id", "st.merchant_id")
-      .select(["m.id as merchant_id", "st.id as store_id", "st.name as store_name", "st.timezone"])
-      .where("m.slug", "=", tenantSlug)
-      .where("m.status", "=", "active")
-      .where("m.deleted_at", "is", null)
-      .where("st.code", "=", storeCode)
-      .where("st.is_active", "=", true)
-      .executeTakeFirst()) ?? null
-  );
-}
