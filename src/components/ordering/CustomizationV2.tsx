@@ -10,6 +10,7 @@ import { guestRuleHint } from "@/lib/menu/selection-rule";
 import { motionV2, prefersReducedMotion } from "@/lib/motion";
 import type { OrderingCopy } from "@/lib/ordering/copy";
 import type { ModifierGroup, ModifierOption } from "@/types/ordering";
+import { optionArtOf } from "@/lib/menu/art-kind";
 import { DefaultArt } from "./DefaultArt";
 
 /*
@@ -268,7 +269,7 @@ function OptionMedia({ option, large = false }: { option: ModifierOption; large?
       {photo ? (
         <Image src={option.images![0]} alt="" fill sizes={large ? "(min-width: 620px) 280px, 46vw" : "48px"} unoptimized onError={() => setFailed(true)} />
       ) : (
-        <DefaultArt kind="option" />
+        <DefaultArt kind="option" art={optionArtOf(option.artKind)} />
       )}
     </span>
   );

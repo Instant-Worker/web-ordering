@@ -36,6 +36,7 @@ import {
   type DishKind,
   type OptionChild,
 } from "@/server/menu/service";
+import { parseArtKind } from "@/lib/menu/art-kind";
 import { saveDishStorePrices } from "@/server/menu/store-prices";
 import { SELL_AT_STORE_PERMISSION, sellDishAtStore } from "@/server/menu/not-sold";
 import { readStorePriceForm } from "@/lib/menu/store-price-form";
@@ -155,7 +156,9 @@ export async function renameCategoryAction(slug: string, _prev: ActionState, for
   return run("category_renamed", slug, "menu.write", async ({ actor }) => {
     const name = take(parseName(field(formData, "name"), "Nama kategori"));
     const nameEn = english(formData, "nameEn", "Nama kategori (English)");
-    await renameCategory(getDb(), actor, id(formData, "categoryId"), name, nameEn);
+    // A form without the field keeps the saved kind; one with it sends one of the listed kinds or is refused.
+    const artKind = formData.has("artKind") ? take(parseArtKind(field(formData, "artKind"))) : undefined;
+    await renameCategory(getDb(), actor, id(formData, "categoryId"), name, nameEn, artKind);
   });
 }
 

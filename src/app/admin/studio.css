@@ -7008,6 +7008,25 @@ fieldset.studio-dish-tags {
   justify-content: center;
 }
 
+/* The sample picture of a category, or of a dish without a photo, beside its explanation (ORD2-15b). */
+.studio-art-kind {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.studio-art-kind__sample {
+  flex: none;
+  width: 120px;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.studio-art-kind p {
+  margin: 0;
+}
+
 .studio-category-add {
   display: grid;
   gap: 8px;

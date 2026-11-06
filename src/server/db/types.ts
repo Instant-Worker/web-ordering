@@ -87,6 +87,7 @@ export interface CashMovements {
 }
 
 export interface Categories {
+  art_kind: Generated<string>;
   id: Generated<string>;
   merchant_id: string;
   name: string;

@@ -150,6 +150,12 @@ describe("customization sheet", () => {
     expect(tiles.querySelector("img")?.getAttribute("alt")).toBe("");
   });
 
+  it("draws the option picture of the option dish's category kind (ORD2-15b)", async () => {
+    await render([group("Tambah", 0, 3, [option("Telur", { images: ["/telur.webp"] }), option("Es Teh", { artKind: "minuman_dingin" }), option("Kerupuk")])]);
+    const kinds = [...host.querySelectorAll('svg[data-default-art="option"]')].map((svg) => svg.getAttribute("data-art-kind"));
+    expect(kinds).toEqual(["ukuran", "umum"]);
+  });
+
   it("shows the default option picture for a failed photo", async () => {
     await render([group("Isi", 0, 2, [option("Bakso", { images: ["/rusak.webp"] }), option("Tahu", { images: ["/tahu.webp"] })])]);
     await act(async () => host.querySelector("img")!.dispatchEvent(new Event("error")));
