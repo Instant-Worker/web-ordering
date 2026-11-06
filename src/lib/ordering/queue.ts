@@ -1,0 +1,43 @@
+import { BUZZER_HARD_MAX, checkBuzzer } from "./buzzer";
+
+/**
+ * The queue screen (ORD2-13b, ADR-099): what a cafe's wall display shows. Pure rules shared by the server that picks
+ * the orders and the screen that draws them. Nothing here is customer data: a number or a code, never a name.
+ */
+
+/** Orders the kitchen has: they wait in the first column. `pending_payment` is not here (R-BZ-14); the server also leaves out an order whose payment the kitchen still awaits. */
+export const QUEUE_PREPARING_STATUSES = ["placed", "sent_to_pos", "pos_failed", "preparing"] as const;
+/** An order stays on the screen this long after it is completed (R-BZ-12). */
+export const QUEUE_TAKEN_VISIBLE_MS = 2 * 60 * 1000;
+/** The screen asks again this often; "Menyambung ulang" shows once the answer is this much late. */
+export const QUEUE_POLL_MS = 5000;
+export const QUEUE_STALE_MS = 3 * QUEUE_POLL_MS;
+
+export type QueueColumn = "preparing" | "ready";
+export interface QueueEntry {
+  /** What the pager says: its number, or the order's code when it has none. The code and the number never show together (PM, part D). */
+  label: string;
+  kind: "buzzer" | "code";
+  column: QueueColumn;
+  /** Completed less than 2 minutes ago: shown dimmed until it leaves. */
+  taken: boolean;
+}
+
+/** The number counts only when `checkBuzzer` would accept it, so a stray value never shows as a pager number. */
+export function queueEntry(order: { buzzerNumber: number | null; orderNo: string; status: string }): QueueEntry {
+  const checked = checkBuzzer(order.buzzerNumber, "optional", BUZZER_HARD_MAX);
+  const column: QueueColumn = order.status === "ready" || order.status === "completed" ? "ready" : "preparing";
+  const taken = order.status === "completed";
+  return checked.ok && checked.value !== null
+    ? { label: String(checked.value), kind: "buzzer", column, taken }
+    : { label: order.orderNo, kind: "code", column, taken };
+}
+
+/** A key that is the same for the same entry on the next poll; the screen never gets an order id, which is the guest's key to the order (ADR-041). */
+export const queueKey = (entry: QueueEntry) => `${entry.kind}:${entry.label}`;
+
+/** Keys of the ready column that were not in it before: the numbers to flash and to announce. */
+export function newlyReady(before: readonly QueueEntry[], after: readonly QueueEntry[]): QueueEntry[] {
+  const known = new Set(before.filter((e) => e.column === "ready").map(queueKey));
+  return after.filter((e) => e.column === "ready" && !e.taken && !known.has(queueKey(e)));
+}

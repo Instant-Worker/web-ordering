@@ -694,6 +694,22 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       expect((await jobs(number)).filter((j) => j.direction === "out").map((j) => j.status)).toEqual(["skipped"]);
     });
 
+    it("sends no answer once the shared number's daily reply cap is spent (ADR-091)", async () => {
+      const number = peer();
+      const at = new Date((clock += 30_000));
+      await talk(number, "PESAN NOSTRO-TBT", { at });
+      const { channel_id, id: conversationId } = await conv(number);
+      const spent = Array.from({ length: 300 }, () => ({ kind: "wa_reply_day" as const, subject: channel_id, occurred_at: at }));
+      await db.insertInto("rate_events").values(spent).execute();
+      await db.updateTable("wa_order_messages").set({ status: "queued", body: "late" }).where("direction", "=", "out").where("conversation_id", "=", conversationId).execute();
+      capture.sent = [];
+      await runWaOrderQueue(db, deps(), new Date(at.getTime() + 6_000));
+      expect(capture.sent).toEqual([]);
+      expect((await jobs(number)).filter((j) => j.direction === "out").map((j) => j.status)).toEqual(["skipped"]);
+      // The channel is shared by the whole file: give the cap back so later cases are not held by it.
+      await db.deleteFrom("rate_events").where("kind", "=", "wa_reply_day").where("subject", "=", channel_id).execute();
+    });
+
     it("keeps the guest's text 90 days and our answers' text until they are sent; the number is not in the table", async () => {
       const number = peer();
       await talk(number, "PESAN NOSTRO-TBT");
