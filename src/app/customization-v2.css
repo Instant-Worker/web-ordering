@@ -163,7 +163,7 @@
   transform: scale(1);
 }
 
-/* An option's photo, or its first letter on a neutral tile when it has none. */
+/* An option's photo, or the default option picture when it has none. */
 .v2-media {
   position: relative;
   flex: 0 0 48px;
@@ -180,22 +180,12 @@
   object-fit: cover;
 }
 
-.v2-media__initial {
-  color: #5f574f;
-  font-size: 1.125rem;
-  font-weight: 700;
-}
-
 .v2-media--large {
   width: 100%;
   height: auto;
   flex: none;
   aspect-ratio: 4 / 3;
   border-radius: 0;
-}
-
-.v2-media--large .v2-media__initial {
-  font-size: 2rem;
 }
 
 /* Every option has a photo: two columns of tiles. */

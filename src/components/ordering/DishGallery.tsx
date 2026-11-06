@@ -17,7 +17,6 @@ export function DishGallery({ item }: { item: MenuItem }) {
   const track = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(0);
   const [loaded, setLoaded] = useState<ReadonlySet<number>>(new Set());
-  const [broken, setBroken] = useState<ReadonlySet<number>>(new Set());
   const many = images.length > 1;
 
   function goTo(index: number) {
@@ -51,24 +50,19 @@ export function DishGallery({ item }: { item: MenuItem }) {
             role="group"
             aria-roledescription="slide"
             aria-label={many ? copy.gallerySlide(index + 1, images.length) : undefined}
-            data-loading={!loaded.has(index) && !broken.has(index)}
+            data-loading={!loaded.has(index)}
           >
-            {broken.has(index) ? (
-              <span className="dish-gallery__failed" role="img" aria-label={`${image.alt}. ${copy.galleryError}`}>
-                {copy.galleryError}
-              </span>
-            ) : (
-              <PreviewArtwork
-                menuItem={item}
-                image={image}
-                variant="hero"
-                playAnimation
-                illustrativeLabel={copy.illustrative}
-                priority={index === 0}
-                onStillLoad={() => setLoaded((set) => new Set(set).add(index))}
-                onStillError={() => setBroken((set) => new Set(set).add(index))}
-              />
-            )}
+            <PreviewArtwork
+              menuItem={item}
+              image={image}
+              variant="hero"
+              playAnimation
+              illustrativeLabel={copy.illustrative}
+              sampleLabel={copy.sampleImage}
+              priority={index === 0}
+              onStillLoad={() => setLoaded((set) => new Set(set).add(index))}
+              onStillError={() => setLoaded((set) => new Set(set).add(index))}
+            />
           </div>
         ))}
       </div>

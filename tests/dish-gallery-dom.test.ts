@@ -101,14 +101,15 @@ describe("dish gallery", () => {
     expect(slide.getAttribute("data-loading")).toBe("false");
   });
 
-  it("replaces a photo that cannot load with a named message, and leaves the others", () => {
+  it("shows the default dish picture for a photo that cannot load, and leaves the others", () => {
     render(2);
     const slides = host.querySelectorAll<HTMLElement>(".dish-gallery__slide");
     act(() => void slides[0].querySelector("img")!.dispatchEvent(new Event("error")));
-    const failed = slides[0].querySelector('[role="img"]')!;
-    expect(failed.textContent).toBe(copy.galleryError);
-    expect(failed.getAttribute("aria-label")).toContain(copy.galleryError);
-    expect(slides[1].querySelector("img")).not.toBeNull();
+    expect(slides[0].querySelector("img")).toBeNull();
+    expect(slides[0].querySelector('svg[data-default-art="dish"]')?.getAttribute("aria-label")).toBe(copy.sampleImage);
+    expect(slides[0].getAttribute("data-loading")).toBe("false");
+    expect(slides[1].querySelector("img")!.getAttribute("src")).toBe("/p2.webp");
+    expect(slides[1].querySelector("svg")).toBeNull();
   });
 });
 

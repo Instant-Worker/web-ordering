@@ -643,6 +643,30 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering; engineering.
 
+### ORD2-15. Gambar default (semua slot gambar)
+
+**Tujuan.** Setiap tempat yang menampilkan gambar merchant punya gambar default yang menarik bila merchant tidak mengunggah, atau berkas gagal dimuat (arahan owner, 6 Nov 2026). Aset desainer: papan Figcraft «ORD2-15: Gambar default (semua slot)».
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Irisan 15a di PR (lihat riwayat); 15b dan 15c belum. |
+| Progres kode | Sebagian | 15a: `DefaultArt` (SVG inline, aksen `--art-accent` mengikuti warna merek) untuk foto dish (kartu, baris, fitur, hero, galeri, keranjang) dan foto opsi kustomisasi, menggantikan petak huruf awal. Jenis selalu «umum». Belum: 15b, 15c. |
+| Unit test | Sebagian | `tests/default-art-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Selesai | Set 19 SVG dan SPEC dari desainer; 15a memakai `dish-umum` dan `opsi-umum`. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | Daftar tempat gambar ada di body PR 15a. |
+
+**Keputusan dan aturan produk**
+
+- PM ordering, 6 Nov 2026: komponen React inline supaya aksen ikut warna merek; jenis (makanan, minuman panas, minuman dingin, kue, paket, umum) kelak dipilih lewat kolom opsional di kategori Studio, bawaan umum, tanpa menebak dari nama; alt teks «Gambar contoh».
+- Gambar default bukan foto menu dan tidak membawa klaim isi, bahan, atau porsi.
+
+**Langkah berikutnya.** 15b: kolom jenis di kategori Studio (migrasi baru) dan jenis opsi dari kategori dish anak. 15c: sampul toko, banner, logo, katalog Counter dan pratinjau Studio.
+
+**Pemilik.** PM ordering; engineering.
+
 ### ORD2-14. Pemilih metode bayar v2
 
 **Tujuan.** Tamu v2 melihat metode bayar sebagai grup yang jelas: di kasir (tap kartu), QRIS, virtual account, dompet digital bila ada, dan kartu. Spek: `servana-fase2/02-buzzer-dan-metode-bayar.md` bagian B sampai F. Issue #908 (bagian tampilan).
@@ -740,6 +764,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |

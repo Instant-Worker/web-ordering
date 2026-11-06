@@ -124,7 +124,7 @@ export function CartExperience() {
                           </p>
                         ) : null}
                       </div>
-                      {menuItem?.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
+                      {menuItem ? <PreviewArtwork menuItem={menuItem} variant="compact" /> : null}
                     </div>
                     {editable ? (
                       <button

@@ -207,7 +207,7 @@ export function ItemSheet({
       note: note.trim(),
     });
     showToast(copy.addedToCart(item.name));
-    flyToCart(button, item.imageSrc);
+    flyToCart(button, item.hasDishPhoto ? item.imageSrc : null);
     close();
   }
 
@@ -253,10 +253,10 @@ export function ItemSheet({
             <>
           {item.hasDishPhoto && item.images?.length ? (
             <DishGallery item={item} />
-          ) : item.hasDishPhoto ? (
-            <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
-          ) : null}
-          <header className={item.hasDishPhoto ? "item-sheet__header" : "item-sheet__header item-sheet__header--plain"}>
+          ) : (
+            <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} sampleLabel={copy.sampleImage} priority />
+          )}
+          <header className="item-sheet__header">
             {!item.available ? (
               <span className="dish-tag dish-tag--sold-out">{copy.soldOut}</span>
             ) : item.stockLabel ? (
