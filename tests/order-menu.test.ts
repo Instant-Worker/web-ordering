@@ -906,10 +906,11 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       expect(current.artKind).toBe("makanan");
       // Es Teh is in the drinks category; Kerupuk is in none, so it keeps the plain picture.
       expect(current.modifierGroups[0].modifierOptions.map((o) => [o.name, o.artKind])).toEqual([["Es Teh Gambar", "minuman_dingin"], ["Kerupuk Gambar", undefined]]);
-      // An option with its own photo needs no kind.
+      // An option with its own photo keeps its kind too.
       await db.insertInto("dish_images").values({ dish_id: esTeh, url: "/media/es-teh.webp", is_primary: true }).execute();
       expect((await item()).modifierGroups[0].modifierOptions[0]).toMatchObject({ images: ["/media/es-teh.webp"] });
-      expect((await item()).modifierGroups[0].modifierOptions[0].artKind).toBeUndefined();
+      // The kind still goes with a photo: it is the picture shown if the photo fails to load.
+      expect((await item()).modifierGroups[0].modifierOptions[0].artKind).toBe("minuman_dingin");
     } finally {
       await db.updateTable("categories").set({ art_kind: "umum" }).where("merchant_id", "=", merchantId).execute();
       await db.deleteFrom("dish_images").where("dish_id", "=", esTeh).execute();

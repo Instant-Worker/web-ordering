@@ -594,7 +594,7 @@ function Photos({
               Belum ada foto. Tamu melihat gambar sementara ini.
             </p>
             {canWrite && uploadEnabled && (
-              <a className="admin-button admin-button-quiet" href="#dish-photo">
+              <a className="admin-button admin-button-quiet" href="#menu-photo">
                 Unggah foto
               </a>
             )}
@@ -662,9 +662,9 @@ function Photos({
           resetOnSave
           className="admin-form admin-form-grid"
         >
-          <label htmlFor="dish-photo">Tambah foto</label>
+          <label htmlFor="menu-photo">Tambah foto</label>
           <input
-            id="dish-photo"
+            id="menu-photo"
             name="photo"
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif,image/gif"

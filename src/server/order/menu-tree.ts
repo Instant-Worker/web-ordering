@@ -73,8 +73,8 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
         priceDeltaRupiah: option.priceDelta,
         ...(maxQty > 1 ? { maxQty } : {}),
         ...(option.image ? { images: [option.image] } : {}),
-        // Only the photoless option needs the kind, and "umum" is what its absence means.
-        ...(!option.image && option.artKind && option.artKind !== "umum" ? { artKind: option.artKind } : {}),
+        // Sent with a photo too, for the sample picture shown if the photo fails to load; "umum" is what its absence means.
+        ...(option.artKind && option.artKind !== "umum" ? { artKind: option.artKind } : {}),
         ...(option.is_default ? { isDefault: true as const } : {}),
         ...(below.groups.length ? { modifierGroups: below.groups } : {}),
       });
