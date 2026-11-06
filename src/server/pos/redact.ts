@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 /*
  * What an integration job keeps of a POS call (`integration_jobs.request/response`) must help someone
  * debug a failed push without handing them a credential or a guest's contact details (AGENTS.md:

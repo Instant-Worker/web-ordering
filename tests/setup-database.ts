@@ -1,3 +1,6 @@
+// ESB is off by default (ADR-100); the suites of the ESB code run with it on, tests/esb-switch.test.ts turns it off.
+process.env.ESB_ENABLED = "1";
+
 import { Client } from "pg";
 
 // Every database-backed suite drops and rebuilds the `public` schema of TEST_DATABASE_URL, so two

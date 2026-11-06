@@ -11,6 +11,7 @@ import { DEFAULT_PRICE_CHANNEL, posPriceChannelOf } from "@/server/pos/factory";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { MenuError, audit, friendlyDbError, insertCategory, insertDish, type Actor } from "./service";
 import { notSoldElsewhere } from "./not-sold";
+import { esbDisabled } from "@/server/pos/esb-switch";
 
 export const QUICK_ADD_MAX_GROUPS = 10;
 
@@ -453,6 +454,8 @@ export async function newItemPosStatus(
   const dish = await db.selectFrom("dishes").select("created_at").where("merchant_id", "=", merchantId).where("id", "=", dishId).executeTakeFirst();
   if (!dish) return [];
   const created = new Date(dish.created_at);
+  // ESB: dihapus permanen nanti (ADR-100). Switched off, there is no POS state to show.
+  if (esbDisabled()) return [];
   // Two queries for any number of stores: the POS integrations, then the latest menu push per store.
   const [stores, integrations] = await Promise.all([
     db.selectFrom("stores").select(["id", "name"]).where("merchant_id", "=", merchantId).where("is_active", "=", true).orderBy("name").execute(),

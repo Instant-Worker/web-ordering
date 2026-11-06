@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 import "server-only";
 import { isIPv4, isIPv6 } from "node:net";
 import { EsbPosAdapter } from "./esb/adapter";

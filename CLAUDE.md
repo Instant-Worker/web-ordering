@@ -21,7 +21,7 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 - Revalidate dish availability and prices immediately before creating a payment or pushing an order to the POS. A cart is not a reservation.
 - Resolve customization eligibility and min/max selection server-side from the menu in the database.
 - Do not mark an order paid from a Snap browser callback or redirect. Accept payment state only from an authenticated Midtrans notification or a server-to-server status check, and verify order ID, gross amount, transaction status, and fraud status where applicable.
-- Send an order to ESB only once it is fully paid: an online payment must reach the configured finality policy, and an order paid at the counter or on a table bill goes only after Counter records full payment. A part payment is not enough; an order with nothing to pay counts as paid (owner, 2026-10-20; DECISIONS.md ADR-028 amendment).
+- ESB is switched off (ADR-100, owner 2026-11-06; code removed later): nothing is sent to ESB while `esbDisabled()` is true, and a paid order stays `placed`. If it is ever switched on again: send an order to ESB only once it is fully paid: an online payment must reach the configured finality policy, and an order paid at the counter or on a table bill goes only after Counter records full payment. A part payment is not enough; an order with nothing to pay counts as paid (owner, 2026-10-20; DECISIONS.md ADR-028 amendment).
 - If payment succeeds but the ESB push fails, keep the order `placed` (then `pos_failed` after retries) with `payment_status = paid`, and retry the integration job safely; do not ask the customer to pay again.
 
 ## Quality bar
