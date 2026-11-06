@@ -4,6 +4,8 @@ import { createElement } from "react";
 import { describe, expect, it } from "vitest";
 import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import manifest from "@/app/manifest";
+import { GET as adminManifest } from "@/app/admin/manifest.webmanifest/route";
+import { GET as orderManifest } from "@/app/order/[tenantSlug]/manifest.webmanifest/route";
 
 const svgs = [
   "public/brand/servana-horizontal-terang.svg",
@@ -39,5 +41,20 @@ describe("Servana logo assets (ORD2-17)", () => {
     const icons = manifest().icons ?? [];
     expect(icons.some((icon) => icon.purpose === "maskable")).toBe(true);
     for (const icon of icons) expect(existsSync(`public${icon.src}`)).toBe(true);
+  });
+
+  it("gives each app its own start page and scope", async () => {
+    expect(manifest()).toMatchObject({ start_url: "/", scope: "/" });
+    expect(await adminManifest().json()).toMatchObject({ start_url: "/admin", scope: "/admin" });
+    const order = await orderManifest(new Request("http://x"), { params: Promise.resolve({ tenantSlug: "nostro" }) });
+    expect(order.headers.get("content-type")).toBe("application/manifest+json");
+    expect(await order.json()).toMatchObject({ start_url: "/order/nostro", scope: "/order/nostro" });
+  });
+
+  it("keeps 16, 32 and 48 px entries in favicon.ico", () => {
+    const ico = readFileSync("src/app/favicon.ico");
+    const count = ico.readUInt16LE(4);
+    expect(Array.from({ length: count }, (_, i) => ico[6 + 16 * i])).toEqual([16, 32, 48]);
+    expect(ico.toString("latin1")).not.toMatch(/c2pa|jumbf|xmp/i);
   });
 });
