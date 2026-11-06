@@ -1,5 +1,7 @@
 import "server-only";
 import sharp from "sharp";
+import { packRaster, RASTER_MAX_WIDTH } from "@/lib/printing/raster";
+import { fromBase64 } from "@/lib/printing/escpos";
 
 /**
  * Prepares a merchant's own brand images. Nothing is redrawn: the logo keeps its transparency and is
@@ -42,19 +44,46 @@ export async function readFormat(input: Uint8Array): Promise<string> {
   return format;
 }
 
+/** Unpacks 1-bit raster (MSB first) to 8-bit greyscale (0 or 255). */
+function unpackRaster(bytes: Uint8Array, width: number, height: number): Uint8Array {
+  const rowBytes = width / 8;
+  const out = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const byteIdx = y * rowBytes + (x >> 3);
+      const bit = 7 - (x & 7);
+      out[y * width + x] = (bytes[byteIdx] & (1 << bit)) ? 0 : 255;
+    }
+  }
+  return out;
+}
+
+/** Converts image to a 1-bit bitmap using Floyd–Steinberg dithering, returns 2-colour palette PNG. */
+async function toReceiptBitmap(input: Uint8Array): Promise<{ data: Buffer; info: { width: number; height: number } }> {
+  const image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
+    .rotate()
+    .flatten({ background: "#ffffff" })
+    .trim({ threshold: 12 })
+    .resize(RASTER_MAX_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
+    .greyscale()
+    .raw();
+  const { data, info } = await image.toBuffer({ resolveWithObject: true });
+  const grey = info.channels === 1 ? new Uint8Array(data) : Uint8Array.from({ length: info.width * info.height }, (_, i) => data[i * info.channels]);
+  const raster = packRaster(grey, info.width, info.height, "dither");
+  const packed = fromBase64(raster.data);
+  const unpacked = unpackRaster(packed, raster.width, raster.height);
+  const png = await sharp(unpacked, { raw: { width: raster.width, height: raster.height, channels: 1 } })
+    .png({ palette: true, colours: 2, compressionLevel: 9 })
+    .toBuffer({ resolveWithObject: true });
+  return { data: png.data, info: { width: png.info.width, height: png.info.height } };
+}
+
 export async function processBrandImage(input: Uint8Array, kind: BrandImageKind): Promise<ProcessedBrandImage> {
   await readFormat(input);
   try {
     const base = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
     if (kind === "receipt") {
-      const { data, info } = await base
-        .flatten({ background: "#ffffff" })
-        .trim({ threshold: 12 })
-        .resize(RECEIPT_LOGO_WIDTH, RECEIPT_LOGO_MAX_HEIGHT, { fit: "inside", withoutEnlargement: false })
-        .greyscale()
-        .threshold(150)
-        .png({ palette: true, colours: 2, compressionLevel: 9 })
-        .toBuffer({ resolveWithObject: true });
+      const { data, info } = await toReceiptBitmap(input);
       return { body: new Uint8Array(data), contentType: "image/png", extension: "png", width: info.width, height: info.height };
     }
     let image = base;

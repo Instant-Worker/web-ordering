@@ -8,7 +8,7 @@ import type { MessageSender } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import type { WhatsAppGuard } from "@/server/crm/wa-sender-state";
 import type { DB } from "@/server/db/types";
-import { ownNumberUp, resolveChannel } from "./channels";
+import { numberStatusOf, ownNumberUp, resolveChannel } from "./channels";
 
 type Env = Record<string, string | undefined>;
 
@@ -18,7 +18,7 @@ type Env = Record<string, string | undefined>;
  * message and promos too (owner, 3 Nov). Nothing else builds an OpenWA sender (tests/wa-single-exit).
  */
 
-export type WaKind = "promo" | "review_invite" | "automation" | "receipt" | "otp" | "counter_code" | "summary" | "reservation" | "staff_notice" | "style_test" | "keyword_reply";
+export type WaKind = "promo" | "review_invite" | "automation" | "receipt" | "otp" | "counter_code" | "summary" | "reservation" | "staff_notice" | "style_test" | "keyword_reply" | "order_reply";
 export type SenderReason = "merchant_connected" | "merchant_disconnected" | "merchant_blocked" | "merchant_none" | "reply_channel" | "reply_channel_down";
 
 export interface ChooseInput {
@@ -27,7 +27,7 @@ export interface ChooseInput {
   purpose: "marketing" | "transactional";
   kind: WaKind;
   now: Date;
-  /** The channel an inbound message arrived on; only for `keyword_reply`. */
+  /** The channel an inbound message arrived on; only for `keyword_reply` and `order_reply`. */
   replyTo?: string;
 }
 
@@ -80,6 +80,9 @@ const paused = async (q: Q, senderKey: string, now: Date) => {
 /** Where a merchant's messages go before the shared number's own state is asked: its own number, or the reason it does not. */
 async function ownRoute(q: Q, merchantId: string | null, now: Date, hasBase: boolean): Promise<{ row: ChannelRow | null; reason: SenderReason }> {
   if (!merchantId || !hasBase) return { row: null, reason: "merchant_none" };
+  // The merchant's number status (ORD2-08) comes first: its own number is used only while it is active.
+  const status = await numberStatusOf(q, merchantId);
+  if (status && status !== "active") return { row: null, reason: status === "blocked" ? "merchant_blocked" : status === "disconnected" ? "merchant_disconnected" : "merchant_none" };
   const row = await q
     .selectFrom("whatsapp_channels")
     .select(["id", "session_id", "state"])
@@ -114,7 +117,7 @@ export async function chooseSender(db: Q | CrmConn, input: ChooseInput, deps: Ch
 
   // 1. An answer goes back on the number the guest wrote to, when that number is up.
   let reason: SenderReason | null = null;
-  if (input.kind === "keyword_reply" && input.replyTo && base) {
+  if ((input.kind === "keyword_reply" || input.kind === "order_reply") && input.replyTo && base) {
     const ch = await q
       .selectFrom("whatsapp_channels")
       .select(["id", "session_id", "state", "merchant_id"])

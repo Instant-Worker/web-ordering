@@ -17,11 +17,15 @@ export type RateKind =
   | "otp_verify_ip"
   | "payment_check_ip"
   | "guest_feedback_ip"
+  | "guest_buzzer_ip"
   | "payment_notification_ip"
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
   | "wa_inbound_minute"
   | "wa_inbound_hour"
+  | "wa_reply_day"
+  | "wa_unknown_word"
+  | "wa_unknown_stop"
   | "email_webhook_ip"
   | "unsubscribe_token"
   | "unsubscribe_ip"
@@ -35,6 +39,7 @@ export type RateKind =
   | "table_service_read_table"
   | "manager_pin_device"
   | "counter_lookup_device"
+  | "counter_wa_code_device"
   | "counter_otp_device"
   | "counter_verify_device"
   | "member_qr_phone"
@@ -74,6 +79,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // A guest rates an order once, so this only stops one address flooding the form; a cafe whose
   // guests share its Wi-Fi still rates every order of a busy hour.
   if (kind === "guest_feedback_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
+  // A guest changes a buzzer number at most 3 times per order (ADR-098); this only stops one address flooding the route.
+  if (kind === "guest_buzzer_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Midtrans notifications are limited per payment (the order_id in the body): a payment gets a few
   // status changes and resends, so one merchant's rush or one forged payment cannot delay another's.
   if (kind === "payment_notification_order") return { limit: 30, windowMs: 60 * 1000 };
@@ -88,6 +95,11 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // many" answer could itself bring a message back. BERHENTI and its family are never counted.
   if (kind === "wa_inbound_minute") return { limit: 6, windowMs: 60 * 1000 };
   if (kind === "wa_inbound_hour") return { limit: 30, windowMs: HOUR };
+  // The answers a number sends to keywords: 300 a day per sending number, ASSUMPTION of the CRM spec, to be
+  // reviewed after 30 days of data. BERHENTI's answer is not counted. The two notices go once a day to one
+  // sender: the unknown-word notice, and "Kami belum bisa mengenali nomor ini" to a BERHENTI with nothing to stop.
+  if (kind === "wa_reply_day") return { limit: 300, windowMs: 24 * HOUR };
+  if (kind === "wa_unknown_word" || kind === "wa_unknown_stop") return { limit: 1, windowMs: 24 * HOUR };
   // Resend calls from its own few addresses for every merchant: a backstop before the signature (#535).
   if (kind === "email_webhook_ip") return { limit: 6000, windowMs: 60 * 1000 };
   // One-click unsubscribes, per verified token (a SHA-256 of it): Gmail and Yahoo post them from their own
@@ -128,6 +140,7 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // The guest at the till (#403). Looking up numbers on one Counter device: a busy till serves one guest
   // a minute at most, so this only stops a device walking through a list of numbers.
   if (kind === "counter_lookup_device") return { limit: 60, windowMs: 15 * 60 * 1000 };
+  if (kind === "counter_wa_code_device") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // WhatsApp codes sent from one device. Each number also keeps the guest's own limit (otp_send_phone).
   if (kind === "counter_otp_device") return { limit: 20, windowMs: 15 * 60 * 1000 };
   // Codes and member QRs tried on one device. Each code also stops after 5 wrong tries.

@@ -22,14 +22,16 @@ import {
   saveCampaign,
   saveTemplate,
   senderModes,
-  setAutomationActive,
   type AutomationTrigger,
   type MessageChannel,
   type MessagePurpose,
   TEMPLATE_VARIABLES,
 } from "@/server/crm/messaging";
+import { promoChannelOff } from "@/server/crm/quick-promo";
 import { scheduleCampaign } from "@/server/crm/send-reach";
 import { adjustPoints } from "@/server/crm/points";
+import { getReviewSettings, saveReviewSettings } from "@/server/crm/review-invite";
+import { sendReviewInviteTest } from "@/server/crm/review-invite-test";
 import { resetStyleText, saveStyleText, type StyleText } from "@/server/crm/styles";
 import { sendStyleTest } from "@/server/crm/style-test";
 import { configuredSender, whatsAppProvider } from "@/server/crm/providers";
@@ -124,7 +126,7 @@ async function run(action: CrmAction, slug: string, permission: string, change: 
   } catch (error) {
     if (error instanceof InputError || error instanceof CrmError || error instanceof FeedbackError) {
       trackStaffActionRejected(action, context, error instanceof CrmError ? "rule" : "input");
-      return { error: error.message };
+      return { error: error.message, ...(error instanceof CrmError && error.field ? { field: error.field } : {}) };
     }
     throw error;
   }
@@ -195,6 +197,72 @@ export async function saveFeedbackSettingsAction(slug: string, _prev: ActionStat
     requireAllStores(storeScope, "pengaturan penilaian tamu");
     await saveFeedbackSettings(getDb(), merchantId, { enabled: checked(formData, "isEnabled"), reviewUrl: parseReviewUrl(text(formData, "reviewUrl")) });
   });
+}
+
+/**
+ * The "Ulasan Google" card (#406, ADR-094): the switch, who is invited, and one review link per branch.
+ * Owner-level like the other settings that apply to every store; the server checks each link again.
+ */
+export async function saveReviewInviteSettingsAction(slug: string, _prev: ActionState, formData: FormData) {
+  return run("review_invite_settings_saved", slug, "crm.write", async ({ crm, merchantId, access, storeScope }) => {
+    if (!access.membershipId || !(await isOwner(getDb(), merchantId, access.membershipId))) throw new InputError("Hanya owner yang bisa mengatur ajakan ulasan Google.");
+    requireAllStores(storeScope, "ajakan ulasan Google");
+    const stores = await loadStoreNames(getDb(), merchantId);
+    const links = Object.fromEntries([...stores.keys()].map((id) => [id, text(formData, `link:${id}`)]));
+    await saveReviewSettings(crm, merchantId, { enabled: checked(formData, "reviewInviteOn"), audience: text(formData, "reviewAudience"), links, storeNames: stores }, new Set(stores.keys()));
+  });
+}
+
+export interface ReviewInviteTestState {
+  error?: string;
+  /** Where the test went, in a sentence. */
+  sent?: string;
+}
+
+/**
+ * "Kirim tes ke nomor uji" on the Ulasan Google card (#878): the invite for one branch, with its saved
+ * link, to the Owner's own WhatsApp number that agreed to the daily summary. Shares the ten-an-hour limit of "Kirim tes".
+ */
+export async function sendReviewInviteTestAction(slug: string, input: { storeId: string; nonce: string }): Promise<ReviewInviteTestState> {
+  const context = await requireMerchant(slug);
+  if (!hasPermission(context.access, "crm.write")) {
+    trackStaffActionDenied("review_invite_tested", context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  const merchantId = context.access.merchantId;
+  try {
+    const db = getDb();
+    if (!context.access.membershipId || !(await isOwner(db, merchantId, context.access.membershipId))) throw new InputError("Hanya owner yang bisa mengirim tes ajakan ulasan.");
+    requireAllStores(await crmStoreScope(merchantId, context.access.membershipId), "ajakan ulasan Google");
+    const storeName = (await loadStoreNames(db, merchantId)).get(String(input?.storeId));
+    if (!storeName) throw new InputError("Cabang tidak ditemukan. Muat ulang halaman.");
+    const nonce = typeof input?.nonce === "string" ? input.nonce : "";
+    const crm = crmDb(db);
+    const to = await loadOwnWhatsAppNumber(db, merchantId, context.access.membershipId);
+    if (!to) throw new InputError("Kirim tes memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
+    const settings = await getReviewSettings(crm, merchantId);
+    await sendReviewInviteTest(crm, configuredSender(), {
+      merchantId,
+      storeName,
+      link: settings.links[input.storeId] ?? null,
+      to,
+      firstName: context.user.fullName,
+      nonce,
+      now: new Date(),
+      env: process.env,
+      spend: () => consumeRateOnce(db, "style_test_user", `${merchantId}:${context.user.userId}`, nonce),
+    });
+    trackStaffAction("crm", "review_invite_tested", context);
+    // The development sender only records: say so instead of claiming a delivery.
+    if (senderModes().whatsapp === "fake") return { sent: "Tes dicatat oleh pengirim uji server ini, tidak sampai ke HP." };
+    return { sent: `Tes terkirim ke WhatsApp ${to}.` };
+  } catch (error) {
+    if (error instanceof InputError || error instanceof CrmError) {
+      trackStaffActionRejected("review_invite_tested", context, error instanceof CrmError ? "rule" : "input");
+      return { error: error.message };
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------- Vouchers
@@ -532,6 +600,7 @@ export async function sendStyleTestAction(slug: string, input: unknown): Promise
     if (!to) throw new InputError("Kirim tes WhatsApp memakai nomor Anda yang sudah setuju di Ringkasan harian. Tambahkan nomor Anda di sana dulu.");
     await sendStyleTest(crmDb(db), configuredSender(), {
       merchantId,
+      merchantSlug: slug,
       key: request.key,
       channel: request.channel,
       to,
@@ -606,6 +675,8 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
       // A promo with no sender would sit in the queue while saying it was sent (#544 point 6).
       const template = await getTemplate(crm, merchantId, uuid(formData, "templateId"));
       if (template && senderOffMessage(template.channel, senderModes())) throw new InputError(promoSenderOffText(template.channel));
+      // "WhatsApp dan email" promises both channels, so it is refused while either cannot send (ADR-088, ADR-093).
+      if (optionalUuid(formData, "emailTemplateId") && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     }
     const id = optionalUuid(formData, "id");
     const campaignId = await saveCampaign(
@@ -616,6 +687,7 @@ export async function saveCampaignAction(slug: string, _prev: ActionState, formD
         name: text(formData, "name"),
         segmentId: uuid(formData, "segmentId"),
         templateId: uuid(formData, "templateId"),
+        emailTemplateId: optionalUuid(formData, "emailTemplateId"),
         voucherProgramId: optionalUuid(formData, "voucherProgramId"),
         holdoutPercent: whole(formData, "holdoutPercent", "Kelompok pembanding", 10),
         attributionDays: whole(formData, "attributionDays", "Jendela atribusi", 7),
@@ -636,6 +708,7 @@ export async function scheduleCampaignAction(slug: string, _prev: ActionState, f
     requireAllStores(storeScope, "promo");
     const campaign = await getCampaign(crm, merchantId, uuid(formData, "id"));
     if (campaign && senderOffMessage(campaign.channel, senderModes())) throw new InputError(promoSenderOffText(campaign.channel));
+    if (campaign?.both && promoChannelOff("both")) throw new InputError(promoChannelOff("both")!);
     await scheduleCampaign(crm, merchantId, uuid(formData, "id"), localDateTime(formData, "scheduledAt") ?? new Date());
   });
 }
@@ -659,13 +732,6 @@ export async function saveAutomationAction(slug: string, _prev: ActionState, for
       cooldownDays: whole(formData, "cooldownDays", "Jeda antar pesan", 30),
       isActive: checked(formData, "isActive"),
     });
-  });
-}
-
-export async function toggleAutomationAction(slug: string, _prev: ActionState, formData: FormData) {
-  return run("automation_toggled", slug, "crm.campaign", async ({ crm, merchantId, storeScope }) => {
-    requireAllStores(storeScope, "pesan otomatis");
-    await setAutomationActive(crm, merchantId, uuid(formData, "id"), text(formData, "active") === "true");
   });
 }
 

@@ -138,6 +138,7 @@ export function studioNavGroups(
         // As the pages: `brand.manage` edits, `store.read` may look.
         { href: `${base}/brand`, label: "Brand", icon: "brand", when: can("brand.manage") || stores },
         { href: `${base}/receipt`, label: "Struk", icon: "receipt", when: can("brand.manage") || stores },
+        { href: `${base}/order-wa`, label: "Order WhatsApp", icon: "summary", when: can("wa_order.manage") },
         { href: `${base}/staff`, label: "Staf & izin", icon: "staff", when: can("staff.manage") },
         { href: `${base}/settings`, label: "Pengaturan", icon: "settings", when: stores },
       ],

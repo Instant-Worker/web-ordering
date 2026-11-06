@@ -3,6 +3,7 @@
 import { AA_TEXT } from "@/lib/brand/palette";
 import { buttonColors, formatRatio } from "@/lib/counter/button-color";
 import { PRICE_MAX_RUPIAH, PRICE_TOO_HIGH } from "@/lib/menu/price-input";
+import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
 export const NAME_MAX_LENGTH = 120;
 export const DESCRIPTION_MAX_LENGTH = 1000;
@@ -138,7 +139,8 @@ export function parseSelectionRange(minInput: string, maxInput: string): Parsed<
 /** Max quantity of one option in a group (for example "Extra shot" up to 3). */
 export function parseMaxQty(input: string): Parsed<number> {
   const value = parseCount(input.trim() === "" ? "1" : input);
-  if (value === null || value < 1 || value > 99) return fail("Jumlah maksimal per pilihan harus 1 sampai 99.");
+  // A guest takes an option at most GUEST_OPTION_QTY_MAX times (PM C2.3), so a larger number would be saved and never offered.
+  if (value === null || value < 1 || value > GUEST_OPTION_QTY_MAX) return fail(`Jumlah maksimal per pilihan harus 1 sampai ${GUEST_OPTION_QTY_MAX}.`);
   return ok(value);
 }
 

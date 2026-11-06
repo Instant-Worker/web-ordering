@@ -40,6 +40,8 @@ import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
+import { BUZZER_TAKEN_MESSAGE, checkBuzzer } from "@/lib/ordering/buzzer";
+import { isBuzzerTaken, loadBuzzerRules } from "./buzzer";
 import { TABLE_UNAVAILABLE_MESSAGE, contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
@@ -89,6 +91,7 @@ export type GuestOrderErrorCode =
   | "qty_limit"
   | "price_changed"
   | "slot_unavailable"
+  | "buzzer_taken"
   | "voucher_unavailable"
   | "test_expired"
   | "rate_limited";
@@ -119,6 +122,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   qty_limit: 422,
   price_changed: 409,
   slot_unavailable: 409,
+  buzzer_taken: 409,
   voucher_unavailable: 409,
   test_expired: 409,
   rate_limited: 429,
@@ -189,11 +193,17 @@ export interface GuestOrderInput {
   modeId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
+  /** What the guest typed in "Nomor buzzer"; judged against the store's setting when the order is placed (ADR-098). */
+  buzzerNumber: string | null;
 }
 
-export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: GUEST_OPTION_QTY_MAX, depth: GUEST_MAX_DEPTH, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
+export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: GUEST_OPTION_QTY_MAX, depth: GUEST_MAX_DEPTH, optionRowsPerItem: 60, orderRows: 400, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
 
 const invalid = (message: string, field: string) => new GuestOrderError("invalid_input", message, { field });
+
+/** Depth, 30 per list and qty alone allow millions of option rows; each `order_items` row is one dish or one option taken. */
+const TOO_BIG = "Pesanan terlalu besar. Kurangi pilihan atau pisahkan jadi dua pesanan.";
+const tooBig = (field: string) => invalid(TOO_BIG, field);
 
 function asArray(value: unknown, field: string, max: number): unknown[] {
   if (!Array.isArray(value)) throw invalid(`${field} harus daftar.`, field);
@@ -228,17 +238,38 @@ function parse<T>(parser: (value: unknown, path: string) => T, value: unknown, f
   }
 }
 
-function parseOptions(value: unknown, field: string, depth: number): GuestOptionInput[] {
+/**
+ * Whether the built lines stay within the row limits. `parseOptions` stops a request early; this is the
+ * same rule on the lines, for a cart that did not come through it (the WhatsApp agent's).
+ */
+export function orderTooBig(lines: readonly Pick<OrderLine, "depth">[]): boolean {
+  let optionRows = 0;
+  for (const line of lines) {
+    optionRows = line.depth === 0 ? 0 : optionRows + 1;
+    if (optionRows > GUEST_LIMITS.optionRowsPerItem) return true;
+  }
+  return lines.length > GUEST_LIMITS.orderRows;
+}
+
+/** Rows still allowed while one cart is read: for the item being read, and for the whole order (its dishes already counted). */
+interface RowBudget {
+  item: number;
+  order: number;
+}
+
+function parseOptions(value: unknown, field: string, depth: number, budget: RowBudget): GuestOptionInput[] {
   if (value === undefined) return [];
   if (depth > GUEST_LIMITS.depth) throw invalid("Pilihan terlalu bertingkat.", field);
   return asArray(value, field, 30).map((raw, index) => {
     const path = `${field}[${index}]`;
     if (typeof raw !== "object" || raw === null) throw invalid(`${path} tidak valid.`, path);
+    // Counted before the children are read, so a huge tree stops early.
+    if ((budget.item -= 1) < 0 || (budget.order -= 1) < 0) throw tooBig(path);
     const option = raw as Record<string, unknown>;
     return {
       optionId: parse(uuid, option.optionId, `${path}.optionId`),
       qty: option.qty === undefined ? 1 : parse(int({ min: 1, max: GUEST_LIMITS.optionQty }), option.qty, `${path}.qty`),
-      options: parseOptions(option.options, `${path}.options`, depth + 1),
+      options: parseOptions(option.options, `${path}.options`, depth + 1, budget),
     };
   });
 }
@@ -282,7 +313,16 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
     formAnswers: answerInput(raw.formAnswers),
     scheduledFor: optionalInstant(raw.scheduledFor),
+    buzzerNumber: optionalBuzzer(raw.buzzerNumber),
   };
+}
+
+/** Text or a number, kept as text: the range and the store's mode are judged later, with the store's setting. */
+function optionalBuzzer(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value)) return String(value);
+  if (typeof value !== "string" || value.length > 20) throw invalid("Nomor buzzer tidak valid.", "buzzerNumber");
+  return value;
 }
 
 function answerInput(value: unknown): Record<string, string> {
@@ -316,15 +356,18 @@ function parseCart(body: unknown): { raw: Record<string, unknown>; channel: Gues
   const raw = body as Record<string, unknown>;
   const channel = raw.channel;
   if (channel !== "dine_in" && channel !== "takeaway") throw invalid("Pilih makan di tempat atau dibawa pulang.", "channel");
-  const items = asArray(raw.items, "items", GUEST_LIMITS.items).map((value, index) => {
+  const rawItems = asArray(raw.items, "items", GUEST_LIMITS.items);
+  const budget: RowBudget = { item: 0, order: GUEST_LIMITS.orderRows - rawItems.length };
+  const items = rawItems.map((value, index) => {
     const path = `items[${index}]`;
     if (typeof value !== "object" || value === null) throw invalid(`${path} tidak valid.`, path);
     const item = value as Record<string, unknown>;
+    budget.item = GUEST_LIMITS.optionRowsPerItem;
     return {
       dishId: parse(uuid, item.dishId, `${path}.dishId`),
       qty: parse(int({ min: 1, max: GUEST_LIMITS.qty }), item.qty, `${path}.qty`),
       note: optionalText(item.note, `${path}.note`, GUEST_LIMITS.note),
-      options: parseOptions(item.options, `${path}.options`, 1),
+      options: parseOptions(item.options, `${path}.options`, 1, budget),
     };
   });
   if (!items.length) throw invalid("Keranjang masih kosong.", "items");
@@ -447,6 +490,8 @@ export interface PlacedGuestOrder {
   id: string;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout (ADR-098); null when the store did not ask or the guest left it blank. */
+  buzzerNumber: number | null;
   channel: string;
   tableCode: string | null;
   status: string;
@@ -478,8 +523,8 @@ export interface PlacedGuestOrder {
   nothingDue: boolean;
 }
 
-/** The orders a guest's status page serves: their own, placed on the web or at a table QR. */
-const GUEST_ORDER_SOURCES = ["web", "qr_table"];
+/** The orders a guest's status page serves: their own, placed on the web, at a table QR or from WhatsApp. */
+export const GUEST_ORDER_SOURCES = ["web", "qr_table", "whatsapp"];
 
 /**
  * What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices.
@@ -495,6 +540,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.id",
       "o.order_no",
       "o.queue_number",
+      "o.buzzer_number",
       "o.channel",
       "o.scheduled_at",
       "s.timezone",
@@ -552,6 +598,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     id: order.id,
     orderNo: order.order_no,
     queueNumber: order.queue_number,
+    buzzerNumber: order.buzzer_number,
     channel: order.channel,
     tableCode: order.table_code,
     status: order.status,
@@ -740,6 +787,8 @@ async function prepareGuestOrder(
   scheduledFor: Date | null = null,
   /** A test order (ADR-058): placed whatever the store's hours, paid at the counter, never online or on a bill. */
   test = false,
+  /** An order from WhatsApp: paid at the counter whatever the channel's timing, as no payment link is made yet (ADR-090). */
+  counterOnly = false,
 ) {
   const storeId = entry.storeId;
   if (!entry.channels.includes(cart.channel)) {
@@ -778,7 +827,7 @@ async function prepareGuestOrder(
   // order is always taken at the counter and never paid (ADR-058).
   // Without a gateway, and without a till that can take the money either, the order is refused rather
   // than placed at the counter with no way to settle it (guestTiming; review 5566073407 of #201).
-  const gatewayOn = channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
+  const gatewayOn = !counterOnly && channel.paymentTiming === "pay_per_order" && Boolean(await getPublicGateway(db, merchantId));
   // Only a channel paid online first can do without the till.
   const tillOn = gatewayOn || (await storesTakingCounterMoney(db, merchantId, [storeId])).has(storeId);
   const guest = guestTiming(channel.paymentTiming, gatewayOn, tillOn);
@@ -817,6 +866,7 @@ async function prepareGuestOrder(
     }
     throw error;
   }
+  if (orderTooBig(lines)) throw tooBig("items");
   await checkSchedules(db, catalog, lines, store.timezone, now);
   // Checked again under a lock when the order is saved; this tells the guest before they send it.
   checkStock(stockNeeded(lines, catalog), catalogStock(catalog), catalog);
@@ -1021,6 +1071,20 @@ async function checkRequiredContact(db: Kysely<DB>, storeId: string, name: strin
   if (required.phone && !phone) throw invalid("Nomor HP wajib diisi.", "customerPhone");
 }
 
+/**
+ * The buzzer number to save, judged by the store's setting when the order is placed, not when the page loaded:
+ * off, or an order that never asks (table QR, WhatsApp, scheduled pickup), saves none and ignores what was sent;
+ * required refuses a blank; a typed number must be in the store's range (ADR-098).
+ */
+async function resolveBuzzerNumber(db: Kysely<DB>, merchantId: string, storeId: string, input: GuestOrderInput, asks: boolean): Promise<number | null> {
+  if (!asks) return null;
+  const rules = await loadBuzzerRules(db, merchantId, storeId);
+  if (rules.mode === "off") return null;
+  const checked = checkBuzzer(input.buzzerNumber, rules.mode, rules.max);
+  if (!checked.ok) throw invalid(checked.message, "buzzerNumber");
+  return checked.value;
+}
+
 /** Minutes a guest has to pay: the store's setting, else the merchant's (15 by default). */
 async function paymentTimeout(db: Kysely<DB>, storeId: string): Promise<number> {
   const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", storeId).executeTakeFirst();
@@ -1035,6 +1099,12 @@ export interface PlaceGuestOrderOptions {
   memberToken?: string | null;
   /** The test pass cookie from Studio's "Coba" (ADR-058); present means the order must be a test order. */
   testToken?: string | null;
+  /**
+   * An order placed from a WhatsApp conversation (ADR-090). It is saved with `source = 'whatsapp'` and its
+   * number as `wa_inbound`, which is not a proven origin: a message to our number does not prove who sent
+   * it (ADR-091). It is always paid at the counter here; the guest has no session, voucher or points.
+   */
+  whatsapp?: { asTest: boolean };
 }
 
 /**
@@ -1207,26 +1277,28 @@ export async function quoteGuestOrder(
   now: Date = new Date(),
   memberToken: string | null = null,
   testToken: string | null = null,
+  whatsapp: PlaceGuestOrderOptions["whatsapp"] = undefined,
 ): Promise<GuestQuote> {
   const merchant = await findMerchant(db, merchantSlug);
   const entry = await findEntry(db, merchant.id, entryRequest);
   checkCartStore(entry.storeId, cart.storeId);
   checkCartTable(entry.table?.id ?? null, cart.tableId);
   checkCartMode(entry.mode?.id ?? null, cart.modeId);
-  if (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now)) {
+  if (whatsapp?.asTest || (await isTestCheckout(db, merchant.id, entry.storeId, testToken, now))) {
     // A test order is priced without member, voucher or a phone's promo limits.
     const testCart = { ...cart, voucherCode: null, customerPhone: null };
-    return (await prepareGuestOrder(db, merchant.id, entry, testCart, null, now, "quote", null, false, null, true)).quote;
+    return (await prepareGuestOrder(db, merchant.id, entry, testCart, null, now, "quote", null, false, null, true, Boolean(whatsapp))).quote;
   }
   // The guest session's number stands for the guest when there is one, as it does when the order is placed.
   const member = await guestMember(db, merchant.id, memberToken, now);
   const phone = member?.phone ?? cart.customerPhone ?? null;
   // A quote never reveals membership, but per-guest promo limits still count this phone's orders, so
   // one phone may be priced only so often (on top of the route's per-network limit).
-  if (phone && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${phone}`, undefined, now))) {
+  // A WhatsApp draft quotes on every message; its number is already limited per minute and hour by the inbound router.
+  if (phone && !whatsapp && !(await consumeRate(db, "guest_quote_phone", `${merchant.id}:${phone}`, undefined, now))) {
     throw new GuestOrderError("rate_limited", "Terlalu banyak permintaan untuk nomor ini. Coba lagi sebentar lagi.");
   }
-  return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote")).quote;
+  return (await prepareGuestOrder(db, merchant.id, entry, cart, member, now, "quote", null, false, null, false, Boolean(whatsapp))).quote;
 }
 
 /**
@@ -1418,7 +1490,7 @@ async function placeNewGuestOrder(
   checkCartTable(entry.table?.id ?? null, input.tableId);
   checkCartMode(entry.mode?.id ?? null, input.modeId);
 
-  const test = await isTestCheckout(db, merchant.id, storeId, options.testToken, now);
+  const test = options.whatsapp?.asTest || (await isTestCheckout(db, merchant.id, storeId, options.testToken, now));
   // A test order has no member, voucher or promo limits by phone: CRM never hears of it (ADR-058).
   const member = test ? null : await guestMember(db, merchant.id, options.memberToken, now);
   const cart = test ? { ...input, voucherCode: null, customerPhone: null } : input;
@@ -1434,6 +1506,7 @@ async function placeNewGuestOrder(
     !test,
     input.scheduledFor,
     test,
+    Boolean(options.whatsapp),
   );
   const formAnswers = await checkGuestAnswers(db, merchant.id, formTemplateId, input.formAnswers);
   // A guest at a table is never asked for contact details (ADR-018 amendment): the table is enough. So is
@@ -1442,6 +1515,7 @@ async function placeNewGuestOrder(
   // Either way a table QR was scanned, so the order stays a QR order, also without a table.
   const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
   if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  const buzzerNumber = await resolveBuzzerNumber(db, merchant.id, storeId, input, !contactExempt(entry, input.channel) && !options.whatsapp && !schedule);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1463,8 +1537,8 @@ async function placeNewGuestOrder(
   // checkout counts only without a session.
   const customerPhone = member?.phone ?? cart.customerPhone;
   // Proved by the guest's code login, or only typed (QA M1 on #610): a proven number is never replaced at
-  // the till without another proof.
-  const customerPhoneOrigin = !customerPhone ? null : member?.phone && member.verified ? "guest_proven" : "guest_typed";
+  // the till without another proof. `wa_inbound` is not a proven origin (ADR-091): no verified_at, points or voucher.
+  const customerPhoneOrigin = !customerPhone ? null : options.whatsapp ? "wa_inbound" : member?.phone && member.verified ? "guest_proven" : "guest_typed";
   const paymentStatus = online ? "pending" : onBill ? "on_bill" : "pay_at_counter";
   // Paid per order at the counter: the kitchen, stock and the POS wait until Counter has it paid in full
   // (R-ORD-5-04, #442), as Counter's board asks for the money first (R-CTR-7-04). A table bill, a test
@@ -1493,7 +1567,7 @@ async function placeNewGuestOrder(
           merchant_id: merchant.id,
           store_id: storeId,
           // A table QR at a counter dine-in store stays a QR order, with no table (#139).
-          source: scannedTableQr ? "qr_table" : "web",
+          source: options.whatsapp ? "whatsapp" : scannedTableQr ? "qr_table" : "web",
           channel: input.channel,
           order_mode_id: entry.mode?.id ?? null,
           order_mode_name: entry.mode?.name ?? null,
@@ -1503,6 +1577,7 @@ async function placeNewGuestOrder(
           business_date: date,
           order_no: number.orderNo,
           queue_number: number.queueNumber,
+          buzzer_number: buzzerNumber,
           customer_name: input.customerName,
           customer_phone: customerPhone,
           customer_phone_origin: customerPhoneOrigin,
@@ -1608,6 +1683,8 @@ async function placeNewGuestOrder(
     if (code === "23505" && constraint === "crm_voucher_redemptions_voucher_uq") {
       throw new GuestOrderError("voucher_unavailable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     }
+    // Another open order of the store holds the number (the unique index decides a race, so this holds without a pre-check).
+    if (isBuzzerTaken(error)) throw new GuestOrderError("buzzer_taken", BUZZER_TAKEN_MESSAGE, { field: "buzzerNumber" });
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     if (code === "23505" && constraint === "orders_store_id_idempotency_key_key") {
       const winner = await existingOrder(db, storeId, input.idempotencyKey);

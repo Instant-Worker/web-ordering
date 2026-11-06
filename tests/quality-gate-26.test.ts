@@ -41,7 +41,7 @@ describe("kualitas kode (#26)", () => {
     expect(source.match(/insertInto\("receipt_images"\)[\s\S]{0,200}?source: "brand"/g) ?? []).toHaveLength(1);
   });
 
-  it("tidak ada yang lain berubah: warning di tests/ tidak bertambah (sebelum: 9)", () => {
-    expect(lint("tests")).toHaveLength(9);
+  it("tidak ada yang lain berubah: warning di tests/ tidak bertambah (sebelum: 4)", () => {
+    expect(lint("tests")).toHaveLength(4);
   }, LINT_TEST_TIMEOUT);
 });

@@ -130,4 +130,32 @@ describe("flattenMenu", () => {
     ]);
     expect(menu.warnings).toEqual(['"Coca Cola > Ukuran" is required, but Pizza Bundle can only offer it as optional in the POS.']);
   });
+
+  it("warns, and still sends the menu, when one dish flattens to more than 500 options", () => {
+    // Level 1: 5 options, each with 10 priced sub-options that each carry 10 priced ones = 5 + 50 + 500 = 555.
+    const leaves = (prefix: string) => Array.from({ length: 10 }, (_, i) => ({ id: `${prefix}-${i}`, priceDelta: 1000, dish: dish(`${prefix}-${i}`, `${prefix} ${i}`, 0) }));
+    const mid = (prefix: string) =>
+      Array.from({ length: 10 }, (_, i) => ({
+        id: `${prefix}-${i}`,
+        priceDelta: 1000,
+        dish: dish(`${prefix}-${i}`, `${prefix} ${i}`, 0, [{ id: `g-${prefix}-${i}`, name: "Lagi", minSelect: 0, maxSelect: 10, options: leaves(`${prefix}-${i}`) }]),
+      }));
+    const top = Array.from({ length: 5 }, (_, i) => ({ id: `t-${i}`, priceDelta: 0, dish: dish(`t-${i}`, `T${i}`, 0, [{ id: `g-t-${i}`, name: "Ukuran", minSelect: 0, maxSelect: 10, options: mid(`t-${i}`) }]) }));
+    const big = dish("big", "Paket Besar", 50000, [{ id: "g-top", name: "Pilih", minSelect: 1, maxSelect: 1, options: top }]);
+    const all: Record<string, [string, SendAs | null]> = {};
+    const walk = (d: MenuDishNode) => d.groups.forEach((g) => g.options.forEach((o) => { all[o.id] = [`C-${o.id}`, "extra"]; walk(o.dish); }));
+    walk(big);
+
+    const menu = flattenMenu([big], mappings({ big: "B01" }, all));
+    expect(menu.items[0].groups.flatMap((g) => g.options)).toHaveLength(555);
+    expect(menu.warnings).toEqual([expect.stringContaining("Paket Besar has 555 options in the POS, over 500")]);
+
+    // Exactly at the limit is not a warning: 5 + 495 would be 500, so drop five leaves.
+    const atLimit = dish("at", "Paket Pas", 50000, [{ id: "g-at", name: "Pilih", minSelect: 0, maxSelect: 1, options: Array.from({ length: 500 }, (_, i) => ({ id: `a-${i}`, priceDelta: 0, dish: dish(`a-${i}`, `A${i}`, 0) })) }]);
+    const atMap: Record<string, [string, SendAs | null]> = Object.fromEntries(atLimit.groups[0].options.map((o) => [o.id, [`C-${o.id}`, null] as [string, SendAs | null]]));
+    expect(flattenMenu([atLimit], mappings({ at: "A01" }, atMap)).warnings).toEqual([]);
+    atLimit.groups[0].options.push({ id: "a-500", priceDelta: 0, dish: dish("a-500", "A500", 0) });
+    atMap["a-500"] = ["C-a-500", null];
+    expect(flattenMenu([atLimit], mappings({ at: "A01" }, atMap)).warnings).toHaveLength(1);
+  });
 });

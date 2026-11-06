@@ -48,6 +48,16 @@ export interface FlatMenu {
   warnings: string[];
 }
 
+/**
+ * The most options one dish may carry in the POS menu after flattening. Priced choices below level 1 become
+ * extra options, so a few levels can grow into thousands (3 levels of price = 3,615; ORD-13). Over it the menu is
+ * still sent and staff are warned, so a merchant can raise its levels without the push failing.
+ */
+export const MAX_FLAT_OPTIONS_PER_DISH = 500;
+
+/** Heading of the list of flatten warnings in Studio: some are rules the POS cannot hold, some only size, and the menu is sent either way. */
+export const POS_MENU_NOTES_TITLE = "Catatan untuk menu di POS (menu tetap terkirim):";
+
 const defaultSendAs = (price: number): SendAs => (price > 0 ? "extra" : "note");
 
 export function flattenMenu(dishes: MenuDishNode[], mappings: PosMappings): FlatMenu {
@@ -109,6 +119,11 @@ export function flattenMenu(dishes: MenuDishNode[], mappings: PosMappings): Flat
     }
     for (const group of dish.groups) {
       for (const option of group.options) addDeeperGroups(option.dish, option.dish.name);
+    }
+
+    const optionCount = groups.reduce((sum, group) => sum + group.options.length, 0);
+    if (optionCount > MAX_FLAT_OPTIONS_PER_DISH) {
+      warnings.push(`${dish.name} has ${optionCount} options in the POS, over ${MAX_FLAT_OPTIONS_PER_DISH}. It is sent as is; the POS may be slow to load it. Send the deeper choices as notes or remove some.`);
     }
 
     return { ref: dish.id, code: codeOf("dish", dish.id, dish.name), name: dish.name, price: dish.basePrice, groups };

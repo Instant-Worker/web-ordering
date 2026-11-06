@@ -1246,6 +1246,7 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
       "o.id",
       "o.order_no",
       "o.queue_number",
+      "o.buzzer_number",
       "o.channel",
       "o.source",
       "o.status",
@@ -1369,6 +1370,8 @@ export async function getOrder(db: Kysely<DB>, storeId: string, orderId: string,
     /** A test order from Studio's "Coba" (ADR-058): shown as UJI, takes no payment, can be deleted. */
     isTest: order.is_test,
     queueNumber: order.queue_number,
+    /** The pager number (ADR-098); an addition to the contract, so an older Counter ignores it. */
+    buzzerNumber: order.buzzer_number,
     channel: order.channel,
     source: order.source,
     status: order.status,
@@ -1482,6 +1485,7 @@ export async function listOrders(
       "o.id",
       "o.order_no",
       "o.queue_number",
+      "o.buzzer_number",
       "o.channel",
       "o.source",
       "o.status",
@@ -1529,6 +1533,7 @@ function orderRow(row: {
   id: string;
   order_no: string;
   queue_number: string | null;
+  buzzer_number: number | null;
   channel: string;
   source: string;
   status: string;
@@ -1547,6 +1552,7 @@ function orderRow(row: {
     id: row.id,
     orderNo: row.order_no,
     queueNumber: row.queue_number,
+    buzzerNumber: row.buzzer_number,
     channel: row.channel,
     source: row.source,
     status: row.status,

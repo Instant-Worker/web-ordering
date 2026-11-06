@@ -516,6 +516,7 @@ export function PaySheet({
               }}
               orderNow={target && "orderId" in target ? target.orderId : null}
               billId={billId}
+              canReveal={snapshot?.cashier.permissions.includes("order.discount") ?? false}
             />
           ) : null}
           {methods.length === 0 ? <p className="c-error">Toko belum mengaktifkan metode bayar di kasir.</p> : null}

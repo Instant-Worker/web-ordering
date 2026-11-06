@@ -78,6 +78,9 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | pairing code | kode pasang | One-time code that links a new Counter device to a store and gives it a device token. | `ordering_devices.pairing_code` | activation key |
 | counter session | sesi kasir | A cashier signed in on one Counter device, with email and password, for up to 18 hours. | `counter_sessions` | login token |
 | counter command | perintah kasir | One write from Counter with a device-generated id; repeating it returns the first answer. | `counter_commands` | request, transaction |
+| WhatsApp order | pesanan WhatsApp | An order placed from a WhatsApp conversation through the guest order path: `orders.source = 'whatsapp'`, `channel` still `dine_in` or `takeaway`. Paid at the counter first. | `orders` | whatsapp channel |
+| WhatsApp draft | draf pesanan WA | The one open draft per number and branch that a WhatsApp order is built in: ids, quantities and notes, never a price. BENAR confirms only the version the guest read. | `wa_order_drafts` | cart, basket |
+| `wa_inbound` | nomor dari WhatsApp | The origin of a number taken from a WhatsApp message. Not a proven origin: no `verified_at`, no "Poin saya" session, no points or voucher spent. | `orders.customer_phone_origin` | verified number |
 
 ## Integrations
 
@@ -113,4 +116,5 @@ These are the platform's terms. They match the database schema (`db/migrations`)
 | guest feedback | feedback tamu / penilaian | A guest's 1–5 rating and optional comment on one completed order, given from its status link (ADR-041). | `order_feedback` | review (that is the public one on Google Maps), survey |
 | prize campaign | hadiah order | A self-order campaign that gives a paid order meeting a condition a chance at a voucher or points, shown at once (Direct Win) or on a scratch card (Scratch & Win), until its quota is used (ADR-048). | `crm_win_campaigns` | lottery, giveaway |
 | draw | undian | One paid order's single play of a prize campaign: won or lost, and for a win, awarded or unclaimed. | `crm_win_draws` | spin |
-
+| store code | kode toko | What a guest sends after the merchant prefix to pick a branch by WhatsApp ("PESAN NOSTRO-TEBET": NOSTRO is the prefix, TEBET the store code). | `wa_order_settings.code_prefix`, `stores.code` | outlet code |
+| order conversation | percakapan order | One guest number's WhatsApp exchange with a channel while ordering, with the one question asked and not yet answered. | `wa_order_conversations` | chat session |

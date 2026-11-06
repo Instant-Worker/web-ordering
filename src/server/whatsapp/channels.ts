@@ -60,8 +60,17 @@ export async function resolveChannel(db: Kysely<DB>, sessionId: string, env: Env
  * `m.merchant_id`. The promo turn, the expiry rule and the sender picker all ask this one question.
  */
 export function ownNumberUp(merchantColumn: string, now: Date): RawBuilder<boolean> {
+  // A merchant with a `merchant_wa_numbers` row sends on its own number only while that row is active (ORD2-08);
+  // one without a row is judged by its channel alone, as before the table existed.
   return sql<boolean>`EXISTS (SELECT 1 FROM whatsapp_channels own_wc WHERE own_wc.merchant_id = ${sql.ref(merchantColumn)} AND own_wc.state = 'connected'
+    AND NOT EXISTS (SELECT 1 FROM merchant_wa_numbers own_mwn WHERE own_mwn.merchant_id = own_wc.merchant_id AND own_mwn.status <> 'active')
     AND NOT EXISTS (SELECT 1 FROM crm_whatsapp_senders s WHERE s.sender_key = own_wc.session_id AND s.paused_reason = 'session_down' AND s.paused_until > ${now}))`;
+}
+
+/** The status of the merchant's own number, or null when it has no `merchant_wa_numbers` row (the picker then reads the channel alone). */
+export async function numberStatusOf(db: Kysely<DB>, merchantId: string): Promise<string | null> {
+  const row = await db.selectFrom("merchant_wa_numbers").select("status").where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row?.status ?? null;
 }
 
 /** The merchants' own numbers that can send now: the newest connected channel of each merchant, as `chooseSender` picks it. */

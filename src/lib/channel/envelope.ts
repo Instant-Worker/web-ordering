@@ -115,23 +115,3 @@ export function parseEnvelope(text: string): ParseResult {
 
   return { fields, errors };
 }
-
-/** Who may act next on a thread, from its last message. `null` when the last
- * comment carries no envelope at all. */
-export function turnHolder(text: string): EnvelopeTurn | null {
-  const { fields } = parseEnvelope(text);
-  if (!fields.turn) return null;
-  return fields.turn as EnvelopeTurn;
-}
-
-/** Render a header from fields, in the documented order. Used by the tooling so a
- * hand-typed field cannot drift from the spec. */
-export function renderHeader(fields: Envelope): string {
-  const lines = ["<!-- agent-channel"];
-  for (const key of ENVELOPE_FIELDS) {
-    const value = fields[key];
-    if (value) lines.push(`${key}: ${value}`);
-  }
-  lines.push("-->");
-  return lines.join("\n");
-}

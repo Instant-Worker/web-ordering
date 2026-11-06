@@ -6,18 +6,29 @@ import { crmDb } from "@/server/crm/db";
 import { promoCapDays, senderModes, voucherVariables } from "@/server/crm/messaging";
 import type { StoreScope } from "@/server/crm/scope";
 import { senderNameFor } from "@/server/crm/sender-names";
-import { STYLE_LABELS, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
-import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, type Suggestion } from "@/server/crm/suggestions";
+import { waGuardConfig } from "@/server/crm/wa-guard";
+import { promoChannelOff } from "@/server/crm/quick-promo";
+import { STYLE_LABELS, listStyleTexts, promoStyleKey, readyStyleKeys, styleBodies, type PromoStyle } from "@/server/crm/styles";
+import { SUGGESTION_PROMO_KIND, listSuggestions, previewName, previewParts, suggestionBothReach, type Suggestion } from "@/server/crm/suggestions";
 import { CRM_TIME_ZONE } from "@/server/crm/time";
 import { getDb } from "@/server/db/client";
 import { feedbackSummary } from "@/server/feedback/feedback";
 import { formatIdr, formatNumber } from "../_ui/format";
-import type { ReadyCard, ReadyCards } from "../_ui/ReadySuggestions";
+import type { PreviewPiece, ReadyCard, ReadyCards } from "../_ui/ReadySuggestions";
+import { outgoingPromoSubject } from "@/lib/crm/style-text";
 
 /** Ratings that need the owner's attention: the feedback page's default view (#400 unit 2). */
 const LOW_RATING_MAX = 3;
 /** Shown in place of each customer's own voucher code in a preview. */
 const CODE_MASK = "••••••";
+
+/** The subject an email promo goes out with, as preview pieces: as written, or the replacement when it names a reward (#676). */
+function outgoingSubject(subject: string | null, vars: Record<string, string>): PreviewPiece[] | null {
+  if (!subject) return null;
+  const parts = previewParts(subject, vars);
+  const out = outgoingPromoSubject(parts.map((p) => p.text).join(""), vars.cabang ?? "");
+  return out.word === null ? parts : [{ text: out.subject ?? "", filled: false }];
+}
 
 /**
  * The "Yang bisa Anda lakukan sekarang" cards for one staff member (#400 unit 6, spec §10 A): ready
@@ -25,6 +36,8 @@ const CODE_MASK = "••••••";
  * everyone who reads CRM. At most three. Ready promos are merchant-wide, so staff limited to some
  * stores see only the ratings card, counted in their stores.
  */
+const hour = (h: number) => `${String(h).padStart(2, "0")}.00`;
+
 export async function loadReadyCards(slug: string, access: MerchantAccess, storeScope: StoreScope, now = new Date()): Promise<ReadyCards> {
   const db = getDb();
   // The last 7 Jakarta days, today included: the same whole days the feedback page's filter shows.
@@ -45,14 +58,18 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   const stamps = program.mode === "stamps";
   const cards: ReadyCard[] = [];
   const needs = suggestions.some((s) => SUGGESTION_PROMO_KIND[s.kind] && maySend);
-  const [ready, names, capDays, bodies] = needs
+  const [ready, names, capDays, bodies, texts] = needs
     ? await Promise.all([
         readyStyleKeys(crm, merchantId),
         loadSenderNames(db, merchantId),
         promoCapDays(crm, merchantId),
         styleBodies(crm, merchantId),
+        listStyleTexts(crm, merchantId),
       ])
-    : [new Set<string>(), null, 0, new Map<string, string>()];
+    : [new Set<string>(), null, 0, new Map<string, string>(), []];
+  // "WhatsApp dan email" (#737, ADR-093): the same style's email text, with its subject.
+  const emailTexts = new Map(texts.filter((t) => t.channel === "email").map((t) => [t.key, t]));
+  const bothOff = promoChannelOff("both");
   for (const s of suggestions) {
     const promoKind = SUGGESTION_PROMO_KIND[s.kind];
     if (promoKind && maySend && s.reward && names) {
@@ -65,6 +82,16 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
         { bold: true },
       );
       const vars = { nama: name, cabang: senderNameFor(names, null), ...reward };
+      // Email shows the code in its code card, not in bold (#539).
+      const emailVars = {
+        nama: name,
+        cabang: senderNameFor(names, null),
+        ...voucherVariables(
+          { name: "", discountType: "amount", value: s.reward.amount, maxDiscount: null, minSpend: s.reward.minSpend },
+          { code: CODE_MASK, expiresAt },
+        ),
+      };
+      const both = bothOff ? null : await suggestionBothReach(crm, merchantId, s, now);
       const birthday = s.kind === "birthday_week";
       cards.push({
         id: s.id,
@@ -85,9 +112,17 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
             (capDays > 0 ? `, belum dapat promo ${capDays} hari terakhir.` : ".") +
             (s.heldOut > 0 ? ` ${formatNumber(s.heldOut)} orang lagi sengaja tidak dikirimi untuk mengukur hasil.` : "") +
             " Kode voucher berbeda untuk tiap orang.",
+          both,
           styles: (Object.keys(STYLE_LABELS) as PromoStyle[]).map((style) => {
             const key = promoStyleKey(promoKind, style);
-            return { key, label: STYLE_LABELS[style], parts: previewParts(bodies.get(key)!, vars), ready: ready.has(key) };
+            const email = emailTexts.get(key);
+            return {
+              key,
+              label: STYLE_LABELS[style],
+              parts: previewParts(bodies.get(key)!, vars),
+              ready: ready.has(key),
+              email: email ? { subject: outgoingSubject(email.subject, emailVars), parts: previewParts(email.body, emailVars) } : null,
+            };
           }),
         },
       });
@@ -118,6 +153,8 @@ export async function loadReadyCards(slug: string, access: MerchantAccess, store
   return {
     cards: cards.slice(0, 3),
     whatsAppReady,
+    bothOff,
+    emailHours: { from: hour(waGuardConfig().hours[0]), to: hour(waGuardConfig().hours[1]) },
     feedbackHref: `/admin/m/${slug}/crm/feedback?rating=low&from=${fromDay}`,
   };
 }

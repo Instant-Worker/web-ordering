@@ -2,9 +2,12 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import { normalizePhone } from "@/lib/contact";
 import { maskStaffEmail, maskStaffPhone, normalizeEmail, type ContactView } from "@/server/crm/contact";
+import { crmDb } from "@/server/crm/db";
+import { planReviewInvite } from "@/server/crm/review-invite";
 import type { StoreScope } from "@/server/crm/scope";
 import type { DB } from "@/server/db/types";
 import { csvLine } from "@/server/reports/csv";
+import { captureServerError } from "@/server/telemetry/posthog";
 
 /*
  * Guest feedback after an order (ADR-041). The guest's status link (the order id) is the only key,
@@ -136,7 +139,7 @@ async function findGuestOrder(db: Kysely<DB>, merchantSlug: string, orderId: str
     .where("m.status", "=", "active")
     .where("m.deleted_at", "is", null)
     .where("o.id", "=", orderId)
-    .where("o.source", "in", ["web", "qr_table"])
+    .where("o.source", "in", ["web", "qr_table", "whatsapp"])
     .executeTakeFirst();
 }
 
@@ -194,6 +197,12 @@ export async function submitGuestFeedback(
     .returning("id")
     .executeTakeFirst();
   if (!saved) throw new FeedbackError("Penilaian untuk pesanan ini sudah terkirim.", "already_submitted");
+  // The Google review invite (#406, ADR-094) is decided later by the CRM clock; a failure here never costs the guest their rating.
+  try {
+    await planReviewInvite(crmDb(db), { merchantId: order.merchant_id, storeId: order.store_id, orderId: order.id, rating: input.rating, now });
+  } catch (error) {
+    captureServerError(error, { service: "crm", tags: { step: "review_invite_plan", merchant_id: order.merchant_id } });
+  }
   return stateOf(settings, order.status, input.rating);
 }
 
@@ -208,6 +217,8 @@ export interface FeedbackFilter {
   from?: Date | null;
   /** Exclusive end. */
   to?: Date | null;
+  /** "unsent": only ratings whose Google review invite is still waiting to go out (the chip "Ajakan belum terkirim", #878). */
+  invite?: "unsent" | null;
 }
 
 /** The filter as the page's query string carries it, already checked: what the form shows back. */
@@ -216,10 +227,14 @@ export interface FeedbackQuery {
   rating: string;
   from: string;
   to: string;
+  invite: string;
 }
 
 /** The `rating` query value for ratings below the review-link threshold, Studio's default view (#400). */
 export const NEEDS_ACTION = "low";
+
+/** The `invite` query value for ratings whose Google review invite has not gone out yet (#878). */
+export const INVITE_UNSENT = "unsent";
 
 /**
  * A link that opens a chat or an email to a guest who asked to be contacted: wa.me for WhatsApp
@@ -259,6 +274,7 @@ export function parseFeedbackQuery(query: Record<string, string | string[] | und
   const rating = /^[1-5]$/.test(one("rating")) || one("rating") === NEEDS_ACTION ? one("rating") : "";
   const from = wibDay(one("from"));
   const to = wibDay(one("to"));
+  const invite = one("invite") === INVITE_UNSENT ? INVITE_UNSENT : "";
   return {
     filter: {
       storeId: store || null,
@@ -266,8 +282,9 @@ export function parseFeedbackQuery(query: Record<string, string | string[] | und
       ...(rating === NEEDS_ACTION ? { maxRating: HIGH_RATING - 1 } : {}),
       from,
       to: to ? new Date(to.getTime() + 86_400_000) : null,
+      invite: invite ? INVITE_UNSENT : null,
     },
-    values: { store, rating, from: from ? one("from") : "", to: to ? one("to") : "" },
+    values: { store, rating, from: from ? one("from") : "", to: to ? one("to") : "", invite },
   };
 }
 
@@ -280,6 +297,17 @@ function scoped(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scop
   if (withRating && filter.maxRating) query = query.where("f.rating", "<=", filter.maxRating);
   if (filter.from) query = query.where("f.created_at", ">=", filter.from);
   if (filter.to) query = query.where("f.created_at", "<", filter.to);
+  // Same meaning as the "Belum" status of `inviteView`: pending, or queued and not sent, failed or held back yet.
+  if (filter.invite === INVITE_UNSENT) {
+    query = query.where(
+      (eb) =>
+        sql<boolean>`exists (
+          select 1 from crm_review_invites i left join crm_messages m on m.id = i.message_id
+          where i.merchant_id = ${eb.ref("f.merchant_id")} and i.order_id = ${eb.ref("f.order_id")}
+            and (i.state = 'pending' or (i.state = 'queued' and (m.id is null or m.status not in ('sent', 'delivered', 'read', 'suppressed', 'failed'))))
+        )`,
+    );
+  }
   return query;
 }
 
@@ -313,6 +341,8 @@ export interface FeedbackRow {
   contactValue: string | null;
   orderId: string;
   orderNo: string;
+  /** The guest's name as the order carries it, null when none was given. */
+  guestName: string | null;
   channel: string;
   storeId: string;
   storeName: string;
@@ -352,6 +382,7 @@ function rows(db: Kysely<DB>, merchantId: string, filter: FeedbackFilter, scope:
       "f.contact_value",
       "f.order_id",
       "o.order_no",
+      "o.customer_name",
       "o.channel",
       "f.store_id",
       "s.name as store_name",
@@ -372,6 +403,7 @@ function toRow(row: Awaited<ReturnType<ReturnType<typeof rows>["execute"]>>[numb
     contactMasked: contact.masked,
     orderId: row.order_id,
     orderNo: row.order_no,
+    guestName: row.customer_name,
     channel: row.channel,
     storeId: row.store_id,
     storeName: row.store_name,
