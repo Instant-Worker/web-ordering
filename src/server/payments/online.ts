@@ -5,7 +5,6 @@ import { PaymentProviderError, type PaymentLineItem, type ProviderPaymentStatus 
 import { queueKitchenTicketsForOrder } from "@/server/counter/printing";
 import { commitOrderLoyalty, holdOrderVouchersForPayment, releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import type { DB } from "@/server/db/types";
-import { enqueueOrderPush } from "@/server/pos/jobs";
 import { promotionsOverLimit } from "@/server/promotions/runtime";
 import { captureServerError, captureServerMessage, systemActor, trackServer } from "@/server/telemetry/posthog";
 import { defaultProviderFactory, loadGatewayById, type PaymentGateway, type ProviderFactory } from "./gateway";
@@ -433,8 +432,6 @@ async function applyIn(
       // Points and vouchers held at checkout become final with the payment, in this transaction and
       // under its locks (ADR-035). A payment flagged above for a refund in full returned before this.
       await commitOrderLoyalty(trx, merchantId, payment.order_id, now);
-      // Paid, so it goes to the POS (CLAUDE.md). The job is queued in this transaction; a store without a POS gets none.
-      await enqueueOrderPush(trx, payment.order_id);
       return result("paid", excess);
     }
 

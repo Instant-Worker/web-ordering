@@ -28,7 +28,6 @@ import { getPublicGateway, loadActiveGateway, type PaymentGateway, type Provider
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
 import { voucherHoldUntil } from "@/server/payments/settlement";
 import { takeOrderIngredients } from "@/server/costing/deduction";
-import { enqueueOrderPush } from "@/server/pos/jobs";
 import { withoutBillDiscount, type PromotionResult } from "@/server/promotions/engine";
 import { claimPromotions, PromotionUnavailableError, promotionsForCart } from "@/server/promotions/runtime";
 import { computeOrderTotals, type AppliedCharge, type OrderTotals } from "@/server/pricing/order-pricing";
@@ -1669,10 +1668,6 @@ async function placeNewGuestOrder(
       // It goes to the kitchen now, so its recipes' ingredients go too (ADR-051).
       await takeOrderIngredients(trx, merchant.id, orderId);
       if (sessionId) await recomputeTableSession(trx, sessionId);
-      // CLAUDE.md: ESB only once fully paid. An order on a table bill that still owes money waits until
-      // Counter settles the bill, so this queues nothing for it; an order with nothing to pay (Rp0, on a
-      // bill or not) is paid in full and goes now (`posPaid`). A store without a POS gets no job.
-      await enqueueOrderPush(trx, orderId);
     }));
   } catch (error) {
     // A promo ran out or was switched off while the order was being saved: nothing was saved, and the

@@ -11,8 +11,6 @@ vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, getGuestOrder, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder } = await import("@/server/order/place");
 const { queueKitchenTicketsForOrder, releaseScheduledKitchenTickets } = await import("@/server/counter/printing");
-const { enqueueOrderPush } = await import("@/server/pos/jobs");
-const { runPosTick } = await import("@/server/pos/runner");
 const { cancelOrder, createOrder, getOrder, listOrders } = await import("@/server/counter/orders");
 const { listTables } = await import("@/server/counter/tables");
 const { printKitchenTickets } = await import("@/server/counter/printing");
@@ -23,7 +21,7 @@ type CounterContext = import("@/server/counter/context").CounterContext;
 
 /*
  * Scheduled takeaway orders (ADR-043) against PostgreSQL, on Nostro's Tebet store from the dev seed:
- * the slot is checked again on the server, and the kitchen ticket and POS push wait until shortly
+ * the slot is checked again on the server, and the kitchen ticket waits until shortly
  * before pickup.
  *
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
@@ -74,7 +72,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     );
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   const printJobs = (orderId: string) => db.selectFrom("print_jobs").select(["id", "type"]).where("order_id", "=", orderId).execute();
-  const jobOf = (orderId: string) => db.selectFrom("integration_jobs").selectAll().where("entity_id", "=", orderId).executeTakeFirstOrThrow();
   const ingredientsOf = (orderId: string) =>
     db.selectFrom("ingredient_movements").select(["type", "qty_milli", "value"]).where("order_id", "=", orderId).where("ingredient_id", "=", beans).execute();
   const orderCount = async () => Number((await db.selectFrom("orders").select((eb) => eb.fn.countAll<string>().as("n")).executeTakeFirstOrThrow()).n);
@@ -104,15 +101,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
       .values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" })))
       .execute();
     await db.insertInto("printers").values({ store_id: STORE, name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.21:9100", paper_width_mm: 80 }).execute();
-    // Nostro's POS on the fixture, with the codes it needs, so a due push really goes through.
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "dish", entity_id: kopi, external_code: "ESB-KSGA" },
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "ESB-TBT" },
-      ])
-      .execute();
   });
 
   beforeEach(async () => {
@@ -202,34 +190,31 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     );
   }
 
-  it("holds the kitchen ticket and the POS push until 30 minutes before pickup, then sends each once", async () => {
+  it("holds the kitchen ticket until 30 minutes before pickup, then sends it once", async () => {
     const { order } = await place(TOMORROW_9);
     await payAtTill(order.id);
-    // Paid well before pickup: no tickets yet, and the POS job waits for the release time.
+    // Paid well before pickup: no tickets yet.
     expect(await printJobs(order.id)).toEqual([]);
     expect(await orderRow(order.id)).toMatchObject({ payment_status: "paid", kitchen_awaits_payment: false, kitchen_released_at: null });
-    const job = await jobOf(order.id);
-    expect(job.next_run_at.toISOString()).toBe(RELEASE.toISOString());
+    expect((await getOrder(db, STORE, order.id)).kitchenHeldUntil?.toISOString()).toBe(RELEASE.toISOString());
 
-    const early = await runPosTick(db, { now: new Date(RELEASE.getTime() - 60_000) });
-    expect(early.kitchen.released).toBe(0);
-    expect(await jobOf(order.id)).toMatchObject({ status: "queued", attempts: 0 });
+    const early = await releaseScheduledKitchenTickets(db, new Date(RELEASE.getTime() - 60_000));
+    expect(early.released).not.toContain(order.id);
     expect(await printJobs(order.id)).toEqual([]);
     expect(await orderRow(order.id)).toMatchObject({ status: "placed" });
     // Its ingredients wait for the release too, so they are valued the day it is cooked (ADR-051).
     expect(await ingredientsOf(order.id)).toEqual([]);
 
-    const due = await runPosTick(db, { now: RELEASE });
-    expect(due.kitchen.released).toBeGreaterThanOrEqual(1);
-    expect(await jobOf(order.id)).toMatchObject({ status: "succeeded" });
+    const due = await releaseScheduledKitchenTickets(db, RELEASE);
+    expect(due.released).toContain(order.id);
     expect((await printJobs(order.id)).map((j) => j.type)).toEqual(["kitchen_ticket"]);
-    expect(await orderRow(order.id)).toMatchObject({ status: "sent_to_pos" });
+    expect(await orderRow(order.id)).toMatchObject({ status: "placed" });
     expect((await orderRow(order.id)).kitchen_released_at?.toISOString()).toBe(RELEASE.toISOString());
     expect(await ingredientsOf(order.id)).toEqual([{ type: "sale", qty_milli: "-18000", value: "-4500" }]);
 
     // Later ticks, and parallel releases, print nothing more.
     const later = new Date(RELEASE.getTime() + 60_000);
-    await Promise.all([releaseScheduledKitchenTickets(db, later), releaseScheduledKitchenTickets(db, later), runPosTick(db, { now: later })]);
+    await Promise.all([releaseScheduledKitchenTickets(db, later), releaseScheduledKitchenTickets(db, later)]);
     expect(await printJobs(order.id)).toHaveLength(1);
     // Queueing it again (a settle at the counter, say) is a no-op too.
     await queueKitchenTicketsForOrder(db, STORE, order.id, later);
@@ -255,7 +240,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     await db.updateTable("orders").set({ status: "cancelled", cancelled_at: NOW, kitchen_awaits_payment: false }).where("id", "=", cancelled.id).execute();
     // As a paid-first order is saved: waiting for payment, nothing queued.
     const unpaid = (await place("2026-10-08T06:00:00.000Z")).order;
-    await db.deleteFrom("integration_jobs").where("entity_id", "=", unpaid.id).execute();
     await db.updateTable("orders").set({ status: "pending_payment", payment_status: "pending", kitchen_awaits_payment: false }).where("id", "=", unpaid.id).execute();
     // Paid at the counter and not paid yet (#442): `pay_at_counter` alone no longer lets it through.
     const atCounter = (await place("2026-10-08T06:00:00.000Z")).order;
@@ -271,8 +255,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await printJobs(atCounter.id)).toEqual([]);
     expect(await ingredientsOf(atCounter.id)).toEqual([]);
     expect((await orderRow(atCounter.id)).kitchen_released_at).toBeNull();
-    await expect(enqueueOrderPush(db, unpaid.id)).rejects.toThrow(/after payment/);
-    expect(await enqueueOrderPush(db, atCounter.id)).toBeNull();
 
     // Paid at the till after its release time: it goes at the payment, once, and later passes add nothing.
     const later = new Date(at.getTime() + 10 * 60_000);
@@ -284,12 +266,8 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect((await releaseScheduledKitchenTickets(db, later)).released).not.toContain(atCounter.id);
     expect(await printJobs(atCounter.id)).toHaveLength(1);
 
-    // Paid before pickup: its push is due at the release time, and the next pass sends the ticket.
+    // Paid before pickup: the next pass sends the ticket.
     await db.updateTable("orders").set({ status: "placed", payment_status: "paid", paid_at: at }).where("id", "=", unpaid.id).execute();
-    const jobId = await enqueueOrderPush(db, unpaid.id);
-    expect((await db.selectFrom("integration_jobs").select("next_run_at").where("id", "=", jobId!).executeTakeFirstOrThrow()).next_run_at.toISOString()).toBe(
-      "2026-10-08T05:30:00.000Z",
-    );
     expect((await releaseScheduledKitchenTickets(db, at)).released).toEqual([unpaid.id]);
     expect(await printJobs(unpaid.id)).toHaveLength(1);
   });
@@ -334,7 +312,7 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
       (error: { code?: string; details?: Record<string, unknown> }) => error,
     );
 
-  it("takes a scheduled takeaway order at the till against the same slots, and holds its ticket and POS push", async () => {
+  it("takes a scheduled takeaway order at the till against the same slots, and holds its ticket", async () => {
     const ctx = await till();
     // The till reads the same slots the guest's quote offers.
     const offered = await takeawayPickupSlots(db, STORE, NOW);
@@ -346,13 +324,10 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(row.scheduled_at?.toISOString()).toBe(TOMORROW_9);
     expect(row.kitchen_release_at?.toISOString()).toBe(RELEASE.toISOString());
     expect(row.business_date).toEqual(new Date(2026, 9, 6));
-    // order.create asks for the tickets straight after; none print, and the POS job waits.
+    // order.create asks for the tickets straight after; none print.
     expect((await printKitchenTickets(ctx, { orderId: order.id })).jobs).toEqual([]);
     expect(await printJobs(order.id)).toEqual([]);
-    // Not paid yet, so nothing is queued for ESB (owner, 20 Okt); once paid, its job waits for the release time.
-    expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", order.id).execute()).toEqual([]);
     await payAtTill(order.id);
-    expect((await jobOf(order.id)).next_run_at.toISOString()).toBe(RELEASE.toISOString());
     expect((await getOrder(db, STORE, order.id)).kitchenHeldUntil?.toISOString()).toBe(RELEASE.toISOString());
     // And the scheduled list shows it.
     expect((await listOrders(ctx, { scope: "scheduled" })).map((o) => o.id)).toContain(order.id);
@@ -397,7 +372,6 @@ describe.skipIf(!testDatabaseUrl)("scheduled takeaway orders against PostgreSQL"
     expect(await printJobs(order.id)).toEqual([]);
     await payAtTill(order.id);
     expect(await printJobs(order.id)).toHaveLength(1);
-    expect((await jobOf(order.id)).next_run_at.getTime()).toBeLessThanOrEqual(Date.now());
   });
 
   it("lists scheduled orders on Counter soonest pickup first, only the store's own", async () => {

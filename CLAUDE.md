@@ -2,14 +2,14 @@
 
 ## Product context
 
-This repository holds two of Servana's three services: **Servana Order** (guests order from a QR table, QR takeaway/dine-in, or view the e-menu) and **Servana Studio** (merchant staff set up the menu and store configuration). The third, **Servana Counter**, is the Android cashier app. Build a beautiful, frictionless ordering experience. Nostro Cafe is the launch merchant. It uses ESB POS for order fulfilment. The menu (dishes, prices, customizations, availability) is managed per store in Servana Studio and sent to ESB in flattened form (ADR-007). The product must later be configurable for other merchants without forking the codebase. Use the terms in `docs/GLOSSARY.md`.
+This repository holds two of Servana's three services: **Servana Order** (guests order from a QR table, QR takeaway/dine-in, or view the e-menu) and **Servana Studio** (merchant staff set up the menu and store configuration). The third, **Servana Counter**, is the Android cashier app. Build a beautiful, frictionless ordering experience. Nostro Cafe is the launch merchant. Orders are fulfilled through Servana Counter and the kitchen ticket; ESB is not used (ADR-102). The menu (dishes, prices, customizations, availability) is managed per store in Servana Studio. The product must later be configurable for other merchants without forking the codebase. Use the terms in `docs/GLOSSARY.md`.
 
 The initial payment provider is Midtrans Snap, transacting in IDR. Launch with QRIS and the Indonesian payment channels activated for the merchant. Use the payment-provider interface in `docs/ARCHITECTURE.md`; no UI or order-domain code may depend directly on the Midtrans SDK.
 
 ## Required implementation defaults
 
 - Next.js App Router, TypeScript strict mode, React Server Components by default.
-- Use server-side route handlers/services for ESB, Midtrans transaction creation/status checks, payment notifications, and database operations. Browser code may receive a Snap token/client key but may never receive the Midtrans Server Key.
+- Use server-side route handlers/services for Midtrans transaction creation/status checks, payment notifications, and database operations. Browser code may receive a Snap token/client key but may never receive the Midtrans Server Key.
 - PostgreSQL with SQL migrations in `db/migrations` and Kysely for queries (ADR-008). Every merchant-owned query must scope by `merchant_id` (and `store_id` where relevant). Never edit an applied migration; add a new one and run `npm run db:types`.
 - Generate public restaurant URLs from a merchant slug or custom domain; do not hard-code `nostro` beyond seed/demo configuration.
 - Model IDR money as integer rupiah, never JavaScript floating point. Convert to Midtrans's required representation only at the integration boundary.
@@ -18,11 +18,11 @@ The initial payment provider is Midtrans Snap, transacting in IDR. Launch with Q
 
 ## Ordering rules
 
-- Revalidate dish availability and prices immediately before creating a payment or pushing an order to the POS. A cart is not a reservation.
+- Revalidate dish availability and prices immediately before creating a payment. A cart is not a reservation.
 - Resolve customization eligibility and min/max selection server-side from the menu in the database.
 - Do not mark an order paid from a Snap browser callback or redirect. Accept payment state only from an authenticated Midtrans notification or a server-to-server status check, and verify order ID, gross amount, transaction status, and fraud status where applicable.
-- ESB is switched off (ADR-100, owner 2026-11-06; code removed later): nothing is sent to ESB while `esbDisabled()` is true, and a paid order stays `placed`. If it is ever switched on again: send an order to ESB only once it is fully paid: an online payment must reach the configured finality policy, and an order paid at the counter or on a table bill goes only after Counter records full payment. A part payment is not enough; an order with nothing to pay counts as paid (owner, 2026-10-20; DECISIONS.md ADR-028 amendment).
-- If payment succeeds but the ESB push fails, keep the order `placed` (then `pos_failed` after retries) with `payment_status = paid`, and retry the integration job safely; do not ask the customer to pay again.
+- ESB is not used (owner, 2026-11-06; ADR-100, ADR-102): the ESB code is deleted and no order is sent to ESB. The rule "send an order to ESB only once it is fully paid" (owner, 2026-10-20; ADR-028 amendment) no longer applies. Payment finality is unchanged: an order is paid when an online payment reaches the configured finality policy, when Counter records full payment (at the counter or on a table bill), or when it has nothing to pay; a part payment is not enough.
+- A paid order stays `placed` with `payment_status = paid`; Counter and the kitchen take it from there. `sent_to_pos` and `pos_failed` are kept for old orders only (ADR-102): no new order reaches them, and Counter shows their label as it is.
 
 ## Quality bar
 

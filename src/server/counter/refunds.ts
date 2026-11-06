@@ -240,31 +240,3 @@ export function refundPinRule(ctx: CounterContext): { message: string; details: 
   if (ctx.offline) throw new CounterError("forbidden", REFUND_OFFLINE_MESSAGE, { reason: "offline_refund" });
   return { message: REFUND_PIN_MESSAGE, details: { refund: true } };
 }
-
-/**
- * "Ubah di POS" (ADR-057): a void or cancel of an order the POS already has adds a row for a manager to
- * change it there by hand. No ESB void endpoint is known (assumption), so nothing is sent.
- */
-export async function flagForPos(ctx: CounterContext, orderId: string, kind: "void" | "cancel", detail: string) {
-  const pushed = await ctx.db
-    .selectFrom("integration_jobs")
-    .select("id")
-    .where("entity_type", "=", "order")
-    .where("entity_id", "=", orderId)
-    .where("action", "=", "push_order")
-    .where((eb) => eb.or([eb("status", "=", "succeeded"), eb("external_ref", "is not", null)]))
-    .executeTakeFirst();
-  if (!pushed) return;
-  await ctx.db
-    .insertInto("pos_followups")
-    .values({
-      merchant_id: ctx.device.merchantId,
-      store_id: ctx.device.storeId,
-      order_id: orderId,
-      kind,
-      detail: detail.slice(0, 500),
-      created_by: ctx.actor.membershipId,
-      created_at: ctx.at,
-    })
-    .execute();
-}

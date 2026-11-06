@@ -159,7 +159,6 @@ Studio form actions, each sent as `studio.<action>`:
 - stores, channels, tables: `tables_added`, `table_qr_rotated`, `table_qr_restored`, `store_setup_copied` (one source to many stores), `store_copy_undone`
 - reservations: `reservation_settings_saved`, `reservation_hours_saved`
 - order forms and order modes: `form_template_saved`, `form_template_deleted`, `order_mode_saved`, `order_mode_deleted`
-- POS: `pos_menu_push_requested`
 - devices and printers: `device_added`, `device_repaired`, `device_enabled_changed`, `device_channels_saved`
 - devices and printers: `printer_saved`, `printer_removed`, `printer_routes_saved`
 - charges and payments: `charge_created`, `charge_updated`, `charge_deleted`, `charge_moved`, `store_charge_saved`, `rounding_saved`
@@ -167,7 +166,7 @@ Studio form actions, each sent as `studio.<action>`:
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `order_buzzer_changed` (staff set, changed or released a buzzer number, ORD2-13a), `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `order_buzzer_changed` (staff set, changed or released a buzzer number, ORD2-13a), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
@@ -275,12 +274,7 @@ Native crashes in the Android shell (outside the WebView) need the Sentry Androi
 
 | Event | Properties | When |
 | --- | --- | --- |
-| `pos.order_pushed` | `order_id`, `provider`, `attempt` | The POS accepted an order. |
-| `pos.order_push_failed` | `order_id`, `provider`, `attempt`, `retryable`, `gave_up` | A push failed. When it gives up (`pos_failed`) the error also goes to Sentry. |
-| `pos.menu_pushed` | `provider`, `attempt`, `item_count`, `warning_count` | The POS accepted a store's menu. |
-| `pos.menu_push_failed` | `provider`, `attempt`, `retryable`, `gave_up` | A menu push failed. When it gives up for a reason other than a missing POS code, the error also goes to Sentry. |
-| `pos.tick_completed` | `orders_succeeded`, `orders_retry`, `orders_dead`, `menus_succeeded`, `menus_retry`, `menus_dead`, `held`, `errors` | Each minute's POS tick finished. `held` counts integrations whose jobs were left queued because they are paused or set up wrongly; a tick with errors also sends a Sentry warning. |
-| `pos.tick_skipped` | `reason` (`flag_off`) | The `pos-background-jobs` flag paused the tick. |
+| `pos.tick_completed` | `kitchen_released`, `errors` | Each minute's tick finished: how many scheduled orders had their kitchen tickets released (ADR-043). A tick with errors also sends a Sentry warning. The ESB push counts it carried were removed with the ESB code (ADR-102). |
 
 ## Other errors sent to Sentry
 
@@ -299,7 +293,6 @@ Flags live in `src/lib/telemetry/flags.ts`. Each has a default that applies when
 | `studio-ai-assist` | on | Off hides the AI helpers in Studio (menu import, dish descriptions, customization suggestions, CRM message drafts) and refuses their calls. Still needs `ANTHROPIC_API_KEY` (outside production, CRM message drafts use a fake without it). |
 | `crm-background-jobs` | on | Off pauses the CRM minute tick for every merchant; queued work resumes when it is back on. Evaluated as `system:crm`. |
 | `payments-background-jobs` | on | Off pauses the online payment expiry sweep (`POST /api/internal/payments/tick`) for every merchant; overdue payments are swept when it is back on. Evaluated as `system:payments`. |
-| `pos-background-jobs` | on | Off pauses the POS minute tick (order and menu pushes) for every merchant; queued pushes resume when it is back on. Payment is never affected. Evaluated as `system:pos`. |
 
 On the server call `isFlagEnabled(flag, actor)`; in a client component call `useFeatureFlag(flag)`, which starts at the default and updates when PostHog answers. Tests pin values with `recordTelemetry({ flag: value })`.
 

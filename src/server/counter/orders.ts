@@ -9,7 +9,6 @@ import { maskPhone } from "@/server/crm/contact";
 import { releaseOrderLoyalty } from "@/server/crm-bridge/holds";
 import { scheduleForStore } from "@/server/order/schedule";
 import { deleteTestOrder, recomputeTableSession } from "@/server/order/test-orders";
-import { enqueueOrderPush } from "@/server/pos/jobs";
 import {
   computeOrderTotals,
   percentOf,
@@ -28,7 +27,7 @@ import { recordCustomerNumberEvent, recordMemberVoucherEvent } from "./member-ev
 import { businessDateAt } from "./time";
 import { blockError, counterQrisBlock, payingOnlineBlock, refuseWhileCounterQrisOpen, type ChangeBlock } from "./online-payment";
 import { recordSaleStock } from "./stock";
-import { flagForPos, isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
+import { isPaid, overpaid, paymentTarget, refundOverpayment, refundPinRule, type RefundView } from "./refunds";
 import { releaseIfNothingDue } from "./nothing-due";
 import { nothingDue } from "@/lib/ordering/nothing-due";
 import { kitchenHasItem, normalizeVoidLines, pinFreeVoid, setVoidApproval, voidLines, type VoidLine } from "./voids";
@@ -608,9 +607,6 @@ export async function createOrder(ctx: CounterContext, input: CreateOrderInput) 
   await recordSaleStock(ctx, lines, catalog, shift.id);
   await takeOrderIngredients(db, device.merchantId, input.id);
   if (input.tableSessionId) await recomputeTableSession(db, input.tableSessionId);
-  // Queues nothing until it is paid in full (CLAUDE.md), except an order with nothing to pay: the
-  // payment that settles it queues the push (payments.ts `settle`).
-  await enqueueOrderPush(db, input.id);
   return getOrder(db, device.storeId, input.id, ctx.now);
 }
 
@@ -910,7 +906,6 @@ export async function voidItems(ctx: CounterContext, input: VoidInput): Promise<
       : { approvalId: null };
   if (approval.approvalId) await setVoidApproval(ctx, eventIds, approval.approvalId);
   const refunds = refundDue ? await refundOverpayment(ctx, order, { reason: input.reason, approvalId: approval.approvalId, voidedItemIds: lineIds }) : [];
-  await flagForPos(ctx, order.id, remaining ? "void" : "cancel", `${remaining ? "Void" : "Batal"} ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
   // What the part payments already cover may now be all it owes: a held guest order then goes to the kitchen (#442).
   if (remaining) await releaseIfNothingDue(ctx, order.id);
   return { order: await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now), voidedItemIds: voided, refunds };
@@ -1132,7 +1127,6 @@ export async function cancelOrder(ctx: CounterContext, input: CancelInput) {
     // The cancelled order keeps nothing of what was paid for it, whatever the rest of its bill keeps.
     await ctx.db.updateTable("orders").set({ payment_status: "refunded" }).where("id", "=", order.id).execute();
   }
-  await flagForPos(ctx, order.id, "cancel", `Batal ${await describeLines(ctx, lineIds)}. Alasan: ${input.reason}`);
   return { ...(await getOrder(ctx.db, ctx.device.storeId, order.id, ctx.now)), refundsGiven };
 }
 
@@ -1145,13 +1139,6 @@ export async function deleteTestOrderAtCounter(ctx: CounterContext, input: { ord
   const deleted = await deleteTestOrder(ctx.db, ctx.device.merchantId, input.orderId, [ctx.device.storeId]);
   if (!deleted) throw new CounterError("invalid_state", "Hanya pesanan uji yang bisa dihapus. Pesanan lain dibatalkan.");
   return { orderId: input.orderId, deleted: true };
-}
-
-/** "2× Latte, 1× Croissant", for a POS follow-up. */
-async function describeLines(ctx: CounterContext, itemIds: readonly string[]): Promise<string> {
-  if (itemIds.length === 0) return "pesanan";
-  const rows = await ctx.db.selectFrom("order_items").select(["qty", "name_snapshot"]).where("id", "in", [...itemIds]).orderBy("sort_order").execute();
-  return rows.map((row) => `${row.qty}× ${row.name_snapshot}`).join(", ");
 }
 
 export async function setOrderStatus(ctx: CounterContext, orderId: string, from: string, to: string, note: string | null) {
