@@ -7,6 +7,7 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
+import { paymentPickerV2On } from "@/lib/ordering/checkout-v2";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
@@ -18,6 +19,7 @@ import { track } from "@/lib/telemetry/browser";
 import type { CartLine, OrderQuote, PaymentChannel, PickupSlot } from "@/types/ordering";
 import { AnimatedRupiah } from "./motion";
 import { PickedOptions } from "./PickedOptions";
+import { OrderErrorV2, PaymentMethodsV2 } from "./CheckoutV2";
 import { LanguageToggle, PaymentIntro, StoreNotice } from "./OrderControls";
 import { OrderFormFields, formErrors, type FormErrors } from "./OrderFormFields";
 import { currentFocus, restoreFocus, trapTab } from "./focus-trap";
@@ -213,7 +215,8 @@ function ServerCheckout({
   onPriceChanged: (shown: boolean) => void;
 }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  const { tenant, cart, copy, locale, entry, uiVersion, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
+  const v2 = uiVersion === "v2";
   // Stamp mode (#405): the phone field says stempel.
   const stampMode = loyalty?.mode === "stamps";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
@@ -264,6 +267,10 @@ function ServerCheckout({
     : [];
   const [chosenChannel, setChosenChannel] = useState<PaymentChannel | undefined>(paymentChannels[0]);
   const selectedChannel = chosenChannel && paymentChannels.includes(chosenChannel) ? chosenChannel : paymentChannels[0];
+  const chooseChannel = (channel: PaymentChannel) => {
+    track("order.payment_channel_selected", { channel });
+    setChosenChannel(channel);
+  };
   // A scheduled pickup, offered only for takeaway at a store that takes them; a slot the latest quote no longer has is dropped.
   const preorder = serviceMode === "TAKEAWAY" ? (quote?.preorder ?? null) : null;
   const [pickupMode, setPickupMode] = useState<"now" | "later">("now");
@@ -478,6 +485,9 @@ function ServerCheckout({
           <>
             <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
+            {v2 && paymentPickerV2On() ? (
+              <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
+            ) : (
             <div className="payment-options" role="radiogroup" aria-labelledby="payment-method-heading">
               {paymentChannels.map((channel) => {
                 const PaymentIcon = channelIcons[channel];
@@ -485,11 +495,12 @@ function ServerCheckout({
                   <label className="payment-option" key={channel}>
                     <span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span>
                     <span><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
-                    <input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => { track("order.payment_channel_selected", { channel }); setChosenChannel(channel); }} />
+                    <input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => chooseChannel(channel)} />
                   </label>
                 );
               })}
             </div>
+            )}
           </>
         ) : (
           <PaymentIntro payment={asked} scheduled={scheduled} />
@@ -641,7 +652,13 @@ function ServerCheckout({
         {quote?.discountTotal ? <p className="promo-savings">{copy.savings(formatIdr(quote.discountTotal))}</p> : null}
         {quote?.memberPromotions?.length ? <p className="checkout-bill__member-note">{copy.memberPromoNote(quote.memberPromotions.join(", "))}</p> : null}
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
-        {failure ? <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p> : null}
+        {failure ? (
+          v2 ? (
+            <OrderErrorV2 code={failure.code} message={failureText(failure)} onRetry={() => void submit()} onCart={() => router.push(`/order/${tenant.slug}/cart`)} onMenu={() => router.push(`/order/${tenant.slug}/menu`)} />
+          ) : (
+            <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p>
+          )
+        ) : null}
       </section>
       <StoreNotice compact />
       <div className="payment-dock">
