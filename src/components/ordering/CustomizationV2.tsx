@@ -1,15 +1,16 @@
 "use client";
 
-import Image from "next/image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import Image from "next/image";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { formatIdr } from "@/lib/ordering/cart";
 import { groupElementId, groupKey, optionMaxQty, type Selections } from "@/lib/ordering/customization";
-import { childMode, firstShortfall, initialOf, optionLayout, optionsAlong, pickedBelow, stepPosition, unitsIn } from "@/lib/ordering/customization-v2";
+import { childMode, firstShortfall, optionLayout, optionsAlong, pickedBelow, stepPosition, unitsIn } from "@/lib/ordering/customization-v2";
 import { guestRuleHint } from "@/lib/menu/selection-rule";
 import { motionV2, prefersReducedMotion } from "@/lib/motion";
 import type { OrderingCopy } from "@/lib/ordering/copy";
 import type { ModifierGroup, ModifierOption } from "@/types/ordering";
+import { DefaultArt } from "./DefaultArt";
 
 /*
  * The customization groups of UI v2 (ORD2-12d, Figcraft board 12d). Levels 1 and 2 are folds on the sheet,
@@ -259,6 +260,7 @@ function Fold({ open, label, children }: { open: boolean; label?: string; childr
 }
 
 function OptionMedia({ option, large = false }: { option: ModifierOption; large?: boolean }) {
+  // An option without a photo, or one whose file fails to load, shows the default option picture (ORD2-15a).
   const [failed, setFailed] = useState(false);
   const photo = option.images?.[0] && !failed;
   return (
@@ -266,7 +268,7 @@ function OptionMedia({ option, large = false }: { option: ModifierOption; large?
       {photo ? (
         <Image src={option.images![0]} alt="" fill sizes={large ? "(min-width: 620px) 280px, 46vw" : "48px"} unoptimized onError={() => setFailed(true)} />
       ) : (
-        <span className="v2-media__initial">{initialOf(option.name)}</span>
+        <DefaultArt kind="option" />
       )}
     </span>
   );

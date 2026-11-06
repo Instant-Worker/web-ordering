@@ -152,7 +152,7 @@ export function DishAddControl({
     if (from === "button") firstAddRef.current = now;
     else if (now - firstAddRef.current < QUICK_ADD_REPEAT_MS) return;
     quickAdd(menu, menuItem);
-    flyToCart(button, menuItem.imageSrc);
+    flyToCart(button, menuItem.hasDishPhoto ? menuItem.imageSrc : null);
   };
   const plainLine = needsChoices ? undefined : findPlainLine(cart.lines, menuItem.id);
   // The store's maximum per dish (#216) counts every line of the dish, noted or with choices.

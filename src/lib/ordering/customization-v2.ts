@@ -19,12 +19,6 @@ export function optionLayout(group: Pick<ModifierGroup, "modifierOptions">): Opt
   return withPhoto === group.modifierOptions.length ? "tiles" : "rows-photo";
 }
 
-/** The letter that stands in for a photo an option does not have. */
-export function initialOf(name: string): string {
-  const first = Array.from(name.trim())[0];
-  return first ? first.toLocaleUpperCase() : "?";
-}
-
 /** How the groups under a picked option at `level` are drawn: a fold (level 2), inline (level 3) or a step (4 and deeper). */
 type ChildMode = "fold" | "inline" | "step";
 

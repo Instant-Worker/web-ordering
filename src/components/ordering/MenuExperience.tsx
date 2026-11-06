@@ -179,7 +179,7 @@ export function MenuExperience({
                 {featured.map((menuItem, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
                     <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
-                      <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} priority={index < 2} />
+                      <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} sampleLabel={copy.sampleImage} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
                         <DishPrice menuItem={menuItem} />
@@ -296,7 +296,7 @@ export function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot;
   const className = [
     "dish-row",
     menuItem.available ? "" : "dish-row--sold-out",
-    menuItem.hasDishPhoto ? "dish-row--photo" : "",
+    "dish-row--photo",
     quantity ? "dish-row--in-cart" : "",
   ].filter(Boolean).join(" ");
 
@@ -316,7 +316,7 @@ export function DishRow({ menu, menuItem, onOpen, index }: { menu: MenuSnapshot;
             ) : null}
           </span>
         </span>
-        {menuItem.hasDishPhoto ? <PreviewArtwork menuItem={menuItem} variant="row" illustrativeLabel={copy.illustrative} /> : null}
+        <PreviewArtwork menuItem={menuItem} variant="row" illustrativeLabel={copy.illustrative} />
       </button>
       <div className="dish-row__action">
         <DishAddControl menu={menu} menuItem={menuItem} onCustomize={onOpen} />

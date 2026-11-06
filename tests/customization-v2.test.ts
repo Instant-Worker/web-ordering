@@ -5,7 +5,6 @@ import {
   choiceRows,
   deepestLevel,
   firstShortfall,
-  initialOf,
   optionLayout,
   optionsAlong,
   pickedBelow,
@@ -32,13 +31,6 @@ describe("how a group's options are drawn", () => {
     expect(optionLayout(group("g", 0, 1, [photo("a"), photo("b")]))).toBe("tiles");
     expect(optionLayout(group("g", 0, 1, [photo("a"), option("b")]))).toBe("rows-photo");
     expect(optionLayout(group("g", 0, 1, [option("a"), option("b")]))).toBe("rows");
-  });
-
-  it("stands in the first letter, in capitals, for a missing photo", () => {
-    expect(initialOf("  es kopi")).toBe("E");
-    expect(initialOf("Ékstra")).toBe("É");
-    expect(initialOf("😀 Mie")).toBe("😀");
-    expect(initialOf("   ")).toBe("?");
   });
 });
 
