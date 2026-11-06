@@ -90,8 +90,8 @@ describe("motion tokens", () => {
     expect(cssToken("distance-v2-shake")).toBe(`${distanceV2.shake}px`);
   });
 
-  it("does not touch the classic tokens", () => {
-    expect(motionDuration).toEqual({ press: 120, fast: 160, base: 240, emphasis: 320, slow: 480, travel: 640, ambient: 1600, stagger: 40 });
+  it("keeps the classic tokens as they were, plus pulse (queue screen)", () => {
+    expect(motionDuration).toEqual({ press: 120, fast: 160, base: 240, emphasis: 320, slow: 480, travel: 640, ambient: 1600, pulse: 1200, stagger: 40 });
     expect(Object.values(motionEasing)).toHaveLength(5);
   });
 

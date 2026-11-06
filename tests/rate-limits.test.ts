@@ -21,6 +21,12 @@ describe("rate rules", () => {
     expect(rateRule("ai_merchant", { AI_DAILY_LIMIT_PER_MERCHANT: "-1" }).limit).toBe(100);
   });
 
+  it("counts buzzer changes per order as well as per address, and bounds a queue screen's polling (ORD2-13b)", () => {
+    expect(rateRule("guest_buzzer_order")).toEqual({ limit: 12, windowMs: 10 * 60 * 1000 });
+    // One screen polling every 5 seconds asks 120 times in 10 minutes.
+    expect(rateRule("queue_display_ip").limit).toBeGreaterThan(120 * 5);
+  });
+
   it("holds one unsubscribe link posted over and over, and keeps only a coarse flood stop per address (#562)", () => {
     expect(rateRule("unsubscribe_token")).toEqual({ limit: 30, windowMs: 10 * 60 * 1000 });
     expect(rateRule("unsubscribe_ip")).toEqual({ limit: 3000, windowMs: 10 * 60 * 1000 });

@@ -4,7 +4,7 @@ import path from "node:path";
 import { Kysely, PostgresDialect } from "kysely";
 import { Client, Pool } from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BUZZER_REQUIRED_MESSAGE, BUZZER_TAKEN_MESSAGE, buzzerHeldTooLong, checkBuzzer } from "@/lib/ordering/buzzer";
+import { BUZZER_REQUIRED_MESSAGE, BUZZER_TAKEN_MESSAGE, buzzerStale, checkBuzzer } from "@/lib/ordering/buzzer";
 import { migrate } from "@/server/db/migrations";
 import type { DB } from "@/server/db/types";
 import { FIELD_BY_KEY, parseSetting } from "@/server/settings/fields";
@@ -13,6 +13,7 @@ vi.mock("server-only", () => ({}));
 
 const { GuestOrderError, GUEST_ORDER_SOURCES, getGuestOrder, parseGuestOrderInput, placeGuestOrder } = await import("@/server/order/place");
 const { BuzzerError, changeOrderBuzzer, loadBuzzerRules } = await import("@/server/order/buzzer");
+const { loadQueue } = await import("@/server/order/queue");
 const { listStudioOrders } = await import("@/server/reports/orders");
 const { parseOrderFilter } = await import("@/server/reports/filters");
 
@@ -38,10 +39,14 @@ describe("checkBuzzer (ADR-098)", () => {
     expect(checkBuzzer("abc", "optional", 99).ok).toBe(false);
   });
 
-  it("warns about an order that has held its number for more than 12 hours", () => {
+  it("warns about an order that still holds its number after more than 12 hours, and only then", () => {
     const now = new Date("2026-11-05T12:00:00Z");
-    expect(buzzerHeldTooLong(new Date("2026-11-05T00:30:00Z"), now)).toBe(false);
-    expect(buzzerHeldTooLong(new Date("2026-11-04T23:59:00Z"), now)).toBe(true);
+    const order = (status: string, placedAt: string, buzzerNumber: number | null = 27) => ({ status, placedAt: new Date(placedAt), buzzerNumber });
+    expect(buzzerStale(order("preparing", "2026-11-05T00:30:00Z"), now)).toBe(false);
+    expect(buzzerStale(order("preparing", "2026-11-04T23:59:00Z"), now)).toBe(true);
+    // A finished order or one without a number holds nothing, however old.
+    expect(buzzerStale(order("completed", "2026-11-04T23:59:00Z"), now)).toBe(false);
+    expect(buzzerStale(order("preparing", "2026-11-04T23:59:00Z", null), now)).toBe(false);
   });
 
   it("keeps the two store settings inside their bounds", () => {
@@ -322,5 +327,47 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
       constraint: "orders_open_buzzer_uq",
     });
     expect(a.order.buzzerNumber).toBe(60);
+  });
+  it("lists on the queue screen only what the kitchen has, with the pager number or else the order's code, for 2 minutes after completion (ORD2-13b)", async () => {
+    const queue = (storeId = STORE) => loadQueue(db, MERCHANT, storeId, NOON);
+    const a = await place({ buzzer: "27" });
+    // Paid at the counter and not yet settled: the kitchen does not have it, so the screen does not show it (R-BZ-14).
+    expect(await queue()).toEqual([]);
+    await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "preparing" }).where("id", "=", a.order.id).execute();
+    expect(await queue()).toEqual([{ label: "27", kind: "buzzer", column: "preparing", taken: false }]);
+    await setStatus(a.order.id, "ready");
+    expect(await queue()).toEqual([{ label: "27", kind: "buzzer", column: "ready", taken: false }]);
+    // Another store of the merchant sees nothing of it.
+    expect(await queue(STORE_2)).toEqual([]);
+    // Completed: dimmed for 2 minutes, then gone, and its number is free for the next order.
+    await db.updateTable("orders").set({ status: "completed", completed_at: new Date(NOON.getTime() - 60_000) }).where("id", "=", a.order.id).execute();
+    expect(await queue()).toEqual([{ label: "27", kind: "buzzer", column: "ready", taken: true }]);
+    await db.updateTable("orders").set({ completed_at: new Date(NOON.getTime() - 121_000) }).where("id", "=", a.order.id).execute();
+    expect(await queue()).toEqual([]);
+    // Never a cancelled, pending-payment, refunded or expired order; and nothing about the guest, only label, kind, column and taken.
+    for (const status of ["cancelled", "pending_payment", "refunded", "expired"]) {
+      await db.updateTable("orders").set({ status }).where("id", "=", a.order.id).execute();
+      expect(await queue(), status).toEqual([]);
+    }
+  });
+
+  it("shows the order's code, alone, for an order without a number", async () => {
+    await setMode("optional");
+    const a = await place({});
+    await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "preparing" }).where("id", "=", a.order.id).execute();
+    expect(await loadQueue(db, MERCHANT, STORE, NOON)).toEqual([{ label: a.order.orderNo, kind: "code", column: "preparing", taken: false }]);
+  });
+  it("keeps the newest orders and drops the oldest when more are open than the screen holds", async () => {
+    // Orders placed in the same test share one clock, so give each its own minute.
+    for (const [minute, n] of ["31", "32", "33", "34"].entries()) {
+      const o = await place({ buzzer: n });
+      await db
+        .updateTable("orders")
+        .set({ kitchen_awaits_payment: false, status: n === "34" ? "ready" : "preparing", placed_at: new Date(NOON.getTime() + minute * 60_000) })
+        .where("id", "=", o.order.id)
+        .execute();
+    }
+    const shown = await loadQueue(db, MERCHANT, STORE, NOON, 2);
+    expect(shown.map((e) => e.label)).toEqual(["33", "34"]);
   });
 });

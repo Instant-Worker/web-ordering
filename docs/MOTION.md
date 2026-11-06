@@ -22,6 +22,7 @@ One set of motion tokens for every Servana service, so a sheet, a toast or a sav
 | `slow` | 480 | A page or section settles in. A result is celebrated. |
 | `travel` | 640 | Something moves between two places (a dish flying to the cart). |
 | `ambient` | 1600 | Loops that show ongoing work or a live state (a pulse, a shimmer). |
+| `pulse` | 1200 | One slow flash, once, that says a live thing just changed (a number turning ready on the queue screen, ORD2-13b). Reduced motion: no flash, a still border for the same time. |
 | `stagger` | 40 | Delay between items in a list that enters together. |
 
 ## Curves
