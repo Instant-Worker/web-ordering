@@ -7,16 +7,14 @@ import { enqueueMessage, type EnqueueOutcome } from "./messaging";
 import { receiptStyle } from "./receipts";
 import { ensureStyleTemplate, findStyle, receiptStyleKey } from "./styles";
 
-/** No struk email before this moment: 5 Nov 2026, 09.00 WIB (owner, 4 Nov). */
-export const EMAIL_RECEIPTS_FROM = new Date("2026-11-05T02:00:00Z");
 /** The WhatsApp struk goes first and stays the main channel: the email waits this long behind it. */
 export const EMAIL_AFTER_WHATSAPP_MS = 2 * 60_000;
 
 type Env = Record<string, string | undefined>;
 
-/** Off unless EMAIL_RECEIPTS=on, and never before `EMAIL_RECEIPTS_FROM`, whatever the switch says. */
-export function emailReceiptsOpen(env: Env, now: Date): boolean {
-  return env.EMAIL_RECEIPTS?.trim().toLowerCase() === "on" && now >= EMAIL_RECEIPTS_FROM;
+/** The platform's master switch: off unless EMAIL_RECEIPTS=on. Each merchant has its own switch under it. */
+export function emailReceiptsOpen(env: Env): boolean {
+  return env.EMAIL_RECEIPTS?.trim().toLowerCase() === "on";
 }
 
 export const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: string | null }, hasBill: boolean) =>
@@ -29,7 +27,7 @@ export const emailReceiptDedupeKey = (snapshot: { orderId: string; billId?: stri
  * - only to an email address the guest confirmed, and it is a transactional message: no promo consent, no promo line;
  * - one per order, or one per table bill with every round of it;
  * - never for a test customer; the platform's daily email budget (`email-budget.ts`) is spent at send time, struks first, so a struk over budget waits for tomorrow;
- * - off by default, and not before 5 Nov 2026, 09.00 WIB.
+ * - off by default (the platform switch EMAIL_RECEIPTS=on), and off for a merchant that turned "Kirim struk lewat email" off in Studio (issue #923): then the ordering side builds no `emailReceipt` for it.
  */
 export async function queueEmailReceipt(
   trx: CrmTx,
@@ -37,7 +35,7 @@ export async function queueEmailReceipt(
 ): Promise<EnqueueOutcome | "off" | "not_due" | "no_address" | "invalid"> {
   const env = input.env ?? process.env;
   const { snapshot, now } = input;
-  if (!emailReceiptsOpen(env, now)) return "off";
+  if (!emailReceiptsOpen(env)) return "off";
   const detail = snapshot.emailReceipt;
   const due = snapshot.receipts?.[0];
   if (!detail || !due) return "not_due";
@@ -73,7 +71,7 @@ export async function queueEmailReceipt(
     dedupeKey,
     now,
     toAddress: address.value,
-    sendAfter: new Date(Math.max(now.getTime() + EMAIL_AFTER_WHATSAPP_MS, EMAIL_RECEIPTS_FROM.getTime())),
+    sendAfter: new Date(now.getTime() + EMAIL_AFTER_WHATSAPP_MS),
     extraVars: { no_pesanan: detail.orderNo, total: formatIdr(detail.total), link: detail.link },
     receipt: detail,
     ...(snapshot.senderName ? { sender: snapshot.senderName } : {}),

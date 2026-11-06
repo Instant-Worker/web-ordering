@@ -145,7 +145,7 @@ describe("motion tokens", () => {
     expect(untokenizedScript("await queue.add(job, { delay: 500 });", false)).toEqual([]);
     expect(isMotionCode("/repo/src/lib/use-slide.ts", 'const { motionDuration } = await import("./motion");')).toBe(true);
     expect(isMotionCode("/repo/src/app/fade.ts", "el.animate(frames, { duration: 300 });")).toBe(true);
-    expect(isMotionCode("/repo/src/server/pos/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
+    expect(isMotionCode("/repo/src/server/crm/jobs.ts", "await queue.add(job, { delay: 500 });")).toBe(false);
     expect(isMotionCode("/repo/src/server/crm/vouchers.ts", "const promotion = { delay: 500 };")).toBe(false);
   });
 

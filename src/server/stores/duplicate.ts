@@ -1520,6 +1520,8 @@ export interface CopyHistoryEntry {
   source: string;
   target: string;
   targetStoreId: string;
+  /** The target branch's zone: one entry reads one clock whichever branch the page is opened from. */
+  timeZone: string;
   by: string | null;
   at: Date;
   changes: { label: string; rows: number; kept: string[] }[];
@@ -1538,7 +1540,7 @@ export async function listCopyHistory(db: Kysely<DB>, actor: Actor, limit = 30):
     .innerJoin("stores as dst", "dst.id", "c.target_store_id")
     .leftJoin("memberships as m", "m.id", "c.created_by")
     .leftJoin("users as u", "u.id", "m.user_id")
-    .select(["c.id", "c.batch_id", "c.target_store_id", "c.created_at", "c.undone_at", "c.changes", "src.name as source", "dst.name as target", "u.full_name as by"])
+    .select(["c.id", "c.batch_id", "c.target_store_id", "c.created_at", "c.undone_at", "c.changes", "src.name as source", "dst.name as target", "dst.timezone as tz", "u.full_name as by"])
     .select((eb) =>
       eb
         .not(
@@ -1570,6 +1572,7 @@ export async function listCopyHistory(db: Kysely<DB>, actor: Actor, limit = 30):
     source: r.source,
     target: r.target,
     targetStoreId: r.target_store_id,
+    timeZone: r.tz,
     by: r.by,
     at: new Date(r.created_at),
     changes: (r.changes as { label: string; rows: number; kept: string[] }[]) ?? [],

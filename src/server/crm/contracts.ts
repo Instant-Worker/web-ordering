@@ -64,6 +64,7 @@ export interface OrderSnapshot {
   /**
    * The struk email's detail, built by the ordering side whenever a struk is due: the order's lines and
    * totals, or for a table bill every order of the bill, with the same link as the WhatsApp struk.
+   * Left out when the merchant turned the struk email off (`merchant_settings.email_receipts_enabled`).
    */
   emailReceipt?: ReceiptDetail;
 }

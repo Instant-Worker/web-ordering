@@ -125,6 +125,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
           <strong>{copy.pickup.at(formatPickup(order.pickup.at, order.pickup.timeZone, locale))}</strong>
         </p>
       ) : null}
+      {!FINAL.has(order.status) ? <p className="success-screen__live">{copy.checkoutV2.statusLive}</p> : null}
       <section className="success-card" aria-label={copy.yourItems}>
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}

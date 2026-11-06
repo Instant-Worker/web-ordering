@@ -78,6 +78,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b: layar antrean, batas per pesanan, penanda Studio) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 | ORD2-12 | Refactor UI Servana Order (v2), satu-satunya UI tamu | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
+| ORD2-14 | Pemilih metode bayar v2 (kasir tap kartu, QRIS, virtual account, kartu) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -146,7 +147,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | 12b: galeri dan detail dish | ORD2-12 (b) |
 | 12g: menu, cabang, tambah cepat, desktop | ORD2-12 (a) sampai (e) |
 | 12d: kustomisasi dan galatnya | ORD2-12 (c) |
-| 12e: keranjang, ubah pilihan, pembayaran, galat pesanan | ORD2-12 (d) |
+| 12e: keranjang, ubah pilihan, pembayaran, galat pesanan | ORD2-12 (d), ORD2-14 |
 | 12f: status | ORD2-12 (e) |
 
 Tautan hanya-lihat: `{{FIG:Refactor UI Order}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Refactor UI Order (usulan, draf 5 Nov)»)
@@ -319,7 +320,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Progres kode | Selesai | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
 | Unit test | Selesai | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
 | Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
-| QA manual | Belum | ORD-12 (109 kasus), menunggu bagian c dan d; sebelum itu hanya bisa dicoba dengan saklar dinyalakan lewat basis data dan `WA_ORDER_INTERPRETER=exact` di luar produksi. |
+| QA manual | Belum | ORD-12 (109 kasus), menunggu bagian c dan d; sebelum itu pembaca model (bagian c) belum bisa dicoba tanpa `AI_ORDER_MODEL` dan kunci API. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Selesai | Rencana #763, ADR-090 (bagian "Part b"), `/mnt/project-files/servana-design/pesan/teks-balasan-wa.md` |
@@ -611,9 +612,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) merged: data (#882, #884, #890) dan UI (#897); (d) keranjang merged lewat #905 (`cf073970`, issue #904), checkout dan galat pesanan belum; (e) belum. |
-| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) UI (ORD2-12d, #897): `CustomizationV2.tsx` dan `customization-v2.ts`, `src/app/customization-v2.css` (semua selector di bawah `.tenant-canvas[data-order-ui="v2"]`). Tingkat 1 dan 2 akordeon, tingkat 3 inline, tingkat 4 dan 5 langkah; penghitung unit, stepper berhenti di kuota, foto opsi (`images[0]`) sebagai ubin atau baris dengan petak huruf awal, tombol tambah menyebut alasan, galat inline dengan gerak token v2, ketuk lagi mengosongkan pilihan opsional maksimal 1. Bentuk keranjang tidak berubah, jadi `VERSION` cart-storage tetap 1. (d) keranjang (ORD2-12e, merged lewat #905, `cf073970`): `src/app/cart-v2.css` (selector di bawah `.tenant-canvas[data-order-ui="v2"]`, gerak token `motionV2`), `CartChoicesV2.tsx` dan `choiceRows` meringkas pilihan per grup (`Topping › Boba ×2, Jelly`), penanda "Belum lengkap" dengan alasan dari `firstShortfall`, "Ubah pilihan" membuka `ItemSheet` dengan `editLine` (`CustomizationContext` dan `StepPanel` yang sama) dan menyimpan lewat `updateLineChoices`/`setLineChoices`; baris yang jadi sama digabung. Data keranjang tetap, `VERSION` tetap 1. |
-| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts`, `tests/customization-v2.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts`, `tests/cart.test.ts`, `tests/cart-v2-dom.test.ts` |
+| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) merged: data (#882, #884, #890) dan UI (#897); (d) keranjang merged (#905, issue #904), checkout, halaman bayar, galat pesanan dan sukses di PR #910 (issue #908); (e) belum. |
+| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) UI (ORD2-12d, #897): `CustomizationV2.tsx` dan `customization-v2.ts`, `src/app/customization-v2.css` (semua selector di bawah `.tenant-canvas[data-order-ui="v2"]`). Tingkat 1 dan 2 akordeon, tingkat 3 inline, tingkat 4 dan 5 langkah; penghitung unit, stepper berhenti di kuota, foto opsi (`images[0]`) sebagai ubin atau baris dengan petak huruf awal, tombol tambah menyebut alasan, galat inline dengan gerak token v2, ketuk lagi mengosongkan pilihan opsional maksimal 1. Bentuk keranjang tidak berubah, jadi `VERSION` cart-storage tetap 1. (d) keranjang (ORD2-12e, #905): `src/app/cart-v2.css` (selector di bawah `.tenant-canvas[data-order-ui="v2"]`, gerak token `motionV2`), `CartChoicesV2.tsx` dan `choiceRows` meringkas pilihan per grup (`Topping › Boba ×2, Jelly`), penanda "Belum lengkap" dengan alasan dari `firstShortfall`, "Ubah pilihan" membuka `ItemSheet` dengan `editLine` (`CustomizationContext` dan `StepPanel` yang sama) dan menyimpan lewat `updateLineChoices`/`setLineChoices`; baris yang jadi sama digabung. Data keranjang tetap, `VERSION` tetap 1. (d) checkout (#908): `src/app/checkout-v2.css`, `CheckoutV2.tsx` (`PaymentMethodsV2`, `OrderErrorV2`) dan `checkout-v2.ts` (`methodGroups`, `orderErrorAction`, `paymentPickerV2On`); halaman bayar, galat dan sukses memakai kerangka `.success-screen` yang sama, dengan catatan "berubah sendiri" selama dapur bekerja. Layar status (e) ikut memakai gaya itu karena komponennya sama. |
+| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts`, `tests/customization-v2.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts`, `tests/cart.test.ts`, `tests/cart-v2-dom.test.ts`, `tests/checkout-v2.test.ts`, `tests/checkout-v2-dom.test.ts`, `tests/order-status-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | Kasus uji R3 (matriks bagian 5 rencana) dan seed D1 sampai D9 menyusul. |
 | Desain (Figcraft) | Selesai | Halaman «Refactor UI Order», frame «DISETUJUI ORD2-12a» sampai «12g» (bagian 7); keranjang dan ubah pilihan di 12e, tautan `{{FIG:Refactor UI Order}}`. |
@@ -638,7 +639,31 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- (a), (b), (c) merged; (d) keranjang merged lewat #905 (`cf073970`). Sisa: checkout dan galat pesanan (d), (e) status, tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, ukur performa di HP menengah, seed demo tester. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
+- (a), (b), (c) merged; (d) keranjang merged lewat #905 (`cf073970`). Sisa: (e) status, tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, ukur performa di HP menengah, seed demo tester. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
+
+**Pemilik.** PM ordering; engineering.
+
+### ORD2-14. Pemilih metode bayar v2
+
+**Tujuan.** Tamu v2 melihat metode bayar sebagai grup yang jelas: di kasir (tap kartu), QRIS, virtual account, dompet digital bila ada, dan kartu. Spek: `servana-fase2/02-buzzer-dan-metode-bayar.md` bagian B sampai F. Issue #908 (bagian tampilan).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Tampilan di PR #910 (issue #908), di balik flag build `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2=on` (bawaan mati; v2 adalah satu-satunya UI tamu, ADR-101). Payment gateway belum disetujui owner: tidak ada panggilan Midtrans baru dan alur bayar tidak berubah. |
+| Progres kode | Sebagian | `PaymentMethodsV2` memakai `tenant.paymentChannels` yang sudah disaring rentang Studio; tap kartu dan kartu belum menjadi channel, jadi selalu tampil nonaktif dengan alasan "Belum diaktifkan di cabang ini." Memilih hanya mengubah channel yang sudah dikirim checkout. Belum: `loadMethodOffers` per saluran, ingat metode terakhir per perangkat, halaman VA (nomor, salin, hitung mundur), kode QRIS dan kartu di layar sendiri. |
+| Unit test | Sebagian | `tests/checkout-v2.test.ts`, `tests/checkout-v2-dom.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Selesai | Frame 12e metode bayar, tautan `{{FIG:Refactor UI Order}}`. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | Spek fase 2 bagian B |
+
+**Keputusan dan aturan produk**
+
+- Tamu v2 melihat QRIS, virtual account, kartu dan tap kartu walau belum aktif, nonaktif dengan alasan (arahan owner, 6 Nov 2026); ini menggantikan "disembunyikan bagi tamu" di spek D.7 untuk tampilan ini.
+- Metode hanya bisa dipilih bila channel-nya ada di konfigurasi merchant; pesanan tetap dibayar hanya dari notifikasi Midtrans yang sah.
+
+**Langkah berikutnya.** Menunggu persetujuan payment gateway, lalu sandbox Midtrans untuk kartu dan layar VA.
 
 **Pemilik.** PM ordering; engineering.
 
@@ -716,6 +741,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Tanggal | Perubahan |
 | --- | --- |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
+| 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian keranjang (ORD2-12e), issue #904, PR #905. |
 | 5 Nov 2026 | Kartu ORD2-12c (refactor UI Order, R5(c) bagian data), issue #880, ADR-096. |
 | 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |

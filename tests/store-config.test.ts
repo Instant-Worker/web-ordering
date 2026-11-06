@@ -140,6 +140,7 @@ describe("setting fields", () => {
     queue_reset: "daily",
     receipt_channel: "whatsapp",
     receipt_footer: null,
+    email_receipts_enabled: true,
     notify_sound: true,
     guest_landing: "menu",
     back_url: null,

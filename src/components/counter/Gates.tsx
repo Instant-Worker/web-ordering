@@ -59,7 +59,7 @@ export function PairScreen() {
   }
 
   return (
-    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › Perangkat & printer. Kode hanya berlaku sekali.">
+    <Gate title="Hubungkan perangkat ini" lead="Masukkan kode pasang dari Servana Studio › Cabang › (nama cabang) › tab Kasir. Kode hanya berlaku sekali.">
       <form className="c-gate-form" onSubmit={submit} noValidate>
         <label className="c-field">
           <span>Kode pasang</span>

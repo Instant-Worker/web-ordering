@@ -43,7 +43,7 @@ export async function storeFacts(db: Kysely<DB>, merchantId: string, storeIds: r
     db
       .selectFrom("store_channels as c")
       .innerJoin("stores as s", "s.id", "c.store_id")
-      .select(["c.store_id", "c.dine_in_mode"])
+      .select(["c.store_id", "c.dine_in_mode", "c.guest_ordering"])
       .where("s.merchant_id", "=", merchantId)
       .where("c.store_id", "in", ids)
       .where("c.channel", "=", "dine_in")
@@ -53,6 +53,7 @@ export async function storeFacts(db: Kysely<DB>, merchantId: string, storeIds: r
   for (const row of hours) facts.get(row.store_id)!.hasHours = true;
   for (const row of devices) facts.get(row.store_id)!.counters = Number(row.n);
   // The mode is read in code, by the one rule, so a row with no stored mode counts as table QR here too.
-  for (const row of qr) if (dineInModeOf(row.dine_in_mode) === "table_qr") facts.get(row.store_id)!.tableQr = true;
+  // "Hanya di kasir" (guest_ordering off) keeps the copied mode, but guests are not given a table QR.
+  for (const row of qr) if (row.guest_ordering && dineInModeOf(row.dine_in_mode) === "table_qr") facts.get(row.store_id)!.tableQr = true;
   return facts;
 }

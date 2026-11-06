@@ -7,10 +7,8 @@
 
 import * as Sentry from "@sentry/nextjs";
 import type { PostHog } from "posthog-js";
-import { useEffect, useState } from "react";
 import { browserPostHogSettings } from "./config";
 import type { EventProps, TelemetryEvent, TelemetryService } from "./events";
-import { flagDefault, resolveFlag, type FeatureFlag } from "./flags";
 import { scrubProperties } from "./scrub";
 
 type Call = (posthog: PostHog) => void;
@@ -118,26 +116,5 @@ export function forgetStaff(): void {
 /** Reports an error a component caught and handled, which Sentry would otherwise never see. */
 export function reportError(error: unknown, context: Record<string, string | number | boolean | null> = {}): void {
   Sentry.captureException(error, { extra: context });
-}
-
-/**
- * A feature flag for the current visitor. Starts at the flag's default and updates once PostHog has
- * answered, so the first render never waits on the network.
- */
-export function useFeatureFlag(flag: FeatureFlag): boolean {
-  const [enabled, setEnabled] = useState(() => (client ? resolveFlag(flag, client.getFeatureFlag(flag)) : flagDefault(flag)));
-  useEffect(() => {
-    let unsubscribe: (() => void) | undefined;
-    let cancelled = false;
-    withPostHog((posthog) => {
-      if (cancelled) return;
-      unsubscribe = posthog.onFeatureFlags(() => setEnabled(resolveFlag(flag, posthog.getFeatureFlag(flag))));
-    });
-    return () => {
-      cancelled = true;
-      unsubscribe?.();
-    };
-  }, [flag]);
-  return enabled;
 }
 

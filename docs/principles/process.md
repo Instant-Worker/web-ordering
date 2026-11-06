@@ -9,7 +9,6 @@ Some stages ask for more when a change touches a risky path (G6). The list lives
 - **Money and payments**: `src/server/payments`, `src/server/pricing`, `src/server/charges`, `src/server/order`, payment webhooks.
 - **Auth and staff access**: `src/server/auth`, `src/server/staff`, `src/server/platform`.
 - **Data**: `db/migrations`, `src/server/db`.
-- **POS**: `src/server/pos` (the ESB push).
 - **AI seam**: `src/server/ai`.
 - **Delivery**: `.github/workflows`, `Dockerfile`, `scripts/deploy-coolify.sh`.
 

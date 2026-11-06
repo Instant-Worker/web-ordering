@@ -29,8 +29,9 @@ export default async function StoreCopyPage({ params, searchParams }: { params: 
   const source = stores.find((s) => s.id === wanted) ?? stores[0];
   const targets = stores.filter((s) => s.id !== source?.id);
   const can = (code: string) => hasPermission(access, code);
-  const timeZone = source?.timezone ?? "Asia/Jakarta";
-  const when = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone });
+  // Each entry reads in its target branch's zone, so the clock does not change with the "Dari" branch.
+  const whenIn = (at: Date, timeZone: string) =>
+    new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone }).format(at);
 
   return (
     <div className="cabang-new">
@@ -78,14 +79,14 @@ export default async function StoreCopyPage({ params, searchParams }: { params: 
                     {entry.source} ke {entry.target}
                   </strong>
                   <small>
-                    {when.format(entry.at)}
+                    {whenIn(entry.at, entry.timeZone)}
                     {entry.by ? ` · oleh ${entry.by}` : ""}
                   </small>
                   <small>
                     {entry.changes.map((c) => c.label).join(", ")}
                     {entry.changes.some((c) => c.kept.length) ? ` · ${entry.changes.reduce((n, c) => n + c.kept.length, 0)} dipertahankan` : ""}
                   </small>
-                  {entry.undoneAt && <small>Dibatalkan {when.format(entry.undoneAt)}</small>}
+                  {entry.undoneAt && <small>Dibatalkan {whenIn(entry.undoneAt, entry.timeZone)}</small>}
                 </div>
                 {entry.latest && (
                   <ActionForm

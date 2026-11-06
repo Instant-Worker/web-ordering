@@ -1,7 +1,6 @@
-import { POS_MENU_NOTES_TITLE } from "@/server/pos/flatten";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store } from "lucide-react";
+import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Settings2, ShoppingBag, Store } from "lucide-react";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { GuestMessageInput } from "@/components/admin/GuestMessageInput";
 import { ChannelCard, type TemplateOption } from "@/components/admin/ChannelCard";
@@ -16,7 +15,6 @@ import { getDb } from "@/server/db/client";
 import { publicGatewayState } from "@/server/payments/gateway";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { isUuid } from "@/server/menu/validation";
-import { storePosPanel, type MenuPushStatus } from "@/server/pos/menu-jobs";
 import {
   getStore,
   getStoreChannels,
@@ -35,7 +33,6 @@ import {
   addClosureAction,
   deleteOrderModeAction,
   pauseAction,
-  pushMenuToPosAction,
   removeClosureAction,
   saveChannelAction,
   saveHoursAction,
@@ -67,30 +64,6 @@ function formatDay(date: Date, timeZone: string): string {
 
 function formatTime(date: Date, timeZone: string): string {
   return new Intl.DateTimeFormat("id-ID", { weekday: "short", hour: "2-digit", minute: "2-digit", timeZone }).format(date);
-}
-
-/** The latest menu push as a short status and a sentence, in the store's time zone. */
-function menuPushSummary(
-  push: MenuPushStatus | null,
-  timeZone: string,
-): { label: string; text: string; tone?: "success" | "warning" } {
-  if (!push) return { label: "Belum dikirim", text: "Menu cabang ini belum pernah dikirim ke POS." };
-  switch (push.status) {
-    case "queued":
-      return { label: "Menunggu", text: "Menu menunggu giliran dikirim." };
-    case "running":
-      return { label: "Sedang dikirim", text: "Menu sedang dikirim." };
-    case "failed":
-      return { label: "Gagal", text: `Menu gagal terkirim. Dicoba lagi ${formatTime(push.nextRunAt, timeZone)}.`, tone: "warning" };
-    case "dead":
-      return { label: "Gagal", text: "Menu gagal terkirim dan tidak dicoba lagi. Perbaiki penyebabnya, lalu kirim ulang.", tone: "warning" };
-    default:
-      return {
-        label: "Terkirim",
-        text: `Menu terkirim ${formatTime(push.pushedAt ?? push.createdAt, timeZone)}${push.itemCount === null ? "" : `, ${push.itemCount} menu`}.`,
-        tone: "success",
-      };
-  }
 }
 
 const CLOSED_REASON: Record<string, string> = {
@@ -208,13 +181,11 @@ export default async function StorePage({
   const canWrite = hasPermission(access, "store.write");
   const now = new Date();
   const today = localClock(now, store.timezone).date;
-  const canPushMenu = hasPermission(access, "menu.write");
-  const [settings, channels, hours, closures, pos, templateRows, modes, baseUrl, copySources, gateway, branchCopy] = await Promise.all([
+  const [settings, channels, hours, closures, templateRows, modes, baseUrl, copySources, gateway, branchCopy] = await Promise.all([
     getStoreSettings(db, access.merchantId, storeId),
     getStoreChannels(db, storeId),
     getStoreHours(db, storeId),
     getStoreClosures(db, storeId, today),
-    storePosPanel(db, access.merchantId, storeId),
     listFormTemplates(db, access.merchantId),
     listOrderModes(db, access.merchantId, storeId),
     orderBaseUrl(),
@@ -233,8 +204,6 @@ export default async function StorePage({
     ? { open: false, reason: "paused" as const }
     : openState(hours, new Set(closures.map((c) => c.date)), store.timezone, now, Number(settings.effective.last_order_before_close_min ?? 0));
   const base = `/admin/m/${slug}/stores`;
-  const menuPush = pos ? menuPushSummary(pos.latestMenuPush, store.timezone) : null;
-  const priceChannelName = pos ? (CHANNEL_NAMES[pos.priceChannel] ?? pos.priceChannel).toLowerCase() : "";
   // The phone preview of Servana Order beside the forms; it follows the forms as staff edit them.
   const look = await getGuestLook(db, access.merchantId);
   const preview = look && {
@@ -535,65 +504,6 @@ export default async function StorePage({
           locked={lockedSettingKeys((code) => hasPermission(access, code), whatsAppReceiptsAvailable())}
         />
       </section>
-      )}
-
-      {tab === "info" && pos && menuPush && (
-        <section id="pos" className="studio-section" aria-labelledby="judul-pos">
-          <header>
-            <span className="studio-icon-tile" aria-hidden="true"><Send size={20} /></span>
-            <div>
-              <h2 id="judul-pos">{pos.providerName}</h2>
-              <p>Pesanan dan menu cabang ini dikirim ke {pos.providerName}. Kirim menu lagi setelah mengubah menu, harga atau kode POS.</p>
-            </div>
-          </header>
-          <div className="studio-card-meta">
-            {pos.configError ? (
-              <span className="studio-chip" data-tone="warning">Pengaturan salah</span>
-            ) : pos.mode === "fixture" ? (
-              <span className="studio-chip" data-tone="warning">Mode uji</span>
-            ) : (
-              <span className="studio-chip" data-tone="success">Tersambung</span>
-            )}
-            <span className="studio-chip" data-tone={menuPush.tone}>{menuPush.label}</span>
-          </div>
-          {pos.configError && (
-            <p>
-              Pengaturan {pos.providerName} untuk cabang ini salah, jadi pesanan dan menu ditahan dan belum dikirim. Minta admin Servana memperbaikinya.
-              <span className="admin-muted"> Penyebab: {pos.configError}</span>
-            </p>
-          )}
-          {!pos.configError && pos.ignoredConfigKeys.length > 0 && (
-            <p className="admin-muted">Pengaturan {pos.providerName} berisi isian yang tidak dipakai dan diabaikan: {pos.ignoredConfigKeys.join(", ")}. Pesanan dan menu tetap dikirim.</p>
-          )}
-          {pos.mode === "fixture" && !pos.configError && (
-            <p>Belum tersambung ke server {pos.providerName}. Pesanan dan menu dicatat terkirim, tapi belum benar-benar sampai ke POS.</p>
-          )}
-          {!pos.configError && !pos.priceChannelEnabled && (
-            <p>
-              Harga menu di POS memakai harga {priceChannelName}, tapi cabang ini tidak membuka {priceChannelName}. Periksa harga di POS, atau minta admin Servana mengganti cara pesan harga POS.
-            </p>
-          )}
-          <p>{menuPush.text}</p>
-          {pos.latestMenuPush?.lastError && (pos.latestMenuPush.status === "failed" || pos.latestMenuPush.status === "dead") && (
-            <p className="admin-muted">Penyebab: {pos.latestMenuPush.lastError}</p>
-          )}
-          {pos.latestMenuPush?.status === "succeeded" && pos.latestMenuPush.warnings.length > 0 && (
-            <>
-              <p>{POS_MENU_NOTES_TITLE}</p>
-              <ul className="studio-list">
-                {pos.latestMenuPush.warnings.map((warning) => (
-                  <li key={warning}>{warning}</li>
-                ))}
-              </ul>
-            </>
-          )}
-          {canPushMenu && (
-            <ActionForm action={pushMenuToPosAction.bind(null, slug)} className="admin-form studio-inline-form" announceSaved={false} aria-label="Kirim menu ke POS">
-              <input type="hidden" name="storeId" value={storeId} />
-              <SubmitButton>Kirim menu ke POS</SubmitButton>
-            </ActionForm>
-          )}
-        </section>
       )}
 
       {tab === "info" && (

@@ -61,7 +61,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD0-04 | Menu: item, pilihan tamu bertingkat, grup bersama, harga per cabang dan kanal, impor, riwayat | Selesai | Selesai | Ada | Belum | Sebagian | Selesai | Sebagian |
 | ORD0-05 | Servana Counter: kasir Android offline lalu sinkron, shift, kas, dapur, printer, tutup harian | Selesai | Selesai | Ada | Sebagian | Sebagian | Selesai | Sebagian |
 | ORD0-06 | Pembayaran Midtrans Snap (akun PG milik tiap merchant) | Selesai | Selesai | Ada | Belum | Sebagian | Sebagian | Sebagian |
-| ORD0-07 | ESB POS lewat adapter (saat ini fake) | Selesai | Selesai | Ada | Belum | Sebagian | N/A | Sebagian |
+| ORD0-07 | ESB POS lewat adapter (tidak dipakai, kode dihapus) | Dihapus | Dihapus | Ada | Belum | Sebagian | N/A | Sebagian |
 | ORD0-08 | Platform: multi-merchant, multi-brand, admin, daftar sendiri, infrastruktur | Selesai | Selesai | Ada | Sebagian | Sebagian | Selesai | Sebagian |
 
 ## 7. Desain di Figcraft
@@ -252,15 +252,15 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Pemilik.** Engineering.
 
-### ORD0-07. ESB POS lewat adapter (saat ini fake)
+### ORD0-07. ESB POS lewat adapter (tidak dipakai, kode dihapus)
 
-**Tujuan.** Pesanan lunas didorong ke ESB per menit lewat adapter; menu dikirim datar. Dimatikan owner 6 Nov 2026 (ADR-100): tidak ada push, kode dihapus di tahap berikut.
+**Tujuan.** Pesanan lunas didorong ke ESB per menit lewat adapter; menu dikirim datar. Tidak dipakai (owner 6 Nov 2026, ADR-100). Kode adapter, job push, runner, layar Studio, saklar `ESB_ENABLED`, flag `pos-background-jobs`, dan tesnya dihapus (ADR-102). Status `sent_to_pos`, `pos_failed`, dan tabel `integrations` serta `integration_jobs` dipertahankan di database.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Selesai | Di main |
-| Progres kode | Selesai | ADR-002, 036; endpoint asli menunggu #62. |
-| Unit test | Ada | `esb-adapter`, `esb-http-transport`, `pos-jobs`, `pos-runner`, `pos-tick-route`, `esb-menu-seed` |
+| Status keseluruhan | Dihapus | ADR-102 menghapus `src/server/pos`, layar Studio, saklar, dan tesnya |
+| Progres kode | Dihapus | ADR-100, 102; endpoint asli tidak akan dibuat. |
+| Unit test | Dihapus | Tes adapter, transport, job, dan runner ESB dihapus bersama kodenya; `tick-route` menjaga pelepasan tiket dapur terjadwal |
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | STU-17 (1 lulus, 17 tidak teruji) |
 | Desain (Figcraft) | N/A | - |
@@ -269,7 +269,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Keputusan dan aturan produk**
 
-- Jangan menebak endpoint ESB; tandai ASUMSI.
+- ESB tidak dipakai. Pelepasan tiket dapur terjadwal (ADR-043) tetap jalan lewat tick per menit.
 
 **Langkah berikutnya**
 

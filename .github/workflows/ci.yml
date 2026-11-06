@@ -37,7 +37,13 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  # A push to `main` gets its own group per commit. The old shared `ci-CI-refs/heads/main` group
+  # deadlocked on 2026-11-06: a run sat `pending` with zero jobs for seven minutes while three
+  # `light` runners idled, and every push behind it waited on a group no run was holding. Deploy
+  # overlap is already prevented where it matters — the deploy job carries its own
+  # `deploy-servana` group and the build takes a `flock` — so serialising the whole run buys
+  # nothing and can wedge the queue.
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'push' && format('-{0}', github.sha) || '' }}
   # A pull request may cancel its own earlier runs (a push supersedes them); a push to `main` may
   # not. Cancelling a main run can kill a deploy between pushing the image and restarting the
   # container, which leaves the registry ahead of the running app — the drift this pipeline exists
@@ -60,7 +66,10 @@ jobs:
   # counts as product code, so the gating fails open.
   changes:
     name: Changed areas
-    runs-on: [self-hosted, heavy]
+    # Measured on run 42155443351 (2026-11-06): this job waited 3836 s for a `heavy` slot and then
+    # ran 14 s. It is a checkout plus `git diff`, so it belongs on a `light` runner where it starts
+    # at once — every later job waits on its output, so its queueing delay was paid by the whole run.
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.detect.outputs.product }}
@@ -366,7 +375,10 @@ jobs:
     name: CI Report
     needs: [changes, quality, test, build]
     if: always()
-    runs-on: [self-hosted, heavy]
+    # Same measurement, same cause: this job waited 5401 s behind the build and test jobs it was
+    # waiting for, then judged them in 10 s of shell. On a `light` runner the verdict lands the
+    # moment the last dependency finishes, instead of queueing behind the next PR's build.
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.judge.outputs.product }}
@@ -681,4 +693,8 @@ jobs:
       - name: Build, deploy and verify
         if: env.PRODUCT_AREA == 'true'
         shell: bash
-        run: bash scripts/deploy-coolify.sh
+        # The same lock the `Build` job takes. Measured 2026-11-06: a deploy's `docker build` and a
+        # pull request's `next build` ran at once, 3.6 GB and 3.4 GB, and the box ran out of swap —
+        # which is what OOM-killed the gateway on 2026-11-03. The lock lives on the runner host and
+        # both jobs run on it, so one build waits for the other instead of doubling the peak.
+        run: flock /var/lock/webord-next-build -c 'bash scripts/deploy-coolify.sh'

@@ -14,7 +14,6 @@ const { createTestPass } = await import("@/server/order/test-orders");
 const { registerCounterDevice } = await import("@/server/counter/auth");
 const { handleCounterRequest } = await import("@/server/counter/http");
 const { settle } = await import("@/server/counter/payments");
-const { enqueueOrderPush, pushBlocker } = await import("@/server/pos/jobs");
 const { queueKitchenTicketsForOrder } = await import("@/server/counter/printing");
 const { hashPassword } = await import("@/server/auth/password");
 const { getGuestOrder } = await import("@/server/order/place");
@@ -25,8 +24,8 @@ type CounterContext = import("@/server/counter/context").CounterContext;
  * PM decision R-ORD-5-04 (#442, amending ADR-028): a guest order paid per order at the counter reaches
  * the kitchen only once Counter has it paid in full, as Counter's board already asks for the money
  * first (R-CTR-7-04). The settling payment gives it its kitchen tickets, its stock and recipe
- * deduction and its POS job, once. A table bill, a test order and an Rp0 order still go straight to
- * the kitchen. No POS is called: the jobs are only queued.
+ * deduction, once. A table bill, a test order and an Rp0 order still go straight to
+ * the kitchen.
  * Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
  */
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -73,7 +72,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
   const stock = (id: string) =>
     db.selectFrom("stock_movements as m").innerJoin("order_items as oi", "oi.id", "m.order_item_id").select(["m.type", "m.qty"]).where("oi.order_id", "=", id).execute();
   const ingredients = (id: string) => db.selectFrom("ingredient_movements").select(["type", "qty_milli"]).where("order_id", "=", id).execute();
-  const posJobs = (id: string) => db.selectFrom("integration_jobs").select("id").where("entity_type", "=", "order").where("entity_id", "=", id).execute();
   const pay = (orderId: string, amount: number) => call("POST", "payments", { id: randomUUID(), orderId, method: "cash_at_counter", amount, tendered: amount });
   /** The same till, for calling `settle` directly as a racing confirmation would. */
   const till = (): CounterContext => ({
@@ -110,16 +108,7 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
       .returning("id")
       .executeTakeFirstOrThrow();
     await db.insertInto("recipe_lines").values({ merchant_id: MERCHANT, dish_id: kopi, ingredient_id: beans.id, qty_milli: 18_000 }).execute();
-    // A POS, so a released order gets a job (never run here), and one kitchen printer for every dish.
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "UJI-TEBET" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: kopi, external_code: "KUJ-01" },
-        { integration_id: integration.id, entity_type: "dish", entity_id: air, external_code: "AUJ-01" },
-      ])
-      .execute();
+    // One kitchen printer for every dish.
     await db.insertInto("printers").values({ store_id: STORE, name: "Dapur", role: "kitchen", connection: "lan", address: "192.168.1.21:9100", paper_width_mm: 80 }).execute();
     // Takeaway is paid per order at the counter; dine in at a table goes on the table's bill.
     await db.updateTable("store_channels").set({ payment_timing: "pay_at_counter", is_enabled: true }).where("store_id", "=", STORE).where("channel", "=", "takeaway").execute();
@@ -138,19 +127,16 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     await db?.destroy();
   });
 
-  it("holds a takeaway order paid at the counter: no kitchen ticket, stock, ingredients or POS job when it is sent", async () => {
+  it("holds a takeaway order paid at the counter: no kitchen ticket, stock or ingredients when it is sent", async () => {
     const id = await place(TAKEAWAY, kopi, 40_000);
     expect(await row(id)).toMatchObject({ status: "placed", payment_status: "pay_at_counter", kitchen_awaits_payment: true, kitchen_released_at: null });
     expect(await tickets(id)).toEqual([]);
     expect(await stock(id)).toEqual([]);
     expect(await ingredients(id)).toEqual([]);
-    expect(await posJobs(id)).toEqual([]);
-    // Nothing that runs on its own lets it through: a later ticket request, a POS push, the kitchen screen.
+    // Nothing that runs on its own lets it through: a later ticket request, the kitchen screen.
     await queueKitchenTicketsForOrder(db, STORE, id, NOON);
     expect(await tickets(id)).toEqual([]);
     expect(await call("POST", `orders/${id}/print-kitchen`, {})).toMatchObject({ jobs: [] });
-    expect(await enqueueOrderPush(db, id)).toBeNull();
-    expect(await posJobs(id)).toEqual([]);
     expect((await call("GET", "kitchen/items")).map((item: Loose) => item.orderId)).not.toContain(id);
     // Counter shows it waiting for its payment, and a slip is still fixed without a PIN however long it waits.
     const view = await call("GET", `orders/${id}`);
@@ -193,7 +179,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toEqual([]);
     expect(await stock(id)).toEqual([]);
     expect(await ingredients(id)).toEqual([]);
-    expect(await posJobs(id)).toEqual([]);
 
     const paid = await pay(id, 25_000);
     expect(paid.order).toMatchObject({ kitchenAwaitsPayment: false, outstanding: 0 });
@@ -204,7 +189,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await ingredients(id)).toEqual([{ type: "sale", qty_milli: "-36000" }]);
-    expect(await posJobs(id)).toHaveLength(1);
     expect((await call("GET", "kitchen/items")).map((item: Loose) => item.orderId)).toContain(id);
   });
 
@@ -216,26 +200,21 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await ingredients(id)).toHaveLength(1);
-    expect(await posJobs(id)).toHaveLength(1);
     // A second payment on the paid order is refused, so it cannot release anything either.
     await expect(pay(id, 1_000)).rejects.toThrow(/sudah lunas/);
   });
 
-  it("sends a table bill's order to the kitchen when it is sent, and to the POS only once the bill is paid in full (owner, 20 Okt)", async () => {
+  it("sends a table bill's order to the kitchen when it is sent, and the bill is paid in full once its parts add up (owner, 20 Okt)", async () => {
     const id = await place(TABLE, kopi, 40_000);
     expect(await row(id)).toMatchObject({ payment_status: "on_bill", kitchen_awaits_payment: false });
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await ingredients(id)).toHaveLength(1);
-    // "Harus lunas baru kirim": nothing reaches ESB while the bill is open, nor after a part payment.
-    expect(await posJobs(id)).toEqual([]);
     const tableSessionId = (await row(id)).table_session_id!;
     const payBill = (amount: number) => call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount, tendered: amount });
     await payBill(15_000);
-    expect(await posJobs(id)).toEqual([]);
     await payBill(25_000);
     expect(await row(id)).toMatchObject({ payment_status: "paid" });
-    expect(await posJobs(id)).toHaveLength(1);
   });
 
   describe("a table bill with nothing owed is paid in full (review 5589574096 of #536, QA S3)", () => {
@@ -243,34 +222,27 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     const close = (tableSessionId: string) => call("POST", `table-sessions/${tableSessionId}/close`, {});
     const bill = (id: string) => db.selectFrom("table_sessions").select(["status", "grand_total"]).where("id", "=", id).executeTakeFirstOrThrow();
 
-    it("sends each Rp0 round of a bill to the POS when it is sent, and lets the table close", async () => {
+    it("settles each Rp0 round of a bill, and lets the table close", async () => {
       const first = await place(TABLE_2, air, 0);
       const second = await place(TABLE_2, air, 0);
       const tableSessionId = (await row(first)).table_session_id!;
       expect((await row(second)).table_session_id).toBe(tableSessionId);
       expect(await row(first)).toMatchObject({ payment_status: "on_bill", grand_total: "0" });
-      expect(await posJobs(first)).toHaveLength(1);
-      expect(await posJobs(second)).toHaveLength(1);
       // Nothing to take: the till refuses a payment, and closing the table settles the bill instead.
       await expect(call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount: 1, tendered: 1 })).rejects.toThrow(/sudah lunas/);
       await close(tableSessionId);
       expect(await bill(tableSessionId)).toMatchObject({ status: "closed", grand_total: "0" });
       expect(await row(first)).toMatchObject({ payment_status: "paid" });
       expect(await row(second)).toMatchObject({ payment_status: "paid" });
-      // Settling queues no second job for an order ESB already has.
-      expect(await posJobs(first)).toHaveLength(1);
     });
 
-    it("sends a bill comped to Rp0 by a discount on each order to the POS, and lets the table close", async () => {
+    it("settles a bill comped to Rp0 by a discount, and lets the table close", async () => {
       const id = await place(TABLE_2, kopi, 40_000);
       const tableSessionId = (await row(id)).table_session_id!;
-      expect(await posJobs(id)).toEqual([]);
       expect(await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" })).toMatchObject({ grandTotal: 0 });
-      expect(await posJobs(id)).toHaveLength(1);
       await close(tableSessionId);
       expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
       expect(await row(id)).toMatchObject({ payment_status: "paid" });
-      expect(await posJobs(id)).toHaveLength(1);
     });
 
     /** Closing as a cashier whose role holds only these permissions, in a command's transaction. */
@@ -306,52 +278,27 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
       const id = await place(TABLE_2, kopi, 40_000);
       const tableSessionId = (await row(id)).table_session_id!;
       await expect(close(tableSessionId)).rejects.toThrow(/belum lunas/);
-      expect(await posJobs(id)).toEqual([]);
       await call("POST", "payments", { id: randomUUID(), tableSessionId, method: "cash_at_counter", amount: 40_000, tendered: 40_000 });
       await close(tableSessionId);
       expect(await bill(tableSessionId)).toMatchObject({ status: "closed" });
     });
   });
 
-  it("sends a cashier's own order to the POS only once Counter has it paid in full, not when it is placed or part paid (owner, 20 Okt)", async () => {
+  it("marks a cashier's own order paid only once Counter has it paid in full, not when it is placed or part paid (owner, 20 Okt)", async () => {
     const id = randomUUID();
     await call("POST", "orders", { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: kopi, qty: 2 }], expectedGrandTotal: 40_000 });
     expect(await row(id)).toMatchObject({ status: "placed", payment_status: "pay_at_counter" });
-    expect(await posJobs(id)).toEqual([]);
     await pay(id, 10_000);
-    expect(await posJobs(id)).toEqual([]);
     await pay(id, 30_000);
     expect(await row(id)).toMatchObject({ payment_status: "paid" });
-    expect(await posJobs(id)).toHaveLength(1);
   });
 
-  it("sends a cashier's own order comped to Rp0 to the POS, since no payment will settle it", async () => {
-    const id = randomUUID();
-    await call("POST", "orders", { id, channel: "takeaway", items: [{ id: randomUUID(), dishId: kopi, qty: 2 }], expectedGrandTotal: 40_000 });
-    expect(await posJobs(id)).toEqual([]);
-    expect(await call("POST", `orders/${id}/discounts`, { id: randomUUID(), percent: 100, reason: "Tamu langganan" })).toMatchObject({ grandTotal: 0 });
-    expect(await posJobs(id)).toHaveLength(1);
-  });
-
-  it("never lets a job queued for an unpaid order reach the POS: the push is held until it is paid (owner, 20 Okt)", async () => {
-    const id = await place(TAKEAWAY, kopi, 40_000);
-    // A job left from before the rule, as if queued for an order still owed at the counter.
-    await db.updateTable("orders").set({ kitchen_awaits_payment: false }).where("id", "=", id).execute();
-    expect(pushBlocker(await row(id))).toMatch(/payment pay_at_counter before push/);
-    expect(pushBlocker({ ...(await row(id)), payment_status: "on_bill" })).toMatch(/payment on_bill before push/);
-    expect(pushBlocker({ ...(await row(id)), payment_status: "paid" })).toBeNull();
-    // Nothing to pay is paid in full.
-    expect(pushBlocker({ ...(await row(id)), grand_total: "0" })).toBeNull();
-    expect(await enqueueOrderPush(db, id)).toBeNull();
-  });
-
-  it("sends a test order to the kitchen when it is sent, with no stock and no POS (ADR-058)", async () => {
+  it("sends a test order to the kitchen when it is sent, with no stock (ADR-058)", async () => {
     const token = (await createTestPass(db, { merchantId: MERCHANT, storeId: STORE, membershipId: null }, NOON)).token;
     const id = await place(TAKEAWAY, kopi, 40_000, { testToken: token });
     expect(await row(id)).toMatchObject({ is_test: true, payment_status: "pay_at_counter", kitchen_awaits_payment: false });
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([]);
-    expect(await posJobs(id)).toEqual([]);
   });
 
   it("sends an Rp0 order to the kitchen when it is sent: there is nothing to pay", async () => {
@@ -359,7 +306,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await row(id)).toMatchObject({ payment_status: "pay_at_counter", kitchen_awaits_payment: false });
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
-    expect(await posJobs(id)).toHaveLength(1);
     // One answer for every screen (#534): the guest's page, Counter's list and its order sheet.
     expect((await getGuestOrder(db, MERCHANT, id))?.nothingDue).toBe(true);
     expect((await call("GET", `orders/${id}`)).nothingDue).toBe(true);
@@ -393,7 +339,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-2.000" }]);
     expect(await ingredients(id)).toHaveLength(1);
-    expect(await posJobs(id)).toHaveLength(1);
     await expect(pay(id, 1_000)).rejects.toThrow(/sudah lunas/);
   });
 
@@ -408,7 +353,6 @@ describe.skipIf(!testDatabaseUrl)("a guest order paid at the counter reaches the
     expect(await tickets(id)).toHaveLength(1);
     expect(await stock(id)).toEqual([{ type: "sale", qty: "-1.000" }]);
     expect(await ingredients(id)).toEqual([{ type: "sale", qty_milli: "-18000" }]);
-    expect(await posJobs(id)).toHaveLength(1);
   });
 
   it("takes stock at the payment from what the order still has, after a void while it waited", async () => {

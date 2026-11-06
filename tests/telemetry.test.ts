@@ -301,6 +301,6 @@ describe("without keys, telemetry is off and flags keep their defaults", () => {
   });
 
   it("does nothing, and never throws, when PostHog is not configured", () => {
-    expect(() => trackServer("pos.order_pushed", { order_id: "o", provider: "esb", attempt: 1 }, systemActor("pos"))).not.toThrow();
+    expect(() => trackServer("crm.tick_skipped", { reason: "flag_off" }, systemActor("crm"))).not.toThrow();
   });
 });

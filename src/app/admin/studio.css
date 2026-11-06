@@ -6997,19 +6997,6 @@ fieldset.studio-dish-tags {
   margin: 0;
 }
 
-.studio-quick-pos {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding-left: 18px;
-  font-size: 0.9rem;
-}
-
-.studio-quick-pos [data-state="retrying"],
-.studio-quick-pos [data-state="not_sent"] {
-  color: var(--studio-warning);
-}
-
 .studio-quick-done-actions {
   display: grid;
   gap: 8px;

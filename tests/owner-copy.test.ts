@@ -48,9 +48,8 @@ const ROOTS = [
  * Folders under ROOTS that hold no staff copy, each for its own reason. Add one only with a reason.
  * - src/server/ai: prompts written in English for the model; the merchant never reads them.
  * - src/server/seed: the dev seed's fixtures and its English errors for engineers.
- * - src/server/pos: the ESB adapter's English job notes (`last_error`), read by engineers in the logs.
  */
-const NOT_STAFF = ["src/server/ai", "src/server/seed", "src/server/pos"].map((dir) => path.join(dir, path.sep));
+const NOT_STAFF = ["src/server/ai", "src/server/seed"].map((dir) => path.join(dir, path.sep));
 
 function files(target: string): string[] {
   if (statSync(target).isFile()) return [target];
@@ -173,7 +172,7 @@ describe("owner copy in Studio", () => {
   });
 
   it("says a pos_failed order is not in the POS yet, without promising a retry that does not happen", () => {
-    // pos_failed is written once the push job is dead (src/server/pos/jobs.ts): nothing retries it by itself.
+    // pos_failed is only on old orders (ADR-102): nothing retries it by itself.
     expect(ORDER_STATUS.pos_failed.label).toBe("Belum masuk POS · perlu dicek");
     expect(ORDER_STATUS.pos_failed.label).not.toMatch(/otomatis/);
   });

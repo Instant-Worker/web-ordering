@@ -11,10 +11,6 @@ vi.mock("server-only", () => ({}));
 const service = await import("@/server/menu/service");
 const { MenuError, addGroupWithOptions, addOption, createCategory, createDish, deleteDish, deleteGroup, getDishDetail, leaveSharedGroup, moveOption, removeOption, updateGroup, updateOption } = service;
 const { copyGroupsToDish, listReusableGroups, quickAddDish } = await import("@/server/menu/quick-add");
-const { loadPosMenu } = await import("@/server/pos/menu-jobs");
-const { loadPosMappings } = await import("@/server/pos/jobs");
-const { flattenMenu } = await import("@/server/pos/flatten");
-const { PosMappingError } = await import("@/server/pos/types");
 
 // Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
@@ -398,60 +394,4 @@ describe.skipIf(!testDatabaseUrl)("shared choice groups against PostgreSQL (ADR-
     }
   });
 
-  it("keeps the ESB flattening right: copies carry the POS codes, and a new unmapped option stops the push", async () => {
-    const { nasi, mie, saus, copy, name } = await sharedSaus("F");
-    const store = await db.insertInto("stores").values({ merchant_id: actor.merchantId, code: "F01", name: "Tebet" }).returning("id").executeTakeFirstOrThrow();
-    const pos = await db.insertInto("integrations").values({ merchant_id: actor.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
-    // A second merchant's mapping of an unrelated id must never be copied in.
-    const theirPos = await db.insertInto("integrations").values({ merchant_id: other.merchantId, provider_code: "esb", status: "active", store_id: null }).returning("id").executeTakeFirstOrThrow();
-
-    // Only this test's items reach the POS menu.
-    await db.updateTable("dishes").set({ is_active: false }).where("merchant_id", "=", actor.merchantId).where("kind", "=", "item").where("id", "not in", [nasi, mie]).execute();
-    const sourceOptions = (await groupOf(nasi, name)).options;
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: pos.id, entity_type: "dish", entity_id: nasi, external_code: "NG01" },
-        { integration_id: pos.id, entity_type: "dish", entity_id: mie, external_code: "MG01" },
-        ...sourceOptions.map((o, i) => ({ integration_id: pos.id, entity_type: "customization_option", entity_id: o.id, external_code: `SAUS${i}`, send_as: "extra" })),
-        { integration_id: theirPos.id, entity_type: "customization_option", entity_id: sourceOptions[0].id, external_code: "THEIRS" },
-      ])
-      .execute();
-
-    // Mie's copy was made before the codes existed and is dropped here; a copy made now carries them.
-    const kwetiau = await createDish(db, actor, item("F Kwetiau"), [category]);
-    await copyGroupsToDish(db, actor, kwetiau, [saus], { canChangePrice: true });
-    await db.insertInto("external_mappings").values({ integration_id: pos.id, entity_type: "dish", entity_id: kwetiau, external_code: "KW01" }).execute();
-    await db.deleteFrom("customization_groups").where("id", "=", copy).execute();
-
-    const flat = flattenMenu(await loadPosMenu(db, actor.merchantId, store.id), await loadPosMappings(db, pos.id));
-    const codes = (code: string) => flat.items.find((i) => i.code === code)!.groups.map((g) => [g.name, g.minSelect, g.maxSelect, g.options.map((o) => o.code)]);
-    expect(codes("NG01")).toEqual([[name, 1, 1, ["SAUS0", "SAUS1"]]]);
-    expect(codes("KW01")).toEqual(codes("NG01"));
-    const copied = await db
-      .selectFrom("external_mappings")
-      .select("integration_id")
-      .where("entity_type", "=", "customization_option")
-      .where("entity_id", "in", (await groupOf(kwetiau, name)).options.map((o) => o.id))
-      .execute();
-    expect(copied.map((m) => m.integration_id)).toEqual([pos.id, pos.id]);
-
-    // A rule edit on one copy reaches every flattened item.
-    await updateGroup(db, actor, (await groupOf(kwetiau, name)).id, { name, minSelect: 0, maxSelect: 2 });
-    const after = flattenMenu(await loadPosMenu(db, actor.merchantId, store.id), await loadPosMappings(db, pos.id));
-    for (const code of ["NG01", "KW01"]) {
-      expect(after.items.find((i) => i.code === code)!.groups.map((g) => [g.minSelect, g.maxSelect])).toEqual([[0, 2]]);
-    }
-
-    // An option added to the shared group has no POS code yet on any item: the push names it rather than sending a menu without it.
-    await addOption(db, actor, saus, { newModifier: { name: "F Keju", basePrice: 0 } }, { priceDelta: 5000, isDefault: false, maxQty: 1 });
-    const menu = await loadPosMenu(db, actor.merchantId, store.id);
-    const mappings = await loadPosMappings(db, pos.id);
-    expect(() => flattenMenu(menu, mappings)).toThrow(PosMappingError);
-    try {
-      flattenMenu(menu, mappings);
-    } catch (error) {
-      expect((error as InstanceType<typeof PosMappingError>).missing.filter((m) => m.includes("F Keju"))).toHaveLength(2);
-    }
-  });
 });
