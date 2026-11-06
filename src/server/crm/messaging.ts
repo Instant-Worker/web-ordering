@@ -2272,6 +2272,9 @@ export async function dispatchDueMessages(
       // Receipts, codes and account messages first: a promo never delays them (ADR-071).
       .orderBy(sql`m.purpose = 'marketing'`)
       .orderBy("m.send_after")
+      // The same send time: oldest first, so the order is the same on every run.
+      .orderBy("m.created_at")
+      .orderBy("m.id")
       .limit(limit)
       .forUpdate("m")
       .skipLocked()
