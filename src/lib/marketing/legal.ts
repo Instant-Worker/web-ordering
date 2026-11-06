@@ -320,7 +320,7 @@ const deleteId: LegalCopy = {
     },
     {
       heading: "Yang dihapus",
-      items: ["Profil dan kontak tamu.", "Akun staf, kata sandi, dan peran.", "Teks pesanan WhatsApp yang tersisa."],
+      items: ["Profil dan kontak tamu.", "Akun staf, kata sandi, dan peran.", "Teks pesanan WhatsApp yang tersisa.", "Semuanya paling lama 30 hari setelah permintaan terverifikasi."],
     },
     {
       heading: "Yang tetap disimpan",
@@ -366,7 +366,7 @@ const deleteEn: LegalCopy = {
     },
     {
       heading: "What is deleted",
-      items: ["The guest profile and contact details.", "Staff accounts, passwords and roles.", "Any remaining WhatsApp order text."],
+      items: ["The guest profile and contact details.", "Staff accounts, passwords and roles.", "Any remaining WhatsApp order text.", "All of it within 30 days of a verified request."],
     },
     {
       heading: "What is kept",
@@ -390,6 +390,8 @@ export const legalCopy: Record<SiteLocale, Record<LegalDoc, LegalCopy>> = {
   id: { privacy: privacyId, terms: termsId, delete: deleteId },
   en: { privacy: privacyEn, terms: termsEn, delete: deleteEn },
 };
+
+export const legalNavLabel: Record<SiteLocale, string> = { id: "Hukum", en: "Legal" };
 
 export const legalFooter: Record<SiteLocale, Record<LegalDoc, string>> = {
   id: { privacy: "Kebijakan privasi", terms: "Syarat dan ketentuan", delete: "Hapus akun dan data" },

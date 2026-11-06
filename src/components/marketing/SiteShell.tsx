@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { products, siteCopy } from "@/lib/marketing/content";
 import { LEGAL_DOCS, PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
-import { legalFooter } from "@/lib/marketing/legal";
+import { legalFooter, legalNavLabel } from "@/lib/marketing/legal";
 import { formatWhatsApp, readSalesContact, whatsappLink } from "@/lib/marketing/demo-request";
 import { CurrentYear } from "./CurrentYear";
 import { Reveal } from "./Reveal";
@@ -99,7 +99,7 @@ function SiteFooter({ locale }: { locale: SiteLocale }) {
         </nav>
       </div>
       <div className="site-container site-footer__base">
-        <nav aria-label={legalFooter[locale].privacy} className="site-footer__legal">
+        <nav aria-label={legalNavLabel[locale]} className="site-footer__legal">
           {LEGAL_DOCS.map((doc) => (
             <Link key={doc} href={sitePaths.legal(locale, doc)}>
               {legalFooter[locale][doc]}
