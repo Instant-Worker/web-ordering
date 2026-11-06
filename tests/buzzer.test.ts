@@ -329,7 +329,7 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     expect(a.order.buzzerNumber).toBe(60);
   });
   it("lists on the queue screen only what the kitchen has, with the pager number or else the order's code, for 2 minutes after completion (ORD2-13b)", async () => {
-    const queue = (storeId = STORE) => loadQueue(db, MERCHANT, storeId, NOON);
+    const queue = (storeId = STORE) => loadQueue(db, MERCHANT, storeId, "Asia/Jakarta", NOON);
     const a = await place({ buzzer: "27" });
     // Paid at the counter and not yet settled: the kitchen does not have it, so the screen does not show it (R-BZ-14).
     expect(await queue()).toEqual([]);
@@ -355,7 +355,7 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     await setMode("optional");
     const a = await place({});
     await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "preparing" }).where("id", "=", a.order.id).execute();
-    expect(await loadQueue(db, MERCHANT, STORE, NOON)).toEqual([{ label: a.order.orderNo, kind: "code", column: "preparing", taken: false }]);
+    expect(await loadQueue(db, MERCHANT, STORE, "Asia/Jakarta", NOON)).toEqual([{ label: a.order.orderNo, kind: "code", column: "preparing", taken: false }]);
   });
   it("keeps the newest orders and drops the oldest when more are open than the screen holds", async () => {
     // Orders placed in the same test share one clock, so give each its own minute.
@@ -367,7 +367,30 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
         .where("id", "=", o.order.id)
         .execute();
     }
-    const shown = await loadQueue(db, MERCHANT, STORE, NOON, 2);
+    const shown = await loadQueue(db, MERCHANT, STORE, "Asia/Jakarta", NOON, 2);
     expect(shown.map((e) => e.label)).toEqual(["33", "34"]);
+  });
+
+  it("lists only orders placed within the last 12 hours, the limit included, and tells a shared code apart by its hour (ORD2-13b)", async () => {
+    const HOUR = 3_600_000;
+    // Orders other tests left behind (placed "now") are not the subject here.
+    const shownA012 = async () => (await loadQueue(db, MERCHANT, STORE, "Asia/Jakarta", NOON)).filter((x) => x.label === "A012");
+    await setMode("optional");
+    // The code repeats every business day, so each order takes a day of its own.
+    const at = async (placedAt: Date, businessDate: string) => {
+      const o = await place({});
+      await db.updateTable("orders").set({ kitchen_awaits_payment: false, status: "preparing", placed_at: placedAt, order_no: "A012", business_date: businessDate }).where("id", "=", o.order.id).execute();
+    };
+    await at(new Date(NOON.getTime() - 12 * HOUR - 1), "2026-01-01");
+    expect(await shownA012()).toEqual([]);
+    await at(new Date(NOON.getTime() - 12 * HOUR), "2026-01-02");
+    expect(await shownA012()).toEqual([{ label: "A012", kind: "code", column: "preparing", taken: false }]);
+    await at(new Date(NOON.getTime() - HOUR), "2026-01-03");
+    expect((await shownA012()).map((x) => x.time)).toEqual(["00:00", "11:00"]);
+    // A scheduled order booked long ago counts from its release.
+    await at(new Date(NOON.getTime() - 20 * HOUR), "2026-01-04");
+    const booked = await db.selectFrom("orders").select("id").where("placed_at", "=", new Date(NOON.getTime() - 20 * HOUR)).where("order_no", "=", "A012").executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ scheduled_at: NOON, kitchen_release_at: new Date(NOON.getTime() - HOUR), kitchen_released_at: new Date(NOON.getTime() - HOUR) }).where("id", "=", booked.id).execute();
+    expect((await shownA012()).length).toBe(3);
   });
 });

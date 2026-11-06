@@ -1,23 +1,27 @@
 import "server-only";
 import { sql, type Kysely } from "kysely";
-import { QUEUE_PREPARING_STATUSES, QUEUE_TAKEN_VISIBLE_MS, queueEntry, type QueueEntry } from "@/lib/ordering/queue";
+import { QUEUE_PREPARING_STATUSES, QUEUE_TAKEN_VISIBLE_MS, QUEUE_WINDOW_MS, queueEntries, type QueueEntry } from "@/lib/ordering/queue";
 import type { DB } from "@/server/db/types";
 
 const ROWS_MAX = 120;
 
 /**
  * The queue of one store: orders the kitchen has and has not finished, plus those completed in the last 2 minutes.
- * "The kitchen has it" is the rule of the Counter's kitchen list: not waiting for a payment at the counter, not a
+ * Only orders placed in the last 12 hours (to the millisecond, the limit included) are listed; a code shared by two of them
+ * shows the hour placed. "The kitchen has it" is the rule of the Counter's kitchen list: not waiting for a payment at the counter, not a
  * scheduled order before its release, never a test order. The number comes from `orders.buzzer_number`, the column the
  * status page and Studio read (ADR-098). Reads one merchant's one store, and returns no id, name or amount.
  */
-export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: string, now: Date = new Date(), limit: number = ROWS_MAX): Promise<QueueEntry[]> {
+export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: string, timeZone: string, now: Date = new Date(), limit: number = ROWS_MAX): Promise<QueueEntry[]> {
   const since = new Date(now.getTime() - QUEUE_TAKEN_VISIBLE_MS);
+  const placedSince = new Date(now.getTime() - QUEUE_WINDOW_MS);
   const rows = await db
     .selectFrom("orders")
-    .select(["order_no", "buzzer_number", "status"])
+    .select(["order_no", "buzzer_number", "status", "placed_at"])
     .where("merchant_id", "=", merchantId)
     .where("store_id", "=", storeId)
+    // A scheduled order counts from its release, not from the day it was booked.
+    .where(sql<boolean>`COALESCE(kitchen_released_at, placed_at) >= ${placedSince}`)
     .where("is_test", "=", false)
     .where("kitchen_awaits_payment", "=", false)
     .where(sql<boolean>`(kitchen_release_at IS NULL OR kitchen_released_at IS NOT NULL)`)
@@ -29,7 +33,7 @@ export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: str
     .orderBy("id", "desc")
     .limit(limit)
     .execute();
-  return rows.reverse().map((row) => queueEntry({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status }));
+  return queueEntries(rows.reverse().map((row) => ({ buzzerNumber: row.buzzer_number, orderNo: row.order_no, status: row.status, placedAt: row.placed_at })), timeZone);
 }
 
 /** The store a screen shows, by its code, within an active merchant. */

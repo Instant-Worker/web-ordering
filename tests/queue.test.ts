@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { newlyReady, queueEntry, queueKey, queuePage } from "@/lib/ordering/queue";
+import { newlyReady, queueCardKey, queueEntries, queueEntry, queueKey, queuePage } from "@/lib/ordering/queue";
 
 const entry = (over: Partial<Parameters<typeof queueEntry>[0]> = {}) => queueEntry({ buzzerNumber: null, orderNo: "A012", status: "preparing", ...over });
 
@@ -20,6 +20,27 @@ describe("queueEntry (ORD2-13b)", () => {
     for (const status of ["placed", "sent_to_pos", "pos_failed", "preparing"]) expect(entry({ status }).column, status).toBe("preparing");
     expect(entry({ status: "ready" })).toMatchObject({ column: "ready", taken: false });
     expect(entry({ status: "completed" })).toMatchObject({ column: "ready", taken: true });
+  });
+});
+
+describe("queueEntries: a shared code shows the hour placed (WIB)", () => {
+  const order = (orderNo: string, placedAt: string, over: Partial<Parameters<typeof queueEntry>[0]> = {}) => ({ buzzerNumber: null, orderNo, status: "preparing", placedAt: new Date(placedAt), ...over });
+  it("leaves a code alone when it is the only one listed", () => {
+    expect(queueEntries([order("A012", "2026-11-06T06:05:00Z")], "Asia/Jakarta")).toEqual([{ label: "A012", kind: "code", column: "preparing", taken: false }]);
+  });
+  it("gives both orders of a shared code their hour, and keeps their keys apart", () => {
+    // 23:10 on one day and 02:40 on the next, both in the window: the daily sequence started again between them.
+    const shown = queueEntries([order("A012", "2026-11-05T16:10:00Z"), order("A012", "2026-11-05T19:40:00Z"), order("A013", "2026-11-05T19:41:00Z")], "Asia/Jakarta");
+    expect(shown.map((x) => x.time)).toEqual(["23:10", "02:40", undefined]);
+    expect(new Set(shown.map(queueCardKey)).size).toBe(3);
+  });
+  it("does not announce a code again when its twin leaves and it loses its hour", () => {
+    const twins = queueEntries([order("A012", "2026-11-05T16:10:00Z", { status: "ready" }), order("A012", "2026-11-05T19:40:00Z", { status: "ready" })], "Asia/Jakarta");
+    const alone = queueEntries([order("A012", "2026-11-05T19:40:00Z", { status: "ready" })], "Asia/Jakarta");
+    expect(newlyReady(twins, alone)).toEqual([]);
+  });
+  it("does not set an hour on pager numbers", () => {
+    expect(queueEntries([order("A012", "2026-11-06T06:05:00Z", { buzzerNumber: 7 })], "Asia/Jakarta")[0]).not.toHaveProperty("time");
   });
 });
 

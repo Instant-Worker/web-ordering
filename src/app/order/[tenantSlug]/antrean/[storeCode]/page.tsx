@@ -16,5 +16,5 @@ export default async function QueuePage({ params }: { params: Promise<{ tenantSl
   const store = await findQueueStore(db, tenantSlug, storeCode);
   if (!store) notFound();
   const now = new Date();
-  return <QueueDisplay dataUrl={`/order/${tenantSlug}/antrean/${storeCode}/data`} initial={await loadQueue(db, store.merchant_id, store.store_id, now)} initialAt={now.toISOString()} timeZone={store.timezone} />;
+  return <QueueDisplay dataUrl={`/order/${tenantSlug}/antrean/${storeCode}/data`} initial={await loadQueue(db, store.merchant_id, store.store_id, store.timezone, now)} initialAt={now.toISOString()} timeZone={store.timezone} />;
 }
