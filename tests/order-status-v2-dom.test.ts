@@ -15,7 +15,9 @@ vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.va
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/components/ordering/WinCampaignCard", () => ({ WinCampaignCard: () => null }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
-vi.mock("@/lib/ordering/guest-order", async (actual) => ({ ...(await actual<object>()), fetchOrder: async () => null }));
+
+const fetched = vi.hoisted(() => ({ next: null as unknown }));
+vi.mock("@/lib/ordering/guest-order", async (actual) => ({ ...(await actual<object>()), fetchOrder: async () => fetched.next }));
 
 const { PlacedOrderStatus } = await import("@/components/ordering/OrderSuccessExperience");
 const copy = getOrderingCopy("id");
@@ -46,8 +48,8 @@ const placed = (over: Partial<PlacedOrder>): PlacedOrder => ({
 describe("the v2 success screen", () => {
   let root: Root | null = null;
   let host: HTMLElement;
-  const show = (initial: PlacedOrder) => {
-    order.value = { tenant: getTenantBySlug("nostro-cafe")!, copy, locale: "id", clearPlacedOrder: () => undefined };
+  const show = (initial: PlacedOrder, tenant: object = {}) => {
+    order.value = { tenant: { ...getTenantBySlug("nostro-cafe")!, ...tenant }, copy, locale: "id", clearPlacedOrder: () => undefined };
     return act(() => root!.render(createElement(PlacedOrderStatus, { initial })));
   };
   beforeEach(() => {
@@ -69,5 +71,59 @@ describe("the v2 success screen", () => {
   it("says nothing of live updates once the order is final", async () => {
     await show(placed({ status: "completed" }));
     expect(host.querySelector(".success-screen__live")).toBeNull();
+  });
+
+  it("marks the one current step on the kitchen's path and the earlier ones done", async () => {
+    await show(placed({ status: "ready" }));
+    const steps = [...host.querySelectorAll(".status-steps li")];
+    expect(steps.map((li) => li.textContent)).toEqual(["Diterima", "Sedang disiapkan", "Siap", "Selesai"]);
+    expect(steps.map((li) => li.getAttribute("data-state"))).toEqual(["done", "done", "current", "next"]);
+    expect(host.querySelectorAll("[aria-current=step]")).toHaveLength(1);
+  });
+
+  it("draws an old sent_to_pos order as placed, and no path for a refunded one", async () => {
+    await show(placed({ status: "sent_to_pos" }));
+    expect(host.querySelector("[aria-current=step]")!.textContent).toBe("Diterima");
+  });
+
+  it("draws no path for a refunded order", async () => {
+    await show(placed({ status: "refunded" }));
+    expect(host.querySelector(".status-steps")).toBeNull();
+  });
+
+  it("folds picks after three lines behind 'Lihat semua'", async () => {
+    const options = ["A", "B", "C", "D", "E", "F", "G"];
+    await show(placed({ items: [{ name: "Kopi", qty: 1, lineTotal: 1000, options, optionParents: [null, 0, null, 2, null, 4, null], note: null }] }));
+    const list = host.querySelector(".picked-options")!;
+    expect(list.querySelectorAll(":scope > li")).toHaveLength(4); // 3 lines and the button
+    const toggle = host.querySelector<HTMLButtonElement>(".picked-options__toggle")!;
+    expect(toggle.textContent).toBe(copy.checkoutV2.pickedShowAll);
+    await act(() => toggle.click());
+    expect(host.querySelectorAll(".picked-options > li")).toHaveLength(5);
+    expect(host.querySelector(".picked-options__toggle")!.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("says how an order without a buzzer number is called, while the store asks for numbers", async () => {
+    await show(placed({ buzzerNumber: null }), { buzzer: { max: 99 } });
+    expect(host.querySelector(".buzzer-line strong")!.textContent).toBe(copy.buzzerByCode);
+    await show(placed({ buzzerNumber: null }), { buzzer: null });
+    expect(host.querySelector(".buzzer-line")).toBeNull();
+  });
+
+  it("says it is reconnecting when a status check fails, and keeps the last status", async () => {
+    vi.useFakeTimers();
+    try {
+      fetched.next = null;
+      await show(placed({}));
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+      expect(host.querySelector(".success-screen__live")!.textContent).toBe(copy.checkoutV2.statusReconnecting);
+      expect(host.querySelector(".success-card__status")!.textContent).toBe("Sedang disiapkan");
+      fetched.next = placed({ status: "ready" });
+      await act(async () => { await vi.advanceTimersByTimeAsync(10_500); });
+      expect(host.querySelector(".success-screen__live")!.textContent).toBe(copy.checkoutV2.statusLive);
+      expect(host.querySelector(".success-card__status")!.textContent).toBe("Siap");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

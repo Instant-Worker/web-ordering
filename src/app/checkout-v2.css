@@ -427,3 +427,84 @@
   font-size: 1.75rem;
   font-weight: 800;
 }
+
+/* Status page: the kitchen's path, one step marked. A step is a dot and a word; the current one is bold and filled. */
+.tenant-canvas .status-steps {
+  width: min(100%, 440px);
+  margin: 20px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  list-style: none;
+}
+
+.tenant-canvas .status-steps li {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.tenant-canvas .status-steps li::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--tenant-primary) 25%, white);
+  transition: background-color var(--motion-v2-base) var(--ease-standard);
+}
+
+.tenant-canvas .status-steps li[data-state="done"]::before,
+.tenant-canvas .status-steps li[data-state="current"]::before { background: var(--tenant-primary); }
+
+.tenant-canvas .status-steps li[data-state="current"] {
+  color: var(--tenant-ink);
+  font-weight: 700;
+}
+
+.tenant-canvas .success-screen__live[data-live="false"]::before {
+  color: var(--tenant-muted-ink);
+  animation: none;
+}
+
+.tenant-canvas .picked-options__toggle {
+  min-height: 44px;
+  padding: 0 4px;
+}
+
+.tenant-canvas .success-screen__head {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.tenant-canvas .success-screen--status .buzzer-line strong {
+  font-size: 1.25rem;
+}
+
+/* Desktop: status on the left, the order on the right, at most 960 px wide. */
+@media (min-width: 900px) {
+  .tenant-canvas .success-screen--status {
+    width: min(100%, 960px);
+    margin-inline: auto;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 48px;
+    align-content: center;
+    justify-items: center;
+  }
+
+  .tenant-canvas .success-screen--status > .success-screen__head {
+    grid-column: 1;
+    grid-row: 1 / span 6;
+    align-self: start;
+    position: sticky;
+    top: 72px;
+  }
+
+  .tenant-canvas .success-screen--status > :not(.success-screen__head) { grid-column: 2; }
+}

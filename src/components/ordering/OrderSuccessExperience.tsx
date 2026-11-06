@@ -24,6 +24,10 @@ const FINAL = new Set(["completed", "cancelled", "refunded"]);
 // Still with the kitchen: a steaming bowl sits beside the status until the order is ready.
 const COOKING = new Set(["placed", "sent_to_pos", "pos_failed", "preparing"]);
 const POLL_MS = 10_000;
+// The kitchen's path as the status page draws it; the two POS states belong to old orders and read as "placed".
+const STEPS = ["placed", "preparing", "ready", "completed"] as const;
+const stepOf = (status: string) => (status === "sent_to_pos" || status === "pos_failed" ? "placed" : status);
+const FOLD_LINES = 3;
 // A refund waits for staff, which can take long (ADR-034). Its page checks every 10 s for five minutes,
 // then once a minute, and stops after half an hour with a "Muat ulang" button (#483 review).
 const REFUND_SLOW_AFTER_MS = 5 * 60_000;
@@ -35,6 +39,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   const { clearPlacedOrder, tenant, copy, locale } = useOrder();
   const router = useMotionRouter();
   const [order, setOrder] = useState(initial);
+  // False while the last status check failed; the page keeps the last status and keeps trying.
+  const [live, setLive] = useState(true);
 
   useEffect(() => {
     track("order.success_viewed", { channel: null, total_rupiah: initial.grandTotal, payment_status: initial.paymentStatus });
@@ -65,7 +71,10 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
     const tick = async () => {
       if (document.visibilityState === "visible") {
         const next = await fetchOrder(tenant.slug, order.id);
-        if (next && !cancelled) setOrder(next);
+        if (!cancelled) {
+          setLive(Boolean(next));
+          if (next) setOrder(next);
+        }
       }
       schedule();
     };
@@ -89,7 +98,8 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
   // An order with nothing to pay gets no pay prompt and a plain "Total" (#524); the server decides (#534).
   const nothingDue = order.nothingDue === true;
   return (
-    <main className="success-screen">
+    <main className="success-screen success-screen--status">
+      <div className="success-screen__head">
       <span className="success-screen__seal" aria-hidden="true"><CheckCircle2 size={46} /></span>
       <p className="eyebrow">{copy.orderReceived}</p>
       <h1 className="success-screen__number" aria-label={`${copy.orderNumber} ${order.orderNo}`}>{order.orderNo}</h1>
@@ -125,14 +135,16 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
           <strong>{copy.pickup.at(formatPickup(order.pickup.at, order.pickup.timeZone, locale))}</strong>
         </p>
       ) : null}
-      {!FINAL.has(order.status) ? <p className="success-screen__live">{copy.checkoutV2.statusLive}</p> : null}
+      {!FINAL.has(order.status) ? <p className="success-screen__live" data-live={live}>{live ? copy.checkoutV2.statusLive : copy.checkoutV2.statusReconnecting}</p> : null}
+      <StatusSteps status={order.status} />
+      </div>
       <section className="success-card" aria-label={copy.yourItems}>
         <div aria-live="polite"><span>{copy.orderStatusLabel}</span><strong className="success-card__status" key={order.status}>{COOKING.has(order.status) ? <span className="sl sl--bowl sl--inline"><ServingArt scene="bowl" /></span> : null}{copy.orderStatus[order.status] ?? order.status}</strong></div>
         {order.tableCode ? <div><span>{copy.tableLabel}</span><strong>{order.tableCode}</strong></div> : null}
         <BuzzerLine order={order} onChanged={setOrder} />
         <ul className="success-card__items">
           {localizeOrderItems(order.items, locale).map((item, index) => (
-            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents, item.optionQtys)} as="small" />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
+            <li key={index}><span>{item.qty}× {item.name}<PickedOptions options={placedPicks(item.options, item.optionParents, item.optionQtys)} as="small" fold={{ limit: FOLD_LINES, all: copy.checkoutV2.pickedShowAll, less: copy.checkoutV2.pickedShowLess }} />{item.note ? <small className="success-card__note">{copy.itemNote(item.note)}</small> : null}</span><span>{formatIdr(item.lineTotal)}</span></li>
           ))}
         </ul>
         <OrderBill order={order} copy={copy} totalLabel={nothingDue ? copy.total : billTotalLabel(order.paymentStatus, copy)} />
@@ -144,6 +156,22 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
         {copy.newOrder} <ChevronRight size={19} aria-hidden="true" />
       </button>
     </main>
+  );
+}
+
+/** Where the order is on the kitchen's path: the current step is marked, the earlier ones read as done. */
+function StatusSteps({ status }: { status: string }) {
+  const { copy } = useOrder();
+  const at = STEPS.indexOf(stepOf(status) as (typeof STEPS)[number]);
+  if (at < 0) return null;
+  return (
+    <ol className="status-steps" aria-label={copy.orderStatusLabel}>
+      {STEPS.map((step, index) => (
+        <li key={step} data-state={index < at ? "done" : index === at ? "current" : "next"} aria-current={index === at ? "step" : undefined}>
+          {copy.orderStatus[step]}
+        </li>
+      ))}
+    </ol>
   );
 }
 
