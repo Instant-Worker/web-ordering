@@ -60,7 +60,10 @@ jobs:
   # counts as product code, so the gating fails open.
   changes:
     name: Changed areas
-    runs-on: [self-hosted, heavy]
+    # Measured on run 42155443351 (2026-11-06): this job waited 3836 s for a `heavy` slot and then
+    # ran 14 s. It is a checkout plus `git diff`, so it belongs on a `light` runner where it starts
+    # at once — every later job waits on its output, so its queueing delay was paid by the whole run.
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.detect.outputs.product }}
@@ -366,7 +369,10 @@ jobs:
     name: CI Report
     needs: [changes, quality, test, build]
     if: always()
-    runs-on: [self-hosted, heavy]
+    # Same measurement, same cause: this job waited 5401 s behind the build and test jobs it was
+    # waiting for, then judged them in 10 s of shell. On a `light` runner the verdict lands the
+    # moment the last dependency finishes, instead of queueing behind the next PR's build.
+    runs-on: [self-hosted, light]
     timeout-minutes: 5
     outputs:
       product: ${{ steps.judge.outputs.product }}
