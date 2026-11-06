@@ -162,6 +162,8 @@ describe("setting fields", () => {
     print_shift_sales: true,
     print_table_checker: false,
     print_sold_out: false,
+    buzzer_mode: "off",
+    buzzer_max: 99,
     discount_pin_over_percent: 20,
   };
 

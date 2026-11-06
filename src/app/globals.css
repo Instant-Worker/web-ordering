@@ -4705,3 +4705,10 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
     animation: none;
   }
 }
+
+/* Nomor buzzer on the status page and its "Ubah" form (ADR-098): buttons keep a 44px target for one-hand use. */
+.buzzer-line strong { display: inline-flex; align-items: center; gap: 12px; }
+.buzzer-line .text-button { min-height: 44px; padding: 0 8px; }
+.buzzer-line__form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.buzzer-line__form input { width: 6ch; min-height: 44px; font: inherit; text-align: center; }
+.buzzer-line__form small { flex-basis: 100%; text-align: right; }
