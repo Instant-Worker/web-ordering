@@ -240,7 +240,7 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
               <thead>
                 <tr>
                   <th scope="col">
-                    <span className="sr-only">{home.compareFeature}</span>
+                    <span className="site-sr-only">{home.compareFeature}</span>
                   </th>
                   {home.compareColumns.map((column, i) => (
                     <th key={column} scope="col" className={i === 0 ? "compare__us" : undefined}>
