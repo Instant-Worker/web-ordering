@@ -706,6 +706,8 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       await runWaOrderQueue(db, deps(), new Date(at.getTime() + 6_000));
       expect(capture.sent).toEqual([]);
       expect((await jobs(number)).filter((j) => j.direction === "out").map((j) => j.status)).toEqual(["skipped"]);
+      // The channel is shared by the whole file: give the cap back so later cases are not held by it.
+      await db.deleteFrom("rate_events").where("kind", "=", "wa_reply_day").where("subject", "=", channel_id).execute();
     });
 
     it("keeps the guest's text 90 days and our answers' text until they are sent; the number is not in the table", async () => {
