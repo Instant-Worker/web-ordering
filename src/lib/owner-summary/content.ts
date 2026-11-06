@@ -1,5 +1,7 @@
+import { formatRupiah } from "@/lib/printing/layout";
+
 /**
- * The daily summary's text (ADR-054): a header and exactly six lines, built from figures only, so the
+ * The daily summary's text (ADR-054): a header and six lines (up to four more after the sales line when the day had order-by-WhatsApp events, ORD2-07 d4), built from figures only, so the
  * Studio preview, the outbox row and the WhatsApp message are the same string. No model writes any
  * of it: every number below comes from `SummaryFacts`, and the "Saran" line is picked by fixed rules.
  * A cashier's name is never part of the facts, so it cannot reach the message.
@@ -43,7 +45,25 @@ export interface SummaryFacts {
   /** `costedSales` and `itemSales` are item sales with and without a recipe (foodCostSummary). */
   foodCost: { foodCost: number; costedSales: number; itemSales: number; uncostedItems: number };
   soldOut: { dish: string; store: string }[];
+  /**
+   * Order-by-WhatsApp conversations of the Jakarta date with a failed message that "Menunggu staf" does not
+   * already count (ADR-090, part d4; PM, #893): a count only, never a number or a message. Missing means 0.
+   */
+  waOrderAttention?: number;
   lowIngredients: { ingredient: string; store: string }[];
+  /**
+   * Order-by-WhatsApp figures of the date (ORD2-07 d4, PM text of 5 Nov 2026): orders that reached the till and were
+   * not cancelled with their integer-rupiah total, orders and drafts cancelled or not carried on, conversations
+   * waiting for staff, and the AI quota when 80 percent or more is used. Counts and amounts only: no guest name or
+   * number. Missing means nothing happened.
+   */
+  waOrder?: {
+    orders: number;
+    total: number;
+    stopped: number;
+    waiting: number;
+    quota: { percent: number; used: number; limit: number } | null;
+  };
   /*
    * Hook for #151 (profit and loss): when that report lands, add `netProfit: number | null` here, fill
    * it in loadSummaryFacts from the P&L of the same date, and put "laba bersih" on line 1. Not built
@@ -53,7 +73,10 @@ export interface SummaryFacts {
 
 export interface SummaryContent {
   header: string;
-  /** Always six, in this order: sales, stores, cancellations, shifts, stock and food cost, suggestion. */
+  /**
+   * Six in this order: sales, stores, cancellations, shifts, stock and food cost, suggestion. Order-by-WhatsApp
+   * lines (at most four, only for what happened) come right after the sales line.
+   */
   lines: string[];
   body: string;
 }
@@ -238,10 +261,40 @@ export function buildSummary(input: SummaryFacts): SummaryContent {
     linkPriority: 1,
   };
 
-  const suggestion: Line = { text: suggest(facts, { moved, silent }, labels), link: null, linkPriority: 0 };
+  const advice = suggest(facts, { moved, silent }, labels);
+  // The list of waiting guests is the card on Ringkasan, so the link is Studio's home; it is the first link dropped when the body is too long.
+  const suggestion: Line = { text: advice.text, link: advice.waOrder ? studio : null, linkPriority: 0 };
 
   // A * in the merchant's name would end the header's bold early, so it is left out.
-  return fit(`${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`, [sales, stores, cancels, shifts, stock, suggestion], studio);
+  const header = `${oneLine(facts.merchantName.replace(/\*/g, " "))} · ${dayLabel(date)}`;
+  const rest = [stores, cancels, shifts, stock, suggestion];
+  // The WhatsApp lines are extra: when the body would pass WhatsApp's limit even without links, they go in WA_DROP_ORDER,
+  // so "Menunggu staf" (guests who need people) is the last to go.
+  const wa = waOrderLines(facts.waOrder);
+  const dropped = new Set<string>();
+  for (let step = 0; step < WA_DROP_ORDER.length; step++) {
+    try {
+      return fit(header, [sales, ...wa.filter((l) => !dropped.has(l.key)), ...rest], studio);
+    } catch {
+      // Too long: drop the next one.
+    }
+    dropped.add(WA_DROP_ORDER[step]);
+  }
+  return fit(header, [sales, ...rest], studio);
+}
+
+/** Which order-by-WhatsApp line goes first when the body is too long: the quota, then the cancelled, then the orders, then the waiting. */
+const WA_DROP_ORDER = ["quota", "stopped", "orders", "waiting"] as const;
+
+/** The order-by-WhatsApp lines, each only for something that happened (ORD2-07 d4). Counts and rupiah, never a person. */
+function waOrderLines(wa: SummaryFacts["waOrder"]): (Line & { key: (typeof WA_DROP_ORDER)[number] })[] {
+  if (!wa) return [];
+  const lines: { key: (typeof WA_DROP_ORDER)[number]; text: string }[] = [];
+  if (wa.orders > 0) lines.push({ key: "orders", text: `Pesanan WhatsApp masuk: ${wa.orders} pesanan, Rp${formatRupiah(wa.total)}.` });
+  if (wa.stopped > 0) lines.push({ key: "stopped", text: `Dibatalkan atau tidak dilanjutkan: ${wa.stopped}.` });
+  if (wa.waiting > 0) lines.push({ key: "waiting", text: `Menunggu staf: ${wa.waiting} percakapan.` });
+  if (wa.quota) lines.push({ key: "quota", text: `Kuota pesanan AI terpakai ${wa.quota.percent} persen (${formatRupiah(wa.quota.used)} dari ${formatRupiah(wa.quota.limit)}) bulan ini.` });
+  return lines.map((l) => ({ ...l, link: null, linkPriority: 0 }));
 }
 
 function cleanFacts(facts: SummaryFacts): SummaryFacts {
@@ -259,8 +312,8 @@ function capitalize(text: string): string {
 }
 
 /**
- * The one suggested action, by fixed priority: a shift to look at, a store open without a sale, the
- * store that moved most, a sold-out dish, a low ingredient, missing recipes. Each names only what the
+ * The one suggested action, by fixed priority: a shift to look at, a store open without a sale, order-by-WhatsApp
+ * guests waiting or unanswered, the store that moved most, a sold-out dish, a low ingredient, missing recipes. Each names only what the
  * facts hold.
  */
 function suggest(
@@ -268,20 +321,23 @@ function suggest(
   found: { moved: { store: SummaryStoreFacts; change: number }[]; silent: SummaryStoreFacts[] },
   /** The shift line's own labels, so the suggestion names the first shift the same way. */
   shiftNames: readonly string[],
-): string {
+): { text: string; waOrder?: true } {
   const weekday = weekdayOf(facts.businessDate);
-  if (shiftNames.length) return `Saran: buka shift ${shiftNames[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.`;
+  if (shiftNames.length) return { text: `Saran: buka shift ${shiftNames[0]} di Studio dan tanyakan ke kasirnya sebelum menilai.` };
   const silent = found.silent[0];
-  if (silent) return `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.`;
+  if (silent) return { text: `Saran: cek kasir dan internet di ${silent.name} sebelum buka besok.` };
+  // PM ordering (5 Nov 2026): after a flagged shift and a silent store, before the store that dropped. Same words for one or many.
+  const waiting = facts.waOrderAttention ?? 0;
+  if (waiting > 0) return { text: `Saran: ${waiting} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya.`, waOrder: true };
   const drop = found.moved.find((m) => m.change < 0);
-  if (drop) return `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.`;
+  if (drop) return { text: `Saran: cari tahu apa yang berbeda di ${drop.store.name} dibanding ${weekday} lalu.` };
   const out = facts.soldOut[0];
-  if (out) return `Saran: siapkan stok ${out.dish} di ${out.store} untuk besok.`;
+  if (out) return { text: `Saran: siapkan stok ${out.dish} di ${out.store} untuk besok.` };
   const low = facts.lowIngredients[0];
-  if (low) return `Saran: belanja ${low.ingredient} untuk ${low.store}.`;
+  if (low) return { text: `Saran: belanja ${low.ingredient} untuk ${low.store}.` };
   const fc = facts.foodCost;
-  if (fc.itemSales > 0 && fc.costedSales * 2 < fc.itemSales) return "Saran: lengkapi resep menu yang terjual agar food cost lebih tepat.";
-  return "Saran: tidak ada yang perlu ditindak hari ini.";
+  if (fc.itemSales > 0 && fc.costedSales * 2 < fc.itemSales) return { text: "Saran: lengkapi resep menu yang terjual agar food cost lebih tepat." };
+  return { text: "Saran: tidak ada yang perlu ditindak hari ini." };
 }
 
 /** Joins the parts, dropping links from the least important lines until the body fits WhatsApp's limit. */
@@ -320,7 +376,9 @@ export function renderBody(header: string, lines: readonly string[], studio: str
 /** The header and lines by name, stored with each message. */
 export function summaryVariables(content: Pick<SummaryContent, "header" | "lines">): Record<string, string> {
   const values = [content.header, ...content.lines];
-  return Object.fromEntries(SUMMARY_TEMPLATE_VARIABLES.map((key, i) => [key, values[i] ?? ""]));
+  // The six fixed names always, and baris_7 and on for the order-by-WhatsApp lines a day may add.
+  const keys = [...SUMMARY_TEMPLATE_VARIABLES, ...values.slice(SUMMARY_TEMPLATE_VARIABLES.length).map((_, i) => `baris_${SUMMARY_TEMPLATE_VARIABLES.length + i}`)];
+  return Object.fromEntries(keys.map((key, i) => [key, values[i] ?? ""]));
 }
 
 /** The confirmation a new recipient gets first; the link opens a page with only the merchant's name. */

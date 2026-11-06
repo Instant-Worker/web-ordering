@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { getOrderingCopy, VOUCHER_REFUSAL_CODES } from "@/lib/ordering/copy";
 
-vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => ({}) }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => ({}) }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => {} }) }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => {} }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => {} }));

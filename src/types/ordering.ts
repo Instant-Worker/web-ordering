@@ -63,6 +63,10 @@ export interface TenantConfig {
   contact?: { nameRequired: boolean; phoneRequired: boolean };
   /** Service modes on which `contact` does not apply: every mode at a table QR, and dine in from a table QR at a counter dine-in store (#139). */
   contactExemptModes?: ServiceMode[];
+  /** "Nomor buzzer" at checkout (ADR-098); absent when the store does not ask. Not asked on `contactExemptModes` or for a scheduled pickup. */
+  buzzer?: { mode: "optional" | "required"; max: number };
+  /** The store's top buzzer number whatever the switch says; absent for the static fixture tenant. */
+  buzzerMax?: number;
   /** Questions the merchant asks at checkout on each service mode, such as a room number (ADR-038). */
   forms?: Partial<Record<ServiceMode, FormField[]>>;
   /**
@@ -169,6 +173,8 @@ export interface ModifierOption {
   priceDeltaRupiah: number;
   /** How many times one portion may take the option (Studio's "Boleh diambil berapa kali"); absent means once (#447). */
   maxQty?: number;
+  /** The still photo of the option's dish (its primary photo), when it has one. Absent means none (ORD-13). */
+  images?: string[];
   /** Picked when the dish's sheet opens (Studio's "Langsung terpilih"); absent means not (#447). */
   isDefault?: true;
   /**
@@ -188,6 +194,15 @@ export interface ModifierGroup {
   modifierOptions: ModifierOption[];
 }
 
+/** One photo of a dish. `still` is always safe to show; `animated` is set only for an animated photo. */
+export interface DishImage {
+  still: string;
+  animated?: string;
+  /** Length of one loop in ms; absent for a file uploaded before it was stored, which guests treat as 5 s. */
+  durationMs?: number;
+  alt: string;
+}
+
 export interface MenuItem {
   id: string;
   tenantId: string;
@@ -202,6 +217,11 @@ export interface MenuItem {
   artworkTone: "terracotta" | "gold" | "sage" | "plum";
   imageSrc: string;
   animatedImageSrc?: string;
+  /**
+   * Every photo of the dish, cover first and then by Studio order, at most six. Absent on the fixture
+   * menu, where `imageSrc` is the only photo. Read by the v2 gallery (ORD2-12b).
+   */
+  images?: DishImage[];
   imageAlt: string;
   imageSource: "MERCHANT" | "GENERATED";
   /** False when imageSrc is a shared section picture rather than a photo of this dish. */
@@ -315,6 +335,8 @@ export interface PlacedOrder {
   id: string;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout (ADR-098); null or absent when there is none. */
+  buzzerNumber?: number | null;
   channel: string;
   tableCode: string | null;
   status: string;

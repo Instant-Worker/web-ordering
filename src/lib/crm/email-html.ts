@@ -1,3 +1,5 @@
+import { formatIdr } from "@/lib/ordering/cart";
+import { receiptHeading, receiptMeta, receiptTotals, type ReceiptDetail } from "./receipt-detail";
 import { brandLinks, type BrandLinkKind } from "@/lib/brand/links";
 import { contrast, mix, normalizeHex, readableOn, textOn } from "@/lib/brand/palette";
 
@@ -52,6 +54,8 @@ export interface EmailHtmlInput {
   /** The rendered message, without {{…}}. *x* shows as bold. Blank lines start a paragraph. */
   body: string;
   reward?: EmailReward | null;
+  /** A struk: the order's lines and totals, drawn as a table under the sentence. */
+  receipt?: ReceiptDetail | null;
   /** The one main action. */
   /** `fallback`: a small text link to the same url under the button, for mail apps that do not draw it; the url itself never shows. */
   button?: { label: string; url: string; note?: string | null; fallback?: string | null } | null;
@@ -201,6 +205,37 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
 </td></tr></table></td></tr>`
     : "";
 
+  const money = (v: string, strong?: boolean, rule = "") => `<td align="right" class="em-text${rule ? " em-line" : ""}" style="${rule}padding:${rule ? 8 : 4}px 0 4px 12px;font-size:14px;${strong ? "font-weight:800;" : ""}white-space:nowrap;color:${LIGHT.text}">${escapeHtml(v)}</td>`;
+  const receipt = input.receipt
+    ? `<tr><td class="em-pad" style="padding:6px 32px 14px">
+<div class="em-muted" style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${LIGHT.muted};padding-bottom:${receiptMeta(input.receipt).length ? 2 : 6}px">${escapeHtml(receiptHeading(input.receipt))}</div>
+${receiptMeta(input.receipt)
+  .map((line, i, all) => `<div class="em-muted" style="font-size:13px;color:${LIGHT.muted};padding-bottom:${i === all.length - 1 ? 6 : 2}px">${escapeHtml(line)}</div>`)
+  .join("\n")}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="em-line" style="border-top:1px solid ${LIGHT.line};border-bottom:1px solid ${LIGHT.line}">
+${input.receipt.lines
+  .map((l) =>
+    l.heading
+      ? `<tr><td colspan="2" class="em-muted" style="padding:10px 0 2px;font-size:12px;font-weight:700;letter-spacing:.04em;color:${LIGHT.muted};${WRAP}">${escapeHtml(l.name)}</td></tr>`
+      : l.depth > 0
+      ? `<tr><td class="em-muted" style="padding:0 0 4px 16px;font-size:13px;color:${LIGHT.muted};${WRAP}">+ ${escapeHtml(l.name)}</td>${l.lineTotal ? money(formatIdr(l.lineTotal)) : "<td></td>"}</tr>`
+      : `<tr><td class="em-text" style="padding:6px 0 2px;font-size:14px;color:${LIGHT.text};${WRAP}">${l.qty} &times; ${escapeHtml(l.name)}</td>${money(formatIdr(l.lineTotal))}</tr>`,
+  )
+  .join("\n")}
+<tr><td colspan="2" style="height:8px;line-height:8px;font-size:0">&nbsp;</td></tr>
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px">
+${receiptTotals(input.receipt)
+  .map((t) => {
+    // A thin line above Total (designer review).
+    const rule = t.strong ? `border-top:1px solid ${LIGHT.line};` : "";
+    return `<tr><td class="em-text em-line" style="padding:${t.strong ? 8 : 4}px 0 4px;font-size:14px;${rule}${t.strong ? "font-weight:800;" : ""}color:${LIGHT.text}">${escapeHtml(t.label)}</td>${money(t.value, t.strong, rule)}</tr>`;
+  })
+  .join("\n")}
+</table>
+</td></tr>`
+    : "";
+
   const url = input.button ? safeHttpsUrl(input.button.url) : null;
   const button =
     input.button && url
@@ -271,6 +306,7 @@ ${place ? `<td align="right" class="em-muted" style="font-size:13px;color:${LIGH
 </tr></table></td></tr>
 <tr><td class="em-pad" style="padding:18px 32px 8px"><h1 class="em-title" style="margin:0 0 14px;font-size:28px;line-height:1.2;font-weight:800;color:${LIGHT.text};${WRAP}">${escapeHtml(input.subject)}</h1>${paragraphs(body, LIGHT.text)}</td></tr>
 ${reward}
+${receipt}
 ${button}
 <tr><td class="em-pad em-line em-muted" style="padding:22px 32px 26px;border-top:1px solid ${LIGHT.line};font-size:13px;line-height:1.5;color:${LIGHT.muted};${WRAP}">${footer}</td></tr>
 </table>

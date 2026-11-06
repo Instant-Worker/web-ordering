@@ -11,7 +11,7 @@ import { receiptDedupeKey, receiptStep } from "@/server/receipts/state";
  * Santai or Formal for the receipt: the voice of the merchant's first-order thank-you, the account
  * message closest to it. An active one wins over a switched-off one; Santai without either.
  */
-async function receiptStyle(trx: CrmTx, merchantId: string): Promise<AutomationStyle> {
+export async function receiptStyle(trx: CrmTx, merchantId: string): Promise<AutomationStyle> {
   const row = await trx
     .selectFrom("crm_automations as a")
     .innerJoin("crm_message_templates as t", (join) => join.onRef("t.id", "=", "a.template_id").onRef("t.merchant_id", "=", "a.merchant_id"))
@@ -94,7 +94,7 @@ async function receiptLines(
   merchantId: string,
   customerId: string,
   phone: string,
-): Promise<{ points: boolean; consentAsk: boolean } | undefined> {
+): Promise<{ check: "points" | "stamps"; consentAsk: boolean } | undefined> {
   if (!program?.wa_replies_on) return undefined;
   const consent = await trx
     .selectFrom("crm_current_consents")
@@ -112,8 +112,9 @@ async function receiptLines(
     .where("kind", "=", "phone")
     .where("value", "=", phone)
     .executeTakeFirst();
-  return { points: program.mode !== "stamps", // Only a guest with no consent row at all: one who said BERHENTI is not asked again (owner, 4 Nov).
-    consentAsk: consent === undefined && Boolean(own) };
+  // Only a guest with no consent row at all is asked: one who said BERHENTI is not asked again (owner, 4 Nov).
+  // The check word follows the mode: POIN in points mode, STEMPEL in stamp mode, never both (PM CRM, 4 Nov).
+  return { check: program.mode === "stamps" ? "stamps" : "points", consentAsk: consent === undefined && Boolean(own) };
 }
 
 /**

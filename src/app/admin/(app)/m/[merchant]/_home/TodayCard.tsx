@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import type { DaySales } from "@/server/reports/performance";
 import { todayOrdersText } from "@/lib/reports/labels";
-import { formatIdr } from "../crm/_ui/format";
+import { formatIdr, formatNumber } from "../crm/_ui/format";
 
 /** Ringkasan's "Penjualan hari ini": today's figures so far, one tap from the sales report for today (#188). */
 export function TodayCard({ slug, today }: { slug: string; today: DaySales }) {
@@ -22,6 +22,11 @@ export function TodayCard({ slug, today }: { slug: string; today: DaySales }) {
         Lihat laporan
         <ChevronRight size={18} aria-hidden="true" />
       </span>
+      {today.compedOrders > 0 && (
+        <span className="home-today-comped">
+          Digratiskan: {formatNumber(today.compedOrders)} pesanan · nilai menu {formatIdr(today.compedMenuValue)}
+        </span>
+      )}
     </Link>
   );
 }

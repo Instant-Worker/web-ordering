@@ -192,9 +192,11 @@ describe.skipIf(!testDatabaseUrl)("WhatsApp receipts from Counter and from web o
       expect(stopped.body).not.toContain("Balas YA");
       await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "unsubscribe").execute();
       await db.deleteFrom("crm_consents").where("merchant_id", "=", MERCHANT).where("source", "=", "checkout").execute();
-      // Stamp mode: no POIN line; the switch off: neither line.
+      // Stamp mode says STEMPEL instead of POIN, never both (PM CRM, 4 Nov); the switch off: neither line.
       await db.updateTable("crm_programs").set({ mode: "stamps" }).where("merchant_id", "=", MERCHANT).execute();
-      expect((await send()).body).not.toContain("Balas POIN");
+      const stamps = (await send()).body as string;
+      expect(stamps).toMatch(/\nBalas STEMPEL untuk cek stempel\.\nMau terima kabar dari .+\? Balas YA\.$/);
+      expect(stamps).not.toContain("Balas POIN");
       await db.updateTable("crm_programs").set({ mode: "points" }).where("merchant_id", "=", MERCHANT).execute();
       await repliesSwitch(false);
       const quiet = await send();

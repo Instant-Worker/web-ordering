@@ -68,13 +68,16 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-02 | Rekonsiliasi: unggah laporan transaksi dan payout Midtrans (bagian b) | Ditunda | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-03 | Ringkasan harian: baris settlement yang belum cocok dan peringatan (bagian c, A13 baris 2) | Ditunda | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-04 | Order WhatsApp, bagian a: draf dan pesanan di server | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
-| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
-| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
-| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ORD2-05 | Order WhatsApp, bagian b: percakapan tanpa AI | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
+| ORD2-06 | Order WhatsApp, bagian c: agen AI dan kuota | Berjalan | Selesai | Selesai | Belum | Belum | Selesai | Belum |
+| ORD2-07 | Order WhatsApp, bagian d: Studio dan staf | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-08 | Order WhatsApp, bagian e: nomor WhatsApp per merchant dan daftar siap-pakai | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b layar antrean terpisah) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
+| ORD2-12 | Refactor UI Servana Order (v2) di balik `order_ui_version` | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
+| ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -82,7 +85,8 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 2. CRM2-01 sampai CRM2-02 (router dan `chooseSender`): selesai, merged lewat #761 (`d84210bc`) dan #769 (`0346a641`); order WhatsApp memakai router yang sama, jadi langkah berikutnya mulai dari langkah 3.
 3. ORD2-04 sampai ORD2-08 order WhatsApp a sampai e, berurutan.
 4. CRM2-06 ajakan ulasan, lalu ORD2-09 sampai ORD2-11 sesuai hasil wawancara G1.
-5. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
+5. ORD2-12 refactor UI Order, potongan (a) sampai (e), disetujui owner 5 Nov 2026; jalan paralel karena memakai bendera, bukan urutan fitur lain.
+6. ORD2-02 dan ORD2-03 setelah payment gateway disetujui.
 
 ### Kandidat Fase 2 yang belum diputuskan (butuh keputusan owner atau PM ordering)
 
@@ -133,6 +137,19 @@ Tautan hanya-lihat: `{{FIG:Fase 2}}` (penanda; nilainya ada di `/mnt/project-fil
 | F1 Ringkasan harian WhatsApp. | ORD2-03 |
 
 Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Fase 1»)
+
+**Halaman «Refactor UI Order»** (frame berawalan «DISETUJUI ORD2-12x»)
+
+| Frame | Dipakai oleh |
+| --- | --- |
+| 12a: token, gerak, matriks | ORD2-12 (a) |
+| 12b: galeri dan detail dish | ORD2-12 (b) |
+| 12g: menu, cabang, tambah cepat, desktop | ORD2-12 (a) sampai (e) |
+| 12d: kustomisasi dan galatnya | ORD2-12 (c) |
+| 12e: keranjang, ubah pilihan, pembayaran, galat pesanan | ORD2-12 (d) |
+| 12f: status | ORD2-12 (e) |
+
+Tautan hanya-lihat: `{{FIG:Refactor UI Order}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Refactor UI Order (usulan, draf 5 Nov)»)
 
 **Halaman «Alur inti»**
 
@@ -298,9 +315,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Kode bagian b ada di PR #827 (terbuka). Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
-| Progres kode | Ada di PR | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
-| Unit test | Ada di PR | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
+| Status keseluruhan | Berjalan | Kode bagian b merged lewat #827 (5 Nov 2026, `9dfc570e`). Dua catatan review Hermes (indeks pembersihan 90 hari, satu muat menu per pesan) di PR tindak lanjut #855. Semua mati bawaan: tidak ada merchant yang menyalakan `wa_order_settings.enabled` sampai Studio bagian d ada. |
+| Progres kode | Selesai | Migrasi 0131: `wa_order_settings` (saklar, nada, awalan kode), `wa_staff_contacts`, `wa_order_conversations`, `wa_order_messages` (jejak sekaligus antrean), dan draf bertambah `channel_id`, `shown_lines`, status `awaiting_choice`. Kode di `src/server/order/wa/` (`conversation.ts`, `queue.ts`, `texts.ts`, `interpreter.ts`); router: kata perintah order di `keywords.ts` dan satu langkah di `decide`; `order_reply` pada `chooseSender`; pekerja dipicu `after()` di webhook dan tick CRM menit. |
+| Unit test | Selesai | `tests/wa-order-conversation.test.ts` (PostgreSQL nyata, penerima OpenWA palsu): alur 4 pesan sampai pesanan, pilihan wajib, batas maks, habis, tutup, kode salah dan merchant lain, saklar mati, BENAR dua kali dan serentak, harga berubah, GANTI/TAMBAH/BATAL atas pesanan belum dibayar, STAF dan tiga pesan tak terpahami, antrean (kiriman ulang, gagal lalu dicoba lagi, jendela 24 jam, retensi 90 hari), tes penjaga satu pintu keluar. |
 | Automation / E2E | Belum | Fixture OpenWA nyata untuk bagian (e). |
 | QA manual | Belum | ORD-12 (109 kasus), menunggu bagian c dan d; sebelum itu hanya bisa dicoba dengan saklar dinyalakan lewat basis data dan `WA_ORDER_INTERPRETER=exact` di luar produksi. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order WA (santai): keadaan baru dari rencana engineering; «Fase 2» / Order WA (formal): semua keadaan; «Fase 2» / Order WA (English): semua keadaan |
@@ -326,6 +343,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
+- Satu baris di ringkasan harian pemilik untuk percakapan yang berakhir `failed` atau dipegang staf (saran Hermes, review 5784762250): belum dibuat. Ia mengubah isi ringkasan pemilik (`src/lib/owner-summary/content.ts`, urutan baris, batas panjang, panduan teks pemilik), jadi dikerjakan bersama Studio bagian d, ketika pemilik juga punya kartu "Tamu minta staf".
 - Tautan Snap sandbox (K2): membatalkan pesanan yang menunggu bayar online memakai kode pembayaran yang dilarang di modul WA oleh tes penjaga bagian a. PR b2 memutuskan tempatnya (fungsi kecil di luar `src/server/order/wa/` yang disuntikkan) dan menambah saklar `pay_link_enabled` serta env `WA_PAY_LINK`.
 - Teks yang belum ada di papan dan dipinjam dari teks terdekat: pengingat "tulis pesanannya" setelah kanal saja dan setelah pesan tak terbaca (teks GANTI), pertanyaan pilihan wajib versi formal (kata pilihan dari menu, bukan "dingin atau panas"), pesan saklar order mati (diam, belum ada teks), kabar ke staf (teks engineering: nomor, pesan terakhir 80 karakter, tautan wa.me). Papan perlu menambahkan.
 - Bahasa dan gaya default per merchant: kolom `tone` menerima santai, formal, English; layar pengaturannya bagian d.
@@ -338,38 +356,47 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 ### ORD2-06. Order WhatsApp, bagian c: agen AI dan kuota
 
-**Tujuan.** Penafsir model memetakan kalimat tamu ke menu dengan skema alat terketik; kuota 5.000 balasan AI per merchant per bulan (WIB), peringatan 80 persen.
+**Tujuan.** Penafsir model memetakan kalimat tamu ke menu dengan skema alat terketik; kuota 5.000 balasan AI per merchant per bulan (WIB), peringatan 80 persen. Semua mati bawaan: tanpa `AI_ORDER_MODEL`, kunci API, dan `wa_order_settings.enabled`, produksi berperilaku seperti sebelumnya.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian a |
-| Progres kode | Belum | `src/server/ai/order-agent.ts`, `order-prompt.ts`; migrasi indikatif 0132 (`wa_ai_quota`, `wa_ai_quota_events`). |
-| Unit test | Belum | Rencana: manipulasi dan di luar topik, alergi, kuota atomik di batas WIB, transport model palsu. |
-| Automation / E2E | Belum | - |
-| QA manual | Belum | ORD-12, menunggu kode. |
+| Status keseluruhan | Berjalan | Kode merged lewat #860 (5 Nov 2026, `77b0290f`), tindak lanjut #855 (`e30c7093`). |
+| Progres kode | Ada di PR | `src/server/ai/order-agent.ts` dan `order-prompt.ts` (satu alat `read_order` terpaksa, tanpa putaran dan tanpa percobaan ulang, batas 20 detik; potret menu berisi nama, id, aturan pilihan, tanpa harga dan deskripsi); `src/server/order/wa/quota.ts`; migrasi 0133: `wa_ai_quota`, `wa_ai_quota_events`, `wa_order_settings.ai_enabled`, `wa_order_messages.ai_charged_at`. |
+| Unit test | Ada di PR | `tests/wa-order-agent.test.ts` (permintaan, validasi id terhadap menu, manipulasi tidak membawa harga, alat tidak dijawab) dan bagian "model reader and its quota" di `tests/wa-order-conversation.test.ts` (PostgreSQL nyata): pakai sekali per pesan, kembali sekali, 20 serentak pada sisa 1 menghasilkan satu sukses, batas bulan WIB 30 Nov 16:59:59 dan 17:00:00 UTC, peringatan 80 persen satu pemenang dan terbuka lagi setelah reset, kuota habis, saklar AI mati, kegagalan model sesaat. |
+| Automation / E2E | Belum | Set evaluasi 40 kalimat (`npm run test:wa-order-eval`, rencana butir 16) belum ada: perlu kunci asli dan nama model Kenari. |
+| QA manual | Belum | ORD-12, menunggu bagian d dan model sungguhan. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Order lewat WhatsApp: alergi, staf, penolakan, kuota habis; «Fase 2» / Servana Admin: reset kuota AI merchant |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Selesai | Rencana #763 |
+| Dokumen | Selesai | Rencana #763, ADR-090 (bagian "Part c"), `.env.example` (`AI_ORDER_MODEL`) |
 
 **Keputusan dan aturan produk**
 
-- Kuota 5.000 balasan per merchant per bulan, direset admin Servana, peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100).
-- Kuota habis atau AI mati: agen mengirim tautan menu web dan staf dikabari. Balasan router CRM tidak memakai kuota.
-- Agen menyerahkan ke manusia saat diminta, ada keluhan, atau keyakinan rendah. Alergi selalu diserahkan ke staf.
+- Kuota 5.000 balasan per merchant per bulan (kalender Asia/Jakarta, sisa tidak dibawa), direset admin Servana (layar di bagian d), peringatan di 80 persen (PM CRM atas delegasi owner, 3 Nov; menggantikan angka 100). Satu balasan = satu pesan masuk yang dibaca model, dihitung sekali (`ai_charged_at`) walau dibaca ulang.
+- Kuota habis atau AI dimatikan merchant: tamu mendapat teks "pesan lewat chat sedang tidak tersedia" dengan tautan menu, staf dikabari satu kali. Perintah BENAR, BATAL, STAF dan draf yang ada tidak butuh model. Balasan router CRM dan semua templat tidak memakai kuota.
+- Kegagalan model sesaat: kuota dikembalikan, tamu mendapat teks "gangguan sebentar", staf tidak dikabari.
+- Peringatan 80 persen (teks PM ordering, 5 Nov): satu WA ke penerima ringkasan harian lewat `chooseSender`, sekali per siklus bulanan: "Balasan otomatis Servana untuk {nama merchant} bulan ini sudah terpakai 80% ({terpakai} dari {kuota}). Kalau kuota habis, tamu yang chat dikirimi tautan menu dan staf diberi tahu. Kuota kembali penuh tanggal 1." Angka dari data, tanpa janji tambah kuota. Bila tak ada yang bisa dikabari, peringatan dibuka lagi.
+- Teks Studio untuk bagian (d): hampir habis, judul "Kuota balasan otomatis hampir habis", isi "Terpakai {terpakai} dari {kuota} bulan ini. Kembali penuh tanggal 1."; habis, judul "Kuota balasan otomatis habis", isi "Tamu yang chat kini dikirimi tautan menu, dan staf diberi tahu. Kuota kembali penuh tanggal 1."
+- Model tidak menulis balasan. Niat bukan pesanan (minta staf, alergi atau bahan, ubah harga, di luar topik, bahasa lain, sapaan) dijawab dari teks tetap papan desain. Satu baris yang idnya tidak ada di menu cabang membuat seluruh bacaan "tak jelas" (lebih ketat dari rencana, yang membuang barisnya), supaya tamu tidak menerima pesanan dengan baris hilang diam-diam.
 - Jalur berisiko: `src/server/ai` dan migrasi.
 
 **Risiko**
 
-- Biaya AI per merchant; hitung sejak awal.
-- Manipulasi prompt oleh tamu.
+- Biaya AI per merchant; token tiap pesan dicatat di jejak (tanpa teks tamu) sejak awal.
+- Manipulasi prompt oleh tamu: ia paling jauh menghasilkan keranjang berisi menu nyata yang masih harus disetujui tamu dengan BENAR dan dihargai server.
+- Nama model Kenari, dukungan alat terpaksa, dan pelaporan token adalah asumsi (B1) sampai set evaluasi dijalankan.
+- Ukuran potret menu belum dibatasi: menu 300 hidangan dikali 5.000 pesan berarti puluhan juta token sebulan. Ukur menu asli sebelum model dinyalakan; batas ukuran (potong dengan penanda atau jatuh ke "tak jelas") menunggu angka itu.
+- Jalankan set evaluasi 40 kalimat dengan kunci asli sebelum `AI_ORDER_MODEL` diisi. Kontainer produksi sudah punya `ANTHROPIC_API_KEY` dan `AI_ANTHROPIC_BASE_URL`, jadi satu variabel `AI_ORDER_MODEL` menyalakan model: keputusan owner.
 
 **Pertanyaan terbuka**
 
 - Satuan kuota per merchant adalah asumsi PM (R-WA-06).
+- Celah: balasan "tidak tersedia" ke tamu memuat tautan menu hanya bila alamat dasar order (`ORDER_BASE_URL`/`SITE_URL`) terisi di server; tanpa itu tautan dihilangkan, padahal teks pemberitahuan pemilik menyebut tamu dikirimi tautan. Produksi mengisinya; tes menegaskan kedua kasus.
+- Kanal dan nama yang disebut di dalam kalimat pesanan belum diambil dari bacaan model (tetap dari kata tetap dan pertanyaan terpisah).
 
 **Langkah berikutnya**
 
-- Mulai setelah bagian a; boleh bersamaan dengan d tetapi dikirim berurutan.
+- Bagian (d): saklar order dan AI di Studio, banner 80 persen, reset kuota di admin Servana, kartu "Tamu minta staf".
+- Baris ringkasan harian untuk percakapan gagal atau dipegang staf: ditunda ke bagian (d) (disetujui PM). Set evaluasi 40 kalimat dan `npm run test:wa-order-eval` belum dibangun (disetujui PM); menunggu kunci dan nama model.
 
 **Pemilik.** Engineering; PM CRM untuk kuota.
 
@@ -379,9 +406,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian a dan b |
-| Progres kode | Belum | Migrasi indikatif 0133 (izin baru). Jalur berisiko: auth dan izin. |
-| Unit test | Belum | - |
+| Status keseluruhan | Berjalan | Rencana merged lewat #862 (`30bcc5cb`, docs/plans/2026-11-05-fase2-order-wa-d.md): empat PR, d1 pengaturan dan izin, d2 kuota dan reset admin, d3 kartu "Tamu minta staf", d4 baris ringkasan harian. Bagian a sampai c, d1 (#863), d2 (#864, #867, #868) dan d4 (#866, `2c076d70`) sudah di main; d3 (#865, `41765329`) sudah. |
+| Progres kode | Sebagian | d1 merged lewat #863 (5 Nov 2026, `61c675b3`): migrasi 0134 (izin `wa_order.manage`, bawaan Owner), `src/server/order/wa/settings.ts`, halaman `/admin/m/<slug>/order-wa` (saklar order dan AI, nada, awalan kode, nomor staf per cabang, tautan `wa.me` per cabang). d2 merged lewat #864 (5 Nov 2026, `f90e105f`): `src/server/order/wa/quota-status.ts`, kartu kuota di halaman itu (normal, hampir habis, habis) dan reset kuota di konsol platform (hanya admin platform, satu transaksi, `admin_reset` dan `platform_audit_log`). d4 merged lewat #866 (5 Nov 2026, `2c076d70`, tanpa migrasi): baris "Saran" di Ringkasan harian menyebut jumlah percakapan WhatsApp yang perlu staf atau gagal dibalas. d4, baris pesanan WhatsApp di ringkasan harian (teks PM 5 Nov 2026, issue #892, PR #893, tanpa migrasi): `waOrderFacts` di `src/server/owner-summary/facts.ts` dan `waOrderLines` di `src/lib/owner-summary/content.ts`. d3 merged lewat #865 (`41765329`, 5 Nov 2026): kartu "Tamu minta staf" dan "Kembalikan ke agen". Banner kuota di Ringkasan: merged lewat #867 (5 Nov 2026, `81f97c38`; hanya dari 80 persen terpakai dan bila saklar order dan balasan otomatis menyala); petunjuk kolom Kuota di 390 px: #868 (`f90e105f`). Jalur berisiko: auth dan izin. |
+| Unit test | Sebagian | d4: `tests/owner-summary.test.ts` (PostgreSQL: hari dengan kejadian, hari tanpa kejadian tanpa baris, tanpa nama dan nomor tamu, antar merchant, kuota di bawah dan di atas 80 persen, Saran tanpa duplikat) dan `tests/owner-summary-content.test.ts` (teks, baris bersyarat, urutan gugur di batas 1.024 karakter, nama variabel); d1: `tests/wa-order-settings.test.ts` (izin hanya Owner, nyala butuh awalan, awalan unik antar merchant, nomor staf per cabang dan per merchant, batas 5, tautan `wa.me`) dan `tests/studio-nav.test.ts`; d2: `tests/wa-ai-quota-status.test.ts` (tiga keadaan, baris bulan lama dibaca kosong, reset: pakai nol, pemberitahuan terbuka lagi, satu peristiwa, hanya merchant itu, kuota baru, gagal tanpa peristiwa). |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Studio HP: saklar "Balas pesan tamu" dan angka di Ringkasan; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: Pengaturan > WhatsApp, tautan pesan dan QR per cabang; «Fase 2» / Studio HP: tamu minta staf; «Fase 2» / Servana Admin: reset kuota AI merchant |
@@ -390,7 +417,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Keputusan dan aturan produk**
 
-- Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin.
+- Ringkasan harian (d4, PM ordering 5 Nov 2026): tanpa baris ketujuh dan tanpa variabel baru. Prioritas baru pada baris "Saran", sesudah shift bertanda dan toko tanpa penjualan, sebelum toko yang turun: "Saran: {n} percakapan WhatsApp hari ini perlu staf atau gagal dibalas agen. Buka beranda Studio untuk melihatnya." Hanya bila n > 0; n = percakapan hari Jakarta yang diminta ke staf, belum ditangani, dan tamunya menulis terakhir pada hari itu (`last_inbound_at`, jam penahanan agen) ditambah yang gagal dibalas, sekali tiap percakapan. Tanpa nomor tamu atau isi pesan. Tautan ke Studio, dibuang paling awal bila isi lewat 1.024 karakter (ADR-054, diamandemen). PR #866.
+- Ringkasan harian, baris pesanan WhatsApp (d4, teks PM 5 Nov 2026, issue #892): empat baris bersyarat tepat setelah baris penjualan, memperluas keputusan di atas (ringkasan tidak lagi selalu enam baris; sampai sepuluh). "Pesanan WhatsApp masuk: {n} pesanan, Rp{total}." bila n > 0 (pesanan `source = 'whatsapp'` pada tanggal bisnis yang sudah sampai kasir dan tidak batal, total `grand_total` rupiah bulat dengan titik ribuan); "Dibatalkan atau tidak dilanjutkan: {m}." bila m > 0 (pesanan WhatsApp batal atau kedaluwarsa pada tanggal itu, ditambah draf berisi item yang dibatalkan atau kedaluwarsa pada hari itu menurut zona waktu cabang); "Menunggu staf: {k} percakapan." bila k > 0 (percakapan `needs_staff` yang tamunya menulis terakhir pada hari Jakarta itu); "Kuota pesanan AI terpakai {persen} persen ({dipakai} dari {batas}) bulan ini." hanya dari 80 persen (aturan yang sama dengan banner kuota). Tanpa kejadian: tidak ada baris, tidak ada "0 pesanan". Tanpa nama atau nomor HP tamu, tanpa tautan; bila isi lewat 1.024 karakter setelah semua tautan dibuang, baris ini gugur dari yang terakhir. Pengirim tetap `chooseSender` (R-WA-13). Keputusan PM 5 Nov 2026 (#893): "masuk" supaya baris 1 tidak terbaca sebagai penjualan lunas (hitungannya tetap pesanan yang sudah sampai kasir dan tidak batal, termasuk yang belum dibayar); baris "Saran" (#866) kini hanya menghitung percakapan yang gagal dibalas dan belum terhitung di "Menunggu staf", jadi tidak ada duplikat, dan tanpa keduanya tidak ada baris.
+- Owner membuat dan mengelola pengaturan; Manajer hanya sesuai izin. Nama izin: `wa_order.manage` (satu izin untuk pengaturan, nomor staf, dan kuota; reset kuota hanya admin platform).
 - Tangkapan layar 390 px wajib di PR.
 
 **Risiko**
@@ -399,11 +428,12 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pertanyaan terbuka**
 
-- Nama izin baru.
+- Banner kuota di Ringkasan (di luar halaman Order WhatsApp): perlu keputusan PM ordering sebelum menyentuh layout merchant.
+- Cabang bawaan di pengaturan (rencana induk) tidak dibangun di (d): percakapan memilih cabang dari kode toko; perlu keputusan PM ordering.
 
 **Langkah berikutnya**
 
-- Mulai setelah bagian b.
+- d1: migrasi 0134, layanan pengaturan, halaman Studio.
 
 **Pemilik.** Engineering; desainer.
 
@@ -413,9 +443,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu bagian d |
-| Progres kode | Belum | Migrasi indikatif 0134. Pembuatan sesi OpenWA dari server dengan kunci OPERATOR milik Servana (tidak ke browser). Bila lebih dari 1.000 baris, daftar siap-pakai dipindah ke PR terpisah. |
-| Unit test | Belum | - |
+| Status keseluruhan | Sebagian | e1 (nomor per merchant) merged lewat #875; daftar siap-pakai (R-WA-18) merged lewat #876 (`a2f51824`); e2 (sesi OpenWA nyata dan QR) belum |
+| Progres kode | Sebagian | e1 (#875, `ee8ccab2`): migrasi 0136 `merchant_wa_numbers` (mode `shared`/`own`, tujuh status, nomor unik lintas merchant), `src/server/whatsapp/number-status.ts` (mesin status dan kalimat Studio), `merchant-number.ts` (minta, batalkan, pindah status bersyarat), `session-provider.ts` (antarmuka sesi OpenWA dan stub, tidak memanggil OpenWA), `chooseSender` dan `ownNumberUp` membaca status (nomor merchant hanya bila `active`), kartu Nomor pengirim di `/admin/m/<slug>/order-wa` dengan label "Sementara dikirim lewat nomor Servana". Daftar siap-pakai (PR #876): `src/server/order/wa/readiness.ts` menghitung empat butir dari data merchant (nomor WA: saklar order menyala dan nomor merchant `active` dengan kanal hidup, cadangannya awalan kode terisi dengan nomor Servana tersambung; metode pembayaran menyala; cabang aktif dengan kode dan cara pesan yang bisa dipakai tamu lewat `guestLinkChannels`; menu aktif di kategori), kartu "Siap menerima pesanan" di `/admin/m/<slug>/order-wa`. e2 (membuat sesi OpenWA dari server dengan kunci OPERATOR milik Servana, QR, penyegaran status, pemberitahuan owner saat terputus) belum dibangun. |
+| Unit test | Sebagian | `tests/wa-merchant-number.test.ts` (mesin status, satu nomor satu merchant, `chooseSender` per status, isolasi merchant, guard rahasia sesi) |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | ORD-12, menunggu kode. |
 | Desain (Figcraft) | Selesai | «Fase 2» / Tujuh status nomor WhatsApp: kalimat dan langkah berikutnya; «Fase 2» / Studio HP: Pengaturan > WhatsApp (nomor, status, kuota AI, siap-pakai); «Fase 2» / Studio HP: label "dikirim lewat nomor Servana" saat nomor toko terputus |
@@ -440,7 +470,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- Tunggu hasil Hermes, lalu bagian e setelah d.
+- e1 dengan tiruan sesi; e2 (OpenWA nyata) menunggu hasil tes API sesi dari Hermes (#168). Status "diblokir" jatuh ke nomor Servana seperti "terputus" (keputusan PM ordering, 5 Nov 2026).
 
 **Pemilik.** Engineering; INTEGRASI/Hermes untuk OpenWA.
 
@@ -535,6 +565,115 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering.
 
+### ORD2-13. Nomor buzzer
+
+**Tujuan.** Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer, supaya staf memanggil tamu dengan nomor itu. Spek PM: `servana-fase2/02-buzzer-dan-metode-bayar.md`, bagian A sampai E (bagian C sampai E menggantikan A bila berbeda). Irisan 13a di kartu ini; layar antrean publik (13b) irisan sendiri.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | 13a di PR (ORD2-13a). 13b belum dimulai. |
+| Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. |
+| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | `docs/plans/2026-11-05-ord2-13a-buzzer.md`, ADR-098 |
+
+**Keputusan dan aturan produk (13a)**
+
+- `buzzer_mode` per toko: mati (bawaan), wajib, atau boleh dikosongkan; `buzzer_max` rentang tampil bawaan 1-99, batas keras 4 digit.
+- Berlaku untuk bawa pulang dan makan di tempat tanpa meja. QR meja, pesanan WhatsApp dan pesanan terjadwal tidak menanyakan dan tidak menyimpan nomor.
+- Satu nomor untuk satu pesanan terbuka per toko (indeks unik parsial). Terbuka = menunggu bayar, diterima, ke POS, gagal POS, disiapkan, siap. Lepas saat selesai, batal, kedaluwarsa, atau refund.
+- Nol di depan dibuang, 0 dan 00 ditolak. Mode dinilai server saat pesanan dibuat.
+- Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
+- Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
+- Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
+
+**Pertanyaan terbuka**
+
+- Izin staf memakai `order.create` (ASUMSI engineering; belum ada izin khusus buzzer).
+- Kolom buzzer di ekspor CSV pesanan belum ada.
+- Layar Counter Android: field `buzzerNumber` sudah ada di API pesanan, tampilan dan pengeditan di aplikasi menunggu rilis Android.
+
+**Langkah berikutnya**
+
+- 13b layar antrean (perangkat `queue_display`, token, kode pasang).
+- UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
+- Counter Android: tampilkan dan ubah nomor.
+
+**Pemilik.** PM ordering; engineering.
+
+### ORD2-12. Refactor UI Servana Order (v2) di balik `order_ui_version`
+
+**Tujuan.** Tampilan tamu baru (galeri dish, kustomisasi berjenjang dengan stepper, keranjang, checkout, status) dikerjakan dalam potongan kecil di balik satu bendera per merchant, tanpa mengubah tampilan classic. Rencana: `servana-refactor-ui/rencana-refactor-ui-order.md`; issue #881.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) sisi data merged (#882, #884, #890), UI di PR untuk #896 (ORD2-12d); (d) dan (e) belum. |
+| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) UI (ORD2-12d, #896): `CustomizationV2.tsx` dan `customization-v2.ts`, `src/app/customization-v2.css` (semua selector di bawah `.tenant-canvas[data-order-ui="v2"]`). Tingkat 1 dan 2 akordeon, tingkat 3 inline, tingkat 4 dan 5 langkah; penghitung unit, stepper berhenti di kuota, foto opsi (`images[0]`) sebagai ubin atau baris dengan petak huruf awal, tombol tambah menyebut alasan, galat inline dengan gerak token v2, ketuk lagi mengosongkan pilihan opsional maksimal 1. Bentuk keranjang tidak berubah, jadi `VERSION` cart-storage tetap 1. |
+| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts`, `tests/customization-v2.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | Kasus uji R3 (matriks bagian 5 rencana) dan seed D1 sampai D9 menyusul. |
+| Desain (Figcraft) | Selesai | Halaman «Refactor UI Order», frame «DISETUJUI ORD2-12a» sampai «12g» (bagian 7). |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Sebagian | ADR-095, `docs/MOTION.md` (token v2), rencana refactor |
+
+**Keputusan dan aturan produk**
+
+- Satu bendera `order_ui_version` ('classic' atau 'v2', bawaan classic) per merchant; satu merchant tidak pernah mencampur dua UI dalam satu sesi. Tanpa bendera sub-fitur (catatan teknis R2, jawaban 6).
+- Hanya admin platform yang mengubah bendera; tercatat di audit.
+- Gerak tetap CSS dan Web Animations API, tanpa pustaka baru; token v2 terpisah dari token classic.
+- Potongan: (a) token dan bendera, (b) galeri dish, (c) kustomisasi berjenjang (data lalu UI), (d) keranjang dan checkout, (e) status.
+- Grup wajib di tingkat 2 ke atas hanya ditegakkan Servana, bukan ESB (keputusan PM, 5 Nov 2026).
+
+**Risiko**
+
+- Payload menu membengkak untuk pohon 3 sampai 5 tingkat; pohon diambil saat lembar dibuka (jawaban R2 4).
+- Menyalakan v2 sebelum potongan lain siap menampilkan layar setengah jadi; bendera tetap classic sampai admin platform menyalakannya.
+
+**Pertanyaan terbuka**
+
+- Batas ukuran pesanan (60 baris opsi per item dan 400 baris per pesanan) disetujui PM ordering 5 Nov 2026 (ADR-096) dan berlaku sejak #882 (`291bbc10`).
+
+**Langkah berikutnya**
+
+- (a), (b), (c) data merged; (c) UI di #896. Sisa ORD2-12d bagian berikutnya: "Ubah" pilihan bertingkat dari keranjang (masuk (d)), tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, serta ukur performa di HP menengah. Berikutnya (d), (e), seed demo tester dan kasus uji R3. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
+
+**Pemilik.** PM ordering; engineering.
+
+### ORD2-12c. Refactor UI Order tamu, R5(c): data kustomisasi berjenjang
+
+**Tujuan.** Lapisan data dan server untuk kustomisasi berjenjang (stok opsi, kapasitas qty, batas pesanan, batas Studio dan flatten) sebelum UI baru, tanpa mengubah tampilan tamu. Kartu ini hanya bagian data R5(c); bendera `order_ui_version` dan UI punya kartu sendiri.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Disetujui owner 5 Nov 2026. Issue #880. |
+| Progres kode | Sebagian | PR 1 (#882, sisi tamu: saring stok opsi, kelengkapan grup dari kapasitas qty, batas 60/400 baris, `ModifierOption.images`, ADR-096) merged (`291bbc10`, 5 Nov 2026). PR 2 (#884, Studio: `max_modifier_depth` 1..5, `max_qty` opsi 1..10 dengan petunjuk data lama; flatten: peringatan >500 opsi, ADR-097) merged (`d70c7f87`). #890 (minor Hermes #884: judul peringatan POS, ringkasan qty opsi tertutup 10) merged (`ef78263f`). Tanpa migrasi. |
+| Unit test | Sebagian | #884: `tests/store-config.test.ts`, `tests/menu-validation.test.ts`, `tests/pos-flatten.test.ts`; #890: `tests/option-qty-label.test.ts`. PR 1: `tests/guest-menu-tree-capacity.test.ts`, `tests/guest-order-size.test.ts`, kasus PostgreSQL di `tests/order-menu.test.ts`. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | ORD-13 (`/mnt/project-files/servana-qa/flow/ORD-13-kustomisasi-berjenjang-galeri.md`): T-KB-38, T-KB-155, T-KB-156 dan batas pesanan setelah deploy. |
+| Desain (Figcraft) | Tidak berlaku | Tidak ada perubahan tampilan. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | ADR-096 (PR 1), ADR-097 (PR 2), `/mnt/project-files/servana-refactor-ui/catatan-teknis-R2-engineering.md`, `jawaban-pm-untuk-qa-refactor.md` |
+
+**Keputusan dan aturan produk**
+
+- Opsi habis stok tidak tampil di menu tamu dan tidak dihitung ke minimum grup; aturannya sama dengan `isDishAvailable`.
+- Min/maks grup dihitung per total unit; grup lengkap bila jumlah `maxQty` opsi (maks 10 per opsi) mencapai minimum (PM C2.3).
+- Pesanan tamu maksimal 60 baris opsi per item dan 400 baris per pesanan.
+- Foto opsi = bingkai diam foto utama dish pilihan (PM C2.5).
+
+**Risiko**
+
+- Pesanan besar yang dulu lolos sekarang ditolak; batasnya jauh di atas pemakaian wajar.
+
+**Langkah berikutnya**
+
+- PR 2 (Studio dan flatten), lalu UI R5(c) di balik `order_ui_version`.
+
+**Pemilik.** Engineering.
+
 ## 9. Risiko lintas fitur
 
 | Risiko | Mitigasi |
@@ -545,7 +684,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
 | Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
 | Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
-| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094; ORD2-13a: migrasi 0139, ADR-098 |
 
 ## 10. Pertanyaan terbuka
 
@@ -576,5 +715,6 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 5 Nov 2026 | Kartu ORD2-12c (refactor UI Order, R5(c) bagian data), issue #880, ADR-096. |
 | 3 Nov 2026 (revisi) | Menanggapi review Hermes: status ditulis sebagai fakta dengan head SHA, #761 diperbarui menjadi merge (`d84210bc`), ADR yang masih di PR terbuka ditandai, jalur berkas diberi awalan `/mnt/project-files/`, penanda Figcraft dijelaskan, ADR index ROADMAP diperbarui, CLAUDE.md dan AGENTS.md menunjuk ke `docs/prd/`. |
 | 3 Nov 2026 | PRD dirombak menjadi komprehensif: tujuan, persona, ruang lingkup, keputusan, dan kartu per fitur dengan progres kode, unit test, E2E, QA, desain, dan uji prod. Status diambil dari main `4bfa76a`, PR terbuka #758 #761 #765 #768 #769 #778 #779, dan laporan QA. |

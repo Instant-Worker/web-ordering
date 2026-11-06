@@ -50,12 +50,13 @@ export function shownGroups(groups: readonly ModifierGroup[], selections: Select
 /**
  * Picks or unpicks one option. A group that takes one behaves like a radio set; one that takes several
  * stops at its maximum. Whatever was below an option that is no longer picked is cleared with it.
+ * With `clearable`, tapping the picked option of an optional one-pick group picks nothing (UI v2, ORD2-12d).
  */
-export function toggleOption(selections: Selections, path: readonly string[], group: ModifierGroup, optionId: string): Selections {
+export function toggleOption(selections: Selections, path: readonly string[], group: ModifierGroup, optionId: string, clearable = false): Selections {
   const key = groupKey(path, group.id);
   const current = selections[key] ?? [];
   let next: string[];
-  if (group.maxSelections === 1) next = [optionId];
+  if (group.maxSelections === 1) next = clearable && group.minSelections === 0 && current.includes(optionId) ? [] : [optionId];
   else if (current.includes(optionId)) next = current.filter((id) => id !== optionId);
   else if (current.length >= group.maxSelections) return selections;
   else next = [...current, optionId];

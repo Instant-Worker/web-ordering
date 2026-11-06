@@ -25,7 +25,7 @@ The reviewer hands the PR to the code owner in `.github/CODEOWNERS` when:
 - the diff touches a risky path in `process.md` (money and payments, auth, migrations, the ESB push, the AI seam, delivery), or
 - the reviewer is unsure whether a finding is blocking.
 
-That owner approves the PR itself, not only the release. GitHub enforces it once "Require review from Code Owners" is on for `main`.
+That owner approves the PR itself, not only the release. Nothing enforces it mechanically: branch protection is not available on this repository's plan, so the reviewer and the owner check it by hand.
 
 ## Answering review
 

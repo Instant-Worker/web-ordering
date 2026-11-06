@@ -2,6 +2,7 @@
 
 import * as Sentry from "@sentry/nextjs";
 import { useEffect } from "react";
+import { DOCUMENT_LANG } from "@/lib/document-lang";
 
 /*
  * Last-resort screen when a page crashes outside every nearer error boundary, in any service. It
@@ -14,7 +15,7 @@ export default function GlobalError({ error, reset }: { error: Error & { digest?
   }, [error]);
 
   return (
-    <html lang="id">
+    <html lang={DOCUMENT_LANG}>
       <body style={{ margin: 0, minHeight: "100dvh", display: "grid", placeItems: "center", padding: 24, fontFamily: "system-ui, sans-serif", background: "#faf7f2", color: "#1f1a17" }}>
         <main style={{ maxWidth: 360, textAlign: "center" }}>
           <h1 style={{ fontSize: 22, margin: "0 0 8px" }}>Halaman ini gagal dimuat</h1>

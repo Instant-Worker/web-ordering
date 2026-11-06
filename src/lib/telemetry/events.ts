@@ -79,7 +79,6 @@ export type EventCatalog = {
   "order.category_jumped": { category_id: string };
   "order.service_mode_changed": { from: ServiceMode | null; to: ServiceMode };
   "order.language_changed": { from: string; to: string };
-  "order.motion_toggled": { paused: boolean };
   "order.checkout_started": CartTotals;
   "order.payment_channel_selected": { channel: PaymentChannel };
   "order.payment_opened": { channel: PaymentChannel; total_rupiah: number; demo: boolean };
@@ -188,13 +187,15 @@ export const STUDIO_ACTIONS = [
   "receipt_template_saved", "receipt_image_uploaded",
   // staff and roles
   "staff_invited", "staff_invite_renewed", "staff_invite_revoked", "staff_member_updated", "staff_member_active_changed",
-  "staff_pin_set", "staff_pin_cleared", "pos_followup_done",
+  "staff_pin_set", "staff_pin_cleared", "pos_followup_done", "order_buzzer_changed",
   "role_created", "role_updated", "role_deleted",
   // reports
   "shift_anomaly_labeled", "shift_anomalies_recomputed", "shift_anomaly_thresholds_saved", "shift_anomaly_thresholds_reset",
   "recon_explained", "recon_explained_undone",
   // daily summary
   "owner_summary_saved", "owner_summary_recipient_added", "owner_summary_consent_resent", "owner_summary_recipient_removed", "owner_summary_sample_sent",
+  // order by WhatsApp settings
+  "wa_order_saved", "wa_order_staff_added", "wa_order_staff_removed", "wa_order_handed_back", "wa_number_requested", "wa_number_cancelled",
 ] as const;
 export type StudioAction = (typeof STUDIO_ACTIONS)[number];
 type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionProps };
@@ -203,7 +204,7 @@ type StudioActionEvents = { [A in StudioAction as `studio.${A}`]: StaffActionPro
 export const CRM_ACTIONS = [
   "program_saved", "tiers_saved", "voucher_program_saved", "voucher_issued", "voucher_voided", "points_adjusted",
   "customer_profile_updated", "customer_consent_changed", "customer_erased", "test_customer_added",
-  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested",
+  "segment_saved", "segment_deleted", "template_saved", "style_text_saved", "style_text_reset", "style_text_tested", "review_invite_tested",
   "campaign_saved", "campaign_scheduled", "campaign_cancelled",
   "automation_saved", "automation_toggled",
   "offer_rule_saved", "offer_rule_toggled", "offer_rule_deleted",

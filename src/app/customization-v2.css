@@ -1,0 +1,504 @@
+/*
+ * Customization sheet of Servana Order v2 (ORD2-12d, Figcraft board 12d). Every rule sits under
+ * .tenant-canvas[data-order-ui="v2"], so the classic sheet keeps its own look. Durations and curves come
+ * from the v2 tokens in motion.css; with reduced motion motion.css turns them into instant changes.
+ */
+
+.tenant-canvas[data-order-ui="v2"] .v2-group {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 24px 16px 6px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  animation: motion-rise-in var(--motion-v2-base) var(--ease-enter) both;
+  animation-delay: calc(var(--i, 0) * var(--motion-stagger));
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__title {
+  display: block;
+  padding: 0;
+  font-size: 1.0625rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__heading p {
+  margin-top: 4px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+}
+
+/* The classic chip is a bare rectangle; on v2 it is a pill. */
+.tenant-canvas[data-order-ui="v2"] .v2-group .status-chip,
+.tenant-canvas[data-order-ui="v2"] .v2-step-entry .status-chip {
+  min-height: 28px;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__count {
+  margin-top: 12px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__count[data-full="true"] {
+  color: var(--tenant-primary-strong);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-options {
+  margin-top: 8px;
+  display: grid;
+  gap: 6px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option {
+  transition: background-color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option-row[data-checked="true"] > .v2-option {
+  background: color-mix(in srgb, var(--tenant-primary) 7%, white);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option {
+  min-height: 60px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 16px;
+  cursor: pointer;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option__text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option__text strong {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option__text small {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+}
+
+/* The picker is the native input, drawn by hand so it can be tapped anywhere on the row. */
+.tenant-canvas[data-order-ui="v2"] .v2-option input,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  margin: 0;
+  display: grid;
+  place-content: center;
+  appearance: none;
+  border: 2px solid #857d74;
+  border-radius: 8px;
+  background: white;
+  transition: background-color var(--motion-v2-instant) var(--ease-standard), border-color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input[type="radio"],
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input[type="radio"] {
+  border-radius: 50%;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input:checked,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input:checked {
+  border-color: var(--tenant-primary);
+  background: var(--tenant-primary);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input::after,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input::after {
+  content: "";
+  width: 6px;
+  height: 11px;
+  margin-top: -2px;
+  border: solid white;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg) scale(0);
+  transition: transform var(--motion-v2-instant) var(--ease-pop);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input[type="radio"]::after,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input[type="radio"]::after {
+  width: 8px;
+  height: 8px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: white;
+  transform: scale(0);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input:checked::after,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input:checked::after {
+  transform: rotate(45deg) scale(1);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-option input[type="radio"]:checked::after,
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input[type="radio"]:checked::after {
+  transform: scale(1);
+}
+
+/* An option's photo, or its first letter on a neutral tile when it has none. */
+.tenant-canvas[data-order-ui="v2"] .v2-media {
+  position: relative;
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #efebe5;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-media img {
+  object-fit: cover;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-media__initial {
+  color: #5f574f;
+  font-size: 1.125rem;
+  font-weight: 700;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-media--large {
+  width: 100%;
+  height: auto;
+  flex: none;
+  aspect-ratio: 4 / 3;
+  border-radius: 0;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-media--large .v2-media__initial {
+  font-size: 2rem;
+}
+
+/* Every option has a photo: two columns of tiles. */
+.tenant-canvas[data-order-ui="v2"] .v2-tiles {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1.5px solid var(--border);
+  border-radius: 18px;
+  background: white;
+  transition: border-color var(--motion-v2-instant) var(--ease-standard), background-color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile[data-checked="true"] {
+  border-color: var(--tenant-primary);
+  background: color-mix(in srgb, var(--tenant-primary) 7%, white);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 10px 8px;
+  padding-bottom: 12px;
+  cursor: pointer;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick .v2-media {
+  grid-column: 1 / -1;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick .v2-option__text {
+  padding-left: 12px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-tile__pick input {
+  margin-right: 12px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-stepper {
+  width: max-content;
+  min-height: 46px;
+  margin: 0 12px 12px auto;
+  display: grid;
+  grid-template-columns: 44px minmax(28px, auto) 44px;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--tenant-primary) 70%, white);
+  border-radius: 14px;
+  color: var(--tenant-primary-strong);
+  background: white;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-stepper button {
+  min-width: 44px;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 13px;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  transition: transform var(--motion-v2-instant) var(--ease-standard), opacity var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-stepper button:active:not(:disabled) {
+  transform: scale(0.92);
+}
+
+/* At the end of the quota the button goes quiet instead of vanishing. */
+.tenant-canvas[data-order-ui="v2"] .v2-stepper button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+/* The groups under a picked option, tied to it by a line; level 3 is not indented any further. */
+.tenant-canvas[data-order-ui="v2"] .v2-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--motion-v2-quick) var(--ease-enter), opacity var(--motion-v2-quick) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-fold[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-fold__inner {
+  min-height: 0;
+  margin-left: 20px;
+  padding: 6px 6px 6px 14px;
+  overflow: hidden;
+  border-left: 2px solid color-mix(in srgb, var(--tenant-primary) 40%, #ded8d1);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-children[data-fold="false"] .v2-fold__inner {
+  margin-left: 14px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-fold .v2-group {
+  padding: 14px 0 4px;
+  border-top: 0;
+  animation: none;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-fold .v2-group .v2-group__title {
+  font-size: 0.9375rem;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-children__toggle {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 14px 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 0;
+  color: var(--tenant-primary-strong);
+  background: transparent;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-children__toggle svg {
+  flex: 0 0 auto;
+  transition: transform var(--motion-v2-quick) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-children__toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+/* Level 4 and deeper open as a step of their own. */
+.tenant-canvas[data-order-ui="v2"] .v2-step-entry {
+  width: calc(100% - 24px);
+  min-height: 52px;
+  margin: 2px 12px 12px;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: inherit;
+  background: white;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--motion-v2-instant) var(--ease-standard);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step-entry:hover {
+  background: var(--surface-muted);
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step-entry__text {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 2px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step-entry__text small {
+  overflow: hidden;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step {
+  padding: 20px 16px 8px;
+  animation: v2-step-forward var(--motion-v2-base) var(--ease-enter) both;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step[data-direction="back"] {
+  animation-name: v2-step-back;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step__bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 52px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step__back {
+  min-height: 44px;
+  margin-left: -8px;
+  padding: 0 12px 0 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--tenant-primary-strong);
+  background: transparent;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step__count {
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step h3 {
+  margin-top: 8px;
+  font-family: var(--font-display), Georgia, serif;
+  font-size: 1.5rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step h3:focus-visible {
+  outline-offset: 4px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step__trail {
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  list-style: none;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step__trail li + li::before {
+  content: "›";
+  margin-right: 8px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-step .v2-group {
+  margin-inline: -16px;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__message {
+  margin-top: 10px;
+  color: var(--tenant-muted-ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.tenant-canvas[data-order-ui="v2"] .v2-group__message--error {
+  color: var(--danger);
+  animation: v2-shake var(--motion-v2-shake) var(--ease-standard) 2;
+}
+
+/* The add button names what is missing; it stays tappable so the tap can take the guest there. */
+.tenant-canvas[data-order-ui="v2"] .item-sheet__footer .primary-button[aria-disabled="true"] {
+  color: #3a2f28;
+  background: color-mix(in srgb, var(--tenant-primary) 18%, white);
+  box-shadow: none;
+}
+
+.tenant-canvas[data-order-ui="v2"] .item-sheet__total {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  font-size: 0.875rem;
+}
+
+.tenant-canvas[data-order-ui="v2"] .item-sheet__total strong {
+  font-size: 1.0625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.tenant-canvas[data-order-ui="v2"] .item-sheet__footer--step {
+  grid-template-columns: 1fr;
+}
+
+@keyframes v2-step-forward {
+  from { opacity: 0; transform: translateX(var(--distance-v2-step)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes v2-step-back {
+  from { opacity: 0; transform: translateX(calc(var(--distance-v2-step) * -1)); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes v2-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(calc(var(--distance-v2-shake) * -1)); }
+  75% { transform: translateX(var(--distance-v2-shake)); }
+}

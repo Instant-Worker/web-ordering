@@ -175,7 +175,7 @@ describe("export rows", () => {
   it("writes an order row with labels and integer rupiah", async () => {
     async function* rows() {
       yield {
-        id: "x", orderNo: "TBT-0012", queueNumber: "A12", storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:30",
+        id: "x", orderNo: "TBT-0012", queueNumber: "A12", buzzerNumber: null, storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:30",
         placedAt: new Date(), channel: "takeaway", source: "qr_table", status: "completed", paymentStatus: "paid", paymentMethods: "QRIS",
         tableCode: null, customerName: "Rani, \"Meja depan\"", subtotal: 95000, discountTotal: 5000, discountNotes: "Diskon kasir: =Teman owner", chargeTotal: 9000, roundingAmount: 0, grandTotal: 99000,
       };
@@ -191,7 +191,7 @@ describe("export rows", () => {
   it("writes a guest name typed as an indented formula as text", async () => {
     async function* rows() {
       yield {
-        id: "x", orderNo: "TBT-0013", queueNumber: "A13", storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:31",
+        id: "x", orderNo: "TBT-0013", queueNumber: "A13", buzzerNumber: null, storeName: "Nostro Tebet", businessDate: "2026-10-01", placedLocal: "2026-10-01 23:31",
         placedAt: new Date(), channel: "takeaway", source: "qr_table", status: "completed", paymentStatus: "paid", paymentMethods: "QRIS",
         tableCode: null, customerName: '  =HYPERLINK("http://x","Rani")', subtotal: 25000, discountTotal: 0, discountNotes: null, chargeTotal: 0, roundingAmount: 0, grandTotal: 25000,
       };
@@ -206,7 +206,7 @@ describe("export rows", () => {
     const lines = [
       ...salesCsvLines(
         {
-          summary: { orders: 2, cancelledOrders: 1, unpaidOrders: 0, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0 },
+          summary: { orders: 2, cancelledOrders: 1, unpaidOrders: 0, guests: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000, paid: 50000, refunds: 0, compedOrders: 0, compedMenuValue: 0 },
           daily: [{ date: "2026-10-01", orders: 2, net: 50000 }],
           hours,
           stores: [{ storeId: "s", name: "Nostro Tebet", orders: 2, gross: 52000, discounts: 2000, charges: 0, rounding: 0, net: 50000, averageOrder: 25000 }],

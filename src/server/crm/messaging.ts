@@ -9,8 +9,10 @@ import { outgoingPromoSubject, promoSubjectError, replacedSubjectReason } from "
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { effectiveStyleText, ensureStyleTemplate, findStyle } from "./styles";
 import type { EmailSender, EmailSenderLookup, SenderNames, SenderNamesLookup, TestListLookup } from "./contracts";
+import { EMAIL_BUDGET_WAIT, emailAllowed, emailBudget, emailsSentToday, nextUtcDay } from "./email-budget";
 import { composeEmail, emailPublicBaseUrl, unsubscribeLinks, type EmailIdentity } from "./email-envelope";
 import type { EmailReward } from "@/lib/crm/email-html";
+import { receiptDetailError, type ReceiptDetail } from "@/lib/crm/receipt-detail";
 import { emailBlockedReason } from "./email-suppression";
 import { pausedEmailPromoMerchants } from "./email-pause";
 import type { SuppressedReason } from "./suppressed-reasons";
@@ -141,15 +143,6 @@ export function validateTemplate(input: TemplateInput): void {
   const unknownOrder = order.filter((key) => !VARIABLE_KEYS.has(key));
   if (unknownOrder.length) throw new CrmError(`Urutan variabel memuat variabel yang tidak dikenal: ${unknownOrder.join(", ")}.`);
   if (new Set(order).size !== order.length) throw new CrmError("Urutan variabel tidak boleh memuat variabel yang sama dua kali.");
-}
-
-/** Staff type the order as "nama, poin" or "{{nama}} {{poin}}"; empty means the order of first use in the body. */
-export function parseProviderVariables(text: string): string[] | null {
-  const keys = text
-    .split(/[\s,;]+/)
-    .map((part) => part.replace(/[{}]/g, "").trim())
-    .filter(Boolean);
-  return keys.length ? keys : null;
 }
 
 const templateColumns = [
@@ -306,12 +299,14 @@ interface EnqueueInput {
    * promo consent. Neither is a promo (no reward, no gain). `consentAsk` is recorded on the row so a YA
    * can be matched to the struk that asked.
    */
-  receiptLines?: { points?: boolean; consentAsk?: boolean };
+  receiptLines?: { check?: "points" | "stamps"; consentAsk?: boolean };
   /**
    * The voucher the guest's other message of the same "WhatsApp dan email" promo already carries: this
    * message shows that code instead of issuing a second one (#540, ADR-088).
    */
   reuseVoucherId?: string | null;
+  /** A struk email's detail, stored with the row and drawn at send time (0127). */
+  receipt?: ReceiptDetail;
 }
 
 /** The cap a merchant without a saved programme gets (ADR-069). */
@@ -437,9 +432,11 @@ export async function voidUnusedVouchers(db: CrmConn, merchantId: string, vouche
  */
 /** The two lines a struk may carry under its text, as the design writes them (teks-balasan-wa-crm, "YA"). */
 export const RECEIPT_POINTS_LINE = "Balas POIN untuk cek poin.";
+/** Stamp mode says STEMPEL instead of POIN, never both (PM CRM and the board f2-wa-2-tukar, 4 Nov). */
+export const RECEIPT_STAMPS_LINE = "Balas STEMPEL untuk cek stempel.";
 export const receiptConsentLine = (branch: string) => `Mau terima kabar dari ${branch}? Balas YA.`;
-function withReceiptLines(body: string, lines: { points?: boolean; consentAsk?: boolean }, branch: string): string {
-  const added = [...(lines.points ? [RECEIPT_POINTS_LINE] : []), ...(lines.consentAsk ? [receiptConsentLine(branch)] : [])];
+function withReceiptLines(body: string, lines: { check?: "points" | "stamps"; consentAsk?: boolean }, branch: string): string {
+  const added = [...(lines.check ? [lines.check === "stamps" ? RECEIPT_STAMPS_LINE : RECEIPT_POINTS_LINE] : []), ...(lines.consentAsk ? [receiptConsentLine(branch)] : [])];
   return added.length ? `${body}\n${added.join("\n")}` : body;
 }
 
@@ -593,6 +590,7 @@ export async function enqueueMessage(trx: CrmTx, input: EnqueueInput): Promise<E
     // An email keeps the subject and code card it was queued with: a later edit changes new messages only (#539).
     subject: template.channel === "email" ? sentSubject(template.subject, vars as Record<string, string>) : null,
     reward: reward ? JSON.stringify(reward) : null,
+    receipt: input.receipt && template.channel === "email" ? JSON.stringify(input.receipt) : null,
     voucher_id: voucherId,
     variables: JSON.stringify(used),
     ...(input.receiptLines?.consentAsk ? { consent_ask: true } : {}),
@@ -1488,10 +1486,6 @@ export async function saveAutomation(db: CrmConn, merchantId: string, id: string
   ).id;
 }
 
-export async function setAutomationActive(db: CrmConn, merchantId: string, id: string, isActive: boolean) {
-  await db.updateTable("crm_automations").set({ is_active: isActive }).where("merchant_id", "=", merchantId).where("id", "=", id).execute();
-}
-
 type AutomationRow = Awaited<ReturnType<typeof listAutomations>>[number];
 
 /** True when this automation already reached the customer inside its cooldown. */
@@ -1877,6 +1871,21 @@ function storedReward(value: unknown): EmailReward | null {
   return typeof sentence === "string" && typeof code === "string" && typeof summary === "string" && code ? { sentence, code, summary } : null;
 }
 
+/** The struk detail stored with an email at enqueue, or null when there is none or it cannot be drawn (no number, total or link). */
+function storedReceipt(value: unknown): ReceiptDetail | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const detail = parsed as ReceiptDetail;
+  return Array.isArray(detail.lines) && typeof detail.orderNo === "string" && typeof detail.link === "string" && !receiptDetailError(detail) ? detail : null;
+}
+
 /** The template variables stored with a message, or null when there are none or they are malformed. */
 function storedVariables(value: unknown): Record<string, string> | null {
   let parsed: unknown = value;
@@ -2224,6 +2233,7 @@ export async function dispatchDueMessages(
           "m.attempts",
           "m.subject as queued_subject",
           "m.reward",
+          "m.receipt",
           "t.subject",
           "t.body as template_body",
           "t.provider_template_name",
@@ -2287,6 +2297,8 @@ export async function dispatchDueMessages(
   let waiting = 0;
   const senders = new Map<string, Promise<EmailSender | null>>();
   const zoneOf = branchZones(guard);
+  // The platform's emails a day (Resend's plan), struks first: a promo may use only what the struk reserve leaves.
+  const budget = emailBudget(env);
   for (const message of due) {
     const blocked = await sendBlockedReason(db, message, now, email.testList);
     if (blocked) {
@@ -2333,6 +2345,25 @@ export async function dispatchDueMessages(
     // queued, or "pengirim: <nama>" when the sender's name named the reward.
     let replacedFrom: string | null = null;
     if (message.channel === "email") {
+      // A struk whose detail cannot be drawn (no number, total or link) is never sent as a bare sentence.
+      if (message.receipt != null && !storedReceipt(message.receipt)) {
+        await db.updateTable("crm_messages").set({ status: "failed", error: "Struk tanpa nomor, total, atau tautan; tidak dikirim." }).where("id", "=", message.id).where("status", "=", "queued").execute();
+        failed++;
+        continue;
+      }
+      // Counted from the database before each email, not once per pass: a second pass running at the same time (cron and a manual run) has its sends in the count.
+      // shortcut: the count and the send are not one atomic step, so two passes can still overrun the day by the few emails in flight between them; a provider limit, not a promise to a guest.
+      if (!emailAllowed(message.receipt != null ? "receipt" : "other", await emailsSentToday(db, now), budget)) {
+        // Nothing reached the provider in this pass: it waits for tomorrow with the reason in its history, and staff may still withdraw it, also after an earlier attempt.
+        await db
+          .updateTable("crm_messages")
+          .set({ error: EMAIL_BUDGET_WAIT, send_after: nextUtcDay(now), claimed_at: null })
+          .where("id", "=", message.id)
+          .where("status", "=", "queued")
+          .execute();
+        waiting++;
+        continue;
+      }
       if (!senders.has(message.merchant_id)) senders.set(message.merchant_id, email.sender ? email.sender(message.merchant_id) : Promise.resolve(null));
       const info = await senders.get(message.merchant_id)!;
       const identity = await emailIdentity(db, info, message.merchant_id, message.customer_id, message.last_store_id);
@@ -2364,6 +2395,7 @@ export async function dispatchDueMessages(
           brand: info?.brand,
           orderUrl: info?.orderUrl,
           reward: storedReward(message.reward),
+          receipt: storedReceipt(message.receipt),
         });
         body = built.text;
         envelope = { fromName: identity.senderName, headers: built.headers, html: built.html };

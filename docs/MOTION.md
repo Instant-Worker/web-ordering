@@ -36,6 +36,27 @@ One set of motion tokens for every Servana service, so a sheet, a toast or a sav
 
 `linear` is allowed for spinners and scroll-driven animation.
 
+## Servana Order v2 tokens
+
+Servana Order v2 (ORD2-12, `order_ui_version`, ADR-095) has its own set from Figcraft board 12a, so the classic UI keeps its timings. A v2 screen uses these; a classic screen never does. Code names follow the table above, with a `v2` prefix in CSS (`--motion-v2-*`, `--distance-v2-*`) and `motionV2`, `distanceV2`, `gallerySpring` in `src/lib/motion.ts`.
+
+| Design token | Code | Value |
+| --- | --- | --- |
+| `duration.instant` | `motionV2.instant` | 100 ms: stepper, small change |
+| `duration.quick` | `motionV2.quick` | 220 ms: accordion, error |
+| `duration.base` | `motionV2.base` | 280 ms: sheet rising, next step |
+| card to dish | `motionV2.cardDetail` | 300 ms (the photo alone uses `shared`) |
+| `duration.shared` | `motionV2.shared` | 420 ms: shared photo, photo flying to the cart |
+| rupiah amount changing | `motionV2.amount` | 300 ms |
+| `ease.out` | `--ease-enter` | `cubic-bezier(0.22, 1, 0.36, 1)` (same value, no new token) |
+| `ease.inOut` | `--ease-travel` | `cubic-bezier(0.65, 0, 0.35, 1)` (same value, no new token) |
+| `spring.gallery` | `gallerySpring`, `gallerySpringEasing` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
+| `distance.step` | `distanceV2.step` | 24 px: a step slides this far while it fades |
+| error shake | `motionV2.shakeDuration`, `shakeCount`, `distanceV2.shake` | 200 ms, 2 times, 4 px |
+| `motion.reduced` | `motionV2.reducedFade` | Every transition becomes a 120 ms linear fade with no movement; dish animations hold their still frame from the start; no shake. Not applied yet: `reducedFade` is only a token, and the v2 screens apply it as they are built (ORD2-12 parts b to e); until then `motion.css` turns v2 motion into an instant change like classic. |
+
+The design's `slow`, `travel`, `ambient` and `stagger` are the existing tokens; v2 reuses them.
+
 ## Shared keyframes
 
 `motion.css` defines `motion-fade-in`, `motion-rise-in`, `motion-pop-in`, `motion-shake` (a rejected form), `motion-spin`, `motion-pulse` (a live dot, in `currentColor`) and `motion-shimmer` (loading placeholders). The loader scenes keep their own keyframes in `src/app/serving-loader.css`. A service keeps its own keyframes only for motion that exists nowhere else, such as the route curtain in Servana Order.

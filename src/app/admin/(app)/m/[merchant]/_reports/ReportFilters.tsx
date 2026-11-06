@@ -95,8 +95,8 @@ export function ReportFilters({
               </select>
             </label>
             <label className="reports-search">
-              No. pesanan
-              <input type="search" name="q" defaultValue={orders.q ?? ""} placeholder="mis. 0012" maxLength={40} />
+              No. pesanan atau buzzer
+              <input type="search" name="q" defaultValue={orders.q ?? ""} placeholder="mis. 0012 atau 27" maxLength={40} />
             </label>
           </>
         )}

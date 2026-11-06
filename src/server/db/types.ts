@@ -409,9 +409,9 @@ export interface CrmMessages {
   channel: string;
   channel_id: string | null;
   claimed_at: Timestamp | null;
+  consent_ask: Generated<boolean>;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
-  consent_ask: Generated<boolean>;
   customer_id: string;
   dedupe_key: string;
   error: string | null;
@@ -420,6 +420,7 @@ export interface CrmMessages {
   provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
+  receipt: Json | null;
   reward: Json | null;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
@@ -1042,6 +1043,7 @@ export interface Dishes {
 export interface DishImages {
   alt: string | null;
   dish_id: string;
+  duration_ms: number | null;
   id: Generated<string>;
   is_animated: Generated<boolean>;
   is_primary: Generated<boolean>;
@@ -1426,6 +1428,8 @@ export interface MerchantSettings {
   allow_item_notes: Generated<boolean>;
   back_url: string | null;
   business_day_cutoff: Generated<string>;
+  buzzer_max: Generated<number>;
+  buzzer_mode: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   discount_pin_over_percent: Generated<number>;
@@ -1438,6 +1442,7 @@ export interface MerchantSettings {
   merchant_id: string;
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
+  order_ui_version: Generated<string>;
   payment_timeout_min: Generated<number>;
   print_shift_sales: Generated<boolean>;
   print_sold_out: Generated<boolean>;
@@ -1456,6 +1461,17 @@ export interface MerchantSettings {
   sold_out_display: Generated<string>;
   tracking_consent_required: Generated<boolean>;
   web_ordering_mode: Generated<string>;
+}
+
+export interface MerchantWaNumbers {
+  channel_id: string | null;
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  mode: Generated<string>;
+  phone: string | null;
+  status: Generated<string>;
+  status_changed_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface OperatingCosts {
@@ -1617,6 +1633,7 @@ export interface OrderReceipts {
 
 export interface Orders {
   business_date: Timestamp;
+  buzzer_number: number | null;
   cancel_reason: string | null;
   cancelled_at: Timestamp | null;
   channel: string;
@@ -2320,6 +2337,8 @@ export interface StoreSettings {
   allow_item_notes: boolean | null;
   back_url: string | null;
   business_day_cutoff: string | null;
+  buzzer_max: number | null;
+  buzzer_mode: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
   discount_pin_over_percent: number | null;
@@ -2447,6 +2466,29 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface WaAiQuota {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: Generated<number>;
+  reset_seq: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+  warned_at: Timestamp | null;
+}
+
+export interface WaAiQuotaEvents {
+  actor_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: number;
+  reset_seq: Generated<number>;
+  used: number;
+}
+
 export interface WaOrderConversations {
   agent_state: Generated<string>;
   awaiting: string | null;
@@ -2490,6 +2532,8 @@ export interface WaOrderDrafts {
 }
 
 export interface WaOrderMessages {
+  ai_charged_at: Timestamp | null;
+  ai_charged_period: Timestamp | null;
   attempts: Generated<number>;
   body: string | null;
   claimed_at: Timestamp | null;
@@ -2508,6 +2552,7 @@ export interface WaOrderMessages {
 }
 
 export interface WaOrderSettings {
+  ai_enabled: Generated<boolean>;
   code_prefix: string | null;
   created_at: Generated<Timestamp>;
   enabled: Generated<boolean>;
@@ -2674,6 +2719,7 @@ export interface DB {
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
+  merchant_wa_numbers: MerchantWaNumbers;
   merchants: Merchants;
   operating_costs: OperatingCosts;
   option_price_overrides: OptionPriceOverrides;
@@ -2744,6 +2790,8 @@ export interface DB {
   test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
+  wa_ai_quota: WaAiQuota;
+  wa_ai_quota_events: WaAiQuotaEvents;
   wa_order_conversations: WaOrderConversations;
   wa_order_drafts: WaOrderDrafts;
   wa_order_messages: WaOrderMessages;

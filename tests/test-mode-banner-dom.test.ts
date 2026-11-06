@@ -19,7 +19,7 @@ vi.mock("next/navigation", () => ({ usePathname: () => state.path }));
 vi.mock("@/components/ordering/OrderProvider", async () => {
   const { getTenantBySlug: tenantOf } = await import("@/lib/tenancy/config");
   const { getOrderingCopy: copyOf } = await import("@/lib/ordering/copy");
-  return { useOrder: () => ({ tenant: { ...tenantOf("nostro-cafe")!, testMode: state.testMode }, copy: copyOf("id") }) };
+  return { useUiVersion: () => "classic" as const, useOrder: () => ({ tenant: { ...tenantOf("nostro-cafe")!, testMode: state.testMode }, copy: copyOf("id") }) };
 });
 
 const { TestModeBanner } = await import("@/components/ordering/TestModeBanner");

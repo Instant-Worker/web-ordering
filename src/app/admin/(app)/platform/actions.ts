@@ -27,6 +27,7 @@ import {
   revokeUserSessions,
   setUserDisabled,
 } from "@/server/platform/people";
+import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
 import { trackServer } from "@/server/telemetry/posthog";
 
 /*
@@ -172,3 +173,17 @@ export async function passwordResetAction(userId: string): Promise<InviteLinkSta
   );
 }
 
+
+// ---------------------------------------------------------------- order WhatsApp quota
+
+/** Servana admin only (requirePlatformAdmin in platformChange); a merchant permission never reaches this. */
+export async function resetWaAiQuotaAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  try {
+    return await platformForm("wa_ai_quota_reset", async (adminId) => {
+      await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
+    });
+  } catch (error) {
+    if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };
+    throw error;
+  }
+}
