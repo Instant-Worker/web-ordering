@@ -576,7 +576,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. |
+| Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. Layar antrean: papan 12h/13b (dua kolom 1280x720, "Menyambung ulang", prototipe gerak v3), tautan `{{FIG:Fase 2}}` (ASUMSI: halaman «Fase 2»; pencocokan visual belum dilakukan karena papan belum bisa dibuka dari sesi engineering). |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Ada | `docs/plans/2026-11-05-ord2-13a-buzzer.md`, ADR-098, ADR-099 |
 
@@ -588,7 +588,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Nol di depan dibuang, 0 dan 00 ditolak. Mode dinilai server saat pesanan dibuat.
 - Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
 - Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Daftar dan detail pesanan Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
-- Layar antrean (13b): dua kolom, nomor atau kode pesanan (tidak berdampingan), selesai tampil 2 menit lalu hilang, kedip 1600 ms (token ambient) satu kali dan pengumuman sopan, "Menyambung ulang" bila 15 detik tanpa jawaban. Batas per pesanan 12 percobaan per 10 menit.
+- Layar antrean (13b): dua kolom, nomor atau kode pesanan (tidak berdampingan), selesai tampil 2 menit lalu hilang, kedip pelan satu kali 1200 ms (token `pulse`) dan pengumuman sopan, "Menyambung ulang" bila 15 detik tanpa jawaban. Batas per pesanan 12 percobaan per 10 menit.
 - Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
 
 **Pertanyaan terbuka**
@@ -599,7 +599,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- 13c pemasangan layar antrean (perangkat `queue_display`, token, kode pasang, saklar bunyi, maksimal 5 layar); sampai itu alamat layar hanya-baca dan publik.
+- 13c pemasangan layar antrean (perangkat `queue_display`, token, kode pasang, saklar bunyi, maksimal 5 layar); alamat layar sementara (tanpa token) dan wajib diganti token perangkat 13c sebelum dipakai di produksi; Studio tidak menampilkan tautannya sampai itu.
 - UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
 - Counter Android: tampilkan dan ubah nomor.
 

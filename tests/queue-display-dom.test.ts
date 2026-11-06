@@ -51,7 +51,7 @@ describe("QueueDisplay (ORD2-13b)", () => {
     expect(host.querySelector('strong[aria-label="Buzzer 27"]')).not.toBeNull();
   });
 
-  it("does not flash what is already there, flashes a number that turns ready for the ambient duration, and announces it politely", async () => {
+  it("does not flash what is already there, flashes a number that turns ready for the pulse duration, and announces it politely", async () => {
     show([e("27", "preparing")]);
     await poll([e("27", "preparing")]);
     expect(host.querySelector("[data-new]")).toBeNull();
@@ -61,7 +61,7 @@ describe("QueueDisplay (ORD2-13b)", () => {
     expect(live.getAttribute("aria-live")).toBe("polite");
     expect(live.textContent).toBe("Buzzer 27 siap diambil");
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(motionDuration.ambient - 1);
+      await vi.advanceTimersByTimeAsync(motionDuration.pulse - 1);
     });
     expect(host.querySelector("[data-new]")).not.toBeNull();
     await act(async () => {

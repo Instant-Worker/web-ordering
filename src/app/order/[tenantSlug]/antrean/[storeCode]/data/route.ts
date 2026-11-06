@@ -4,6 +4,7 @@ import { clientIp } from "@/server/http/client-ip";
 import { consumeRate } from "@/server/limits";
 import { findQueueStore, loadQueue } from "@/server/order/queue";
 
+// TEMPORARY (ADR-099): no device token yet; 13c must require one before production use.
 // The queue screen asks this every few seconds (ORD2-13b): numbers and codes only, read-only, never cached.
 export const dynamic = "force-dynamic";
 const NO_STORE = { "cache-control": "no-store" };

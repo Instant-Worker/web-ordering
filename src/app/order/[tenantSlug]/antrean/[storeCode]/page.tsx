@@ -5,6 +5,7 @@ import { getDb } from "@/server/db/client";
 import { findQueueStore, loadQueue } from "@/server/order/queue";
 import "../../../../queue-display.css";
 
+// TEMPORARY (ADR-099): this address has no token. 13c replaces it with the paired device's token before production use; Studio links to it only after that.
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Antrean", robots: { index: false, follow: false } };
 

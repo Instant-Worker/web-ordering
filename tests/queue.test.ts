@@ -38,8 +38,8 @@ describe("newlyReady", () => {
 
 describe("queue screen styles", () => {
   const css = readFileSync("src/app/queue-display.css", "utf8");
-  it("flashes for the ambient token and, under reduced motion, turns the animation off and keeps a still border", () => {
-    expect(css).toMatch(/\.queue-card\[data-new\]\s*\{[^}]*animation:\s*queue-flash var\(--motion-ambient\)/);
+  it("flashes for the pulse token and, under reduced motion, turns the animation off and keeps a still border", () => {
+    expect(css).toMatch(/\.queue-card\[data-new\]\s*\{[^}]*animation:\s*queue-flash var\(--motion-pulse\)/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.queue-card\[data-new\]\s*\{\s*animation:\s*none;/);
     expect(css).toMatch(/\.queue-card\[data-new\]\s*\{[^}]*border-color:/);
   });

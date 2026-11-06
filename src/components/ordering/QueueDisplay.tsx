@@ -11,7 +11,7 @@ const COLUMNS: { id: QueueColumn; title: string; empty: string }[] = [
 
 /**
  * The wall display (ORD2-13b, ADR-099, R-BZ-11 to R-BZ-13): two columns of big numbers, no name, no price. A number that
- * enters "Siap diambil" flashes once for the ambient duration (a still highlight under reduced motion, see the CSS) and
+ * enters "Siap diambil" flashes once for the `pulse` duration (1200 ms) (a still highlight under reduced motion, see the CSS) and
  * is announced politely. The server decides what is listed; this only draws it and asks again every few seconds.
  */
 export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUrl: string; initial: QueueEntry[]; initialAt: string; timeZone: string }) {
@@ -39,7 +39,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
               const keys = added.map(queueKey);
               setFresh((current) => [...current, ...keys]);
               setAnnounce(`${added.map((e) => (e.kind === "buzzer" ? `Buzzer ${e.label}` : `Kode ${e.label}`)).join(", ")} siap diambil`);
-              setTimeout(() => live && setFresh((current) => current.filter((key) => !keys.includes(key))), motionDuration.ambient);
+              setTimeout(() => live && setFresh((current) => current.filter((key) => !keys.includes(key))), motionDuration.pulse);
             }
           }
         }

@@ -47,7 +47,7 @@
 .queue-card[data-taken] { opacity: 0.6; }
 
 /* A number that just became ready: one slow flash. Under reduced motion the same moment is a still gold border instead. */
-.queue-card[data-new] { animation: queue-flash var(--motion-ambient) var(--ease-standard) 1; border-color: var(--queue-flash); }
+.queue-card[data-new] { animation: queue-flash var(--motion-pulse) var(--ease-standard) 1; border-color: var(--queue-flash); }
 @keyframes queue-flash {
   0%, 100% { background: var(--queue-card); }
   35%, 65% { background: var(--queue-flash); color: #0b0f14; }

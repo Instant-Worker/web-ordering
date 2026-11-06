@@ -10,6 +10,7 @@ export const motionDuration = {
   slow: 480,
   travel: 640,
   ambient: 1600,
+  pulse: 1200,
   stagger: 40,
 } as const;
 
