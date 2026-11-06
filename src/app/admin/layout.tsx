@@ -4,6 +4,7 @@ import "./studio.css";
 
 export const metadata: Metadata = {
   title: "Servana Studio",
+  manifest: "/admin/manifest.webmanifest",
   robots: { index: false, follow: false },
 };
 

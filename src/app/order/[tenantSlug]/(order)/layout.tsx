@@ -11,10 +11,15 @@ import { getOrderPage } from "@/server/order/page-data";
 type LayoutParams = { params: Promise<{ tenantSlug: string }> };
 
 export async function generateMetadata({ params }: LayoutParams): Promise<Metadata> {
-  const page = await getOrderPage((await params).tenantSlug);
+  const { tenantSlug } = await params;
+  const page = await getOrderPage(tenantSlug);
   if (!page) return {};
   // Without a tagline the page names the merchant rather than falling back to Servana's own text.
-  return { title: page.tenant.name, description: page.tenant.brand?.tagline ?? `Menu dan pemesanan ${page.tenant.name}.` };
+  return {
+    title: page.tenant.name,
+    description: page.tenant.brand?.tagline ?? `Menu dan pemesanan ${page.tenant.name}.`,
+    manifest: `/order/${encodeURIComponent(tenantSlug)}/manifest.webmanifest`,
+  };
 }
 
 /** The browser bar takes the merchant's colour on phones that tint it. */

@@ -80,6 +80,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 | ORD2-14 | Pemilih metode bayar v2 (kasir tap kartu, QRIS, virtual account, kartu) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-16 | Halaman setelah masuk Studio (`/admin`) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Selesai | Belum |
+| ORD2-17 | Logo Servana «Lengkung» (17a Studio, favicon, manifest, situs; 17b email, struk; 17c Counter; 17d WhatsApp) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -690,6 +691,34 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering; engineering.
 
+### ORD2-17. Logo Servana «Lengkung»
+
+**Tujuan.** Logo Servana konsep 2 «Lengkung» (dipilih owner, 6 Nov 2026) dipasang di semua tempat milik Servana, menggantikan kotak hijau berhuruf S. Header halaman tamu tetap logo merchant. Issue #958. Paket dan tabel pemasangan: `/mnt/project-files/servana-design/logo/final/PASANG.md`.
+
+**Irisan.**
+
+| Irisan | Isi | Status |
+| --- | --- | --- |
+| 17a | Studio (header, halaman masuk, undangan, reset), favicon, ikon iOS, manifest, header dan footer situs, gambar OG situs | Di PR (ORD2-17a) |
+| 17b | Template email (`email-logo-480x120.png` dari URL publik, tampil 240x60, alt «Servana»), footer struk dan bill | Belum |
+| 17c | Servana Counter (ikon adaptif, latar #1F5C4B) dan Play Store | Belum, butuh build Android |
+| 17d | Profil WhatsApp Servana (`play-store-512.png`) | Belum, dipasang manual oleh admin |
+
+**Aturan.** Ruang kosong minimal setinggi titik tomat; lebar lambang minimal 16 px; warna titik tomat (#D9532B) tidak diubah; tanpa bayangan atau gradien. Versi terang untuk latar terang, versi gelap untuk latar gelap (footer situs). Berkas SVG dan PNG yang masuk repo dibersihkan dari metadata C2PA; `tests/servana-logo.test.ts` menjaganya. Komponen: `src/components/brand/ServanaLogo.tsx`. Aset: `public/brand/`, `public/icons/`, `src/app/icon.svg`, `favicon.ico`, `apple-icon.png`, `manifest.ts`.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #958; 17a di PR |
+| Progres kode | Sebagian | 17a selesai di PR; 17b sampai 17d belum |
+| Unit test | Sebagian | `tests/servana-logo.test.ts` (aset tanpa metadata, warna titik, alt, ikon manifest) |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Selesai | Frame «Logo Servana: konsep 2 Lengkung» di «Prinsip dan navigasi». Tautan hanya-lihat: `{{FIG:Prinsip dan navigasi}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Prinsip & navigasi») |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | Kartu ini |
+
+**Pemilik.** PM ordering; engineering.
+
 ### ORD2-14. Pemilih metode bayar v2
 
 **Tujuan.** Tamu v2 melihat metode bayar sebagai grup yang jelas: di kasir (tap kartu), QRIS, virtual account, dompet digital bila ada, dan kartu. Spek: `servana-fase2/02-buzzer-dan-metode-bayar.md` bagian B sampai F. Issue #908 (bagian tampilan).
@@ -787,6 +816,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 6 Nov 2026 | Kartu baru ORD2-17: logo Servana «Lengkung»; irisan 17a (Studio, favicon, manifest, situs) di PR, issue #958. |
 | 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |
 | 6 Nov 2026 | ORD2-16: desain Figcraft selesai (4 frame di «Servana Fase 2»), status Desain jadi Selesai. |
 | 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |

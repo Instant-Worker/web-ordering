@@ -1,3 +1,4 @@
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import { getDb } from "@/server/db/client";
 import { findConsent } from "@/server/owner-summary/settings";
 import { ConsentButtons } from "./ConsentButtons";
@@ -15,9 +16,9 @@ export default async function SummaryConsentPage({ params }: { params: Promise<{
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="consent-title">
-        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
-          S
-        </span>
+        <div className="studio-auth-mark">
+          <ServanaLogo kind="lambang" height={48} />
+        </div>
         {!request ? (
           <>
             <h1 id="consent-title">Link tidak berlaku</h1>

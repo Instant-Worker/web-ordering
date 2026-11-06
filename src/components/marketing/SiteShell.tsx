@@ -6,7 +6,7 @@ import { formatWhatsApp, readSalesContact, whatsappLink } from "@/lib/marketing/
 import { CurrentYear } from "./CurrentYear";
 import { Reveal } from "./Reveal";
 import { SiteContactProvider, WhatsAppButton } from "./SiteContact";
-import { ServanaLogo } from "./ServanaLogo";
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import { SiteHeader } from "./SiteHeader";
 import "@/app/marketing.css";
 
@@ -60,7 +60,7 @@ function SiteFooter({ locale }: { locale: SiteLocale }) {
     <footer className="site-footer">
       <div className="site-container site-footer__grid">
         <div className="site-footer__brand">
-          <ServanaLogo tone="light" />
+          <ServanaLogo tone="gelap" height={36} />
           <p>{copy.footer.tagline}</p>
         </div>
         <nav aria-label={copy.footer.products}>

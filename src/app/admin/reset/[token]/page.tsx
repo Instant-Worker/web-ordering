@@ -1,3 +1,4 @@
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import Link from "next/link";
 import { getDb } from "@/server/db/client";
 import { readPasswordReset } from "@/server/platform/people";
@@ -14,9 +15,9 @@ export default async function ResetPasswordPage({ params }: { params: Promise<{ 
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="reset-title">
-        <span className="admin-brand-mark studio-auth-mark" aria-hidden="true">
-          S
-        </span>
+        <div className="studio-auth-mark">
+          <ServanaLogo kind="lambang" height={48} />
+        </div>
         {link.state !== "open" ? (
           <>
             <h1 id="reset-title">{link.state === "expired" ? "Link sudah kedaluwarsa" : "Link tidak berlaku"}</h1>

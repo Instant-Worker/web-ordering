@@ -6,7 +6,7 @@ import { ChevronDown, Menu, X } from "lucide-react";
 import { products, siteCopy } from "@/lib/marketing/content";
 import { PRODUCT_SLUGS, sitePaths, type SiteLocale } from "@/lib/marketing/routes";
 import { ProductIcon } from "./ProductIcon";
-import { ServanaLogo } from "./ServanaLogo";
+import { ServanaLogo } from "@/components/brand/ServanaLogo";
 import { WhatsAppButton } from "./SiteContact";
 
 /**
@@ -55,7 +55,7 @@ export function SiteHeader({ locale, alternate, whatsappMessage }: { locale: Sit
     <header className="site-header" ref={headerRef} data-open={panelOpen || undefined}>
       <div className="site-header__bar">
         <Link href={home} className="site-header__logo" aria-label={copy.nav.home} onClick={close}>
-          <ServanaLogo />
+          <ServanaLogo height={36} />
         </Link>
 
         <button
