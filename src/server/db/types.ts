@@ -1433,6 +1433,7 @@ export interface MerchantSettings {
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   discount_pin_over_percent: Generated<number>;
+  email_receipts_enabled: Generated<boolean>;
   extra: Generated<Json>;
   guest_landing: Generated<string>;
   last_order_before_close_min: Generated<number>;

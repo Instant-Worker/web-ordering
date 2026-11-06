@@ -207,8 +207,12 @@ export async function buildOrderSnapshot(
     { now: options.now ?? new Date(), webReceipts: options.webReceipts },
   );
   // The struk email's detail, with the same link the WhatsApp struk carries (a bill's, once for the whole bill).
+  // A merchant that turned the struk email off in Studio gets none (merchant_settings.email_receipts_enabled, issue #923).
   const first = receipts[0];
-  const emailReceipt = !first
+  const emailOn = first
+    ? (await db.selectFrom("merchant_settings").select("email_receipts_enabled").where("merchant_id", "=", order.merchant_id).executeTakeFirst())?.email_receipts_enabled !== false
+    : false;
+  const emailReceipt = !first || !emailOn
     ? undefined
     : first.bill && order.table_session_id
       ? ((await billEmailReceipt(db, { id: order.table_session_id, storeId: order.store_id }, { label: first.bill.label, branch: senderName, link: first.link })) ?? undefined)

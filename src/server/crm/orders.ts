@@ -284,7 +284,7 @@ export async function applyOrderSnapshot(
     }
     // WhatsApp receipts the ordering side found due (#402), to the number typed for this order.
     if (customerId) await queueReceipts(trx, { snapshot, customerId, now });
-    // The same struk by email, behind the WhatsApp one (off until 5 Nov 2026, 09.00 WIB).
+    // The same struk by email, behind the WhatsApp one (platform switch EMAIL_RECEIPTS, and the merchant's own switch).
     if (customerId) await queueEmailReceipt(trx, { snapshot, customerId, now });
 
     return { crmOrderId: order.id, customerId, pointsDelta, firstOrder, tierChanges };

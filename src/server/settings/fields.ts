@@ -109,6 +109,7 @@ export const SETTING_KEYS = [
   "buzzer_max",
   "receipt_channel",
   "receipt_footer",
+  "email_receipts_enabled",
   "notify_sound",
   "guest_landing",
   "back_url",
@@ -302,6 +303,14 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     needsWhatsApp: true,
   },
   { key: "receipt_footer", label: "Catatan di bawah struk", group: "receipt", kind: { type: "text", max: 300, optional: true } },
+  {
+    key: "email_receipts_enabled",
+    label: "Kirim struk lewat email",
+    help: "Tamu yang sudah mengonfirmasi emailnya menerima struk lewat email, dua menit setelah struk WhatsApp. Kalau mati, tidak ada struk email dari merchant ini. Pengiriman email juga harus aktif di platform.",
+    group: "receipt",
+    kind: yes,
+    merchantOnly: true,
+  },
   { key: "notify_sound", label: "Bunyi saat pesanan masuk", group: "receipt", kind: yes },
   {
     key: "guest_landing",
