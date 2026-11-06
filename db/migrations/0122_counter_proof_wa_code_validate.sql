@@ -1,0 +1,1 @@
+ALTER TABLE counter_member_proofs VALIDATE CONSTRAINT counter_member_proofs_method_check;

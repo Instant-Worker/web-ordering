@@ -32,21 +32,6 @@ export const IconCalendar = (p: SVGProps<SVGSVGElement>) => (
   </Icon>
 );
 
-export const IconTables = (p: SVGProps<SVGSVGElement>) => (
-  <Icon {...p}>
-    <rect x="3" y="7" width="18" height="4" rx="1" />
-    <path d="M6 11v8M18 11v8" />
-  </Icon>
-);
-
-export const IconPrinter = (p: SVGProps<SVGSVGElement>) => (
-  <Icon {...p}>
-    <path d="M7 9V3h10v6" />
-    <rect x="3" y="9" width="18" height="8" rx="2" />
-    <path d="M7 14h10v7H7z" />
-  </Icon>
-);
-
 export const IconShift = (p: SVGProps<SVGSVGElement>) => (
   <Icon {...p}>
     <rect x="3" y="6" width="18" height="13" rx="2" />

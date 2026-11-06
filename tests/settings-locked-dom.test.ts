@@ -20,6 +20,7 @@ const merchant: SettingValues = {
   allow_item_notes: true,
   max_qty_per_item: 20,
   max_modifier_depth: 5,
+  order_ui_version: "classic",
   allow_guest: true,
   require_name: false,
   require_phone: true,
@@ -49,6 +50,8 @@ const merchant: SettingValues = {
   print_shift_sales: true,
   print_table_checker: false,
   print_sold_out: false,
+  buzzer_mode: "off",
+  buzzer_max: 99,
 };
 
 const LOCKED: SettingKey[] = ["allow_item_notes", "discount_pin_over_percent"];

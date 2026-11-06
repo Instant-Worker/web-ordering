@@ -272,16 +272,19 @@ describe.skipIf(!testDatabaseUrl)("sender picker and per-number queue", () => {
     const { sendStyleTest } = await import("@/server/crm/style-test");
     const spend = vi.fn(async () => ({ allowed: true }));
     await expect(
-      sendStyleTest(crm, new Scripted(), { merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
+      sendStyleTest(crm, new Scripted(), { merchantSlug: "x", merchantId: a.merchantId, key: "auto.first_order.santai", channel: "whatsapp", to: "+6281234567890", firstName: "Rani", nonce: "n0nce-abcdefghijklmnop", now: at(1), emailSender: null, spend, env: ENV }),
     ).rejects.toThrow("belum tersambung");
     expect(spend).not.toHaveBeenCalled();
   });
 
   it("names the number a waiting promo waits for, and keeps the Studio texts the owner wrote", () => {
     const campaign = { status: "sent", channel: "whatsapp", counts: { queued: 2, sent: 0, delivered: 0, read: 0 } };
-    expect(campaignStatus(campaign, false, null, null, "shared")).toMatchObject({ label: "Menunggu WhatsApp tersambung", detail: "Menunggu WhatsApp tersambung. Pengirim: nomor Servana." });
-    expect(campaignStatus(campaign, false, null, null, "merchant").detail).toContain("nomor cabang");
-    expect(campaignStatus(campaign, false)).toEqual({ label: "Menunggu WhatsApp tersambung", tone: "warn" });
+    // No number carries it: waits for WhatsApp, and there is no number to name (#787 T1).
+    expect(campaignStatus(campaign, false, null, null, null)).toEqual({ label: "Menunggu WhatsApp tersambung", tone: "warn" });
+    // A number that will carry it is named where the promo waits for its hours.
+    const gate = { inHours: false, capped: false, paused: false, stoppedForDay: false, resumeAt: "09.00", resumeTomorrow: false } as never;
+    expect(campaignStatus(campaign, true, gate, null, "shared").detail).toContain("Pengirim: nomor Servana.");
+    expect(campaignStatus(campaign, true, gate, null, "merchant").detail).toContain("nomor cabang");
     expect(SHARED_NUMBER_NOTE).toBe("Sementara dikirim lewat nomor Servana. Nomor WhatsApp toko terputus.");
   });
 });
@@ -290,7 +293,7 @@ describe("one way out for WhatsApp (guard, QA T4)", () => {
   const files = (readdirSync("src", { recursive: true }) as string[]).map((f) => `src/${String(f).split("\\").join("/")}`).filter((f) => /\.tsx?$/.test(f));
   const text = (f: string) => readFileSync(f, "utf8");
   // Adapters and email-only senders; everything else that calls `.send(` for WhatsApp must ask chooseSender.
-  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts"]);
+  const EMAIL_ONLY = new Set(["src/server/crm/email-optin.ts", "src/server/crm/sender.ts", "src/app/admin/(app)/m/[merchant]/staff/actions.ts", "src/server/staff/invite-email.ts"]);
 
   it("builds an OpenWA sender only in the provider factory and the picker", () => {
     const builders = files.filter((f) => /new OpenWaWhatsAppSender\(/.test(text(f))).sort();

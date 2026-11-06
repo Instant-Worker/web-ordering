@@ -14,6 +14,7 @@ import { getObjectStorage } from "@/server/storage/object-storage";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
 import { brandImageAction, createBrandAction, deleteBrandAction, saveBrandAction, storeBrandsAction, storeCoverAction } from "./actions";
+import { PermissionNotice } from "@/components/admin/PermissionNotice";
 
 export const metadata = { title: "Brand · Servana Studio" };
 
@@ -28,6 +29,8 @@ export default async function BrandPage({
   const { access } = await requireMerchant(slug);
   const canBrand = hasPermission(access, "brand.manage");
   const canStore = hasPermission(access, "store.write");
+  const canRequestAccess = hasPermission(access, "store.read") && !canBrand;
+
   if (!canBrand && !hasPermission(access, "store.read")) {
     return <p className="admin-error">Akun Anda tidak punya izin melihat brand {access.merchantName}.</p>;
   }
@@ -80,6 +83,10 @@ export default async function BrandPage({
         <p className="studio-notice" data-tone="warning">
           Akun Anda hanya mengelola toko tertentu. Brand berlaku untuk semua toko, jadi hanya foto sampul toko Anda yang bisa diubah di sini.
         </p>
+      )}
+
+      {!editable && canRequestAccess && (
+        <PermissionNotice label="Ubah brand" />
       )}
 
       <section className="studio-section" aria-labelledby="judul-daftar-brand">

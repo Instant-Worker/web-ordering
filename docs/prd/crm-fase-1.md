@@ -4,7 +4,7 @@
 
 ## 1. Ringkasan
 
-CRM tahap 1 sampai 3 selesai dan di main: CRM sederhana lima tab, struk digital WhatsApp, kasir mencari pelanggan, kartu stempel, WhatsApp lewat OpenWA dengan pengaman anti-blokir, serta email profesional dengan izin ganda. Yang tersisa hanya uji email dan WhatsApp nyata (mulai 5 Nov 2026) dan beberapa uji prod.
+CRM tahap 1 sampai 3 selesai dan di main: CRM sederhana lima tab, struk digital WhatsApp, kasir mencari pelanggan, kartu stempel, WhatsApp lewat OpenWA dengan pengaman anti-blokir, serta email profesional dengan izin ganda. Yang tersisa hanya uji email dan WhatsApp nyata (email boleh sejak 3 Nov 2026 21:28 UTC) dan beberapa uji prod.
 
 ## 2. Tujuan dan hasil yang diukur
 
@@ -48,7 +48,7 @@ CRM yang bisa dipakai orang yang tidak paham CRM (setiap tugas paling banyak 5 k
 | 21 Okt | Anti-blokir: jeda acak 30 sampai 90 detik, 200 per hari dengan pemanasan, 09.00 sampai 20.00, berhenti sendiri bila gagal tinggi, BERHENTI mencabut izin. | PM CRM (ADR-071) |
 | 28 Okt | Promo email hanya ke alamat yang sudah dikonfirmasi; ikut jam kirim 09.00 sampai 20.00. | PM CRM (ADR-082) |
 | 29 Okt | Pesan otomatis bisa WhatsApp, Email, atau WhatsApp lalu email; bawaan hanya untuk merchant baru. | PM CRM (ADR-084) |
-| 3 Nov | Uji email menunggu 5 Nov 09:00 WIB (kuota Resend pulih tanggal 4). | Owner |
+| 3 Nov | Uji email boleh jalan sejak 21:28 UTC (menggantikan 5 Nov 09:00 WIB; QA menjalankan semua template dan pemicu). | Owner |
 
 ## 6. Matriks progres per fitur
 
@@ -316,13 +316,13 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Sebagian | Kode selesai; uji email nyata menunggu 5 Nov |
+| Status keseluruhan | Sebagian | Kode selesai; uji email nyata boleh dijalankan sejak 3 Nov 21:28 UTC |
 | Progres kode | Selesai | #546, #555, #565, #594 (ADR-076). |
 | Unit test | Ada | `crm-email-*`, `crm-unsubscribe*`, `crm-resend-webhook`, `crm-suppressed-reasons`, `email-address` |
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | `uji-555-prod` lulus dengan catatan (draf hilang saat reload #583); `uji-594-prod`; `uji-email-prod` |
 | Desain (Figcraft) | Selesai | «Email & WA» / Email & WA: referensi, arah desain, bahasa; «Email & WA» / Email: satu layout, warna brand merchant; «Email & WA» / Email di HP (lebar 390); «Email & WA» / Studio: edit isi pesan WA dan email; «Email & WA» / Studio HP: edit isi pesan |
-| Deploy dan uji prod | Sebagian | Kuota Resend habis dan pulih tanggal 4; **tidak ada email uji sebelum 5 Nov 2026 09:00 WIB**; penerima uji jamalbhr@gmail.com saja. |
+| Deploy dan uji prod | Sebagian | Kuota Resend habis dan pulih tanggal 4; **email uji boleh sejak 3 Nov 2026 21:28 UTC (keputusan owner)**; penerima uji jamalbhr@gmail.com saja. |
 | Dokumen | Selesai | ADR-076 |
 
 **Keputusan dan aturan produk**
@@ -335,7 +335,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Langkah berikutnya**
 
-- 5 Nov 09:00 WIB: jalankan uji email tertunda (#736 dua kanal dan tag Kanal).
+- Sejak 3 Nov 21:28 UTC: jalankan uji email tertunda (#736 dua kanal dan tag Kanal).
 
 **Pemilik.** QA; PM CRM.
 
@@ -360,7 +360,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Langkah berikutnya**
 
-- Uji prod email konfirmasi pada 5 Nov.
+- Uji prod email konfirmasi: boleh sejak 3 Nov 21:28 UTC.
 
 **Pemilik.** PM CRM.
 
@@ -376,7 +376,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Automation / E2E | Belum | - |
 | QA manual | Selesai | Uji klik prod 29 Okt: promo email 3 klik, subjek terlarang ditolak; `smoke-673`, `smoke-675`, `smoke-680` |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «Email & WA» / Email: satu layout, warna brand merchant |
-| Deploy dan uji prod | Sebagian | Email nyata ke tamu terkonfirmasi belum terbukti; menunggu 5 Nov. |
+| Deploy dan uji prod | Sebagian | Email nyata ke tamu terkonfirmasi belum terbukti; uji boleh jalan sejak 3 Nov 21:28 UTC. |
 | Dokumen | Selesai | ADR-082, 083 |
 
 **Keputusan dan aturan produk**
@@ -386,7 +386,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Langkah berikutnya**
 
-- Uji 5 Nov.
+- Uji email: boleh sejak 3 Nov 21:28 UTC.
 
 **Pemilik.** PM CRM.
 
@@ -400,9 +400,9 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Progres kode | Selesai | #685 (migrasi 0105, ADR-084), #736 (migrasi 0111, ADR-088), #693 perapian. Sisa di CRM2-08. |
 | Unit test | Ada | `crm-automation-email`, `crm-automation-switch(es)`, `crm-promo-both-channels`, `crm-promo-both-dom` |
 | Automation / E2E | Belum | - |
-| QA manual | Sebagian | `uji-prod-685` (saklar 1 ketukan lulus; email ke tamu tanpa izin WA terblokir), `uji-prod-736`, `smoke-736`. Pending: #736 dua kanal email dan Kanal tag (5 Nov). |
+| QA manual | Sebagian | `uji-prod-685` (saklar 1 ketukan lulus; email ke tamu tanpa izin WA terblokir), `uji-prod-736`, `smoke-736`. Pending: #736 dua kanal email dan Kanal tag (boleh sejak 3 Nov 21:28 UTC). |
 | Desain (Figcraft) | Selesai | «CRM» / CRM HP: Kirim promo satu layar (4 klik); «Email & WA» / WhatsApp: teks baru per pesan dan gaya |
-| Deploy dan uji prod | Sebagian | Pengiriman email nyata menunggu 5 Nov. |
+| Deploy dan uji prod | Sebagian | Pengiriman email nyata boleh diuji sejak 3 Nov 21:28 UTC. |
 | Dokumen | Selesai | ADR-084, 088 |
 
 **Keputusan dan aturan produk**
@@ -411,7 +411,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 **Langkah berikutnya**
 
-- Uji 5 Nov; sisa kerja di CRM2-08.
+- Uji email boleh sejak 3 Nov 21:28 UTC; sisa kerja di CRM2-08.
 
 **Pemilik.** PM CRM.
 
@@ -492,7 +492,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | --- | --- |
 | Pesan menjanjikan hadiah yang tidak ada | Teks tanpa hadiah ditutup "Kunjungi kami kapan saja"; subjek email tidak menyebut hadiah |
 | Privasi nomor dan email (UU PDP) | Penyamaran untuk peran `crm.read`; ekspor hanya Owner; token struk acak panjang |
-| Kuota Resend habis | Cek sisa kuota di dasbor sebelum uji; uji email mulai 5 Nov |
+| Kuota Resend habis | Cek sisa kuota di dasbor sebelum uji; uji email boleh sejak 3 Nov 21:28 UTC |
 
 ## 10. Pertanyaan terbuka
 
@@ -513,7 +513,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 7. Perbarui juga baris yang sama di `docs/ROADMAP.md` dan tanggal "Diperbarui" di atas. Keputusan arsitektur ditulis lebih dulu di `docs/DECISIONS.md`.
 8. Tambahkan satu baris di "Riwayat perubahan" di akhir dokumen.
 
-Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email baru boleh sejak 5 Nov 2026 09:00 WIB; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
+Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
 ## Riwayat perubahan
 

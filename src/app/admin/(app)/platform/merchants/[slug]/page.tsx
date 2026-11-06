@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ExternalLink, History, MessageCircle, MonitorSmartphone, Plus, Store, UserPlus, Users } from "lucide-react";
-import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { ActionField, ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { InviteLinkForm } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { getQuotaStatus } from "@/server/order/wa/quota-status";
 import { listPlatformActivity } from "@/server/platform/audit";
 import { MERCHANT_STATUSES, getPlatformMerchant } from "@/server/platform/merchants";
 import { takeawayOrderUrl } from "@/server/stores/qr";
@@ -14,6 +15,7 @@ import {
   inviteOwnerAction,
   merchantStatusAction,
   renameMerchantAction,
+  resetWaAiQuotaAction,
   storeActiveAction,
 } from "../../actions";
 import { MERCHANT_STATUS_LABEL, MERCHANT_STATUS_TONE, formatAgo, formatDate, formatDateTime } from "../../format";
@@ -32,6 +34,7 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
   const merchant = await getPlatformMerchant(db, slug);
   if (!merchant) notFound();
   const activity = await listPlatformActivity(db, { merchantId: merchant.id, limit: 8 });
+  const quota = await getQuotaStatus(db, merchant.id);
   const studio = `/admin/m/${merchant.slug}`;
   const stopping = merchant.status === "active";
 
@@ -252,6 +255,26 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
             </label>
           </div>
         </InviteLinkForm>
+      </section>
+
+      <section className="studio-section" aria-labelledby="quota-title">
+        <header>
+          <div>
+            <h2 id="quota-title">Kuota balasan AI order WhatsApp</h2>
+            <p>
+              Terpakai {quota.used.toLocaleString("id-ID")} dari {quota.quota.toLocaleString("id-ID")} bulan ini ({quota.percent}%). Reset mengosongkan pemakaian bulan ini dan
+              membuka lagi pemberitahuan 80%. Tercatat di Aktivitas.
+            </p>
+          </div>
+        </header>
+        <ActionForm
+          action={resetWaAiQuotaAction.bind(null, merchant.id)}
+          confirm={`Reset kuota balasan AI ${merchant.name}? Pemakaian bulan ini kembali ke nol.`}
+          className="admin-form platform-stack"
+        >
+          <ActionField name="quota" label="Kuota baru (opsional)" hint="Kosongkan untuk memakai kuota sekarang." inputMode="numeric" autoComplete="off" />
+          <SubmitButton variant="danger">Reset kuota</SubmitButton>
+        </ActionForm>
       </section>
 
       <section className="studio-section" aria-labelledby="status-title">

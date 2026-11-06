@@ -87,19 +87,20 @@ describe("the Studio feedback filter", () => {
 
   it("keeps known stores, ratings 1–5 and real Jakarta days, the end day included", () => {
     const { filter, values } = parseFeedbackQuery({ store: "store-b", rating: "2", from: "2026-10-01", to: "2026-10-05" }, stores);
-    expect(values).toEqual({ store: "store-b", rating: "2", from: "2026-10-01", to: "2026-10-05" });
+    expect(values).toEqual({ store: "store-b", rating: "2", from: "2026-10-01", to: "2026-10-05", invite: "" });
     expect(filter).toEqual({
       storeId: "store-b",
       rating: 2,
       from: new Date("2026-10-01T00:00:00+07:00"),
       to: new Date("2026-10-06T00:00:00+07:00"),
+      invite: null,
     });
   });
 
   it("drops a store it does not know, a rating outside 1–5 and days that do not exist", () => {
     const { filter, values } = parseFeedbackQuery({ store: "someone-else", rating: "6", from: "2026-02-31", to: "kemarin" }, stores);
-    expect(filter).toEqual({ storeId: null, rating: null, from: null, to: null });
-    expect(values).toEqual({ store: "", rating: "", from: "", to: "" });
+    expect(filter).toEqual({ storeId: null, rating: null, from: null, to: null, invite: null });
+    expect(values).toEqual({ store: "", rating: "", from: "", to: "", invite: "" });
     expect(parseFeedbackQuery({ rating: "0" }, stores).filter.rating).toBeNull();
     expect(parseFeedbackQuery({ rating: ["5", "1"] }, stores).filter.rating).toBe(5);
   });

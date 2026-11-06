@@ -65,7 +65,7 @@ export const SEGMENT_PRESETS: readonly SegmentPreset[] = [
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SOURCES = ["web", "qr_table", "kiosk", "console", "aggregator", "pos"];
+const SOURCES = ["web", "qr_table", "kiosk", "console", "aggregator", "pos", "whatsapp"];
 
 /** Reads rules from untrusted JSON, dropping anything unknown and refusing values that make no sense. */
 export function parseSegmentRules(input: unknown): SegmentRules {

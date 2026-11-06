@@ -66,6 +66,14 @@ describe("guestItem", () => {
     expect(plain.isDefault).toBeUndefined();
   });
 
+  it("is available when one option taken up to 3 times fills a group of 3, as on the guest page (ORD-13)", () => {
+    const draft = kopiSusu();
+    draft.groups[0] = { ...draft.groups[0], minSelect: 3, maxSelect: 3, options: [{ ...draft.groups[0].options[0], maxQty: 3 }] };
+    expect(guestItem(draft).available).toBe(true);
+    draft.groups[0].options[0].maxQty = 2;
+    expect(guestItem(draft).available).toBe(false);
+  });
+
   it("shows a dish without a photo or name in the plain layout, sold out when a required group cannot be filled", () => {
     const draft = kopiSusu();
     draft.name = " ";

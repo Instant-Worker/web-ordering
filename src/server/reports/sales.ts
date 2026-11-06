@@ -74,6 +74,9 @@ export interface SalesReport {
     averageOrder: number;
     paid: number;
     refunds: number;
+    /** Pesanan yang digratiskan ke Rp0 (selesai, dibayar, bukan uji) dan nilai menunya sebelum diskon. */
+    compedOrders: number;
+    compedMenuValue: number;
   };
   daily: { date: string; orders: number; net: number }[];
   /** Hour of day at the store, 0-23, every hour present. */
@@ -93,7 +96,7 @@ const n = (value: unknown) => Number(value ?? 0);
 export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: ReportFilter): Promise<SalesReport> {
   const where = ordersWhere(scope, filter);
   const [summary, daily, hours, stores, channels, payments, dishes] = await Promise.all([
-    sql<{ orders: number; cancelled: number; unpaid: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string }>`
+    sql<{ orders: number; cancelled: number; unpaid: number; guests: string; gross: string; discounts: string; charges: string; rounding: string; net: string; compedorders: number; compedmenuvalue: string }>`
       SELECT count(*) FILTER (WHERE ${SOLD})::int AS orders,
              count(*) FILTER (WHERE o.status = 'cancelled')::int AS cancelled,
              count(*) FILTER (WHERE ${AWAITING_PAYMENT})::int AS unpaid,
@@ -102,7 +105,9 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
              coalesce(sum(o.discount_total) FILTER (WHERE ${SOLD}), 0) AS discounts,
              coalesce(sum(o.charge_total) FILTER (WHERE ${SOLD}), 0) AS charges,
              coalesce(sum(o.rounding_amount) FILTER (WHERE ${SOLD}), 0) AS rounding,
-             coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net
+             coalesce(sum(o.grand_total) FILTER (WHERE ${SOLD}), 0) AS net,
+             count(*) FILTER (WHERE (o.status NOT IN ('pending_payment', 'expired', 'cancelled', 'refunded') AND o.payment_status IN ('paid', 'paid_by_partner', 'partially_refunded')) AND o.grand_total = 0 AND o.is_test = false)::int AS compedorders,
+             coalesce(sum(o.subtotal) FILTER (WHERE (o.status NOT IN ('pending_payment', 'expired', 'cancelled', 'refunded') AND o.payment_status IN ('paid', 'paid_by_partner', 'partially_refunded')) AND o.grand_total = 0 AND o.is_test = false), 0) AS compedmenuvalue
         FROM orders o WHERE ${where}`.execute(db),
     sql<{ date: string; orders: number; net: string }>`
       SELECT o.business_date::text AS date, count(*)::int AS orders, sum(o.grand_total) AS net
@@ -219,6 +224,8 @@ export async function salesReport(db: Kysely<DB>, scope: ReportScope, filter: Re
       averageOrder: total.orders ? Math.round(n(total.net) / total.orders) : 0,
       paid,
       refunds: payments.rows.reduce((sum, p) => sum + n(p.refunded), 0),
+      compedOrders: n(total.compedorders),
+      compedMenuValue: n(total.compedmenuvalue),
     },
     daily: days,
     hours: Array.from({ length: 24 }, (_, hour) => ({ hour, orders: byHour.get(hour)?.orders ?? 0, net: n(byHour.get(hour)?.net) })),

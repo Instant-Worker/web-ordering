@@ -1,0 +1,47 @@
+import type { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+const m = vi.hoisted(() => ({ runCrmTick: vi.fn(), runWaOrderQueue: vi.fn(), prune: vi.fn(), flag: vi.fn() }));
+vi.mock("@/server/crm-bridge", () => ({ runCrmTick: m.runCrmTick }));
+vi.mock("@/server/crm-bridge/cron", () => ({ cronAuthorized: () => true }));
+vi.mock("@/server/crm/messaging", () => ({ configuredSender: () => ({}) }));
+vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
+vi.mock("@/server/order/wa/interpreter", () => ({ interpreterFor: () => null }));
+vi.mock("@/server/order/wa/queue", () => ({ runWaOrderQueue: m.runWaOrderQueue, pruneWaOrderMessages: m.prune }));
+vi.mock("@/server/telemetry/posthog", () => ({
+  captureServerError: vi.fn(),
+  isFlagEnabled: m.flag,
+  systemActor: () => ({}),
+  trackServer: vi.fn(),
+}));
+
+import { POST } from "@/app/api/internal/crm/tick/route";
+
+const call = () => POST(new Request("https://servana.test/api/internal/crm/tick", { method: "POST" }) as unknown as NextRequest);
+
+describe("POST /api/internal/crm/tick and the order conversation's queue", () => {
+  beforeEach(() => {
+    for (const fn of Object.values(m)) fn.mockReset();
+    m.flag.mockResolvedValue(true);
+    m.runWaOrderQueue.mockResolvedValue({ read: 0, sent: 0, failed: 0, errors: [] });
+    m.prune.mockResolvedValue(0);
+  });
+
+  it("still works the order queue when the CRM flag is off, and does not run the CRM tick", async () => {
+    m.flag.mockResolvedValue(false);
+    const response = await call();
+    expect(response.status).toBe(200);
+    expect(m.runCrmTick).not.toHaveBeenCalled();
+    expect(m.runWaOrderQueue).toHaveBeenCalledTimes(1);
+  });
+
+  it("works the order queue even when the CRM tick throws, and answers 500", async () => {
+    m.runCrmTick.mockRejectedValue(new Error("boom"));
+    const response = await call();
+    expect(m.runWaOrderQueue).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(500);
+    expect(JSON.stringify(await response.json())).toContain("crm: boom");
+  });
+});

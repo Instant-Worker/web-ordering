@@ -40,3 +40,21 @@ describe("Studio touch targets on a phone", () => {
     expect(rulesFor(phoneBlock(), ".studio-switch")).toMatch(/min-height:\s*48px/);
   });
 });
+
+/*
+ * QA round 2, X-1 (#507, R-X-1-13 / T-X-1-15). Measured in production at 390x844 with
+ * getBoundingClientRect: the branch chips on Ringkasan - "Cabang QA Dua", "Grup QA Dua Kemang" - were
+ * 32 px, because `.studio-chip` sets `min-height: 26px` and the 48 px phone block never named it. A
+ * chip carrying a branch name is what the owner taps to switch context, so on a phone it is a target
+ * like the buttons beside it.
+ */
+describe("branch chips on a phone (#507, QA round 2)", () => {
+  it("make a chip 48 px tall, not 26", () => {
+    expect(rulesFor(phoneBlock(), ".studio-chip")).toMatch(/min-height:\s*48px/);
+  });
+
+  it("keeps the 48 px the controls around it already have, so nothing else changed", () => {
+    expect(rulesFor(phoneBlock(), ".studio-method-order-handle")).toMatch(/min-height:\s*48px/);
+    expect(rulesFor(phoneBlock(), ".studio-switch")).toMatch(/min-height:\s*48px/);
+  });
+});

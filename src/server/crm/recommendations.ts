@@ -180,17 +180,6 @@ export async function identifySession(
   });
 }
 
-/** Ends a kiosk session (paid, cancelled or idle) so the next guest starts clean. */
-export async function endSession(db: CrmConn, merchantId: string, sessionId: string, reason: "order_paid" | "cancelled" | "idle_timeout") {
-  await db
-    .updateTable("crm_tracking_sessions")
-    .set({ ended_reason: reason })
-    .where("merchant_id", "=", merchantId)
-    .where("id", "=", sessionId)
-    .where("ended_reason", "is", null)
-    .execute();
-}
-
 // ---------------------------------------------------------------- Nightly scores
 
 /** Weight of each signal in a customer's liking for a dish. Orders count most; views only hint. */

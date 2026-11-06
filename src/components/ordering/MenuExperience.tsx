@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { CirclePause, CirclePlay, Search, ShoppingBag, X } from "lucide-react";
+import { Search, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
@@ -21,21 +21,6 @@ import { PreviewArtwork } from "./PreviewArtwork";
 import { useMotionRouter } from "./RouteTransition";
 import { TableServicePanel } from "./TableService";
 
-function useMotionAllowed() {
-  const [allowed, setAllowed] = useState(false);
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => setAllowed(!query.matches);
-    const frame = window.requestAnimationFrame(sync);
-    query.addEventListener("change", sync);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      query.removeEventListener("change", sync);
-    };
-  }, []);
-  return allowed;
-}
-
 function sectionId(category: MenuCategory) {
   return `menu-section-${category.id}`;
 }
@@ -51,9 +36,6 @@ export function MenuExperience({
   // A label the current menu no longer carries (another service mode, say) filters nothing.
   const activeTag = useMemo(() => menu?.tags?.find((tag) => tag.id === chosenTagId) ?? null, [menu, chosenTagId]);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
-  const motionAllowed = useMotionAllowed();
-  const [motionPaused, setMotionPaused] = useState(false);
-  const playMotion = motionAllowed && !motionPaused;
 
   const sections = useMemo(() => {
     if (!menu) return [];
@@ -135,7 +117,6 @@ export function MenuExperience({
 
   const cartQuantity = getCartQuantity(cart.lines);
   const cartTotal = getCartTotal(cart.lines);
-  const hasMotion = featured.some((menuItem) => menuItem.animatedImageSrc);
 
   return (
     <div className="menu-screen">
@@ -193,25 +174,12 @@ export function MenuExperience({
             <section className="featured-section" aria-labelledby="featured-heading">
               <div className="featured-section__heading">
                 <h2 id="featured-heading">{copy.recommended}</h2>
-                {hasMotion && motionAllowed ? (
-                  <button
-                    className="motion-toggle"
-                    type="button"
-                    onClick={() => {
-                      track("order.motion_toggled", { paused: !motionPaused });
-                      setMotionPaused((paused) => !paused);
-                    }}
-                    aria-label={motionPaused ? copy.playMotion : copy.pauseMotion}
-                  >
-                    {motionPaused ? <CirclePlay size={15} strokeWidth={1.75} aria-hidden="true" /> : <CirclePause size={15} strokeWidth={1.75} aria-hidden="true" />}
-                  </button>
-                ) : null}
               </div>
               <div className="featured-rail">
                 {featured.map((menuItem, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
                     <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
-                      <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation={playMotion} illustrativeLabel={copy.illustrative} priority={index < 2} />
+                      <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} priority={index < 2} />
                       <span className="featured-card__copy">
                         <strong>{menuItem.name}</strong>
                         <DishPrice menuItem={menuItem} />
@@ -258,7 +226,7 @@ export function MenuExperience({
       ) : null}
 
       {activeItem ? (
-        <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation={playMotion} onClose={() => setActiveItem(null)} />
+        <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />
       ) : null}
     </div>
   );

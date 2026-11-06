@@ -251,10 +251,12 @@ export interface CrmCampaigns {
 
 export interface CrmConsents {
   channel: string;
+  channel_id: string | null;
   customer_id: string;
   granted: boolean;
   id: Generated<Int8>;
   merchant_id: string;
+  message_id: string | null;
   purpose: string;
   recorded_at: Generated<Timestamp>;
   recorded_by: string | null;
@@ -407,6 +409,7 @@ export interface CrmMessages {
   channel: string;
   channel_id: string | null;
   claimed_at: Timestamp | null;
+  consent_ask: Generated<boolean>;
   cost: Generated<Int8>;
   created_at: Generated<Timestamp>;
   customer_id: string;
@@ -417,6 +420,7 @@ export interface CrmMessages {
   provider_log: Json | null;
   provider_message_id: string | null;
   purpose: string;
+  receipt: Json | null;
   reward: Json | null;
   send_after: Generated<Timestamp>;
   sent_at: Timestamp | null;
@@ -596,6 +600,37 @@ export interface CrmPrograms {
   stamps_per_card: Generated<number>;
   tier_window_months: Generated<number>;
   updated_at: Generated<Timestamp>;
+  wa_replies_on: Generated<boolean>;
+}
+
+export interface CrmReviewInvites {
+  created_at: Generated<Timestamp>;
+  customer_id: string | null;
+  decided_at: Timestamp | null;
+  due_at: Timestamp;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  message_id: string | null;
+  order_id: string;
+  rating: number;
+  reason: string | null;
+  state: string;
+  store_id: string;
+}
+
+export interface CrmReviewLinks {
+  merchant_id: string;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  url: string;
+}
+
+export interface CrmReviewSettings {
+  audience: Generated<string>;
+  is_enabled: Generated<boolean>;
+  merchant_id: string;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface CrmSegmentMembers {
@@ -750,6 +785,22 @@ export interface CrmVouchers {
   source_order_id: string | null;
   status: Generated<string>;
   used_at: Timestamp | null;
+}
+
+export interface CrmWaRedeemCodes {
+  cancelled_at: Timestamp | null;
+  channel_id: string | null;
+  code: string;
+  created_at: Generated<Timestamp>;
+  customer_id: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  merchant_id: string;
+  points_cost: number;
+  program_id: string;
+  store_id: string | null;
+  used_at: Timestamp | null;
+  used_order_id: string | null;
 }
 
 export interface CrmWhatsappOfflinePeriods {
@@ -992,6 +1043,7 @@ export interface Dishes {
 export interface DishImages {
   alt: string | null;
   dish_id: string;
+  duration_ms: number | null;
   id: Generated<string>;
   is_animated: Generated<boolean>;
   is_primary: Generated<boolean>;
@@ -1376,6 +1428,8 @@ export interface MerchantSettings {
   allow_item_notes: Generated<boolean>;
   back_url: string | null;
   business_day_cutoff: Generated<string>;
+  buzzer_max: Generated<number>;
+  buzzer_mode: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   discount_pin_over_percent: Generated<number>;
@@ -1388,6 +1442,7 @@ export interface MerchantSettings {
   merchant_id: string;
   notify_sound: Generated<boolean>;
   order_number_mode: Generated<string>;
+  order_ui_version: Generated<string>;
   payment_timeout_min: Generated<number>;
   print_shift_sales: Generated<boolean>;
   print_sold_out: Generated<boolean>;
@@ -1406,6 +1461,17 @@ export interface MerchantSettings {
   sold_out_display: Generated<string>;
   tracking_consent_required: Generated<boolean>;
   web_ordering_mode: Generated<string>;
+}
+
+export interface MerchantWaNumbers {
+  channel_id: string | null;
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  mode: Generated<string>;
+  phone: string | null;
+  status: Generated<string>;
+  status_changed_at: Generated<Timestamp>;
+  updated_at: Generated<Timestamp>;
 }
 
 export interface OperatingCosts {
@@ -1567,6 +1633,7 @@ export interface OrderReceipts {
 
 export interface Orders {
   business_date: Timestamp;
+  buzzer_number: number | null;
   cancel_reason: string | null;
   cancelled_at: Timestamp | null;
   channel: string;
@@ -2270,6 +2337,8 @@ export interface StoreSettings {
   allow_item_notes: boolean | null;
   back_url: string | null;
   business_day_cutoff: string | null;
+  buzzer_max: number | null;
+  buzzer_mode: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
   discount_pin_over_percent: number | null;
@@ -2397,6 +2466,108 @@ export interface UserSessions {
   user_id: string;
 }
 
+export interface WaAiQuota {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: Generated<number>;
+  reset_seq: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+  warned_at: Timestamp | null;
+}
+
+export interface WaAiQuotaEvents {
+  actor_id: string | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  kind: string;
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: number;
+  reset_seq: Generated<number>;
+  used: number;
+}
+
+export interface WaOrderConversations {
+  agent_state: Generated<string>;
+  awaiting: string | null;
+  channel_id: string;
+  created_at: Generated<Timestamp>;
+  customer_name: string | null;
+  id: Generated<string>;
+  last_guest_snippet: string | null;
+  last_inbound_at: Timestamp;
+  merchant_id: string | null;
+  needs_staff_reason: string | null;
+  needs_staff_since: Timestamp | null;
+  order_channel: string | null;
+  peer: string;
+  pending_text: string | null;
+  staff_notified_at: Timestamp | null;
+  store_id: string | null;
+  unclear_streak: Generated<number>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface WaOrderDrafts {
+  channel_id: string | null;
+  created_at: Generated<Timestamp>;
+  customer_name: string | null;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  lines: Generated<Json>;
+  merchant_id: string;
+  order_channel: string;
+  order_id: string | null;
+  peer: string;
+  quote_hash: string | null;
+  replaces_order_id: string | null;
+  shown_lines: Json | null;
+  shown_total: Int8 | null;
+  status: Generated<string>;
+  store_id: string;
+  updated_at: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface WaOrderMessages {
+  ai_charged_at: Timestamp | null;
+  ai_charged_period: Timestamp | null;
+  attempts: Generated<number>;
+  body: string | null;
+  claimed_at: Timestamp | null;
+  conversation_id: string;
+  created_at: Generated<Timestamp>;
+  direction: string;
+  error: string | null;
+  id: Generated<string>;
+  interpretation: Json | null;
+  processed_at: Timestamp | null;
+  reply_to: string | null;
+  run_after: Timestamp;
+  seq: number | null;
+  status: Generated<string>;
+  template_key: string | null;
+}
+
+export interface WaOrderSettings {
+  ai_enabled: Generated<boolean>;
+  code_prefix: string | null;
+  created_at: Generated<Timestamp>;
+  enabled: Generated<boolean>;
+  merchant_id: string;
+  tone: Generated<string>;
+  updated_at: Generated<Timestamp>;
+}
+
+export interface WaStaffContacts {
+  created_at: Generated<Timestamp>;
+  merchant_id: string;
+  phone: string;
+  store_id: string;
+}
+
 export interface WebhookEvents {
   error: string | null;
   event_type: string;
@@ -2418,6 +2589,16 @@ export interface WhatsappChannels {
   session_id: string;
   state: Generated<string>;
   state_changed_at: Generated<Timestamp>;
+}
+
+export interface WhatsappChatStates {
+  channel_id: string;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  kind: string;
+  options: Json;
+  peer: string;
 }
 
 export interface WhatsappInboundEvents {
@@ -2476,6 +2657,9 @@ export interface DB {
   crm_point_lots: CrmPointLots;
   crm_point_transactions: CrmPointTransactions;
   crm_programs: CrmPrograms;
+  crm_review_invites: CrmReviewInvites;
+  crm_review_links: CrmReviewLinks;
+  crm_review_settings: CrmReviewSettings;
   crm_segment_members: CrmSegmentMembers;
   crm_segments: CrmSegments;
   crm_setup_runs: CrmSetupRuns;
@@ -2487,6 +2671,7 @@ export interface DB {
   crm_voucher_programs: CrmVoucherPrograms;
   crm_voucher_redemptions: CrmVoucherRedemptions;
   crm_vouchers: CrmVouchers;
+  crm_wa_redeem_codes: CrmWaRedeemCodes;
   crm_whatsapp_offline_periods: CrmWhatsappOfflinePeriods;
   crm_whatsapp_senders: CrmWhatsappSenders;
   crm_win_campaigns: CrmWinCampaigns;
@@ -2534,6 +2719,7 @@ export interface DB {
   merchant_payment_methods: MerchantPaymentMethods;
   merchant_rounding: MerchantRounding;
   merchant_settings: MerchantSettings;
+  merchant_wa_numbers: MerchantWaNumbers;
   merchants: Merchants;
   operating_costs: OperatingCosts;
   option_price_overrides: OptionPriceOverrides;
@@ -2604,7 +2790,15 @@ export interface DB {
   test_order_passes: TestOrderPasses;
   user_sessions: UserSessions;
   users: Users;
+  wa_ai_quota: WaAiQuota;
+  wa_ai_quota_events: WaAiQuotaEvents;
+  wa_order_conversations: WaOrderConversations;
+  wa_order_drafts: WaOrderDrafts;
+  wa_order_messages: WaOrderMessages;
+  wa_order_settings: WaOrderSettings;
+  wa_staff_contacts: WaStaffContacts;
   webhook_events: WebhookEvents;
   whatsapp_channels: WhatsappChannels;
+  whatsapp_chat_states: WhatsappChatStates;
   whatsapp_inbound_events: WhatsappInboundEvents;
 }
