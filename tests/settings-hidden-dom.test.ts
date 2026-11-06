@@ -44,6 +44,7 @@ const merchant: SettingValues = {
   queue_reset: "daily",
   receipt_channel: "whatsapp",
   receipt_footer: null,
+  email_receipts_enabled: true,
   notify_sound: true,
   discount_pin_over_percent: 20,
   guest_landing: "menu",

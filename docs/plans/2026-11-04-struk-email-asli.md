@@ -28,7 +28,7 @@ Tata letak email mengikuti kanvas email #539 dan blok struk dari #835. Tinjauan 
 1. **Migrasi 0127** `crm_messages.receipt jsonb` dan tipe `db:types`.
 2. **Snapshot**: `OrderSnapshot.emailReceipt` (`ReceiptDetail`) dibangun di sisi pemesanan: item pesanan (tanpa yang dibatalkan), diskon, biaya tidak inklusif, pembulatan, total; bill meja: semua pesanan bill dan total bill.
 3. **Antrean** `queueEmailReceipts` (`src/server/crm/receipt-email.ts`), dipanggil sesudah `queueReceipts` di transaksi yang sama.
-   - Hanya bila `EMAIL_RECEIPTS=on` dan sekarang sudah lewat 5 Nov 2026 09.00 WIB; bawaan mati. `send_after` tidak pernah lebih awal dari jam itu.
+   - Hanya bila `EMAIL_RECEIPTS=on` (saklar induk; bawaan mati) dan merchant tidak mematikan "Kirim struk lewat email" di Studio (diubah 6 Nov 2026, issue #923; ambang 5 Nov 2026 09.00 WIB dihapus karena sudah lewat). `send_after` = sekarang + 2 menit.
    - Hanya bila struk WhatsApp jatuh tempo untuk pesanan ini (WA kanal utama dan lebih dulu: email menunggu 2 menit).
    - Hanya ke alamat terkonfirmasi terbaru pelanggan; bukan pelanggan uji; tanpa izin promo; tanpa baris promo.
    - Kunci idempotensi: `receipt-email:<orderId>` atau `receipt-email:bill:<billId>`.

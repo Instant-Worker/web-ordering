@@ -249,7 +249,7 @@ export async function getStore(db: Kysely<DB>, actor: Actor, storeId: string) {
 // ---------------------------------------------------------------- settings
 
 const SETTING_COLUMNS = SETTING_FIELDS.map((field) => field.key);
-type StoreColumn = Exclude<SettingKey, "max_modifier_depth" | "tracking_consent_required">;
+type StoreColumn = Exclude<SettingKey, "max_modifier_depth" | "tracking_consent_required" | "email_receipts_enabled">;
 const STORE_COLUMNS = STORE_FIELDS.map((field) => field.key) as StoreColumn[];
 
 export async function getMerchantSettings(db: Db, merchantId: string): Promise<SettingValues> {

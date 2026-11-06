@@ -46,7 +46,7 @@ const BASE = "https://order.example.com";
 type Loose = any;
 
 describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-email-asli)", () => {
-  let clock = NOON;
+  const clock = NOON;
   let db: Kysely<DB>;
   let kopi = "";
   let deviceToken = "";
@@ -160,18 +160,23 @@ describe.skipIf(!testDatabaseUrl)("The struk by email (plan 2026-11-04-struk-ema
       expect(await emails((q) => q.where("dedupe_key", "like", `receipt-email:${id}`))).toEqual([]);
     });
 
-    it("sends nothing before 5 Nov 2026, 09.00 WIB, even with the switch on", async () => {
+    it("sends nothing for a merchant that turned the struk email off, even with the platform switch on", async () => {
       vi.stubEnv("ORDER_BASE_URL", BASE);
       vi.stubEnv("EMAIL_RECEIPTS", "on");
       const { id, phone } = await guestOrder();
       await addEmail(phone, "dua@contoh.test", true);
-      clock = new Date("2026-11-05T08:59:00+07:00");
+      await db.updateTable("merchant_settings").set({ email_receipts_enabled: false }).where("merchant_id", "=", MERCHANT).execute();
       try {
         await reapply(id);
       } finally {
-        clock = NOON;
+        await db.updateTable("merchant_settings").set({ email_receipts_enabled: true }).where("merchant_id", "=", MERCHANT).execute();
       }
       expect(await emails((q) => q.where("dedupe_key", "like", `receipt-email:${id}`))).toEqual([]);
+    });
+
+    it("is on for a merchant by default, so the platform switch alone decides (the behaviour from before the merchant switch)", async () => {
+      const row = await db.selectFrom("merchant_settings").select("email_receipts_enabled").where("merchant_id", "=", MERCHANT).executeTakeFirstOrThrow();
+      expect(row.email_receipts_enabled).toBe(true);
     });
 
     it("queues one transactional email behind the WhatsApp struk, to the confirmed address, with the order's detail and the same link", async () => {
