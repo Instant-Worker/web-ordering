@@ -3007,62 +3007,6 @@ html:has(.site) {
   }
 }
 
-<<<<<<< HEAD
-/* Legal pages */
-
-.legal {
-  display: grid;
-  gap: 16px;
-  max-width: 760px;
-  padding-block: 64px 80px;
-}
-
-.legal h2 {
-  margin-top: 24px;
-  font-size: 1.35rem;
-}
-
-.legal p,
-.legal li {
-  color: var(--site-muted);
-  line-height: 1.7;
-}
-
-.legal ul {
-  display: grid;
-  gap: 8px;
-  padding-left: 1.2em;
-  list-style: disc;
-}
-
-.legal__updated {
-  font-size: 0.9rem;
-}
-
-.legal__intro {
-  font-size: 1.1rem;
-}
-
-.legal__contact {
-  display: grid;
-  justify-items: start;
-  gap: 12px;
-  margin-top: 32px;
-  padding: 28px;
-  border: 1px solid var(--site-line);
-  border-radius: 24px;
-  background: var(--site-card);
-}
-
-.legal__contact h2 {
-  margin-top: 0;
-}
-
-.site-footer__legal {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-=======
 /* Strengths, roadmap, comparison, pricing (SITE-02) */
 
 .strength-grid {
@@ -3239,5 +3183,59 @@ html:has(.site) {
   .strength-card {
     padding: 22px;
   }
->>>>>>> origin/main
+
+/* Legal pages */
+
+.legal {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  padding-block: 64px 80px;
+}
+
+.legal h2 {
+  margin-top: 24px;
+  font-size: 1.35rem;
+}
+
+.legal p,
+.legal li {
+  color: var(--site-muted);
+  line-height: 1.7;
+}
+
+.legal ul {
+  display: grid;
+  gap: 8px;
+  padding-left: 1.2em;
+  list-style: disc;
+}
+
+.legal__updated {
+  font-size: 0.9rem;
+}
+
+.legal__intro {
+  font-size: 1.1rem;
+}
+
+.legal__contact {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  margin-top: 32px;
+  padding: 28px;
+  border: 1px solid var(--site-line);
+  border-radius: 24px;
+  background: var(--site-card);
+}
+
+.legal__contact h2 {
+  margin-top: 0;
+}
+
+.site-footer__legal {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
 }
