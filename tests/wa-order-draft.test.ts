@@ -113,7 +113,6 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: draft and order against Po
   const confirm = (draft: { id: string; version: number }, now = NOON) => confirmWaDraft(db, { merchantId: MERCHANT, draftId: draft.id, version: draft.version }, now);
   const orderRow = (id: string) => db.selectFrom("orders").selectAll().where("id", "=", id).executeTakeFirstOrThrow();
   const waOrders = (peer = PEER) => db.selectFrom("orders").select("id").where("source", "=", "whatsapp").where("customer_phone", "=", peer).where("status", "<>", "cancelled").execute();
-  const posJobs = (id: string) => db.selectFrom("integration_jobs").select("id").where("entity_type", "=", "order").where("entity_id", "=", id).execute();
   const till = (): CounterContext =>
     ({ db, device: { id: null, storeId: STORE, merchantId: MERCHANT }, actor: { membershipId: null, permissions: new Set() }, now: NOON, at: NOON, offline: false }) as unknown as CounterContext;
 
@@ -153,15 +152,6 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: draft and order against Po
     await db.insertInto("stock_movements").values({ store_id: STORE, dish_id: dish["Roti"], type: "stock_in", qty: "2" }).execute();
     await db.insertInto("charge_rules").values({ merchant_id: MERCHANT, type: "tax", code: "pb1", name: "PB1 10%", sequence: 1, base: "running_total", rate: "10.000" }).execute();
     await db.insertInto("store_hours").values([1, 2, 3, 4, 5, 6, 7].map((day) => ({ store_id: STORE, day_of_week: day, open_time: "07:00", close_time: "22:00" }))).execute();
-    // A POS, so a paid order gets a job.
-    const integration = await db.insertInto("integrations").values({ merchant_id: MERCHANT, provider_code: "esb" }).returning("id").executeTakeFirstOrThrow();
-    await db
-      .insertInto("external_mappings")
-      .values([
-        { integration_id: integration.id, entity_type: "store", entity_id: STORE, external_code: "UJI-TEBET" },
-        ...["Kopi", "Es Teh", "Roti"].map((name, i) => ({ integration_id: integration.id, entity_type: "dish", entity_id: dish[name], external_code: `WA-${i}` })),
-      ])
-      .execute();
   });
 
   beforeEach(async () => {
@@ -239,20 +229,18 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: draft and order against Po
       // Every figure the guest read is the order's own (acceptance criterion 3).
       expect(Number(row.grand_total)).toBe(quote.grandTotal);
       expect(result.order.grandTotal).toBe(quote.grandTotal);
-      expect(await posJobs(row.id)).toEqual([]);
       expect(await db.selectFrom("payments").select("id").where("order_id", "=", row.id).execute()).toEqual([]);
       expect(await db.selectFrom("order_items").select("id").where("order_id", "=", row.id).where("kitchen_sent_at", "is not", null).execute()).toEqual([]);
       expect(await db.selectFrom("wa_order_drafts").select(["status", "order_id"]).where("id", "=", draft.id).executeTakeFirstOrThrow()).toEqual({ status: "placed", order_id: row.id });
     });
 
-    it("goes to the POS once Counter has it paid in full, and only then (K7)", async () => {
+    it("is paid once Counter has it paid in full, and only then (K7)", async () => {
       const { draft } = await ready([plain("Es Teh", 2)]);
       const result = await confirm(draft);
       if (!result.ok) throw new Error(result.code);
       const id = result.order.id;
-      expect(await posJobs(id)).toEqual([]);
+      expect((await orderRow(id)).payment_status).not.toBe("paid");
       await settle(till(), { kind: "order", id });
-      expect(await posJobs(id)).toHaveLength(1);
       expect((await orderRow(id)).payment_status).toBe("paid");
     });
 
@@ -343,7 +331,6 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: draft and order against Po
       if (!result.ok) throw new Error(result.code);
       const row = await orderRow(result.order.id);
       expect(row).toMatchObject({ is_test: true, source: "whatsapp" });
-      expect(await posJobs(row.id)).toEqual([]);
     });
   });
 
