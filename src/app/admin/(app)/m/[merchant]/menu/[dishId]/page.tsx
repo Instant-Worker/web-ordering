@@ -855,7 +855,7 @@ export default async function DishPage({
       })),
     ).then((list) => list.filter((entry) => entry.stores.length > 0)),
   ]);
-  const guestPrice = priceRange(dish.basePrice, dish.groups);
+  const guestPrice = priceRange(dish.basePrice, dish.groups.map((g) => ({ ...g, options: g.options.map((o) => ({ ...o, isActive: o.childIsActive })) })));
   // Groups of other items only: one this item already carries is not offered again.
   const reusableHere = dish.kind === "item" ? reusable.filter((group) => !group.presentOn.includes(dish.id)) : [];
   // The guest phone beside the editor, for dishes guests order directly.
