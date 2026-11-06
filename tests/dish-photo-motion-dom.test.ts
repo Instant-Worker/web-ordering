@@ -17,11 +17,9 @@ vi.mock("next/image", () => ({
     createElement("img", Object.fromEntries(Object.entries(props).filter(([key]) => !["fill", "priority", "unoptimized"].includes(key)))),
 }));
 
-const version = vi.hoisted(() => ({ value: "classic" as "classic" | "v2" }));
-vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => version.value }));
 
 const { PreviewArtwork, MAX_ACTIVE_ANIMATIONS, stillAfterMs } = await import("@/components/ordering/PreviewArtwork");
-const { motionDuration, motionV2 } = await import("@/lib/motion");
+const { motionV2 } = await import("@/lib/motion");
 
 type Watcher = { callback: IntersectionObserverCallback; target: Element };
 const watchers: Watcher[] = [];
@@ -68,7 +66,6 @@ describe("animated dish photo", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     watchers.length = 0;
-    version.value = "classic";
     state.reduced = false;
     state.saveData = false;
     vi.stubGlobal(
@@ -117,7 +114,7 @@ describe("animated dish photo", () => {
     expect(clips()[0].getAttribute("alt")).toBe("");
   });
 
-  it("goes back to the still after 3 loops, crossfading over the motion token", () => {
+  it("goes back to the still after 3 loops, crossfading over the shared-photo token (420 ms)", () => {
     render(1000);
     const clip = play();
     act(() => void vi.advanceTimersByTime(2999));
@@ -125,21 +122,10 @@ describe("animated dish photo", () => {
     act(() => void vi.advanceTimersByTime(1));
     expect(clips()[0].getAttribute("data-shown")).toBe("false");
     expect(clips()).toHaveLength(1);
-    act(() => void vi.advanceTimersByTime(motionDuration.emphasis));
+    act(() => void vi.advanceTimersByTime(motionV2.shared));
     expect(clips()).toHaveLength(0);
     // It does not start over while it stays on screen.
     act(() => void vi.advanceTimersByTime(20_000));
-    expect(clips()).toHaveLength(0);
-  });
-
-  it("crossfades back over the shared-photo token (420 ms) on UI v2, and 320 ms in classic", () => {
-    expect(motionV2.shared).toBe(420);
-    version.value = "v2";
-    render(1000);
-    play();
-    for (const step of [3000, motionDuration.emphasis]) act(() => void vi.advanceTimersByTime(step));
-    expect(clips()).toHaveLength(1);
-    act(() => void vi.advanceTimersByTime(motionV2.shared - motionDuration.emphasis));
     expect(clips()).toHaveLength(0);
   });
 
@@ -211,7 +197,7 @@ describe("animated dish photo", () => {
     expect(clips()).toHaveLength(2);
     for (const clip of clips()) act(() => void clip.dispatchEvent(new Event("load")));
     // The first two finish their 3 loops and fade; the third takes a free place.
-    for (const step of [3000, motionDuration.emphasis, 20, 20]) act(() => void vi.advanceTimersByTime(step));
+    for (const step of [3000, motionV2.shared, 20, 20]) act(() => void vi.advanceTimersByTime(step));
     expect(artworks()[2].querySelectorAll("img.preview-artwork__motion")).toHaveLength(1);
     expect(artworks()[0].querySelectorAll("img.preview-artwork__motion")).toHaveLength(0);
   });

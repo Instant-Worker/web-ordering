@@ -15,7 +15,6 @@ import { firstShortfall, optionsAlong, SHEET_LEVELS, stepOfGroup } from "@/lib/o
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
 import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
-import { CustomizationGroups } from "./CustomizationGroups";
 import { GroupsV2, StepPanel, type CustomizationContext } from "./CustomizationV2";
 import { DishPrice } from "./DishPrice";
 import { PreviewArtwork } from "./PreviewArtwork";
@@ -42,12 +41,12 @@ export function ItemSheet({
   playAnimation?: boolean;
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
-  /** UI v2 cart, "Ubah pilihan" (ORD2-12e): opens with this line's choices; saving replaces them and adds nothing. */
+  /** Cart "Ubah pilihan" (ORD2-12e): opens with this line's choices; saving replaces them and adds nothing. */
   editLine?: CartLine;
   /** With `editLine`: the id of the line that now holds the choices, which is another line when the two merged. */
   onChoicesSaved?: (lineId: string) => void;
 }) {
-  const { tenant, cart, copy, uiVersion, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
+  const { tenant, cart, copy, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
   const room = dishRoom(cart.lines, item.id, limit, editLine?.id);
@@ -58,8 +57,7 @@ export function ItemSheet({
   // The sheet opens with what Studio marks "Langsung terpilih" already picked (#447).
   const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => (editLine ? selectionsOfLine(editLine.selectedModifierOptions) : defaultSelections(item.modifierGroups)));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  // UI v2 (ORD2-12d): a tap a full group refused, the step the guest is in (level 4 and deeper), and which way it slid.
-  const v2 = uiVersion === "v2";
+  // A tap a full group refused (ORD2-12d), the step the guest is in (level 4 and deeper), and which way it slid.
   const [notices, setNotices] = useState<Record<string, string>>({});
   const [errorTick, setErrorTick] = useState(0);
   const [step, setStep] = useState<string[]>([]);
@@ -109,23 +107,20 @@ export function ItemSheet({
 
   function selectOption(path: readonly string[], group: ModifierGroup, optionId: string) {
     const key = groupKey(path, group.id);
-    const wasSelected = (selectionsByGroup[key] ?? []).includes(optionId);
-    const next = toggleOption(selectionsByGroup, path, group, optionId, v2);
+    const next = toggleOption(selectionsByGroup, path, group, optionId);
     track("order.customization_selected", {
       dish_id: item.id,
       group_id: group.id,
       option_id: optionId,
-      selected: v2 ? (next[key] ?? []).includes(optionId) : group.maxSelections === 1 || !wasSelected,
+      selected: (next[key] ?? []).includes(optionId),
       level: path.length + 1,
     });
-    if (v2) {
-      // A full group refuses the tap and says why, in place, instead of doing nothing.
-      setNotices((current) => {
-        const rest = { ...current };
-        delete rest[key];
-        return next === selectionsByGroup ? { ...rest, [key]: copy.chooseAtMost(group.maxSelections) } : rest;
-      });
-    }
+    // A full group refuses the tap and says why, in place, instead of doing nothing.
+    setNotices((current) => {
+      const rest = { ...current };
+      delete rest[key];
+      return next === selectionsByGroup ? { ...rest, [key]: copy.chooseAtMost(group.maxSelections) } : rest;
+    });
     setSelectionsByGroup(next);
     // A message for this group goes; so does one for a group that is no longer shown.
     const shown = new Set(shownGroups(item.modifierGroups, next).map((entry) => entry.key));
@@ -189,8 +184,7 @@ export function ItemSheet({
     const firstErrorGroupId = Object.keys(nextErrors)[0];
     if (firstErrorGroupId) {
       track("order.dish_add_blocked", { dish_id: item.id, missing_group_count: Object.values(nextErrors).filter(Boolean).length });
-      if (v2) showErrorV2(firstErrorGroupId);
-      else document.getElementById(groupElementId(firstErrorGroupId))?.focus();
+      showErrorV2(firstErrorGroupId);
       return;
     }
 
@@ -217,9 +211,9 @@ export function ItemSheet({
     close();
   }
 
-  // UI v2: what the add button still waits for, and the step on show (null when the menu no longer has it).
-  const shortfall = v2 ? firstShortfall(item.modifierGroups, selectionsByGroup) : null;
-  const stepOptions = v2 && step.length ? optionsAlong(item.modifierGroups, step) : null;
+  // What the add button still waits for, and the step on show (null when the menu no longer has it).
+  const shortfall = firstShortfall(item.modifierGroups, selectionsByGroup);
+  const stepOptions = step.length ? optionsAlong(item.modifierGroups, step) : null;
   const stepRoot = stepOptions?.at(-1);
   const stepShortfall = stepRoot ? firstShortfall(stepRoot.modifierGroups ?? [], selectionsByGroup, step) : null;
   const ctx: CustomizationContext = {
@@ -257,7 +251,7 @@ export function ItemSheet({
             </>
           ) : (
             <>
-          {item.hasDishPhoto && v2 && item.images?.length ? (
+          {item.hasDishPhoto && item.images?.length ? (
             <DishGallery item={item} />
           ) : item.hasDishPhoto ? (
             <PreviewArtwork menuItem={item} variant="hero" playAnimation={playAnimation} illustrativeLabel={copy.illustrative} priority />
@@ -277,11 +271,7 @@ export function ItemSheet({
 
           {item.description ? <p className="item-sheet__description">{item.description}</p> : null}
 
-          {v2 ? (
-            <GroupsV2 groups={item.modifierGroups} ctx={ctx} />
-          ) : (
-            <CustomizationGroups groups={item.modifierGroups} selections={selectionsByGroup} errors={errors} copy={copy} onToggle={selectOption} onQty={setOptionCount} />
-          )}
+          <GroupsV2 groups={item.modifierGroups} ctx={ctx} />
 
           {/* No field when the store turned "Tamu boleh menulis catatan" off: the server would refuse the note. */}
           {notesAllowed && !editLine ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}

@@ -17,7 +17,7 @@ vi.mock("next/image", () => ({
 }));
 vi.mock("@/components/ordering/OrderProvider", async () => {
   const { getOrderingCopy: copyOf } = await import("@/lib/ordering/copy");
-  return { useOrder: () => ({ copy: copyOf("id") }), useUiVersion: () => "v2" as const };
+  return { useOrder: () => ({ copy: copyOf("id") }) };
 });
 
 const { DishGallery } = await import("@/components/ordering/DishGallery");

@@ -39,7 +39,7 @@ One set of motion tokens for every Servana service, so a sheet, a toast or a sav
 
 ## Servana Order v2 tokens
 
-Servana Order v2 (ORD2-12, `order_ui_version`, ADR-095) has its own set from Figcraft board 12a, so the classic UI keeps its timings. A v2 screen uses these; a classic screen never does. Code names follow the table above, with a `v2` prefix in CSS (`--motion-v2-*`, `--distance-v2-*`) and `motionV2`, `distanceV2`, `gallerySpring` in `src/lib/motion.ts`.
+Servana Order v2 (ORD2-12, ADR-101; the only guest UI since 6 Nov 2026, no flag) has its own set from Figcraft board 12a. A guest screen of Servana Order uses these; the base tokens above stay for Studio and the screens not yet moved. Code names follow the table above, with a `v2` prefix in CSS (`--motion-v2-*`, `--distance-v2-*`) and `motionV2`, `distanceV2`, `gallerySpring` in `src/lib/motion.ts`.
 
 | Design token | Code | Value |
 | --- | --- | --- |

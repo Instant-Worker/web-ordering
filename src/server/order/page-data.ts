@@ -22,7 +22,7 @@ export const getOrderPage = cache(async (merchantSlug: string): Promise<OrderPag
   if (!process.env.DATABASE_URL && process.env.NODE_ENV !== "production") {
     const tenant = getTenantBySlug(merchantSlug);
     const menu = tenant ? getMenuForTenant(tenant.id) : null;
-    return tenant && menu ? { tenant, menu, menus: {}, entry: { storeId: "demo", storeCode: "demo", table: null }, ordering: { mode: "order", open: true }, needsStoreChoice: false, landing: "menu", uiVersion: "classic", staleChoice: false, staleTable: false, look: { brand: null, baseTheme: tenant.theme } } : null;
+    return tenant && menu ? { tenant, menu, menus: {}, entry: { storeId: "demo", storeCode: "demo", table: null }, ordering: { mode: "order", open: true }, needsStoreChoice: false, landing: "menu", staleChoice: false, staleTable: false, look: { brand: null, baseTheme: tenant.theme } } : null;
   }
   const jar = await cookies();
   const request = decodeEntryRequest(jar.get(ENTRY_COOKIE)?.value);
