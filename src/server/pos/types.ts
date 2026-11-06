@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 /**
  * Provider-neutral POS contract (docs/ARCHITECTURE.md, "POS integration contract").
  * Order and menu code talks to this; only a provider's adapter knows its endpoint shapes.

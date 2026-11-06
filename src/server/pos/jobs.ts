@@ -1,8 +1,10 @@
+// ESB: dihapus permanen nanti
 import { sql, type ExpressionBuilder, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { readFormAnswers } from "@/lib/ordering/forms";
 import { flattenOrderItems, type OrderItemNode } from "./flatten";
 import { redact } from "./redact";
+import { esbDisabled } from "./esb-switch";
 import { PosError, PosMappingError, emptyMappings, type PosAdapter, type PosMappings, type PosOrderReceipt, type SendAs } from "./types";
 import { captureServerError, systemActor, trackServer } from "@/server/telemetry/posthog";
 
@@ -102,6 +104,8 @@ export async function loadPosMappings(db: Kysely<DB>, integrationId: string): Pr
 
 /** The active POS integration for a store: its own, else the merchant-wide one. Null = no POS. */
 export async function findPosIntegration(db: Kysely<DB>, merchantId: string, storeId: string) {
+  // ESB: dihapus permanen nanti (ADR-100). Switched off, no store has a POS: nothing is queued.
+  if (esbDisabled()) return undefined;
   return db
     .selectFrom("integrations as i")
     .innerJoin("integration_providers as p", "p.code", "i.provider_code")

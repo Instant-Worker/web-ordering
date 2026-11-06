@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 import "server-only";
 import { REDACTED, scrubSecret, scrubSecretDeep } from "../redact";
 import type { EsbRequest, EsbResponse, EsbTransport } from "./adapter";

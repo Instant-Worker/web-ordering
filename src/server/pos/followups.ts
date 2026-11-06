@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 import "server-only";
 import type { Kysely } from "kysely";
 import { hasPermission } from "@/server/auth/policy";

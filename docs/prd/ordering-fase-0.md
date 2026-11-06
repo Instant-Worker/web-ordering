@@ -254,7 +254,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 
 ### ORD0-07. ESB POS lewat adapter (saat ini fake)
 
-**Tujuan.** Pesanan lunas didorong ke ESB per menit lewat adapter; menu dikirim datar.
+**Tujuan.** Pesanan lunas didorong ke ESB per menit lewat adapter; menu dikirim datar. Dimatikan owner 6 Nov 2026 (ADR-100): tidak ada push, kode dihapus di tahap berikut.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |

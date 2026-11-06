@@ -1,7 +1,7 @@
 import path from "node:path";
 import { Kysely, PostgresDialect, sql } from "kysely";
 import { Client, Pool } from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
@@ -999,5 +999,36 @@ describe.skipIf(!testDatabaseUrl)("POS tick against PostgreSQL", () => {
     await expect(enqueueMenuPush(db, actor(), ids.otherStore)).rejects.toBeInstanceOf(MenuPushError);
     const plain = await db.insertInto("stores").values({ merchant_id: ids.otherMerchant, code: "Y", name: "Y" }).returning("id").executeTakeFirstOrThrow();
     expect(await enqueueMenuPush(db, { merchantId: ids.otherMerchant, membershipId: null }, plain.id)).toBeNull();
+  });
+
+  describe("with ESB switched off (ADR-100)", () => {
+    const off = () => vi.stubEnv("ESB_ENABLED", "0");
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("queues no order or menu push, and shows no POS panel, so a paid order stays placed and paid", async () => {
+      off();
+      const orderId = await paidOrder();
+      expect(await enqueueOrderPush(db, orderId)).toBeNull();
+      expect(await enqueueMenuPush(db, actor(), ids.store)).toBeNull();
+      expect(await storePosPanel(db, ids.merchant, ids.store, env)).toBeNull();
+      expect(await db.selectFrom("integration_jobs").select("id").where("entity_id", "=", orderId).execute()).toHaveLength(0);
+      expect(await order(orderId)).toEqual({ status: "placed", payment_status: "paid" });
+    });
+
+    it("takes no queued job in the tick, and runs it once the switch is back on", async () => {
+      const orderId = await paidOrder();
+      const jobId = (await enqueueOrderPush(db, orderId))!;
+      const later = new Date(Date.now() + 1);
+      off();
+      const report = await runPosTick(db, { targetFor, now: later });
+      expect(report.orders).toEqual({ succeeded: 0, retry: 0, dead: 0, skipped: 0 });
+      expect(esb.calls).toHaveLength(0);
+      expect((await job(jobId)).status).toBe("queued");
+      expect((await order(orderId)).status).toBe("placed");
+
+      vi.unstubAllEnvs();
+      expect((await runPosTick(db, { targetFor, now: later })).orders.succeeded).toBe(1);
+      expect((await order(orderId)).status).toBe("sent_to_pos");
+    });
   });
 });

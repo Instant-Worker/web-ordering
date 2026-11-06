@@ -10,7 +10,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | [crm-fase-2.md](crm-fase-2.md) | CRM lewat WhatsApp, `chooseSender`, ulasan Google, kanal ganda, undangan staf lewat email | Berjalan |
 | [ordering-fase-1.md](ordering-fase-1.md) | Resep, laba rugi, anomali, ringkasan WA, bayar di kasir, PIN manajer, onboarding, cabang; daftar sebelum peluncuran | Hampir selesai |
 | [crm-fase-1.md](crm-fase-1.md) | CRM 5 tab, struk WA, kasir cari pelanggan, stempel, OpenWA, email | Selesai, tinggal uji email dan prod |
-| [ordering-fase-0.md](ordering-fase-0.md) | Fondasi Order, Studio, Counter, pembayaran, ESB | Selesai |
+| [ordering-fase-0.md](ordering-fase-0.md) | Fondasi Order, Studio, Counter, pembayaran, ESB (ESB dimatikan 6 Nov 2026, ADR-100) | Selesai |
 
 Fase 3 (jaringan besar) belum punya PRD; peta awalnya ada di `docs/ROADMAP.md` bagian 8.
 
