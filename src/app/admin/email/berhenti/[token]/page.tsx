@@ -1,4 +1,4 @@
-import { loadSenderNames } from "@/server/crm-bridge";
+import { emailOrderUrl, loadSenderNames } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { unsubscribeState } from "@/server/crm/unsubscribe";
 import { getDb } from "@/server/db/client";
@@ -17,6 +17,8 @@ export default async function EmailUnsubscribePage({ params }: { params: Promise
   const db = getDb();
   const state = await unsubscribeState(crmDb(db), token);
   const merchantName = state ? (await loadSenderNames(db, state.merchantId)).fallback || "toko ini" : null;
+  // The way back (#916): the merchant's ordering page, where Poin saya is, only from ORDER_BASE_URL (as the confirm page, #660).
+  const slug = state ? (await db.selectFrom("merchants").select("slug").where("id", "=", state.merchantId).executeTakeFirst())?.slug : null;
   return (
     <main className="admin-auth">
       <section className="admin-card studio-auth-card" aria-labelledby="unsubscribe-title">
@@ -29,7 +31,7 @@ export default async function EmailUnsubscribePage({ params }: { params: Promise
           <>
             <p className="studio-eyebrow">Email promo</p>
             <h1 id="unsubscribe-title">Berhenti terima email promo dari {merchantName}</h1>
-            <UnsubscribeForm token={token} merchantName={merchantName} initial={{ subscribed: state.subscribed, canUndo: state.canUndo, blocked: state.blocked }} />
+            <UnsubscribeForm token={token} merchantName={merchantName} orderHref={emailOrderUrl(slug)} initial={{ subscribed: state.subscribed, canUndo: state.canUndo, blocked: state.blocked }} />
           </>
         )}
       </section>

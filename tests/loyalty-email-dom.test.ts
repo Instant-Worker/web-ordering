@@ -13,6 +13,8 @@ vi.mock("@/app/admin/email/konfirmasi/[token]/actions", () => ({ confirmEmail: a
 const requestMemberEmail = vi.fn();
 vi.mock("@/lib/ordering/loyalty", async (importOriginal) => ({ ...(await importOriginal<object>()), requestMemberEmail: (...args: unknown[]) => requestMemberEmail(...args) }));
 const { MemberEmail } = await import("@/components/ordering/LoyaltySheet");
+vi.mock("@/app/admin/email/berhenti/[token]/actions", () => ({ answerUnsubscribe: async () => ({}) }));
+const { UnsubscribeForm, statusLine } = await import("@/app/admin/email/berhenti/[token]/UnsubscribeForm");
 const { ConfirmEmailForm, confirmLine } = await import("@/app/admin/email/konfirmasi/[token]/ConfirmEmailForm");
 
 /*
@@ -150,5 +152,59 @@ describe("the confirmation page's way out (#660)", () => {
     expect(host.querySelectorAll("button")).toHaveLength(1);
     render("expired", null);
     expect(host.querySelectorAll("a")).toHaveLength(0);
+  });
+});
+
+describe("the unsubscribe page says the result (#916)", () => {
+  let root: Root | null = null;
+  let host: HTMLElement;
+  beforeEach(() => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  });
+  afterEach(() => {
+    act(() => root?.unmount());
+    root = null;
+    document.body.innerHTML = "";
+  });
+
+  const href = "https://pesan.example.id/order/kedai";
+  const render = (initial: { subscribed: boolean; canUndo: boolean; blocked: null | "bounced" | "complaint" }, orderHref: string | null = href) =>
+    act(() => root!.render(createElement(UnsubscribeForm, { key: JSON.stringify([initial, orderHref]), token: "seo_x", merchantName: "Kedai Uji", orderHref, initial })));
+
+  it("opens with the result, never the bare state that read as if nothing happened", () => {
+    expect(statusLine({ subscribed: false, canUndo: false, blocked: null, answered: "withdraw" }, "Kedai Uji")).toBe(
+      "Sudah berhenti. Kamu tidak akan menerima email promo dari Kedai Uji lagi. Email soal akun tetap dikirim.",
+    );
+    const already = statusLine({ subscribed: false, canUndo: false, blocked: null }, "Kedai Uji");
+    expect(already).toMatch(/^Kamu sudah berhenti\./);
+    expect(already).not.toBe("Kamu tidak menerima email promo dari Kedai Uji.");
+    expect(statusLine({ subscribed: true, canUndo: false, blocked: null, answered: "undo" }, "Kedai Uji")).toMatch(/^Sudah aktif lagi\./);
+  });
+
+  it("offers the undo button right after an unsubscribe, with the same sentence when opened twice", () => {
+    render({ subscribed: false, canUndo: true, blocked: null });
+    expect(host.querySelector("[role=status]")?.textContent).toMatch(/^Kamu sudah berhenti\./);
+    expect(host.querySelector("button")?.textContent).toBe("Salah tekan? Aktifkan lagi");
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("links Poin saya when promos are off and there is nothing to undo, and shows no email address", () => {
+    render({ subscribed: false, canUndo: false, blocked: null });
+    const link = host.querySelector("a");
+    expect(link?.getAttribute("href")).toBe(href);
+    expect(link?.textContent).toBe("Mau menerima lagi? Buka Poin saya di Kedai Uji");
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+    expect(host.textContent).not.toMatch(/@/);
+    render({ subscribed: false, canUndo: false, blocked: null }, null);
+    expect(host.querySelectorAll("a")).toHaveLength(0);
+  });
+
+  it("offers no way back after a spam complaint, and keeps the stop button while subscribed", () => {
+    render({ subscribed: false, canUndo: false, blocked: "complaint" });
+    expect(host.querySelectorAll("a, button")).toHaveLength(0);
+    render({ subscribed: true, canUndo: false, blocked: null });
+    expect(host.querySelector("button")?.textContent).toBe("Berhenti terima email promo");
   });
 });

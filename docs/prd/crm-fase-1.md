@@ -317,7 +317,7 @@ Tautan hanya-lihat: `{{FIG:Fase 1}}` (penanda; nilainya ada di `/mnt/project-fil
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Sebagian | Kode selesai; uji email nyata boleh dijalankan sejak 3 Nov 21:28 UTC |
-| Progres kode | Selesai | #546, #555, #565, #594 (ADR-076). |
+| Progres kode | Selesai | #546, #555, #565, #594 (ADR-076). Halaman berhenti (#916): kalimat hasil "Sudah berhenti..." (beda dari "sudah berhenti sejak awal"), tombol "Salah tekan? Aktifkan lagi" dan tautan Poin saya bila tidak ada undo; tanpa alamat email. |
 | Unit test | Ada | `crm-email-*`, `crm-unsubscribe*`, `crm-resend-webhook`, `crm-suppressed-reasons`, `email-address` |
 | Automation / E2E | Belum | - |
 | QA manual | Sebagian | `uji-555-prod` lulus dengan catatan (draf hilang saat reload #583); `uji-594-prod`; `uji-email-prod` |
