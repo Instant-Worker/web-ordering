@@ -92,7 +92,6 @@ const send = async () => {
 beforeEach(() => {
   push.mockReset();
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ quote }), { status: 200 })));
-  vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "on");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -103,7 +102,6 @@ afterEach(async () => {
   root = null;
   host.remove();
   vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
 });
 
 describe("the v2 payment picker", () => {
@@ -142,14 +140,6 @@ describe("the v2 payment picker", () => {
     await settle();
     expect([...host.querySelectorAll(".pay-v2__group")].map((g) => g.getAttribute("aria-label"))).toEqual(["Di kasir", "QRIS", "Virtual account", "Dompet digital", "Kartu"]);
     expect(host.querySelectorAll('.pay-v2__group[aria-label="Dompet digital"] .pay-v2__row:not([data-off])')).toHaveLength(1);
-  });
-
-  it("keeps the flat channel list while the flag is off", async () => {
-    vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "off");
-    await mount();
-    await settle();
-    expect(host.querySelector(".pay-v2")).toBeNull();
-    expect(host.querySelectorAll(".payment-option")).toHaveLength(2);
   });
 });
 

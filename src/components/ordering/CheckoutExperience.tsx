@@ -7,7 +7,6 @@ import { normalizePhone } from "@/lib/contact";
 import { amountInRange, formatIdr, getCartLineTotal, getCartTotal } from "@/lib/ordering/cart";
 import { checkoutButtonText, checkoutMode, paymentAsked } from "@/lib/ordering/checkout-mode";
 import { checkoutLineTotals, type QuotedLines } from "@/lib/ordering/checkout-lines";
-import { paymentPickerV2On } from "@/lib/ordering/checkout-v2";
 import type { Locale, OrderingCopy, VoucherRefusalCode } from "@/lib/ordering/copy";
 import { DEMO_VIRTUAL_ACCOUNT_NUMBER } from "@/lib/ordering/demo-payment";
 import { cartSignature, requestQuote, type OrderFailure } from "@/lib/ordering/guest-order";
@@ -518,22 +517,7 @@ function ServerCheckout({
           <>
             <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
-            {paymentPickerV2On() ? (
-              <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
-            ) : (
-            <div className="payment-options" role="radiogroup" aria-labelledby="payment-method-heading">
-              {paymentChannels.map((channel) => {
-                const PaymentIcon = channelIcons[channel];
-                return (
-                  <label className="payment-option" key={channel}>
-                    <span className="payment-option__icon" aria-hidden="true"><PaymentIcon size={21} /></span>
-                    <span><strong>{copy.channelTitle[channel]}</strong><small>{copy.onlineChannelSubtitle[channel]}</small></span>
-                    <input type="radio" name="payment-channel" checked={selectedChannel === channel} onChange={() => chooseChannel(channel)} />
-                  </label>
-                );
-              })}
-            </div>
-            )}
+            <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
           </>
         ) : (
           <PaymentIntro payment={asked} scheduled={scheduled} />

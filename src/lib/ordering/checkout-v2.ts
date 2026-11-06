@@ -4,15 +4,6 @@ import type { PaymentChannel } from "@/types/ordering";
  * Checkout of Servana Order v2 (ORD2-12 part d, ORD2-14). Pure rules the v2 screens share; the screens only draw them.
  */
 
-/**
- * The grouped payment picker is off until the owner approves the payment gateway (ORD2-14). Off, a v2 checkout
- * lists the same channels as classic. It is a build-time flag, so turning it on changes what is drawn and
- * nothing about how an order is placed or paid.
- */
-export function paymentPickerV2On(): boolean {
-  return process.env.NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2 === "on";
-}
-
 export type MethodKind = "tap" | "qris" | "va" | "wallet" | "card";
 
 /** One group of the picker: the channels the merchant has on, or none, which draws the group switched off. */
