@@ -109,7 +109,8 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
                   {list.slice(view.from, view.to).map((e) => (
                     <li key={queueKey(e)} className="queue-card" data-kind={e.kind} data-new={fresh.includes(queueKey(e)) ? "" : undefined} data-taken={e.taken ? "" : undefined}>
                       {e.kind === "code" ? <small>Kode</small> : null}
-                      <strong aria-label={`${e.kind === "buzzer" ? "Buzzer" : "Kode"} ${e.label}${e.taken ? ", sudah diambil" : ""}`}>{e.label}</strong>
+                      <strong aria-label={`${e.kind === "buzzer" ? "Buzzer" : "Kode"} ${e.label}${e.time ? `, pukul ${e.time}` : ""}${e.taken ? ", sudah diambil" : ""}`}>{e.label}</strong>
+                      {e.time ? <small>{e.time}</small> : null}
                     </li>
                   ))}
                 </ul>

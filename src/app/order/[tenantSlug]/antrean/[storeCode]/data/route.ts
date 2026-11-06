@@ -20,5 +20,5 @@ export async function GET(request: NextRequest, ctx: { params: Promise<{ tenantS
   const store = await findQueueStore(db, tenantSlug, storeCode);
   if (!store) return notFound();
   const now = new Date();
-  return NextResponse.json({ entries: await loadQueue(db, store.merchant_id, store.store_id, now), at: now.toISOString() }, { headers: NO_STORE });
+  return NextResponse.json({ entries: await loadQueue(db, store.merchant_id, store.store_id, store.timezone, now), at: now.toISOString() }, { headers: NO_STORE });
 }

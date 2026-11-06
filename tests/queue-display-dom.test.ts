@@ -42,6 +42,12 @@ describe("QueueDisplay (ORD2-13b)", () => {
     });
   const cards = (column: string) => [...host.querySelectorAll(`[data-column="${column}"] li`)];
 
+  it("shows the small hour under a shared code and says it in the name", () => {
+    show([e("A012", "preparing", { kind: "code", time: "23:10" }), e("A012", "preparing", { kind: "code", time: "02:40" })]);
+    expect(cards("preparing").map((li) => li.textContent)).toEqual(["KodeA01223:10", "KodeA01202:40"]);
+    expect(cards("preparing")[0].querySelector("strong")?.getAttribute("aria-label")).toBe("Kode A012, pukul 23:10");
+  });
+
   it("draws two named columns of numbers, with the code labelled only for an order without a number", () => {
     show([e("27", "preparing"), e("A012", "preparing", { kind: "code" }), e("5", "ready")]);
     expect(host.querySelector("#queue-preparing")?.textContent).toBe("Sedang disiapkan");
