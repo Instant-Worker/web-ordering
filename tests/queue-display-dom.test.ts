@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { motionDuration } from "@/lib/motion";
-import { QUEUE_POLL_MS, QUEUE_STALE_MS, type QueueEntry } from "@/lib/ordering/queue";
+import { QUEUE_PAGE_MS, QUEUE_POLL_MS, QUEUE_STALE_MS, type QueueEntry } from "@/lib/ordering/queue";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -86,5 +86,26 @@ describe("QueueDisplay (ORD2-13b)", () => {
   it("never says toko or store to the guest", () => {
     show([e("27", "preparing")]);
     expect(host.textContent).not.toMatch(/toko|store/i);
+  });
+
+  it("turns pages instead of growing when a column has more numbers than fit, and says which page (#919)", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(100);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(220);
+    vi.stubGlobal("getComputedStyle", () => ({ gridTemplateColumns: "100px 100px 100px", rowGap: "10px" }));
+    const many = Array.from({ length: 14 }, (_, i) => e(String(i + 1), "preparing"));
+    answer = { entries: [...many, e("90", "ready")], at: START.toISOString() };
+    show(answer.entries);
+    expect(cards("preparing").map((li) => li.textContent)).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect(host.querySelector('[data-column="preparing"] .queue-col__page')?.textContent).toBe("Halaman 1 dari 3");
+    expect(host.querySelector('[data-column="ready"] .queue-col__page')).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(QUEUE_PAGE_MS);
+    });
+    expect(cards("preparing").map((li) => li.textContent)).toEqual(["7", "8", "9", "10", "11", "12"]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(QUEUE_PAGE_MS);
+    });
+    expect(cards("preparing").map((li) => li.textContent)).toEqual(["13", "14"]);
+    vi.restoreAllMocks();
   });
 });

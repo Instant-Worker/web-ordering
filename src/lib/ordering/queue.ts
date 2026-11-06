@@ -41,3 +41,17 @@ export function newlyReady(before: readonly QueueEntry[], after: readonly QueueE
   const known = new Set(before.filter((e) => e.column === "ready").map(queueKey));
   return after.filter((e) => e.column === "ready" && !e.taken && !known.has(queueKey(e)));
 }
+
+/** A column with more numbers than fit shows them in pages; the page turns this often (#919). */
+export const QUEUE_PAGE_MS = 8000;
+
+/**
+ * Which slice of a column is on the screen. `capacity` is how many cards fit (0 = not measured: show all), `turn` counts
+ * the page turns so far. Every number gets its page, none is cut off, and a shrinking list never leaves an empty page.
+ */
+export function queuePage(total: number, capacity: number, turn: number): { from: number; to: number; page: number; pages: number } {
+  if (capacity < 1 || total <= capacity) return { from: 0, to: total, page: 0, pages: 1 };
+  const pages = Math.ceil(total / capacity);
+  const page = ((turn % pages) + pages) % pages;
+  return { from: page * capacity, to: Math.min(total, (page + 1) * capacity), page, pages };
+}

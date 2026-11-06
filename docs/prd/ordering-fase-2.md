@@ -589,7 +589,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Nol di depan dibuang, 0 dan 00 ditolak. Mode dinilai server saat pesanan dibuat.
 - Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
 - Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Daftar dan detail pesanan Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
-- Layar antrean (13b): dua kolom, nomor atau kode pesanan (tidak berdampingan), selesai tampil 2 menit lalu hilang, kedip pelan satu kali 1200 ms (token `pulse`) dan pengumuman sopan, "Menyambung ulang" bila 15 detik tanpa jawaban. Batas per pesanan 12 percobaan per 10 menit.
+- Layar antrean (13b): dua kolom, nomor atau kode pesanan (tidak berdampingan), selesai tampil 2 menit lalu hilang, kedip pelan satu kali 1200 ms (token `pulse`) dan pengumuman sopan, "Menyambung ulang" bila 15 detik tanpa jawaban. Layar setinggi perangkat dan tidak bergulir (issue #919, T-BZ-72): kolom yang berisi lebih banyak nomor daripada muat berganti halaman tiap 8 detik dengan tulisan "Halaman 2 dari 4", sehingga semua nomor tampil bergiliran; pergantian halaman bukan gerak, jadi "kurangi gerak" tidak perlu perilaku lain. Batas per pesanan 12 percobaan per 10 menit.
 - Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
 
 **Pertanyaan terbuka**
@@ -741,6 +741,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Tanggal | Perubahan |
 | --- | --- |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
+| 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian keranjang (ORD2-12e), issue #904, PR #905. |
 | 5 Nov 2026 | Kartu ORD2-12c (refactor UI Order, R5(c) bagian data), issue #880, ADR-096. |
