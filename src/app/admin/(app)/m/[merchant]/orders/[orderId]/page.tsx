@@ -1,4 +1,7 @@
 import { ArrowLeft } from "lucide-react";
+import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
+import { BUZZER_HOLDING_STATUSES, BUZZER_STALE_HOURS, buzzerHeldTooLong } from "@/lib/ordering/buzzer";
+import { hasPermission } from "@/server/auth/policy";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Fragment, type CSSProperties } from "react";
@@ -13,6 +16,7 @@ import { refundRow } from "../../_reports/approval-amount";
 import { ApprovalLog } from "../../_reports/ApprovalLog";
 import { AfterWindowNote, VoidTag, voidTagOf } from "../../_reports/VoidTag";
 import { formatIdr } from "../../crm/_ui/format";
+import { changeBuzzerAction } from "../actions";
 import "../../crm/crm.css";
 import "../../_reports/reports.css";
 
@@ -51,6 +55,9 @@ export default async function OrderDetailPage({
   const back = `/admin/m/${slug}/orders?${filterQuery(parseOrderFilter(query, todayFor(stores, store)))}`;
   const time = new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: order.timezone });
   const at = (value: Date | string | null) => (value ? time.format(new Date(value)) : "-");
+  // Staff who run the counter (`order.create`) set, change or release a number until the order is finished (R-BZ-05, PM part E).
+  const buzzerEditable = hasPermission(access, "order.create") && (BUZZER_HOLDING_STATUSES as readonly string[]).includes(order.status);
+  const buzzerStale = order.buzzerNumber !== null && buzzerHeldTooLong(order.placedAt);
   const status = ORDER_STATUS[order.status];
   const payment = PAYMENT_STATUS[order.paymentStatus];
   const [y, m, d] = order.businessDate.split("-").map(Number);
@@ -92,6 +99,12 @@ export default async function OrderDetailPage({
             <dd>{order.queueNumber}</dd>
           </div>
         )}
+        {order.buzzerNumber !== null && (
+          <div>
+            <dt>Nomor buzzer</dt>
+            <dd>{order.buzzerNumber}</dd>
+          </div>
+        )}
         {order.table && (
           <div>
             <dt>Meja</dt>
@@ -111,6 +124,31 @@ export default async function OrderDetailPage({
           </div>
         )}
       </dl>
+
+      {buzzerEditable ? (
+        <section className="crm-card crm-rise" style={{ "--i": 1, padding: "12px 14px", marginBottom: 16 } as CSSProperties} aria-labelledby="judul-buzzer">
+          <h2 id="judul-buzzer">Nomor buzzer</h2>
+          {buzzerStale ? (
+            <p className="admin-muted" role="status">
+              Pesanan ini sudah lebih dari {BUZZER_STALE_HOURS} jam masih berjalan dan menahan nomor {order.buzzerNumber}. Kalau tamunya sudah pergi, lepas nomornya agar bisa dipakai pesanan lain.
+              Pesanan tetap berjalan dan dipanggil dengan kode pesanan.
+            </p>
+          ) : null}
+          <ActionForm action={changeBuzzerAction.bind(null, slug)} aria-label="Ubah nomor buzzer">
+            <input type="hidden" name="orderId" value={order.id} />
+            <label>
+              {order.buzzerNumber === null ? "Isi nomor buzzer" : "Nomor buzzer"}
+              <input name="buzzerNumber" inputMode="numeric" pattern="[0-9]*" maxLength={4} autoComplete="off" defaultValue={order.buzzerNumber ?? ""} />
+            </label>
+            <SubmitButton>Simpan nomor</SubmitButton>
+            {order.buzzerNumber !== null ? (
+              <SubmitButton variant="quiet" name="release" value="1">
+                Lepas nomor
+              </SubmitButton>
+            ) : null}
+          </ActionForm>
+        </section>
+      ) : null}
 
       <div className="crm-grid crm-two">
         <section className="crm-card crm-rise" style={{ "--i": 2 } as CSSProperties}>

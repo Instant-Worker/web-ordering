@@ -1428,6 +1428,8 @@ export interface MerchantSettings {
   allow_item_notes: Generated<boolean>;
   back_url: string | null;
   business_day_cutoff: Generated<string>;
+  buzzer_max: Generated<number>;
+  buzzer_mode: Generated<string>;
   customer_can_cancel: Generated<boolean>;
   default_prep_min: Generated<number>;
   discount_pin_over_percent: Generated<number>;
@@ -1631,6 +1633,7 @@ export interface OrderReceipts {
 
 export interface Orders {
   business_date: Timestamp;
+  buzzer_number: number | null;
   cancel_reason: string | null;
   cancelled_at: Timestamp | null;
   channel: string;
@@ -2334,6 +2337,8 @@ export interface StoreSettings {
   allow_item_notes: boolean | null;
   back_url: string | null;
   business_day_cutoff: string | null;
+  buzzer_max: number | null;
+  buzzer_mode: string | null;
   customer_can_cancel: boolean | null;
   default_prep_min: number | null;
   discount_pin_over_percent: number | null;
