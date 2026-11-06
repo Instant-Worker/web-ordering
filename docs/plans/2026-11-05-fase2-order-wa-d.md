@@ -48,6 +48,10 @@ Urutan: d1, lalu d2 dan d3 (bebas satu sama lain, keduanya memakai izin d1), lal
 
 Mati bawaan: `enabled` tetap false sampai merchant menyalakannya, dan model butuh `AI_ORDER_MODEL`. Sebelum menyalakan model: ukur ukuran potret menu pada menu asli dan jalankan set evaluasi 40 kalimat dengan kunci asli (catatan review #860). Tidak ada perubahan jalur pembayaran.
 
+### Menjalankan set evaluasi 40 kalimat
+
+Di kontainer server (env produksi sudah terpasang), buat berkas `kalimat.txt` (satu kalimat per baris, atau array JSON) lalu jalankan `npx tsx scripts/wa-order-eval.mts --store <kode toko> --merchant <slug merchant> --in kalimat.txt > hasil.jsonl`. Skrip memuat menu cabang seperti pesan masuk WhatsApp memuatnya dan memanggil lapisan model langsung: tidak ada pesan WhatsApp terkirim, tidak ada pesanan tertulis, kuota `wa_ai_quota` tidak berkurang (tetapi tiap kalimat memakai token sungguhan). Baris pertama `{"model_configured":true|false}` memberi tahu apakah model aktif tanpa menampilkan env. Tiap baris berikutnya berisi kalimat, intent, bahasa, baris pesanan (nama dish, qty, pilihan), status `ok`/`unclear`/`failed`, latensi, dan token; baris terakhir ringkasan (jumlah, rata-rata dan p95 latensi, total token). Kunci API, URL dasar, dan nilai env tidak pernah dicetak; galat disunting.
+
 ## Plan review
 
 1. **Cabang bawaan.** Rencana induk menyebut cabang bawaan di pengaturan. Percakapan memilih cabang dari kode toko atau daftar bernomor, jadi cabang bawaan menambah aturan baru di mesin percakapan. Tidak dibangun di (d); dicatat sebagai pertanyaan terbuka untuk PM ordering.

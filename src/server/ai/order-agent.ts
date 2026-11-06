@@ -89,12 +89,18 @@ export function createModelInterpreter(createMessage: CreateMessage, model: stri
   return reader;
 }
 
-/** The configured reader, or null without `AI_ORDER_MODEL` and an API key (the order chat then sends free text to staff). */
-export function getOrderInterpreter(env: Record<string, string | undefined>): Interpreter | null {
+/** The model call and its name from the environment, or null without `AI_ORDER_MODEL` and an API key. */
+export function getOrderModel(env: Record<string, string | undefined>): { createMessage: CreateMessage; model: string } | null {
   const model = env.AI_ORDER_MODEL?.trim();
   const apiKey = env.ANTHROPIC_API_KEY;
   if (!model || !apiKey) return null;
   // 20 seconds, no automatic retry: a retry would be a second charge against the quota.
   const client = new Anthropic({ apiKey, baseURL: env.AI_ANTHROPIC_BASE_URL || "https://api.anthropic.com", timeout: 20_000, maxRetries: 0 });
-  return createModelInterpreter((params) => client.messages.create(params), model);
+  return { createMessage: (params) => client.messages.create(params), model };
+}
+
+/** The configured reader, or null without `AI_ORDER_MODEL` and an API key (the order chat then sends free text to staff). */
+export function getOrderInterpreter(env: Record<string, string | undefined>): Interpreter | null {
+  const configured = getOrderModel(env);
+  return configured && createModelInterpreter(configured.createMessage, configured.model);
 }
