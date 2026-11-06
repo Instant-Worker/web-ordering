@@ -687,4 +687,8 @@ jobs:
       - name: Build, deploy and verify
         if: env.PRODUCT_AREA == 'true'
         shell: bash
-        run: bash scripts/deploy-coolify.sh
+        # The same lock the `Build` job takes. Measured 2026-11-06: a deploy's `docker build` and a
+        # pull request's `next build` ran at once, 3.6 GB and 3.4 GB, and the box ran out of swap —
+        # which is what OOM-killed the gateway on 2026-11-03. The lock lives on the runner host and
+        # both jobs run on it, so one build waits for the other instead of doubling the peak.
+        run: flock /var/lock/webord-next-build -c 'bash scripts/deploy-coolify.sh'
