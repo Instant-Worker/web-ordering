@@ -16,6 +16,15 @@ describe("queue screen link", () => {
   it("puts the token in the query, and the slug and store code in the path", () => {
     expect(screens.queueScreenPath("nostro-cafe", "TBT", "abc")).toBe("/order/nostro-cafe/antrean/TBT?k=abc");
   });
+  it("builds the full link on ORDER_BASE_URL, not on the request host, with or without a trailing slash", async () => {
+    const { resolveOrderBaseUrl } = await import("@/server/stores/qr");
+    const env = { ORDER_BASE_URL: "https://pesan.nostro.id/", NODE_ENV: "production" };
+    const base = resolveOrderBaseUrl(env, "https://studio.servana.id")!;
+    expect(screens.queueScreenUrl(base, "nostro-cafe", "TBT", "abc")).toBe("https://pesan.nostro.id/order/nostro-cafe/antrean/TBT?k=abc");
+    expect(screens.queueScreenUrl("https://pesan.nostro.id", "nostro-cafe", "TBT", "abc")).toBe("https://pesan.nostro.id/order/nostro-cafe/antrean/TBT?k=abc");
+    // Production without ORDER_BASE_URL has no address: the action refuses instead of using the Studio host.
+    expect(resolveOrderBaseUrl({ NODE_ENV: "production" }, "https://studio.servana.id")).toBeNull();
+  });
   it("cleans a screen's name and refuses an empty or long one", () => {
     expect(screens.parseScreenName("  Layar   kasir ")).toBe("Layar kasir");
     expect(() => screens.parseScreenName("  ")).toThrow(QueueScreenError);

@@ -36,6 +36,11 @@ export function queueScreenPath(tenantSlug: string, storeCode: string, token: st
   return `/order/${encodeURIComponent(tenantSlug)}/antrean/${encodeURIComponent(storeCode)}?k=${token}`;
 }
 
+/** The full link of a screen on the public order address (ORDER_BASE_URL), never the Studio host: it is pasted into a wall display. */
+export function queueScreenUrl(orderBaseUrl: string, tenantSlug: string, storeCode: string, token: string): string {
+  return `${orderBaseUrl.replace(/\/+$/, "")}${queueScreenPath(tenantSlug, storeCode, token)}`;
+}
+
 export function parseScreenName(raw: string): string {
   const name = raw.trim().replace(/\s+/g, " ");
   if (!name || name.length > NAME_MAX) throw new QueueScreenError(`Isi nama layar, paling panjang ${NAME_MAX} karakter.`);

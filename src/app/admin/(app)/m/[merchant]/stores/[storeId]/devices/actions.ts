@@ -7,8 +7,9 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
 import type { QueueScreenState } from "@/components/admin/QueueScreenForm";
-import { QueueScreenError, createQueueScreen, queueScreenPath, revokeQueueScreen, rotateQueueScreen } from "@/server/order/queue-screens";
+import { QueueScreenError, createQueueScreen, queueScreenUrl, revokeQueueScreen, rotateQueueScreen } from "@/server/order/queue-screens";
 import { StoreAccessError } from "@/server/stores/access";
+import { orderBaseUrl } from "../../../order-base-url";
 import {
   DeviceConfigError,
   addDevice,
@@ -133,6 +134,9 @@ async function runLink(
     trackStaffActionDenied(action, context);
     return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
   }
+  // The link goes onto a wall display, so it uses the public order address, not the Studio host.
+  const base = await orderBaseUrl();
+  if (!base) return { error: "Alamat publik Servana Order belum diatur (ORDER_BASE_URL). Hubungi tim Servana." };
   let made: Awaited<ReturnType<typeof change>>;
   try {
     made = await change({ merchantId: access.merchantId, membershipId: access.membershipId });
@@ -145,7 +149,7 @@ async function runLink(
   }
   trackStaffAction("studio", action, context);
   revalidatePath(`/admin/m/${slug}/stores`, "layout");
-  return { saved: Date.now(), link: made ? { path: queueScreenPath(access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
+  return { saved: Date.now(), link: made ? { url: queueScreenUrl(base, access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
 }
 
 export async function createQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {

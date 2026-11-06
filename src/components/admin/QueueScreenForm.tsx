@@ -7,8 +7,8 @@ import { CopyText } from "./CopyText";
 export interface QueueScreenState {
   error?: string;
   saved?: number;
-  /** The screen's link without the origin. Shown once: only the token's hash is kept (ADR-104). */
-  link?: { path: string; name: string };
+  /** The screen's full link on the public order address. Shown once: only the token's hash is kept (ADR-104). */
+  link?: { url: string; name: string };
 }
 
 type Action = (state: QueueScreenState, formData: FormData) => Promise<QueueScreenState>;
@@ -69,7 +69,7 @@ export function QueueScreenForm({
           <p>
             Tautan layar <strong>{state.link.name}</strong>. Buka di browser layar antrean. Tautan ini hanya tampil sekali; kalau hilang, buat tautan baru.
           </p>
-          <CopyText key={state.saved} value={`${window.location.origin}${state.link.path}`} label={`Tautan layar ${state.link.name}`} />
+          <CopyText key={state.saved} value={state.link.url} label={`Tautan layar ${state.link.name}`} />
         </div>
       )}
     </div>
