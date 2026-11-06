@@ -374,7 +374,7 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(midtrans.snapBodies).toEqual([]);
     expect(await orderRow(result.order.id)).toMatchObject({ status: "placed", kitchen_awaits_payment: false });
     expect(kitchen.calls).toEqual([result.order.id]);
-    // Nothing to pay is paid in full, so ESB gets it now (CLAUDE.md: ESB once fully paid).
+    // Nothing to pay is paid in full, so it is paid now.
     // A retried checkout returns the same order, still with no payment.
     const again = await place({ key, items });
     expect(again.result).toMatchObject({ created: false, order: { id: result.order.id, status: "placed", payment: null } });

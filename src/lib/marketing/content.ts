@@ -40,15 +40,6 @@ export interface Integration {
 
 export const integrations: Integration[] = [
   {
-    name: "ESB POS",
-    category: "pos",
-    status: "soon",
-    detail: {
-      id: "Pesanan yang sudah dibayar dikirim ke ESB, menu dikirim dalam bentuk yang ESB baca.",
-      en: "Paid orders go to ESB, and the menu is sent in the form ESB reads.",
-    },
-  },
-  {
     name: "Midtrans",
     category: "payment",
     status: "soon",
@@ -594,8 +585,8 @@ const siteId = {
         body: "Harga dan total dalam rupiah, dengan pajak dan biaya layanan dihitung sesuai urutan yang toko Anda pilih. Tamu memilih Bahasa Indonesia atau English.",
       },
       {
-        title: "Tetap memakai POS Anda",
-        body: "Servana dirancang terhubung ke POS yang sudah Anda pakai, dimulai dari ESB. Toko tanpa POS bisa memakai Servana Counter.",
+        title: "Kasir dan dapur lewat Counter",
+        body: "Pesanan tamu masuk ke Servana Counter, dan tiket dapur tercetak dari sana. Tidak perlu POS terpisah untuk menerimanya.",
       },
     ],
     integrationsEyebrow: "Terhubung",
@@ -625,8 +616,8 @@ const siteId = {
         a: "Setiap toko memilih: bayar di kasir, open bill, atau bayar online. Bayar online lewat Midtrans (QRIS, e-wallet, virtual account) sedang disiapkan.",
       },
       {
-        q: "Restoran saya sudah memakai ESB POS. Apakah tetap bisa?",
-        a: "Bisa. Menu diatur di Servana Studio dan dikirim ke ESB. Pesanan yang sudah dibayar dikirim ke ESB untuk diproses dapur. Integrasi ini sedang disiapkan bersama ESB.",
+        q: "Apakah saya perlu POS lain untuk menerima pesanan?",
+        a: "Tidak. Menu diatur di Servana Studio, pesanan masuk ke Servana Counter, dan tiket dapur tercetak dari sana.",
       },
       {
         q: "Printer apa yang bisa dipakai?",
@@ -690,7 +681,7 @@ const siteId = {
       outletOptions: ["1", "2 sampai 5", "6 sampai 20", "Lebih dari 20"],
       interest: "Produk yang ingin dilihat",
       pos: "POS yang dipakai sekarang (jika ada)",
-      posPlaceholder: "Contoh: ESB, tidak ada",
+      posPlaceholder: "Contoh: tidak ada",
       message: "Catatan",
       messagePlaceholder: "Contoh: kami ingin tamu bisa pesan dari meja saat jam makan siang.",
       optional: "opsional",
@@ -832,8 +823,8 @@ const siteEn: SiteCopy = {
         body: "Prices and totals in rupiah, with tax and service charge calculated in the order your store chooses. Guests choose Indonesian or English.",
       },
       {
-        title: "Keep your POS",
-        body: "Servana is built to connect to the POS you already use, starting with ESB. Stores without a POS can use Servana Counter.",
+        title: "Cashier and kitchen through Counter",
+        body: "Guest orders arrive in Servana Counter, and kitchen tickets print from there. No separate POS is needed to receive them.",
       },
     ],
     integrationsEyebrow: "Connected",
@@ -863,8 +854,8 @@ const siteEn: SiteCopy = {
         a: "Each store chooses: pay at the counter, open bill, or pay online. Online payment through Midtrans (QRIS, e-wallets, virtual accounts) is being prepared.",
       },
       {
-        q: "We already use ESB POS. Does Servana work with it?",
-        a: "Yes. The menu is set in Servana Studio and sent to ESB, and paid orders go to ESB for the kitchen. This integration is being prepared with ESB.",
+        q: "Do I need another POS to receive orders?",
+        a: "No. The menu is set in Servana Studio, orders arrive in Servana Counter, and kitchen tickets print from there.",
       },
       {
         q: "Which printers work?",
@@ -928,7 +919,7 @@ const siteEn: SiteCopy = {
       outletOptions: ["1", "2 to 5", "6 to 20", "More than 20"],
       interest: "Products you'd like to see",
       pos: "POS you use now (if any)",
-      posPlaceholder: "For example: ESB, none",
+      posPlaceholder: "For example: none",
       message: "Notes",
       messagePlaceholder: "For example: we want guests to order from the table at lunch.",
       optional: "optional",

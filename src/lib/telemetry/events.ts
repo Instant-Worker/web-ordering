@@ -4,7 +4,7 @@
  * event cannot be renamed or given a property without this file, and the docs, changing too.
  *
  * Naming: `<service>.<object>_<past-tense verb>`. Services: order (guest pages), studio (merchant
- * staff), counter (cashier app), crm, pos (ESB and other POS pushes), site (Servana's public site). Ids are uuids; money is
+ * staff), counter (cashier app), crm, pos (other POS pushes), site (Servana's public site). Ids are uuids; money is
  * integer rupiah. No property may hold a person's name, phone number, email or free text they typed.
  */
 

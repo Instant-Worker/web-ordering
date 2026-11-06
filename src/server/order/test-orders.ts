@@ -12,7 +12,6 @@ import type { DB } from "@/server/db/types";
  * - the day close and CRM (points, members): `close_business_day` (migration 0071, which owns it since 0058) and the CRM trigger (0048);
  * - stock: placement skips `recordGuestSaleStock`; `takeOrderStock` and `takeOrderIngredients`
  *   (src/server/costing/deduction.ts) take nothing for a test order;
- * - the POS push: `enqueueOrderPush` and the push job refuse one;
  * - payments: refused in code and by a trigger, so no cash, QRIS or refund is ever tied to one.
  *
  * A new query that sums or counts orders for money, stock or customers takes `realOrder()`.

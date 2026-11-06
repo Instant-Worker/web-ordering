@@ -31,6 +31,7 @@ export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
 
       {order.map((category) => {
         const items = integrations.filter((integration) => integration.category === category);
+        if (items.length === 0) return null;
         return (
           <section key={category} className="site-section site-section--compact" aria-labelledby={`cat-${category}`}>
             <div className="site-container">

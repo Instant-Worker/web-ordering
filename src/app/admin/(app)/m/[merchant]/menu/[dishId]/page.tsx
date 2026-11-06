@@ -1023,7 +1023,7 @@ export default async function DishPage({
             >
               <summary>Kode kasir &amp; POS</summary>
               <p className="admin-muted">
-                Isi kalau toko memakai mesin kasir atau POS lain, misalnya ESB.
+                Isi kalau toko memakai mesin kasir atau POS lain.
                 Kodenya harus sama persis dengan kode menu di POS itu supaya
                 pesanan masuk ke menu yang benar. Boleh dikosongkan.
               </p>
