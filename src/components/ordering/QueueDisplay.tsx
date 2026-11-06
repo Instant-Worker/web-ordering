@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { motionDuration } from "@/lib/motion";
-import { QUEUE_PAGE_MS, QUEUE_POLL_MS, QUEUE_STALE_MS, newlyReady, queuePage, queueKey, type QueueColumn, type QueueEntry } from "@/lib/ordering/queue";
+import { QUEUE_PAGE_MS, QUEUE_POLL_MS, QUEUE_STALE_MS, newlyReady, queuePage, queueCardKey, queueKey, type QueueColumn, type QueueEntry } from "@/lib/ordering/queue";
 
 const COLUMNS: { id: QueueColumn; title: string; empty: string }[] = [
   { id: "preparing", title: "Sedang disiapkan", empty: "Belum ada pesanan." },
@@ -107,7 +107,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
               {list.length ? (
                 <ul ref={(node) => void (lists.current[column.id] = node)}>
                   {list.slice(view.from, view.to).map((e) => (
-                    <li key={queueKey(e)} className="queue-card" data-kind={e.kind} data-new={fresh.includes(queueKey(e)) ? "" : undefined} data-taken={e.taken ? "" : undefined}>
+                    <li key={queueCardKey(e)} className="queue-card" data-kind={e.kind} data-new={fresh.includes(queueKey(e)) ? "" : undefined} data-taken={e.taken ? "" : undefined}>
                       {e.kind === "code" ? <small>Kode</small> : null}
                       <strong aria-label={`${e.kind === "buzzer" ? "Buzzer" : "Kode"} ${e.label}${e.time ? `, pukul ${e.time}` : ""}${e.taken ? ", sudah diambil" : ""}`}>{e.label}</strong>
                       {e.time ? <small>{e.time}</small> : null}

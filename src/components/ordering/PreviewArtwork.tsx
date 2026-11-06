@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { motionV2, prefersReducedMotion } from "@/lib/motion";
+import { DefaultArt } from "./DefaultArt";
 import type { DishImage, MenuItem } from "@/types/ordering";
 
 /*
@@ -148,6 +149,7 @@ export function PreviewArtwork({
   variant = "compact",
   playAnimation = false,
   illustrativeLabel,
+  sampleLabel,
   priority = false,
   onStillLoad,
   onStillError,
@@ -159,14 +161,19 @@ export function PreviewArtwork({
   playAnimation?: boolean;
   /** Shown on generated pictures so guests can tell them from merchant photos. */
   illustrativeLabel?: string;
+  /** Alt text of the default picture on a large showing (feature, hero); the small ones are decoration. */
+  sampleLabel?: string;
   priority?: boolean;
   onStillLoad?: () => void;
   onStillError?: () => void;
 }) {
-  const still = image?.still ?? menuItem.imageSrc;
+  // A dish without its own photo, or one whose file fails to load, shows the default dish picture (ORD2-15a).
+  const [failedStill, setFailedStill] = useState<string | null>(null);
+  const own = image?.still ?? (menuItem.hasDishPhoto ? menuItem.imageSrc : "");
+  const isDefault = !own || failedStill === own;
   const animatedSrc = image ? image.animated : menuItem.animatedImageSrc;
   const durationMs = image ? image.durationMs : menuItem.images?.[0]?.durationMs;
-  const { setNode, phase, loaded, failed } = useStillAfterLoops(playAnimation && Boolean(animatedSrc), durationMs, variant === "hero");
+  const { setNode, phase, loaded, failed } = useStillAfterLoops(playAnimation && Boolean(animatedSrc) && !isDefault, durationMs, variant === "hero");
   const sizes = {
     compact: "66px",
     row: "104px",
@@ -176,18 +183,25 @@ export function PreviewArtwork({
 
   return (
     <span ref={setNode} className={`preview-artwork preview-artwork--${variant}`}>
-      <Image
-        src={still}
-        alt={variant === "hero" || variant === "feature" ? (image?.alt ?? menuItem.imageAlt) : ""}
-        fill
-        priority={priority}
-        // A photo staff just picked in Studio is a blob: URL the image optimiser cannot fetch.
-        unoptimized={still.startsWith("blob:")}
-        sizes={sizes}
-        onLoad={onStillLoad}
-        onError={onStillError}
-      />
-      {animatedSrc && phase !== "still" ? (
+      {isDefault ? (
+        <DefaultArt kind="dish" label={variant === "hero" || variant === "feature" ? sampleLabel : undefined} />
+      ) : (
+        <Image
+          src={own}
+          alt={variant === "hero" || variant === "feature" ? (image?.alt ?? menuItem.imageAlt) : ""}
+          fill
+          priority={priority}
+          // A photo staff just picked in Studio is a blob: URL the image optimiser cannot fetch.
+          unoptimized={own.startsWith("blob:")}
+          sizes={sizes}
+          onLoad={onStillLoad}
+          onError={() => {
+            setFailedStill(own);
+            onStillError?.();
+          }}
+        />
+      )}
+      {animatedSrc && !isDefault && phase !== "still" ? (
         // Fetched only once the photo is on screen; it fades in over the still and back out, so nothing jumps.
         <Image
           className="preview-artwork__motion"
@@ -201,7 +215,7 @@ export function PreviewArtwork({
           onError={failed}
         />
       ) : null}
-      {illustrativeLabel && menuItem.imageSource === "GENERATED" ? (
+      {illustrativeLabel && menuItem.imageSource === "GENERATED" && !isDefault ? (
         <span className="preview-artwork__label">{illustrativeLabel}</span>
       ) : null}
     </span>

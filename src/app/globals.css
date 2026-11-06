@@ -918,10 +918,6 @@ button.service-chip:active .service-chip__swap {
   gap: 5px;
 }
 
-.dish-row:not(.dish-row--photo) .dish-row__copy {
-  padding-right: 64px;
-}
-
 .dish-row__copy > strong {
   font-size: 0.97rem;
   line-height: 1.3;
@@ -1403,10 +1399,6 @@ button.service-chip:active .service-chip__swap {
   padding: 18px 16px 4px;
   display: grid;
   gap: 6px;
-}
-
-.item-sheet__header--plain {
-  padding: 24px 72px 4px 16px;
 }
 
 .item-sheet__header h2 {
@@ -2609,14 +2601,17 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
   background: transparent;
 }
 
-.dish-gallery__failed {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 13 / 12;
-  padding: 16px;
-  color: #5f574f;
-  font-size: 0.875rem;
-  text-align: center;
+/* The default picture (DefaultArt) fills the box of the photo it stands in for; its accent is the brand colour. */
+.default-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  --art-accent: var(--brand-primary, var(--tenant-primary, #2e5f50));
+}
+
+.preview-artwork > .default-art {
+  position: absolute;
+  inset: 0;
 }
 
 /* The photo's last moments crossfade back to its still frame. */

@@ -10,7 +10,7 @@ export { prefersReducedMotion };
  * Flies a small copy of the dish photo from the button that added it to the
  * cart bar, so guests see where the dish went. Purely decorative.
  */
-export function flyToCart(from: HTMLElement, imageSrc: string) {
+export function flyToCart(from: HTMLElement, imageSrc: string | null) {
   if (prefersReducedMotion()) return;
   const start = from.getBoundingClientRect();
   const target = document.querySelector<HTMLElement>(".cart-bar")?.getBoundingClientRect();
@@ -27,7 +27,8 @@ export function flyToCart(from: HTMLElement, imageSrc: string) {
   dot.style.height = `${size}px`;
   dot.style.left = `${startX - size / 2}px`;
   dot.style.top = `${startY - size / 2}px`;
-  dot.style.backgroundImage = `url("${imageSrc}")`;
+  // A dish without a photo flies as a dot in the brand colour (globals.css).
+  if (imageSrc) dot.style.backgroundImage = `url("${imageSrc}")`;
   document.body.appendChild(dot);
 
   const dx = endX - startX;

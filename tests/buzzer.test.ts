@@ -387,5 +387,10 @@ describe.skipIf(!testDatabaseUrl)("nomor buzzer against PostgreSQL", () => {
     expect(await shownA012()).toEqual([{ label: "A012", kind: "code", column: "preparing", taken: false }]);
     await at(new Date(NOON.getTime() - HOUR), "2026-01-03");
     expect((await shownA012()).map((x) => x.time)).toEqual(["00:00", "11:00"]);
+    // A scheduled order booked long ago counts from its release.
+    await at(new Date(NOON.getTime() - 20 * HOUR), "2026-01-04");
+    const booked = await db.selectFrom("orders").select("id").where("placed_at", "=", new Date(NOON.getTime() - 20 * HOUR)).where("order_no", "=", "A012").executeTakeFirstOrThrow();
+    await db.updateTable("orders").set({ scheduled_at: NOON, kitchen_release_at: new Date(NOON.getTime() - HOUR), kitchen_released_at: new Date(NOON.getTime() - HOUR) }).where("id", "=", booked.id).execute();
+    expect((await shownA012()).length).toBe(3);
   });
 });

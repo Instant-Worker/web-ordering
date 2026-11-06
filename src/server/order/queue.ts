@@ -20,7 +20,8 @@ export async function loadQueue(db: Kysely<DB>, merchantId: string, storeId: str
     .select(["order_no", "buzzer_number", "status", "placed_at"])
     .where("merchant_id", "=", merchantId)
     .where("store_id", "=", storeId)
-    .where("placed_at", ">=", placedSince)
+    // A scheduled order counts from its release, not from the day it was booked.
+    .where(sql<boolean>`COALESCE(kitchen_released_at, placed_at) >= ${placedSince}`)
     .where("is_test", "=", false)
     .where("kitchen_awaits_payment", "=", false)
     .where(sql<boolean>`(kitchen_release_at IS NULL OR kitchen_released_at IS NOT NULL)`)

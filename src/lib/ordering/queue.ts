@@ -38,7 +38,9 @@ export function queueEntry(order: { buzzerNumber: number | null; orderNo: string
 }
 
 /** A key that is the same for the same entry on the next poll; the screen never gets an order id, which is the guest's key to the order (ADR-041). */
-export const queueKey = (entry: QueueEntry) => `${entry.kind}:${entry.label}${entry.time ? `@${entry.time}` : ""}`;
+export const queueKey = (entry: QueueEntry) => `${entry.kind}:${entry.label}`;
+/** The key of a card in the list: two cards of one code differ by their hour. Not the entry's identity (`queueKey`), which must not change when its twin leaves. */
+export const queueCardKey = (entry: QueueEntry) => `${queueKey(entry)}${entry.time ? `@${entry.time}` : ""}`;
 
 /** Entries of the listed orders, oldest first. A code that more than one listed order carries (the daily sequence repeats) gets the hour it was placed. */
 export function queueEntries(orders: readonly { buzzerNumber: number | null; orderNo: string; status: string; placedAt: Date }[], timeZone: string): QueueEntry[] {

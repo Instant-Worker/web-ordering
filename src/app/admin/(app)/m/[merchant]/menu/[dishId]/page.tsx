@@ -579,7 +579,7 @@ function Photos({
       <h2 id="photos-title">Foto</h2>
       {photos.length === 0 ? (
         <p className="admin-muted">
-          Belum ada foto. Tamu melihat nama dan harga saja.
+          Belum ada foto. Tamu melihat gambar contoh.
         </p>
       ) : (
         <ul className="admin-photos">

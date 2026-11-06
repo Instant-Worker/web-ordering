@@ -134,7 +134,7 @@ describe("customization sheet", () => {
     expect(input("Tempe").checked).toBe(true);
   });
 
-  it("shows a photo tile for every option when all have a photo, and a letter for the one that has none", async () => {
+  it("shows a photo tile for every option when all have a photo, and the default picture for the one that has none", async () => {
     const photo = (id: string) => option(id, { images: [`/${id}.webp`] });
     await render([group("Isi", 0, 2, [photo("Bakso"), photo("Tahu")]), group("Tambah", 0, 2, [photo("Telur"), option("Mie")]), group("Polos", 0, 2, [option("Satu"), option("Dua")])]);
     const [tiles, mixed, plain] = [...host.querySelectorAll(".v2-group")];
@@ -143,17 +143,18 @@ describe("customization sheet", () => {
     expect(mixed.querySelector(".v2-tiles")).toBeNull();
     expect(mixed.querySelectorAll(".v2-media")).toHaveLength(2);
     expect(mixed.querySelectorAll("img")).toHaveLength(1);
-    expect(mixed.querySelector(".v2-media__initial")?.textContent).toBe("M");
+    expect(mixed.querySelectorAll('svg[data-default-art="option"]')).toHaveLength(1);
+    expect(mixed.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
     expect(plain.querySelector(".v2-media")).toBeNull();
     // The photo is decoration beside the name, so a reader hears the name once.
     expect(tiles.querySelector("img")?.getAttribute("alt")).toBe("");
   });
 
-  it("fills a failed photo with the letter", async () => {
+  it("shows the default option picture for a failed photo", async () => {
     await render([group("Isi", 0, 2, [option("Bakso", { images: ["/rusak.webp"] }), option("Tahu", { images: ["/tahu.webp"] })])]);
     await act(async () => host.querySelector("img")!.dispatchEvent(new Event("error")));
     expect(host.querySelectorAll("img")).toHaveLength(1);
-    expect(host.querySelector(".v2-media__initial")?.textContent).toBe("B");
+    expect(host.querySelector('svg[data-default-art="option"]')).not.toBeNull();
   });
 
   it("folds level 2 open under the picked option, draws level 3 inline and opens level 4 as a step with the way back", async () => {

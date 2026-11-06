@@ -39,6 +39,7 @@ function item(durationMs?: number): MenuItem {
     imageSrc: "/still.webp",
     animatedImageSrc: "/clip.webp",
     imageAlt: "Es Kopi",
+    hasDishPhoto: true,
     imageSource: "MERCHANT",
     images: [{ still: "/still.webp", animated: "/clip.webp", durationMs, alt: "Es Kopi" }],
   } as MenuItem;
