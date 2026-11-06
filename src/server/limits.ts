@@ -17,6 +17,7 @@ export type RateKind =
   | "otp_verify_ip"
   | "payment_check_ip"
   | "guest_feedback_ip"
+  | "guest_buzzer_ip"
   | "payment_notification_ip"
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
@@ -78,6 +79,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // A guest rates an order once, so this only stops one address flooding the form; a cafe whose
   // guests share its Wi-Fi still rates every order of a busy hour.
   if (kind === "guest_feedback_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
+  // A guest changes a buzzer number at most 3 times per order (ADR-098); this only stops one address flooding the route.
+  if (kind === "guest_buzzer_ip") return { limit: 120, windowMs: 10 * 60 * 1000 };
   // Midtrans notifications are limited per payment (the order_id in the body): a payment gets a few
   // status changes and resends, so one merchant's rush or one forged payment cannot delay another's.
   if (kind === "payment_notification_order") return { limit: 30, windowMs: 60 * 1000 };

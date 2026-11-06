@@ -361,6 +361,7 @@ function kitchenTicket(sheet: Sheet, doc: KitchenTicketDocument, opts: LayoutOpt
   reprintMark(sheet, doc.reprint);
   sheet.text(doc.queueNumber ?? doc.orderNo, { align: "center", bold: true, size: "large" });
   if (doc.queueNumber) sheet.text(doc.orderNo, { align: "center" });
+  if (doc.buzzerNumber) sheet.text(`BUZZER ${doc.buzzerNumber}`, { align: "center", bold: true, size: "tall" });
   sheet.text(doc.tableCode ? `MEJA ${doc.tableCode}` : (doc.modeName || (CHANNELS[doc.channel] ?? doc.channel)).toUpperCase(), {
     align: "center",
     bold: true,

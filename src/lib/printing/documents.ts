@@ -103,6 +103,8 @@ export interface KitchenTicketDocument {
   reprint: boolean;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number to call the guest by (ADR-098); absent on tickets queued before it existed. */
+  buzzerNumber?: number | null;
   channel: string;
   tableCode: string | null;
   customerName: string | null;

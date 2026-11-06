@@ -117,6 +117,8 @@ export function sendOrder(
     paymentChannel?: PaymentChannel;
     /** A pickup slot's instant for a scheduled takeaway order; the server checks it is still a slot. */
     scheduledFor?: string;
+    /** What the guest typed in "Nomor buzzer"; the server judges it against the store's setting (ADR-098). */
+    buzzerNumber?: string;
     voucherCode?: string | null;
     /** Answers to the channel's or order mode's form, by field id (ADR-038); the server checks them. */
     formAnswers?: Record<string, string>;
@@ -137,6 +139,7 @@ export function sendOrder(
       voucherCode: input.voucherCode ?? undefined,
       paymentChannel: input.paymentChannel,
       scheduledFor: input.scheduledFor,
+      buzzerNumber: input.buzzerNumber?.trim() || undefined,
       formAnswers: input.formAnswers,
     },
     (json) => json.order as PlacedOrder,
@@ -148,6 +151,15 @@ export function checkPayment(merchantSlug: string, orderId: string) {
   return post<PlacedOrder>(
     `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/payment`,
     {},
+    (json) => json.order as PlacedOrder,
+  );
+}
+
+/** "Ubah" on the status page: the server checks the range, the holder of the number, the status and the three changes. */
+export function changeBuzzer(merchantSlug: string, orderId: string, buzzerNumber: string) {
+  return post<PlacedOrder>(
+    `/order/${encodeURIComponent(merchantSlug)}/orders/${encodeURIComponent(orderId)}/buzzer`,
+    { buzzerNumber },
     (json) => json.order as PlacedOrder,
   );
 }

@@ -199,6 +199,8 @@ export interface OrderView {
   /** A test order from Studio's "Coba" (ADR-058): shown as UJI, never paid, can be deleted. */
   isTest?: boolean;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout (ADR-098); absent on older servers. */
+  buzzerNumber?: number | null;
   channel: Channel;
   /** Where it came from: `console`, `qr_table`, `web`, `kiosk`… */
   source?: string;

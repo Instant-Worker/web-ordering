@@ -40,6 +40,8 @@ import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
 import { getStoreChannels, type PaymentTiming } from "@/server/stores/config";
 import { BrokenFormError, loadFormFields } from "@/server/stores/forms";
 import type { PaymentChannel, PlacedOrderItem } from "@/types/ordering";
+import { BUZZER_TAKEN_MESSAGE, checkBuzzer } from "@/lib/ordering/buzzer";
+import { isBuzzerTaken, loadBuzzerRules } from "./buzzer";
 import { TABLE_UNAVAILABLE_MESSAGE, contactExempt, loadMethodOffers, paymentChannelOf, guestCheckoutRules, resolveEntry, type EntryRequest, type GuestChannel, type ResolvedEntry } from "./menu";
 import { checkPickup } from "./preorder";
 import { catalogStock, offScheduleLine, shortStock, stockNeeded } from "./sellable";
@@ -89,6 +91,7 @@ export type GuestOrderErrorCode =
   | "qty_limit"
   | "price_changed"
   | "slot_unavailable"
+  | "buzzer_taken"
   | "voucher_unavailable"
   | "test_expired"
   | "rate_limited";
@@ -119,6 +122,7 @@ const STATUS: Record<GuestOrderErrorCode, number> = {
   qty_limit: 422,
   price_changed: 409,
   slot_unavailable: 409,
+  buzzer_taken: 409,
   voucher_unavailable: 409,
   test_expired: 409,
   rate_limited: 429,
@@ -189,6 +193,8 @@ export interface GuestOrderInput {
   modeId?: string | null;
   /** The pickup slot the guest picked for a scheduled takeaway order (ADR-043); null = now. Checked against the server's slots. */
   scheduledFor: Date | null;
+  /** What the guest typed in "Nomor buzzer"; judged against the store's setting when the order is placed (ADR-098). */
+  buzzerNumber: string | null;
 }
 
 export const GUEST_LIMITS = { items: 40, qty: GUEST_MAX_QTY, optionQty: GUEST_OPTION_QTY_MAX, depth: GUEST_MAX_DEPTH, optionRowsPerItem: 60, orderRows: 400, note: GUEST_ITEM_NOTE_MAX, name: 40, phone: 20, orderNote: 200 } as const;
@@ -307,7 +313,16 @@ export function parseGuestOrderInput(body: unknown): GuestOrderInput {
     paymentChannel: optionalPaymentChannel(raw.paymentChannel),
     formAnswers: answerInput(raw.formAnswers),
     scheduledFor: optionalInstant(raw.scheduledFor),
+    buzzerNumber: optionalBuzzer(raw.buzzerNumber),
   };
+}
+
+/** Text or a number, kept as text: the range and the store's mode are judged later, with the store's setting. */
+function optionalBuzzer(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value === "number" && Number.isInteger(value)) return String(value);
+  if (typeof value !== "string" || value.length > 20) throw invalid("Nomor buzzer tidak valid.", "buzzerNumber");
+  return value;
 }
 
 function answerInput(value: unknown): Record<string, string> {
@@ -475,6 +490,8 @@ export interface PlacedGuestOrder {
   id: string;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout (ADR-098); null when the store did not ask or the guest left it blank. */
+  buzzerNumber: number | null;
   channel: string;
   tableCode: string | null;
   status: string;
@@ -507,7 +524,7 @@ export interface PlacedGuestOrder {
 }
 
 /** The orders a guest's status page serves: their own, placed on the web, at a table QR or from WhatsApp. */
-const GUEST_ORDER_SOURCES = ["web", "qr_table", "whatsapp"];
+export const GUEST_ORDER_SOURCES = ["web", "qr_table", "whatsapp"];
 
 /**
  * What the guest sees about an order: numbers, status, totals and lines. Nothing about staff or devices.
@@ -523,6 +540,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       "o.id",
       "o.order_no",
       "o.queue_number",
+      "o.buzzer_number",
       "o.channel",
       "o.scheduled_at",
       "s.timezone",
@@ -580,6 +598,7 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
     id: order.id,
     orderNo: order.order_no,
     queueNumber: order.queue_number,
+    buzzerNumber: order.buzzer_number,
     channel: order.channel,
     tableCode: order.table_code,
     status: order.status,
@@ -1052,6 +1071,20 @@ async function checkRequiredContact(db: Kysely<DB>, storeId: string, name: strin
   if (required.phone && !phone) throw invalid("Nomor HP wajib diisi.", "customerPhone");
 }
 
+/**
+ * The buzzer number to save, judged by the store's setting when the order is placed, not when the page loaded:
+ * off, or an order that never asks (table QR, WhatsApp, scheduled pickup), saves none and ignores what was sent;
+ * required refuses a blank; a typed number must be in the store's range (ADR-098).
+ */
+async function resolveBuzzerNumber(db: Kysely<DB>, merchantId: string, storeId: string, input: GuestOrderInput, asks: boolean): Promise<number | null> {
+  if (!asks) return null;
+  const rules = await loadBuzzerRules(db, merchantId, storeId);
+  if (rules.mode === "off") return null;
+  const checked = checkBuzzer(input.buzzerNumber, rules.mode, rules.max);
+  if (!checked.ok) throw invalid(checked.message, "buzzerNumber");
+  return checked.value;
+}
+
 /** Minutes a guest has to pay: the store's setting, else the merchant's (15 by default). */
 async function paymentTimeout(db: Kysely<DB>, storeId: string): Promise<number> {
   const row = await db.selectFrom("effective_store_settings").select("payment_timeout_min").where("store_id", "=", storeId).executeTakeFirst();
@@ -1482,6 +1515,7 @@ async function placeNewGuestOrder(
   // Either way a table QR was scanned, so the order stays a QR order, also without a table.
   const scannedTableQr = entry.table !== null || entry.tableQrAtCounter === true;
   if (!contactExempt(entry, input.channel) && !test) await checkRequiredContact(db, storeId, input.customerName, member?.phone ?? input.customerPhone);
+  const buzzerNumber = await resolveBuzzerNumber(db, merchant.id, storeId, input, !contactExempt(entry, input.channel) && !options.whatsapp && !schedule);
   if (!totalHolds(totals, quote, input.expectedGrandTotal)) {
     throw new GuestOrderError("price_changed", "Harga atau biaya berubah. Periksa total baru sebelum memesan.", {
       expectedGrandTotal: input.expectedGrandTotal,
@@ -1543,6 +1577,7 @@ async function placeNewGuestOrder(
           business_date: date,
           order_no: number.orderNo,
           queue_number: number.queueNumber,
+          buzzer_number: buzzerNumber,
           customer_name: input.customerName,
           customer_phone: customerPhone,
           customer_phone_origin: customerPhoneOrigin,
@@ -1648,6 +1683,8 @@ async function placeNewGuestOrder(
     if (code === "23505" && constraint === "crm_voucher_redemptions_voucher_uq") {
       throw new GuestOrderError("voucher_unavailable", VOUCHER_HELD_MESSAGE, { reason: "held" });
     }
+    // Another open order of the store holds the number (the unique index decides a race, so this holds without a pre-check).
+    if (isBuzzerTaken(error)) throw new GuestOrderError("buzzer_taken", BUZZER_TAKEN_MESSAGE, { field: "buzzerNumber" });
     // Two taps that raced past the first check: the one that lost returns the order the other saved.
     if (code === "23505" && constraint === "orders_store_id_idempotency_key_key") {
       const winner = await existingOrder(db, storeId, input.idempotencyKey);

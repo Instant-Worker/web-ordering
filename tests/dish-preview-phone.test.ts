@@ -76,3 +76,37 @@ describe("DishPhone", () => {
     expect(render(broken, "sheet")).toContain("Tidak tampil di menu");
   });
 });
+
+describe("DishPhone follows the options Studio lets be taken more than once (#526)", () => {
+  // A boiling-hot extra: picked by default and up to three times, in a group that takes three.
+  const draft: DishDraft = {
+    ...latte,
+    groups: [
+      {
+        id: "g1",
+        name: "Tambahan",
+        nameEn: null,
+        minSelect: 0,
+        maxSelect: 3,
+        options: [
+          { id: "o1", name: "Telur", nameEn: null, priceDelta: 5_000, isDefault: true, maxQty: 3, isActive: true },
+          { id: "o2", name: "Keju", nameEn: null, priceDelta: 8_000, isActive: true },
+        ],
+      },
+    ],
+  };
+
+  it("ticks the default option and draws its −/+ on the guest sheet", () => {
+    const html = render(draft, "sheet");
+    // The guest page's own sheet, not a lookalike: the same buttons it draws (#525).
+    expect(html).toContain('aria-label="Kurangi Telur"');
+    expect(html).toContain('aria-label="Tambah Telur"');
+    expect(html).toContain("Bisa sampai 3×");
+  });
+
+  it("leaves an option taken once as before: a plain pick, no −/+", () => {
+    const html = render(draft, "sheet");
+    expect(html).not.toContain('aria-label="Kurangi Keju"');
+    expect(html).not.toContain('aria-label="Tambah Keju"');
+  });
+});
