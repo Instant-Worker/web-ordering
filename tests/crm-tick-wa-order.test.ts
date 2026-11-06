@@ -8,7 +8,7 @@ vi.mock("@/server/crm-bridge", () => ({ runCrmTick: m.runCrmTick }));
 vi.mock("@/server/crm-bridge/cron", () => ({ cronAuthorized: () => true }));
 vi.mock("@/server/crm/messaging", () => ({ configuredSender: () => ({}) }));
 vi.mock("@/server/db/client", () => ({ getDb: () => ({}) }));
-vi.mock("@/server/order/wa/interpreter", () => ({ interpreterFor: () => null }));
+vi.mock("@/server/ai/order-agent", () => ({ getOrderInterpreter: () => null }));
 vi.mock("@/server/order/wa/queue", () => ({ runWaOrderQueue: m.runWaOrderQueue, pruneWaOrderMessages: m.prune }));
 vi.mock("@/server/telemetry/posthog", () => ({
   captureServerError: vi.fn(),

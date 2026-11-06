@@ -12,7 +12,7 @@ import { KEYWORDS, classify, duplicateWords, isOrderCommand } from "@/server/wha
 
 vi.mock("server-only", () => ({}));
 const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router");
-const { exactInterpreter, interpreterFor } = await import("@/server/order/wa/interpreter");
+const { exactInterpreter } = await import("@/server/order/wa/interpreter");
 const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/wa/queue");
 const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
 const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
@@ -115,12 +115,6 @@ describe("the words of the conversation", () => {
     expect(parseChannel("di sini", true)).toEqual({ channel: "dine_in", rest: "" });
     expect(parseChannel("saya di sini mau pesan 1 roti", true).channel).toBe("dine_in");
     expect(parseChannel("makan sini, 1 roti")).toEqual({ channel: "dine_in", rest: "1 roti" });
-  });
-
-  it("starts the exact reader only outside production, and only when asked", () => {
-    expect(interpreterFor({})).toBeNull();
-    expect(interpreterFor({ WA_ORDER_INTERPRETER: "exact", NODE_ENV: "production" })).toBeNull();
-    expect(interpreterFor({ WA_ORDER_INTERPRETER: "exact", NODE_ENV: "development" })).toBe(exactInterpreter);
   });
 });
 

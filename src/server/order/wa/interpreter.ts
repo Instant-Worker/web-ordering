@@ -1,5 +1,4 @@
 import type { Catalog } from "@/server/counter/catalog";
-import { getOrderInterpreter } from "@/server/ai/order-agent";
 import type { GuestItemInput } from "../place";
 
 /*
@@ -7,7 +6,7 @@ import type { GuestItemInput } from "../place";
  * the branch's menu and quantities; the server then checks them as it checks the web cart (`applyWaLines`), so a
  * reader can be wrong but never decides a price, a stock or an option rule. Part c adds the one that calls a
  * model. Here is the contract and `exactInterpreter`, which understands only "2x Nama Menu pilihan, ..." with
- * the menu's own names: for development and tests, never switched on in production (`interpreterFor`).
+ * the menu's own names: for tests only; the server reads with `getOrderInterpreter` (`@/server/ai/order-agent`).
  */
 
 /** What a guest's message is when it is not an order: the conversation answers each from a fixed text, never from the model's words. */
@@ -101,14 +100,3 @@ export const exactInterpreter: Interpreter = async (text, { catalog }) => {
   }
   return lines.length ? { kind: "order", lines, mode: add ? "add" : "replace" } : { kind: "unclear" };
 };
-
-/**
- * The reader for this server. `WA_ORDER_INTERPRETER=exact` turns the exact one on outside production, so a
- * developer can talk to the conversation. Otherwise the model reader, when `AI_ORDER_MODEL` and the API key are
- * set; production sets neither until the owner decides. With none, free text is answered as "chat ordering is not
- * available" and the guest is pointed to the menu and to staff.
- */
-export function interpreterFor(env: Record<string, string | undefined>): Interpreter | null {
-  if (env.WA_ORDER_INTERPRETER === "exact" && env.NODE_ENV !== "production") return exactInterpreter;
-  return getOrderInterpreter(env);
-}
