@@ -9,6 +9,8 @@ export interface UnsubscribeFormState {
   subscribed?: boolean;
   canUndo?: boolean;
   blocked?: EmailBlock;
+  /** What the guest just pressed, so the page can say "Sudah berhenti" instead of describing a state it did not change. */
+  answered?: "withdraw" | "undo";
   error?: string;
 }
 
@@ -18,5 +20,5 @@ export async function answerUnsubscribe(token: string, _prev: UnsubscribeFormSta
   const action = formData.get("answer") === "undo" ? "undo" : "withdraw";
   const state = await changeConsentByToken(crmDb(getDb()), token, action, "page", new Date());
   if (!state) return { error: "Tautan ini tidak berlaku. Buka lagi dari email terbaru." };
-  return { subscribed: state.subscribed, canUndo: state.canUndo, blocked: state.blocked };
+  return { subscribed: state.subscribed, canUndo: state.canUndo, blocked: state.blocked, answered: action };
 }
