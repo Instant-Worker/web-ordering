@@ -76,7 +76,6 @@ Scheduled work uses a `system:<job>` id (`system:crm`, `system:pos`). Failed Stu
 | `order.category_jumped` | `category_id` | A category chip is tapped. |
 | `order.service_mode_changed` | `from`, `to` | Dine-in and takeaway are switched. |
 | `order.language_changed` | `from`, `to` | The ID/EN toggle is used. |
-| `order.motion_toggled` | `paused` | Animated dish photos are paused or played. |
 | `order.checkout_started` | `line_count`, `item_count`, `subtotal_rupiah` | The guest moves from cart to checkout. |
 | `order.payment_channel_selected` | `channel` | A payment method is picked. |
 | `order.payment_opened` | `channel`, `total_rupiah`, `demo` | The demo payment sheet opens (`demo: true`), or the order was saved and the Midtrans payment page is being opened (`demo: false`). |
@@ -168,10 +167,11 @@ Studio form actions, each sent as `studio.<action>`:
 - promotions: `promotion_created`, `promotion_updated`, `promotion_active_changed`
 - brand: `brand_saved`, `brand_image_saved`, `store_cover_saved`, `brand_created`, `brand_deleted`, `store_brands_saved`
 - receipt: `receipt_template_saved`, `receipt_image_uploaded`
-- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `role_created`, `role_updated`, `role_deleted`
+- staff and roles: `staff_invited`, `staff_invite_renewed`, `staff_invite_revoked`, `staff_member_updated`, `staff_member_active_changed`, `staff_pin_set`, `staff_pin_cleared`, `pos_followup_done` ("Ubah di POS" ticked, #158), `order_buzzer_changed` (staff set, changed or released a buzzer number, ORD2-13a), `role_created`, `role_updated`, `role_deleted`
 - reports: `shift_anomaly_labeled`, `shift_anomalies_recomputed`, `shift_anomaly_thresholds_saved`, `shift_anomaly_thresholds_reset`
 - reconciliation: `recon_explained`, `recon_explained_undone`
 - daily summary: `owner_summary_saved`, `owner_summary_recipient_added`, `owner_summary_consent_resent`, `owner_summary_recipient_removed`, `owner_summary_sample_sent`
+- order by WhatsApp settings: `wa_order_saved`, `wa_order_staff_added`, `wa_order_staff_removed`, `wa_order_handed_back`, `wa_number_requested`, `wa_number_cancelled`
 
 Every form action runs through the page's `run` helper, which records saved, denied and rejected outcomes. A new action must be given a name in `STUDIO_ACTIONS`; a test checks that every name is used and every `run` call has one.
 
@@ -187,6 +187,7 @@ Changes made on the CRM pages in Studio, each sent as `crm.<action>` with `merch
 - `offer_rule_saved`, `offer_rule_toggled`, `offer_rule_deleted`
 - `feedback_settings_saved` (guest feedback switch and public review link, ADR-041)
 - `review_invite_settings_saved` (Ulasan Google card: switch, who is invited, review link per branch; #406, ADR-094)
+- `review_invite_tested` (#878: "Kirim tes ke nomor uji" on the Ulasan Google card sent the invite to the Owner's own WhatsApp; no number in the event)
 - `win_campaign_saved` (a self-order prize campaign, ADR-048)
 - `starter_pack_applied`, `starter_pack_undone` ("Pakai pengaturan yang disarankan" and its "Batalkan", #400)
 - `points_reward_added` ("Tambah hadiah" on Poin & hadiah: a free item for points, #558)

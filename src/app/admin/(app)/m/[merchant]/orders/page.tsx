@@ -165,6 +165,7 @@ export default async function OrdersPage({
                           {shortLocal(o.placedLocal)}
                           {showStore && ` · ${o.storeName}`}
                           {o.tableCode && ` · Meja ${o.tableCode}`}
+                          {o.buzzerNumber !== null && ` · Buzzer ${o.buzzerNumber}`}
                         </small>
                       </Link>
                     </td>

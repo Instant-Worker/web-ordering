@@ -53,7 +53,7 @@ import { waRepliesOn } from "@/server/whatsapp/inbound/settings";
 import { AutomationMessages, CampaignChannels } from "../_ui/AutomationMessages";
 import { emailPromoPaused } from "@/server/crm/email-pause";
 import { POINTS_ONLY_TRIGGERS, listAutomationSwitches } from "@/server/crm/automation-switches";
-import { CHANNEL_NAME, SHARED_NUMBER_NOTE, bothResultLine, campaignMeterRows, campaignStatus, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
+import { CHANNEL_NAME, SHARED_NUMBER_NOTE, bothResultLine, campaignMeterRows, campaignStatus, promoSenderReady, type CampaignMeterKey, type PromoGate } from "../_lib/campaign-status";
 import { emailSendHours, promoGate, type EmailHoursView } from "@/server/crm/wa-sender-state";
 import { numberView } from "@/server/whatsapp/choose-sender";
 import { TemplateEditor } from "../_ui/TemplateEditor";
@@ -451,7 +451,7 @@ export default async function MessagesPage({ params }: { params: Promise<{ merch
             canAct={canSend}
           />
         ) : (
-          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={c.both ? modes.whatsapp !== "off" || modes.email !== "off" : modes[c.channel] !== "off"} gate={gate} emailHours={emailHours} via={numbers.via} index={i} />)
+          campaigns.map((c, i) => <CampaignRow key={c.id} slug={slug} campaign={c} report={reports.get(c.id) ?? null} canSend={canSend} showResults={!storeScope} senderReady={promoSenderReady(c, modes, numbers.via)} gate={gate} emailHours={emailHours} via={numbers.via} index={i} />)
         )}
       </section>
 

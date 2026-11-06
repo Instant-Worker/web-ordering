@@ -15,6 +15,8 @@ export interface OrderRow {
   id: string;
   orderNo: string;
   queueNumber: string | null;
+  /** The pager number the guest typed at checkout, or staff set (ADR-098). */
+  buzzerNumber: number | null;
   storeName: string;
   businessDate: string;
   /** Store-local time the order was placed, "YYYY-MM-DD HH:MM". */
@@ -60,7 +62,11 @@ function orderListWhere(scope: ReportScope, filter: OrderFilter): RawBuilder<Sql
   if (filter.status) parts.push(sql`o.status = ${filter.status}`);
   if (filter.paymentStatus) parts.push(sql`o.payment_status = ${filter.paymentStatus}`);
   if (filter.paymentMethod) parts.push(sql`EXISTS (SELECT 1 ${PAID_PAYMENTS} AND pm.code = ${filter.paymentMethod})`);
-  if (filter.q) parts.push(sql`o.order_no ILIKE ${containsPattern(filter.q)} ESCAPE '\\'`);
+  // "No. pesanan atau buzzer": digits also find the open or finished order that carries that buzzer number.
+  if (filter.q) {
+    const byBuzzer = /^\d{1,4}$/.test(filter.q) ? sql` OR o.buzzer_number = ${Number(filter.q)}` : sql``;
+    parts.push(sql`(o.order_no ILIKE ${containsPattern(filter.q)} ESCAPE '\\'${byBuzzer})`);
+  }
   return sql<SqlBool>`(${sql.join(parts, sql` AND `)})`;
 }
 
@@ -73,6 +79,7 @@ function orderRows(db: Kysely<DB>, scope: ReportScope, filter: OrderFilter) {
       "o.id",
       "o.order_no",
       "o.queue_number",
+      "o.buzzer_number",
       "s.name as store_name",
       sql<string>`o.business_date::text`.as("business_date"),
       sql<string>`to_char(o.placed_at AT TIME ZONE s.timezone, 'YYYY-MM-DD HH24:MI')`.as("placed_local"),
@@ -101,6 +108,7 @@ function toOrderRow(row: RawRow): OrderRow {
     id: row.id,
     orderNo: row.order_no,
     queueNumber: row.queue_number,
+    buzzerNumber: row.buzzer_number,
     storeName: row.store_name,
     businessDate: row.business_date,
     placedLocal: row.placed_local,
@@ -240,6 +248,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
       .innerJoin("users as u", "u.id", "m.user_id")
       .innerJoin("ordering_devices as d", "d.id", "cne.device_id")
       .select([
+        "cne.seq",
         "cne.source",
         "cne.phone_masked",
         "cne.previous_phone_masked",
@@ -268,6 +277,7 @@ export async function getStudioOrder(db: Kysely<DB>, scope: ReportScope, orderId
     /** Voided past the 2-minute window although the kitchen never showed it had it ("Lewat 2 menit"). */
     voidedAfterWindow: [...new Set(afterKitchen.filter((v) => !v.in_kitchen).map((v) => v.order_item_id))],
     numberEvents: numberEvents.map((e) => ({
+      seq: String(e.seq),
       source: e.source,
       phoneMasked: e.phone_masked,
       previousPhoneMasked: e.previous_phone_masked,

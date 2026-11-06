@@ -5,6 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
+import { BUZZER_HARD_MAX } from "@/lib/ordering/buzzer";
 import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 /**
@@ -104,11 +105,14 @@ export const SETTING_KEYS = [
   "queue_prefix",
   "queue_start",
   "queue_reset",
+  "buzzer_mode",
+  "buzzer_max",
   "receipt_channel",
   "receipt_footer",
   "notify_sound",
   "guest_landing",
   "back_url",
+  "order_ui_version",
   "print_takeaway_receipt",
   "print_shift_sales",
   "print_table_checker",
@@ -152,10 +156,11 @@ export const SETTING_FIELDS: readonly SettingField[] = [
   {
     key: "max_modifier_depth",
     label: "Tingkat pilihan maksimal",
-    // Not capped at GUEST_MAX_DEPTH: Counter sells every level the merchant sets; only the guest page stops there (#364).
-    help: `Berapa tingkat pilihan di dalam pilihan. Kasir mengikuti angka ini; halaman tamu menampilkan paling banyak ${GUEST_MAX_DEPTH} tingkat. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
+    // Capped at what a guest can order (ORD-13, PM C2.2): a deeper level would be saved and then silently not shown.
+    // A saved number above the cap (the column allows 10) stays until changed, and the form says so (overMaxHint).
+    help: `Berapa tingkat pilihan di dalam pilihan, paling banyak ${GUEST_MAX_DEPTH}. Kasir dan halaman tamu mengikuti angka ini. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
     group: "menu",
-    kind: { type: "int", min: 1, max: 10, unit: "tingkat" },
+    kind: { type: "int", min: 1, max: GUEST_MAX_DEPTH, unit: "tingkat" },
     merchantOnly: true,
   },
   { key: "allow_guest", label: "Tamu boleh memesan tanpa akun", group: "customer", kind: yes },
@@ -260,6 +265,27 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     },
   },
   {
+    key: "buzzer_mode",
+    label: "Nomor buzzer",
+    help: "Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer. Pesanan dari QR meja tidak ditanya, begitu juga pesanan terjadwal. Satu nomor hanya untuk satu pesanan yang belum selesai.",
+    group: "numbering",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "off", label: "Mati" },
+        { value: "required", label: "Wajib diisi tamu" },
+        { value: "optional", label: "Boleh dikosongkan" },
+      ],
+    },
+  },
+  {
+    key: "buzzer_max",
+    label: "Nomor buzzer tertinggi",
+    help: `Tamu mengisi angka 1 sampai nomor ini. Samakan dengan jumlah buzzer di toko. Paling tinggi ${BUZZER_HARD_MAX}.`,
+    group: "numbering",
+    kind: { type: "int", min: 1, max: BUZZER_HARD_MAX },
+  },
+  {
     key: "receipt_channel",
     label: "Kirim struk digital lewat",
     group: "receipt",
@@ -289,6 +315,22 @@ export const SETTING_FIELDS: readonly SettingField[] = [
         { value: "welcome", label: "Halaman sambutan dulu" },
       ],
     },
+  },
+  {
+    key: "order_ui_version",
+    label: "Tampilan Servana Order",
+    help: "Classic adalah tampilan sekarang. V2 adalah tampilan baru (ORD2-12); satu merchant memakai satu tampilan untuk semua tokonya.",
+    group: "guest_page",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "classic", label: "Classic (tampilan sekarang)" },
+        { value: "v2", label: "V2 (tampilan baru)" },
+      ],
+    },
+    merchantOnly: true,
+    // No role holds this code (it is not in `permissions`); hasPermission passes it for a platform admin only.
+    permission: { code: "platform.admin", name: "Admin platform Servana" },
   },
   {
     key: "back_url",

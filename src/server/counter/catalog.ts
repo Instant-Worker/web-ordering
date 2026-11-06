@@ -240,8 +240,13 @@ export function dishPrice(dish: CatalogDish, channel: string): number {
   return dish.channelPrices.get(channel)?.price ?? dish.basePrice;
 }
 
+/** Out of stock: tracked, set to sell out by itself, and none on hand (a tracked dish with no stock row counts as none). */
+export function stockSoldOut(stock: { trackStock: boolean; autoSoldOut: boolean; qtyOnHand: number | null }): boolean {
+  return stock.trackStock && stock.autoSoldOut && (stock.qtyOnHand ?? 0) <= 0;
+}
+
 export function isSoldOut(dish: CatalogDish): boolean {
-  return dish.trackStock && dish.autoSoldOut && (dish.qtyOnHand ?? 0) <= 0;
+  return stockSoldOut(dish);
 }
 
 /** Whether the till lists the item: active, and sold at this store (#421). */

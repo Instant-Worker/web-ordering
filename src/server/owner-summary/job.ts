@@ -74,7 +74,7 @@ async function buildDueSummaries(db: Kysely<DB>, now: Date, env: Env): Promise<n
         .where(sql<boolean>`business_date = ${date}::date`)
         .executeTakeFirst();
       if (exists) continue;
-      const content = buildSummary(await loadSummaryFacts(db, setting.merchant_id, date, studioBaseUrl(env)));
+      const content = buildSummary(await loadSummaryFacts(db, setting.merchant_id, date, studioBaseUrl(env), now));
       if (await saveAndQueue(db, setting.merchant_id, date, content, now)) built++;
     } catch (error) {
       // One merchant's broken data never stops the others' summaries.

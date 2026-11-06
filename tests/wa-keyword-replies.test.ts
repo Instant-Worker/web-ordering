@@ -54,7 +54,8 @@ describe("the words a guest can send", () => {
 
   it("exempts only the BERHENTI family from the rate and from the switch", () => {
     expect(KEYWORDS.filter((e) => e.exemptFromLimit).map((e) => e.id)).toEqual(["stop", "stop_all"]);
-    expect(KEYWORDS.filter((e) => !e.needsSwitch).map((e) => e.id)).toEqual(["stop", "stop_all"]);
+    // The order commands (ADR-090) have the merchant's own order switch, which the conversation reads, not CRM's.
+    expect(KEYWORDS.filter((e) => !e.needsSwitch && e.handler !== "order").map((e) => e.id)).toEqual(["stop", "stop_all"]);
   });
 });
 

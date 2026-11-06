@@ -1,3 +1,4 @@
+import { stockSoldOut } from "@/server/counter/catalog";
 import "server-only";
 import { webReceiptsFollowSetting } from "@/server/receipts/due";
 import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
@@ -10,7 +11,7 @@ import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu
 import { loadMenuTags } from "@/server/menu/tags";
 import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
-import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
+import { loadGuestLayout, pickLanding, type GuestLanding, type OrderUiVersion } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
@@ -21,6 +22,7 @@ import { localClock, rangesContain, type HoursRange } from "@/server/stores/hour
 import { offeredMethodCodes } from "@/lib/stores/method-order";
 import { dineInModeOf, guestTiming, isPaymentTiming } from "@/lib/stores/channel-rules";
 import { storesTakingCounterMoney } from "@/server/payments/counter-cash";
+import { loadBuzzerRules } from "@/server/order/buzzer";
 import type {
   AmountRange,
   GuestPayment,
@@ -58,6 +60,8 @@ export interface OrderPage {
   needsStoreChoice: boolean;
   /** Whether this link opens the welcome page first; always "menu" for a table QR. */
   landing: GuestLanding;
+  /** The guest UI this merchant runs; read once here so every page of a session shares it (ORD2-12). */
+  uiVersion: OrderUiVersion;
   /** Server only: the brand this page wears and the theme from settings under it, so a page reads neither twice (ADR-049). */
   look: { brand: Brand | null; baseTheme: TenantTheme };
   /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
@@ -209,6 +213,9 @@ async function staleLink(db: Kysely<DB>, merchantId: string) {
  * opens that store with the channels that need no table. The plain link (or a QR that was rotated or
  * switched off, or a picked store that closed) opens the merchant's first store the same way.
  */
+/** Same as PHOTOS_PER_DISH in menu/photo.ts, which is not imported here because it pulls in sharp. */
+const GALLERY_MAX_IMAGES = 6;
+
 export async function resolveEntry(db: Kysely<DB>, merchantId: string, request: EntryRequest): Promise<ResolvedEntry | null> {
   const stores = db
     .selectFrom("stores as s")
@@ -519,18 +526,31 @@ export async function loadMenuSnapshot(
 
   const [modifiers, photos, labels] = dishIds.length
     ? await Promise.all([
-        loadModifierRows(db, merchantId, dishIds, { storeId, channel }),
+        loadModifierRows(db, merchantId, dishIds, { storeId, channel }, { images: true }),
         db
-          .selectFrom("dish_images")
-          .select(["dish_id", "url", "alt", "is_animated", "still_url"])
-          .where("dish_id", "in", dishIds)
-          .where("is_primary", "=", true)
+          .selectFrom("dish_images as i")
+          .innerJoin("dishes as d", "d.id", "i.dish_id")
+          .select(["i.dish_id", "i.url", "i.alt", "i.is_animated", "i.still_url", "i.is_primary", "i.duration_ms"])
+          .where("d.merchant_id", "=", merchantId)
+          .where("i.dish_id", "in", dishIds)
+          .orderBy("i.dish_id")
+          .orderBy("i.sort_order")
+          .orderBy("i.id")
           .execute(),
         loadMenuTags(db, merchantId, dishIds),
       ])
     : [NO_MODIFIERS, [], { tags: [], byDish: new Map<string, string[]>() }];
 
-  const photoByDish = new Map(photos.map((photo) => [photo.dish_id, photo]));
+  // Cover first (the primary photo, whatever its sort_order), then the rest by sort_order (ORD2-12b).
+  const photosByDish = new Map<string, typeof photos>();
+  for (const photo of photos) photosByDish.set(photo.dish_id, [...(photosByDish.get(photo.dish_id) ?? []), photo]);
+  const photoByDish = new Map<string, (typeof photos)[number]>();
+  for (const [dishId, list] of photosByDish) {
+    const cover = list.find((photo) => photo.is_primary);
+    if (!cover) continue;
+    photoByDish.set(dishId, cover);
+    photosByDish.set(dishId, [cover, ...list.filter((photo) => photo !== cover)].slice(0, GALLERY_MAX_IMAGES));
+  }
   // Every category a dish is in, as checkout matches promo targets, not only the one it is shown under.
   const categoriesOf = new Map<string, string[]>();
   for (const row of dishRows) categoriesOf.set(row.id, [...(categoriesOf.get(row.id) ?? []), row.categoryId]);
@@ -549,7 +569,7 @@ export async function loadMenuSnapshot(
     // Every level the guest may send (#364). A required choice with too few options left, at any level,
     // cannot be completed, so the dish cannot be ordered.
     const { groups: modifierGroups, complete: choicesComplete } = buildModifierTree(row.id, modifiers, modifiers.maxDepth);
-    const soldOut = row.track_stock && (row.auto_sold_out ?? true) && Number(row.qty_on_hand ?? 0) <= 0;
+    const soldOut = stockSoldOut({ trackStock: row.track_stock, autoSoldOut: row.auto_sold_out ?? true, qtyOnHand: row.qty_on_hand === null ? null : Number(row.qty_on_hand) });
     const available = row.is_available !== false && !soldOut && choicesComplete && onSchedule(schedules.dishes.get(row.id));
     if (!available && hideSoldOut) continue;
 
@@ -570,6 +590,12 @@ export async function loadMenuSnapshot(
       artworkTone: tones[categories.length % tones.length],
       imageSrc: photo ? (photo.is_animated && photo.still_url ? photo.still_url : photo.url) : "",
       animatedImageSrc: photo?.is_animated ? photo.url : undefined,
+      images: photosByDish.get(row.id)?.map((image) => ({
+        still: image.is_animated && image.still_url ? image.still_url : image.url,
+        animated: image.is_animated ? image.url : undefined,
+        durationMs: image.is_animated ? (image.duration_ms ?? undefined) : undefined,
+        alt: image.alt || row.name,
+      })),
       imageAlt: photo?.alt || row.name,
       imageSource: "MERCHANT",
       hasDishPhoto: Boolean(photo),
@@ -691,7 +717,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     loadLivePromotions(db, merchant.id),
   ]);
   const needsStoreChoice = request.kind === "none" && entry.canSwitchStore;
-  const [menuList, payment, storeState, brand, store, channelRows, layout, contact] = await Promise.all([
+  const [menuList, payment, storeState, brand, store, channelRows, layout, contact, buzzer] = await Promise.all([
     Promise.all(menuChannels.map((channel) => loadMenuSnapshot(db, merchant.id, entry.storeId, channel, now, promotions))),
     // The same rule as placement and the Studio checks: with the gateway on, only what it can take (as
     // placement filters); without it the guest pays at the counter and no online channel is offered.
@@ -708,6 +734,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     // Before a store is picked, the merchant's own layout applies.
     loadGuestLayout(db, merchant.id, needsStoreChoice ? null : entry.storeId),
     guestCheckoutRules(db, entry.storeId),
+    loadBuzzerRules(db, merchant.id, entry.storeId),
   ]);
   const menus: Partial<Record<ServiceMode, MenuSnapshot>> = {};
   menuChannels.forEach((channel, index) => {
@@ -789,6 +816,10 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
       // from a table QR at a counter dine-in store (#139).
       contact: { nameRequired: contact.name, phoneRequired: contact.phone },
       contactExemptModes: modes.contactExemptModes,
+      // "Nomor buzzer" (ADR-098): asked on the modes that are not exempt; placement judges the setting again.
+      ...(buzzer.mode === "off" ? {} : { buzzer: { mode: buzzer.mode, max: buzzer.max } }),
+      // The range even when the switch is off, so the status page of an older order checks a changed number against it.
+      buzzerMax: buzzer.max,
       // Public by design: the client key and script identify the account but cannot move money.
       onlinePayment: gateway ? { provider: gateway.provider, clientKey: gateway.clientKey, scriptUrl: gateway.scriptUrl } : undefined,
       backUrl: layout.backUrl,
@@ -826,6 +857,7 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     ordering,
     needsStoreChoice,
     landing: pickLanding({ request, viaPicker: false, landing: layout.landing }),
+    uiVersion: layout.uiVersion,
     look: { brand, baseTheme },
     staleChoice: entry.staleChoice === true,
     staleTable: entry.staleTable === true,

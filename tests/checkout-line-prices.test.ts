@@ -5,7 +5,7 @@ import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 import type { CartLine } from "@/types/ordering";
 
-vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => ({ copy: getOrderingCopy("id"), locale: "id" }) }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => ({ copy: getOrderingCopy("id"), locale: "id" }) }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => {} }) }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => {} }));
 

@@ -7,6 +7,19 @@ import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 
 export const SELECTION_LIMIT = 50;
 
+/**
+ * How many units a guest can pick from these options: each option up to its `maxQty` (once when absent),
+ * at most `GUEST_OPTION_QTY_MAX`. A group's minimum is met when this reaches it, as the server counts units.
+ */
+export const pickCapacity = (options: readonly { maxQty?: number }[]): number =>
+  options.reduce((sum, option) => sum + Math.min(option.maxQty ?? 1, GUEST_OPTION_QTY_MAX), 0);
+
+/** The option row's "bisa sampai N×": what a guest can take (at most `GUEST_OPTION_QTY_MAX`), so a stored 50 reads 10. Null for once. */
+export const takeUpToLabel = (maxQty: number): string | null => {
+  const guestMax = Math.min(maxQty, GUEST_OPTION_QTY_MAX);
+  return guestMax > 1 ? `bisa sampai ${guestMax}×` : null;
+};
+
 export interface SelectionRule {
   /** The guest cannot add the dish without choosing. */
   required: boolean;
@@ -82,7 +95,7 @@ export interface PricedGroup {
   minSelect: number;
   maxSelect: number;
   /** `maxQty` is how many times one portion may take the option; absent means once (#447). */
-  options: { priceDelta: number; maxQty?: number }[];
+  options: { priceDelta: number; maxQty?: number; /** A switched-off option never reaches the guest; absent counts as on. */ isActive?: boolean }[];
 }
 
 /**
@@ -96,7 +109,7 @@ export function priceRange(basePrice: number, groups: readonly PricedGroup[]): {
   let min = basePrice;
   let max = basePrice;
   for (const group of groups) {
-    const deltas = group.options.flatMap((o) => Array.from({ length: Math.min(GUEST_OPTION_QTY_MAX, Math.max(1, o.maxQty ?? 1)) }, () => o.priceDelta));
+    const deltas = group.options.filter((o) => o.isActive !== false).flatMap((o) => Array.from({ length: Math.min(GUEST_OPTION_QTY_MAX, Math.max(1, o.maxQty ?? 1)) }, () => o.priceDelta));
     const take = Math.min(group.maxSelect, deltas.length);
     const must = Math.min(group.minSelect, take);
     const low = [...deltas].sort((a, b) => a - b);

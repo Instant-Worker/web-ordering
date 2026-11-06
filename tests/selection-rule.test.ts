@@ -99,6 +99,22 @@ describe("guest price range", () => {
     expect(priceRange(10_000, [required])).toEqual({ min: 12_000, max: 15_000 });
   });
 
+  // #526: a switched-off option never reaches the guest, so the Studio price range leaves it out.
+  it("ignores a switched-off option when pricing the guest range (#526)", () => {
+    // A discount nobody can pick must not lower the low end.
+    const off = [{ minSelect: 0, maxSelect: 1, options: [{ priceDelta: -3_000, maxQty: 1, isActive: false }] }];
+    expect(priceRange(20_000, off)).toEqual({ min: 20_000, max: 20_000 });
+    // The dearest switched-off extra is out; the one a guest can pick is still counted.
+    const mixed = [{ minSelect: 0, maxSelect: 2, options: [{ priceDelta: 5_000, maxQty: 2, isActive: false }, { priceDelta: 1_000, maxQty: 1, isActive: true }] }];
+    expect(priceRange(20_000, mixed)).toEqual({ min: 20_000, max: 21_000 });
+  });
+
+  it("leaves an option with no isActive in the range, as before (#526)", () => {
+    // Nothing else changes: an option that says nothing about being switched off still counts.
+    const plain = [{ minSelect: 0, maxSelect: 2, options: [{ priceDelta: 5_000, maxQty: 1 }, { priceDelta: 1_500, maxQty: 1 }] }];
+    expect(priceRange(20_000, plain)).toEqual({ min: 20_000, max: 26_500 });
+  });
+
   it("does not ask for more picks than a group has options", () => {
     const short = { minSelect: 3, maxSelect: 3, options: [{ priceDelta: 2_000 }] };
     expect(priceRange(10_000, [short])).toEqual({ min: 12_000, max: 12_000 });

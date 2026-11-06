@@ -11,7 +11,7 @@ export interface ReceiptDetail {
   /** The sender name ({{cabang}}). */
   branch: string;
   /** Top-level dishes have depth 0; a customization under one has depth 1 and is shown under it. */
-  lines: { name: string; qty: number; lineTotal: number; depth: number }[];
+  lines: { name: string; qty: number; lineTotal: number; depth: number; /** A table bill's "Pesanan 2 (A-013)" line: no quantity, no amount. */ heading?: boolean }[];
   subtotal: number;
   discount: number;
   /** Service charge, tax and the like, as the order carries them. */
@@ -36,7 +36,9 @@ export function receiptDetailError(detail: ReceiptDetail): string | null {
     return "Tautan struk harus https.";
   }
   if (!Number.isInteger(detail.total) || detail.total < 0) return "Struk tanpa total.";
-  if (!detail.lines.length) return "Struk tanpa item.";
+  if (!detail.lines.some((l) => !l.heading)) return "Struk tanpa item.";
+  const fees = (detail.fees ?? []).reduce((sum, f) => sum + f.amount, 0);
+  if ([detail.subtotal, detail.discount, fees].every(Number.isInteger) && detail.subtotal - detail.discount + fees !== detail.total) return "Jumlah struk tidak cocok: subtotal, diskon, biaya, dan total harus sama.";
   for (const n of [detail.subtotal, detail.discount, ...detail.lines.map((l) => l.lineTotal), ...(detail.fees ?? []).map((f) => f.amount)]) {
     if (!Number.isInteger(n)) return "Jumlah struk harus rupiah bulat.";
   }
@@ -64,7 +66,7 @@ export function receiptTotals(detail: ReceiptDetail): { label: string; value: st
 
 /** The plain-text part of the detail. */
 export function receiptDetailText(detail: ReceiptDetail): string {
-  const lines = detail.lines.map((l) => (l.depth > 0 ? `   + ${l.name}${l.lineTotal ? ` ${formatIdr(l.lineTotal)}` : ""}` : `${l.qty} x ${l.name}  ${formatIdr(l.lineTotal)}`));
+  const lines = detail.lines.map((l) => (l.heading ? `\n${l.name}` : l.depth > 0 ? `   + ${l.name}${l.lineTotal ? ` ${formatIdr(l.lineTotal)}` : ""}` : `${l.qty} x ${l.name}  ${formatIdr(l.lineTotal)}`));
   const totals = receiptTotals(detail).map((t) => `${t.label}: ${t.value}`);
   return [receiptHeading(detail), ...receiptMeta(detail), "", ...lines, "", ...totals, "", `Lihat struk: ${detail.link}`].join("\n");
 }

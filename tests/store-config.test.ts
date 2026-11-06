@@ -17,7 +17,7 @@ import {
   type SettingValues,
 } from "@/server/settings/fields";
 import { hoursProblem, localClock, openState } from "@/server/stores/hours";
-import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 vi.mock("server-only", () => ({}));
 
@@ -47,6 +47,10 @@ describe("setting fields", () => {
     // "Jumlah maksimal per item" stops at the guest bound, so a store limit is never shadowed by it (Hermes on #220).
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY))).toEqual({ ok: true, value: GUEST_MAX_QTY });
     expect(parseSetting(field("max_qty_per_item"), String(GUEST_MAX_QTY + 1)).ok).toBe(false);
+    // "Tingkat pilihan maksimal" stops at what a guest can order, so a level is never saved and then not shown (ORD-13, PM C2.2).
+    expect(parseSetting(field("max_modifier_depth"), String(GUEST_MAX_DEPTH))).toEqual({ ok: true, value: GUEST_MAX_DEPTH });
+    expect(parseSetting(field("max_modifier_depth"), String(GUEST_MAX_DEPTH + 1)).ok).toBe(false);
+    expect(parseSetting(field("max_modifier_depth"), "0").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), " b2 ")).toEqual({ ok: true, value: "B2" });
     expect(parseSetting(field("queue_prefix"), "ABCDE").ok).toBe(false);
     expect(parseSetting(field("queue_prefix"), "A-").ok).toBe(false);
@@ -85,8 +89,10 @@ describe("setting fields", () => {
     for (const bad of ["101", "-1", "12.5", "", "dua puluh"]) expect(parseSetting(limit, bad).ok, bad).toBe(false);
     // Owner (every permission) and Manajer toko (store.write and order.discount) may change it; anyone else sees it locked.
     const holding = (...codes: string[]) => (code: string) => codes.includes(code);
-    expect(lockedSettingKeys(holding("store.write", "order.discount"), true)).toEqual([]);
-    expect(lockedSettingKeys(holding("store.write"), true)).toEqual(["discount_pin_over_percent"]);
+    expect(lockedSettingKeys(holding("store.write", "order.discount"), true)).toEqual(["order_ui_version"]);
+    expect(lockedSettingKeys(holding("store.write"), true)).toEqual(["order_ui_version", "discount_pin_over_percent"]);
+    // Only a platform admin (every code, including platform.admin) unlocks the guest UI version.
+    expect(lockedSettingKeys(() => true, true)).toEqual([]);
   });
 
   it("shows the manual-discount limit read-only, with the reason, to staff who may not change it (#374)", async () => {
@@ -104,6 +110,18 @@ describe("setting fields", () => {
     expect(shut.match(/<input[^>]*name="payment_timeout_min"[^>]*>/)?.[0]).not.toContain("disabled");
   });
 
+  it("keeps the guest UI version to the merchant and to platform admins (ORD2-12)", () => {
+    const version = field("order_ui_version");
+    expect(version.merchantOnly).toBe(true);
+    expect(STORE_FIELDS.map((f) => f.key)).not.toContain("order_ui_version");
+    expect(parseSetting(version, "v2")).toEqual({ ok: true, value: "v2" });
+    expect(parseSetting(version, "v3").ok).toBe(false);
+    // A role never holds the code; a platform admin passes every permission check.
+    expect(lockedSettingKeys(() => false, true)).toContain("order_ui_version");
+    expect(lockedSettingKeys((code) => code !== "platform.admin", true)).toContain("order_ui_version");
+    expect(lockedSettingKeys(() => true, true)).not.toContain("order_ui_version");
+  });
+
   it("covers every column of merchant_settings it names, and nothing twice", () => {
     const keys = SETTING_FIELDS.map((f) => f.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -115,6 +133,7 @@ describe("setting fields", () => {
     allow_item_notes: true,
     max_qty_per_item: 20,
     max_modifier_depth: 5,
+    order_ui_version: "classic",
     allow_guest: true,
     require_name: true,
     require_phone: true,
@@ -143,6 +162,8 @@ describe("setting fields", () => {
     print_shift_sales: true,
     print_table_checker: false,
     print_sold_out: false,
+    buzzer_mode: "off",
+    buzzer_max: 99,
     discount_pin_over_percent: 20,
   };
 
@@ -170,6 +191,19 @@ describe("setting fields", () => {
       SETTING_FIELDS.map((f) => parseSetting(f, values[f.key] === null ? "" : String(values[f.key]), saved[f.key])).find((r) => !r.ok);
     expect(send({ ...stale, payment_timeout_min: 20 })).toEqual({ ok: false, error: `${field("max_qty_per_item").label}: ${hint}` });
     expect(send({ ...stale, payment_timeout_min: 20, max_qty_per_item: 50 })).toBeUndefined();
+  });
+
+  it("marks a saved depth above 5 on the page and refuses saving another setting with it, leaving the saved number alone (ORD-13)", async () => {
+    const stale: SettingValues = { ...base, max_modifier_depth: 8 };
+    const hint = "Sekarang 8 tingkat, maksimal 5 tingkat. Turunkan dulu.";
+    expect(overMaxHint(field("max_modifier_depth"), 8)).toBe(hint);
+    expect(overMaxHint(field("max_modifier_depth"), 5)).toBeNull();
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { SettingsForm } = await import("@/components/admin/SettingsForm");
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: stale }))).toContain(hint);
+    expect(renderToStaticMarkup(createElement(SettingsForm, { action: async () => ({}), merchant: base }))).not.toContain("Turunkan dulu");
+    expect(parseSetting(field("max_modifier_depth"), "8", "8")).toEqual({ ok: false, error: `${field("max_modifier_depth").label}: ${hint}` });
   });
 
   it("gives a number the owner just typed the plain range, not \"Sekarang\" (#267)", () => {
@@ -836,6 +870,27 @@ describe.skipIf(!testDatabaseUrl)("store configuration against PostgreSQL", () =
     const last = await config.getStoreSettings(db, owner.merchantId, kemang);
     await config.saveStoreSettings(db, owner, kemang, { print_table_checker: null }, last.version);
     await config.saveMerchantSettings(db, owner, { print_sold_out: false });
+  });
+
+  it("saves the guest UI version for one merchant only, platform admins only, with an audit row (ORD2-12)", async () => {
+    const stored = async (merchantId: string) =>
+      (await db.selectFrom("merchant_settings").select("order_ui_version").where("merchant_id", "=", merchantId).executeTakeFirstOrThrow()).order_ui_version;
+    const locked = lockedSettingKeys(() => false, true);
+    expect(await stored(owner.merchantId)).toBe("classic");
+    await expect(config.saveMerchantSettings(db, owner, { order_ui_version: "v2" }, { locked })).rejects.toThrow(/Perlu izin “Admin platform Servana”/);
+    expect(await stored(owner.merchantId)).toBe("classic");
+    const audits = await auditCount("merchant_settings");
+    await config.saveMerchantSettings(db, owner, { order_ui_version: "v2" });
+    expect(await stored(owner.merchantId)).toBe("v2");
+    expect(await stored(other.merchantId)).toBe("classic");
+    expect(await auditCount("merchant_settings")).toBe(audits + 1);
+    const row = await db.selectFrom("settings_audit_log").select(["old_value", "new_value"]).where("table_name", "=", "merchant_settings").orderBy("id", "desc").executeTakeFirstOrThrow();
+    expect(row).toMatchObject({ old_value: { order_ui_version: "classic" }, new_value: { order_ui_version: "v2" } });
+    // A store cannot hold its own value, and a bad value is refused by the database.
+    const current = await config.getStoreSettings(db, owner.merchantId, mainStore);
+    await expect(config.saveStoreSettings(db, owner, mainStore, { order_ui_version: "classic" } as never, current.version)).rejects.toThrow(/semua toko/);
+    await expect(config.saveMerchantSettings(db, owner, { order_ui_version: "v3" })).rejects.toThrow();
+    await config.saveMerchantSettings(db, owner, { order_ui_version: "classic" });
   });
 
   it("saves the manual-discount limit for all stores and per store, by an owner or manager only, with an audit row and without rewriting what is stored (#374)", async () => {

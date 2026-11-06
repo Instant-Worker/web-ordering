@@ -194,6 +194,8 @@ describe.skipIf(!testDatabaseUrl)("Studio order list and sales report against Po
         // The money side is the day close's: the refunded order's payment and its refund.
         paid: 99000 + 25000 + 30000 + 56000,
         refunds: 30000,
+        compedOrders: 0,
+        compedMenuValue: 0,
       });
       expect(report.daily).toEqual([{ date: DAY, orders: 3, net: 180000 }]);
       expect(report.stores).toEqual([

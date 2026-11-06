@@ -9,6 +9,7 @@ import { addTestCustomer } from "@/server/crm/test-customers";
 import { FakeMessageSender, dispatchDueMessages, validateTemplate } from "@/server/crm/messaging";
 import {
   DEFAULT_REVIEW_AUDIENCE,
+  REVIEW_LINK_FIELD,
   REVIEW_FORBIDDEN_WORDS,
   REVIEW_INVITE_BODY,
   REVIEW_INVITE_DELAY_MS,
@@ -32,7 +33,7 @@ import { ALWAYS_ON_SALE, freshDatabase, orderSnapshot, seedMerchant, testDatabas
 
 vi.mock("server-only", () => ({}));
 
-const { HIGH_RATING, submitGuestFeedback } = await import("@/server/feedback/feedback");
+const { HIGH_RATING, INVITE_UNSENT, listFeedback, submitGuestFeedback } = await import("@/server/feedback/feedback");
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -97,8 +98,8 @@ describe("the invite text and its rules", () => {
     expect(() => validateTemplate({ name: "Ajakan ulasan Google", channel: "whatsapp", purpose: "marketing", subject: null, body: REVIEW_INVITE_BODY })).not.toThrow();
   });
 
-  it("invites every guest who rates by default (owner, 3 Nov 2026), and the 4-5 threshold is the one the guest's own screen uses (ADR-094)", () => {
-    expect(DEFAULT_REVIEW_AUDIENCE).toBe("all");
+  it("invites ratings 4-5 only by default for a merchant who has not chosen (owner, 5 Nov 2026; a saved choice is untouched), and the 4-5 threshold is the one the guest's own screen uses (ADR-094)", () => {
+    expect(DEFAULT_REVIEW_AUDIENCE).toBe("satisfied");
     expect(readFileSync("db/migrations/0128_crm_review_invites.sql", "utf8")).toMatch(/audience\s+text\s+NOT NULL DEFAULT 'all'/);
     expect(SATISFIED_FROM).toBe(HIGH_RATING);
     expect(REVIEW_INVITE_DELAY_MS).toBe(HOUR);
@@ -192,9 +193,9 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
   };
 
   describe("the Ulasan Google card", () => {
-    it("starts off, invites everyone, and cannot be switched on without a link", async () => {
+    it("starts off, invites ratings 4-5 only, and cannot be switched on without a link", async () => {
       await reset(menu);
-      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "all", links: {} });
+      expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: false, audience: "satisfied", links: {} });
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: {} }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       await expect(saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "satisfied", links: { [menu.storeIds[0]]: "  " } }, storeIds())).rejects.toThrow(REVIEW_NEEDS_LINK_ERROR);
       expect((await getReviewSettings(c, menu.merchantId)).enabled).toBe(false);
@@ -207,6 +208,29 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
         saveReviewSettings(c, menu.merchantId, { enabled: false, audience: "all", links: { [menu.storeIds[0]]: "https://g.page/r/baru", [menu.storeIds[1]]: "https://contoh.com/ulasan" } }, storeIds()),
       ).rejects.toThrow(REVIEW_LINK_ERROR);
       expect(await getReviewSettings(c, menu.merchantId)).toEqual({ enabled: true, audience: "all", links: { [menu.storeIds[0]]: LINK } });
+    });
+
+    it("marks every refused link by field, whatever its sentence says, and leaves other refusals unmarked (#878)", async () => {
+      await reset(menu);
+      const refused = async (input: Parameters<typeof saveReviewSettings>[2], ids = storeIds()) => saveReviewSettings(c, menu.merchantId, input, ids).catch((error: unknown) => error);
+      const links = (url: string) => ({ [menu.storeIds[0]]: url });
+      expect(await refused({ enabled: false, audience: "all", links: links("https://contoh.com/ulasan") })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      expect(await refused({ enabled: true, audience: "all", links: {} })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      await turnOn(menu);
+      expect(await refused({ enabled: true, audience: "all", links: links("") })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      // The branch name in the sentence keeps the field.
+      expect(await refused({ enabled: false, audience: "all", links: links("bukan link"), storeNames: new Map([[menu.storeIds[0], "Tebet"]]) })).toMatchObject({ field: REVIEW_LINK_FIELD });
+      // An unknown audience or branch is not about a link.
+      expect((await refused({ enabled: false, audience: "semua-orang", links: {} })) as { field?: string }).toHaveProperty("field", undefined);
+      expect((await refused({ enabled: false, audience: "all", links: { [other.storeIds[0]]: LINK } })) as { field?: string }).toHaveProperty("field", undefined);
+    });
+
+    it("names the branch whose link it refused, so a card with several links says which one (#878)", async () => {
+      await reset(menu);
+      const names = new Map([[menu.storeIds[0], "Tebet"], [menu.storeIds[1], "Indy Bintaro"]]);
+      await expect(
+        saveReviewSettings(c, menu.merchantId, { enabled: false, audience: "all", links: { [menu.storeIds[0]]: LINK, [menu.storeIds[1]]: "https://contoh.com/ulasan" }, storeNames: names }, storeIds()),
+      ).rejects.toThrow(`Link cabang Indy Bintaro: ${REVIEW_LINK_ERROR}`);
     });
 
     it("refuses to blank the last link while the switch is on, with the spec's sentence (Q-ULS-03)", async () => {
@@ -534,7 +558,8 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
 
     it("the Studio preview ends with the stop line exactly as the pipeline appends it", () => {
       const page = readFileSync("src/app/admin/(app)/m/[merchant]/crm/feedback/page.tsx", "utf8");
-      expect(page).toContain("withStopLine(REVIEW_INVITE_BODY");
+      expect(page).toContain("REVIEW_INVITE_BODY.replace(");
+      expect(page).toContain("withStopLine(inviteSample)");
       expect(page).not.toContain("Balas BERHENTI");
     });
 
@@ -599,6 +624,60 @@ describe.skipIf(!testDatabaseUrl)("Ajakan ulasan Google (#406) against PostgreSQ
       expect(await invite(menu, high)).toMatchObject({ state: "pending", rating: 5 });
       expect(await invite(menu, low)).toMatchObject({ state: "skipped", reason: "audience" });
       expect(await c.selectFrom("crm_review_invites").select("id").where("merchant_id", "=", menu.merchantId).execute()).toHaveLength(2);
+    });
+
+    it("lists as \"Ajakan belum terkirim\" exactly the ratings whose invite waits, in this merchant and the staff member's branches (#878)", async () => {
+      await reset(menu);
+      await reset(other);
+      const both = { [menu.storeIds[0]]: LINK, [menu.storeIds[1]]: "https://g.page/r/CQx7second/review" };
+      await saveReviewSettings(c, menu.merchantId, { enabled: true, audience: "all", links: both }, storeIds(), at(-DAY));
+      await turnOn(other);
+      // A guest with a CRM profile, a completed order of the given branch and a saved rating of 5.
+      const rated = async (m: Menu, slug: string, storeIndex = 0) => {
+        const { orderId } = await guest(m, { storeIndex });
+        await db
+          .insertInto("orders")
+          .values({
+            id: orderId,
+            merchant_id: m.merchantId,
+            store_id: m.storeIds[storeIndex],
+            source: "web",
+            channel: "takeaway",
+            business_date: "2026-11-10",
+            order_no: `W-${++seq}`,
+            status: "completed",
+            payment_status: "paid",
+            subtotal: 38000,
+            grand_total: 42000,
+            rounding_mode: "none",
+          })
+          .execute();
+        await submitGuestFeedback(db, slug, orderId, { rating: 5, comment: null, contact: null }, T0);
+        return orderId;
+      };
+      // Three invites reach the queue: one still queued, one whose message failed, one that was suppressed.
+      const [queued, failed, suppressed] = [await rated(menu, "ulasan-a"), await rated(menu, "ulasan-a"), await rated(menu, "ulasan-a")];
+      expect(await tick(at(HOUR))).toBe(3);
+      await c.updateTable("crm_messages").set({ status: "failed" }).where("dedupe_key", "=", `review:${failed}`).execute();
+      await c.updateTable("crm_messages").set({ status: "suppressed", suppressed_reason: "no_consent" }).where("dedupe_key", "=", `review:${suppressed}`).execute();
+      // One was held back by the CRM before it was queued.
+      const held = await rated(menu, "ulasan-a");
+      await c.updateTable("crm_review_invites").set({ state: "skipped", reason: "no_consent" }).where("order_id", "=", held).execute();
+      // Still pending: one in each branch of this merchant, one in another merchant.
+      const pendingTebet = await rated(menu, "ulasan-a");
+      const pendingOther = await rated(menu, "ulasan-a", 1);
+      const foreign = await rated(other, "ulasan-b");
+      const ids = async (m: Menu, scope: string[] | null) => (await listFeedback(db, m.merchantId, { invite: INVITE_UNSENT }, scope, { page: 1, pageSize: 25 })).items.map((row) => row.orderId).sort();
+      expect(await ids(menu, null)).toEqual([queued, pendingTebet, pendingOther].sort());
+      expect(await ids(menu, [menu.storeIds[1]])).toEqual([pendingOther]);
+      expect(await ids(menu, [menu.storeIds[0]])).toEqual([queued, pendingTebet].sort());
+      expect(await ids(menu, [])).toEqual([]);
+      expect(await ids(other, null)).toEqual([foreign]);
+      expect((await listFeedback(db, menu.merchantId, { invite: INVITE_UNSENT }, null, { page: 1, pageSize: 25 })).total).toBe(3);
+      // The filter's meaning is the status the list shows: every listed rating reads "Belum", no other does.
+      const shown = await invitesForOrders(c, menu.merchantId, [queued, failed, suppressed, held, pendingTebet, pendingOther]);
+      const waiting = [...shown].filter(([, view]) => view.status === "waiting").map(([id]) => id).sort();
+      expect(waiting).toEqual(await ids(menu, null));
     });
 
     it("plans one invite when two requests rate the same order at the same moment, without an error (review 5758855023)", async () => {

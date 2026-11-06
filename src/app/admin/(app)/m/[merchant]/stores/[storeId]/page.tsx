@@ -1,3 +1,4 @@
+import { POS_MENU_NOTES_TITLE } from "@/server/pos/flatten";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BedDouble, CalendarX, Clock, CopyPlus, PauseCircle, Send, Settings2, ShoppingBag, Store } from "lucide-react";
@@ -578,7 +579,7 @@ export default async function StorePage({
           )}
           {pos.latestMenuPush?.status === "succeeded" && pos.latestMenuPush.warnings.length > 0 && (
             <>
-              <p>Aturan yang tidak bisa disimpan di POS:</p>
+              <p>{POS_MENU_NOTES_TITLE}</p>
               <ul className="studio-list">
                 {pos.latestMenuPush.warnings.map((warning) => (
                   <li key={warning}>{warning}</li>
