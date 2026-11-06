@@ -8,7 +8,7 @@ import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
-const order: IntegrationCategory[] = ["pos", "payment", "printer", "messaging"];
+const order: IntegrationCategory[] = ["payment", "printer", "messaging"];
 
 export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];
@@ -31,7 +31,6 @@ export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
 
       {order.map((category) => {
         const items = integrations.filter((integration) => integration.category === category);
-        if (items.length === 0) return null;
         return (
           <section key={category} className="site-section site-section--compact" aria-labelledby={`cat-${category}`}>
             <div className="site-container">

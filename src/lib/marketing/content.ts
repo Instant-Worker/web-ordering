@@ -29,7 +29,7 @@ export interface ProductCopy {
   pairsWith: ProductSlug[];
 }
 
-export type IntegrationCategory = "pos" | "payment" | "printer" | "messaging";
+export type IntegrationCategory = "payment" | "printer" | "messaging";
 
 export interface Integration {
   name: string;
@@ -648,18 +648,17 @@ const siteId = {
   },
   integrations: {
     metaTitle: "Integrasi · Servana",
-    metaDescription: "POS, payment gateway, printer, dan kanal pesan yang terhubung dengan Servana.",
+    metaDescription: "Payment gateway, printer, dan kanal pesan yang terhubung dengan Servana.",
     eyebrow: "Integrasi",
-    title: "Terhubung dengan POS, pembayaran, dan printer Anda",
-    body: "Servana memakai adaptor untuk setiap sistem luar, jadi restoran bisa tetap memakai penyedia yang sudah dipilih. Setiap restoran memakai akunnya sendiri.",
+    title: "Terhubung dengan pembayaran, printer, dan pesan Anda",
+    body: "Servana memakai adaptor untuk setiap sistem luar, jadi restoran memakai penyedia pembayaran, printer, dan pesan yang tersedia di halaman ini. Setiap restoran memakai akunnya sendiri.",
     categories: {
-      pos: "POS",
       payment: "Payment gateway",
       printer: "Printer",
       messaging: "Pesan ke tamu",
     } satisfies Record<IntegrationCategory, string>,
     askTitle: "Memakai sistem lain?",
-    askBody: "Beri tahu kami POS atau payment gateway yang Anda pakai saat menjadwalkan demo.",
+    askBody: "Beri tahu kami payment gateway atau printer yang Anda pakai saat menjadwalkan demo.",
   },
   demo: {
     metaTitle: "Jadwalkan demo · Servana",
@@ -886,18 +885,17 @@ const siteEn: SiteCopy = {
   },
   integrations: {
     metaTitle: "Integrations · Servana",
-    metaDescription: "The POS, payment gateways, printers and messaging channels Servana connects to.",
+    metaDescription: "The payment gateways, printers and messaging channels Servana connects to.",
     eyebrow: "Integrations",
-    title: "Connected to your POS, payments and printers",
-    body: "Servana uses an adapter for each outside system, so restaurants keep the providers they've chosen. Every restaurant uses its own accounts.",
+    title: "Connected to your payments, printers and messaging",
+    body: "Servana uses an adapter for each outside system, so restaurants use the payment, printer and messaging providers listed on this page. Every restaurant uses its own accounts.",
     categories: {
-      pos: "POS",
       payment: "Payment gateways",
       printer: "Printers",
       messaging: "Guest messaging",
     },
     askTitle: "Using something else?",
-    askBody: "Tell us which POS or payment gateway you use when you book a demo.",
+    askBody: "Tell us which payment gateway or printer you use when you book a demo.",
   },
   demo: {
     metaTitle: "Book a demo · Servana",
