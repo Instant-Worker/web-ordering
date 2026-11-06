@@ -79,6 +79,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-12 | Refactor UI Servana Order (v2), satu-satunya UI tamu | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 | ORD2-14 | Pemilih metode bayar v2 (kasir tap kartu, QRIS, virtual account, kartu) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
+| ORD2-16 | Halaman setelah masuk Studio (`/admin`) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 
 ### Urutan kerja yang disarankan
 
@@ -670,6 +671,25 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering; engineering.
 
+### ORD2-16. Halaman setelah masuk Studio
+
+**Tujuan.** Halaman `/admin` dulu menampilkan «Halo», «Merchant yang bisa Anda kelola», dan kartu «Owner · 34 izin». Itu pemilih toko untuk akun yang punya akses ke banyak toko; orang restoran tidak memahaminya dan akun satu toko tidak perlu memilih apa pun (arahan owner, 6 Nov 2026).
+
+**Aturan.** Satu toko: langsung ke Studio toko itu, tanpa halaman antara. Banyak toko: «Mau mengelola toko yang mana?» dengan satu baris besar per toko (nama toko dan «Buka»), tanpa peran atau jumlah izin. Tanpa toko: pesan jelas bahwa email akun belum terhubung dan pemilik toko perlu mengundangnya. Admin platform tetap ke konsol platform. Tanpa migrasi.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #951, PR menyusul |
+| Progres kode | Ada di PR | `src/app/admin/(app)/page.tsx` |
+| Unit test | Ada di PR | `tests/admin-home.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | Frame «ORD2-16: Pilih toko» di halaman «Fase 2» belum digambar (butuh kunci server Figcraft); aturan di atas menjadi spesifikasinya. Tautan: `servana-design/figcraft-tautan.md`. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | Kartu ini |
+
+**Pemilik.** PM ordering; engineering.
+
 ### ORD2-14. Pemilih metode bayar v2
 
 **Tujuan.** Tamu v2 melihat metode bayar sebagai grup yang jelas: di kasir (tap kartu), QRIS, virtual account, dompet digital bila ada, dan kartu. Spek: `servana-fase2/02-buzzer-dan-metode-bayar.md` bagian B sampai F. Issue #908 (bagian tampilan).
@@ -767,6 +787,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |
 | 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |
 | 6 Nov 2026 | ORD2-15 irisan 15b: jenis gambar contoh per kategori (migrasi 0143, ADR-105). |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
