@@ -136,6 +136,15 @@ describe("the v2 payment picker", () => {
     expect(placeOrder).toHaveBeenCalledWith(expect.objectContaining({ paymentChannel: "VIRTUAL_ACCOUNT" }));
   });
 
+  it("draws a wallet group with its channel on, and no switched-off wallet row", async () => {
+    await mount("v2");
+    (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["QRIS", "GOPAY"] };
+    await act(async () => root!.render(createElement(CheckoutExperience)));
+    await settle();
+    expect([...host.querySelectorAll(".pay-v2__group")].map((g) => g.getAttribute("aria-label"))).toEqual(["Di kasir", "QRIS", "Virtual account", "Dompet digital", "Kartu"]);
+    expect(host.querySelectorAll('.pay-v2__group[aria-label="Dompet digital"] .pay-v2__row:not([data-off])')).toHaveLength(1);
+  });
+
   it("keeps the classic channel list while the flag is off", async () => {
     vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "off");
     await mount("v2");
