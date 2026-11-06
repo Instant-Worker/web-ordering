@@ -29,7 +29,7 @@ export interface ProductCopy {
   pairsWith: ProductSlug[];
 }
 
-export type IntegrationCategory = "pos" | "payment" | "printer" | "messaging";
+export type IntegrationCategory = "payment" | "printer" | "messaging";
 
 export interface Integration {
   name: string;
@@ -39,15 +39,6 @@ export interface Integration {
 }
 
 export const integrations: Integration[] = [
-  {
-    name: "ESB POS",
-    category: "pos",
-    status: "soon",
-    detail: {
-      id: "Pesanan yang sudah dibayar dikirim ke ESB, menu dikirim dalam bentuk yang ESB baca.",
-      en: "Paid orders go to ESB, and the menu is sent in the form ESB reads.",
-    },
-  },
   {
     name: "Midtrans",
     category: "payment",
@@ -594,8 +585,8 @@ const siteId = {
         body: "Harga dan total dalam rupiah, dengan pajak dan biaya layanan dihitung sesuai urutan yang toko Anda pilih. Tamu memilih Bahasa Indonesia atau English.",
       },
       {
-        title: "Tetap memakai POS Anda",
-        body: "Servana dirancang terhubung ke POS yang sudah Anda pakai, dimulai dari ESB. Toko tanpa POS bisa memakai Servana Counter.",
+        title: "Kasir dan dapur lewat Counter",
+        body: "Pesanan tamu masuk ke Servana Counter, dan tiket dapur tercetak dari sana. Tidak perlu POS terpisah untuk menerimanya.",
       },
     ],
     integrationsEyebrow: "Terhubung",
@@ -625,8 +616,8 @@ const siteId = {
         a: "Setiap toko memilih: bayar di kasir, open bill, atau bayar online. Bayar online lewat Midtrans (QRIS, e-wallet, virtual account) sedang disiapkan.",
       },
       {
-        q: "Restoran saya sudah memakai ESB POS. Apakah tetap bisa?",
-        a: "Bisa. Menu diatur di Servana Studio dan dikirim ke ESB. Pesanan yang sudah dibayar dikirim ke ESB untuk diproses dapur. Integrasi ini sedang disiapkan bersama ESB.",
+        q: "Apakah saya perlu POS lain untuk menerima pesanan?",
+        a: "Tidak. Menu diatur di Servana Studio, pesanan masuk ke Servana Counter, dan tiket dapur tercetak dari sana.",
       },
       {
         q: "Printer apa yang bisa dipakai?",
@@ -657,18 +648,17 @@ const siteId = {
   },
   integrations: {
     metaTitle: "Integrasi · Servana",
-    metaDescription: "POS, payment gateway, printer, dan kanal pesan yang terhubung dengan Servana.",
+    metaDescription: "Payment gateway, printer, dan kanal pesan yang terhubung dengan Servana.",
     eyebrow: "Integrasi",
-    title: "Terhubung dengan POS, pembayaran, dan printer Anda",
-    body: "Servana memakai adaptor untuk setiap sistem luar, jadi restoran bisa tetap memakai penyedia yang sudah dipilih. Setiap restoran memakai akunnya sendiri.",
+    title: "Terhubung dengan pembayaran, printer, dan pesan Anda",
+    body: "Servana memakai adaptor untuk setiap sistem luar, jadi restoran memakai penyedia pembayaran, printer, dan pesan yang tersedia di halaman ini. Setiap restoran memakai akunnya sendiri.",
     categories: {
-      pos: "POS",
       payment: "Payment gateway",
       printer: "Printer",
       messaging: "Pesan ke tamu",
     } satisfies Record<IntegrationCategory, string>,
     askTitle: "Memakai sistem lain?",
-    askBody: "Beri tahu kami POS atau payment gateway yang Anda pakai saat menjadwalkan demo.",
+    askBody: "Beri tahu kami payment gateway atau printer yang Anda pakai saat menjadwalkan demo.",
   },
   demo: {
     metaTitle: "Jadwalkan demo · Servana",
@@ -690,7 +680,7 @@ const siteId = {
       outletOptions: ["1", "2 sampai 5", "6 sampai 20", "Lebih dari 20"],
       interest: "Produk yang ingin dilihat",
       pos: "POS yang dipakai sekarang (jika ada)",
-      posPlaceholder: "Contoh: ESB, tidak ada",
+      posPlaceholder: "Contoh: tidak ada",
       message: "Catatan",
       messagePlaceholder: "Contoh: kami ingin tamu bisa pesan dari meja saat jam makan siang.",
       optional: "opsional",
@@ -832,8 +822,8 @@ const siteEn: SiteCopy = {
         body: "Prices and totals in rupiah, with tax and service charge calculated in the order your store chooses. Guests choose Indonesian or English.",
       },
       {
-        title: "Keep your POS",
-        body: "Servana is built to connect to the POS you already use, starting with ESB. Stores without a POS can use Servana Counter.",
+        title: "Cashier and kitchen through Counter",
+        body: "Guest orders arrive in Servana Counter, and kitchen tickets print from there. No separate POS is needed to receive them.",
       },
     ],
     integrationsEyebrow: "Connected",
@@ -863,8 +853,8 @@ const siteEn: SiteCopy = {
         a: "Each store chooses: pay at the counter, open bill, or pay online. Online payment through Midtrans (QRIS, e-wallets, virtual accounts) is being prepared.",
       },
       {
-        q: "We already use ESB POS. Does Servana work with it?",
-        a: "Yes. The menu is set in Servana Studio and sent to ESB, and paid orders go to ESB for the kitchen. This integration is being prepared with ESB.",
+        q: "Do I need another POS to receive orders?",
+        a: "No. The menu is set in Servana Studio, orders arrive in Servana Counter, and kitchen tickets print from there.",
       },
       {
         q: "Which printers work?",
@@ -895,18 +885,17 @@ const siteEn: SiteCopy = {
   },
   integrations: {
     metaTitle: "Integrations · Servana",
-    metaDescription: "The POS, payment gateways, printers and messaging channels Servana connects to.",
+    metaDescription: "The payment gateways, printers and messaging channels Servana connects to.",
     eyebrow: "Integrations",
-    title: "Connected to your POS, payments and printers",
-    body: "Servana uses an adapter for each outside system, so restaurants keep the providers they've chosen. Every restaurant uses its own accounts.",
+    title: "Connected to your payments, printers and messaging",
+    body: "Servana uses an adapter for each outside system, so restaurants use the payment, printer and messaging providers listed on this page. Every restaurant uses its own accounts.",
     categories: {
-      pos: "POS",
       payment: "Payment gateways",
       printer: "Printers",
       messaging: "Guest messaging",
     },
     askTitle: "Using something else?",
-    askBody: "Tell us which POS or payment gateway you use when you book a demo.",
+    askBody: "Tell us which payment gateway or printer you use when you book a demo.",
   },
   demo: {
     metaTitle: "Book a demo · Servana",
@@ -928,7 +917,7 @@ const siteEn: SiteCopy = {
       outletOptions: ["1", "2 to 5", "6 to 20", "More than 20"],
       interest: "Products you'd like to see",
       pos: "POS you use now (if any)",
-      posPlaceholder: "For example: ESB, none",
+      posPlaceholder: "For example: none",
       message: "Notes",
       messagePlaceholder: "For example: we want guests to order from the table at lunch.",
       optional: "optional",

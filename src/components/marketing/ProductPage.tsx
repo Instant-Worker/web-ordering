@@ -14,10 +14,10 @@ const nth = (i: number) => ({ "--i": i }) as CSSProperties;
 
 /** Which integrations matter on each product's page. */
 const relevantIntegrations: Record<ProductSlug, IntegrationCategory[]> = {
-  order: ["payment", "pos"],
-  kiosk: ["payment", "pos"],
-  counter: ["printer", "pos"],
-  studio: ["pos", "payment"],
+  order: ["payment"],
+  kiosk: ["payment"],
+  counter: ["printer"],
+  studio: ["payment"],
   crm: ["messaging"],
 };
 

@@ -8,7 +8,7 @@ import { WhatsAppButton } from "./SiteContact";
 import { SiteShell } from "./SiteShell";
 
 const nth = (i: number) => ({ "--i": i }) as CSSProperties;
-const order: IntegrationCategory[] = ["pos", "payment", "printer", "messaging"];
+const order: IntegrationCategory[] = ["payment", "printer", "messaging"];
 
 export function IntegrationsPage({ locale }: { locale: SiteLocale }) {
   const copy = siteCopy[locale];

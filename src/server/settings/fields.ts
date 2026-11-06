@@ -158,7 +158,7 @@ export const SETTING_FIELDS: readonly SettingField[] = [
     label: "Tingkat pilihan maksimal",
     // Capped at what a guest can order (ORD-13, PM C2.2): a deeper level would be saved and then silently not shown.
     // A saved number above the cap (the column allows 10) stays until changed, and the form says so (overMaxHint).
-    help: `Berapa tingkat pilihan di dalam pilihan, paling banyak ${GUEST_MAX_DEPTH}. Kasir dan halaman tamu mengikuti angka ini. ESB hanya menerima satu tingkat; sisanya dikirim sebagai catatan.`,
+    help: `Berapa tingkat pilihan di dalam pilihan, paling banyak ${GUEST_MAX_DEPTH}. Kasir dan halaman tamu mengikuti angka ini.`,
     group: "menu",
     kind: { type: "int", min: 1, max: GUEST_MAX_DEPTH, unit: "tingkat" },
     merchantOnly: true,

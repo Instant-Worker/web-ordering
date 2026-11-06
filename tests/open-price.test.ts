@@ -30,7 +30,7 @@ import { GuestOrderError, parseGuestOrderInput, placeGuestOrder, quoteGuestOrder
 /*
  * Open-price dishes and button colours on Servana Counter (#124): the Studio rules, the cart maths the
  * cashier sees, and against PostgreSQL the whole path of a typed price: Counter's order line, totals,
- * receipt and ESB push, the permission and range checks, a synced offline price outside the range
+ * receipt, the permission and range checks, a synced offline price outside the range
  * (kept and flagged), and Servana Order leaving the dish out.
  */
 

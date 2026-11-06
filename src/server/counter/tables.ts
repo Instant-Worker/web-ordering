@@ -214,7 +214,7 @@ export async function closeTableSession(ctx: CounterContext, input: { tableSessi
       const { paidAmount, settle } = await import("./payments");
       // A bill that owes nothing (only Rp0 rounds, or comped to Rp0) can take no payment, since the till
       // refuses one; it is paid in full, so closing settles it as its last payment would have: its orders
-      // become paid and go to the POS (review 5589574096 of #536, CLAUDE.md: ESB once fully paid).
+      // become paid (review 5589574096 of #536).
       if (Number(session.grand_total) - (await paidAmount(ctx, "table_session_id", session.id)) > 0) {
         throw new CounterError("invalid_state", "Bill meja ini belum lunas.", { reason: "unpaid" });
       }
