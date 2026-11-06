@@ -103,7 +103,7 @@ export function PlacedOrderStatus({ initial }: { initial: PlacedOrder }) {
             ? copy.orderReceivedPaid
             : copy.orderPaidAtCounter
           : // A card or QRIS refund is pending until staff return it (ADR-034); only then is it "returned".
-            (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded") && (order.refundPending ?? 0) > 0
+            (order.paymentStatus === "refunded" || order.paymentStatus === "partially_refunded" || onBill) && refundPending
             ? copy.orderRefundPending
             : order.paymentStatus === "refunded"
               ? copy.orderRefunded

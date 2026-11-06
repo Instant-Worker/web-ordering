@@ -581,13 +581,21 @@ export async function getGuestOrder(db: Kysely<DB>, merchantId: string, orderId:
       .orderBy("name")
       .execute(),
     latestPaymentSession(db, merchantId, orderId),
+    // A QRIS taken against the whole table bill is flagged with the bill, not an order (#488): every round
+    // still on that bill shows it, since the guest watches only their own order's page.
     db
       .selectFrom("refunds as r")
-      .innerJoin("orders as ro", "ro.id", "r.order_id")
       .select((eb) => eb.fn.sum<string>("r.amount").as("amount"))
-      .where("r.order_id", "=", orderId)
-      .where("ro.merchant_id", "=", merchantId)
       .where("r.status", "=", "pending")
+      .where((eb) =>
+        eb.or([
+          eb.and([eb("r.order_id", "=", orderId), eb.exists(eb.selectFrom("orders as ro").select("ro.id").whereRef("ro.id", "=", "r.order_id").where("ro.merchant_id", "=", merchantId))]),
+          eb.and([
+            eb("r.order_id", "is", null),
+            eb("r.table_session_id", "=", eb.selectFrom("orders as bo").select("bo.table_session_id").where("bo.id", "=", orderId).where("bo.merchant_id", "=", merchantId)),
+          ]),
+        ]),
+      )
       .executeTakeFirst(),
   ]);
   const live = items.filter((item) => !item.voided_at);
