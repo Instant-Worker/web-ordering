@@ -1,6 +1,6 @@
 # Only the risky paths from docs/principles/process.md are listed. Everything else is reviewed by
-# Hermes alone. A PR touching these needs the owner's approval once "Require review from Code
-# Owners" is on for `main` (docs/principles/review.md, Escalation).
+# Hermes alone. A PR touching these needs the owner's approval, checked by hand: branch protection is
+# not available on this plan (docs/principles/review.md, Escalation).
 
 # Money and payments
 /src/server/payments/  @jamalbaharun-umk

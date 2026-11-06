@@ -395,6 +395,7 @@ async function place(db: Kysely<DB>, slug: string, entry: { kind: "chosen"; stor
     channel: draft.orderChannel,
     items: draft.lines,
     customerName: draft.customerName,
+    buzzerNumber: null,
     customerPhone: draft.peer,
     notes: null,
     expectedGrandTotal: draft.shownTotal ?? 0,

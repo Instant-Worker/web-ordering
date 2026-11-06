@@ -75,6 +75,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-09 | Edit menu massal seperti spreadsheet (U1) | Belum | Belum | Belum | Belum | Belum | Sebagian | Belum |
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
+| ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b layar antrean terpisah) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
 | ORD2-12 | Refactor UI Servana Order (v2) di balik `order_ui_version` | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 
@@ -564,15 +565,54 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering.
 
+### ORD2-13. Nomor buzzer
+
+**Tujuan.** Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer, supaya staf memanggil tamu dengan nomor itu. Spek PM: `servana-fase2/02-buzzer-dan-metode-bayar.md`, bagian A sampai E (bagian C sampai E menggantikan A bila berbeda). Irisan 13a di kartu ini; layar antrean publik (13b) irisan sendiri.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | 13a di PR (ORD2-13a). 13b belum dimulai. |
+| Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. |
+| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`. |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | `docs/plans/2026-11-05-ord2-13a-buzzer.md`, ADR-098 |
+
+**Keputusan dan aturan produk (13a)**
+
+- `buzzer_mode` per toko: mati (bawaan), wajib, atau boleh dikosongkan; `buzzer_max` rentang tampil bawaan 1-99, batas keras 4 digit.
+- Berlaku untuk bawa pulang dan makan di tempat tanpa meja. QR meja, pesanan WhatsApp dan pesanan terjadwal tidak menanyakan dan tidak menyimpan nomor.
+- Satu nomor untuk satu pesanan terbuka per toko (indeks unik parsial). Terbuka = menunggu bayar, diterima, ke POS, gagal POS, disiapkan, siap. Lepas saat selesai, batal, kedaluwarsa, atau refund.
+- Nol di depan dibuang, 0 dan 00 ditolak. Mode dinilai server saat pesanan dibuat.
+- Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
+- Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
+- Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
+
+**Pertanyaan terbuka**
+
+- Izin staf memakai `order.create` (ASUMSI engineering; belum ada izin khusus buzzer).
+- Kolom buzzer di ekspor CSV pesanan belum ada.
+- Layar Counter Android: field `buzzerNumber` sudah ada di API pesanan, tampilan dan pengeditan di aplikasi menunggu rilis Android.
+
+**Langkah berikutnya**
+
+- 13b layar antrean (perangkat `queue_display`, token, kode pasang).
+- UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
+- Counter Android: tampilkan dan ubah nomor.
+
+**Pemilik.** PM ordering; engineering.
+
 ### ORD2-12. Refactor UI Servana Order (v2) di balik `order_ui_version`
 
 **Tujuan.** Tampilan tamu baru (galeri dish, kustomisasi berjenjang dengan stepper, keranjang, checkout, status) dikerjakan dalam potongan kecil di balik satu bendera per merchant, tanpa mengubah tampilan classic. Rencana: `servana-refactor-ui/rencana-refactor-ui-order.md`; issue #881.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) sisi data merged (#882, #884, #890), UI dan (d) sampai (e) belum. |
-| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) bagian data dikerjakan sesi lain. |
-| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts` |
+| Status keseluruhan | Berjalan | Owner menyetujui refactor 5 Nov 2026. (a) merged (#885); (b) galeri dish merged (#888, `9cd7dafb`, issue #886) dan tersambung ke bendera v2 lewat #894 (`424c27e2`, crossfade 420 ms, hanya merchant v2); (c) sisi data merged (#882, #884, #890), UI di PR untuk #896 (ORD2-12d); (d) dan (e) belum. |
+| Progres kode | Sebagian | (a): migrasi 0137 `merchant_settings.order_ui_version` (ADR-095), dibaca di layout Order (`data-order-ui`), pengaturan Studio hanya admin platform, token gerak v2 di `motion.css` dan `motion.ts`. (b): loader `images[]`, migrasi 0138 `dish_images.duration_ms`, anggaran media (foto 1000 px/150 KB, animasi 480 px/48 frame/800 KB), `DishGallery`, `StillAfterLoops` di `PreviewArtwork`, tombol jeda GIF dish dihapus (banner tetap). (c) UI (ORD2-12d, #896): `CustomizationV2.tsx` dan `customization-v2.ts`, `src/app/customization-v2.css` (semua selector di bawah `.tenant-canvas[data-order-ui="v2"]`). Tingkat 1 dan 2 akordeon, tingkat 3 inline, tingkat 4 dan 5 langkah; penghitung unit, stepper berhenti di kuota, foto opsi (`images[0]`) sebagai ubin atau baris dengan petak huruf awal, tombol tambah menyebut alasan, galat inline dengan gerak token v2, ketuk lagi mengosongkan pilihan opsional maksimal 1. Bentuk keranjang tidak berubah, jadi `VERSION` cart-storage tetap 1. |
+| Unit test | Sebagian | `tests/order-landing.test.ts`, `tests/store-config.test.ts`, `tests/motion-tokens.test.ts`, `tests/dish-photo.test.ts`, `tests/dish-photo-motion-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-gallery-dom.test.ts`, `tests/order-menu.test.ts`, `tests/customization-v2.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | Kasus uji R3 (matriks bagian 5 rencana) dan seed D1 sampai D9 menyusul. |
 | Desain (Figcraft) | Selesai | Halaman «Refactor UI Order», frame «DISETUJUI ORD2-12a» sampai «12g» (bagian 7). |
@@ -598,7 +638,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- (a) dan (b) merged; berikutnya (c) data dan UI, seed demo tester dan kasus uji R3. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
+- (a), (b), (c) data merged; (c) UI di #896. Sisa ORD2-12d bagian berikutnya: "Ubah" pilihan bertingkat dari keranjang (masuk (d)), tampilan desktop kustomisasi bertingkat penuh dan tema merchant lain (belum digambar desainer), kasus uji R3 dan uji pembaca layar, serta ukur performa di HP menengah. Berikutnya (d), (e), seed demo tester dan kasus uji R3. PM mengukur ulang anggaran media dengan foto dan klip Nostro (ukuran (b) baru terukur pada gambar sintetis).
 
 **Pemilik.** PM ordering; engineering.
 
@@ -644,7 +684,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | Agen AI mengarang harga, menu, atau alergi | Semua fakta dari database; alergi selalu ke staf; tes manipulasi |
 | Payment gateway tak kunjung disetujui | Jalur bayar di kasir utama; bagian bergantung PG diparkir |
 | Format CSV Midtrans salah tebak | Tandai ASUMSI; tunggu berkas contoh |
-| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094 |
+| Nomor migrasi dan ADR bentrok antar PR | Cek `origin/main` dan semua PR terbuka sebelum mengambil nomor. Di main: migrasi 0112 (#758), 0114-0115 (#761), 0116 (#765), 0117-0118 (#769). Sudah diambil PR terbuka: 0119 (CRM-WA c, #790) dan 0128 (#778). Dicadangkan: 0120-0122 (CRM-WA d), 0123-0124 (CRM-WA e), 0129-0134 (order WA); ADR-089 sampai 094; ORD2-13a: migrasi 0139, ADR-098 |
 
 ## 10. Pertanyaan terbuka
 

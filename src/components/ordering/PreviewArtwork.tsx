@@ -4,6 +4,7 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { motionDuration, motionV2, prefersReducedMotion } from "@/lib/motion";
 import type { DishImage, MenuItem } from "@/types/ordering";
+import { useUiVersion } from "./OrderProvider";
 
 /*
  * An animated dish photo has no pause button (owner, 2026-11-05), so it stops on its own: WCAG 2.2.2
@@ -52,6 +53,7 @@ function sparesMotion() {
 type Phase = "still" | "loading" | "playing" | "fading";
 
 function useStillAfterLoops(enabled: boolean, durationMs: number | undefined, first: boolean) {
+  const uiVersion = useUiVersion();
   const [node, setNode] = useState<HTMLSpanElement | null>(null);
   // Identifies this photo in the set of playing ones.
   const [me] = useState(() => ({}));
@@ -127,10 +129,10 @@ function useStillAfterLoops(enabled: boolean, durationMs: number | undefined, fi
   useEffect(() => {
     if (phase !== "fading") return;
     // The crossfade runs as long as its CSS says: the shared-photo token in UI v2, the surface token in classic.
-    const fade = node?.closest('[data-order-ui="v2"]') ? motionV2.shared : motionDuration.emphasis;
+    const fade = uiVersion === "v2" ? motionV2.shared : motionDuration.emphasis;
     const timer = window.setTimeout(() => setDone(true), fade);
     return () => window.clearTimeout(timer);
-  }, [phase, node]);
+  }, [phase, uiVersion]);
 
   return {
     setNode,

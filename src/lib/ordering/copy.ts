@@ -1,3 +1,4 @@
+import { BUZZER_REQUIRED_MESSAGE, BUZZER_TAKEN_MESSAGE, buzzerRangeMessage } from "@/lib/ordering/buzzer";
 import { EMAIL_PROMO_CONSENT } from "@/lib/crm/email-optin-text";
 import type { WinErrorCode } from "@/lib/ordering/win-campaign";
 import type { PaymentChannel, ServiceMode } from "@/types/ordering";
@@ -130,6 +131,21 @@ const id = {
   optionFewer: (option: string) => `Kurangi ${option}`,
   optionMore: (option: string) => `Tambah ${option}`,
   optionCount: (count: number, option: string) => `${option} ${count}×`,
+  /* UI v2 customization (ORD2-12d). */
+  /** The count under a group that takes several: units picked of the most it takes. */
+  pickedOf: (count: number, max: number) => `Terpilih ${count} dari ${max}`,
+  /** The add button while a group still needs picks, so the reason is on the button. */
+  pickMoreIn: (need: number, group: string) => `Pilih ${need} lagi di ${group}`,
+  /** The step header; the sheet is step 1. */
+  stepOf: (n: number, total: number) => `Langkah ${n} dari ${total}`,
+  stepBack: "Kembali",
+  /** The row that opens the choices of a picked option as a step of its own. */
+  stepOpen: "Atur pilihan",
+  stepOpenFor: (option: string) => `Atur pilihan untuk ${option}`,
+  /** Names the trail of picks above a step, such as "Nasi Goreng, Ayam, Level pedas". */
+  stepTrail: "Pilihan sejauh ini",
+  /** A required group below the row is still empty. */
+  stepNeeded: "Belum lengkap",
   /** A saved cart line whose choices no longer fit the menu, dropped when the page loads (#525 QA N3). */
   choicesChanged: (dishes: readonly string[]) =>
     `Pilihan untuk ${new Intl.ListFormat("id", { type: "conjunction" }).format([...new Set(dishes)])} berubah di menu, jadi dikeluarkan dari keranjang. Silakan tambahkan lagi.`,
@@ -293,6 +309,18 @@ const id = {
   phonePlaceholderRequired: "Misalnya 0812…",
   nameMissing: "Isi nama, supaya staf bisa memanggil Anda.",
   phoneMissing: "Isi nomor HP. Contoh: 0812 3456 7890.",
+  buzzerLabel: "Nomor buzzer",
+  buzzerHint: (max: number) => `Angka 1 sampai ${max}, sama dengan nomor di buzzer yang Anda bawa.`,
+  buzzerOptionalMark: "boleh dikosongkan",
+  buzzerRequiredMsg: BUZZER_REQUIRED_MESSAGE,
+  buzzerRangeMsg: buzzerRangeMessage,
+  buzzerTakenMsg: BUZZER_TAKEN_MESSAGE,
+  buzzerOnStatus: (number: number) => `Buzzer ${number}`,
+  buzzerChange: "Ubah",
+  buzzerSave: "Simpan",
+  buzzerCancel: "Batal",
+  buzzerSaved: "Nomor buzzer diperbarui.",
+  buzzerLocked: "Nomor buzzer tidak bisa diubah lagi. Minta bantuan kasir.",
   quoting: "Menghitung total…",
   preparingMenu: "Menyiapkan menu…",
   quoteFailed: "Total belum bisa dihitung. Periksa koneksi lalu coba lagi.",
@@ -337,6 +365,7 @@ const id = {
     rate_limited: "Sedang banyak pesanan masuk. Coba lagi sebentar lagi.",
     voucher_unavailable: "Voucher ini tidak bisa dipakai untuk pesanan ini. Hapus voucher atau cek totalnya lagi.",
     network: "Koneksi terputus. Pesanan belum pasti terkirim. Tekan kirim lagi, pesanan tidak akan dobel.",
+    buzzer_reload: "Tempat ini baru meminta nomor buzzer. Muat ulang halaman ini, lalu isi nomornya.",
     other: "Pesanan belum terkirim. Coba lagi.",
   },
   // The Counter receipt page behind a WhatsApp receipt link (#402).
@@ -741,6 +770,14 @@ const en: OrderingCopy = {
   optionFewer: (option) => `Fewer ${option}`,
   optionMore: (option) => `More ${option}`,
   optionCount: (count, option) => `${option} ${count}×`,
+  pickedOf: (count, max) => `Selected ${count} of ${max}`,
+  pickMoreIn: (need, group) => `Choose ${need} more in ${group}`,
+  stepOf: (n, total) => `Step ${n} of ${total}`,
+  stepBack: "Back",
+  stepOpen: "Choose options",
+  stepOpenFor: (option) => `Choose options for ${option}`,
+  stepTrail: "Your choices so far",
+  stepNeeded: "Not complete",
   choicesChanged: (dishes) =>
     `The choices for ${new Intl.ListFormat("en", { type: "conjunction" }).format([...new Set(dishes)])} changed on the menu, so we took them out of your cart. Please add them again.`,
   noteLabel: "Note for the kitchen",
@@ -891,6 +928,18 @@ const en: OrderingCopy = {
   phonePlaceholderRequired: "e.g. 0812…",
   nameMissing: "Add your name so staff can call you.",
   phoneMissing: "Add your phone number. Example: 0812 3456 7890.",
+  buzzerLabel: "Buzzer number",
+  buzzerHint: (max: number) => `A number from 1 to ${max}, the same as on the buzzer you are holding.`,
+  buzzerOptionalMark: "optional",
+  buzzerRequiredMsg: "Enter the number shown on your buzzer.",
+  buzzerRangeMsg: (max: number) => `The number must be between 1 and ${max}.`,
+  buzzerTakenMsg: "This number is in use. Check the number on your buzzer.",
+  buzzerOnStatus: (number: number) => `Buzzer ${number}`,
+  buzzerChange: "Change",
+  buzzerSave: "Save",
+  buzzerCancel: "Cancel",
+  buzzerSaved: "Buzzer number updated.",
+  buzzerLocked: "The buzzer number can no longer be changed. Ask the cashier.",
   quoting: "Working out the total…",
   preparingMenu: "Getting the menu ready…",
   quoteFailed: "The total could not be worked out. Check your connection and try again.",
@@ -935,6 +984,7 @@ const en: OrderingCopy = {
     rate_limited: "Lots of orders are coming in right now. Try again in a moment.",
     voucher_unavailable: "This voucher can't be used on this order. Remove it or check the total again.",
     network: "The connection dropped, so we can't tell if the order went through. Tap send again; it won't be ordered twice.",
+    buzzer_reload: "This place now asks for a buzzer number. Reload this page, then enter it.",
     other: "The order wasn't sent. Please try again.",
   },
   receiptTitle: "Digital receipt",

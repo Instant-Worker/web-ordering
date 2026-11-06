@@ -18,7 +18,7 @@ const copy = getOrderingCopy("id");
 const page = vi.hoisted(() => ({ order: null as PlacedOrder | null, checks: 0 }));
 
 vi.mock("@/components/ordering/OrderProvider", () => ({
-  useOrder: () => ({
+  useUiVersion: () => "classic" as const, useOrder: () => ({
     tenant: { slug: "kedai-uji", onlinePayment: null },
     placedOrder: page.order,
     cart: { lines: [] },

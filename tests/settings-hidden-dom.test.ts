@@ -53,6 +53,8 @@ const merchant: SettingValues = {
   print_shift_sales: true,
   print_table_checker: false,
   print_sold_out: false,
+  buzzer_mode: "off",
+  buzzer_max: 99,
 };
 
 describe("settings no code reads yet", () => {

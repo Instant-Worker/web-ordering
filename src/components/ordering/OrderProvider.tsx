@@ -100,6 +100,8 @@ interface PlaceOrderInput {
   formAnswers?: Record<string, string>;
   /** A pickup slot from the quote, for a scheduled takeaway order. */
   scheduledFor?: string;
+  /** What the guest typed in "Nomor buzzer"; the server judges it against the store's setting. */
+  buzzerNumber?: string;
 }
 
 const OrderContext = createContext<OrderContextValue | null>(null);
@@ -440,6 +442,7 @@ export function OrderProvider({
       paymentChannel: input.paymentChannel,
       formAnswers: input.formAnswers,
       scheduledFor: input.scheduledFor,
+      buzzerNumber: input.buzzerNumber,
     });
     if (result.ok) {
       setPlacedOrder(result.value);
@@ -562,6 +565,11 @@ export function OrderPreviewProvider({
     [tenant, menu, entry, ordering, locale, onLocaleChange, serviceMode, onServiceModeChange],
   );
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
+}
+
+/** The merchant's UI version; classic outside a provider, so a component can ask without requiring one. */
+export function useUiVersion() {
+  return useContext(OrderContext)?.uiVersion ?? "classic";
 }
 
 export function useOrder() {

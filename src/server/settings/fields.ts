@@ -5,6 +5,7 @@
  */
 
 import { BACK_URL_MAX, checkBackUrl } from "@/lib/ordering/back-link";
+import { BUZZER_HARD_MAX } from "@/lib/ordering/buzzer";
 import { GUEST_MAX_DEPTH, GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 
 /**
@@ -104,6 +105,8 @@ export const SETTING_KEYS = [
   "queue_prefix",
   "queue_start",
   "queue_reset",
+  "buzzer_mode",
+  "buzzer_max",
   "receipt_channel",
   "receipt_footer",
   "notify_sound",
@@ -260,6 +263,27 @@ export const SETTING_FIELDS: readonly SettingField[] = [
         { value: "never", label: "Tidak pernah" },
       ],
     },
+  },
+  {
+    key: "buzzer_mode",
+    label: "Nomor buzzer",
+    help: "Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer. Pesanan dari QR meja tidak ditanya, begitu juga pesanan terjadwal. Satu nomor hanya untuk satu pesanan yang belum selesai.",
+    group: "numbering",
+    kind: {
+      type: "enum",
+      options: [
+        { value: "off", label: "Mati" },
+        { value: "required", label: "Wajib diisi tamu" },
+        { value: "optional", label: "Boleh dikosongkan" },
+      ],
+    },
+  },
+  {
+    key: "buzzer_max",
+    label: "Nomor buzzer tertinggi",
+    help: `Tamu mengisi angka 1 sampai nomor ini. Samakan dengan jumlah buzzer di toko. Paling tinggi ${BUZZER_HARD_MAX}.`,
+    group: "numbering",
+    kind: { type: "int", min: 1, max: BUZZER_HARD_MAX },
   },
   {
     key: "receipt_channel",

@@ -264,20 +264,6 @@
   vertical-align: -1px;
 }
 
-.crm-stack {
-  display: flex;
-  height: 14px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--crm-soft);
-}
-
-.crm-stack > span {
-  height: 100%;
-  background: var(--swatch);
-  transform-origin: left;
-}
-
 .crm-meter {
   display: grid;
   grid-template-columns: minmax(90px, 1fr) 3fr auto;
@@ -1504,7 +1490,6 @@
     animation: crm-draw var(--motion-travel) var(--crm-ease) var(--motion-emphasis) forwards;
   }
 
-  .crm-stack > span,
   .crm-meter-fill {
     animation: crm-grow-x var(--motion-travel) var(--crm-ease) both;
     animation-delay: calc(var(--i, 0) * var(--motion-stagger) * 2 + var(--motion-fast));
