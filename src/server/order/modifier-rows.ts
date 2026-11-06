@@ -1,4 +1,5 @@
 import { sql, type Kysely } from "kysely";
+import { artKindOfCategories, toArtKind, type ArtKind } from "@/lib/menu/art-kind";
 import { GUEST_MAX_DEPTH } from "@/lib/ordering/guest-order";
 import { stockSoldOut } from "@/server/counter/catalog";
 import type { DB } from "@/server/db/types";
@@ -37,7 +38,7 @@ export async function loadModifierRows(
   const maxDepth = Math.max(1, Math.min(settings?.max_modifier_depth ?? 1, GUEST_MAX_DEPTH));
   const groupsByDish = new Map<string, TreeGroupRow[]>();
   const optionsByGroup = new Map<string, TreeOptionRow[]>();
-  const optionRows: (Omit<TreeOptionRow, "priceDelta" | "sold_out" | "image"> & { price_delta: string | number; track_stock: boolean; qty_on_hand: string | number | null; auto_sold_out: boolean | null })[] = [];
+  const optionRows: (Omit<TreeOptionRow, "priceDelta" | "sold_out" | "image" | "artKind"> & { price_delta: string | number; track_stock: boolean; qty_on_hand: string | number | null; auto_sold_out: boolean | null })[] = [];
   const seen = new Set<string>();
 
   let parents = [...new Set(dishIds)];
@@ -62,11 +63,14 @@ export async function loadModifierRows(
   }
 
   const overrideFor = pricing ? await overrides(db, optionRows.map((option) => option.id), pricing) : new Map<string, number>();
-  const imageFor = opts.images ? await stills(db, merchantId, optionRows.map((option) => option.child_dish_id)) : new Map<string, string>();
+  const childIds = optionRows.map((option) => option.child_dish_id);
+  const [imageFor, artFor] = opts.images
+    ? await Promise.all([stills(db, merchantId, childIds), artKinds(db, merchantId, childIds)])
+    : [new Map<string, string>(), new Map<string, ArtKind>()];
   for (const { price_delta, track_stock, qty_on_hand, auto_sold_out, ...option } of optionRows) {
     // No stock row reads as none on hand, as Counter's `isSoldOut` does; Studio's preview (no store) has no stock.
     const soldOut = pricing !== null && stockSoldOut({ trackStock: track_stock, autoSoldOut: auto_sold_out ?? true, qtyOnHand: qty_on_hand === null ? null : Number(qty_on_hand) });
-    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id) ?? Number(price_delta), sold_out: soldOut, image: imageFor.get(option.child_dish_id) ?? null };
+    const row: TreeOptionRow = { ...option, priceDelta: overrideFor.get(option.id) ?? Number(price_delta), sold_out: soldOut, image: imageFor.get(option.child_dish_id) ?? null, artKind: artFor.get(option.child_dish_id) };
     optionsByGroup.set(option.group_id, [...(optionsByGroup.get(option.group_id) ?? []), row]);
   }
   return { groupsByDish, optionsByGroup, maxDepth };
@@ -118,6 +122,25 @@ async function stills(db: Kysely<DB>, merchantId: string, dishIds: string[]): Pr
     .where("i.is_primary", "=", true)
     .execute();
   return new Map(rows.map((row) => [row.dish_id, row.is_animated && row.still_url ? row.still_url : row.url]));
+}
+
+/** The sample-picture kind of each dish, from its categories in menu order (ORD2-15b); a dish in none is left out, so it reads "umum". */
+async function artKinds(db: Kysely<DB>, merchantId: string, dishIds: string[]): Promise<Map<string, ArtKind>> {
+  const ids = [...new Set(dishIds)];
+  if (!ids.length) return new Map();
+  const rows = await db
+    .selectFrom("category_dishes as cd")
+    .innerJoin("categories as c", "c.id", "cd.category_id")
+    .select(["cd.dish_id", "c.art_kind"])
+    .where("c.merchant_id", "=", merchantId)
+    .where("cd.dish_id", "in", ids)
+    .orderBy("c.sort_order")
+    .orderBy("c.name")
+    .orderBy("c.id")
+    .execute();
+  const byDish = new Map<string, ArtKind[]>();
+  for (const row of rows) byDish.set(row.dish_id, [...(byDish.get(row.dish_id) ?? []), toArtKind(row.art_kind)]);
+  return new Map([...byDish].map(([dishId, kinds]) => [dishId, artKindOfCategories(kinds)]));
 }
 
 async function overrides(db: Kysely<DB>, optionIds: string[], pricing: NonNullable<ModifierPricing>): Promise<Map<string, number>> {

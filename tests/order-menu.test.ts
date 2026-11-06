@@ -875,4 +875,47 @@ describe.skipIf(!testDatabaseUrl)("guest menu against PostgreSQL", () => {
       await db.deleteFrom("category_dishes").where("dish_id", "=", paket).execute();
     }
   });
+  it("sends the sample-picture kind of a dish's category, and of an option dish's category, to the guest menu (ORD2-15b)", async () => {
+    const paket = await dish("Paket Gambar", 30000);
+    const esTeh = await dish("Es Teh Gambar", 0);
+    const kerupuk = await dish("Kerupuk Gambar", 0, { kind: "modifier" });
+    await db.insertInto("category_dishes").values([{ category_id: ids.food, dish_id: paket, sort_order: 70 }, { category_id: ids.drinks, dish_id: esTeh, sort_order: 70 }]).execute();
+    const group = await db
+      .insertInto("customization_groups")
+      .values({ merchant_id: merchantId, parent_dish_id: paket, name: "Pendamping", min_select: 0, max_select: 2 })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    const options = await db
+      .insertInto("customization_options")
+      .values([
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: esTeh, price_delta: 5000, sort_order: 0 },
+        { merchant_id: merchantId, group_id: group.id, child_dish_id: kerupuk, price_delta: 1000, sort_order: 1 },
+      ])
+      .returning("id")
+      .execute();
+    try {
+      const item = async () => (await loadMenuSnapshot(db, merchantId, storeId, "dine_in")).menuItems.find((i) => i.id === paket)!;
+      // Every category starts on "umum"; nothing is sent.
+      let current = await item();
+      expect(current.artKind).toBeUndefined();
+      expect(current.modifierGroups[0].modifierOptions.map((o) => o.artKind)).toEqual([undefined, undefined]);
+
+      await db.updateTable("categories").set({ art_kind: "makanan" }).where("id", "=", ids.food).execute();
+      await db.updateTable("categories").set({ art_kind: "minuman_dingin" }).where("id", "=", ids.drinks).execute();
+      current = await item();
+      expect(current.artKind).toBe("makanan");
+      // Es Teh is in the drinks category; Kerupuk is in none, so it keeps the plain picture.
+      expect(current.modifierGroups[0].modifierOptions.map((o) => [o.name, o.artKind])).toEqual([["Es Teh Gambar", "minuman_dingin"], ["Kerupuk Gambar", undefined]]);
+      // An option with its own photo needs no kind.
+      await db.insertInto("dish_images").values({ dish_id: esTeh, url: "/media/es-teh.webp", is_primary: true }).execute();
+      expect((await item()).modifierGroups[0].modifierOptions[0]).toMatchObject({ images: ["/media/es-teh.webp"] });
+      expect((await item()).modifierGroups[0].modifierOptions[0].artKind).toBeUndefined();
+    } finally {
+      await db.updateTable("categories").set({ art_kind: "umum" }).where("merchant_id", "=", merchantId).execute();
+      await db.deleteFrom("dish_images").where("dish_id", "=", esTeh).execute();
+      await db.deleteFrom("customization_options").where("id", "in", options.map((o) => o.id)).execute();
+      await db.deleteFrom("customization_groups").where("id", "=", group.id).execute();
+      await db.deleteFrom("category_dishes").where("dish_id", "in", [paket, esTeh]).execute();
+    }
+  });
 });

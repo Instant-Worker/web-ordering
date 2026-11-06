@@ -184,7 +184,7 @@ export function PreviewArtwork({
   return (
     <span ref={setNode} className={`preview-artwork preview-artwork--${variant}`}>
       {isDefault ? (
-        <DefaultArt kind="dish" label={variant === "hero" || variant === "feature" ? sampleLabel : undefined} />
+        <DefaultArt kind="dish" art={menuItem.artKind} label={variant === "hero" || variant === "feature" ? sampleLabel : undefined} />
       ) : (
         <Image
           src={own}

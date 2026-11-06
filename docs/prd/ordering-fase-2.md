@@ -649,12 +649,12 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Irisan 15a di PR (lihat riwayat); 15b dan 15c belum. |
-| Progres kode | Sebagian | 15a: `DefaultArt` (SVG inline, aksen `--art-accent` mengikuti warna merek) untuk foto dish (kartu, baris, fitur, hero, galeri, keranjang) dan foto opsi kustomisasi, menggantikan petak huruf awal. Jenis selalu «umum». Belum: 15b, 15c. |
-| Unit test | Sebagian | `tests/default-art-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
+| Status keseluruhan | Berjalan | 15a merged (#941); 15b di PR (migrasi 0143, ADR-105); 15c belum. |
+| Progres kode | Sebagian | 15a: `DefaultArt` (SVG inline, aksen `--art-accent` mengikuti warna merek) untuk foto dish (kartu, baris, fitur, hero, galeri, keranjang) dan foto opsi kustomisasi, menggantikan petak huruf awal. Jenis selalu «umum». 15b: kolom `categories.art_kind` (migrasi 0143), pilihan «Jenis gambar contoh» di «Ubah kategori» Studio dengan pratinjau, jenis ikut menu tamu ke dish dan opsi, 5 SVG dish dan 5 SVG opsi lengkap. Belum: 15c. |
+| Unit test | Sebagian | `tests/art-kind.test.ts`, `tests/migration-0143.test.ts`, `tests/default-art-dom.test.ts`, `tests/dish-gallery-dom.test.ts`, `tests/item-sheet-customization-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
-| Desain (Figcraft) | Selesai | Set 19 SVG dan SPEC dari desainer; 15a memakai `dish-umum` dan `opsi-umum`. |
+| Desain (Figcraft) | Selesai | Set 19 SVG dan SPEC dari desainer; 15a memakai `dish-umum` dan `opsi-umum`; 15b memakai semua dish-* dan opsi-* (kategori-*, sampul, banner, logo menyusul di 15c). |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Sebagian | Daftar tempat gambar ada di body PR 15a. |
 
@@ -663,7 +663,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - PM ordering, 6 Nov 2026: komponen React inline supaya aksen ikut warna merek; jenis (makanan, minuman panas, minuman dingin, kue, paket, umum) kelak dipilih lewat kolom opsional di kategori Studio, bawaan umum, tanpa menebak dari nama; alt teks «Gambar contoh».
 - Gambar default bukan foto menu dan tidak membawa klaim isi, bahan, atau porsi.
 
-**Langkah berikutnya.** 15b: kolom jenis di kategori Studio (migrasi baru) dan jenis opsi dari kategori dish anak. 15c: sampul toko, banner, logo, katalog Counter dan pratinjau Studio.
+**Langkah berikutnya.** 15b selesai di PR (kolom jenis di kategori Studio, jenis opsi dari kategori dish anak; pemetaan kategori ke opsi-* adalah asumsi engineering, PM mengonfirmasi, ADR-105). 15c: sampul toko, banner, logo, katalog Counter dan pratinjau Studio.
 
 **Pemilik.** PM ordering; engineering.
 
@@ -765,6 +765,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | Tanggal | Perubahan |
 | --- | --- |
 | 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |
+| 6 Nov 2026 | ORD2-15 irisan 15b: jenis gambar contoh per kategori (migrasi 0143, ADR-105). |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |

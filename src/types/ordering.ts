@@ -1,3 +1,4 @@
+import type { ArtKind } from "@/lib/menu/art-kind";
 import type { TagColor } from "@/lib/menu/tag-palette";
 import type { FormField } from "@/lib/ordering/forms";
 
@@ -175,6 +176,8 @@ export interface ModifierOption {
   maxQty?: number;
   /** The still photo of the option's dish (its primary photo), when it has one. Absent means none (ORD-13). */
   images?: string[];
+  /** The kind of sample picture of the option's dish category when it has no photo; absent means "umum" (ORD2-15b). */
+  artKind?: ArtKind;
   /** Picked when the dish's sheet opens (Studio's "Langsung terpilih"); absent means not (#447). */
   isDefault?: true;
   /**
@@ -226,6 +229,8 @@ export interface MenuItem {
   imageSource: "MERCHANT" | "GENERATED";
   /** False when imageSrc is a shared section picture rather than a photo of this dish. */
   hasDishPhoto: boolean;
+  /** The kind of sample picture of the dish's category, shown when it has no photo; absent means "umum" (ORD2-15b). */
+  artKind?: ArtKind;
   animationVariant: "drift" | "lift" | "glow";
   available: boolean;
   stockLabel?: string;

@@ -1,3 +1,4 @@
+import type { ArtKind } from "@/lib/menu/art-kind";
 import { pickCapacity } from "@/lib/menu/selection-rule";
 import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
 import type { ModifierGroup, ModifierOption } from "@/types/ordering";
@@ -29,6 +30,8 @@ export interface TreeOptionRow {
   sold_out?: boolean;
   /** The still photo of the option's dish, when the guest menu asks for photos; never an animation (PM C2.5). */
   image?: string | null;
+  /** The kind of sample picture of the option dish's category, when the guest menu asks for photos; absent means "umum" (ORD2-15b). */
+  artKind?: ArtKind;
   /** The option's price on this store and channel, overrides applied. */
   priceDelta: number;
   /** Studio's "Langsung terpilih" (#447). */
@@ -70,6 +73,8 @@ export function buildModifierTree(dishId: string, rows: TreeRows, maxDepth: numb
         priceDeltaRupiah: option.priceDelta,
         ...(maxQty > 1 ? { maxQty } : {}),
         ...(option.image ? { images: [option.image] } : {}),
+        // Only the photoless option needs the kind, and "umum" is what its absence means.
+        ...(!option.image && option.artKind && option.artKind !== "umum" ? { artKind: option.artKind } : {}),
         ...(option.is_default ? { isDefault: true as const } : {}),
         ...(below.groups.length ? { modifierGroups: below.groups } : {}),
       });

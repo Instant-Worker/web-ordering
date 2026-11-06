@@ -236,6 +236,23 @@ describe.skipIf(!testDatabaseUrl)("menu service against PostgreSQL", () => {
     ).rejects.toThrow(MenuError);
   });
 
+  it("keeps the category's sample-picture kind, changes it by rename, and refuses a kind outside the list (ORD2-15b)", async () => {
+    const category = await createCategory(db, actor, "Kopi Pagi");
+    const kind = async () => (await getMenuOverview(db, actor.merchantId)).categories.find((c) => c.id === category)?.artKind;
+    expect(await kind()).toBe("umum");
+    await renameCategory(db, actor, category, "Kopi Pagi", undefined, "minuman_panas");
+    expect(await kind()).toBe("minuman_panas");
+    // Left out, the kind stays.
+    await renameCategory(db, actor, category, "Kopi Pagi 2");
+    expect(await kind()).toBe("minuman_panas");
+    await expect(renameCategory(db, actor, category, "Kopi Pagi", undefined, "bakso" as never)).rejects.toThrow(MenuError);
+    // The database refuses it too.
+    await expect(db.updateTable("categories").set({ art_kind: "bakso" }).where("id", "=", category).execute()).rejects.toThrow(/categories_art_kind_check/);
+    // Another merchant cannot change it.
+    await expect(renameCategory(db, other, category, "Kopi Pagi", undefined, "paket")).rejects.toThrow(MenuError);
+    expect(await kind()).toBe("minuman_panas");
+  });
+
   it("saves English names and descriptions beside the Indonesian ones, and reports dishes without English", async () => {
     const category = await createCategory(db, actor, "Kopi Susu");
     await renameCategory(db, actor, category, "Kopi Susu", "Milk Coffee");

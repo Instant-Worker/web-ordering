@@ -125,7 +125,7 @@ export function dishNotes(draft: DishDraft): string[] {
   const notes: string[] = [];
   if (draft.price === null) notes.push("Harga belum terbaca. Isi angka rupiah, misalnya 25000 atau 25.000.");
   if (!guestItem(draft).available) notes.push("Ada grup wajib yang pilihannya kurang, jadi tamu melihat menu ini habis.");
-  if (draft.isActive && !draft.photoUrl) notes.push("Tanpa foto, tamu melihat nama dan harga saja.");
+  if (draft.isActive && !draft.photoUrl) notes.push("Tanpa foto, tamu melihat gambar contoh.");
   for (const group of draft.groups) {
     // Hidden from guests as the guest menu hides it (#364): a required choice below it cannot be filled.
     for (const option of group.options.filter((o) => o.isActive && o.below?.complete === false)) {
