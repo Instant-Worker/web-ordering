@@ -179,3 +179,23 @@ describe("site routes and copy", () => {
     expect(products.id.kiosk.status).toBe("soon");
   });
 });
+
+describe("legal pages", () => {
+  it("has a privacy, terms and delete page in both languages with matching sections", async () => {
+    const { legalCopy } = await import("@/lib/marketing/legal");
+    const { LEGAL_DOCS, sitePaths } = await import("@/lib/marketing/routes");
+    for (const doc of LEGAL_DOCS) {
+      expect(legalCopy.id[doc].sections.length, doc).toBe(legalCopy.en[doc].sections.length);
+      expect(sitePaths.legal("id", doc)).not.toBe(sitePaths.legal("en", doc));
+    }
+    expect(sitePaths.legal("id", "delete")).toBe("/hapus-akun");
+    expect(sitePaths.legal("en", "privacy")).toBe("/en/privacy");
+  });
+
+  it("never promises a payment gateway or self-service deletion that does not exist", async () => {
+    const { legalCopy } = await import("@/lib/marketing/legal");
+    const text = JSON.stringify(legalCopy).toLowerCase();
+    expect(text).not.toContain("hapus otomatis");
+    expect(text).toContain("tidak memproses pembayaran online");
+  });
+});

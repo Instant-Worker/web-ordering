@@ -17,9 +17,18 @@ export const sitePaths = {
   product: (locale: SiteLocale, slug: ProductSlug) => (locale === "id" ? `/produk/${slug}` : `/en/products/${slug}`),
   integrations: (locale: SiteLocale) => (locale === "id" ? "/integrasi" : "/en/integrations"),
   demo: (locale: SiteLocale) => (locale === "id" ? "/demo" : "/en/demo"),
+  legal: (locale: SiteLocale, doc: LegalDoc) => (locale === "id" ? `/${LEGAL_SLUGS.id[doc]}` : `/en/${LEGAL_SLUGS.en[doc]}`),
 };
 
-export type SitePage = { kind: "home" } | { kind: "product"; slug: ProductSlug } | { kind: "integrations" } | { kind: "demo" };
+/** The legal pages every store listing and sign-up screen links to. */
+export const LEGAL_DOCS = ["privacy", "terms", "delete"] as const;
+export type LegalDoc = (typeof LEGAL_DOCS)[number];
+export const LEGAL_SLUGS: Record<SiteLocale, Record<LegalDoc, string>> = {
+  id: { privacy: "kebijakan-privasi", terms: "syarat-ketentuan", delete: "hapus-akun" },
+  en: { privacy: "privacy", terms: "terms", delete: "delete-account" },
+};
+
+export type SitePage = { kind: "home" } | { kind: "product"; slug: ProductSlug } | { kind: "integrations" } | { kind: "demo" } | { kind: "legal"; doc: LegalDoc };
 
 export function pathFor(locale: SiteLocale, page: SitePage): string {
   switch (page.kind) {
@@ -31,5 +40,7 @@ export function pathFor(locale: SiteLocale, page: SitePage): string {
       return sitePaths.integrations(locale);
     case "demo":
       return sitePaths.demo(locale);
+    case "legal":
+      return sitePaths.legal(locale, page.doc);
   }
 }
