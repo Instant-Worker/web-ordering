@@ -109,6 +109,13 @@ describe("the cart of UI v2", () => {
     expect(host.querySelector(".v2-cart-line__missing")).toBeNull();
   });
 
+  it("sets each row's indent from its level, so a fifth level steps in further than a fourth", async () => {
+    const deep = [...complete, pick("Extra", "Keju", { parentOptionIds: ["Ayam", "Paha", "Matah", "Level2"] })];
+    await render([lineOf(dish, deep)], "v2");
+    const depths = [...host.querySelectorAll<HTMLElement>(".v2-cart-choices li")].map((li) => li.style.getPropertyValue("--depth"));
+    expect(depths).toEqual(["0", "0", "1", "2", "3", "4"]);
+  });
+
   it("keeps the classic list and gives classic no edit button or marker", async () => {
     for (const version of ["classic", undefined] as const) {
       await render([lineOf(dish, incomplete)], version);
@@ -170,5 +177,21 @@ describe("the cart of UI v2", () => {
     expect(host.querySelector(".item-sheet")).not.toBeNull();
     expect(host.querySelector(".v2-group__message--error")?.textContent).toBe("Pilih 1");
     expect(seen.current!.cart.lines[0].selectedModifierOptions).toHaveLength(incomplete.length);
+  });
+
+  it("puts focus on the twin's button when saving merges the line into another one", async () => {
+    // Same dish and choices as `other` once Level2 is picked; `incomplete` lacks it.
+    await render([lineOf(dish, incomplete, 1), lineOf(dish, complete, 2)], "v2");
+    const [first, second] = seen.current!.cart.lines;
+    await tap(host.querySelector<HTMLButtonElement>(`#edit-choices-${first.id}`)!);
+    await tap(host.querySelector('button[aria-label="Atur pilihan untuk Matah"]')!);
+    await tap(input("Level2"));
+    await tap(host.querySelector(".item-sheet__footer--step .primary-button")!);
+    await tap(host.querySelector(".item-sheet__footer .primary-button")!);
+    await settle();
+    await settle();
+    expect(seen.current!.cart.lines).toHaveLength(1);
+    expect(seen.current!.cart.lines[0].quantity).toBe(3);
+    expect(document.activeElement?.id).toBe(`edit-choices-${second.id}`);
   });
 });

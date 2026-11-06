@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertCircle, ArrowLeft, ListChecks, MessageSquareText, PencilLine, Plus, ShoppingBag, X } from "lucide-react";
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { dishQuantity, dishRoom, formatIdr, getCartLineTotal, getCartQuantity, getCartTotal, noteTwin, selectionsOfLine } from "@/lib/ordering/cart";
 import { firstShortfall } from "@/lib/ordering/customization-v2";
 import { checkoutLineTotals } from "@/lib/ordering/checkout-lines";
@@ -28,6 +28,8 @@ export function CartExperience() {
   // UI v2 (ORD2-12e): the cart line whose choices the guest is changing, in the same sheet the dish opened in.
   const v2 = uiVersion === "v2";
   const [editing, setEditing] = useState<{ line: CartLine; item: MenuItem } | null>(null);
+  // Where focus goes when the sheet closes: the saved line, or the twin it merged into, whose button the opener is not (#905 review).
+  const editFocusId = useRef<string | null>(null);
   const [removingIds, setRemovingIds] = useState<string[]>([]);
   // The line whose note is open for editing, and what the guest has typed so far (#367).
   const [noteEdit, setNoteEdit] = useState<{ lineId: string; text: string } | null>(null);
@@ -129,9 +131,13 @@ export function CartExperience() {
                     {editable ? (
                       <button
                         className={missing ? "v2-cart-line__edit v2-cart-line__edit--needed" : "v2-cart-line__edit"}
+                        id={`edit-choices-${line.id}`}
                         type="button"
                         aria-label={copy.editChoicesFor(line.menuItemName)}
-                        onClick={() => setEditing({ line, item: menuItem })}
+                        onClick={() => {
+                          editFocusId.current = line.id;
+                          setEditing({ line, item: menuItem });
+                        }}
                       >
                         <ListChecks size={15} aria-hidden="true" />
                         {copy.editChoices}
@@ -288,7 +294,13 @@ export function CartExperience() {
         </>
       ) : null}
 
-      {editing && menu ? <ItemSheet key={editing.line.id} menu={menu} item={editing.item} editLine={editing.line} onClose={() => setEditing(null)} /> : null}
+      {editing && menu ? <ItemSheet key={editing.line.id} menu={menu} item={editing.item} editLine={editing.line}
+          onChoicesSaved={(lineId) => (editFocusId.current = lineId)}
+          onClose={() => {
+            setEditing(null);
+            window.requestAnimationFrame(() => document.getElementById(`edit-choices-${editFocusId.current}`)?.focus());
+          }}
+        /> : null}
       {activeItem && menu ? <ItemSheet key={activeItem.id} menu={menu} item={activeItem} onClose={() => setActiveItem(null)} /> : null}
     </div>
   );

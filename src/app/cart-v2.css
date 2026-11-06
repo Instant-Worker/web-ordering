@@ -81,9 +81,6 @@
   border-left: 2px solid color-mix(in srgb, var(--tenant-primary) 22%, white);
 }
 
-.tenant-canvas[data-order-ui="v2"] .v2-cart-choices li[data-depth="2"] { --depth: 2; }
-.tenant-canvas[data-order-ui="v2"] .v2-cart-choices li[data-depth="3"] { --depth: 3; }
-.tenant-canvas[data-order-ui="v2"] .v2-cart-choices li[data-depth="4"] { --depth: 4; }
 
 .tenant-canvas[data-order-ui="v2"] .v2-cart-choices__group {
   color: var(--tenant-ink);

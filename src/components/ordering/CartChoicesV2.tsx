@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { choiceRows } from "@/lib/ordering/customization-v2";
 import type { SelectedModifierOption } from "@/types/ordering";
 
@@ -10,7 +11,7 @@ export function CartChoicesV2({ options, empty }: { options: readonly SelectedMo
   return (
     <ul className="v2-cart-choices">
       {choiceRows(options).map((row) => (
-        <li key={row.key} data-depth={row.depth}>
+        <li key={row.key} data-depth={row.depth} style={{ "--depth": row.depth } as CSSProperties}>
           {row.group ? (
             <>
               <span className="v2-cart-choices__group">{row.group}</span>

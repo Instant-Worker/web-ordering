@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
+  choicesTwin,
   dishRoom,
   formatIdr,
   resolveSelectedModifierOptions,
@@ -33,6 +34,7 @@ export function ItemSheet({
   playAnimation = false,
   inline = false,
   editLine,
+  onChoicesSaved,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
@@ -42,6 +44,8 @@ export function ItemSheet({
   inline?: boolean;
   /** UI v2 cart, "Ubah pilihan" (ORD2-12e): opens with this line's choices; saving replaces them and adds nothing. */
   editLine?: CartLine;
+  /** With `editLine`: the id of the line that now holds the choices, which is another line when the two merged. */
+  onChoicesSaved?: (lineId: string) => void;
 }) {
   const { tenant, cart, copy, uiVersion, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
@@ -193,6 +197,7 @@ export function ItemSheet({
     if (inline) return;
     addedRef.current = true;
     if (editLine) {
+      onChoicesSaved?.(choicesTwin(cart.lines, editLine.id, selectedModifierOptions)?.id ?? editLine.id);
       updateLineChoices(editLine.id, selectedModifierOptions);
       close();
       return;

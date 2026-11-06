@@ -223,11 +223,19 @@ export function setLineChoices(lines: CartLine[], lineId: string, selected: Sele
   if (!line) return lines;
   const changed = { ...line, selectedModifierOptions: selected };
   if (sameChoices(line, changed)) return lines;
-  const twin = lines.find((existing) => existing.id !== lineId && sameChoices(existing, changed));
+  const twin = choicesTwin(lines, lineId, selected);
   if (!twin) return lines.map((existing) => (existing.id === lineId ? changed : existing));
   return lines
     .filter((existing) => existing.id !== lineId)
     .map((existing) => (existing.id === twin.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
+}
+
+/** The other line that `setLineChoices(lines, lineId, selected)` would merge the line into, if any. */
+export function choicesTwin(lines: readonly CartLine[], lineId: string, selected: SelectedModifierOption[]): CartLine | undefined {
+  const line = lines.find((existing) => existing.id === lineId);
+  if (!line) return undefined;
+  const changed = { ...line, selectedModifierOptions: selected };
+  return lines.find((existing) => existing.id !== lineId && sameChoices(existing, changed));
 }
 
 /** The other line that `setLineNote(lines, lineId, note)` would merge the line into, if any. */
