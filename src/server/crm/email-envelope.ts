@@ -207,7 +207,7 @@ export function emailPublicBaseUrl(env: Env = process.env): string | null {
 /** Servana's logo for an email, on the same public address the email's links use; null without an https base. */
 export function servanaEmailLogoUrl(env: Env = process.env): string | null {
   const base = emailPublicBaseUrl(env);
-  return base ? `${base}/brand/servana-email.png` : null;
+  return base ? `${base}/brand/servana-email-560.png` : null;
 }
 
 export interface Mailbox {

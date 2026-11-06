@@ -67,7 +67,7 @@ export interface EmailHtmlInput {
   inert?: boolean;
   /** A test sent to staff ("Kirim tes"): a promo shows its unsubscribe words without a link. */
   sample?: boolean;
-  /** Servana's logo (480x120 PNG) at a public https address, built server-side; without it the words "Dikirim lewat Servana" stand in. */
+  /** Servana's logo at a public https address (the base file name; the sized files sit beside it), built server-side; without it the words "Dikirim lewat Servana" stand in. */
   servanaLogoUrl?: string | null;
 }
 
@@ -195,8 +195,11 @@ export function renderEmailHtml(input: EmailHtmlInput): string {
   const place = input.place?.trim() ? escapeHtml(input.place.trim()) : "";
 
   const servanaLogo = safeHttpsUrl(input.servanaLogoUrl);
-  const servanaImg = (width: number) =>
-    `<img src="${escapeHtml(servanaLogo!)}" width="${width}" height="${width / 4}" alt="Servana" style="display:block;width:${width}px;height:${width / 4}px;border:0">`;
+  // Two files on the cream tile, so the logo stays readable in a mail app's dark mode: 560x168 for the header, 280x84 for the footer.
+  const servanaImg = (width: 280 | 140) => {
+    const src = servanaLogo!.replace(/servana-email(-\d+)?\.png$/, `servana-email-${width * 2}.png`);
+    return `<img src="${escapeHtml(src)}" width="${width}" height="${width * 0.3}" alt="Servana" style="display:block;width:${width}px;height:${width * 0.3}px;border:0">`;
+  };
   // Servana's own emails (the owner summary, a staff invite) wear its logo in the header, not a letter in a box.
   const servanaHeader = servanaLogo && (studio || input.brand === SERVANA_STUDIO_BRAND);
 
@@ -277,7 +280,7 @@ ${receiptTotals(input.receipt)
           ? ` <span class="em-muted" style="color:${LIGHT.muted}">Berhenti terima promo</span>`
           : ""
     }</div>`,
-    servanaLogo && !servanaHeader ? `<div>${servanaImg(120)}</div>` : `<div style="font-size:11px">Dikirim lewat Servana</div>`,
+    servanaLogo && !servanaHeader ? `<div>${servanaImg(140)}</div>` : `<div style="font-size:11px">Dikirim lewat Servana</div>`,
   ].join("");
 
   return `<!doctype html>
@@ -310,7 +313,7 @@ ${receiptTotals(input.receipt)
 <tr><td class="em-pad" style="padding:22px 32px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
 ${
   servanaHeader
-    ? `<td style="vertical-align:middle">${servanaImg(240)}</td>`
+    ? `<td style="vertical-align:middle">${servanaImg(280)}</td>`
     : `<td width="40" style="width:40px;vertical-align:middle">${mark}</td>
 <td class="em-name" style="padding-left:10px;font-size:16px;font-weight:700;color:${LIGHT.text};vertical-align:middle">${name}</td>`
 }

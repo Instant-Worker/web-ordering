@@ -167,25 +167,28 @@ describe("the code card's summary line (#539 PR 2)", async () => {
   });
 
   it("shows Servana's logo from a public https address, and the words when there is none (ORD2-17b)", () => {
-    const servanaLogoUrl = "https://servana.example/brand/servana-email.png";
+    const servanaLogoUrl = "https://servana.example/brand/servana-email-560.png";
     const merchant = renderEmailHtml({ ...promo, purpose: "transactional", servanaLogoUrl });
-    expect(merchant).toContain(`<img src="${servanaLogoUrl}" width="120" height="30" alt="Servana"`);
+    expect(merchant).toContain('<img src="https://servana.example/brand/servana-email-280.png" width="140" height="42" alt="Servana"');
     expect(merchant).not.toContain("Dikirim lewat Servana");
     expect(renderEmailHtml({ ...promo, servanaLogoUrl: "http://servana.example/x.png" })).toContain("Dikirim lewat Servana");
     const owner = renderEmailHtml({ ...promo, variant: "studio", purpose: "transactional", reward: null, servanaLogoUrl });
-    expect(owner).toContain('width="240" height="60" alt="Servana"');
+    expect(owner).toContain('src="https://servana.example/brand/servana-email-560.png" width="280" height="84" alt="Servana"');
     expect(owner).toContain("Dikirim lewat Servana");
   });
 
   it("builds the logo address from the base the email's links use, never a hard-coded domain", () => {
-    expect(servanaEmailLogoUrl({ ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/brand/servana-email.png");
+    expect(servanaEmailLogoUrl({ ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/brand/servana-email-560.png");
     expect(servanaEmailLogoUrl({ ORDER_BASE_URL: "http://localhost:3000" })).toBeNull();
     expect(servanaEmailLogoUrl({})).toBeNull();
   });
 
-  it("serves a 480x120 PNG with only the chunks an email needs, no C2PA", () => {
-    const png = readFileSync("public/brand/servana-email.png");
-    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([480, 120]);
+  it.each([
+    ["servana-email-560.png", 560, 168],
+    ["servana-email-280.png", 280, 84],
+  ])("serves %s as a %ix%i PNG with only the chunks an email needs, no C2PA", (file, width, height) => {
+    const png = readFileSync(`public/brand/${file}`);
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width, height]);
     const types: string[] = [];
     for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) types.push(png.toString("latin1", at + 4, at + 8));
     expect(types.every((t) => ["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(t))).toBe(true);
