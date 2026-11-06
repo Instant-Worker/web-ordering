@@ -1,16 +1,16 @@
 /*
- * Checkout, payment page, order error and success of Servana Order v2 (ORD2-12 part d, Figcraft board 12e). Every rule
- * sits under .tenant-canvas[data-order-ui="v2"], so the classic screens keep their own look. Spacing runs on a 4/8 grid,
+ * Checkout, payment page, order error and success of Servana Order v2 (ORD2-12 part d, Figcraft board 12e). v2 is the only
+ * guest UI (ADR-101), so every rule sits under .tenant-canvas, which keeps the specificity above globals.css. Spacing runs on a 4/8 grid,
  * the primary action stays in the thumb zone (a fixed dock), and durations and curves come from the v2 tokens in
  * motion.css; with reduced motion motion.css turns them into instant changes.
  */
 
-.tenant-canvas[data-order-ui="v2"] .checkout-screen {
+.tenant-canvas .checkout-screen {
   padding-bottom: 176px;
 }
 
 /* One card per step, rising in order; the classic stagger is a single delay for every card after the first. */
-.tenant-canvas[data-order-ui="v2"] .checkout-section {
+.tenant-canvas .checkout-section {
   margin: 12px 16px 0;
   padding: 20px 16px;
   border-radius: 20px;
@@ -18,43 +18,43 @@
   animation: motion-rise-in var(--motion-v2-base) var(--ease-enter) both;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-screen > :nth-child(3) { animation-delay: var(--motion-stagger); }
-.tenant-canvas[data-order-ui="v2"] .checkout-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 2); }
-.tenant-canvas[data-order-ui="v2"] .checkout-screen > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 3); }
-.tenant-canvas[data-order-ui="v2"] .checkout-screen > :nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 4); }
+.tenant-canvas .checkout-screen > :nth-child(3) { animation-delay: var(--motion-stagger); }
+.tenant-canvas .checkout-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 2); }
+.tenant-canvas .checkout-screen > :nth-child(5) { animation-delay: calc(var(--motion-stagger) * 3); }
+.tenant-canvas .checkout-screen > :nth-child(n + 6) { animation-delay: calc(var(--motion-stagger) * 4); }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-section__heading h2 {
+.tenant-canvas .checkout-section__heading h2 {
   margin-top: 4px;
   font-size: 1.375rem;
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-section__heading > p:not(.eyebrow) {
+.tenant-canvas .checkout-section__heading > p:not(.eyebrow) {
   margin-top: 8px;
   font-size: 0.875rem;
 }
 
 /* The order's lines: quantity in a small tile, the price in tabular figures. */
-.tenant-canvas[data-order-ui="v2"] .checkout-items {
+.tenant-canvas .checkout-items {
   margin-top: 16px;
   display: grid;
   gap: 4px;
   border-top: 0;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item {
+.tenant-canvas .checkout-item {
   padding: 12px 0;
   grid-template-columns: 32px 1fr auto;
   gap: 12px;
   border-bottom: 1px solid var(--border);
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item:last-child {
+.tenant-canvas .checkout-item:last-child {
   border-bottom: 0;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item > span {
+.tenant-canvas .checkout-item > span {
   min-height: 28px;
   display: grid;
   place-items: center;
@@ -65,37 +65,37 @@
   font-weight: 800;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item strong {
+.tenant-canvas .checkout-item strong {
   font-size: 0.9375rem;
   line-height: 1.35;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item > strong {
+.tenant-canvas .checkout-item > strong {
   font-variant-numeric: tabular-nums;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-item small {
+.tenant-canvas .checkout-item small {
   font-size: 0.8125rem;
 }
 
 /* Inputs: a 52px field is easy to hit with a thumb, and the label sits close above it. */
-.tenant-canvas[data-order-ui="v2"] .checkout-section .text-field {
+.tenant-canvas .checkout-section .text-field {
   margin-top: 20px;
   gap: 8px;
   font-size: 0.875rem;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-section .text-field input {
+.tenant-canvas .checkout-section .text-field input {
   min-height: 52px;
   border-radius: 14px;
 }
 
 /* The bill: quiet rows, then a total large enough to read at arm's length. */
-.tenant-canvas[data-order-ui="v2"] .checkout-bill__rows {
+.tenant-canvas .checkout-bill__rows {
   gap: 12px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-bill__rows .checkout-bill__total {
+.tenant-canvas .checkout-bill__rows .checkout-bill__total {
   margin-top: 4px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
@@ -103,14 +103,14 @@
   letter-spacing: -0.01em;
 }
 
-.tenant-canvas[data-order-ui="v2"] .checkout-alert {
+.tenant-canvas .checkout-alert {
   padding: 12px 16px;
   border-radius: 14px;
   animation: motion-rise-in var(--motion-v2-quick) var(--ease-enter) both;
 }
 
 /* The dock: the total on the left, the one action on the right, both inside the thumb's reach. */
-.tenant-canvas[data-order-ui="v2"] .payment-dock {
+.tenant-canvas .payment-dock {
   padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
   gap: 8px 16px;
   border-radius: 24px 24px 0 0;
@@ -119,51 +119,51 @@
   animation-delay: calc(var(--motion-stagger) * 4);
 }
 
-.tenant-canvas[data-order-ui="v2"] .payment-dock > div strong {
+.tenant-canvas .payment-dock > div strong {
   font-size: 1.25rem;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
 }
 
-.tenant-canvas[data-order-ui="v2"] .payment-dock .primary-button {
+.tenant-canvas .payment-dock .primary-button {
   min-height: 56px;
   border-radius: 16px;
   transition: background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard), opacity var(--motion-v2-instant) var(--ease-standard);
 }
 
-.tenant-canvas[data-order-ui="v2"] .payment-dock .primary-button:active:not(:disabled) {
+.tenant-canvas .payment-dock .primary-button:active:not(:disabled) {
   transform: scale(0.98);
 }
 
 /* The classic flat list of channels, in the v2 rhythm. */
-.tenant-canvas[data-order-ui="v2"] .payment-options {
+.tenant-canvas .payment-options {
   margin-top: 16px;
   gap: 8px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .payment-option {
+.tenant-canvas .payment-option {
   min-height: 64px;
   border-radius: 16px;
   transition: border-color var(--motion-v2-instant) var(--ease-standard), background-color var(--motion-v2-instant) var(--ease-standard);
 }
 
-.tenant-canvas[data-order-ui="v2"] .payment-option:has(input:checked) {
+.tenant-canvas .payment-option:has(input:checked) {
   transform: none;
 }
 
 /* The grouped picker (ORD2-14). One row per method, 64px tall, a group name above each group. */
-.tenant-canvas[data-order-ui="v2"] .pay-v2 {
+.tenant-canvas .pay-v2 {
   margin-top: 16px;
   display: grid;
   gap: 16px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__group {
+.tenant-canvas .pay-v2__group {
   display: grid;
   gap: 8px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__group-name {
+.tenant-canvas .pay-v2__group-name {
   color: var(--tenant-muted-ink);
   font-size: 0.75rem;
   font-weight: 800;
@@ -171,7 +171,7 @@
   text-transform: uppercase;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row {
+.tenant-canvas .pay-v2__row {
   min-height: 64px;
   padding: 12px 16px 12px 12px;
   display: grid;
@@ -185,27 +185,27 @@
   transition: border-color var(--motion-v2-instant) var(--ease-standard), background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard);
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row:active:not([data-off]) {
+.tenant-canvas .pay-v2__row:active:not([data-off]) {
   transform: scale(0.99);
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row:has(input:checked) {
+.tenant-canvas .pay-v2__row:has(input:checked) {
   border-color: var(--tenant-primary);
   box-shadow: inset 0 0 0 1px var(--tenant-primary);
   background: color-mix(in srgb, var(--tenant-primary) 5%, white);
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row:has(input:focus-visible) {
+.tenant-canvas .pay-v2__row:has(input:focus-visible) {
   outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
   outline-offset: 2px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row[data-off] {
+.tenant-canvas .pay-v2__row[data-off] {
   cursor: not-allowed;
   background: var(--surface-muted);
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__icon {
+.tenant-canvas .pay-v2__icon {
   width: 40px;
   height: 40px;
   display: grid;
@@ -215,35 +215,35 @@
   background: color-mix(in srgb, var(--tenant-primary) 10%, white);
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row[data-off] .pay-v2__icon {
+.tenant-canvas .pay-v2__row[data-off] .pay-v2__icon {
   color: var(--tenant-muted-ink);
   background: white;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__text {
+.tenant-canvas .pay-v2__text {
   min-inline-size: 0;
   display: grid;
   gap: 2px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__text strong {
+.tenant-canvas .pay-v2__text strong {
   font-size: 0.9375rem;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__text small {
+.tenant-canvas .pay-v2__text small {
   color: var(--tenant-muted-ink);
   font-size: 0.8125rem;
   line-height: 1.35;
 }
 
 /* Why a method is off, in the notice's ink so it reads as a reason, not as an error. */
-.tenant-canvas[data-order-ui="v2"] .pay-v2__text .pay-v2__why {
+.tenant-canvas .pay-v2__text .pay-v2__why {
   margin-top: 2px;
   color: var(--notice-ink);
   font-weight: 700;
 }
 
-.tenant-canvas[data-order-ui="v2"] .pay-v2__row input {
+.tenant-canvas .pay-v2__row input {
   width: 22px;
   height: 22px;
   margin: 0;
@@ -251,7 +251,7 @@
 }
 
 /* The order error: the reason in plain words and one next step, shaken once in, never a bare red line. */
-.tenant-canvas[data-order-ui="v2"] .order-error-v2 {
+.tenant-canvas .order-error-v2 {
   margin-top: 16px;
   padding: 16px;
   display: grid;
@@ -265,11 +265,11 @@
   animation: v2-order-error-in var(--motion-v2-shake) var(--ease-standard) 2;
 }
 
-.tenant-canvas[data-order-ui="v2"] .order-error-v2:focus-visible {
+.tenant-canvas .order-error-v2:focus-visible {
   outline: 3px solid color-mix(in srgb, var(--focus) 70%, white);
 }
 
-.tenant-canvas[data-order-ui="v2"] .order-error-v2__icon {
+.tenant-canvas .order-error-v2__icon {
   width: 40px;
   height: 40px;
   display: grid;
@@ -279,18 +279,18 @@
   background: white;
 }
 
-.tenant-canvas[data-order-ui="v2"] .order-error-v2 h2 {
+.tenant-canvas .order-error-v2 h2 {
   font-size: 1.0625rem;
   letter-spacing: -0.01em;
 }
 
-.tenant-canvas[data-order-ui="v2"] .order-error-v2 p {
+.tenant-canvas .order-error-v2 p {
   margin-top: 4px;
   font-size: 0.875rem;
   line-height: 1.5;
 }
 
-.tenant-canvas[data-order-ui="v2"] .order-error-v2 .secondary-button {
+.tenant-canvas .order-error-v2 .secondary-button {
   grid-column: 1 / -1;
   width: 100%;
   min-height: 48px;
@@ -304,42 +304,42 @@
 }
 
 /* Payment page, order error and success share one screen frame: a mark, the order number, a card, the action. */
-.tenant-canvas[data-order-ui="v2"] .success-screen {
+.tenant-canvas .success-screen {
   padding: max(72px, env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen > * {
+.tenant-canvas .success-screen > * {
   animation: motion-rise-in var(--motion-v2-base) var(--ease-enter) both;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen > :nth-child(2) { animation-delay: var(--motion-stagger); }
-.tenant-canvas[data-order-ui="v2"] .success-screen > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
-.tenant-canvas[data-order-ui="v2"] .success-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
-.tenant-canvas[data-order-ui="v2"] .success-screen > :nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
+.tenant-canvas .success-screen > :nth-child(2) { animation-delay: var(--motion-stagger); }
+.tenant-canvas .success-screen > :nth-child(3) { animation-delay: calc(var(--motion-stagger) * 2); }
+.tenant-canvas .success-screen > :nth-child(4) { animation-delay: calc(var(--motion-stagger) * 3); }
+.tenant-canvas .success-screen > :nth-child(n + 5) { animation-delay: calc(var(--motion-stagger) * 4); }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen__seal {
+.tenant-canvas .success-screen__seal {
   width: 88px;
   height: 88px;
   margin-bottom: 24px;
   animation: motion-pop-in var(--motion-v2-shared) var(--ease-pop) both;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen h1 {
+.tenant-canvas .success-screen h1 {
   line-height: 1.05;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen__number {
+.tenant-canvas .success-screen__number {
   font-size: clamp(2.5rem, 13vw, 3.5rem);
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen__lead {
+.tenant-canvas .success-screen__lead {
   margin-top: 16px;
   font-size: 1rem;
   line-height: 1.5;
 }
 
 /* The payment deadline and the live-update note are the two things a waiting guest looks for. */
-.tenant-canvas[data-order-ui="v2"] .success-screen__live {
+.tenant-canvas .success-screen__live {
   max-width: 360px;
   margin-top: 16px;
   padding: 8px 16px;
@@ -354,7 +354,7 @@
   text-align: left;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen__live::before {
+.tenant-canvas .success-screen__live::before {
   content: "";
   width: 8px;
   height: 8px;
@@ -365,7 +365,7 @@
   animation: motion-pulse var(--motion-ambient) var(--ease-standard) infinite;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-card {
+.tenant-canvas .success-card {
   margin: 24px 0;
   padding: 4px 16px;
   border: 0;
@@ -373,32 +373,32 @@
   box-shadow: 0 1px 2px rgb(47 39 33 / 6%), 0 8px 24px rgb(47 39 33 / 4%);
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-card div {
+.tenant-canvas .success-card div {
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
   animation: none;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-card div:last-child {
+.tenant-canvas .success-card div:last-child {
   border-bottom: 0;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-card strong {
+.tenant-canvas .success-card strong {
   font-size: 0.9375rem;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen > .primary-button {
+.tenant-canvas .success-screen > .primary-button {
   min-height: 56px;
   border-radius: 16px;
   transition: background-color var(--motion-v2-instant) var(--ease-standard), transform var(--motion-v2-instant) var(--ease-standard);
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen > .primary-button:active:not(:disabled) {
+.tenant-canvas .success-screen > .primary-button:active:not(:disabled) {
   transform: scale(0.98);
 }
 
 /* Order error and empty states: the icon sits in a tile like the success seal; a cancelled or failed order reads as one. */
-.tenant-canvas[data-order-ui="v2"] .success-screen--empty > svg:first-child {
+.tenant-canvas .success-screen--empty > svg:first-child {
   box-sizing: content-box;
   padding: 26px;
   border-radius: 28px;
@@ -406,22 +406,22 @@
   background: color-mix(in srgb, var(--tenant-primary) 10%, white);
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen--empty > svg.lucide-circle-x {
+.tenant-canvas .success-screen--empty > svg.lucide-circle-x {
   color: var(--danger);
   background: #feeceb;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen--empty h1 {
+.tenant-canvas .success-screen--empty h1 {
   margin-top: 24px;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen--empty p {
+.tenant-canvas .success-screen--empty p {
   margin: 12px 0 32px;
   font-size: 1rem;
   line-height: 1.5;
 }
 
-.tenant-canvas[data-order-ui="v2"] .success-screen--empty p.success-screen__number {
+.tenant-canvas .success-screen--empty p.success-screen__number {
   margin: 8px 0 0;
   color: var(--tenant-ink);
   font-size: 1.75rem;

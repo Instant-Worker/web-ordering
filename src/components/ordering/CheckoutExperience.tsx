@@ -216,8 +216,7 @@ function ServerCheckout({
   onPriceChanged: (shown: boolean) => void;
 }) {
   const router = useMotionRouter();
-  const { tenant, cart, copy, locale, entry, uiVersion, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
-  const v2 = uiVersion === "v2";
+  const { tenant, cart, copy, locale, entry, placeOrder, showToast, orderingBlock, loyalty, voucherCode, setVoucherCode, setLoyaltyOpen } = useOrder();
   // Stamp mode (#405): the phone field says stempel.
   const stampMode = loyalty?.mode === "stamps";
   const serviceMode = cart.serviceMode ?? tenant.serviceModes[0];
@@ -519,7 +518,7 @@ function ServerCheckout({
           <>
             <PaymentIntro payment="online" />
             {paymentChannels.length ? null : <p className="checkout-caption" role="status">{copy.noPaymentForTotal}</p>}
-            {v2 && paymentPickerV2On() ? (
+            {paymentPickerV2On() ? (
               <PaymentMethodsV2 channels={paymentChannels} selected={selectedChannel} labelledBy="payment-method-heading" onSelect={chooseChannel} />
             ) : (
             <div className="payment-options" role="radiogroup" aria-labelledby="payment-method-heading">
@@ -719,11 +718,7 @@ function ServerCheckout({
         {quote?.memberPromotions?.length ? <p className="checkout-bill__member-note">{copy.memberPromoNote(quote.memberPromotions.join(", "))}</p> : null}
         {priceChanged ? <p className="checkout-alert checkout-alert--notice" role="status"><AlertCircle size={17} aria-hidden="true" />{copy.priceChanged}</p> : null}
         {failure ? (
-          v2 ? (
-            <OrderErrorV2 code={failure.code} message={failureText(failure)} onRetry={() => void submit()} onCart={() => router.push(`/order/${tenant.slug}/cart`)} onMenu={() => router.push(`/order/${tenant.slug}/menu`)} />
-          ) : (
-            <p className="checkout-alert" role="alert"><AlertCircle size={17} aria-hidden="true" />{failureText(failure)}</p>
-          )
+          <OrderErrorV2 code={failure.code} message={failureText(failure)} onRetry={() => void submit()} onCart={() => router.push(`/order/${tenant.slug}/cart`)} onMenu={() => router.push(`/order/${tenant.slug}/menu`)} />
         ) : null}
       </section>
       <StoreNotice compact />

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { getOrderingCopy } from "@/lib/ordering/copy";
 
 // The picker only needs the guest's copy and language from the order context.
-vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => ({ copy: getOrderingCopy("id"), locale: "id" }) }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => ({ copy: getOrderingCopy("id"), locale: "id" }) }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => {} }) }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => {} }));
 

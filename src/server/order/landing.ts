@@ -11,14 +11,7 @@ export interface GuestLayout {
   landing: GuestLanding;
   /** An https link back to the merchant's own site, already re-checked; null when none is set. */
   backUrl: string | null;
-  /** Which guest UI the merchant runs (ORD2-12). Merchant-wide: no store override, so one session never mixes two. */
-  uiVersion: OrderUiVersion;
 }
-
-export type OrderUiVersion = "classic" | "v2";
-
-/** Anything but a stored "v2" is the classic UI. */
-export const toOrderUiVersion = (value: unknown): OrderUiVersion => (value === "v2" ? "v2" : "classic");
 
 /**
  * The first screen for a link. A table QR always opens the table's menu: the guest is seated and came
@@ -38,7 +31,7 @@ export function pickLanding(input: { request: EntryRequest; viaPicker: boolean; 
 export async function loadGuestLayout(db: Kysely<DB>, merchantId: string, storeId: string | null): Promise<GuestLayout> {
   const merchant = await db
     .selectFrom("merchant_settings")
-    .select(["guest_landing", "back_url", "order_ui_version"])
+    .select(["guest_landing", "back_url"])
     .where("merchant_id", "=", merchantId)
     .executeTakeFirst();
   const store = storeId
@@ -53,5 +46,5 @@ export async function loadGuestLayout(db: Kysely<DB>, merchantId: string, storeI
   const landing = store?.guest_landing ?? merchant?.guest_landing;
   const backUrl = store?.back_url ?? merchant?.back_url ?? null;
   const checked = backUrl ? checkBackUrl(backUrl) : null;
-  return { landing: landing === "welcome" ? "welcome" : "menu", backUrl: checked?.ok ? checked.url : null, uiVersion: toOrderUiVersion(merchant?.order_ui_version) };
+  return { landing: landing === "welcome" ? "welcome" : "menu", backUrl: checked?.ok ? checked.url : null };
 }

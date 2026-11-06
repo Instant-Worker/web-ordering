@@ -8,14 +8,14 @@ import type { CartLine, OrderQuote, PaymentChannel } from "@/types/ordering";
 
 /*
  * The v2 checkout (ORD2-12 part d, ORD2-14): the grouped payment picker behind its flag, switched-off methods with
- * their reason, and the order error with the one step that fits. Classic keeps its own markup.
+ * their reason, and the order error with the one step that fits.
  */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const push = vi.hoisted(() => vi.fn());
-vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => order.value }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push, back: () => undefined }) }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));
@@ -64,7 +64,7 @@ let host: HTMLElement;
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
 const placeOrder = vi.fn();
 
-function mount(uiVersion: "classic" | "v2", failureCode?: string) {
+function mount(failureCode?: string) {
   placeOrder.mockReset();
   placeOrder.mockResolvedValue({ ok: false, error: { code: failureCode ?? "network", message: "" } });
   order.value = {
@@ -72,7 +72,6 @@ function mount(uiVersion: "classic" | "v2", failureCode?: string) {
     cart: { tenantId: base.id, serviceMode: "TAKEAWAY", lines: [line] },
     copy,
     locale: "id",
-    uiVersion,
     entry: { storeId: "4e0d0000-0000-4000-8000-000000000101", storeCode: "TBT", table: null },
     orderingBlock: null,
     loyalty: null,
@@ -109,7 +108,7 @@ afterEach(async () => {
 
 describe("the v2 payment picker", () => {
   it("groups the methods, and shows cashier tap and card switched off with a reason", async () => {
-    await mount("v2");
+    await mount();
     await settle();
     const groups = [...host.querySelectorAll(".pay-v2__group")].map((g) => g.getAttribute("aria-label"));
     expect(groups).toEqual(["Di kasir", "QRIS", "Virtual account", "Kartu"]);
@@ -124,7 +123,7 @@ describe("the v2 payment picker", () => {
   });
 
   it("picks the first method on, and a tap on another only changes which channel is sent", async () => {
-    await mount("v2");
+    await mount();
     await settle();
     const radios = [...host.querySelectorAll<HTMLInputElement>('.pay-v2__row:not([data-off]) input')];
     expect(radios.map((r) => r.checked)).toEqual([true, false]);
@@ -137,7 +136,7 @@ describe("the v2 payment picker", () => {
   });
 
   it("draws a wallet group with its channel on, and no switched-off wallet row", async () => {
-    await mount("v2");
+    await mount();
     (order.value as { tenant: typeof tenant }).tenant = { ...tenant, paymentChannels: ["QRIS", "GOPAY"] };
     await act(async () => root!.render(createElement(CheckoutExperience)));
     await settle();
@@ -145,16 +144,9 @@ describe("the v2 payment picker", () => {
     expect(host.querySelectorAll('.pay-v2__group[aria-label="Dompet digital"] .pay-v2__row:not([data-off])')).toHaveLength(1);
   });
 
-  it("keeps the classic channel list while the flag is off", async () => {
+  it("keeps the flat channel list while the flag is off", async () => {
     vi.stubEnv("NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2", "off");
-    await mount("v2");
-    await settle();
-    expect(host.querySelector(".pay-v2")).toBeNull();
-    expect(host.querySelectorAll(".payment-option")).toHaveLength(2);
-  });
-
-  it("keeps the classic list on a classic merchant even with the flag on", async () => {
-    await mount("classic");
+    await mount();
     await settle();
     expect(host.querySelector(".pay-v2")).toBeNull();
     expect(host.querySelectorAll(".payment-option")).toHaveLength(2);
@@ -163,7 +155,7 @@ describe("the v2 payment picker", () => {
 
 describe("the v2 order error", () => {
   it("takes focus, says what happened and sends the same order again from \"Coba lagi\"", async () => {
-    await mount("v2", "network");
+    await mount("network");
     await settle();
     await send();
     const error = host.querySelector<HTMLElement>(".order-error-v2")!;
@@ -177,19 +169,11 @@ describe("the v2 order error", () => {
   });
 
   it("sends the guest to the cart when a dish sold out, without sending again", async () => {
-    await mount("v2", "unavailable");
+    await mount("unavailable");
     await settle();
     await send();
     await act(async () => [...host.querySelectorAll<HTMLButtonElement>(".order-error-v2 button")].find((b) => b.textContent === "Cek keranjang")!.click());
     expect(push).toHaveBeenCalledWith(`/order/${tenant.slug}/cart`);
     expect(placeOrder).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps classic's plain alert on a classic merchant", async () => {
-    await mount("classic", "network");
-    await settle();
-    await send();
-    expect(host.querySelector(".order-error-v2")).toBeNull();
-    expect(host.querySelector(".checkout-alert[role=alert]")!.textContent).toContain(copy.orderError.network);
   });
 });

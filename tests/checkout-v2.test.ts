@@ -73,11 +73,11 @@ describe("the v2 checkout words", () => {
 });
 
 describe("the v2 checkout stylesheet", () => {
-  it("scopes every rule to a merchant on v2, so the classic screens cannot change", () => {
+  it("scopes every rule under .tenant-canvas, so none leaks to other pages", () => {
     const css = readFileSync(join(__dirname, "../src/app/checkout-v2.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = css.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
     const selectors = [...rules.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(([, list]) => list.split(",").map((selector) => selector.trim()));
     expect(selectors.length).toBeGreaterThan(40);
-    expect(selectors.filter((selector) => !selector.startsWith('.tenant-canvas[data-order-ui="v2"] '))).toEqual([]);
+    expect(selectors.filter((selector) => !selector.startsWith(".tenant-canvas "))).toEqual([]);
   });
 });

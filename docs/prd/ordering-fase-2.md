@@ -76,7 +76,7 @@ Kosakata status (dipakai di semua sel): **Selesai** (di main dan terbukti), **Ad
 | ORD2-10 | Template tema per jenis usaha (U14) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-11 | Laporan pajak PB1 (B10) | Belum | Belum | Belum | Belum | Belum | Belum | Belum |
 | ORD2-13 | Nomor buzzer (13a: saklar, checkout, validasi, Studio; 13b: layar antrean, batas per pesanan, penanda Studio) | Berjalan | Ada di PR | Ada di PR | Belum | Belum | Sebagian | Belum |
-| ORD2-12 | Refactor UI Servana Order (v2) di balik `order_ui_version` | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
+| ORD2-12 | Refactor UI Servana Order (v2), satu-satunya UI tamu | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ORD2-12c | Refactor UI Order tamu, R5(c): data kustomisasi berjenjang | Berjalan | Sebagian | Sebagian | Belum | Belum | Tidak berlaku | Belum |
 | ORD2-14 | Pemilih metode bayar v2 (kasir tap kartu, QRIS, virtual account, kartu) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 
@@ -606,9 +606,9 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Pemilik.** PM ordering; engineering.
 
-### ORD2-12. Refactor UI Servana Order (v2) di balik `order_ui_version`
+### ORD2-12. Refactor UI Servana Order (v2), satu-satunya UI tamu
 
-**Tujuan.** Tampilan tamu baru (galeri dish, kustomisasi berjenjang dengan stepper, keranjang, checkout, status) dikerjakan dalam potongan kecil di balik satu bendera per merchant, tanpa mengubah tampilan classic. Rencana: `servana-refactor-ui/rencana-refactor-ui-order.md`; issue #881.
+**Tujuan.** Tampilan tamu baru (galeri dish, kustomisasi berjenjang dengan stepper, keranjang, checkout, status) dikerjakan dalam potongan kecil. Sejak 6 Nov 2026 tanpa bendera: v2 satu-satunya UI tamu dan kode classic dihapus (ADR-101). Rencana: `servana-refactor-ui/rencana-refactor-ui-order.md`; issue #881.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
@@ -619,12 +619,11 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | QA manual | Belum | Kasus uji R3 (matriks bagian 5 rencana) dan seed D1 sampai D9 menyusul. |
 | Desain (Figcraft) | Selesai | Halaman «Refactor UI Order», frame «DISETUJUI ORD2-12a» sampai «12g» (bagian 7); keranjang dan ubah pilihan di 12e, tautan `{{FIG:Refactor UI Order}}`. |
 | Deploy dan uji prod | Belum | - |
-| Dokumen | Sebagian | ADR-095, `docs/MOTION.md` (token v2), rencana refactor |
+| Dokumen | Sebagian | ADR-095 (digantikan ADR-101), `docs/MOTION.md` (token v2), rencana refactor |
 
 **Keputusan dan aturan produk**
 
-- Satu bendera `order_ui_version` ('classic' atau 'v2', bawaan classic) per merchant; satu merchant tidak pernah mencampur dua UI dalam satu sesi. Tanpa bendera sub-fitur (catatan teknis R2, jawaban 6).
-- Hanya admin platform yang mengubah bendera; tercatat di audit.
+- Tanpa bendera (owner, 6 Nov 2026, ADR-101): v2 satu-satunya UI tamu; bendera `order_ui_version`, pengaturannya di Studio, `useUiVersion`, `data-order-ui` dan kode classic (kecuali checkout, tahap 2 setelah #910) dihapus. Kolom `merchant_settings.order_ui_version` yatim, menunggu keputusan owner untuk di-drop.
 - Gerak tetap CSS dan Web Animations API, tanpa pustaka baru; token v2 terpisah dari token classic.
 - Potongan: (a) token dan bendera, (b) galeri dish, (c) kustomisasi berjenjang (data lalu UI), (d) keranjang dan checkout, (e) status.
 - Grup wajib di tingkat 2 ke atas hanya ditegakkan Servana, bukan ESB (keputusan PM, 5 Nov 2026).
@@ -650,7 +649,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Tampilan di PR #910 (issue #908), di balik flag build `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2=on` (bawaan mati) dan `order_ui_version` v2. Payment gateway belum disetujui owner: tidak ada panggilan Midtrans baru dan alur bayar tidak berubah. |
+| Status keseluruhan | Berjalan | Tampilan di PR #910 (issue #908), di balik flag build `NEXT_PUBLIC_ORDER_PAYMENT_PICKER_V2=on` (bawaan mati; v2 adalah satu-satunya UI tamu, ADR-101). Payment gateway belum disetujui owner: tidak ada panggilan Midtrans baru dan alur bayar tidak berubah. |
 | Progres kode | Sebagian | `PaymentMethodsV2` memakai `tenant.paymentChannels` yang sudah disaring rentang Studio; tap kartu dan kartu belum menjadi channel, jadi selalu tampil nonaktif dengan alasan "Belum diaktifkan di cabang ini." Memilih hanya mengubah channel yang sudah dikirim checkout. Belum: `loadMethodOffers` per saluran, ingat metode terakhir per perangkat, halaman VA (nomor, salin, hitung mundur), kode QRIS dan kartu di layar sendiri. |
 | Unit test | Sebagian | `tests/checkout-v2.test.ts`, `tests/checkout-v2-dom.test.ts` |
 | Automation / E2E | Belum | - |

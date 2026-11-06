@@ -26,7 +26,7 @@ const LINE = "Struk dikirim ke WhatsApp nomor ini setelah pesanan dibayar.";
 
 const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => order.value }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 vi.mock("@/lib/ordering/snap", () => ({ openPayment: async () => "closed" }));

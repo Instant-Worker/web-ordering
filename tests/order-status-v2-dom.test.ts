@@ -6,12 +6,12 @@ import { getOrderingCopy } from "@/lib/ordering/copy";
 import { getTenantBySlug } from "@/lib/tenancy/config";
 import type { PlacedOrder } from "@/types/ordering";
 
-/* The success screen of Servana Order v2 (ORD2-12 part d): a live-update note while the kitchen works, none once final, none on classic. */
+/* The success screen of Servana Order v2 (ORD2-12 part d): a live-update note while the kitchen works, none once final. */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
-vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => order.value }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/components/ordering/WinCampaignCard", () => ({ WinCampaignCard: () => null }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
@@ -46,8 +46,8 @@ const placed = (over: Partial<PlacedOrder>): PlacedOrder => ({
 describe("the v2 success screen", () => {
   let root: Root | null = null;
   let host: HTMLElement;
-  const show = (uiVersion: "classic" | "v2", initial: PlacedOrder) => {
-    order.value = { tenant: getTenantBySlug("nostro-cafe")!, copy, locale: "id", uiVersion, clearPlacedOrder: () => undefined };
+  const show = (initial: PlacedOrder) => {
+    order.value = { tenant: getTenantBySlug("nostro-cafe")!, copy, locale: "id", clearPlacedOrder: () => undefined };
     return act(() => root!.render(createElement(PlacedOrderStatus, { initial })));
   };
   beforeEach(() => {
@@ -62,17 +62,12 @@ describe("the v2 success screen", () => {
   });
 
   it("tells the guest the page updates by itself while the order is in the kitchen", async () => {
-    await show("v2", placed({}));
+    await show(placed({}));
     expect(host.querySelector(".success-screen__live")!.textContent).toBe(copy.checkoutV2.statusLive);
   });
 
   it("says nothing of live updates once the order is final", async () => {
-    await show("v2", placed({ status: "completed" }));
-    expect(host.querySelector(".success-screen__live")).toBeNull();
-  });
-
-  it("leaves classic as it was", async () => {
-    await show("classic", placed({}));
+    await show(placed({ status: "completed" }));
     expect(host.querySelector(".success-screen__live")).toBeNull();
   });
 });
