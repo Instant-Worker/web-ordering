@@ -166,6 +166,6 @@ describe.skipIf(!testDatabaseUrl)("The daily email budget", () => {
     expect(sender.sent).toHaveLength(1);
     expect(result.waiting).toBe(1);
     expect(await full(second)).toMatchObject({ status: "queued", error: "Ditunda: batas email harian platform sudah tercapai. Dikirim otomatis besok." });
-    expect(first).not.toBe(second);
+    expect(sender.sent[0].id).toBe(first);
   });
 });
