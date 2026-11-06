@@ -15,7 +15,7 @@ const { handleOpenWaInbound } = await import("@/server/whatsapp/inbound/router")
 const { exactInterpreter } = await import("./exact-interpreter");
 const { pruneWaOrderMessages, runWaOrderQueue } = await import("@/server/order/wa/queue");
 const { TEXT_KEYS, TONES, waText } = await import("@/server/order/wa/texts");
-const { mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
+const { CANCEL_SENTENCE, mentionsAllergy, parseChannel } = await import("@/server/order/wa/conversation");
 const { loadCatalog } = await import("@/server/counter/catalog");
 const { chargeAiReply, claimQuotaWarning, refundAiReply } = await import("@/server/order/wa/quota");
 
@@ -66,7 +66,7 @@ describe("the order commands are registered in the one keyword list (K5, K6)", (
 
 describe("the words of the conversation", () => {
   it("has every text in all three tones, and no promo in any", () => {
-    const vars = { branch: "Nostro Cafe Tebet", name: "Rani", menuUrl: MENU, orderNo: "A1", total: 88_000, channel: "takeaway" as const, lines: [{ qty: 1, name: "Kopi", options: [], lineTotal: 1000 }], payUrl: "x", payMinutes: 15, dish: "Kopi", group: "Gula", choices: ["a", "b"], max: 2, unavailable: "Roti", changes: [{ name: "Kopi", was: 1000, now: 2000 }] };
+    const vars = { branch: "Nostro Cafe Tebet", name: "Rani", menuUrl: MENU, orderNo: "A1", total: 88_000, channel: "takeaway" as const, lines: [{ qty: 1, name: "Kopi", options: [], lineTotal: 1000 }], payUrl: "x", payMinutes: 15, dish: "Kopi", group: "Gula", choices: ["a", "b"], max: 2, names: ["pain au chocolat"], unavailable: "Roti", changes: [{ name: "Kopi", was: 1000, now: 2000 }] };
     for (const key of TEXT_KEYS) {
       for (const tone of TONES) {
         const text = waText(key, tone, vars);
@@ -904,6 +904,79 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const row = await db.selectFrom("wa_order_messages").select("interpretation").where("conversation_id", "=", (await conv(number)).id).where("direction", "=", "in").where("body", "=", "dua es teh dong kak").executeTakeFirstOrThrow();
       expect(row.interpretation).toMatchObject({ tokens: { input: 900, output: 30 } });
       expect(JSON.stringify(row.interpretation)).not.toContain("es teh dong");
+    });
+
+    // ADR-106: the reader's bad answers (an item left out, a number too big, a cancel in a sentence) never end as a quiet order.
+    describe("an order the reader could only partly place", () => {
+      const partial = (lines: { dish: string; qty: number }[], unmatched: string[]) => () => ({ ...order(lines)(), unmatched });
+
+      it("keeps the lines it read in a summary, asks about the missing item by name, and sends no payment link before BENAR", async () => {
+        const number = peer();
+        await ready(number);
+        const [summary, ask] = await talk(number, "1 es teh, 1 pain au chocolat", { interpreter: model(partial([{ dish: "Es Teh", qty: 1 }], ["pain au chocolat"])) });
+        expect(summary).toContain("1x Es Teh Rp10.000");
+        expect(summary).toContain("Balas *BENAR*");
+        expect(ask).toContain('"pain au chocolat"');
+        expect(ask).toContain("*BENAR*");
+        expect(await waOrders(number)).toEqual([]);
+        expect(capture.sent.some((m) => /https?:\/\/\S*(pay|snap|midtrans)/i.test(m.body))).toBe(false);
+        // The lines wait: the next text is read as an addition, and the first line does not change.
+        expect((await draftOf(number))?.status).toBe("awaiting_confirm");
+        const [again] = await talk(number, "1 roti", { interpreter: model(order([{ dish: "Roti", qty: 1 }])) });
+        expect(again).toContain("1x Es Teh Rp10.000");
+        expect(again).toContain("1x Roti Rp15.000");
+        // BENAR places what was shown, and nothing is paid before it.
+        const [done] = await talk(number, "benar");
+        expect(done).toContain("diteruskan ke kasir");
+        expect(await waOrders(number)).toHaveLength(1);
+      });
+
+      it("keeps the read lines when the answer is unclear too, and asks again by name", async () => {
+        const number = peer();
+        await ready(number);
+        await talk(number, "1 es teh, 1 pain au chocolat", { interpreter: model(partial([{ dish: "Es Teh", qty: 1 }], ["pain au chocolat"])) });
+        const [reply] = await talk(number, "croissant coklat", { interpreter: model(() => ({ kind: "unclear", unmatched: ["croissant coklat"] })) });
+        expect(reply).toContain('"croissant coklat"');
+        const draft = await draftOf(number);
+        expect(draft?.status).toBe("awaiting_confirm");
+        expect(JSON.stringify(draft?.lines)).toContain(dish["Es Teh"]);
+        expect((await conv(number)).awaiting).toBe("add");
+      });
+
+      it("names the items when nothing at all could be placed, without making a draft", async () => {
+        const number = peer();
+        await ready(number);
+        const [reply] = await talk(number, "teh tarik", { interpreter: model(() => ({ kind: "unclear", unmatched: ["teh tarik"] })) });
+        expect(reply).toContain('"teh tarik"');
+        expect(await draftOf(number)).toBeUndefined();
+      });
+    });
+
+    it("says the limit and tells staff for a number above what a chat order takes, and does not cut it down", async () => {
+      await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
+      const number = peer();
+      await ready(number);
+      const before = capture.sent.filter((m) => m.to === STAFF).length;
+      const [reply] = await talk(number, "pesen 100 es teh buat catering", { interpreter: model(order([{ dish: "Es Teh", qty: 100 }])) });
+      expect(reply).toContain("maksimal 50 per menu");
+      expect(capture.sent.filter((m) => m.to === STAFF)).toHaveLength(before + 1);
+      expect(await draftOf(number)).toBeUndefined();
+      expect(await waOrders(number)).toEqual([]);
+      expect((await conv(number)).agent_state).toBe("needs_staff");
+    });
+
+    it("cancels on 'cancel aja' without asking the reader, and sends a longer sentence to the reader", async () => {
+      const number = peer();
+      await ready(number);
+      await talk(number, "2 es teh", { interpreter: model(order([{ dish: "Es Teh", qty: 2 }])) });
+      expect((await draftOf(number))?.status).toBe("awaiting_confirm");
+      const reader = model(() => ({ kind: "unclear" }));
+      const [reply] = await talk(number, "cancel aja", { interpreter: reader });
+      expect(reply).toContain("Pesanan dibatalkan");
+      expect(reader.calls).toEqual([]);
+      expect(await draftOf(number)).toBeUndefined();
+      for (const sentence of ["gak jadi", "Batalin pesanannya", "tolong cancel ya"]) expect(CANCEL_SENTENCE.test(sentence), sentence).toBe(true);
+      for (const sentence of ["cancel yang kopi aja", "jangan batal", "cancel 1 es teh"]) expect(CANCEL_SENTENCE.test(sentence), sentence).toBe(false);
     });
 
     it("answers a request to change the price from the fixed text and still counts one reply", async () => {

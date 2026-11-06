@@ -13,6 +13,8 @@ export interface EvalRecord {
   intent: string;
   language: string | null;
   lines: { dish: string; qty: number; options: { name: string; qty: number }[]; note: string | null }[];
+  /** What the guest asked for that was not placed (ADR-106); the guest is asked about each by name. */
+  unmatched?: string[];
   status: "ok" | "unclear" | "failed";
   error?: string;
   latencyMs: number;
@@ -45,7 +47,7 @@ export async function evaluateSentence(sentence: string, read: EvalRead, catalog
   try {
     const { reading, language } = await read(sentence);
     const base = { sentence, language, latencyMs: clock() - started, usage: reading.usage ?? null };
-    if (reading.kind === "unclear") return { ...base, intent: "unclear", lines: [], status: "unclear" };
+    if (reading.kind === "unclear") return { ...base, intent: "unclear", lines: [], ...(reading.unmatched?.length ? { unmatched: reading.unmatched } : {}), status: "unclear" };
     if (reading.kind === "intent") return { ...base, intent: reading.intent, lines: [], status: "ok" };
     const name = (dishId: string) => catalog.dishes.get(dishId)?.name ?? dishId;
     const lines = reading.lines.map((line) => ({
@@ -54,7 +56,7 @@ export async function evaluateSentence(sentence: string, read: EvalRead, catalog
       options: line.options.map((choice) => ({ name: name(catalog.options.get(choice.optionId)?.childDishId ?? choice.optionId), qty: choice.qty })),
       note: line.note ?? null,
     }));
-    return { ...base, intent: reading.mode === "add" ? "add_to_order" : "order", lines, status: "ok" };
+    return { ...base, intent: reading.mode === "add" ? "add_to_order" : "order", lines, ...(reading.unmatched?.length ? { unmatched: reading.unmatched } : {}), status: "ok" };
   } catch (error) {
     return { sentence, intent: "failed", language: null, lines: [], status: "failed", error: redactError(error, secrets), latencyMs: clock() - started, usage: null };
   }

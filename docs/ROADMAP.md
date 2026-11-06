@@ -487,6 +487,7 @@ Owner mencabut perintah berhenti lagi pada 3 Nov 2026 21:28 UTC: pekerjaan lanju
 | #855 | Order WA: indeks pembersihan 90 hari dan satu muat menu per pesan (tindak lanjut ORD2-05) | digabung 5 Nov 2026 (`e30c7093`) | merged | Tidak ada langkah manual |
 | #859 | Tes WA: struk berstatus queued terbaca belum diterima | digabung 5 Nov 2026 (`9794af1c`) | merged | Tidak ada langkah manual |
 | #860 | Order WA bagian (c) (ORD2-06): penafsir model dan kuota 5.000 per bulan | digabung 5 Nov 2026 (`77b0290f`) | merged | Tidak ada langkah manual |
+| (PR) | Order WA AI (ORD2-06, Refs #764): enam temuan eval produksi #935 ditutup sebelum `ai_enabled` (ADR-106): pesanan sebagian dengan pertanyaan susulan, jumlah apa adanya, "satu espresso", ukuran tak ditebak, 0, "cancel aja". Tanpa migrasi | terbuka | - | Jalankan ulang 40 kalimat sebelum `ai_enabled` dinyalakan |
 | #874 | lang=id: `<html lang="id">` dari satu konstanta (`src/lib/document-lang.ts`) untuk Order, e-menu, status pesanan, Studio, Counter, dengan tes penjaga (Closes #873) | lang=id, PR #874 | - | Tidak ada langkah manual |
 | #875 | Order WA bagian (e1) (ORD2-08): nomor WhatsApp per merchant, tujuh status, label "dikirim lewat nomor Servana" (migrasi 0136) | digabung 5 Nov 2026 (`ee8ccab2`) | merged | Sesi OpenWA nyata (e2) belum |
 | #876 | Order WA bagian (e1): daftar siap-pakai merchant baru di Pengaturan > WhatsApp | digabung 5 Nov 2026 (`a2f51824`) | merged | Tidak ada langkah manual |

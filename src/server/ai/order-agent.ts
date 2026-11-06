@@ -5,9 +5,10 @@ import type { Catalog } from "@/server/counter/catalog";
 import type { GuestItemInput } from "@/server/order/place";
 import type { GuestIntent, Interpretation, Interpreter, ModelUsage } from "@/server/order/wa/interpreter";
 import { menuSnapshot, ORDER_INSTRUCTIONS, ORDER_TOOL } from "./order-prompt";
+import { contentWords, isAmbiguous, mentionsMenu, namesDish, quotedIn, uncoveredParts } from "./order-words";
 
 /*
- * The model reader of the order chat (ADR-090, part c). One call per message with one forced tool, no tool loop and
+ * The model reader of the order chat (ADR-090, part c; its checks ADR-106). One call per message with one forced tool, no tool loop and
  * no retry (a retry would count twice against the quota). It returns a typed reading; the server drops or refuses
  * anything that is not in the branch's menu, and builds every reply from fixed texts.
  */
@@ -15,7 +16,10 @@ import { menuSnapshot, ORDER_INSTRUCTIONS, ORDER_TOOL } from "./order-prompt";
 type CreateMessage = (params: MessageCreateParamsNonStreaming) => Promise<Anthropic.Message>;
 
 const NOTE_MAX = 80;
-const QTY_MAX = 99;
+const NAME_MAX = 60;
+/** The model reports the number as written; the order's own limit (`GUEST_MAX_QTY`, the store's cap) is the server's to apply, so the guest hears it. This is only a sanity bound. */
+export const QTY_READ_MAX = 9999;
+const OPTION_QTY_MAX = 99;
 const INTENTS: Record<string, GuestIntent | "order" | "add_to_order" | "unclear"> = {
   order: "order",
   add_to_order: "add_to_order",
@@ -41,38 +45,71 @@ export function buildOrderRequest(text: string, catalog: Catalog, model: string)
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const wholeQty = (value: unknown): number | null => (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= QTY_MAX ? value : null);
+const wholeQty = (value: unknown, max: number): number | null => (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= max ? value : null);
+const quoteOf = (value: unknown, text: string): string | null => (typeof value === "string" && value.trim() && quotedIn(value, text) ? value.trim().slice(0, NAME_MAX) : null);
 
 /**
- * The model's answer checked against the branch's menu. A line with an id that is not on the menu, an option that
- * does not belong to its dish, or a quantity out of range makes the whole reading unclear: the guest is asked
- * again rather than given an order with a line quietly dropped. Exported for tests.
+ * The model's answer checked against the branch's menu and the guest's own words (ADR-106). Never silent:
+ * - a quantity that is not a whole number from 1 up (0, a fraction) makes the reading unclear, and is never rounded;
+ * - a dish needs a quote of the guest's words that names it; a dish the quote does not name, or that the quote leaves
+ *   ambiguous between two, becomes an unmatched item to ask about, not a guess;
+ * - an option needs a quote that adds something to the dish's own: the guest must have said the size or variant, or the server drops it and the draft asks;
+ * - every part of the message the model neither placed nor reported is added to the unmatched items;
+ * - a message that names a menu word is never a greeting, small talk or "another language".
+ * A line with an option that does not belong to its dish, or an id off the menu with no words behind it, makes the whole reading unclear. Exported for tests.
  */
-export function validateReading(input: unknown, catalog: Catalog, usage?: ModelUsage): Interpretation {
+export function validateReading(input: unknown, catalog: Catalog, text: string, usage?: ModelUsage): Interpretation {
   if (!isRecord(input)) return { kind: "unclear", usage };
-  if (input.language === "other") return { kind: "intent", intent: "other_language", usage };
   const intent = typeof input.intent === "string" ? INTENTS[input.intent] : undefined;
+  if (input.language === "other" || intent === "off_topic" || intent === "greeting") {
+    // A short Indonesian order ("satu espresso") is not another language and not small talk.
+    if (mentionsMenu(text, catalog)) return { kind: "unclear", usage };
+    if (input.language === "other") return { kind: "intent", intent: "other_language", usage };
+    return { kind: "intent", intent: intent as "off_topic" | "greeting", usage };
+  }
   if (!intent || intent === "unclear") return { kind: "unclear", usage };
   if (intent !== "order" && intent !== "add_to_order") return { kind: "intent", intent, usage };
-  if (!Array.isArray(input.items) || input.items.length === 0 || input.items.length > 20) return { kind: "unclear", usage };
+  const items = Array.isArray(input.items) ? input.items : [];
+  if (items.length > 20) return { kind: "unclear", usage };
+  const unmatched: string[] = [];
+  const covered: string[] = [];
+  for (const name of Array.isArray(input.unmatched) ? input.unmatched.slice(0, 20) : []) {
+    const quote = quoteOf(name, text);
+    if (!quote) continue;
+    unmatched.push(quote);
+    covered.push(quote);
+  }
   const lines: GuestItemInput[] = [];
-  for (const raw of input.items) {
-    if (!isRecord(raw) || typeof raw.dishId !== "string") return { kind: "unclear", usage };
+  for (const raw of items) {
+    const quote = isRecord(raw) ? quoteOf(raw.quote, text) : null;
+    if (!isRecord(raw) || typeof raw.dishId !== "string" || !quote) return { kind: "unclear", usage };
+    const qty = wholeQty(raw.qty, QTY_READ_MAX);
+    if (qty === null) return { kind: "unclear", usage };
+    covered.push(quote);
     const dish = catalog.dishes.get(raw.dishId);
-    const qty = wholeQty(raw.qty);
-    if (!dish || dish.kind !== "item" || !dish.isActive || dish.notSoldHere || qty === null) return { kind: "unclear", usage };
+    if (!dish || dish.kind !== "item" || !dish.isActive || dish.notSoldHere || !namesDish(quote, dish.name) || isAmbiguous(quote, dish.id, catalog)) {
+      unmatched.push(quote);
+      continue;
+    }
     const allowed = new Set((catalog.groupsByDish.get(dish.id) ?? []).flatMap((group) => group.optionIds));
     const options: GuestItemInput["options"] = [];
     for (const choice of Array.isArray(raw.options) ? raw.options : []) {
       if (!isRecord(choice) || typeof choice.optionId !== "string" || !allowed.has(choice.optionId)) return { kind: "unclear", usage };
-      const optionQty = choice.qty === undefined ? 1 : wholeQty(choice.qty);
+      const optionQty = choice.qty === undefined ? 1 : wholeQty(choice.qty, OPTION_QTY_MAX);
       if (optionQty === null) return { kind: "unclear", usage };
+      const said = quoteOf(choice.quote, text);
+      // Words that are only the dish's own do not choose a size or a variant.
+      if (!said || contentWords(said).every((word) => contentWords(quote).includes(word))) continue;
+      covered.push(said);
       options.push({ optionId: choice.optionId, qty: optionQty, options: [] });
     }
     const note = typeof raw.note === "string" && raw.note.trim() ? raw.note.trim().slice(0, NOTE_MAX) : null;
+    if (note) covered.push(note);
     lines.push({ dishId: dish.id, qty, note, options });
   }
-  return { kind: "order", lines, mode: intent === "add_to_order" ? "add" : "replace", usage };
+  for (const part of uncoveredParts(text, covered)) unmatched.push(part);
+  if (lines.length === 0) return { kind: "unclear", ...(unmatched.length ? { unmatched } : {}), usage };
+  return { kind: "order", lines, mode: intent === "add_to_order" ? "add" : "replace", ...(unmatched.length ? { unmatched } : {}), usage };
 }
 
 /** A reader that calls the model through `createMessage`. A failed call throws; the conversation gives the quota back and says so. */
@@ -83,7 +120,7 @@ export function createModelInterpreter(createMessage: CreateMessage, model: stri
     if (message.stop_reason === "max_tokens") throw new Error("order reader: answer cut off");
     const call = message.content.find((block) => block.type === "tool_use" && block.name === ORDER_TOOL.name);
     if (!call || call.type !== "tool_use") throw new Error("order reader: no tool answer");
-    return validateReading(call.input, catalog, usage);
+    return validateReading(call.input, catalog, text, usage);
   };
   reader.metered = true;
   return reader;

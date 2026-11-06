@@ -26,6 +26,13 @@ describe("wa-order-eval output", () => {
     expect(record.lines).toEqual([{ dish: "Kopi Susu", qty: 2, options: [{ name: "Less sugar", qty: 1 }], note: null }]);
   });
 
+  it("shows the items that were not placed, so a partial order is never read as a whole one", async () => {
+    const partial = await run({ kind: "order", mode: "replace", lines: [{ dishId: "d1", qty: 1, note: null, options: [] }], unmatched: ["pain au chocolat"] });
+    expect(partial).toMatchObject({ status: "ok", unmatched: ["pain au chocolat"] });
+    expect(await run({ kind: "unclear", unmatched: ["teh tarik"] })).toMatchObject({ status: "unclear", unmatched: ["teh tarik"] });
+    expect(await run({ kind: "unclear" })).not.toHaveProperty("unmatched");
+  });
+
   it("marks unclear and intent readings", async () => {
     expect((await run({ kind: "unclear" })).status).toBe("unclear");
     expect(await run({ kind: "intent", intent: "greeting" })).toMatchObject({ intent: "greeting", status: "ok", lines: [] });
