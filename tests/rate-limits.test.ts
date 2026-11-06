@@ -25,6 +25,8 @@ describe("rate rules", () => {
     expect(rateRule("guest_buzzer_order")).toEqual({ limit: 12, windowMs: 10 * 60 * 1000 });
     // One screen polling every 5 seconds asks 120 times in 10 minutes.
     expect(rateRule("queue_display_ip").limit).toBeGreaterThan(120 * 5);
+    // Wrong or revoked tokens are held far below a working screen's polling (ADR-104).
+    expect(rateRule("queue_display_bad_token")).toEqual({ limit: 60, windowMs: 10 * 60 * 1000 });
   });
 
   it("holds one unsubscribe link posted over and over, and keeps only a coarse flood stop per address (#562)", () => {

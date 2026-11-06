@@ -19,6 +19,16 @@ function fitCount(list: HTMLElement): number {
   return columns * Math.max(1, Math.floor((list.clientHeight + gap) / (first.offsetHeight + gap)));
 }
 
+/** What an address without a valid screen token shows (ADR-104): how to pair, and no data. */
+export function QueueUnpaired() {
+  return (
+    <main className="queue-screen queue-screen--unpaired">
+      <h1>Pasang layar ini dengan kode dari Studio</h1>
+      <p>Buat layar antrean di Servana Studio, di Perangkat toko, lalu buka tautan yang ditampilkan di layar ini.</p>
+    </main>
+  );
+}
+
 /**
  * The wall display (ORD2-13b, ADR-099, R-BZ-11 to R-BZ-13): two columns of big numbers, no name, no price. A number that
  * enters "Siap diambil" flashes once for the `pulse` duration (1200 ms) (a still highlight under reduced motion, see the CSS) and
@@ -36,6 +46,7 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
   const lists = useRef<Record<string, HTMLUListElement | null>>({});
   const [capacity, setCapacity] = useState<Record<string, number>>({});
   const [turn, setTurn] = useState(0);
+  const [unpaired, setUnpaired] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -43,6 +54,12 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
     async function poll() {
       try {
         const response = await fetch(dataUrl, { cache: "no-store" });
+        if (response.status === 401) {
+          // Revoked or rotated in Studio: stop asking and show how to pair again.
+          live = false;
+          setUnpaired(true);
+          return;
+        }
         if (response.ok) {
           const body = (await response.json()) as { entries: QueueEntry[]; at: string };
           if (live) {
@@ -89,6 +106,8 @@ export function QueueDisplay({ dataUrl, initial, initialAt, timeZone }: { dataUr
     for (const column of COLUMNS) if (lists.current[column.id]) observer.observe(lists.current[column.id]!);
     return () => observer.disconnect();
   }, [entries, turn]);
+
+  if (unpaired) return <QueueUnpaired />;
 
   const offline = now - at > QUEUE_STALE_MS;
   const clock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone }).format(at).replace(":", ".");

@@ -6,6 +6,8 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
+import type { QueueScreenState } from "@/components/admin/QueueScreenForm";
+import { QueueScreenError, createQueueScreen, queueScreenPath, revokeQueueScreen, rotateQueueScreen } from "@/server/order/queue-screens";
 import { StoreAccessError } from "@/server/stores/access";
 import {
   DeviceConfigError,
@@ -117,4 +119,46 @@ export async function printerRoutesAction(slug: string, _state: ActionState, for
       all(formData, "dishIds"),
     ),
   );
+}
+
+/** A queue screen change (ADR-104): the same permission as the other devices; a new link comes back once, with the merchant's slug. */
+async function runLink(
+  action: StudioAction,
+  slug: string,
+  change: (actor: Actor) => Promise<{ token: string; storeCode: string; name: string } | null>,
+): Promise<QueueScreenState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "device.manage")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  let made: Awaited<ReturnType<typeof change>>;
+  try {
+    made = await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+  } catch (error) {
+    if (error instanceof QueueScreenError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message };
+    }
+    throw error;
+  }
+  trackStaffAction("studio", action, context);
+  revalidatePath(`/admin/m/${slug}/stores`, "layout");
+  return { saved: Date.now(), link: made ? { path: queueScreenPath(access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
+}
+
+export async function createQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_created", slug, (actor) => createQueueScreen(getDb(), actor, { storeId: field(formData, "storeId"), name: field(formData, "name") }));
+}
+
+export async function rotateQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_rotated", slug, (actor) => rotateQueueScreen(getDb(), actor, field(formData, "screenId")));
+}
+
+export async function revokeQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_revoked", slug, async (actor) => {
+    await revokeQueueScreen(getDb(), actor, field(formData, "screenId"));
+    return null;
+  });
 }
