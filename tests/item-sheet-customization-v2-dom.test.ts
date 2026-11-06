@@ -14,7 +14,7 @@ const { OrderProvider } = await import("@/components/ordering/OrderProvider");
 const { nostroFixtureMenu } = await import("@/lib/catalog/fixture");
 const { getTenantBySlug } = await import("@/lib/tenancy/config");
 
-/* ORD2-12d: the customization sheet of UI v2. Classic keeps its own groups; v2 shows counts, steppers, folds and steps. */
+/* ORD2-12d: the customization sheet of UI v2. It shows counts, steppers, folds and steps. */
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -32,7 +32,7 @@ const groups: ModifierGroup[] = [
   group("Lauk", 1, 1, [option("Ayam", { modifierGroups: [potongan] }), option("Tempe")]),
 ];
 
-describe("customization sheet of UI v2", () => {
+describe("customization sheet", () => {
   let root: Root;
   let host: HTMLElement;
   beforeEach(() => {
@@ -50,13 +50,13 @@ describe("customization sheet of UI v2", () => {
     vi.unstubAllGlobals();
   });
 
-  async function render(modifierGroups: ModifierGroup[], uiVersion?: "classic" | "v2") {
+  async function render(modifierGroups: ModifierGroup[]) {
     const tenant = getTenantBySlug("nostro-cafe")!;
     const base = nostroFixtureMenu.menuItems.find((item) => item.available)!;
     const item: MenuItem = { ...base, modifierGroups, hasDishPhoto: false };
     const menu = { ...nostroFixtureMenu, menuItems: [item] };
     const entry: OrderEntry = { storeId: "store-1", storeCode: "TBT", table: null };
-    const props = { tenant, menu, entry, ordering: { mode: "order", open: true }, uiVersion } as Parameters<typeof OrderProvider>[0];
+    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
     await act(async () => root.render(createElement(OrderProvider, props, createElement(ItemSheet, { menu, item, onClose() {} }))));
   }
 
@@ -70,17 +70,8 @@ describe("customization sheet of UI v2", () => {
   const addButton = () => host.querySelector<HTMLButtonElement>(".item-sheet__footer .primary-button")!;
   const text = (selector: string) => host.querySelector(selector)?.textContent;
 
-  it("keeps the classic groups when the merchant is not on v2", async () => {
-    for (const version of ["classic", undefined] as const) {
-      await render(groups, version);
-      expect(host.querySelector(".modifier-group")).not.toBeNull();
-      expect(host.querySelector(".v2-group")).toBeNull();
-      expect(addButton().textContent).toContain("Tambah ·");
-    }
-  });
-
   it("counts units against the rule and names what is missing on the add button, with the total beside it", async () => {
-    await render(groups, "v2");
+    await render(groups);
     expect(host.querySelectorAll(".v2-group")).toHaveLength(3);
     expect(text(".v2-group__count")).toBe("Terpilih 0 dari 4");
     expect(host.querySelector(".v2-group__heading p")?.textContent).toBe("Pilih 3 sampai 4");
@@ -95,7 +86,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("gives an option that can be taken more than once a stepper that stops at its own maximum and at the group's quota", async () => {
-    await render(groups, "v2");
+    await render(groups);
     await tap(input("A"));
     const plus = () => host.querySelector<HTMLButtonElement>('button[aria-label="Tambah A"]')!;
     await tap(plus());
@@ -113,7 +104,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("says why a full group refused a tap, in place, and drops the message on the next change", async () => {
-    await render(groups, "v2");
+    await render(groups);
     await tap(input("A"));
     await tap(host.querySelector('button[aria-label="Tambah A"]')!);
     await tap(host.querySelector('button[aria-label="Tambah A"]')!);
@@ -133,7 +124,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("empties an optional one-pick group by tapping its picked option again, and not a required one", async () => {
-    await render(groups, "v2");
+    await render(groups);
     await tap(input("Mayo"));
     expect(input("Mayo").checked).toBe(true);
     await tap(input("Mayo"));
@@ -145,7 +136,7 @@ describe("customization sheet of UI v2", () => {
 
   it("shows a photo tile for every option when all have a photo, and a letter for the one that has none", async () => {
     const photo = (id: string) => option(id, { images: [`/${id}.webp`] });
-    await render([group("Isi", 0, 2, [photo("Bakso"), photo("Tahu")]), group("Tambah", 0, 2, [photo("Telur"), option("Mie")]), group("Polos", 0, 2, [option("Satu"), option("Dua")])], "v2");
+    await render([group("Isi", 0, 2, [photo("Bakso"), photo("Tahu")]), group("Tambah", 0, 2, [photo("Telur"), option("Mie")]), group("Polos", 0, 2, [option("Satu"), option("Dua")])]);
     const [tiles, mixed, plain] = [...host.querySelectorAll(".v2-group")];
     expect(tiles.querySelectorAll(".v2-tile")).toHaveLength(2);
     expect(tiles.querySelectorAll("img")).toHaveLength(2);
@@ -159,14 +150,14 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("fills a failed photo with the letter", async () => {
-    await render([group("Isi", 0, 2, [option("Bakso", { images: ["/rusak.webp"] }), option("Tahu", { images: ["/tahu.webp"] })])], "v2");
+    await render([group("Isi", 0, 2, [option("Bakso", { images: ["/rusak.webp"] }), option("Tahu", { images: ["/tahu.webp"] })])]);
     await act(async () => host.querySelector("img")!.dispatchEvent(new Event("error")));
     expect(host.querySelectorAll("img")).toHaveLength(1);
     expect(host.querySelector(".v2-media__initial")?.textContent).toBe("B");
   });
 
   it("folds level 2 open under the picked option, draws level 3 inline and opens level 4 as a step with the way back", async () => {
-    await render(groups, "v2");
+    await render(groups);
     for (const name of ["A", "B", "C"]) await tap(input(name));
     await tap(input("Ayam"));
     const toggle = host.querySelector<HTMLButtonElement>(".v2-children__toggle")!;
@@ -186,7 +177,7 @@ describe("customization sheet of UI v2", () => {
     expect(text("#item-step-title")).toBe("Matah");
     expect([...host.querySelectorAll(".v2-step__trail li")].map((li) => li.textContent)).toEqual([expect.any(String), "Ayam", "Paha"]);
     expect(document.activeElement?.id).toBe("item-step-title");
-    expect(host.querySelector(".modifier-group, .v2-group[data-level='1']")).toBeNull();
+    expect(host.querySelector(".v2-group[data-level='1']")).toBeNull();
 
     // "Selesai" with Pedas empty stays, says so and names it.
     const done = () => host.querySelector<HTMLButtonElement>(".item-sheet__footer--step .primary-button")!;
@@ -209,7 +200,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("takes a rejected add to the step that holds the missing group", async () => {
-    await render(groups, "v2");
+    await render(groups);
     for (const name of ["A", "B", "C", "Ayam", "Paha", "Matah"]) await tap(input(name));
     await tap(addButton());
     expect(text(".v2-step__count")).toBe("Langkah 2 dari 3");
@@ -218,7 +209,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("opens a collapsed fold again when a message sits inside it", async () => {
-    await render(groups, "v2");
+    await render(groups);
     for (const name of ["A", "B", "C", "Ayam"]) await tap(input(name));
     const toggle = () => host.querySelector<HTMLButtonElement>(".v2-children__toggle")!;
     await tap(toggle());
@@ -229,7 +220,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("lets the guest close a fold that holds a message, and shows the message under its toggle", async () => {
-    await render(groups, "v2");
+    await render(groups);
     for (const name of ["A", "B", "C", "Ayam", "Paha"]) await tap(input(name));
     await tap(addButton());
     const toggle = () => host.querySelector<HTMLButtonElement>(".v2-children__toggle")!;
@@ -245,7 +236,7 @@ describe("customization sheet of UI v2", () => {
   });
 
   it("keeps the messages of groups outside a step when that step says what is missing", async () => {
-    await render(groups, "v2");
+    await render(groups);
     for (const name of ["A", "B", "Ayam", "Paha", "Matah"]) await tap(input(name));
     await tap(addButton());
     expect(host.querySelector("#modifier-Topping .v2-group__message--error")).not.toBeNull();
@@ -256,17 +247,15 @@ describe("customization sheet of UI v2", () => {
     expect(host.querySelector("#modifier-Topping .v2-group__message--error")).not.toBeNull();
   });
 
-  it("names each group with a legend that is the fieldset's own child, on v2 and on classic", async () => {
-    for (const version of ["v2", "classic"] as const) {
-      await render(groups, version);
-      const fieldsets = [...host.querySelectorAll("fieldset")];
-      expect(fieldsets.length).toBeGreaterThan(0);
-      for (const fieldset of fieldsets) {
-        const legends = fieldset.querySelectorAll("legend");
-        expect(legends.length).toBeGreaterThanOrEqual(1);
-        expect(fieldset.firstElementChild?.tagName).toBe("LEGEND");
-      }
-      expect(host.querySelector("fieldset > legend")?.textContent).toBe("Topping");
+  it("names each group with a legend that is the fieldset's own child", async () => {
+    await render(groups);
+    const fieldsets = [...host.querySelectorAll("fieldset")];
+    expect(fieldsets.length).toBeGreaterThan(0);
+    for (const fieldset of fieldsets) {
+      const legends = fieldset.querySelectorAll("legend");
+      expect(legends.length).toBeGreaterThanOrEqual(1);
+      expect(fieldset.firstElementChild?.tagName).toBe("LEGEND");
     }
+    expect(host.querySelector("fieldset > legend")?.textContent).toBe("Topping");
   });
 });

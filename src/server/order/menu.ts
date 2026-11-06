@@ -11,7 +11,7 @@ import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu
 import { loadMenuTags } from "@/server/menu/tags";
 import { buildModifierTree } from "./menu-tree";
 import { loadModifierRows, NO_MODIFIERS } from "./modifier-rows";
-import { loadGuestLayout, pickLanding, type GuestLanding, type OrderUiVersion } from "./landing";
+import { loadGuestLayout, pickLanding, type GuestLanding } from "./landing";
 import { getPublicGateway } from "@/server/payments/gateway";
 import { payFirstRule } from "@/server/payments/methods";
 import { dishBadges } from "@/server/promotions/engine";
@@ -60,8 +60,6 @@ export interface OrderPage {
   needsStoreChoice: boolean;
   /** Whether this link opens the welcome page first; always "menu" for a table QR. */
   landing: GuestLanding;
-  /** The guest UI this merchant runs; read once here so every page of a session shares it (ORD2-12). */
-  uiVersion: OrderUiVersion;
   /** Server only: the brand this page wears and the theme from settings under it, so a page reads neither twice (ADR-049). */
   look: { brand: Brand | null; baseTheme: TenantTheme };
   /** The store the guest picked is no longer open to guests; the page sends them to choose again. */
@@ -857,7 +855,6 @@ export async function loadOrderPage(db: Kysely<DB>, merchantSlug: string, reques
     ordering,
     needsStoreChoice,
     landing: pickLanding({ request, viaPicker: false, landing: layout.landing }),
-    uiVersion: layout.uiVersion,
     look: { brand, baseTheme },
     staleChoice: entry.staleChoice === true,
     staleTable: entry.staleTable === true,

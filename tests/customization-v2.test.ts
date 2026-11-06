@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { toggleOption } from "@/lib/ordering/customization";
 import {
@@ -110,26 +108,15 @@ describe("tapping the picked option of an optional one-pick group", () => {
   const saus = group("saus", 0, 1, [option("s1"), option("s2")]);
   const wajib = group("wajib", 1, 1, [option("w1"), option("w2")]);
 
-  it("clears it on v2 and never clears a required group", () => {
-    expect(toggleOption({ saus: ["s1"] }, [], saus, "s1", true)).toEqual({ saus: [] });
-    expect(toggleOption({ saus: ["s1"] }, [], saus, "s2", true)).toEqual({ saus: ["s2"] });
-    expect(toggleOption({ wajib: ["w1"] }, [], wajib, "w1", true)).toEqual({ wajib: ["w1"] });
+  it("clears it and never clears a required group", () => {
+    expect(toggleOption({ saus: ["s1"] }, [], saus, "s1")).toEqual({ saus: [] });
+    expect(toggleOption({ saus: ["s1"] }, [], saus, "s2")).toEqual({ saus: ["s2"] });
+    expect(toggleOption({ wajib: ["w1"] }, [], wajib, "w1")).toEqual({ wajib: ["w1"] });
   });
 
-  it("clears the picks below it, and classic keeps the radio as it was", () => {
+  it("clears the picks below it", () => {
     const parent = group("lauk", 0, 1, [option("ayam", { modifierGroups: [potongan] })]);
-    expect(toggleOption({ lauk: ["ayam"], "ayam/potongan": ["paha"], "ayam/paha/sambal": ["matah"] }, [], parent, "ayam", true)).toEqual({ lauk: [] });
-    expect(toggleOption({ saus: ["s1"] }, [], saus, "s1")).toEqual({ saus: ["s1"] });
-  });
-});
-
-describe("the v2 stylesheets", () => {
-  it.each(["customization-v2.css", "cart-v2.css"])("scope every rule of %s to a merchant on v2, so the classic page cannot change", (file) => {
-    const css = readFileSync(join(__dirname, "../src/app", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = css.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
-    const selectors = [...rules.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(([, list]) => list.split(",").map((selector) => selector.trim()));
-    expect(selectors.length).toBeGreaterThan(file === "cart-v2.css" ? 20 : 40);
-    expect(selectors.filter((selector) => !selector.startsWith('.tenant-canvas[data-order-ui="v2"] '))).toEqual([]);
+    expect(toggleOption({ lauk: ["ayam"], "ayam/potongan": ["paha"], "ayam/paha/sambal": ["matah"] }, [], parent, "ayam")).toEqual({ lauk: [] });
   });
 });
 
