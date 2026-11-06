@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { newlyReady, queueEntry, queueKey } from "@/lib/ordering/queue";
+import { newlyReady, queueEntry, queueKey, queuePage } from "@/lib/ordering/queue";
 
 const entry = (over: Partial<Parameters<typeof queueEntry>[0]> = {}) => queueEntry({ buzzerNumber: null, orderNo: "A012", status: "preparing", ...over });
 
@@ -42,5 +42,19 @@ describe("queue screen styles", () => {
     expect(css).toMatch(/\.queue-card\[data-new\]\s*\{[^}]*animation:\s*queue-flash var\(--motion-pulse\)/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.queue-card\[data-new\]\s*\{\s*animation:\s*none;/);
     expect(css).toMatch(/\.queue-card\[data-new\]\s*\{[^}]*border-color:/);
+  });
+});
+
+describe("queuePage (#919)", () => {
+  it("shows everything when it fits or when nothing is measured", () => {
+    expect(queuePage(5, 12, 7)).toEqual({ from: 0, to: 5, page: 0, pages: 1 });
+    expect(queuePage(72, 0, 3)).toEqual({ from: 0, to: 72, page: 0, pages: 1 });
+    expect(queuePage(0, 12, 0)).toEqual({ from: 0, to: 0, page: 0, pages: 1 });
+  });
+  it("splits 72 numbers into pages that cover each one once, and wraps around", () => {
+    const seen = [0, 1, 2, 3, 4, 5].map((turn) => queuePage(72, 14, turn));
+    expect(seen.map((p) => p.pages)).toEqual([6, 6, 6, 6, 6, 6]);
+    expect(seen.map((p) => [p.from, p.to])).toEqual([[0, 14], [14, 28], [28, 42], [42, 56], [56, 70], [70, 72]]);
+    expect(queuePage(72, 14, 6).page).toBe(0);
   });
 });
