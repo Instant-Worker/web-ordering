@@ -469,6 +469,22 @@ describe.skipIf(!testDatabaseUrl)("Midtrans payments for stores paid online firs
     expect(JSON.stringify(await db.selectFrom("settings_audit_log").selectAll().execute())).not.toContain(SERVER_KEY);
   });
 
+  it("with ESB switched off (ADR-100), places and pays in full: the order stays placed and paid and no ESB job exists", async () => {
+    vi.stubEnv("ESB_ENABLED", "0");
+    try {
+      const { result } = await place();
+      const order = result.order;
+      const paymentId = order.payment!.paymentId;
+      midtrans.set(paymentId, order.grandTotal, "settlement");
+      expect(await handleMidtransNotification(db, notification(paymentId, order.grandTotal, "settlement"), deps(), NOON)).toEqual({ status: 200, outcome: "paid" });
+      expect(await orderRow(order.id)).toMatchObject({ status: "placed", payment_status: "paid" });
+      expect(await jobsOf(order.id)).toEqual([]);
+      expect(kitchen.calls).toEqual([order.id]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("refuses an unsigned notification, and the real one still counts afterwards", async () => {
     const { result } = await place();
     const paymentId = result.order.payment!.paymentId;

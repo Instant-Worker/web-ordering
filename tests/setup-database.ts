@@ -1,4 +1,4 @@
-// ESB is off by default (ADR-100); the suites of the ESB code run with it on, tests/esb-switch.test.ts turns it off.
+// ESB is off by default (ADR-100); the suites of the ESB code run with it on, tests/pos-runner.test.ts turns it off.
 process.env.ESB_ENABLED = "1";
 
 import { Client } from "pg";
