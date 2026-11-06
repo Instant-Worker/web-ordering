@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contrast } from "@/lib/brand/palette";
+import { readFileSync } from "node:fs";
+import { servanaEmailLogoUrl } from "@/server/crm/email-envelope";
 import { EMAIL_WIDTH, bodyWithoutReward, emailColors, escapeHtml, renderEmailHtml, safeHttpsUrl, type EmailHtmlInput } from "@/lib/crm/email-html";
 
 const brand = {
@@ -162,5 +164,30 @@ describe("the code card's summary line (#539 PR 2)", async () => {
   it("has nothing to say without a voucher", () => {
     expect(rewardSummary(null, null)).toBeNull();
     expect(voucherVariables(null, null)).toEqual({ hadiah: "Kunjungi kami kapan saja" });
+  });
+
+  it("shows Servana's logo from a public https address, and the words when there is none (ORD2-17b)", () => {
+    const servanaLogoUrl = "https://servana.example/brand/servana-email.png";
+    const merchant = renderEmailHtml({ ...promo, purpose: "transactional", servanaLogoUrl });
+    expect(merchant).toContain(`<img src="${servanaLogoUrl}" width="120" height="30" alt="Servana"`);
+    expect(merchant).not.toContain("Dikirim lewat Servana");
+    expect(renderEmailHtml({ ...promo, servanaLogoUrl: "http://servana.example/x.png" })).toContain("Dikirim lewat Servana");
+    const owner = renderEmailHtml({ ...promo, variant: "studio", purpose: "transactional", reward: null, servanaLogoUrl });
+    expect(owner).toContain('width="240" height="60" alt="Servana"');
+    expect(owner).toContain("Dikirim lewat Servana");
+  });
+
+  it("builds the logo address from the base the email's links use, never a hard-coded domain", () => {
+    expect(servanaEmailLogoUrl({ ORDER_BASE_URL: "https://pesan.example.id/x" })).toBe("https://pesan.example.id/brand/servana-email.png");
+    expect(servanaEmailLogoUrl({ ORDER_BASE_URL: "http://localhost:3000" })).toBeNull();
+    expect(servanaEmailLogoUrl({})).toBeNull();
+  });
+
+  it("serves a 480x120 PNG with only the chunks an email needs, no C2PA", () => {
+    const png = readFileSync("public/brand/servana-email.png");
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([480, 120]);
+    const types: string[] = [];
+    for (let at = 8; at < png.length; at += 12 + png.readUInt32BE(at)) types.push(png.toString("latin1", at + 4, at + 8));
+    expect(types.every((t) => ["IHDR", "PLTE", "tRNS", "IDAT", "IEND"].includes(t))).toBe(true);
   });
 });
