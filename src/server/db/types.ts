@@ -1954,6 +1954,19 @@ export interface PromotionTargets {
   promotion_id: string;
 }
 
+export interface QueueDisplayScreens {
+  created_at: Generated<Timestamp>;
+  created_by: string | null;
+  id: Generated<string>;
+  last_seen_at: Timestamp | null;
+  merchant_id: string;
+  name: string;
+  revoked_at: Timestamp | null;
+  rotated_at: Timestamp | null;
+  store_id: string;
+  token_hash: string;
+}
+
 export interface RateEvents {
   id: Generated<Int8>;
   kind: string;
@@ -2751,6 +2764,7 @@ export interface DB {
   promotion_stores: PromotionStores;
   promotion_targets: PromotionTargets;
   promotions: Promotions;
+  queue_display_screens: QueueDisplayScreens;
   rate_events: RateEvents;
   receipt_images: ReceiptImages;
   receipt_templates: ReceiptTemplates;

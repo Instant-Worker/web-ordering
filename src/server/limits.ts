@@ -20,6 +20,7 @@ export type RateKind =
   | "guest_buzzer_ip"
   | "guest_buzzer_order"
   | "queue_display_ip"
+  | "queue_display_bad_token"
   | "payment_notification_ip"
   | "payment_notification_order"
   | "whatsapp_inbound_ip"
@@ -88,6 +89,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   if (kind === "guest_buzzer_order") return { limit: 12, windowMs: 10 * 60 * 1000 };
   // The queue screen of a cafe polls every few seconds from one address (ORD2-13b); several screens and a shared Wi-Fi stay well under this.
   if (kind === "queue_display_ip") return { limit: 1500, windowMs: 10 * 60 * 1000 };
+  // A screen with a wrong or revoked token (ADR-104) asks as often as a working one; this stops an address that guesses tokens, far below the polling above.
+  if (kind === "queue_display_bad_token") return { limit: 60, windowMs: 10 * 60 * 1000 };
   // Midtrans notifications are limited per payment (the order_id in the body): a payment gets a few
   // status changes and resends, so one merchant's rush or one forged payment cannot delay another's.
   if (kind === "payment_notification_order") return { limit: 30, windowMs: 60 * 1000 };

@@ -174,6 +174,7 @@ export const STUDIO_ACTIONS = [
   // devices and printers
   "device_added", "device_repaired", "device_enabled_changed", "device_channels_saved",
   "printer_saved", "printer_removed", "printer_routes_saved",
+  "queue_screen_created", "queue_screen_rotated", "queue_screen_revoked",
   // charges and payments
   "charge_created", "charge_updated", "charge_deleted", "charge_moved", "store_charge_saved", "rounding_saved",
   "merchant_payment_methods_saved", "store_payment_methods_saved", "store_payment_order_saved", "payment_gateway_saved", "payment_refund_marked",

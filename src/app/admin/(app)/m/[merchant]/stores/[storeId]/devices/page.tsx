@@ -5,6 +5,7 @@ import { AlertTriangle, ChefHat, Gauge, Plus, Printer, Monitor, Receipt, Tag, Ta
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { CopyText } from "@/components/admin/CopyText";
 import { PrinterForm } from "@/components/admin/PrinterForm";
+import { QueueScreenForm } from "@/components/admin/QueueScreenForm";
 import { StoreTabs } from "@/components/admin/StoreTabs";
 import { printsKitchen } from "@/lib/printing/roles";
 import { DRIVER_CONNECTIONS, PRINTER_DRIVERS, type PrinterDriver } from "@/lib/printing/bridge";
@@ -13,6 +14,7 @@ import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { printStats, PRINT_TARGET_CASHIER_RATE, PRINT_TARGET_MS, type PrintStats } from "@/server/printing/stats";
+import { QUEUE_SCREENS_MAX, listQueueScreens, type QueueScreen } from "@/server/order/queue-screens";
 import { getStore } from "@/server/stores/config";
 import {
   CONNECTION_NAMES,
@@ -28,11 +30,14 @@ import {
 import { CHANNEL_NAMES } from "../../labels";
 import {
   addDeviceAction,
+  createQueueScreenAction,
   deviceChannelsAction,
   deviceEnabledAction,
   printerRoutesAction,
   removePrinterAction,
   repairDeviceAction,
+  revokeQueueScreenAction,
+  rotateQueueScreenAction,
   savePrinterAction,
 } from "./actions";
 
@@ -350,7 +355,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
   const canWrite = hasPermission(access, "store.write");
   const canManage = hasPermission(access, "device.manage");
   const now = new Date();
-  const [devices, printers, jobs, choices, stats, counterUrl] = await Promise.all([
+  const [devices, printers, jobs, choices, stats, counterUrl, screens] = await Promise.all([
     listStoreDevices(db, access.merchantId, access.membershipId, storeId, now, { withPairingCodes: canManage }),
     listStorePrinters(db, access.merchantId, access.membershipId, storeId),
     listOpenPrintJobs(db, access.merchantId, access.membershipId, storeId),
@@ -358,6 +363,7 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
     // getStore above already checked that the store is this merchant's and visible to this account.
     printStats(db, storeId, new Date(now.getTime() - STATS_DAYS * 24 * 60 * 60 * 1000), now),
     counterAddress(),
+    canManage ? listQueueScreens(db, access.merchantId, storeId) : Promise.resolve([] as QueueScreen[]),
   ]);
   const drivers = PRINTER_DRIVERS.map((driver) => ({
     value: driver,
@@ -474,6 +480,80 @@ export default async function DevicesPage({ params }: { params: Promise<{ mercha
           </details>
         )}
       </section>
+
+      {canManage && (
+        <section id="layar-antrean" className="studio-section" aria-labelledby="judul-layar-antrean">
+          <header>
+            <span className="studio-icon-tile" aria-hidden="true">
+              <Monitor size={20} />
+            </span>
+            <div>
+              <h2 id="judul-layar-antrean">Layar antrean</h2>
+              <p>
+                Layar di dinding yang menampilkan nomor buzzer atau kode pesanan. Tiap layar punya tautan sendiri yang hanya tampil sekali. Tanpa tautan itu, alamat
+                layar tidak menampilkan apa-apa. Paling banyak {QUEUE_SCREENS_MAX} layar per toko.
+              </p>
+            </div>
+          </header>
+          {screens.length === 0 ? (
+            <p className="studio-empty">Belum ada layar antrean.</p>
+          ) : (
+            <ul className="studio-device-list">
+              {screens.map((screen) => (
+                <li key={screen.id} className="studio-device" data-status="active">
+                  <div className="studio-device-head">
+                    <span className="studio-icon-tile" aria-hidden="true">
+                      <Monitor size={20} />
+                    </span>
+                    <div>
+                      <strong>{screen.name}</strong>
+                      <span className="studio-device-meta">
+                        {screen.lastSeenAt ? `terakhir aktif ${ago(screen.lastSeenAt, now)}` : "belum pernah dibuka"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="studio-device-actions">
+                    <QueueScreenForm
+                      action={rotateQueueScreenAction.bind(null, slug)}
+                      submitLabel="Buat tautan baru"
+                      variant="quiet"
+                      confirm={`Tautan lama ${screen.name} langsung berhenti bekerja. Layarnya harus dibuka ulang dengan tautan baru. Lanjutkan?`}
+                      aria-label={`Tautan baru untuk ${screen.name}`}
+                    >
+                      <input type="hidden" name="screenId" value={screen.id} />
+                    </QueueScreenForm>
+                    <QueueScreenForm
+                      action={revokeQueueScreenAction.bind(null, slug)}
+                      submitLabel="Cabut"
+                      variant="quiet"
+                      confirm={`${screen.name} langsung berhenti menampilkan antrean. Cabut layar ini?`}
+                      aria-label={`Cabut ${screen.name}`}
+                    >
+                      <input type="hidden" name="screenId" value={screen.id} />
+                    </QueueScreenForm>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {screens.length < QUEUE_SCREENS_MAX && (
+            <details className="studio-add-sheet studio-add-inline" open={screens.length === 0}>
+              <summary className="admin-button admin-button-quiet">
+                <Plus size={16} aria-hidden="true" /> Tambah layar antrean
+              </summary>
+              <div className="admin-panel">
+                <QueueScreenForm action={createQueueScreenAction.bind(null, slug)} submitLabel="Buat tautan layar" resetOnSave aria-label="Layar antrean baru">
+                  <input type="hidden" name="storeId" value={storeId} />
+                  <label>
+                    Nama
+                    <input name="name" maxLength={60} required placeholder="Layar dinding kasir" />
+                  </label>
+                </QueueScreenForm>
+              </div>
+            </details>
+          )}
+        </section>
+      )}
 
       <section id="printer" className="studio-section" aria-labelledby="judul-printer">
         <header>

@@ -63,3 +63,7 @@
 .queue-screen__foot[data-offline] { color: var(--queue-flash); font-weight: 700; }
 
 .queue-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.queue-screen--unpaired { justify-content: center; align-items: center; text-align: center; }
+.queue-screen--unpaired h1 { margin: 0; font-size: clamp(1.5rem, 4vw, 3rem); }
+.queue-screen--unpaired p { margin: 0; max-inline-size: 36rem; color: var(--queue-muted); font-size: clamp(1rem, 2vw, 1.5rem); }

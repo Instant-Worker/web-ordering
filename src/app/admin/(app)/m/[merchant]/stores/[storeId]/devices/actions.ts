@@ -6,7 +6,10 @@ import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import type { Actor } from "@/server/menu/service";
+import type { QueueScreenState } from "@/components/admin/QueueScreenForm";
+import { QueueScreenError, createQueueScreen, queueScreenUrl, revokeQueueScreen, rotateQueueScreen } from "@/server/order/queue-screens";
 import { StoreAccessError } from "@/server/stores/access";
+import { orderBaseUrl } from "../../../order-base-url";
 import {
   DeviceConfigError,
   addDevice,
@@ -117,4 +120,51 @@ export async function printerRoutesAction(slug: string, _state: ActionState, for
       all(formData, "dishIds"),
     ),
   );
+}
+
+/** A queue screen change (ADR-104): the same permission as the other devices; a new link comes back once, with the merchant's slug. */
+async function runLink(
+  action: StudioAction,
+  slug: string,
+  /** Create and rotate show a link and so need the public address; revoke does not, and must work without it. */
+  showsLink: boolean,
+  change: (actor: Actor) => Promise<{ token: string; storeCode: string; name: string } | null>,
+): Promise<QueueScreenState> {
+  const context = await requireMerchant(slug);
+  const { access } = context;
+  if (!hasPermission(access, "device.manage")) {
+    trackStaffActionDenied(action, context);
+    return { error: "Akun Anda tidak punya izin untuk perubahan ini." };
+  }
+  // The link goes onto a wall display, so it uses the public order address, not the Studio host.
+  const base = showsLink ? await orderBaseUrl() : null;
+  if (showsLink && !base) return { error: "Alamat publik Servana Order belum diatur (ORDER_BASE_URL). Hubungi tim Servana." };
+  let made: Awaited<ReturnType<typeof change>>;
+  try {
+    made = await change({ merchantId: access.merchantId, membershipId: access.membershipId });
+  } catch (error) {
+    if (error instanceof QueueScreenError) {
+      trackStaffActionRejected(action, context, "rule");
+      return { error: error.message };
+    }
+    throw error;
+  }
+  trackStaffAction("studio", action, context);
+  revalidatePath(`/admin/m/${slug}/stores`, "layout");
+  return { saved: Date.now(), link: made && base ? { url: queueScreenUrl(base, access.merchantSlug, made.storeCode, made.token), name: made.name } : undefined };
+}
+
+export async function createQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_created", slug, true, (actor) => createQueueScreen(getDb(), actor, { storeId: field(formData, "storeId"), name: field(formData, "name") }));
+}
+
+export async function rotateQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_rotated", slug, true, (actor) => rotateQueueScreen(getDb(), actor, field(formData, "screenId")));
+}
+
+export async function revokeQueueScreenAction(slug: string, _state: QueueScreenState, formData: FormData): Promise<QueueScreenState> {
+  return runLink("queue_screen_revoked", slug, false, async (actor) => {
+    await revokeQueueScreen(getDb(), actor, field(formData, "screenId"));
+    return null;
+  });
 }

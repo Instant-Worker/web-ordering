@@ -568,13 +568,13 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 ### ORD2-13. Nomor buzzer
 
-**Tujuan.** Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer, supaya staf memanggil tamu dengan nomor itu. Spek PM: `servana-fase2/02-buzzer-dan-metode-bayar.md`, bagian A sampai E (bagian C sampai E menggantikan A bila berbeda). Irisan 13a dan 13b di kartu ini; pemasangan perangkat layar (13c) irisan sendiri.
+**Tujuan.** Tamu bawa pulang dan makan di tempat tanpa meja mengetik nomor yang tertera di buzzer, supaya staf memanggil tamu dengan nomor itu. Spek PM: `servana-fase2/02-buzzer-dan-metode-bayar.md`, bagian A sampai E (bagian C sampai E menggantikan A bila berbeda). Irisan 13a, 13b dan 13c (token layar antrean) di kartu ini.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 13a merged lewat #889 (`1f224a24`). 13b di PR dari issue #907. 13c belum dimulai. |
-| Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. 13b (ADR-099, tanpa migrasi): `src/lib/ordering/queue.ts`, `src/server/order/queue.ts`, rute `/order/<slug>/antrean/<kode toko>`, `QueueDisplay`, batas `guest_buzzer_order`, penanda Studio `buzzerStale`. |
-| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`. |
+| Status keseluruhan | Berjalan | 13a merged lewat #889 (`1f224a24`). 13b merged (issue #907, #919). 13c (token layar antrean, migrasi 0144, ADR-104) di PR; sisanya (saklar bunyi) belum. |
+| Progres kode | Ada di PR | Migrasi `0139`, ADR-098, `src/server/order/buzzer.ts`, `src/lib/ordering/buzzer.ts`, `place.ts`, checkout classic, status tamu, Studio, API Counter (kolom baca), struk dapur. 13b (ADR-099, tanpa migrasi): `src/lib/ordering/queue.ts`, `src/server/order/queue.ts`, rute `/order/<slug>/antrean/<kode toko>`, `QueueDisplay`, batas `guest_buzzer_order`, penanda Studio `buzzerStale`. 13c (ADR-104, migrasi `0144`): `queue_display_screens`, `src/server/order/queue-screens.ts`, `QueueScreenForm`, bagian "Layar antrean" di Studio Perangkat, batas `queue_display_bad_token`. |
+| Unit test | Ada di PR | `tests/buzzer.test.ts` (PostgreSQL), `tests/buzzer-status-dom.test.ts`, `tests/queue.test.ts`, `tests/queue-display-dom.test.ts`, `tests/buzzer-route.test.ts`, `tests/rate-limits.test.ts`, `tests/queue-screens.test.ts` (PostgreSQL), `tests/queue-route.test.ts`. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Sebagian | UI classic memakai pola kolom yang ada; selisih dengan papan buzzer dicatat ke sesi Desain. UI v2 (12e) oleh worker lain. Layar antrean: papan 12h/13b (dua kolom 1280x720, "Menyambung ulang", prototipe gerak v3), tautan `{{FIG:Fase 2}}` (ASUMSI: halaman «Fase 2»; pencocokan visual belum dilakukan karena papan belum bisa dibuka dari sesi engineering). |
@@ -590,6 +590,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 - Tamu bisa mengubah dari halaman status sampai pesanan siap, maksimal 3 kali. Staf (izin `order.create`) mengubah atau melepas nomor kapan saja selama pesanan terbuka. Semua perubahan masuk log pesanan.
 - Pengaman 12 jam otomatis dibatalkan (PM, bagian E). Daftar dan detail pesanan Studio memperingatkan pesanan yang lebih dari 12 jam menahan nomor dan staf menekan "Lepas nomor".
 - Layar antrean (13b): dua kolom, nomor atau kode pesanan (tidak berdampingan), selesai tampil 2 menit lalu hilang, kedip pelan satu kali 1200 ms (token `pulse`) dan pengumuman sopan, "Menyambung ulang" bila 15 detik tanpa jawaban. Layar setinggi perangkat dan tidak bergulir (issue #919, T-BZ-72): kolom yang berisi lebih banyak nomor daripada muat berganti halaman tiap 8 detik dengan tulisan "Halaman 2 dari 4", sehingga semua nomor tampil bergiliran; pergantian halaman bukan gerak, jadi "kurangi gerak" tidak perlu perilaku lain. Layar hanya menampilkan pesanan aktif yang dibuat dalam 12 jam terakhir (PM ordering, 6 Nov 2026); yang lebih tua tidak tampil, sudah ditangani lencana "Buzzer N > 12 jam" dan staf di Studio. Bila dua pesanan dalam jendela itu tetap berkode sama, keduanya tampil dengan jam kecil (jam:menit, zona waktu toko) di bawah kode. Batas per pesanan 12 percobaan per 10 menit.
+- Layar antrean (13c, ADR-104): wajib token layar (`?k=`), hanya hash yang disimpan, dibandingkan constant-time; tanpa token atau token salah, dicabut, atau diputar, halaman hanya berisi teks pasang dan route data menjawab 401 tanpa data. Toko dengan buzzer mati tetap punya layar dengan label "Kode". Hanya peran dengan `device.manage` yang mengelola layar di Studio.
 - Nomor tidak dikirim ke ESB, tidak sebagai data pelanggan dan tidak di catatan (PM, bagian D). Hanya Servana menyimpannya sampai ada uji pos-flatten.
 
 **Pertanyaan terbuka**
@@ -600,7 +601,8 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 **Langkah berikutnya**
 
-- 13c pemasangan layar antrean (perangkat `queue_display`, token, kode pasang, saklar bunyi, maksimal 5 layar); alamat layar sementara (tanpa token) dan wajib diganti token perangkat 13c sebelum dipakai di produksi; Studio tidak menampilkan tautannya sampai itu.
+- Saklar bunyi layar antrean (bagian F), irisan berikutnya.
+- 13c selesai di PR: alamat layar tanpa token dimatikan dan menampilkan "Pasang layar ini dengan kode dari Studio"; layar dipasang di Studio (buat, putar, cabut; maksimal 5 per toko; tautan penuh tampil sekali).
 - UI v2 (12e) memakai `checkBuzzer` dan `BuzzerLine` yang sama.
 - Counter Android: tampilkan dan ubah nomor.
 
@@ -767,6 +769,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 | 6 Nov 2026 | Kartu baru ORD2-15 (gambar default), irisan 15a: foto dish dan foto opsi. |
 | 6 Nov 2026 | ORD2-15 irisan 15b: jenis gambar contoh per kategori (migrasi 0143, ADR-105). |
 | 6 Nov 2026 | Kartu ORD2-13: irisan 13b (layar antrean, batas per pesanan, penanda Studio), issue #907, ADR-099. |
+| 6 Nov 2026 | Kartu ORD2-13: irisan 13c, token layar antrean (migrasi 0144, ADR-104); alamat tanpa token dimatikan, Studio menampilkan pemasangan layar. |
 | 6 Nov 2026 | Kartu ORD2-13: layar antrean berganti halaman bila nomor lebih dari yang muat, issue #919. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian checkout, halaman bayar, galat pesanan dan sukses; kartu baru ORD2-14, issue #908, PR #910. |
 | 6 Nov 2026 | Kartu ORD2-12: potongan (d) bagian keranjang (ORD2-12e), issue #904, PR #905. |
