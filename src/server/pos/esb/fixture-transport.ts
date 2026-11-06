@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 import type { EsbRequest, EsbResponse, EsbTransport } from "./adapter";
 
 /**

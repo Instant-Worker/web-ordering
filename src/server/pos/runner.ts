@@ -1,8 +1,10 @@
+// ESB: dihapus permanen nanti
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { PosConfigError, posTargetFor, type PosIntegrationRow, type PosTarget } from "./factory";
 import { dueNow, duePushJobs, runOrderPushJob, type JobOutcome } from "./jobs";
 import { PUSH_MENU, dueMenuJobs, runMenuPushJob } from "./menu-jobs";
+import { esbDisabled } from "./esb-switch";
 import { releaseScheduledKitchenTickets } from "@/server/counter/printing";
 
 /*
@@ -54,6 +56,9 @@ export async function runPosTick(db: Kysely<DB>, options: PosTickOptions = {}): 
   const kitchen = await releaseScheduledKitchenTickets(db, now ?? new Date());
   report.kitchen.released = kitchen.released.length;
   for (const failure of kitchen.errors) report.errors.push({ integrationId: null, jobId: null, message: `kitchen release ${failure.orderId}: ${failure.message}` });
+
+  // ESB: dihapus permanen nanti (ADR-100). Switched off, no ESB job is taken, retried or marked failed.
+  if (esbDisabled()) return report;
 
   // The POS integrations with work due. Each one's adapter is chosen once per pass, before any job is
   // taken, so jobs held back for one integration never use up the pass's limit for the others.

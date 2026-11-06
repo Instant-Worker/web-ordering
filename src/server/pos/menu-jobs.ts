@@ -1,3 +1,4 @@
+// ESB: dihapus permanen nanti
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { accessibleStoreIds } from "@/server/stores/access";
