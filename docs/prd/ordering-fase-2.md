@@ -1,6 +1,6 @@
 # PRD Servana Order dan Studio, Fase 2: semua kanal
 
-*Diperbarui 3 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
+*Diperbarui 6 November 2026. Pemilik dokumen: PM (lihat tiap fitur). Dokumen ini dibaca dan diperbarui oleh manusia dan agent; ikuti bagian "Cara memperbarui".*
 
 ## 1. Ringkasan
 
@@ -699,21 +699,23 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 | Irisan | Isi | Status |
 | --- | --- | --- |
-| 17a | Studio (header, halaman masuk, undangan, reset), favicon, ikon iOS, manifest, header dan footer situs, gambar OG situs | Di PR (ORD2-17a) |
-| 17b | Template email (`email-logo-480x120.png` dari URL publik, tampil 240x60, alt «Servana»), footer struk dan bill | Belum |
-| 17c | Servana Counter (ikon adaptif, latar #1F5C4B) dan Play Store | Belum, butuh build Android |
+| 17a | Studio (header, halaman masuk, undangan, reset), favicon, ikon iOS, manifest per aplikasi, header dan footer situs, gambar OG situs | Merged (PR #959) |
+| 17b | Logo di template email: versi krem (`public/brand/servana-email-560.png` dan `servana-email-280.png`), alt «Servana» | Merged (PR #960) |
+| 17c | Servana Counter (ikon adaptif, latar #1F5C4B), Play Store, dan `struk-satu-warna-384.png` untuk struk | Belum, di repo Counter, butuh build Android |
 | 17d | Profil WhatsApp Servana (`play-store-512.png`) | Belum, dipasang manual oleh admin |
+
+**Catatan irisan.** Struk dan bill tidak punya footer «dibuat dengan Servana» di repo ini: struk dicetak oleh Counter dan footernya adalah teks `receipt_footer` buatan merchant. Karena itu `struk-satu-warna-384.png` ikut 17c. Email memakai versi krem; header halaman tamu tetap logo merchant.
 
 **Aturan.** Ruang kosong minimal setinggi titik tomat; lebar lambang minimal 16 px; warna titik tomat (#D9532B) tidak diubah; tanpa bayangan atau gradien. Versi terang untuk latar terang, versi gelap untuk latar gelap (footer situs). Berkas SVG dan PNG yang masuk repo dibersihkan dari metadata C2PA; `tests/servana-logo.test.ts` menjaganya. Komponen: `src/components/brand/ServanaLogo.tsx`. Aset: `public/brand/`, `public/icons/`, `src/app/icon.svg`, `favicon.ico`, `apple-icon.png`, `manifest.ts`.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Issue #958; 17a di PR |
-| Progres kode | Sebagian | 17a selesai di PR; 17b sampai 17d belum |
+| Status keseluruhan | Berjalan | Issue #958; 17a (PR #959) dan 17b (PR #960) merged |
+| Progres kode | Sebagian | 17a dan 17b merged; 17c (repo Counter) belum dikerjakan; 17d manual, belum |
 | Unit test | Sebagian | `tests/servana-logo.test.ts` (aset tanpa metadata, warna titik, alt, ikon manifest) |
 | Automation / E2E | Belum | - |
-| QA manual | Belum | - |
-| Desain (Figcraft) | Selesai | Frame «Logo Servana: konsep 2 Lengkung» di «Prinsip dan navigasi». Tautan hanya-lihat: `{{FIG:Prinsip dan navigasi}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Prinsip & navigasi») |
+| QA manual | Belum | Terbuka: QA cek visual favicon, header Studio, situs, gambar OG, dan email setelah deploy |
+| Desain (Figcraft) | Selesai | Terbuka: Desain cek hasil terhadap desain. Frame «Logo Servana: konsep 2 Lengkung» di «Prinsip dan navigasi». Tautan hanya-lihat: `{{FIG:Prinsip dan navigasi}}` (penanda; nilainya ada di `/mnt/project-files/servana-design/figcraft-tautan.md`, bagian «Prinsip & navigasi») |
 | Deploy dan uji prod | Belum | - |
 | Dokumen | Ada | Kartu ini |
 
@@ -816,6 +818,7 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |
 | 6 Nov 2026 | Kartu baru ORD2-17: logo Servana «Lengkung»; irisan 17a (Studio, favicon, manifest, situs) di PR, issue #958. |
 | 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |
 | 6 Nov 2026 | ORD2-16: desain Figcraft selesai (4 frame di «Servana Fase 2»), status Desain jadi Selesai. |
