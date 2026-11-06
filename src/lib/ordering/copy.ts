@@ -146,6 +146,10 @@ const id = {
   stepTrail: "Pilihan sejauh ini",
   /** A required group below the row is still empty. */
   stepNeeded: "Belum lengkap",
+  /** UI v2 cart (ORD2-12e): reopens the dish's choices for a line already in the cart. */
+  editChoices: "Ubah pilihan",
+  editChoicesFor: (dish: string) => `Ubah pilihan untuk ${dish}`,
+  saveChanges: "Simpan perubahan",
   /** A saved cart line whose choices no longer fit the menu, dropped when the page loads (#525 QA N3). */
   choicesChanged: (dishes: readonly string[]) =>
     `Pilihan untuk ${new Intl.ListFormat("id", { type: "conjunction" }).format([...new Set(dishes)])} berubah di menu, jadi dikeluarkan dari keranjang. Silakan tambahkan lagi.`,
@@ -792,6 +796,9 @@ const en: OrderingCopy = {
   stepOpenFor: (option) => `Choose options for ${option}`,
   stepTrail: "Your choices so far",
   stepNeeded: "Not complete",
+  editChoices: "Edit choices",
+  editChoicesFor: (dish) => `Edit choices for ${dish}`,
+  saveChanges: "Save changes",
   choicesChanged: (dishes) =>
     `The choices for ${new Intl.ListFormat("en", { type: "conjunction" }).format([...new Set(dishes)])} changed on the menu, so we took them out of your cart. Please add them again.`,
   noteLabel: "Note for the kitchen",

@@ -3,16 +3,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
+  choicesTwin,
   dishRoom,
   formatIdr,
   resolveSelectedModifierOptions,
+  selectionsOfLine,
   validateModifierSelections,
 } from "@/lib/ordering/cart";
 import { choicesPriceRupiah, defaultSelections, groupElementId, groupKey, setOptionQty, shownGroups, toggleOption, type Selections } from "@/lib/ordering/customization";
 import { firstShortfall, optionsAlong, SHEET_LEVELS, stepOfGroup } from "@/lib/ordering/customization-v2";
 import { motionDuration } from "@/lib/motion";
 import { track } from "@/lib/telemetry/browser";
-import type { MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
+import type { CartLine, MenuItem, MenuSnapshot, ModifierGroup } from "@/types/ordering";
 import { CustomizationGroups } from "./CustomizationGroups";
 import { GroupsV2, StepPanel, type CustomizationContext } from "./CustomizationV2";
 import { DishPrice } from "./DishPrice";
@@ -31,6 +33,8 @@ export function ItemSheet({
   onClose,
   playAnimation = false,
   inline = false,
+  editLine,
+  onChoicesSaved,
 }: {
   menu: MenuSnapshot;
   item: MenuItem;
@@ -38,17 +42,21 @@ export function ItemSheet({
   playAnimation?: boolean;
   /** Studio's preview: drawn in place, not a dialog; it takes no focus and adds nothing to a cart. */
   inline?: boolean;
+  /** UI v2 cart, "Ubah pilihan" (ORD2-12e): opens with this line's choices; saving replaces them and adds nothing. */
+  editLine?: CartLine;
+  /** With `editLine`: the id of the line that now holds the choices, which is another line when the two merged. */
+  onChoicesSaved?: (lineId: string) => void;
 }) {
-  const { tenant, cart, copy, uiVersion, addCartLine, showToast, orderingBlock, entry } = useOrder();
+  const { tenant, cart, copy, uiVersion, addCartLine, updateLineChoices, showToast, orderingBlock, entry } = useOrder();
   // What the store's maximum per dish (#216) leaves for this dish, counting every line already in the cart.
   const limit = entry.maxQtyPerItem;
-  const room = dishRoom(cart.lines, item.id, limit);
+  const room = dishRoom(cart.lines, item.id, limit, editLine?.id);
   const notesAllowed = entry.itemNotes !== false;
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(editLine?.quantity ?? 1);
   const [note, setNote] = useState("");
   // Picks by `groupKey`: a level-1 group's id, or the path of options above a deeper group (#364).
   // The sheet opens with what Studio marks "Langsung terpilih" already picked (#447).
-  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => defaultSelections(item.modifierGroups));
+  const [selectionsByGroup, setSelectionsByGroup] = useState<Selections>(() => (editLine ? selectionsOfLine(editLine.selectedModifierOptions) : defaultSelections(item.modifierGroups)));
   const [errors, setErrors] = useState<Record<string, string>>({});
   // UI v2 (ORD2-12d): a tap a full group refused, the step the guest is in (level 4 and deeper), and which way it slid.
   const v2 = uiVersion === "v2";
@@ -188,6 +196,12 @@ export function ItemSheet({
 
     if (inline) return;
     addedRef.current = true;
+    if (editLine) {
+      onChoicesSaved?.(choicesTwin(cart.lines, editLine.id, selectedModifierOptions)?.id ?? editLine.id);
+      updateLineChoices(editLine.id, selectedModifierOptions);
+      close();
+      return;
+    }
     addCartLine({
       tenantId: tenant.id,
       menuSnapshotId: menu.id,
@@ -270,7 +284,7 @@ export function ItemSheet({
           )}
 
           {/* No field when the store turned "Tamu boleh menulis catatan" off: the server would refuse the note. */}
-          {notesAllowed ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}
+          {notesAllowed && !editLine ? <NoteField id="item-note" value={note} onChange={setNote} /> : null}
             </>
           )}
         </div>
@@ -282,36 +296,39 @@ export function ItemSheet({
             </button>
           </footer>
         ) : (
-        <footer className={shortfall ? "item-sheet__footer item-sheet__footer--needs" : "item-sheet__footer"}>
+        <footer className={`${shortfall ? "item-sheet__footer item-sheet__footer--needs" : "item-sheet__footer"}${editLine ? " item-sheet__footer--edit" : ""}`}>
           {/* The reason replaces the price on the button, so the running total stays in view. */}
-          {shortfall ? (
+          {shortfall || editLine ? (
             <p className="item-sheet__total">
               <span>{copy.total}</span>
               <strong>{price}</strong>
             </p>
           ) : null}
-          {limit !== undefined && quantity >= room ? (
+          {!editLine && limit !== undefined && quantity >= room ? (
             <p className="qty-limit-note" id="item-qty-limit">
               {copy.qtyLimit(limit, item.name)}
             </p>
           ) : null}
-          <QuantityControl
-            quantity={quantity}
-            allowRemove={false}
-            max={Math.max(1, room)}
-            limit={limit}
-            dishName={item.name}
-            onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
-            onIncrease={() => setQuantity((current) => Math.min(current + 1, room))}
-          />
+          {/* Editing a cart line keeps its quantity; the cart's own "+" and "−" change it. */}
+          {editLine ? null : (
+            <QuantityControl
+              quantity={quantity}
+              allowRemove={false}
+              max={Math.max(1, room)}
+              limit={limit}
+              dishName={item.name}
+              onDecrease={() => setQuantity((current) => Math.max(1, current - 1))}
+              onIncrease={() => setQuantity((current) => Math.min(current + 1, room))}
+            />
+          )}
           <button
             className="primary-button"
             type="button"
             onClick={addItem}
-            disabled={!item.available || Boolean(orderingBlock) || quantity > room}
+            disabled={!item.available || Boolean(orderingBlock) || (!editLine && quantity > room)}
             // Still tappable while a group needs picks: the tap shows which one.
             aria-disabled={shortfall && item.available && !orderingBlock ? true : undefined}
-            aria-describedby={limit !== undefined && quantity >= room ? "item-qty-limit" : undefined}
+            aria-describedby={!editLine && limit !== undefined && quantity >= room ? "item-qty-limit" : undefined}
           >
             {!item.available
               ? copy.soldOutButton
@@ -319,7 +336,9 @@ export function ItemSheet({
                 ? copy.notTakingOrders
                 : shortfall
                   ? copy.pickMoreIn(shortfall.need, shortfall.group.name)
-                  : copy.addToCart(price)}
+                  : editLine
+                    ? copy.saveChanges
+                    : copy.addToCart(price)}
           </button>
         </footer>
         )}
