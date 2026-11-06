@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toggleOption } from "@/lib/ordering/customization";
 import {
   childMode,
+  choiceRows,
   deepestLevel,
   firstShortfall,
   initialOf,
@@ -13,7 +14,7 @@ import {
   stepOfGroup,
   stepPosition,
 } from "@/lib/ordering/customization-v2";
-import type { ModifierGroup, ModifierOption } from "@/types/ordering";
+import type { ModifierGroup, ModifierOption, SelectedModifierOption } from "@/types/ordering";
 
 /* ORD2-12d: what the v2 customization sheet works out before it draws. The server stays the judge of every rule. */
 
@@ -122,12 +123,45 @@ describe("tapping the picked option of an optional one-pick group", () => {
   });
 });
 
-describe("the v2 stylesheet", () => {
-  it("scopes every rule to a merchant on v2, so the classic sheet cannot change", () => {
-    const css = readFileSync(join(__dirname, "../src/app/customization-v2.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+describe("the v2 stylesheets", () => {
+  it.each(["customization-v2.css", "cart-v2.css"])("scope every rule of %s to a merchant on v2, so the classic page cannot change", (file) => {
+    const css = readFileSync(join(__dirname, "../src/app", file), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     const rules = css.replace(/@keyframes[^{]+\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
     const selectors = [...rules.matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(([, list]) => list.split(",").map((selector) => selector.trim()));
-    expect(selectors.length).toBeGreaterThan(40);
+    expect(selectors.length).toBeGreaterThan(file === "cart-v2.css" ? 20 : 40);
     expect(selectors.filter((selector) => !selector.startsWith('.tenant-canvas[data-order-ui="v2"] '))).toEqual([]);
+  });
+});
+
+describe("a cart line's choices as rows (ORD2-12e)", () => {
+  const pick = (groupId: string, optionId: string, extra: Partial<SelectedModifierOption> = {}): SelectedModifierOption => ({
+    modifierGroupId: groupId, modifierGroupName: groupId, modifierOptionId: optionId, modifierOptionName: optionId, priceDeltaRupiah: 0, ...extra,
+  });
+
+  it("gives one row per group, in pick order, with a count only for an option taken more than once", () => {
+    expect(choiceRows([pick("Topping", "Boba", { quantity: 2 }), pick("Topping", "Jelly"), pick("Saus", "Mayo")])).toEqual([
+      { key: "Topping", depth: 0, group: "Topping", options: ["Boba ×2", "Jelly"] },
+      { key: "Saus", depth: 0, group: "Saus", options: ["Mayo"] },
+    ]);
+  });
+
+  it("steps a group under a picked option in, and keeps the same group under two parents apart", () => {
+    const rows = choiceRows([
+      pick("Lauk", "Ayam"),
+      pick("Sambal", "Matah", { parentOptionIds: ["Ayam"] }),
+      pick("Pedas", "Level2", { parentOptionIds: ["Ayam", "Matah"] }),
+      pick("Lauk", "Tempe"),
+      pick("Sambal", "Terasi", { parentOptionIds: ["Tempe"] }),
+    ]);
+    expect(rows.map((row) => [row.key, row.depth, row.options.join(",")])).toEqual([
+      ["Lauk", 0, "Ayam,Tempe"],
+      ["Ayam/Sambal", 1, "Matah"],
+      ["Ayam/Matah/Pedas", 2, "Level2"],
+      ["Tempe/Sambal", 1, "Terasi"],
+    ]);
+  });
+
+  it("has no rows for a line without choices", () => {
+    expect(choiceRows([])).toEqual([]);
   });
 });

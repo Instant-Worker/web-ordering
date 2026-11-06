@@ -213,6 +213,23 @@ export function setLineNote(lines: CartLine[], lineId: string, note: string): Ca
     .map((existing) => (existing.id === twin.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
 }
 
+/**
+ * Replaces one line's choices from the cart (UI v2 "Ubah pilihan", ORD2-12e); quantity and note stay. A line
+ * that becomes the same as another one (same dish, choices and note) joins it, as adding it again would;
+ * the dish's total quantity does not change, so the store's maximum per dish is not touched.
+ */
+export function setLineChoices(lines: CartLine[], lineId: string, selected: SelectedModifierOption[]): CartLine[] {
+  const line = lines.find((existing) => existing.id === lineId);
+  if (!line) return lines;
+  const changed = { ...line, selectedModifierOptions: selected };
+  if (sameChoices(line, changed)) return lines;
+  const twin = lines.find((existing) => existing.id !== lineId && sameChoices(existing, changed));
+  if (!twin) return lines.map((existing) => (existing.id === lineId ? changed : existing));
+  return lines
+    .filter((existing) => existing.id !== lineId)
+    .map((existing) => (existing.id === twin.id ? { ...existing, quantity: existing.quantity + line.quantity } : existing));
+}
+
 /** The other line that `setLineNote(lines, lineId, note)` would merge the line into, if any. */
 export function noteTwin(lines: readonly CartLine[], lineId: string, note: string): CartLine | undefined {
   const line = lines.find((existing) => existing.id === lineId);

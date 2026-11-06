@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { orderingBlock, orderingMessage, type OrderingBlock } from "@/lib/ordering/availability";
-import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartLineUnitPrice, getCartTotal, mergeCartLine, repriceCartLines, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
+import { dishesOverLimit, refusedAddNotice, findPlainLine, getCartLineUnitPrice, getCartTotal, mergeCartLine, repriceCartLines, setLineChoices, setLineNote, setLineQuantity } from "@/lib/ordering/cart";
 import { adoptOtherTabCart, cartStorageKey, rememberLineIds, restoreCart, sameCartLines, serializeCart, type StoredCheckout } from "@/lib/ordering/cart-storage";
 import { defaultLocale, getOrderingCopy, isLocale, type Locale, type OrderingCopy } from "@/lib/ordering/copy";
 import { createDemoOrder, demoPrefix } from "@/lib/ordering/demo-payment";
@@ -19,7 +19,7 @@ import { localizeCartLines, localizeMenu } from "@/lib/ordering/menu-locale";
 import { cartSignature, sendOrder, type OrderResult } from "@/lib/ordering/guest-order";
 import { fetchLoyalty, type LoyaltyView } from "@/lib/ordering/loyalty";
 import { setTelemetryContext, track } from "@/lib/telemetry/browser";
-import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, ServiceMode, TenantConfig } from "@/types/ordering";
+import type { CartLine, CartState, DemoOrder, MenuItem, MenuSnapshot, OrderEntry, OrderingAvailability, PaymentChannel, PlacedOrder, SelectedModifierOption, ServiceMode, TenantConfig } from "@/types/ordering";
 
 const LOCALE_STORAGE_KEY = "servana-order-locale";
 const NO_MENUS: Partial<Record<ServiceMode, MenuSnapshot>> = {};
@@ -62,6 +62,8 @@ interface OrderContextValue {
   updateLineQuantity: (lineId: string, quantity: number) => void;
   /** Changes one line's note from the cart (#367); a line that becomes the same as another joins it. */
   updateLineNote: (lineId: string, note: string) => void;
+  /** Replaces one line's choices from the cart (UI v2, ORD2-12e); a line that becomes the same as another joins it. */
+  updateLineChoices: (lineId: string, selected: SelectedModifierOption[]) => void;
   removeLine: (lineId: string) => void;
   toastMessage: string | null;
   showToast: (message: string) => void;
@@ -355,6 +357,10 @@ export function OrderProvider({
     setCart((current) => ({ ...current, lines: setLineNote(current.lines, lineId, note) }));
   }, []);
 
+  const updateLineChoices = useCallback((lineId: string, selected: SelectedModifierOption[]) => {
+    setCart((current) => ({ ...current, lines: setLineChoices(current.lines, lineId, selected) }));
+  }, []);
+
   const removeLine = useCallback((lineId: string) => {
     const line = cart.lines.find((existing) => existing.id === lineId);
     if (line) track("order.cart_item_removed", { dish_id: line.menuItemId, quantity: line.quantity, method: "cart" });
@@ -479,12 +485,12 @@ export function OrderProvider({
   const value = useMemo(
     () => ({
       tenant, menu: shownMenu, entry, uiVersion, orderingBlock: block, storeMessage, locale, copy, setLocale, cart: shownCart, setServiceMode, addCartLine, quickAdd, quickRemove,
-      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine,
+      lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, updateLineChoices, removeLine,
       toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder,
       placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout,
       loyalty, setLoyalty, voucherCode, setVoucherCode, loyaltyOpen, setLoyaltyOpen,
     }),
-    [tenant, shownMenu, entry, uiVersion, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
+    [tenant, shownMenu, entry, uiVersion, block, storeMessage, locale, copy, setLocale, shownCart, setServiceMode, addCartLine, quickAdd, quickRemove, lastAddedMenuItemId, clearLastAdded, updateLineQuantity, updateLineNote, updateLineChoices, removeLine, toastMessage, showToast, dismissToast, demoOrder, completeDemoPayment, clearDemoOrder, placedOrder, placeOrder, clearPlacedOrder, clearCart, restartCheckout, loyalty, voucherCode, loyaltyOpen],
   );
 
   return <OrderContext.Provider value={value}>{children}</OrderContext.Provider>;
@@ -539,6 +545,7 @@ export function OrderPreviewProvider({
       clearLastAdded: noop,
       updateLineQuantity: noop,
       updateLineNote: noop,
+      updateLineChoices: noop,
       removeLine: noop,
       toastMessage: null,
       showToast: noop,
