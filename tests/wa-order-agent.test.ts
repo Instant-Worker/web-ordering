@@ -146,7 +146,7 @@ describe("the findings of the production eval", () => {
     // Nothing placed: unclear, still with the names to ask about. Words the model invented are not echoed.
     expect(read(order([], { unmatched: ["teh tarik", "tidak ada di teks"] }), "teh tarik")).toEqual({ kind: "unclear", unmatched: ["teh tarik"], usage: undefined });
     // Fillers, a thank-you and the note are not parts that went missing.
-    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", note: "jangan manis" }]), "halo kak, 1 kopi susu, jangan manis, terima kasih")).not.toHaveProperty("unmatched");
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", note: "jangan manis" }]), "halo kak, 1 kopi susu jangan manis, terima kasih")).not.toHaveProperty("unmatched");
   });
 
   it("(d) never chooses a size, a variant or between two dishes the guest did not choose", () => {
@@ -165,6 +165,24 @@ describe("the findings of the production eval", () => {
     expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "less sugar" }] }]), "1 kopi susu less sugar")).toMatchObject({ lines: [{ options: [{ optionId: OPT_LESS }] }] });
     // Typos in the guest's words still name the dish.
     expect(read(order([{ dishId: BLACK, qty: 1, quote: "balck peper rice" }]), "1 balck peper rice")).toMatchObject({ kind: "order", lines: [{ dishId: BLACK }] });
+  });
+
+  it("(follow-up) a note that is not the guest's words for that line covers nothing", () => {
+    // The model files the dropped item as a note on another line: the item is still asked about.
+    const reading = read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", note: "pizza", options: [{ optionId: OPT_LESS, quote: "less sugar" }] }]), "1 kopi susu less sugar, 1 pizza");
+    expect(reading).toMatchObject({ kind: "order", lines: [{ dishId: KOPI, note: null }], unmatched: ["1 pizza"] });
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso", note: "pizza" }]), "1 espresso, 1 pizza")).toMatchObject({ lines: [{ dishId: ESP, note: null }], unmatched: ["1 pizza"] });
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso", note: "bukan ini" }]), "1 espresso")).toMatchObject({ lines: [{ note: null }] });
+  });
+
+  it("(follow-up) an option the guest wrote but the model dropped, or a variant word no quote carries, is asked about", () => {
+    // 'less sugar' was written, the model quoted only the dish for it: dropped, and the words come back as a question.
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "kopi susu" }] }]), "1 kopi susu less sugar")).toMatchObject({ kind: "order", lines: [{ options: [] }], unmatched: ["less sugar"] });
+    // '1 es kopi susu' read as the plain dish is not accepted as the hot one without a question.
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu" }]), "1 es kopi susu")).toMatchObject({ kind: "order", lines: [{ dishId: KOPI }], unmatched: ["es"] });
+    // ...but 'es' in a dish's own name ("Es Teh") or carried by an option's quote is not left over.
+    expect(read(order([{ dishId: KOPI, qty: 1, quote: "kopi susu", options: [{ optionId: OPT_LESS, quote: "es" }] }]), "1 es kopi susu")).not.toHaveProperty("unmatched");
+    expect(read(order([{ dishId: ESP, qty: 1, quote: "espresso" }]), "1 hot espresso")).toMatchObject({ unmatched: ["hot"] });
   });
 
   it("(e) a quantity of 0, below 0 or with a fraction is unclear, never rounded up to 1", () => {

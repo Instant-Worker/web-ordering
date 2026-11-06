@@ -5,7 +5,7 @@ import type { Catalog } from "@/server/counter/catalog";
 import type { GuestItemInput } from "@/server/order/place";
 import type { GuestIntent, Interpretation, Interpreter, ModelUsage } from "@/server/order/wa/interpreter";
 import { menuSnapshot, ORDER_INSTRUCTIONS, ORDER_TOOL } from "./order-prompt";
-import { contentWords, isAmbiguous, mentionsMenu, namesDish, quotedIn, uncoveredParts } from "./order-words";
+import { contentWords, isAmbiguous, leftoverWords, mentionsMenu, namesDish, partWith, quotedIn, uncoveredParts } from "./order-words";
 
 /*
  * The model reader of the order chat (ADR-090, part c; its checks ADR-106). One call per message with one forced tool, no tool loop and
@@ -53,7 +53,9 @@ const quoteOf = (value: unknown, text: string): string | null => (typeof value =
  * - a quantity that is not a whole number from 1 up (0, a fraction) makes the reading unclear, and is never rounded;
  * - a dish needs a quote of the guest's words that names it; a dish the quote does not name, or that the quote leaves
  *   ambiguous between two, becomes an unmatched item to ask about, not a guess;
- * - an option needs a quote that adds something to the dish's own: the guest must have said the size or variant, or the server drops it and the draft asks;
+ * - an option needs a quote that adds something to the dish's own: the guest must have said the size or variant, or the server drops it and asks about the words left over, and the draft asks for a required choice;
+ * - a size or variant word in the line's part of the message that no quote carries ("es" in "1 es kopi susu") is asked about;
+ * - a note must be words the guest wrote in the line's own part of the message;
  * - every part of the message the model neither placed nor reported is added to the unmatched items;
  * - a message that names a menu word is never a greeting, small talk or "another language".
  * A line with an option that does not belong to its dish, or an id off the menu with no words behind it, makes the whole reading unclear. Exported for tests.
@@ -93,18 +95,31 @@ export function validateReading(input: unknown, catalog: Catalog, text: string, 
     }
     const allowed = new Set((catalog.groupsByDish.get(dish.id) ?? []).flatMap((group) => group.optionIds));
     const options: GuestItemInput["options"] = [];
+    const known = [quote, dish.name];
+    let dropped = false;
     for (const choice of Array.isArray(raw.options) ? raw.options : []) {
       if (!isRecord(choice) || typeof choice.optionId !== "string" || !allowed.has(choice.optionId)) return { kind: "unclear", usage };
       const optionQty = choice.qty === undefined ? 1 : wholeQty(choice.qty, OPTION_QTY_MAX);
       if (optionQty === null) return { kind: "unclear", usage };
       const said = quoteOf(choice.quote, text);
       // Words that are only the dish's own do not choose a size or a variant.
-      if (!said || contentWords(said).every((word) => contentWords(quote).includes(word))) continue;
+      if (!said || contentWords(said).every((word) => contentWords(quote).includes(word))) {
+        dropped = true;
+        continue;
+      }
       covered.push(said);
+      known.push(said);
       options.push({ optionId: choice.optionId, qty: optionQty, options: [] });
     }
-    const note = typeof raw.note === "string" && raw.note.trim() ? raw.note.trim().slice(0, NOTE_MAX) : null;
-    if (note) covered.push(note);
+    // A note must be words the guest wrote in this line's own part of the message ("1 kopi susu, 1 pizza" does not give the kopi a note "pizza"); otherwise it is the model's own, it is dropped, and covers nothing.
+    const note = typeof raw.note === "string" && raw.note.trim() && quotedIn(raw.note, partWith(text, quote)) ? raw.note.trim().slice(0, NOTE_MAX) : null;
+    if (note) {
+      covered.push(note);
+      known.push(note);
+    }
+    // An option that was dropped, or a size or variant word no quote carries, is asked about by the guest's own words.
+    const left = leftoverWords(text, quote, known, dropped);
+    if (left.length) unmatched.push(left.join(" "));
     lines.push({ dishId: dish.id, qty, note, options });
   }
   for (const part of uncoveredParts(text, covered)) unmatched.push(part);

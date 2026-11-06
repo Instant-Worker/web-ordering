@@ -6,6 +6,7 @@ import type { Catalog } from "@/server/counter/catalog";
  * place must point at words the guest wrote. Matching is by word, tolerant of a typo, and deliberately small.
  */
 
+const PART_SPLIT = /[,;\n+&]|\b(?:dan|and|sama|plus|serta|lalu)\b/i;
 const NUMBER_WORDS = new Set(["satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan", "sembilan", "sepuluh", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"]);
 const FILLER = new Set(
   "pesan pesen mau minta tolong dong yaa kak kakak halo hai hello boleh bisa saya aku porsi buah gelas order please want would like thanks thank you makasih terima kasih dan and sama plus yang nya aja saja deh untuk buat with for the jangan tanpa pake pakai lagi juga ini itu atas nama".split(" "),
@@ -20,8 +21,11 @@ export const wordsOf = (text: string): string[] =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-/** The words that carry a meaning: no numbers, number words, fillers or words of one or two letters. */
-export const contentWords = (text: string): string[] => wordsOf(text).filter((word) => word.length >= 3 && !/^\d+$/.test(word) && !NUMBER_WORDS.has(word) && !FILLER.has(word));
+/** Words of a size, temperature or variant: when the guest wrote one and no quote carries it, it is asked about, never dropped. "es" is the one of two letters. */
+const VARIANT = new Set(["es", "ice", "iced", "hot", "panas", "dingin", "cold", "large", "besar", "small", "kecil", "medium", "reguler", "regular", "extra"]);
+
+/** The words that carry a meaning: no numbers, number words, fillers or words of one or two letters (except "es"). */
+export const contentWords = (text: string): string[] => wordsOf(text).filter((word) => (word.length >= 3 || word === "es") && !/^\d+$/.test(word) && !NUMBER_WORDS.has(word) && !FILLER.has(word));
 
 function distance(a: string, b: string): number {
   let row = Array.from({ length: b.length + 1 }, (_, index) => index);
@@ -81,11 +85,25 @@ export function isAmbiguous(quote: string, dishId: string, catalog: Catalog): bo
 export function uncoveredParts(text: string, covered: readonly string[]): string[] {
   const known = covered.flatMap(contentWords);
   return text
-    .split(/[,;\n+&]|\b(?:dan|and|sama|plus|serta|lalu)\b/i)
+    .split(PART_SPLIT)
     .map((part) => part.trim())
     .filter((part) => {
       const mine = contentWords(part);
       return mine.length > 0 && !mine.some((word) => known.some((own) => near(word, own)));
     })
     .map((part) => part.slice(0, 60));
+}
+
+/** The part of the message (see `uncoveredParts`) that holds the quote, or "" when none does. */
+export const partWith = (text: string, quote: string): string => text.split(PART_SPLIT).find((piece) => quotedIn(quote, piece)) ?? "";
+
+/**
+ * What the guest wrote in the part of the message that holds this line's quote, that the line does not carry: no
+ * quote, dish name or note touches it. With `any`, every such word is returned; otherwise only words of a size,
+ * temperature or variant ("1 es kopi susu" read as the hot one). Returned as words to ask about.
+ */
+export function leftoverWords(text: string, quote: string, known: readonly string[], any: boolean): string[] {
+  const part = partWith(text, quote);
+  const mine = known.flatMap(contentWords);
+  return contentWords(part).filter((word) => (any || VARIANT.has(word)) && !mine.some((own) => near(word, own)));
 }
