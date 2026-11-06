@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { listPosFollowups } from "@/server/pos/followups";
 import type { CSSProperties } from "react";
+import { BUZZER_STALE_HOURS, buzzerStale } from "@/lib/ordering/buzzer";
 import { channelLabel, ORDER_STATUS, PAYMENT_STATUS, statusTone } from "@/lib/reports/labels";
 import { filterQuery, parseOrderFilter, parsePage } from "@/server/reports/filters";
 import { listMerchantPaymentMethods, listStudioOrders } from "@/server/reports/orders";
@@ -178,6 +179,11 @@ export default async function OrdersPage({
                         <span className="crm-status" data-tone={statusTone(payment?.tone)}>
                           {payment?.label ?? o.paymentStatus}
                         </span>
+                        {buzzerStale(o) ? (
+                          <span className="crm-status" data-tone="warn" title={`Menahan nomor buzzer ${o.buzzerNumber} lebih dari ${BUZZER_STALE_HOURS} jam. Buka pesanan untuk melepas nomornya.`}>
+                            Buzzer {o.buzzerNumber} &gt; {BUZZER_STALE_HOURS} jam
+                          </span>
+                        ) : null}
                       </span>
                     </td>
                     <td className="crm-hide-sm">{o.paymentMethods ?? "-"}</td>

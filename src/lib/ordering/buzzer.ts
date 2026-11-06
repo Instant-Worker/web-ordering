@@ -38,4 +38,8 @@ export function checkBuzzer(raw: unknown, mode: Exclude<BuzzerMode, "off">, max:
 }
 
 /** Whether an order has held its number longer than Studio tolerates before it warns (PM, part E). */
-export const buzzerHeldTooLong = (placedAt: Date, now: Date = new Date()) => now.getTime() - placedAt.getTime() > BUZZER_STALE_HOURS * 3_600_000;
+const buzzerHeldTooLong = (placedAt: Date, now: Date = new Date()) => now.getTime() - placedAt.getTime() > BUZZER_STALE_HOURS * 3_600_000;
+
+/** Studio's warning, on the order list and the order page: the order still holds a number and has for too long. */
+export const buzzerStale = (order: { buzzerNumber: number | null; status: string; placedAt: Date }, now: Date = new Date()) =>
+  order.buzzerNumber !== null && (BUZZER_HOLDING_STATUSES as readonly string[]).includes(order.status) && buzzerHeldTooLong(order.placedAt, now);

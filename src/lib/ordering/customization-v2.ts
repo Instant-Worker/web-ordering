@@ -1,5 +1,5 @@
 import { groupKey, shownGroups, type Selections } from "@/lib/ordering/customization";
-import type { ModifierGroup, ModifierOption } from "@/types/ordering";
+import type { ModifierGroup, ModifierOption, SelectedModifierOption } from "@/types/ordering";
 
 /*
  * What the customization sheet of UI v2 (ORD2-12d) works out before it draws. The picks stay the
@@ -103,4 +103,29 @@ export function pickedBelow(option: ModifierOption, selections: Selections, path
     }
   }
   return names;
+}
+
+/** One group of a cart line's picks for the v2 cart: "Topping › Boba ×2, Jelly", indented by its level. */
+export interface ChoiceRow {
+  key: string;
+  /** 0 for a group on the dish itself, 1 for a group under a picked option, and so on. */
+  depth: number;
+  group: string;
+  options: string[];
+}
+
+/**
+ * A line's picks as one row per group, in the order the guest picked them (parents before the groups under
+ * them, as `resolveSelectedModifierOptions` lists them). An option taken more than once reads "Boba ×2".
+ */
+export function choiceRows(selected: readonly SelectedModifierOption[]): ChoiceRow[] {
+  const rows = new Map<string, ChoiceRow>();
+  for (const option of selected) {
+    const parents = option.parentOptionIds ?? [];
+    const key = groupKey(parents, option.modifierGroupId);
+    const row = rows.get(key) ?? { key, depth: parents.length, group: option.modifierGroupName, options: [] };
+    row.options.push(option.quantity && option.quantity > 1 ? `${option.modifierOptionName} ×${option.quantity}` : option.modifierOptionName);
+    rows.set(key, row);
+  }
+  return [...rows.values()];
 }

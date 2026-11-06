@@ -3,6 +3,7 @@ import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { chooseSender } from "@/server/whatsapp/choose-sender";
 import { isOrderCommand, type Classified } from "@/server/whatsapp/inbound/keywords";
+import { consumeRate } from "@/server/limits";
 import { MAX_TEXT, STAFF_HOLD_MS, readMessage, type ConvoDeps } from "./conversation";
 import { OPEN, WA_DRAFT_TTL_MS, expireWaDrafts, findOpenWaOrder } from "./draft";
 
@@ -211,6 +212,12 @@ async function sendDue(db: Db, deps: ConvoDeps, until: Date, report: QueueReport
       db.updateTable("wa_order_messages").set({ status, body: null, error, processed_at: at }).where("id", "=", item.id).execute();
     if (at.getTime() - conv.last_inbound_at.getTime() > REPLY_WINDOW_MS) {
       await finish("skipped", "no message from the guest in 24 hours");
+      continue;
+    }
+    // Order replies are transactional, so no guard paces them; the shared number's daily cap still holds
+    // them, as it does a keyword reply (ADR-091), since one guest message can make several of these.
+    if (!(await consumeRate(db, "wa_reply_day", conv.channel_id, undefined, at))) {
+      await finish("skipped", "wa_reply_day cap reached");
       continue;
     }
     const retry = async (error: string) => {
