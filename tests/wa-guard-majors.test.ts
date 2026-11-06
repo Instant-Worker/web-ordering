@@ -13,7 +13,7 @@ import type { DB } from "@/server/db/types";
 import { crmDb, type CrmDb } from "@/server/crm/db";
 import { identifyCustomer, recordConsent } from "@/server/crm/customers";
 import { dispatchDueMessages, saveTemplate } from "@/server/crm/messaging";
-import { ProviderError, type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
+import { type MessageSender, type OutgoingMessage } from "@/server/crm/sender";
 import { waGuardConfig } from "@/server/crm/wa-guard";
 import type { CrmTx } from "@/server/crm/db";
 import { liveWhatsAppGuard, recordWhatsAppOutcome, takePromoTurn, type WhatsAppGuard } from "@/server/crm/wa-sender-state";

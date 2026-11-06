@@ -14,7 +14,6 @@ const { AnthropicCrmAssistant, CrmAssistantError, FakeCrmAssistant, buildDraftRe
  * in the log, and how a refusal is classed for the message queue. No request leaves the test.
  */
 
-const TOKEN = "EAAG-test-token-not-real";
 const API_KEY = "re_test_key_not_real";
 
 // OpenWA is the only WhatsApp sender (ADR-073 as amended), so its three settings are what make WhatsApp live.
@@ -150,7 +149,6 @@ describe("refusal messages carry no secret (#145)", () => {
   // neither of which goes through providerLog, so the message itself must already be clean.
   // scrubSecrets replaces exact occurrences only: an echo that is URL-encoded, base64'd or truncated is
   // out of scope here (providers echo a token or code verbatim), and these fixtures echo it verbatim.
-  const CODE = "482913";
   const resend = resendConfig(emailEnv)!;
   const clean = (error: ProviderError, ...secrets: string[]) => {
     for (const secret of secrets) expect(error.message).not.toContain(secret);

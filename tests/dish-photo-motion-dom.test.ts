@@ -17,6 +17,9 @@ vi.mock("next/image", () => ({
     createElement("img", Object.fromEntries(Object.entries(props).filter(([key]) => !["fill", "priority", "unoptimized"].includes(key)))),
 }));
 
+const version = vi.hoisted(() => ({ value: "classic" as "classic" | "v2" }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => version.value }));
+
 const { PreviewArtwork, MAX_ACTIVE_ANIMATIONS, stillAfterMs } = await import("@/components/ordering/PreviewArtwork");
 const { motionDuration, motionV2 } = await import("@/lib/motion");
 
@@ -65,6 +68,7 @@ describe("animated dish photo", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "requestAnimationFrame", "cancelAnimationFrame"] });
     watchers.length = 0;
+    version.value = "classic";
     state.reduced = false;
     state.saveData = false;
     vi.stubGlobal(
@@ -130,8 +134,8 @@ describe("animated dish photo", () => {
 
   it("crossfades back over the shared-photo token (420 ms) on UI v2, and 320 ms in classic", () => {
     expect(motionV2.shared).toBe(420);
-    act(() => root.render(createElement("div", { "data-order-ui": "v2" }, createElement(PreviewArtwork, { menuItem: item(1000), variant: "hero", playAnimation: true }))));
-    act(() => void vi.advanceTimersByTime(20));
+    version.value = "v2";
+    render(1000);
     play();
     for (const step of [3000, motionDuration.emphasis]) act(() => void vi.advanceTimersByTime(step));
     expect(clips()).toHaveLength(1);

@@ -163,6 +163,14 @@ export async function loadSummaryFacts(db: Kysely<DB>, merchantId: string, date:
 }
 
 /**
+ * A conversation of the Jakarta date that waits for staff: asked to staff, not handed back, and the guest wrote that
+ * day (`last_inbound_at`, the clock of the agent's hold). The "Menunggu staf" line counts it and the "Saran" line
+ * leaves it out, so both read this one condition. Needs `wa_order_conversations c`.
+ */
+const waitingForStaff = (date: string) =>
+  sql<boolean>`(c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)`;
+
+/**
  * Order-by-WhatsApp conversations with a message that failed on the Jakarta date (a reply the agent could not send, a
  * message it could not read) and that are not already counted in the "Menunggu staf" line (asked to staff, guest wrote
  * that day), so the "Saran" line never repeats it (PM, #893). One count of conversations, never a number or a text (ADR-090, part d4).
@@ -172,7 +180,7 @@ async function countWaOrderAttention(db: Kysely<DB>, merchantId: string, date: s
     SELECT count(*)::int AS n
       FROM wa_order_conversations c
      WHERE c.merchant_id = ${merchantId}::uuid
-       AND NOT (c.agent_state = 'needs_staff' AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)
+       AND NOT ${waitingForStaff(date)}
        AND EXISTS (SELECT 1 FROM wa_order_messages m
                     WHERE m.conversation_id = c.id AND m.status = 'failed' AND (m.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${date}::date)`.execute(db);
   return rows[0]?.n ?? 0;
@@ -205,8 +213,7 @@ async function waOrderFacts(db: Kysely<DB>, scope: ReportScope, filter: ReportFi
     sql<{ n: number }>`
       SELECT count(*)::int AS n
         FROM wa_order_conversations c
-       WHERE c.merchant_id = ${merchantId}::uuid AND c.agent_state = 'needs_staff'
-         AND (c.last_inbound_at AT TIME ZONE 'Asia/Jakarta')::date = ${filter.from}::date`.execute(db),
+       WHERE c.merchant_id = ${merchantId}::uuid AND ${waitingForStaff(filter.from)}`.execute(db),
     getQuotaStatus(db, merchantId, now),
   ]);
   return {

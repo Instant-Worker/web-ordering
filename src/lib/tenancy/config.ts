@@ -26,7 +26,3 @@ const tenantConfigs = {
 export function getTenantBySlug(slug: string): TenantConfig | null {
   return tenantConfigs[slug as keyof typeof tenantConfigs] ?? null;
 }
-
-export function getTenantStaticParams() {
-  return Object.keys(tenantConfigs).map((tenantSlug) => ({ tenantSlug }));
-}

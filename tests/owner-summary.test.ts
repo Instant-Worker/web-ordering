@@ -737,6 +737,40 @@ describe.skipIf(!testDatabaseUrl)("daily summary against PostgreSQL", () => {
     expect(factsB.waOrder?.waiting).toBe(1);
   });
 
+  it("reads one definition of 'cancelled' and 'waiting' across the Batal line, the WhatsApp lines and the Saran count (ORD2-07 d4)", async () => {
+    const DAY3 = "2026-10-23";
+    const channel = (await db.insertInto("whatsapp_channels").values({ session_id: "owner-summary-wa-cross", phone: "+6287897747997", state: "connected" }).returning("id").executeTakeFirstOrThrow()).id;
+    const wa = async (status: string) => {
+      const id = await order(a.merchant, a.tebet, DAY3, 20_000, status);
+      await sql`UPDATE orders SET source = 'whatsapp' WHERE id = ${id}`.execute(db);
+    };
+    await wa("cancelled");
+    await wa("cancelled");
+    await wa("expired");
+    await order(a.merchant, a.tebet, DAY3, 20_000, "cancelled"); // a web order cancelled: in Batal, not in the WhatsApp line
+    const conversation = async (peer: string, state: "active" | "needs_staff", failed: boolean) => {
+      const at = new Date("2026-10-23T04:00:00Z");
+      const id = (
+        await db
+          .insertInto("wa_order_conversations")
+          .values({ channel_id: channel, peer, merchant_id: a.merchant, store_id: a.tebet, agent_state: state, needs_staff_reason: state === "needs_staff" ? "guest" : null, needs_staff_since: state === "needs_staff" ? at : null, last_inbound_at: at })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id;
+      if (failed) await sql`INSERT INTO wa_order_messages (conversation_id, direction, status, run_after, created_at) VALUES (${id}, 'in', 'failed', ${at}::timestamptz, ${at}::timestamptz)`.execute(db);
+    };
+    await conversation("+6281200030001", "needs_staff", false); // waiting
+    await conversation("+6281200030002", "needs_staff", true); // waiting and failed: counted once, as waiting
+    await conversation("+6281200030003", "active", true); // failed only: the Saran count
+    const facts = await loadSummaryFacts(db, a.merchant, DAY3, null, new Date("2026-10-23T15:05:00Z"));
+    // Batal counts every cancelled order of the day; the WhatsApp line counts the WhatsApp ones, cancelled and expired.
+    expect(facts.cancelledOrders).toBe(3);
+    expect(facts.waOrder?.stopped).toBe(3);
+    // Waiting and the Saran count split the three conversations, none twice.
+    expect(facts.waOrder?.waiting).toBe(2);
+    expect(facts.waOrderAttention).toBe(1);
+  });
+
   it("writes the order-by-WhatsApp lines from the day's figures, only for what happened, with no guest name or number (ORD2-07 d4)", async () => {
     const WA_DAY = "2026-10-20"; // a Tuesday no other test sells on
     const QUIET = "2026-10-22";

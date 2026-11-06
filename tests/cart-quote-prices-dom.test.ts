@@ -17,7 +17,7 @@ import type { CartLine, OrderQuote } from "@/types/ordering";
 
 const order = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 const requestQuote = vi.hoisted(() => vi.fn());
-vi.mock("@/components/ordering/OrderProvider", () => ({ useOrder: () => order.value }));
+vi.mock("@/components/ordering/OrderProvider", () => ({ useUiVersion: () => "classic" as const, useOrder: () => order.value }));
 vi.mock("@/components/ordering/RouteTransition", () => ({ useMotionRouter: () => ({ push: () => undefined, back: () => undefined }) }));
 vi.mock("@/lib/telemetry/browser", () => ({ track: () => undefined }));
 // The rupiah count-up only decorates; the figure it lands on is what this is about.
