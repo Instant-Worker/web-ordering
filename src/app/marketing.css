@@ -3125,6 +3125,9 @@ html:has(.site) {
 }
 
 .compare__table tbody th {
+  position: sticky;
+  left: 0;
+  background: var(--site-card);
   font-weight: 500;
 }
 

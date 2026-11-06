@@ -239,7 +239,9 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
             <table className="compare__table">
               <thead>
                 <tr>
-                  <td />
+                  <th scope="col">
+                    <span className="sr-only">{home.compareFeature}</span>
+                  </th>
                   {home.compareColumns.map((column, i) => (
                     <th key={column} scope="col" className={i === 0 ? "compare__us" : undefined}>
                       {column}
@@ -254,7 +256,7 @@ export function HomePage({ locale }: { locale: SiteLocale }) {
                     {row.cells.map((cell, i) => (
                       <td key={i} className={`compare__cell compare__cell--${cell}${i === 0 ? " compare__us" : ""}`}>
                         {cell === "yes" ? <Check aria-hidden="true" /> : cell === "no" ? <Minus aria-hidden="true" /> : null}
-                        <span>{home.compareLegend[cell as keyof typeof home.compareLegend]}</span>
+                        <span>{home.compareLegend[cell]}</span>
                       </td>
                     ))}
                   </tr>

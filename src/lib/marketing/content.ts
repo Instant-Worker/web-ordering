@@ -29,6 +29,11 @@ export interface ProductCopy {
   pairsWith: ProductSlug[];
 }
 
+export type CompareCell = "yes" | "depends" | "no" | "soon";
+
+/** Builds one comparison row; a misspelt cell fails the type check. */
+const row = (...cells: CompareCell[]): CompareCell[] => cells;
+
 export type IntegrationCategory = "payment" | "printer" | "messaging";
 
 export interface Integration {
@@ -587,16 +592,17 @@ const siteId = {
     compareEyebrow: "Dibandingkan dengan yang lain",
     compareTitle: "Servana dibanding jenis alat yang biasa dipakai restoran",
     compareBody: "Kami membandingkan jenis alat, bukan merek. Tiap produk berbeda, jadi \"tergantung produk\" berarti ada yang punya dan ada yang tidak. Tanyakan langsung ke penyedianya sebelum memilih.",
+    compareFeature: "Fitur",
     compareColumns: ["Servana", "Aplikasi kasir umum", "Aplikasi QR order saja"],
     compareLegend: { yes: "Ada", depends: "Tergantung produk", no: "Biasanya tidak ada", soon: "Segera" },
     compareRows: [
-      { label: "Menu QR tanpa unduh aplikasi", cells: ["yes", "depends", "yes"] },
-      { label: "Kasir Android dan tiket dapur", cells: ["yes", "yes", "no"] },
-      { label: "Poin, stempel, dan voucher", cells: ["yes", "depends", "depends"] },
-      { label: "Promo dan struk lewat WhatsApp atau email", cells: ["yes", "depends", "depends"] },
-      { label: "Food cost, laba rugi, dan peringatan kasir", cells: ["yes", "depends", "no"] },
-      { label: "Bayar online ke akun restoran sendiri", cells: ["soon", "depends", "depends"] },
-      { label: "Tamu memesan lewat obrolan WhatsApp", cells: ["soon", "depends", "depends"] },
+      { label: "Menu QR tanpa unduh aplikasi", cells: row("yes", "depends", "yes") },
+      { label: "Kasir Android dan tiket dapur", cells: row("yes", "yes", "no") },
+      { label: "Poin, stempel, dan voucher", cells: row("yes", "depends", "depends") },
+      { label: "Promo dan struk lewat WhatsApp atau email", cells: row("yes", "depends", "depends") },
+      { label: "Food cost, laba rugi, dan peringatan kasir", cells: row("yes", "depends", "no") },
+      { label: "Bayar online ke akun restoran sendiri", cells: row("soon", "depends", "depends") },
+      { label: "Tamu memesan lewat obrolan WhatsApp", cells: row("soon", "depends", "depends") },
     ],
     compareNote: "Isi kolom Servana dari fitur yang sudah berjalan per 6 November 2026. Kolom lain adalah gambaran umum dari halaman resmi penyedia dan bisa berubah.",
     pricingEyebrow: "Harga",
@@ -892,16 +898,17 @@ const siteEn: SiteCopy = {
     compareEyebrow: "Compared with the rest",
     compareTitle: "Servana next to the kinds of tools restaurants usually use",
     compareBody: "We compare kinds of tools, not brands. Products differ, so \"depends on the product\" means some have it and some don't. Ask the provider directly before you choose.",
+    compareFeature: "Feature",
     compareColumns: ["Servana", "General POS app", "QR ordering app only"],
     compareLegend: { yes: "Yes", depends: "Depends on the product", no: "Usually not", soon: "Planned" },
     compareRows: [
-      { label: "QR menu with no app download", cells: ["yes", "depends", "yes"] },
-      { label: "Android cashier and kitchen tickets", cells: ["yes", "yes", "no"] },
-      { label: "Points, stamps and vouchers", cells: ["yes", "depends", "depends"] },
-      { label: "Promos and receipts by WhatsApp or email", cells: ["yes", "depends", "depends"] },
-      { label: "Food cost, profit and loss, and till warnings", cells: ["yes", "depends", "no"] },
-      { label: "Online payment to the restaurant's own account", cells: ["soon", "depends", "depends"] },
-      { label: "Ordering by WhatsApp chat", cells: ["soon", "depends", "depends"] },
+      { label: "QR menu with no app download", cells: row("yes", "depends", "yes") },
+      { label: "Android cashier and kitchen tickets", cells: row("yes", "yes", "no") },
+      { label: "Points, stamps and vouchers", cells: row("yes", "depends", "depends") },
+      { label: "Promos and receipts by WhatsApp or email", cells: row("yes", "depends", "depends") },
+      { label: "Food cost, profit and loss, and till warnings", cells: row("yes", "depends", "no") },
+      { label: "Online payment to the restaurant's own account", cells: row("soon", "depends", "depends") },
+      { label: "Ordering by WhatsApp chat", cells: row("soon", "depends", "depends") },
     ],
     compareNote: "The Servana column reflects features running as of 6 November 2026. The other columns are a general picture from providers' public pages and can change.",
     pricingEyebrow: "Pricing",
