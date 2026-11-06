@@ -8,6 +8,7 @@ import { costStore } from "@/server/costing/ingredients";
 import { hasPermission } from "@/server/auth/policy";
 import { requireMerchant } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
+import { CategoryArtField } from "@/components/admin/CategoryArtField";
 import { getMenuOverview, type DishSummary } from "@/server/menu/service";
 import {
   addDishesToCategoryAction,
@@ -371,8 +372,9 @@ export default async function MenuPage({
                     Untuk tamu yang memilih EN. Kosongkan untuk menghapus nama
                     English yang tersimpan.
                   </p>
+                  <CategoryArtField categoryId={category.id} value={category.artKind} />
                   <div className="admin-span">
-                    <SubmitButton variant="quiet">Simpan nama</SubmitButton>
+                    <SubmitButton variant="quiet">Simpan kategori</SubmitButton>
                   </div>
                 </ActionForm>
                 <ActionForm

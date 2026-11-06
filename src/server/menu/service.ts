@@ -1,6 +1,7 @@
 import { sql, type Kysely, type Transaction } from "kysely";
 import type { DB } from "@/server/db/types";
 import { FREE_CONFIRM_MESSAGE, needsFreeConfirmation } from "@/lib/menu/free-price";
+import { isArtKind, toArtKind, type ArtKind } from "@/lib/menu/art-kind";
 import { mergeGroupEdit, type GroupValues } from "@/lib/menu/group-edit";
 import { moveInOrder } from "./validation";
 
@@ -44,7 +45,7 @@ const openPriceOf = (row: { is_open_price: boolean; open_price_min: string | num
   row.is_open_price ? { min: Number(row.open_price_min), max: Number(row.open_price_max) } : null;
 
 export interface MenuOverview {
-  categories: { id: string; name: string; nameEn: string | null; dishes: DishSummary[] }[];
+  categories: { id: string; name: string; nameEn: string | null; artKind: ArtKind; dishes: DishSummary[] }[];
   /** Menu dishes (kind item) that are in no category, so guests cannot find them. */
   uncategorized: DishSummary[];
   /** Dishes that only exist as customization choices (kind modifier). */
@@ -160,7 +161,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
   const [categories, dishes, links] = await Promise.all([
     db
       .selectFrom("categories")
-      .select(["id", "name", "name_en"])
+      .select(["id", "name", "name_en", "art_kind"])
       .where("merchant_id", "=", merchantId)
       .orderBy("sort_order")
       .orderBy("name")
@@ -221,7 +222,7 @@ export async function getMenuOverview(db: Kysely<DB>, merchantId: string): Promi
   }
   const all = [...summaries.values()];
   return {
-    categories: categories.map((c) => ({ id: c.id, name: c.name, nameEn: c.name_en, dishes: byCategory.get(c.id) ?? [] })),
+    categories: categories.map((c) => ({ id: c.id, name: c.name, nameEn: c.name_en, artKind: toArtKind(c.art_kind), dishes: byCategory.get(c.id) ?? [] })),
     uncategorized: all.filter((d) => d.kind === "item" && !placed.has(d.id)),
     modifiers: all.filter((d) => d.kind === "modifier"),
   };
@@ -409,29 +410,34 @@ export async function createCategory(db: Kysely<DB>, actor: Actor, name: string)
   return db.transaction().execute((trx) => insertCategory(trx, actor, name));
 }
 
-/** Renames a category. Its English name is kept when `nameEn` is left out, and cleared by null. */
+/**
+ * Renames a category. Its English name is kept when `nameEn` is left out, and cleared by null; the kind of
+ * sample picture (ORD2-15b) is kept when `artKind` is left out.
+ */
 export async function renameCategory(
   db: Kysely<DB>,
   actor: Actor,
   categoryId: string,
   name: string,
   nameEn?: string | null,
+  artKind?: ArtKind,
 ): Promise<void> {
+  if (artKind !== undefined && !isArtKind(artKind)) throw new MenuError("Jenis gambar contoh tidak dikenal. Pilih dari daftar.");
   await db.transaction().execute(async (trx) => {
     const before = await trx
       .selectFrom("categories")
-      .select(["name", "name_en"])
+      .select(["name", "name_en", "art_kind"])
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", categoryId)
       .executeTakeFirst();
     if (!before) throw new MenuError("Kategori tidak ditemukan.");
     await trx
       .updateTable("categories")
-      .set({ name, name_en: nameEn })
+      .set({ name, name_en: nameEn, ...(artKind ? { art_kind: artKind } : {}) })
       .where("merchant_id", "=", actor.merchantId)
       .where("id", "=", categoryId)
       .execute();
-    await audit(trx, actor, "categories", categoryId, before, { name, nameEn });
+    await audit(trx, actor, "categories", categoryId, before, { name, nameEn, ...(artKind ? { art_kind: artKind } : {}) });
   });
 }
 

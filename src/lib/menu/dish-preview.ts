@@ -3,6 +3,7 @@
  * before they save. It mirrors how `loadMenuSnapshot` (src/server/order/menu.ts) builds a MenuItem,
  * so the preview can use the real guest row and sheet.
  */
+import type { ArtKind } from "./art-kind";
 import { parseRupiah } from "@/server/menu/validation";
 import type { MenuItem, ModifierGroup } from "@/types/ordering";
 import { GUEST_OPTION_QTY_MAX } from "@/lib/ordering/guest-order";
@@ -19,6 +20,8 @@ export interface PreviewOption {
   maxQty?: number;
   /** Guests do not see an option whose dish is switched off. */
   isActive: boolean;
+  /** The sample-picture kind of the option dish's category (ORD2-15b); absent means "umum". */
+  artKind?: ArtKind;
   /** The highest extra at any store or channel, when that differs from `priceDelta` (quick add's copied groups). */
   storePriceMax?: number;
   /**
@@ -48,6 +51,8 @@ export interface DishDraft {
   price: number | null;
   isActive: boolean;
   photoUrl: string | null;
+  /** The sample-picture kind of the dish's category, shown while it has no photo (ORD2-15b); absent means "umum". */
+  artKind?: ArtKind;
   groups: PreviewGroup[];
 }
 
@@ -81,6 +86,7 @@ export function guestItem(draft: DishDraft): MenuItem {
         // The same caps as `buildModifierTree`, so the preview matches the guest page.
         ...(Math.min(option.maxQty ?? 1, GUEST_OPTION_QTY_MAX) > 1 ? { maxQty: Math.min(option.maxQty!, GUEST_OPTION_QTY_MAX) } : {}),
         ...(option.isDefault ? { isDefault: true as const } : {}),
+        ...(option.artKind && option.artKind !== "umum" ? { artKind: option.artKind } : {}),
         ...(option.below?.groups.length ? { modifierGroups: option.below.groups } : {}),
       })),
   }));
@@ -106,6 +112,7 @@ export function guestItem(draft: DishDraft): MenuItem {
     imageAlt: name,
     imageSource: "MERCHANT",
     hasDishPhoto: Boolean(draft.photoUrl),
+    ...(draft.artKind && draft.artKind !== "umum" ? { artKind: draft.artKind } : {}),
     animationVariant: "drift",
     available: modifierGroups.every((group) => pickCapacity(group.modifierOptions) >= group.minSelections),
     modifierGroups,

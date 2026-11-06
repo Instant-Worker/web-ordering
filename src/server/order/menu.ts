@@ -5,6 +5,7 @@ import { whatsAppReceiptsAvailable } from "@/server/receipts/links";
 import { DEFAULT_BRAND_COLORS, brandCssVars, brandPalette, displayFontVar, type BrandPalette } from "@/lib/brand/palette";
 import { getStoreBrand, type Brand } from "@/server/brand/read";
 import type { Kysely } from "kysely";
+import { toArtKind } from "@/lib/menu/art-kind";
 import type { DB } from "@/server/db/types";
 import type { FormField } from "@/lib/ordering/forms";
 import { getFeatured, listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
@@ -491,6 +492,7 @@ export async function loadMenuSnapshot(
       "c.id as categoryId",
       "c.name as categoryName",
       "c.name_en as categoryNameEn",
+      "c.art_kind as categoryArtKind",
       "p.price",
       "p.is_available",
       "st.qty_on_hand",
@@ -597,6 +599,8 @@ export async function loadMenuSnapshot(
       imageAlt: photo?.alt || row.name,
       imageSource: "MERCHANT",
       hasDishPhoto: Boolean(photo),
+      // Only a dish whose category picked a kind carries it; the rest read "umum" (ORD2-15b).
+      ...(row.categoryArtKind !== "umum" ? { artKind: toArtKind(row.categoryArtKind) } : {}),
       animationVariant: variants[index % variants.length],
       available,
       modifierGroups,

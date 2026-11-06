@@ -38,6 +38,8 @@ import { getObjectStorage } from "@/server/storage/object-storage";
 import { HoursEditor } from "@/components/admin/HoursEditor";
 import { ReusableGroupPicker } from "@/components/admin/ReusableGroupPicker";
 import { listReusableGroups } from "@/server/menu/quick-add";
+import { DefaultArt } from "@/components/ordering/DefaultArt";
+import { artKindOfCategories, type ArtKind } from "@/lib/menu/art-kind";
 import { DishPreviewLayout } from "@/components/admin/DishPreview";
 import { getGuestLook } from "@/server/brand/guest-look";
 import type { DishDraft } from "@/lib/menu/dish-preview";
@@ -86,7 +88,7 @@ export const metadata = { title: "Item menu · Servana Studio" };
 const historyTime = new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" });
 
 /** The saved dish as the guest preview starts from it. */
-function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows): DishDraft {
+function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null, rows: ModifierRows, dishArt: (dishId: string) => ArtKind, optionArt: (dishId: string) => ArtKind): DishDraft {
   return {
     id: dish.id,
     merchantId,
@@ -97,6 +99,7 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
     price: dish.basePrice,
     isActive: dish.isActive,
     photoUrl,
+    artKind: dishArt(dish.id),
     groups: dish.groups.map((group) => ({
       id: group.id,
       name: group.name,
@@ -111,6 +114,7 @@ function dishDraft(merchantId: string, dish: DishDetail, photoUrl: string | null
         isDefault: option.isDefault,
         maxQty: option.maxQty,
         isActive: option.childIsActive,
+        artKind: optionArt(option.childDishId),
         // The option's own groups, from level 2, as guests would get them (#364).
         below: belowOption(option.childDishId, rows),
       })),
@@ -564,6 +568,7 @@ function Photos({
   dishId,
   dishName,
   photos,
+  artKind,
   canWrite,
   uploadEnabled,
 }: {
@@ -571,6 +576,8 @@ function Photos({
   dishId: string;
   dishName: string;
   photos: DishPhoto[];
+  /** The sample picture guests see while the dish has no photo: the kind of its category (ORD2-15b). */
+  artKind: ArtKind;
   canWrite: boolean;
   uploadEnabled: boolean;
 }) {
@@ -578,9 +585,21 @@ function Photos({
     <section aria-labelledby="photos-title" className="admin-panel">
       <h2 id="photos-title">Foto</h2>
       {photos.length === 0 ? (
-        <p className="admin-muted">
-          Belum ada foto. Tamu melihat gambar contoh.
-        </p>
+        <div className="studio-art-kind">
+          <span className="studio-art-kind__sample">
+            <DefaultArt kind="dish" art={artKind} label="Gambar contoh" />
+          </span>
+          <div>
+            <p className="admin-muted">
+              Belum ada foto. Tamu melihat gambar sementara ini.
+            </p>
+            {canWrite && uploadEnabled && (
+              <a className="admin-button admin-button-quiet" href="#menu-photo">
+                Unggah foto
+              </a>
+            )}
+          </div>
+        </div>
       ) : (
         <ul className="admin-photos">
           {photos.map((photo, index) => (
@@ -643,9 +662,9 @@ function Photos({
           resetOnSave
           className="admin-form admin-form-grid"
         >
-          <label htmlFor="dish-photo">Tambah foto</label>
+          <label htmlFor="menu-photo">Tambah foto</label>
           <input
-            id="dish-photo"
+            id="menu-photo"
             name="photo"
             type="file"
             accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
@@ -850,10 +869,19 @@ export default async function DishPage({
   const [look, modifierRows] = dish.kind === "item"
     ? await Promise.all([getGuestLook(db, access.merchantId), loadModifierRows(db, access.merchantId, [dish.id], null)])
     : [null, null];
+  // The guest menu shows a dish under the first category in menu order and takes its kind from that one
+  // (loadMenuSnapshot); an option dish takes the first of its categories that is not "umum" (loadModifierRows).
+  // Studio ignores category schedules here.
+  const kindsOf = new Map<string, ArtKind[]>();
+  for (const category of overview.categories) {
+    for (const listed of category.dishes) kindsOf.set(listed.id, [...(kindsOf.get(listed.id) ?? []), category.artKind]);
+  }
+  const dishArt = (dishId: string): ArtKind => kindsOf.get(dishId)?.[0] ?? "umum";
+  const optionArt = (dishId: string) => artKindOfCategories(kindsOf.get(dishId) ?? []);
   const preview = look && modifierRows && {
     merchantSlug: slug,
     look,
-    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows),
+    draft: dishDraft(access.merchantId, dish, photos.find((photo) => photo.isPrimary)?.url ?? null, modifierRows, dishArt, optionArt),
   };
 
   const body = (
@@ -1087,6 +1115,7 @@ export default async function DishPage({
         dishId={dish.id}
         dishName={dish.name}
         photos={photos}
+        artKind={dishArt(dish.id)}
         canWrite={permissions.canWrite}
         uploadEnabled={getObjectStorage() !== null}
       />
