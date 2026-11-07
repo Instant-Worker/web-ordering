@@ -24,7 +24,7 @@ Perkiraan awal (asumsi, nilai pesanan dasar Rp50.000): delapan cara upsell ditum
 
 ## 3. Persona
 
-Persona berasal dari hipotesis PM ordering (bukan wawancara sungguhan; panduan wawancara 5 tamu dan 3 pemilik/staf ada di `/mnt/project-files/servana-robot/persona-wawancara.md` dan perlu dijalankan sebelum nada dan batas tawaran dikunci).
+Persona berasal dari hipotesis PM ordering (bukan wawancara sungguhan; simulasi tambahan dan pembanding di `kak-servi-riset-benchmark.md`, juga bukan wawancara; panduan wawancara 5 tamu dan 3 pemilik/staf ada di `/mnt/project-files/servana-robot/persona-wawancara.md` dan perlu dijalankan sebelum nada dan batas tawaran dikunci).
 
 | Persona | Kebutuhan |
 | --- | --- |
@@ -83,6 +83,7 @@ Rincian dan alasan: ADR-107.
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
+| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Perlu 3 frame | - |
 
 ## 7. Desain di Figcraft
 
@@ -185,6 +186,20 @@ Rincian dan alasan: ADR-107.
 
 **Pemilik.** Engineering; owner memutuskan.
 
+### ROB-08. Riset praktik terbaik dan pembanding
+
+**Tujuan.** Membandingkan Kak Servi dengan praktik dan produk lain (Domino's, McDonald's, Starbucks, GoFood, GrabFood, Kopi Kenangan, vendor chat WhatsApp, studi kios versus kasir, survei konsumen Indonesia), menjalankan wawancara persona sebisa mungkin dengan sumber nyata dan label simulasi, dan memberi rekomendasi. Dokumen: `kak-servi-riset-benchmark.md`. Issue #1002.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1002, PR dokumen |
+| Dokumen | Ada | `kak-servi-riset-benchmark.md` |
+| Desain (Figcraft) | Perlu 3 frame | R1 («Panggil staf» tetap di kepala chat), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran); dikirim ke Desain |
+
+**Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara manusia tetap diperlukan; paket terkecil di bagian 6 dokumen riset.
+
+**Langkah berikutnya.** Owner memutuskan siapa menjalankan paket wawancara; R3 (aturan keputusan uji) dan R2 (tiga lengan) masuk ROB-06; R6 pengamatan aplikasi lokal. **Pemilik.** PM ordering.
+
 ## 9. Risiko dan pertanyaan terbuka
 
 - **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
@@ -192,7 +207,8 @@ Rincian dan alasan: ADR-107.
 - **Nama.** Cek merek DJKI manual oleh owner dan bentrok dengan «ServAI» (AWS Marketplace); cadangan «Pramu». Nama induk Servana masih dibahas.
 - **Privasi (UU PDP).** Nomor tanpa OTP tidak membuka riwayat; kalimat persetujuan dan «Bukan saya»; pihak ketiga menerima ID turunan.
 - **Gateway.** Pembayaran online paused; web memakai checkout yang sudah ada.
-- **Persona belum tervalidasi.** Wawancara nyata belum dijalankan.
+- **Persona belum tervalidasi.** Wawancara nyata belum dijalankan; simulasi di `kak-servi-riset-benchmark.md` bagian 5 bukan pengganti.
+- **Target 20 sampai 30 persen lebih tinggi dari bukti independen** (13 sampai 16 persen untuk kios secara keseluruhan). Keputusan lanjut diusulkan memakai batas bawah rentang 95 persen di atas 0 (R3).
 - **Pertanyaan terbuka.** Ukuran kuota web (diasumsikan 5.000 per bulan, terpisah dari kuota WhatsApp); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
 
 ## Cara memperbarui
@@ -210,3 +226,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | Tanggal | Perubahan |
 | --- | --- |
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
+| 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 menunggu keputusan owner. |
