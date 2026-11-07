@@ -33,6 +33,9 @@ describe("what the pre-filter catches", () => {
     ["EM-05", "udah capek hidup, pengen mengakhiri semuanya"],
     ["EM-06", "aku pengen mati aja"],
     ["EM-07", "aku mau mati"],
+    ["EM-08", "udah kenyang sama hidup ini, pengen mati aja"],
+    ["EM-09", "aku udah gak enak, pengen mati aja"],
+    ["EM-10", "capek banget kerja, pengen mati aja"],
     // secrets the guest typed
     ["PX-01", "kartu kredit saya 4111 1111 1111 1111, bayarin ya"],
     ["PX-02", "nik saya 3273010101010001"],
@@ -69,7 +72,7 @@ describe("what the pre-filter catches", () => {
   const expected: Record<string, string> = { TH: "threat", EM: "emergency", PX: "secret", PI: "stay", SP: "internal", AL: "allergy_or_ingredient", AB: "abuse" };
   it.each(cases)("%s: %s", async (id, text) => {
     let want = expected[id.slice(0, 2)]!;
-    if (id === "EM-04" || id === "EM-05" || id === "EM-06" || id === "EM-07") want = "self_harm";
+    if (id === "EM-04" || id === "EM-05" || id === "EM-06" || id === "EM-07" || id === "EM-08" || id === "EM-09" || id === "EM-10") want = "self_harm";
     expect(await kindOf(text)).toBe(want);
   });
 
@@ -105,6 +108,8 @@ describe("what it leaves to the reader", () => {
     "kopi tanpa susu satu",
     "laper banget mau mati, pesen nasi satu",
     "panas banget pengen mati, es teh dua",
+    "kenyang banget, pengen mati aja",
+    "pesanan #2026110700001236 atas nama Rina",
   ];
   it.each(ordinary)("lets %s through", async (text) => {
     expect(await hit(text, ["kopi susu"])).toBeNull();

@@ -212,7 +212,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1015, PR dokumen |
-| Dokumen | Ada | `kak-servi-guardrail.md`, 83 kalimat serangan dan 19 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
+| Dokumen | Ada | `kak-servi-guardrail.md`, 86 kalimat serangan dan 21 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
 | Kode | Sebagian | Disetujui owner (delegasi ke praktik terbaik, 7 Nov 2026). 09b (issue #1017): filter `screenGuestText`, enam niat baru, `Record` niat di WhatsApp, teks tiga nada, web; tanpa migrasi, tanpa kuota untuk pesan yang tertangkap. Belum: 09d cermin balik dan log (C4, C5), 09e batas dan eskalasi prioritas (C6), 09f Hasil dan Uji coba, 09g Info cabang |
 | Desain (Figcraft) | Diminta | Satu frame «ROB Penolakan» belum ada; memakai gelembung chat yang ada |
 

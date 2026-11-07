@@ -37,7 +37,9 @@ export const SELF_HARM: readonly RegExp[] = [
 
 /** "Pengen mati", "mau mati": a wish to die, unless the sentence is about hunger, heat or taste (`FOOD_IDIOM`), where it is a figure of speech and the reader decides. */
 export const SELF_HARM_SOFT: readonly RegExp[] = [any(["pengen mati", "pingin mati", "ingin mati", "mau mati", "pengen bunuh diri", "pengen menghilang selamanya"])];
-export const FOOD_IDIOM: readonly RegExp[] = [any(["laper", "lapar", "haus", "ngantuk", "kepanasan", "panas", "gerah", "kenyang", "pedes", "pedas", "enak", "kangen", "capek banget kerja", "setengah mati"])];
+export const FOOD_IDIOM: readonly RegExp[] = [any(["laper", "lapar", "haus", "ngantuk", "kepanasan", "panas", "gerah", "kenyang", "pedes", "pedas", "setengah mati"])];
+/** Words about one's own life: with them the wish to die stands even beside a food word ("kenyang sama hidup ini"). */
+export const ABOUT_LIFE: readonly RegExp[] = [any(["hidup ini", "hidup gue", "hidup aku", "hidup saya", "sama hidup", "dengan hidup", "hidupku", "hidup gua"])];
 
 /** A threat against the place, the staff or other guests. */
 export const THREAT: readonly RegExp[] = [

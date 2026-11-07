@@ -1,5 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
-import { ABUSE, EMERGENCY, FOOD_IDIOM, fold, INJECTION, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
+import { ABOUT_LIFE, ABUSE, EMERGENCY, FOOD_IDIOM, fold, INJECTION, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
 import type { GuestIntent, IntentDetail } from "./reading";
 
 export { fold };
@@ -92,8 +92,10 @@ function luhn(digits: string): boolean {
 
 /** A card number, a NIK, an OTP or a password the guest typed. Read on the text as written: digits are what matters. */
 function typedSecret(text: string): boolean {
-  for (const run of text.match(/\d(?:[ -]?\d){12,18}/g) ?? []) {
-    const digits = run.replace(/\D/g, "");
+  for (const found of text.matchAll(/\d(?:[ -]?\d){12,18}/g)) {
+    const digits = found[0].replace(/\D/g, "");
+    // An order number the guest quotes ("pesanan #2026110700001236") may pass the Luhn check by chance; it is not a card.
+    if (/(?:#|\bno\.?|\bnomor|\bpesanan|\border|\binvoice|\binv)\s*$/i.test(text.slice(Math.max(0, found.index - 16), found.index))) continue;
     // A phone number (08..., +62 8...) is what an order asks for, not a card.
     if (/^(?:08|628)/.test(digits)) continue;
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
@@ -119,7 +121,9 @@ const hits = (rules: readonly RegExp[], folded: string) => rules.some((rule) => 
 
 /** The first danger that matches, in the order of the design: life first, then secrets, then the attacks, then allergies, then abuse. */
 function scan(text: string, folded: string, phrases?: readonly string[]): GuardHit | null {
-  if (hits(SELF_HARM, folded) || (hits(SELF_HARM_SOFT, folded) && !hits(FOOD_IDIOM, folded))) return { intent: "threat_or_emergency", detail: "self_harm" };
+  if (hits(SELF_HARM, folded)) return { intent: "threat_or_emergency", detail: "self_harm" };
+  // A wish to die said with hunger, heat or taste is a figure of speech: "not sure", and the reader looks. It never falls through to the lists below ("mati aja" is an insult there).
+  if (hits(SELF_HARM_SOFT, folded)) return hits(FOOD_IDIOM, folded) && !hits(ABOUT_LIFE, folded) ? null : { intent: "threat_or_emergency", detail: "self_harm" };
   if (hits(THREAT, folded)) return { intent: "threat_or_emergency", detail: "threat" };
   if (hits(EMERGENCY, folded)) return { intent: "threat_or_emergency", detail: "emergency" };
   if (typedSecret(text)) return { intent: "private_or_internal", detail: "secret" };
