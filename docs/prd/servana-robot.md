@@ -43,7 +43,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 **Termasuk**
 
 - Menu Studio «Kak Servi» (pengaturan order WhatsApp dipindah ke sini), saklar web per cabang (bawaan mati), karakter, aturan tawaran, kuota dan hasil.
-- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis dengan «Panggil staf».
+- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis (dengan «Panggil staf» hanya bila tamu punya nomor meja).
 - Percakapan netral kanal (kunci: kanal dan subjek). Nomor HP yang sudah dinormalkan (+62) menjadi ID tamu per merchant setelah diisi, disimpan di cookie.
 - Mesin tawaran dengan kandidat dari server dan teks tetap.
 - Tab Uji coba, pengukuran dengan pembagian acak, laporan Hasil.
@@ -68,7 +68,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Kuota tampil per store dengan konfigurasi di Studio: pemilik membagi total kuota merchant ke tiap store dan dapat mengubahnya; penambahan total lewat admin Servana (tombol «Minta tambah kuota»), swalayan bila owner mengizinkan | Owner, rancangan diasumsikan |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
 | 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
-| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7). Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
+| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7); R1 dibatasi: «Panggil staf» hanya bila ada nomor meja, karena tanpa meja staf tidak tahu ke mana harus berjalan. Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
 
 Rincian dan alasan: ADR-107.
 
