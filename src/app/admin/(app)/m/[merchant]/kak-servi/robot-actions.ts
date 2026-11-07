@@ -6,7 +6,7 @@ import type { StudioAction } from "@/lib/telemetry/events";
 import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
-import { parseCap, requestMoreQuota, saveStoreQuotas } from "@/server/robot/quota";
+import { parseCap, requestMoreQuota, saveStoreQuotas, type QuotaChannel } from "@/server/robot/quota";
 import { ReaderError, runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
 import { RobotSettingsError, saveCharacter, saveOfferRules, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
@@ -44,7 +44,10 @@ export async function saveWebAction(slug: string, _prev: ActionState, formData: 
   return run("robot_web_saved", slug, "/web", ({ access }) => saveWebSwitches(getDb(), access.merchantId, ids("store"), ids("staff")));
 }
 
-export async function saveStoreQuotasAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+const isChannel = (value: string): value is QuotaChannel => value === "wa" || value === "web";
+
+export async function saveStoreQuotasAction(slug: string, channel: QuotaChannel, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  if (!isChannel(channel)) return { error: "Kanal tidak dikenal." };
   const caps = new Map<string, number | null>();
   for (const [key, value] of formData.entries()) {
     const id = key.startsWith("cap-") ? key.slice(4) : "";
@@ -56,11 +59,12 @@ export async function saveStoreQuotasAction(slug: string, _prev: ActionState, fo
       throw error;
     }
   }
-  return run("robot_quota_saved", slug, "/kuota", ({ access }) => saveStoreQuotas(getDb(), access.merchantId, caps));
+  return run("robot_quota_saved", slug, "/kuota", ({ access }) => saveStoreQuotas(getDb(), access.merchantId, caps, channel));
 }
 
-export async function requestMoreQuotaAction(slug: string): Promise<ActionState> {
-  return run("robot_quota_requested", slug, "/kuota", ({ access }) => requestMoreQuota(getDb(), access.merchantId));
+export async function requestMoreQuotaAction(slug: string, channel: QuotaChannel): Promise<ActionState> {
+  if (!isChannel(channel)) return { error: "Kanal tidak dikenal." };
+  return run("robot_quota_requested", slug, "/kuota", ({ access }) => requestMoreQuota(getDb(), access.merchantId, channel));
 }
 
 export interface TrialState {

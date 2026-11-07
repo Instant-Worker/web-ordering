@@ -6,6 +6,7 @@ import { InviteLinkForm } from "@/components/admin/InviteLink";
 import { requirePlatformAdmin } from "@/server/auth/session";
 import { getDb } from "@/server/db/client";
 import { getQuotaStatus } from "@/server/order/wa/quota-status";
+import { getWebQuotaStatus } from "@/server/robot/web-quota";
 import { openQuotaRequest } from "@/server/robot/quota";
 import { listPlatformActivity } from "@/server/platform/audit";
 import { MERCHANT_STATUSES, getPlatformMerchant } from "@/server/platform/merchants";
@@ -14,6 +15,7 @@ import { CHANNEL_NAMES } from "../../../m/[merchant]/stores/labels";
 import {
   createStoreAction,
   inviteOwnerAction,
+  adjustWebAiQuotaAction,
   merchantStatusAction,
   renameMerchantAction,
   resetWaAiQuotaAction,
@@ -35,7 +37,12 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
   const merchant = await getPlatformMerchant(db, slug);
   if (!merchant) notFound();
   const activity = await listPlatformActivity(db, { merchantId: merchant.id, limit: 8 });
-  const [quota, quotaRequest] = await Promise.all([getQuotaStatus(db, merchant.id), openQuotaRequest(db, merchant.id)]);
+  const [quota, quotaRequest, webQuota, webRequest] = await Promise.all([
+    getQuotaStatus(db, merchant.id),
+    openQuotaRequest(db, merchant.id),
+    getWebQuotaStatus(db, merchant.id),
+    openQuotaRequest(db, merchant.id, "web"),
+  ]);
   const studio = `/admin/m/${merchant.slug}`;
   const stopping = merchant.status === "active";
 
@@ -280,6 +287,36 @@ export default async function PlatformMerchantPage({ params }: { params: Promise
         >
           <ActionField name="quota" label="Kuota baru (opsional)" hint="Kosongkan untuk memakai kuota sekarang." inputMode="numeric" autoComplete="off" />
           <SubmitButton variant="danger">Reset kuota</SubmitButton>
+        </ActionForm>
+      </section>
+
+      <section className="studio-section" aria-labelledby="web-quota-title">
+        <header>
+          <div>
+            <h2 id="web-quota-title">Kuota balasan AI chat web</h2>
+            <p>
+              Terpakai {webQuota.used.toLocaleString("id-ID")} dari {webQuota.quota.toLocaleString("id-ID")} bulan ini ({webQuota.percent}%). Kolam ini terpisah dari
+              WhatsApp. Naikkan kuota, kosongkan pemakaian, atau keduanya; alasannya tercatat di Aktivitas.
+            </p>
+            {webRequest && (
+              <p role="status">
+                <strong>Merchant meminta tambah kuota web</strong> ({webRequest.toLocaleDateString("id-ID", { day: "numeric", month: "long", timeZone: "Asia/Jakarta" })}).
+                Permintaan ditutup saat kuota diubah di bawah.
+              </p>
+            )}
+          </div>
+        </header>
+        <ActionForm
+          action={adjustWebAiQuotaAction.bind(null, merchant.id)}
+          confirm={`Ubah kuota balasan AI chat web ${merchant.name}?`}
+          className="admin-form platform-stack"
+        >
+          <ActionField name="quota" label="Kuota baru (opsional)" hint="Kosongkan untuk memakai kuota sekarang." inputMode="numeric" autoComplete="off" />
+          <label>
+            <input type="checkbox" name="resetUsed" /> Kosongkan pemakaian bulan ini (kolam dan semua cabang)
+          </label>
+          <ActionField name="reason" label="Alasan" hint="Wajib. Dibaca tim lain di Aktivitas." autoComplete="off" maxLength={500} required />
+          <SubmitButton variant="danger">Simpan kuota web</SubmitButton>
         </ActionForm>
       </section>
 
