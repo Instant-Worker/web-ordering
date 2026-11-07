@@ -50,7 +50,8 @@ model_calls|monthly_limit|remaining|pct_used
 (1 row)`;
   }
 
-  const { stdout } = await execFileAsync("psql", [DATABASE_URL!, "-A", "-F", "|", "-f", SQL_FILE]);
+  const { stdout } = await execFileAsync("psql", [DATABASE_URL!, "-v", "ON_ERROR_STOP=1", "-A", "-F", "|", "-f", SQL_FILE]);
+  if (!stdout.trim()) throw new Error("psql returned no output");
   return stdout;
 }
 

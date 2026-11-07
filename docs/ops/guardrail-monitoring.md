@@ -139,4 +139,6 @@ P3 (#1046) menambah:
 - Discord webhook alert jika lonjakan 2x atau quota >80%
 - Cron: systemd timer atau crontab (jalankan dari root repo)
 
-Sampai itu masuk: tinjau manual 1x/minggu dengan query SQL.
+Script jalan dari host dengan checkout repo, dev dependency (`tsx`) dan klien `psql`; image runner Servana tidak memuatnya. Env: `DISCORD_WEBHOOK_URL`, `DATABASE_URL`. Coba dulu dengan `npm run guardrail:alert:dry`.
+
+Sampai itu terpasang: tinjau manual 1x/minggu dengan query SQL.
