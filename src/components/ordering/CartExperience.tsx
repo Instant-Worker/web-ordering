@@ -11,6 +11,7 @@ import { motionV2 } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
 import { CartChoicesV2 } from "./CartChoicesV2";
+import { CartOffer } from "./CartOffer";
 import { ItemSheet } from "./ItemSheet";
 import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
@@ -247,6 +248,8 @@ export function CartExperience() {
           </div>
         )}
       </section>
+
+      {menu && cart.lines.length ? <CartOffer onCustomize={openPairing} /> : null}
 
       {menu ? <PairingRail menu={menu} suggestions={suggestions} onOpen={openPairing} headingId="cart-pairing-heading" /> : null}
 

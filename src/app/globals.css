@@ -4640,3 +4640,51 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__offer-actions { display: flex; align-items: center; gap: 8px; }
 .kak-servi__offer-actions > button { min-height: 44px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 12px; background: white; font-weight: 700; cursor: pointer; }
 .kak-servi__not-fit { flex-basis: 100%; min-height: 44px; border: 0; background: none; color: var(--tenant-muted-ink, #6b5d55); font-size: .8rem; text-decoration: underline; cursor: pointer; }
+
+/* One add-on offer under the cart lines: inline, equal-size buttons, never a pop-up. */
+.cart-offer {
+  margin: 12px 0;
+  padding: 12px;
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  gap: 4px 12px;
+  align-items: center;
+  border: 1px solid #ebe4dd;
+  border-radius: 16px;
+  background: white;
+}
+.cart-offer .preview-artwork--compact {
+  width: 72px;
+  height: 72px;
+  border-radius: 12px;
+}
+.cart-offer__copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.cart-offer__actions {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cart-offer__actions .dish-add,
+.cart-offer__no {
+  min-height: 48px;
+}
+.cart-offer__no {
+  border: 1px solid #ebe4dd;
+  border-radius: 12px;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.cart-offer__no:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 2px;
+}
+.cart-offer--done {
+  display: block;
+}
