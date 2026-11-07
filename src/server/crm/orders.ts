@@ -268,8 +268,10 @@ export async function applyOrderSnapshot(
     }
     for (const id of toRefresh) await refreshQueuedAccount(trx, merchantId, id);
 
+    // Offers the guest took in this very order count for a guest with no number too.
+    const credited = counted > 0 ? await markLinkedImpressions(trx, merchantId, snapshot) : new Set<string>();
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
-      await markPurchasedImpressions(trx, merchantId, customerId, snapshot);
+      await markPurchasedImpressions(trx, merchantId, customerId, snapshot, credited);
     }
 
     if (customerId) {
@@ -450,8 +452,41 @@ async function replaceItems(trx: CrmTx, crmOrderId: string, snapshot: OrderSnaps
   }
 }
 
+/**
+ * Offers the guest accepted that were sent with this order (`source_order_id`): bought when the order has the
+ * dish. Works without a customer, which most guests are; the link was made when the order was placed.
+ */
+async function markLinkedImpressions(trx: CrmTx, merchantId: string, snapshot: OrderSnapshot): Promise<Set<string>> {
+  const revenue = new Map<string, number>();
+  for (const item of snapshot.items) {
+    const root = rootOf(item.id, snapshot.items);
+    if (root) revenue.set(root.dishId, (revenue.get(root.dishId) ?? 0) + item.lineTotal);
+  }
+  const seen = new Set<string>();
+  if (!revenue.size) return seen;
+  const linked = await trx
+    .selectFrom("crm_offer_impressions")
+    .select(["id", "dish_id"])
+    .where("merchant_id", "=", merchantId)
+    .where("source_order_id", "=", snapshot.orderId)
+    .where("outcome", "=", "accepted")
+    .where("dish_id", "in", [...revenue.keys()])
+    .execute();
+  for (const impression of linked) {
+    // One sale is credited to one impression of that dish, here as in markPurchasedImpressions.
+    if (seen.has(impression.dish_id)) continue;
+    seen.add(impression.dish_id);
+    await trx
+      .updateTable("crm_offer_impressions")
+      .set({ outcome: "purchased", outcome_at: snapshot.orderedAt, added_revenue: revenue.get(impression.dish_id) ?? 0 })
+      .where("id", "=", impression.id)
+      .execute();
+  }
+  return seen;
+}
+
 /** Recommendations shown to this customer shortly before the order, whose dish they then bought. */
-async function markPurchasedImpressions(trx: CrmTx, merchantId: string, customerId: string, snapshot: OrderSnapshot) {
+async function markPurchasedImpressions(trx: CrmTx, merchantId: string, customerId: string, snapshot: OrderSnapshot, credited: Set<string>) {
   const topLevel = snapshot.items.filter((item) => item.depth === 0 || !item.parentId);
   if (topLevel.length === 0) return;
   const revenue = new Map<string, number>();
@@ -470,7 +505,8 @@ async function markPurchasedImpressions(trx: CrmTx, merchantId: string, customer
     .where("outcome", "in", ["shown", "accepted"])
     .where("dish_id", "in", topLevel.map((item) => item.dishId))
     .execute();
-  const seen = new Set<string>();
+  // Dishes already credited to an impression linked to this order are not credited again.
+  const seen = new Set(credited);
   for (const impression of impressions) {
     // One sale is credited to one impression of that dish.
     if (seen.has(impression.dish_id)) continue;

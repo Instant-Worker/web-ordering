@@ -66,6 +66,7 @@ Perbarui dokumen ini setiap kali sebuah tahap selesai, ada keputusan baru, atau 
 | Riset pembayaran kartu, NFC, dan QRIS                       | https://claude.ai/artifact/WDka29jVeQKsZbCXsFfUgb                                                                   |
 | PRD per fase dengan progres per fitur (kode, unit test, E2E, QA, desain, prod) | `docs/prd/` (mulai dari `docs/prd/README.md`); diperbarui bersama dokumen ini |
 | Desain UI/UX                                                | Desain aktif: Figcraft https://figcraft.instantserver.dev/; arsip pra-3 Nov: canvas https://claude.ai/artifact/GxmRSsp7kX9PsuTe5gauYR + `servana-design/README.md` |
+| Aturan motion dan state UI/UX (wajib, #1035)         | `docs/design/motion-dan-state.md`, token di `docs/MOTION.md`, ringkasan di `AGENTS.md`                             |
 | Flow dan kasus uji QA                                       | `/mnt/project-files/servana-qa/flow/00-daftar-flow.md`, laporan di `/mnt/project-files/servana-qa/laporan/`         |
 | Pihak ketiga (tanpa nilai rahasia)                          | `/mnt/project-files/servana-integrasi/01-daftar-pihak-ketiga.md`                                                    |
 | CI dan deploy                                               | `/mnt/project-files/servana-ci/rencana.md`                                                                          |
