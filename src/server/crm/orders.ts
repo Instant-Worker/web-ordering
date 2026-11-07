@@ -471,7 +471,11 @@ async function markLinkedImpressions(trx: CrmTx, merchantId: string, snapshot: O
     .where("outcome", "=", "accepted")
     .where("dish_id", "in", [...revenue.keys()])
     .execute();
+  const seen = new Set<string>();
   for (const impression of linked) {
+    // One sale is credited to one impression of that dish, here as in markPurchasedImpressions.
+    if (seen.has(impression.dish_id)) continue;
+    seen.add(impression.dish_id);
     await trx
       .updateTable("crm_offer_impressions")
       .set({ outcome: "purchased", outcome_at: snapshot.orderedAt, added_revenue: revenue.get(impression.dish_id) ?? 0 })

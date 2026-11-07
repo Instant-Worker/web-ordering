@@ -23,6 +23,7 @@ import { crmDb, type CrmConn, type CrmTx } from "@/server/crm/db";
 import { markPhoneVerified, memberIdForPhone, readGuestSession } from "@/server/crm/guest";
 import { readSavedProgram } from "@/server/crm/program";
 import { stampRewardOnSale } from "@/server/crm-bridge";
+import { linkAcceptedOffers } from "./offer-link";
 import { checkVoucher, holdVoucherForOrder, settleVoucherHolds, VOUCHER_HELD_MESSAGE, type VoucherContext } from "@/server/crm/vouchers";
 import { getPublicGateway, loadActiveGateway, type PaymentGateway, type ProviderFactory } from "@/server/payments/gateway";
 import { OnlinePaymentError, PAYMENT_ENDED, latestPaymentSession, startPayment, type GuestPaymentSession } from "@/server/payments/online";
@@ -1636,17 +1637,7 @@ async function placeNewGuestOrder(
         .execute();
       await insertCharges(trx, orderId, totals.charges);
       // The add-on offers this guest took at this store: the order that follows is where their sale is credited.
-      if (!test && input.offerImpressionIds?.length) {
-        await trx
-          .updateTable("crm_offer_impressions")
-          .set({ source_order_id: orderId })
-          .where("merchant_id", "=", merchant.id)
-          .where("store_id", "=", storeId)
-          .where("id", "in", input.offerImpressionIds)
-          .where("outcome", "=", "accepted")
-          .where("source_order_id", "is", null)
-          .execute();
-      }
+      if (!test) await linkAcceptedOffers(trx, { merchantId: merchant.id, storeId, orderId, impressionIds: input.offerImpressionIds ?? [] });
       // Locks and recounts the promos' uses, so guests checking out together cannot overrun a quota.
       // The phone is the one the order is saved under, as the promos were priced for.
       // A test order uses up no promo quota (ADR-058).
