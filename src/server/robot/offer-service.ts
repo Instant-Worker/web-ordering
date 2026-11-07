@@ -1,0 +1,207 @@
+import "server-only";
+import { createHmac, randomUUID } from "node:crypto";
+import { sql, type Kysely } from "kysely";
+import { loadCatalog } from "@/server/counter/catalog";
+import type { DB } from "@/server/db/types";
+import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
+import { listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
+import { localClock, rangesContain } from "@/server/stores/hours";
+import { OFFERS_PER_CONVERSATION, chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, togetherCandidates, type OfferCandidate, type OfferTone, type OfferWay } from "./offers";
+import { getExcludedCategoryIds, getRobotSettings, isWebEnabled } from "./settings";
+
+/**
+ * The offer engine at work for the web chat (ROB-05a, ADR-107). It reads the settings, builds the candidates from the
+ * database, lets `chooseOffer` apply the hard rules, and logs what it showed. The guest's browser says what is in the
+ * cart and what the chat has already done; it can only make the engine offer less (a stop or a "tidak pas"), never more.
+ * Every query is scoped by `merchant_id` and, where the data is the store's, `store_id`. No model is called.
+ */
+
+export const CONTEXT_DAYS = 90;
+const CONTEXT_MIN_ORDERS = 5;
+const CONTEXT_HOUR_SPREAD = 1;
+export const MAX_CART_DISHES = 50;
+
+export type LogEvent = "shown" | "accepted" | "declined" | "not_fit";
+
+export interface OfferRequest {
+  merchantId: string;
+  storeId: string;
+  channel: "dine_in" | "takeaway";
+  /** The anonymous session cookie; only a keyed hash of it is stored. */
+  sessionId: string;
+  /** Dishes in the cart, including the one just added. */
+  cartDishIds: readonly string[];
+  /** Dishes the chat already offered in this conversation. */
+  shown: readonly string[];
+  /** The guest said no, or that is all. */
+  stopped: boolean;
+  /** Ways the guest marked "tidak pas". */
+  notFit: readonly OfferWay[];
+  lang: "id" | "en";
+  now?: Date;
+}
+
+export interface ShownOffer {
+  offerId: string;
+  dishId: string;
+  way: OfferWay;
+  name: string;
+  /** Integer rupiah from the database. */
+  priceRupiah: number;
+  text: string;
+  /** Only "together" has data behind a reason line; every other way says nothing (ROB-08 R5). */
+  reason: "together" | null;
+}
+
+/** The anonymous subject in the log: a keyed hash, never the raw session id or number. The web id is a random cookie value, so the development key is safe here; a phone number (WhatsApp, later) needs the secret. */
+export function subjectHash(channel: "web" | "wa", merchantId: string, subject: string, env: Record<string, string | undefined> = process.env): string {
+  const key = unsubscribeSecret(env) ?? "servana-dev-offer-log-key-not-for-production";
+  return createHmac("sha256", key).update(`robot-offer.v1.${channel}.${merchantId}.${subject}`).digest("hex");
+}
+
+/** Dishes the merchant's paid orders (180 days, already counted) show with the cart's dishes, strongest first. */
+async function togetherPairs(db: Kysely<DB>, merchantId: string, cartDishIds: readonly string[]): Promise<string[]> {
+  if (cartDishIds.length === 0) return [];
+  const rows = await db
+    .selectFrom("crm_item_affinities")
+    .select(["related_dish_id", "confidence", "pair_count"])
+    .where("merchant_id", "=", merchantId)
+    .where("dish_id", "in", cartDishIds)
+    .where("lift", ">", "1")
+    .orderBy("confidence", "desc")
+    .orderBy("pair_count", "desc")
+    .orderBy("related_dish_id")
+    .execute();
+  return [...new Set(rows.map((r) => r.related_dish_id))];
+}
+
+/** The dishes the store's paid, non-test orders of this order type most often hold at about this hour of the day, in the store's time zone. */
+async function dishesAtThisHour(db: Kysely<DB>, merchantId: string, storeId: string, channel: string, timezone: string, now: Date): Promise<string[]> {
+  const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", hourCycle: "h23" }).format(now));
+  const rows = await sql<{ dish_id: string }>`
+    SELECT i.dish_id
+      FROM orders o
+      JOIN order_items i ON i.order_id = o.id AND i.depth = 0 AND i.voided_at IS NULL
+     WHERE o.merchant_id = ${merchantId}
+       AND o.store_id = ${storeId}
+       AND o.channel = ${channel}
+       AND o.is_test = false
+       AND o.payment_status = 'paid'
+       AND o.cancelled_at IS NULL
+       AND o.paid_at > ${now}::timestamptz - make_interval(days => ${CONTEXT_DAYS})
+       AND least(abs(extract(hour FROM o.paid_at AT TIME ZONE ${timezone}) - ${hour}), 24 - abs(extract(hour FROM o.paid_at AT TIME ZONE ${timezone}) - ${hour})) <= ${CONTEXT_HOUR_SPREAD}
+     GROUP BY i.dish_id
+    HAVING count(DISTINCT o.id) >= ${CONTEXT_MIN_ORDERS}
+     ORDER BY count(DISTINCT o.id) DESC, i.dish_id`.execute(db);
+  return rows.rows.map((r) => r.dish_id);
+}
+
+async function toneFor(db: Kysely<DB>, merchantId: string, lang: "id" | "en"): Promise<OfferTone> {
+  if (lang === "en") return "english";
+  const row = await db.selectFrom("wa_order_settings").select("tone").where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row?.tone === "formal" ? "formal" : "santai";
+}
+
+/** The one offer for the web chat after the guest added something, or null. Logs the offer as shown. */
+export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<ShownOffer | null> {
+  const now = req.now ?? new Date();
+  const { merchantId, storeId } = req;
+  const settings = await getRobotSettings(db, merchantId);
+  const ways = enabledWays(settings.offerLevel, settings.waysOff, req.notFit);
+  // The cheap exits come first: a level of "off", a stop, the cap, or a branch whose chat is off cost no further query.
+  if (req.stopped || req.shown.length >= OFFERS_PER_CONVERSATION || ways.size === 0 || !(await isWebEnabled(db, merchantId, storeId))) return null;
+
+  const [catalog, excluded, rules, schedules, store] = await Promise.all([
+    loadCatalog(db, merchantId, storeId),
+    getExcludedCategoryIds(db, merchantId),
+    ways.has("complement") ? listPairingRules(db, merchantId) : Promise.resolve([]),
+    loadStoreSchedules(db, merchantId, storeId),
+    db.selectFrom("stores").select("timezone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
+  ]);
+  if (!store) return null;
+  // Only dishes of this merchant count; an id from the browser that is not in the catalog is dropped here.
+  const cartDishIds = new Set([...new Set(req.cartDishIds)].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
+  const candidates: OfferCandidate[] = [
+    ...(ways.has("complement") ? complementCandidates(rules, catalog, cartDishIds) : []),
+    ...(ways.has("together") ? togetherCandidates(await togetherPairs(db, merchantId, [...cartDishIds])) : []),
+    ...(ways.has("context") ? contextCandidates(await dishesAtThisHour(db, merchantId, storeId, req.channel, store.timezone, now)) : []),
+  ];
+  const clock = localClock(now, store.timezone);
+  const open = (ranges: Parameters<typeof rangesContain>[0] | undefined) => !ranges?.length || rangesContain(ranges, clock);
+  const offer = chooseOffer(candidates, {
+    catalog,
+    channel: req.channel,
+    cartDishIds,
+    shown: req.shown,
+    offeredThisTurn: false,
+    closed: req.stopped,
+    page: "chat",
+    promoAllowed: false,
+    enabledWays: ways,
+    excludedCategoryIds: new Set(excluded),
+    // As at placement: some category of the dish must be on schedule, and the dish itself.
+    onSchedule: (dishId) => {
+      const dish = catalog.dishes.get(dishId);
+      return Boolean(dish?.categoryIds.some((id) => open(schedules.categories.get(id))) && open(schedules.dishes.get(dishId)));
+    },
+  });
+  if (!offer) return null;
+  const offerId = randomUUID();
+  await db
+    .insertInto("robot_offer_log")
+    .values({
+      offer_id: offerId,
+      merchant_id: merchantId,
+      store_id: storeId,
+      way: offer.way,
+      dish_id: offer.dishId,
+      channel: "web",
+      subject_hash: subjectHash("web", merchantId, req.sessionId),
+      event: "shown",
+      price_rupiah: offer.price,
+      created_at: now,
+    })
+    .execute();
+  return {
+    offerId,
+    dishId: offer.dishId,
+    way: offer.way,
+    name: offer.name,
+    priceRupiah: offer.price,
+    text: offerText(await toneFor(db, merchantId, req.lang), offer),
+    reason: offer.way === "together" ? "together" : null,
+  };
+}
+
+/** Logs what the guest did with an offer the same session was shown. Returns false for an offer that is not this session's; repeating an event changes nothing. */
+export async function recordOfferEvent(
+  db: Kysely<DB>,
+  input: { merchantId: string; storeId: string; sessionId: string; offerId: string; event: Exclude<LogEvent, "shown">; now?: Date },
+): Promise<boolean> {
+  const shown = await db
+    .selectFrom("robot_offer_log")
+    .select(["way", "dish_id", "price_rupiah", "subject_hash"])
+    .where("merchant_id", "=", input.merchantId)
+    .where("store_id", "=", input.storeId)
+    .where("offer_id", "=", input.offerId)
+    .where("event", "=", "shown")
+    .executeTakeFirst();
+  if (!shown || shown.subject_hash !== subjectHash("web", input.merchantId, input.sessionId)) return false;
+  await db
+    .insertInto("robot_offer_log")
+    .values({
+      offer_id: input.offerId,
+      merchant_id: input.merchantId,
+      store_id: input.storeId,
+      way: shown.way,
+      dish_id: shown.dish_id,
+      channel: "web",
+      subject_hash: shown.subject_hash,
+      event: input.event,
+      price_rupiah: shown.price_rupiah,
+      created_at: input.now ?? new Date(),
+    })
+    .onConflict((oc) => oc.columns(["offer_id", "event"]).doNothing())
+    .execute();
+  return true;
+}

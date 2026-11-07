@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Catalog, CatalogDish } from "@/server/counter/catalog";
-import { chooseOffer, declinesMore, offerText, OFFERS_PER_CONVERSATION, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
+import { chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, OFFERS_PER_CONVERSATION, togetherCandidates, type OfferCandidate, type OfferContext, type OfferWay } from "@/server/robot/offers";
 
 const dish = (id: string, over: Partial<CatalogDish> = {}): CatalogDish =>
-  ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), ...over }) as CatalogDish;
+  ({ id, name: `Menu ${id}`, kind: "item", basePrice: 10_000, isActive: true, notSoldHere: false, trackStock: false, autoSoldOut: false, qtyOnHand: null, openPrice: null, channelPrices: new Map(), categoryIds: [], ...over }) as CatalogDish;
 const catalog = (dishes: CatalogDish[]) => ({ dishes: new Map(dishes.map((d) => [d.id, d])) }) as unknown as Catalog;
 const cand = (dishId: string, over: Partial<OfferCandidate> = {}): OfferCandidate => ({ dishId, way: "complement", rank: 1, ...over });
 const ctx = (over: Partial<OfferContext> = {}): OfferContext => ({
@@ -16,6 +16,7 @@ const ctx = (over: Partial<OfferContext> = {}): OfferContext => ({
   page: "chat",
   promoAllowed: false,
   enabledWays: new Set<OfferWay>(["complement", "together"]),
+  excludedCategoryIds: new Set<string>(),
   onSchedule: () => true,
   ...over,
 });
@@ -82,14 +83,45 @@ describe("chooseOffer hard rules (ADR-107)", () => {
     expect(chooseOffer([cand("a", { promo: true })], ctx())).toBeNull();
     expect(chooseOffer([cand("a", { promo: true })], ctx({ promoAllowed: true }))?.dishId).toBe("a");
   });
+
+  it("never offers a dish in a category the merchant excluded, even when it is also in another category", () => {
+    const c = catalog([dish("a", { categoryIds: ["snack"] }), dish("b", { categoryIds: ["snack", "drink"] }), dish("c", { categoryIds: ["drink"] })]);
+    expect(chooseOffer([cand("a"), cand("b", { rank: 2 }), cand("c", { rank: 3 })], ctx({ catalog: c, excludedCategoryIds: new Set(["snack"]) }))?.dishId).toBe("c");
+    expect(chooseOffer([cand("a"), cand("b", { rank: 2 })], ctx({ catalog: c, excludedCategoryIds: new Set(["snack"]) }))).toBeNull();
+  });
 });
 
-describe("declinesMore", () => {
-  it("reads a whole short refusal", () => {
-    for (const text of ["Tidak", "itu saja kak", "Udah, makasih!", "gak usah deh", "No thanks", "cukup"]) expect(declinesMore(text)).toBe(true);
+describe("enabledWays", () => {
+  it("runs nothing at off, two ways at soft, three at active, less the switched-off and the not-fit ways", () => {
+    expect([...enabledWays("off", [], [])]).toEqual([]);
+    expect([...enabledWays("soft", [], [])]).toEqual(["complement", "together"]);
+    expect([...enabledWays("active", [], [])]).toEqual(["complement", "together", "context"]);
+    expect([...enabledWays("active", ["together"], ["context"])]).toEqual(["complement"]);
   });
-  it("does not read an order or a note as a refusal", () => {
-    for (const text of ["tidak pakai gula", "satu kopi susu", "sudah bayar belum", ""]) expect(declinesMore(text)).toBe(false);
+  it("never turns on a way that is not built yet", () => {
+    expect(enabledWays("active", [], []).has("upsize")).toBe(false);
+  });
+});
+
+describe("candidates", () => {
+  const cat = {
+    categories: [
+      { id: "food", name: "Makanan", sortOrder: 1, dishIds: ["f1"] },
+      { id: "drink", name: "Minuman", sortOrder: 2, dishIds: ["d1", "d2"] },
+    ],
+    dishes: new Map([["f1", dish("f1", { categoryIds: ["food"] })], ["d1", dish("d1", { categoryIds: ["drink"] })], ["d2", dish("d2", { categoryIds: ["drink"] })]]),
+  };
+  const rules = [{ whenCategoryId: "food", suggestCategoryIds: ["drink"] }];
+
+  it("suggests a rule's categories when the cart has its category and none of the suggested yet", () => {
+    expect(complementCandidates(rules, cat, new Set(["f1"])).map((c) => c.dishId)).toEqual(["d1", "d2"]);
+    expect(complementCandidates(rules, cat, new Set(["f1", "d2"]))).toEqual([]);
+    expect(complementCandidates(rules, cat, new Set(["d1"]))).toEqual([]);
+  });
+
+  it("ranks the merchant's rules before what the orders show, and those before the hour", () => {
+    const all = [...contextCandidates(["x"]), ...togetherCandidates(["y"]), ...complementCandidates(rules, cat, new Set(["f1"]))].sort((a, b) => a.rank - b.rank);
+    expect(all.map((c) => c.way)).toEqual(["complement", "complement", "together", "context"]);
   });
 });
 
