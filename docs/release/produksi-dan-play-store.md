@@ -10,7 +10,8 @@ Status per 6 Nov 2026, dari kode di main. **Ada** = terbukti di repo. **Perlu** 
 | Syarat dan ketentuan (`/syarat-ketentuan`, `/en/terms`) | Ada, draf |
 | URL hapus akun dan data (`/hapus-akun`, `/en/delete-account`), diminta Play untuk app dengan akun | Ada, draf: jalur permintaan lewat WhatsApp, bukan swalayan |
 | Tautan di footer, sitemap, robots | Ada |
-| Tinjauan penasihat hukum, nama badan hukum, alamat, email kontak resmi, janji 30 hari | Owner |
+| Nama badan hukum, alamat, email kontak (PT Sakina Sejahtera Sentosa, dari NIB dan NPWP, 6 November 2026) | Sudah dipasang di Kebijakan privasi dan Syarat |
+| Tinjauan penasihat hukum, janji 30 hari | Owner |
 | Penghapusan data pelanggan lengkap (CRM2-10, #748, #754: nomor mentah di pesanan) | Perlu keputusan owner; halaman hanya menjanjikan yang terjadi sekarang |
 | Hapus akun dari dalam aplikasi atau Studio (swalayan) | Perlu, bila Play menolak jalur web saja |
 
