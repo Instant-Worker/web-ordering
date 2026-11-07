@@ -2,6 +2,8 @@
 
 One set of motion tokens for every Servana service, so a sheet, a toast or a saved row moves the same way wherever it appears. Servana Order and Servana Studio use them today; CRM screens and Servana Counter are meant to adopt them as they are built. The web tokens live in `src/app/motion.css` (CSS) and `src/lib/motion.ts` (scripts). `tests/motion-tokens.test.ts` keeps the two equal and fails when a stylesheet declares its own duration or curve (in a transition, an animation or a custom property) or when a `.ts`/`.tsx` file writes its own curve, `ease` keyword or duration string. The Compose values below are for native parts of Servana Counter; nothing in this repository checks them, so keep them in step by hand.
 
+When to animate, and which states every interactive component must have (loading, error, success, empty, disabled): [`docs/design/motion-dan-state.md`](design/motion-dan-state.md).
+
 ## Rules
 
 1. Motion explains a change: where a dish went, what was removed, which store is live, that a save worked. Decoration alone does not earn motion.
