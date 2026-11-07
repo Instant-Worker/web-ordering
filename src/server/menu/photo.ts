@@ -69,14 +69,22 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
   if (pages > 1 && (format === "gif" || format === "webp")) return processAnimation(input, pages, framePixels, options);
 
   try {
+    let stretch = false;
+    let cropped: Buffer | undefined;
+    if (options.tidy) {
+      cropped = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS })
+        .rotate()
+        .resize(TIDY_SIZE, TIDY_SIZE, { fit: "cover", position: sharp.strategy.attention })
+        .png()
+        .toBuffer();
+      stretch = await canStretch(cropped);
+    }
     const pipeline = () => {
-      const image = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate();
-      return options.tidy
-        ? image
-            .resize(TIDY_SIZE, TIDY_SIZE, { fit: "cover", position: sharp.strategy.attention })
-            .normalise({ lower: 1, upper: 99 })
-            .sharpen({ sigma: 0.6 })
-        : image.resize(ORIGINAL_MAX_SIZE, ORIGINAL_MAX_SIZE, { fit: "inside", withoutEnlargement: true });
+      if (!cropped) {
+        return sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).rotate().resize(ORIGINAL_MAX_SIZE, ORIGINAL_MAX_SIZE, { fit: "inside", withoutEnlargement: true });
+      }
+      const image = sharp(cropped);
+      return (stretch ? image.normalise({ lower: 1, upper: 99 }) : image).sharpen({ sigma: 0.6 });
     };
     let encoded: { data: Buffer; info: OutputInfo } | undefined;
     for (const quality of PHOTO_QUALITY_STEPS) {
@@ -89,6 +97,15 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
     // HEIC from some phones decodes its header but not its pixels in the bundled libvips.
     throw new PhotoError("Foto ini tidak bisa diproses. Simpan sebagai JPG lalu coba lagi.");
   }
+}
+
+/** Brightness range below which stretching only amplifies noise or flattens the photo to grey (#939). */
+const MIN_STRETCH_RANGE = 40;
+
+/** True when the photo's brightness spans enough of the scale for "tidy" to stretch it safely. */
+async function canStretch(image: Buffer): Promise<boolean> {
+  const [luma] = (await sharp(image).greyscale().stats()).channels;
+  return !!luma && luma.max - luma.min >= MIN_STRETCH_RANGE;
 }
 
 async function processAnimation(input: Uint8Array, pages: number, framePixels: number, options: { tidy: boolean }): Promise<ProcessedPhoto> {

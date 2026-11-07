@@ -66,6 +66,24 @@ describe("processDishPhoto", () => {
     expect((await sharp(result.body).metadata()).format).toBe("webp");
   });
 
+  it("leaves a low-contrast photo's brightness alone instead of stretching it (#939)", async () => {
+    const w = 1200;
+    const h = 900;
+    const raw = Buffer.alloc(w * h * 3);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 3;
+        raw[i] = 200 + Math.floor((x / w) * 20);
+        raw[i + 1] = 210 + Math.floor((y / h) * 20);
+        raw[i + 2] = 205;
+      }
+    }
+    const flat = await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg().toBuffer();
+    const result = await processDishPhoto(flat, { tidy: true });
+    const [r] = (await sharp(Buffer.from(result.body)).stats()).channels;
+    expect(r!.min).toBeGreaterThan(150);
+  });
+
   it("straightens a photo by its camera orientation before cropping", async () => {
     // Orientation 6: stored landscape, shown portrait. Kept as shot, it must come out portrait.
     const result = await processDishPhoto(await jpeg(1600, 900, 6), { tidy: false });
