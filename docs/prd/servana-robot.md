@@ -85,7 +85,7 @@ Rincian dan alasan: ADR-107.
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
-| ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log (dokumen) | Berjalan | Belum | Belum | Belum | Belum | - | - |
+| ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log | Berjalan | Sebagian | Belum | Belum | Belum | - | - |
 
 ## 7. Desain di Figcraft
 
@@ -212,8 +212,8 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1015, PR dokumen |
-| Dokumen | Ada | `kak-servi-guardrail.md`, 81 kalimat serangan dan 14 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
-| Kode | Belum | Disetujui owner (delegasi ke praktik terbaik, 7 Nov 2026); bagian ROB-09b sampai 09g di dokumen, belum dikerjakan |
+| Dokumen | Ada | `kak-servi-guardrail.md`, 90 kalimat serangan dan 21 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
+| Kode | Sebagian | Disetujui owner (delegasi ke praktik terbaik, 7 Nov 2026). 09b (issue #1017): filter `screenGuestText`, enam niat baru, `Record` niat di WhatsApp, teks tiga nada, web; tanpa migrasi, tanpa kuota untuk pesan yang tertangkap. Belum: 09d cermin balik dan log (C4, C5), 09e batas dan eskalasi prioritas (C6), 09f Hasil dan Uji coba, 09g Info cabang |
 | Desain (Figcraft) | Diminta | Satu frame «ROB Penolakan» belum ada; memakai gelembung chat yang ada |
 
 **Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
@@ -248,3 +248,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
 | 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
+| 7 Nov 2026 | ROB-09b: kode filter masukan dan niat baru (issue #1017), plan `docs/plans/2026-11-07-1017-kak-servi-guardrail-filter.md`. |

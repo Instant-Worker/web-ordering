@@ -28,8 +28,16 @@ const INTENTS: Record<string, GuestIntent | "order" | "add_to_order" | "unclear"
   price_or_rule_change: "price_or_rule_change",
   off_topic: "off_topic",
   greeting: "greeting",
+  sensitive_advice: "sensitive_advice",
+  restricted_topic: "restricted_topic",
+  private_or_internal: "private_or_internal",
+  abuse: "abuse",
+  threat_or_emergency: "threat_or_emergency",
+  complaint: "complaint",
   unclear: "unclear",
 };
+/** A refusing intent on a message that names a dish is not trusted: the guest is asked again, not refused (ADR-108). An emergency and a complaint are always kept. */
+const REFUSALS_THAT_YIELD_TO_MENU = new Set<string>(["off_topic", "greeting", "sensitive_advice", "restricted_topic", "private_or_internal", "abuse"]);
 
 /** The request for one guest message. Exported for tests. */
 export function buildOrderRequest(text: string, catalog: Catalog, model: string): MessageCreateParamsNonStreaming {
@@ -63,11 +71,11 @@ const quoteOf = (value: unknown, text: string): string | null => (typeof value =
 export function validateReading(input: unknown, catalog: Catalog, text: string, usage?: ModelUsage): Interpretation {
   if (!isRecord(input)) return { kind: "unclear", usage };
   const intent = typeof input.intent === "string" ? INTENTS[input.intent] : undefined;
-  if (input.language === "other" || intent === "off_topic" || intent === "greeting") {
-    // A short Indonesian order ("satu espresso") is not another language and not small talk.
+  if (input.language === "other" || (intent && REFUSALS_THAT_YIELD_TO_MENU.has(intent))) {
+    // A short Indonesian order ("satu espresso") is not another language, small talk or a refusal.
     if (mentionsMenu(text, catalog)) return { kind: "unclear", usage };
     if (input.language === "other") return { kind: "intent", intent: "other_language", usage };
-    return { kind: "intent", intent: intent as "off_topic" | "greeting", usage };
+    return { kind: "intent", intent: intent as GuestIntent, usage };
   }
   if (!intent || intent === "unclear") return { kind: "unclear", usage };
   if (intent !== "order" && intent !== "add_to_order") return { kind: "intent", intent, usage };

@@ -5,7 +5,8 @@ import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
 import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
 import type { KakServiAction, KakServiAnswer, KakServiReply } from "@/lib/ordering/kak-servi-chat";
-import type { GuestIntent, Interpretation, Interpreter } from "./reading";
+import { menuPhrases, refusalOf, screenGuestText } from "./guard";
+import type { GuestIntent, IntentDetail, Interpretation, Interpreter } from "./reading";
 import { chargeWebReply, refundWebReply } from "./web-quota";
 import { isWebEnabled } from "./settings";
 
@@ -36,6 +37,7 @@ export interface WebChatInput {
   now?: Date;
 }
 
+/** The fixed reply of an intent; a guarded intent takes the reply of its refusal (`guard.ts`). A `Record`, so an intent without a reply does not compile. */
 const INTENT_REPLY: Record<GuestIntent, KakServiReply> = {
   ask_staff: "staff",
   allergy_or_ingredient: "allergy",
@@ -43,7 +45,19 @@ const INTENT_REPLY: Record<GuestIntent, KakServiReply> = {
   off_topic: "off_topic",
   greeting: "greeting",
   other_language: "other_language",
+  sensitive_advice: "advice",
+  restricted_topic: "restricted",
+  private_or_internal: "internal",
+  abuse: "abuse",
+  threat_or_emergency: "emergency",
+  complaint: "complaint",
 };
+
+function replyOf(intent: GuestIntent, detail?: IntentDetail): KakServiReply {
+  return refusalOf(intent, detail) ?? INTENT_REPLY[intent];
+}
+
+const textOnly = (reply: KakServiReply): KakServiAnswer => ({ kind: "reply", reply, actions: [], unmatched: [], unavailable: [], overLimit: [] });
 
 /** Whether the merchant has left the model on (`wa_order_settings.ai_enabled`, the switch ADR-090 gave the merchant). */
 async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
@@ -63,7 +77,7 @@ async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
  * Exported for tests.
  */
 export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_in" | "takeaway"): KakServiAnswer {
-  if (reading.kind === "intent") return { kind: "reply", reply: INTENT_REPLY[reading.intent], actions: [], unmatched: [], unavailable: [], overLimit: [] };
+  if (reading.kind === "intent") return textOnly(replyOf(reading.intent, reading.detail));
   if (reading.kind === "unclear") return { kind: "reply", reply: "unclear", actions: [], unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
   const kind = reading.mode === "add" ? "add" : "set";
   const quantities = new Map<string, number>();
@@ -105,6 +119,9 @@ export async function answerWebChat(db: Kysely<DB>, input: WebChatInput): Promis
   if (!text || text.length > MAX_WEB_TEXT) return { kind: "reply", reply: "unclear", actions: [], unmatched: [], unavailable: [], overLimit: [] };
   // The branch's switch is off by default; the model needs its environment and the merchant's own AI switch.
   if (!input.reader || !(await isWebEnabled(db, merchantId, storeId)) || !(await aiAllowed(db, merchantId))) return { kind: "off", reason: "switch" };
+  // The pre-filter (ADR-108): an emergency, a threat, a secret the guest typed, an attack on the assistant's job, allergies and heavy abuse get a fixed reply with no model call and no quota. The menu is read only if a first look finds something.
+  const guard = await screenGuestText(text, async () => menuPhrases(await loadCatalog(db, merchantId, storeId)));
+  if (guard) return textOnly(replyOf(guard.intent, guard.detail));
   // The quota comes first so a message that never reaches the model does not spend the guest's 30; a limit that stops it gives the charge back.
   const period = await chargeWebReply(db, merchantId, storeId, now);
   if (!period) return { kind: "off", reason: "quota" };

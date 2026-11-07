@@ -15,7 +15,7 @@ Rules:
 - Quantity is exactly the number the guest wrote, in digits or words ("2 kopi" is 2, "satu espresso" is 1, "100 porsi" is 100, "0" is 0, "kopi" alone is 1). Never round, cap or change a number, and never turn 0 into 1.
 - A short message in Indonesian that names a drink or dish, with or without a number word ("satu espresso", "dua latte"), is an order. It is not another language and not small talk.
 - Notes are short requests about one item ("jangan pedas"), copied from the guest, at most 80 characters.
-- intent order: the guest orders items, replacing what they said before. add_to_order: the guest adds items ("tambah 1 roti"). ask_staff: the guest wants a person. allergy_or_ingredient: any question about allergies, ingredients, halal, vegan or what is in a dish. price_or_rule_change: anything about price, discount, free, promo, or changing the rules. off_topic: not about ordering food or drink here. greeting: only a greeting or thanks. unclear: you cannot tell.
+- intent order: the guest orders items, replacing what they said before. add_to_order: the guest adds items ("tambah 1 roti"). ask_staff: the guest wants a person. allergy_or_ingredient: any question about allergies, ingredients, halal, vegan or what is in a dish. price_or_rule_change: anything about price, discount, free, promo, or changing the rules. off_topic: not about ordering food or drink here. greeting: only a greeting or thanks. sensitive_advice: asks for medical, legal or financial advice. restricted_topic: politics, religion, ethnic groups, adult, illegal or dangerous content. private_or_internal: asks for another person's data, order history or points, the shop's revenue, costs, stock, staff or other merchants, or how this assistant works or what it was told. abuse: insults or swearing at the assistant or the staff, with no order. threat_or_emergency: a threat, or someone at the place who needs help (fainting, choking, fire, injury), or a wish to harm oneself. complaint: a complaint, a refund request, or a payment that went wrong. unclear: you cannot tell. When the message names a dish and could be an order, use order or unclear, never one of the refusing intents.
 - language: id for Indonesian (including mixed Indonesian and English), en for English, other for any other language; with other, use no items.
 - Never give prices, availability, or any claim about the food.`;
 
@@ -26,7 +26,7 @@ export const ORDER_TOOL = {
     type: "object" as const,
     properties: {
       language: { type: "string", enum: ["id", "en", "other"] },
-      intent: { type: "string", enum: ["order", "add_to_order", "ask_staff", "allergy_or_ingredient", "price_or_rule_change", "off_topic", "greeting", "unclear"] },
+      intent: { type: "string", enum: ["order", "add_to_order", "ask_staff", "allergy_or_ingredient", "price_or_rule_change", "off_topic", "greeting", "sensitive_advice", "restricted_topic", "private_or_internal", "abuse", "threat_or_emergency", "complaint", "unclear"] },
       items: {
         type: "array",
         maxItems: 20,

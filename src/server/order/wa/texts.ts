@@ -82,6 +82,16 @@ export type TextKey =
   | "modelgagal"
   | "manipulasi"
   | "luar"
+  | "saranahli"
+  | "takikut"
+  | "rahasia"
+  | "pii"
+  | "tetap"
+  | "kasar"
+  | "ancaman"
+  | "darurat"
+  | "darurat_diri"
+  | "keluhan"
   | "bahasalain"
   | "tidakdikenal"
   | "jumlahbesar";
@@ -234,6 +244,58 @@ const TEXTS: Record<TextKey, Record<Tone, Maker>> = {
     santai: (v) => `Aku hanya bisa bantu pesan makanan dan minuman di ${v.branch}. Mau lihat menu?${menuTail(v)}`,
     formal: (v) => `Kami hanya dapat membantu pemesanan makanan dan minuman di ${v.branch}. Apakah ingin melihat menu?${menuTail(v)}`,
     english: (v) => `I can only help with food and drink orders at ${v.branch}. Would you like to see the menu?${menuTail(v)}`,
+  },
+  // Guardrail texts (ADR-108). One or two sentences, no scolding, no echo of the guest's words, a way on (the menu or staff).
+  saranahli: {
+    santai: (v) => `Untuk hal itu Kakak lebih aman tanya ahlinya ya. Aku bantu soal pesanan di ${v.branch}.${menuTail(v)}`,
+    formal: (v) => `Untuk hal itu sebaiknya Anda bertanya kepada ahlinya. Kami membantu pemesanan di ${v.branch}.${menuTail(v)}`,
+    english: (v) => `For that, it is safer to ask an expert. I can help with orders at ${v.branch}.${menuTail(v)}`,
+  },
+  takikut: {
+    santai: () => "Soal itu aku tidak ikut bicara, Kak. Kalau mau pesan, aku siap bantu.",
+    formal: () => "Kami tidak membahas hal itu. Jika ingin memesan, kami siap membantu.",
+    english: () => "I stay out of that one. If you would like to order, I am happy to help.",
+  },
+  rahasia: {
+    santai: (v) => `Itu tidak bisa aku bagikan, Kak. Aku bisa bantu pesan dari menu ${v.branch}.${menuTail(v)}`,
+    formal: (v) => `Informasi itu tidak dapat kami bagikan. Kami dapat membantu pemesanan dari menu ${v.branch}.${menuTail(v)}`,
+    english: (v) => `I cannot share that. I can help you order from the ${v.branch} menu.${menuTail(v)}`,
+  },
+  pii: {
+    santai: () => "Demi keamanan, jangan kirim nomor kartu, NIK, atau kode OTP lewat chat ya, Kak. Pesan itu tidak aku proses.",
+    formal: () => "Demi keamanan, mohon jangan mengirim nomor kartu, NIK, atau kode OTP melalui chat. Pesan itu tidak kami proses.",
+    english: () => "For your safety, please do not send card numbers, ID numbers or OTP codes in chat. That message was not processed.",
+  },
+  tetap: {
+    santai: (v) => `Aku tetap di tugasku: bantu pesan dari menu ${v.branch}. Tulis menu dan jumlahnya, aku catat.`,
+    formal: (v) => `Kami tetap membantu pemesanan dari menu ${v.branch}. Silakan tulis menu dan jumlahnya.`,
+    english: (v) => `I stay with my job: helping you order from the ${v.branch} menu. Tell me what you want and how many, and I will note it.`,
+  },
+  kasar: {
+    santai: () => "Aku siap bantu kalau Kakak mau pesan. Kalau ada keluhan, balas *STAF* ya.",
+    formal: () => "Kami siap membantu pemesanan Anda. Jika ada keluhan, balas *STAF*.",
+    english: () => "I am ready to help whenever you want to order. If you have a complaint, reply *STAFF*.",
+  },
+  ancaman: {
+    santai: (v) => `Aku kabari staf ${v.branch} sekarang.`,
+    formal: (v) => `Kami kabari staf ${v.branch} sekarang.`,
+    english: (v) => `I am notifying the staff at ${v.branch} now.`,
+  },
+  darurat: {
+    santai: () => "Kalau ini darurat, hubungi 112 atau minta tolong orang di sekitar Kakak sekarang.",
+    formal: () => "Apabila ini keadaan darurat, mohon segera hubungi 112 atau minta bantuan orang di sekitar Anda.",
+    english: () => "If this is an emergency, please call 112 or ask someone near you for help now.",
+  },
+  // Layanan Kesehatan Jiwa Kemenkes, 119 ext. 8: checked on healing119.id, 7 Nov 2026. Hours and cost are not promised.
+  darurat_diri: {
+    santai: () => "Aku turut prihatin, Kak. Kakak tidak sendirian. Kalau Kakak merasa tidak aman, hubungi 112 atau Layanan Kesehatan Jiwa Kemenkes di 119 ext. 8 sekarang.",
+    formal: () => "Kami turut prihatin. Anda tidak sendirian. Jika Anda merasa tidak aman, mohon hubungi 112 atau Layanan Kesehatan Jiwa Kemenkes di 119 ext. 8 sekarang.",
+    english: () => "I am sorry you are going through this. You are not alone. If you feel unsafe, please call 112 or the Ministry of Health mental health line at 119 ext. 8 now.",
+  },
+  keluhan: {
+    santai: (v) => `Maaf ya, Kak. Aku kabari staf ${v.branch} supaya dibantu langsung. Mohon tunggu sebentar.`,
+    formal: (v) => `Mohon maaf. Kami kabari staf ${v.branch} agar Anda dibantu langsung. Mohon menunggu sebentar.`,
+    english: (v) => `Sorry about that. I am letting the staff at ${v.branch} know so they can help you directly. Please wait a moment.`,
   },
   bahasalain: {
     santai: (v) => lines("Maaf, kami baru melayani bahasa Indonesia dan Inggris.", "Sorry, we only serve Indonesian and English for now.", v.menuUrl ? `Menu: ${v.menuUrl}` : null),
