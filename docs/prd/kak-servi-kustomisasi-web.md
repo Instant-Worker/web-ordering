@@ -9,9 +9,9 @@ Item dengan pilihan wajib (ukuran, level pedas, isi paket) tidak bisa masuk kera
 ## 2. Yang sudah ada (diperiksa di kode)
 
 - Lembar kustomisasi v2 (`CustomizationV2.tsx`, `customization-v2.ts`): tingkat 1 dan 2 berupa lipatan, tingkat 3 sebaris, tingkat 4 dan 5 berupa langkah («Langkah 2 dari 3», tombol kembali, jejak nama). Lencana «Wajib / Selesai / Opsional», hitungan «dipilih n dari m», pesan galat di grup, fokus loncat ke grup yang kurang (`firstShortfall`). Server memeriksa ulang semua tingkat (`buildOrderLines`).
-- Chat web di PR #982 (terbuka, belum merge): kartu menu dari pencocokan nama; dish dengan pilihan wajib membuka `ItemSheet` di atas chat dan **belum menambah apa pun** sampai tamu menekan Tambah di lembar itu. Jawaban masih contoh, tanpa model.
+- Chat web (PR #982, merged 7 Nov 2026): kartu menu dari pencocokan nama; dish dengan pilihan wajib membuka `ItemSheet` di atas chat dan **belum menambah apa pun** sampai tamu menekan Tambah di lembar itu. Jawaban masih contoh, tanpa model.
 
-Celah yang terlihat di #982 (dari kode, bukan dari tebakan):
+Celah yang terlihat di #982 sebelum ROB-03b (dari kode, bukan dari tebakan):
 
 | # | Celah | Akibat |
 | --- | --- | --- |
@@ -59,7 +59,7 @@ Ringkasan: C menang di enam dari tujuh persona atau seri. B hanya unggul untuk P
 
 ## 5. Rekomendasi pola C
 
-1. **Kartu menu yang jujur (G2, G3).** Item dengan pilihan wajib menampilkan «mulai dari Rp…» (harga terendah yang sah dari menu, bukan harga yang dikarang) dan tombol «Pilih» (sudah ada), dan balasan Kak Servi untuk item itu berbunyi «Pilih dulu ukuran dan tingkat pedasnya di sini», bukan «Atur jumlahnya».
+1. **Kartu menu yang jujur (G2, G3).** Item dengan pilihan wajib menampilkan «mulai dari Rp…» (harga terendah yang sah dari menu, bukan harga yang dikarang) dan tombol «Pilih» (sudah ada), dan kartu item itu memuat «Perlu pilihan dulu» (per kartu, jadi dish polos di hasil yang sama tidak ikut), bukan «Atur jumlahnya di bawah» untuk semua.
 2. **Ringkasan pilihan di chat setelah Tambah (G1).** Satu baris dari server: «Mie Pedas · Level 3 · Telur · Rp28.000» dengan tombol «Ubah» (membuka lembar yang sama, memakai «Ubah pilihan» keranjang yang sudah ada). Teks dari templat tetap, harga dari menu.
 3. **Bilah «Kurang n pilihan».** Tidak perlu kode baru: tombol Tambah di lembar sudah berubah menjadi «Pilih 1 lagi di Ukuran» selama ada grup wajib yang kurang, total tetap terlihat, dan mengetuknya memuat fokus ke grup itu (`firstShortfall`, `ItemSheet.tsx`). Saya mengusulkannya sebagai bilah terpisah sebelum membaca bagian ini di kode; itu keliru.
 4. **Default pintar = default merchant, bukan tebakan.** Studio sudah punya «Langsung terpilih» per opsi (`is_default`, `isDefault` di tipe menu, #447) dan lembar memilihkannya saat dibuka. Yang kurang: tanda «Pilihan cabang» agar tamu tahu itu bukan pilihannya sendiri dan bisa mengubahnya. Kak Servi tidak pernah memilihkan ukuran sendiri: sesuai keputusan owner 6 Nov, ukuran yang tidak disebut tamu tidak ditebak.
@@ -91,7 +91,7 @@ ROB-03 (#982) bisa merge dengan lembar bawaan sebagai keadaannya sekarang karena
 
 ## 10. Yang dikerjakan di ROB-03b (7 Nov 2026)
 
-Dikerjakan, dengan tes: butir 1 (kartu «mulai dari» hanya bila harga memang bisa naik, balasan «perlu pilihan dulu»), butir 2 (ringkasan di chat dengan «Ubah», juga setelah mengubah), butir 6 («Tambah satu lagi dengan pilihan lain»), butir 7 (Escape menutup satu lapisan: langkah dulu, lalu lembar), butir 4 (tanda «Pilihan cabang», hanya di lembar yang dibuka dari chat; kata «toko» tidak dipakai di teks tamu, #428), dan pertanyaan 2 (item lebih dalam dari tiga tingkat menampilkan «Pilih di menu», yang menutup chat dan membuka lembar di menu). Event `order.kak_servi_sheet` (dibuka, ditutup tanpa menambah, ditambah, dengan jumlah tingkat) untuk bagian 8.
+Dikerjakan, dengan tes: butir 1 (kartu «mulai dari» hanya bila harga memang bisa naik, «Perlu pilihan dulu» per kartu), butir 2 (ringkasan di chat dengan «Ubah», juga setelah mengubah), butir 6 («Tambah satu lagi dengan pilihan lain»), butir 7 (Escape menutup satu lapisan: langkah dulu, lalu lembar; tes di `tests/item-sheet-customization-v2-dom.test.ts`), butir 4 (tanda «Pilihan cabang», hanya di lembar yang dibuka dari chat; kata «toko» tidak dipakai di teks tamu, #428), dan pertanyaan 2 (item lebih dalam dari tiga tingkat menampilkan «Pilih di menu», yang menutup chat dan membuka lembar di menu). Event `order.kak_servi_sheet` (dibuka, ditutup tanpa menambah, ditambah, dengan jumlah tingkat) untuk bagian 8.
 
 Butir 3 tidak perlu kode (bagian 5). Butir 5 menunggu route model (ROB-02). «Mode berpandu» (pertanyaan 3) tidak dikerjakan sampai wawancara menunjukkan kebingungan. Pertanyaan 4 (siapa mewawancarai) tetap terbuka.
 

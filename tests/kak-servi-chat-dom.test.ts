@@ -157,11 +157,11 @@ describe("Kak Servi chat", () => {
     await click(fab());
     await type("kopi");
     expect(host.querySelector(".kak-servi__dish")?.textContent).toContain("mulai dari Rp18.000");
-    expect(host.querySelector(".kak-servi__message--kak:last-child p")?.textContent).toContain("perlu pilihan dulu");
+    expect(host.querySelector(".kak-servi__dish")?.textContent).toContain("Perlu pilihan dulu");
     await type("mie");
     expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).not.toContain("mulai dari");
     await type("es teh");
-    expect(host.querySelector(".kak-servi__message--kak:last-child p")?.textContent).toContain("Atur jumlahnya");
+    expect(host.querySelector(".kak-servi__message--kak:last-child .kak-servi__dish")?.textContent).not.toContain("Perlu pilihan dulu");
   });
 
   it("writes the choices back into the chat after Tambah, and 'Ubah' reopens the same line", async () => {

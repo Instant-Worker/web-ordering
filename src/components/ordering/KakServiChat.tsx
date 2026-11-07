@@ -117,7 +117,8 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   // "Ubah" opens the line the sheet made; the key finds it again if the cart merged or reordered lines since.
   function changeChoices({ item, key }: Added) {
     const line = [...cart.lines].reverse().find((candidate) => candidate.menuItemId === item.id && choicesKey(candidate.selectedModifierOptions) === key);
-    if (line) openSheet(item, line);
+    // A line the guest removed since is gone: open a fresh sheet rather than do nothing.
+    openSheet(item, line);
   }
 
   function reply(guestText: string, dishes: MenuItem[], kakText: string) {
@@ -134,7 +135,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     if (!typed) return;
     setDraft("");
     const dishes = sampleMatches(menu, typed);
-    reply(typed, dishes, !dishes.length ? text.none : dishes.some(hasRequiredChoice) ? text.needsChoices : text.found);
+    reply(typed, dishes, dishes.length ? text.found : text.none);
   }
 
   return (
@@ -226,7 +227,7 @@ function DishCard({ dish, onCustomize, onOpenInMenu }: { dish: MenuItem; onCusto
       <span>
         <strong>{dish.name}</strong>
         <small>{from ? text.startingFrom(price) : price}</small>
-        {deep ? <small>{text.openInMenuNote}</small> : null}
+        {deep ? <small>{text.openInMenuNote}</small> : hasRequiredChoice(dish) ? <small>{text.needsChoices}</small> : null}
       </span>
       {deep ? (
         <button type="button" className="kak-servi__menu-link" onClick={() => onOpenInMenu(dish)} aria-label={`${text.openInMenu}: ${dish.name}`}>
