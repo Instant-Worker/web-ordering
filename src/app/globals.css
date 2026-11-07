@@ -4574,3 +4574,60 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .buzzer-line__form { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 .buzzer-line__form input { width: 6ch; min-height: 44px; font: inherit; text-align: center; }
 .buzzer-line__form small { flex-basis: 100%; text-align: right; }
+
+/* Kak Servi: floating button and chat sheet on the menu page (ROB-03). */
+.kak-servi-fab {
+  position: fixed;
+  z-index: 34;
+  right: max(16px, calc((100vw - var(--app-max-width)) / 2 + 16px));
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  min-height: 56px;
+  padding: 0 18px 0 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 999px;
+  color: white;
+  background: var(--tenant-ink, #2b1f1a);
+  box-shadow: 0 10px 28px rgb(20 17 15 / 30%);
+  font-weight: 750;
+  cursor: pointer;
+}
+.kak-servi-fab img { border-radius: 50%; }
+.cart-bar-wrap ~ .kak-servi-fab { bottom: calc(96px + env(safe-area-inset-bottom)); }
+
+.kak-servi {
+  width: min(100%, var(--app-max-width));
+  height: min(92dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 26px 26px 0 0;
+  background: white;
+  box-shadow: 0 -24px 70px rgb(20 17 15 / 24%);
+  animation: sheet-in var(--motion-emphasis) var(--ease-enter);
+}
+.kak-servi__header { padding: 12px; display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgb(20 17 15 / 10%); }
+.kak-servi__header img { border-radius: 50%; }
+.kak-servi__header div { flex: 1; min-width: 0; display: grid; }
+.kak-servi__header h2 { margin: 0; font-size: 1rem; }
+.kak-servi__header small, .kak-servi__sample { color: var(--tenant-muted-ink, #6b5d55); font-size: .78rem; }
+.kak-servi__sample { margin: 0; padding: 6px 16px; background: rgb(20 17 15 / 4%); }
+.kak-servi__log { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 14px 16px; display: grid; align-content: start; gap: 10px; }
+.kak-servi__message { max-width: 88%; display: grid; gap: 8px; }
+.kak-servi__message p { margin: 0; padding: 10px 12px; border-radius: 16px; line-height: 1.4; }
+.kak-servi__message--kak p { background: rgb(20 17 15 / 6%); border-bottom-left-radius: 4px; }
+.kak-servi__message--guest { justify-self: end; }
+.kak-servi__message--guest p { color: white; background: var(--tenant-primary); border-bottom-right-radius: 4px; }
+.kak-servi__dish { padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid rgb(20 17 15 / 12%); border-radius: 14px; }
+.kak-servi__dish span { min-width: 0; display: grid; }
+.kak-servi__dish small { color: var(--tenant-muted-ink, #6b5d55); }
+.kak-servi__chips { padding: 0 16px 8px; display: flex; gap: 8px; }
+.kak-servi__chips button { min-height: 44px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 999px; background: white; font-weight: 700; cursor: pointer; }
+.kak-servi__cart { margin: 0 16px 8px; padding: 10px 12px; display: grid; gap: 8px; border-radius: 14px; background: rgb(20 17 15 / 5%); }
+.kak-servi__cart > span { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+.kak-servi__cart .primary-button { min-height: 48px; border: 0; border-radius: 12px; font-weight: 750; cursor: pointer; }
+.kak-servi__cart .primary-button:disabled { opacity: .5; cursor: not-allowed; }
+.kak-servi__form { padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.kak-servi__form input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 20%); border-radius: 999px; font: inherit; }
+.kak-servi-backdrop { z-index: 90; }

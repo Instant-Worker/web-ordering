@@ -12,9 +12,6 @@ import { QuotaCard } from "./QuotaCard";
 import { ReadinessCard } from "./ReadinessCard";
 import { addWaStaffAction, removeWaStaffAction, saveWaOrderSettingsAction } from "./actions";
 import { requireWaOrderAccess } from "./access";
-import "../crm/crm.css";
-import "../ringkasan-harian/summary.css";
-import "./order-wa.css";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Kak Servi · Servana Studio" };
@@ -38,16 +35,10 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
   const stores = reach ? allStores.filter((s) => reach.has(s.storeId)) : allStores;
 
   return (
-    <div className="crm summary-page">
-      <header className="crm-head crm-rise">
-        <div>
-          <h1>Kak Servi</h1>
-          <p className="admin-muted">
-            Tamu menulis &quot;PESAN&quot; dan kode toko ke WhatsApp Servana, menyebut pesanannya, lalu membayar di kasir. Semua mati sampai Anda menyalakannya di sini.
-          </p>
-        </div>
-      </header>
+    <>
       {!wholeMerchant && <PermissionNotice label="Ubah pengaturan order WhatsApp (perlu akses ke semua cabang)" />}
+
+      <p className="admin-muted">Tamu menulis &quot;PESAN&quot; dan kode toko ke WhatsApp Servana, menyebut pesanannya, lalu membayar di kasir.</p>
 
       <ReadinessCard items={readiness} />
 
@@ -138,6 +129,6 @@ export default async function OrderWaPage({ params }: { params: Promise<{ mercha
           );
         })}
       </section>
-    </div>
+    </>
   );
 }
