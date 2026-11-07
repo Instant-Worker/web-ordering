@@ -188,10 +188,10 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153. 06b (laporan Hasil): issue #1072, PR terbuka, tanpa migrasi |
+| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153. 06b (laporan Hasil): issue #1072, PR #1074 terbuka, tanpa migrasi |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
-**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (issue #1072, PR terbuka).
+**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (issue #1072, PR #1074 terbuka).
 
 **Sudah (06a, issue #1062).** Sesi web ditetapkan sekali ke pembanding, inti atau penuh dari hash berkunci sesi (rahasia `CRM_UNSUBSCRIBE_SECRET`), lewat `POST /order/<slug>/kak-servi/arm` sebelum tombol Kak Servi tampil; pembanding tidak melihat tombol atau tawaran, inti hanya cara 1, 2 dan 8 (pelengkap, sering bareng, konteks), penuh semua cara yang aktif. Penetapan ditulis sekali di `robot_arm_assignment`, jadi mengubah bobot tidak memindahkan tamu. Bobot per merchant dipilih di tab Aturan tawaran: tidak dibagi (bawaan, semua penuh), masa pembuktian (50 pembanding, 25 inti, 25 penuh) atau pembanding tetap (10, 45, 45). Tidak berlaku bila tingkat tawaran Mati. Lengan tercatat di `robot_offer_log.arm` dan di `orders.robot_arm` (id penetapan dikirim bersama pesanan, pola yang sama dengan tawaran diterima), supaya 06b bisa menghitung nilai per pesanan per lengan.
 
