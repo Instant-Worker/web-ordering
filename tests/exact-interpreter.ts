@@ -1,6 +1,6 @@
 import type { Catalog } from "@/server/counter/catalog";
 import type { GuestItemInput } from "@/server/order/place";
-import type { Interpreter } from "@/server/order/wa/interpreter";
+import type { Interpreter } from "@/server/robot/reading";
 
 /* Test reader: understands only "2x Nama Menu pilihan, ..." with the menu's own names. */
 

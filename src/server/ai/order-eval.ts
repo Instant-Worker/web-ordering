@@ -1,5 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
-import type { Interpretation, ModelUsage } from "@/server/order/wa/interpreter";
+import type { Interpretation, ModelUsage } from "@/server/robot/reading";
 
 /*
  * The output side of `scripts/wa-order-eval.mts`: one JSON line per guest sentence read by the model reader, and
