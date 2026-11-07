@@ -652,6 +652,19 @@ export async function eraseCustomer(db: CrmConn, merchantId: string, customerId:
       .where("kind", "=", "phone")
       .execute();
     await markPhonesErased(trx, merchantId, phones.map((p) => p.value), now);
+    // Guest sessions and spent verification codes keep the raw number only to sign the guest in, so they
+    // go with the profile (ADR-109, #748). A code still open stays until it expires: Counter may be
+    // checking it right now, and the daily purge removes it. Orders and table bills keep their number.
+    if (phones.length > 0) {
+      const numbers = phones.map((p) => p.value);
+      await trx.deleteFrom("crm_guest_sessions").where("merchant_id", "=", merchantId).where("phone", "in", numbers).execute();
+      await trx
+        .deleteFrom("crm_phone_otps")
+        .where("merchant_id", "=", merchantId)
+        .where("phone", "in", numbers)
+        .where((eb) => eb.or([eb("consumed_at", "is not", null), eb("expires_at", "<=", now)]))
+        .execute();
+    }
     await trx.deleteFrom("crm_identities").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     await trx.deleteFrom("crm_member_tokens").where("merchant_id", "=", merchantId).where("customer_id", "=", customerId).execute();
     // Email requests from Poin saya hold the address typed (#630); the consent rows stay as the record.
