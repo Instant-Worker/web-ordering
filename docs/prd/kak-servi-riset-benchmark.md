@@ -106,7 +106,7 @@ Wawancara tidak menggantikan eksperimen, dan eksperimen tidak menggantikan wawan
 
 | ID | Rekomendasi | Alasan | Biaya | Kartu | Desain? |
 | --- | --- | --- | --- | --- | --- |
-| R1 | Tombol «Panggil staf» di kepala lembar chat, **hanya bila tamu punya nomor meja** (keputusan owner 7 Nov 2026: tanpa nomor meja staf tidak tahu ke mana harus berjalan). Tanpa nomor meja (takeaway, e-menu), tombol tidak tampil; jalan keluar tamu adalah «Pilih di menu» dan checkout biasa, dan kuota habis tidak menawarkan «Panggil staf». Memakai jalur STAF yang sudah ada. | C1 | Kecil | ROB-03 | Ya |
+| R1 | Tombol «Panggil staf» di kepala lembar chat, **hanya bila tamu punya nomor meja** (keputusan owner 7 Nov 2026: tanpa nomor meja staf tidak tahu ke mana harus berjalan). Tanpa nomor meja (takeaway, e-menu), tombol tidak tampil; jalan keluar tamu adalah «Pilih di menu» dan checkout biasa, dan kuota habis tidak menawarkan «Panggil staf». Memakai jalur STAF yang sudah ada. **Dapat dihidupkan dan dimatikan dari Studio** (keputusan owner 7 Nov 2026): saklar «Panggil staf» di menu Kak Servi, per cabang; mati berarti tombol tidak tampil walau ada nomor meja. Bawaan: mati sampai merchant menyalakan (asumsi PM, karena merchant harus siap ada staf yang menanggapi). | C1 | Kecil | ROB-03 | Ya |
 | R2 | Pembanding uji jadi tiga lengan: (a) menu QR tanpa chat dan tanpa saran tambahan, (b) menu QR dengan saran tambahan statis yang sudah ada (periksa dulu apakah tampil ke tamu), (c) dengan Kak Servi. Menghitung efek chat terhadap (b), bukan hanya terhadap (a). | C2 | Sedang: pengacakan sudah dirancang di ROB-06, tambah satu lengan | ROB-06 | Tidak |
 | R3 | Aturan keputusan, ditulis sebelum data: lanjut bila batas bawah rentang 95 persen kenaikan nilai per pesanan lebih dari 0 terhadap lengan (b) dan konversi tidak turun lebih dari 2 poin. 20 sampai 30 persen tetap target, tidak jadi syarat. Acuan wajar: 13 sampai 16 persen (observasi kios). | C3 | Dokumen | ROB-06 | Tidak |
 | R4 | Tombol kecil «Tawaran ini tidak pas» di kartu tawaran; mencatat jenis tawaran, tanpa teks tamu; menghentikan tawaran sejenis di sesi itu. Menjadi ukuran kejenuhan. | C4 | Sedang | ROB-05 | Ya |
@@ -123,7 +123,7 @@ Urutan yang disarankan: R3 dan R6 sekarang (dokumen dan pengamatan, tanpa kode);
 
 | ID | Dikerjakan di | Syarat |
 | --- | --- | --- |
-| R1 | ROB-03, PR kecil | Hanya dengan nomor meja (owner, 7 Nov 2026). Frame «ROB USULAN» perlu varian tanpa tombol untuk tamu tanpa meja. Bagaimana jawaban STAF di WhatsApp dan di takeaway menolong tamu: terbuka |
+| R1 | ROB-03 (tombol) dan ROB-01 (saklar Studio per cabang, migrasi baru), PR kecil | Hanya dengan nomor meja dan saklar Studio menyala (owner, 7 Nov 2026). Frame «ROB USULAN» perlu varian tanpa tombol untuk tamu tanpa meja. Bagaimana jawaban STAF di WhatsApp dan di takeaway menolong tamu: terbuka |
 | R2, R3 | Rencana teknis ROB-06; R3 ditulis dan disetujui sebelum data pertama masuk | Cek dulu apakah saran tambahan statis tampil ke tamu |
 | R4, R5 | ROB-05 | Frame «ROB USULAN» |
 | R6 | Pengamatan manual aplikasi lokal | Perlu manusia dengan akun; belum ada yang ditunjuk |

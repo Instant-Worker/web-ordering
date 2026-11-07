@@ -68,7 +68,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Kuota tampil per store dengan konfigurasi di Studio: pemilik membagi total kuota merchant ke tiap store dan dapat mengubahnya; penambahan total lewat admin Servana (tombol «Minta tambah kuota»), swalayan bila owner mengizinkan | Owner, rancangan diasumsikan |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
 | 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
-| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7); R1 dibatasi: «Panggil staf» hanya bila ada nomor meja, karena tanpa meja staf tidak tahu ke mana harus berjalan. Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
+| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7); R1 dibatasi: «Panggil staf» hanya bila ada nomor meja, karena tanpa meja staf tidak tahu ke mana harus berjalan, dan dapat dihidupkan atau dimatikan dari Studio (saklar per cabang di menu Kak Servi). Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
 
 Rincian dan alasan: ADR-107.
 
