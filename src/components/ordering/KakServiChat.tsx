@@ -2,8 +2,10 @@
 
 import Image from "next/image";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, Send, ShoppingBag, X } from "lucide-react";
+import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
+import { sendTableRequest } from "@/lib/ordering/table-service";
+import { nextOffer, NO_OFFERS_YET, offerReason, type ChatOfferWay, type OfferState } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
 import { deepestLevel } from "@/lib/ordering/customization-v2";
@@ -21,7 +23,8 @@ const AVATAR = "/brand/kak-servi-terang.svg";
 
 /** What the guest added from a sheet, kept so "Ubah" can find the line again even after the cart merged lines. */
 type Added = { item: MenuItem; key: string };
-type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added };
+type Offer = { dish: MenuItem; way: ChatOfferWay };
+type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
 export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuItem) => void }) {
@@ -49,12 +52,16 @@ export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuIte
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy } = useOrder();
+  const { tenant, menu, cart, copy, entry } = useOrder();
   const text = copy.kakServi;
+  // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026).
+  const canCallStaff = Boolean(entry.table && entry.tableService);
   const router = useMotionRouter();
   const { closing, close } = useExit(onClose, motionDuration.base);
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "kak", text: text.greeting }]);
   const [draft, setDraft] = useState("");
+  const [offers, setOffers] = useState<OfferState>(NO_OFFERS_YET);
+  const [calling, setCalling] = useState(false);
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
   const [editLine, setEditLine] = useState<CartLine | undefined>(undefined);
   // Set when the open sheet put something in the cart, so closing it afterwards is not counted as giving up.
@@ -111,7 +118,34 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     addedRef.current = true;
     if (!editLine) track("order.kak_servi_sheet", { dish_id: item.id, action: "added", levels: deepestLevel(item.modifierGroups) });
     const summary = [item.name, ...pickedNames(selected), formatIdr(unitPriceRupiah * quantityAdded)].join(" · ");
-    setMessages((current) => [...current, { id: current.length, from: "kak", text: text.addedSummary(summary), added: { item, key: choicesKey(selected) } }]);
+    const offer = nextOffer(menu, cart.lines, item, offers);
+    setMessages((current) => [
+      ...current,
+      { id: current.length, from: "kak", text: text.addedSummary(summary), added: { item, key: choicesKey(selected) } },
+      ...(offer ? [{ id: current.length + 1, from: "kak" as const, text: text.offerIntro, offer }] : []),
+    ]);
+    if (offer) {
+      setOffers({ ...offers, shown: offers.shown + 1 });
+      track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action: "shown" });
+    }
+  }
+
+  // The card goes away and the chat says one line. "Tidak pas" also stops this way for the rest of the session.
+  function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
+    track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action });
+    setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
+    setMessages((current) => [
+      ...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)),
+      { id: current.length, from: "kak", text: action === "declined" ? text.offerNoReply : text.offerNotFitReply },
+    ]);
+  }
+
+  async function callStaff() {
+    if (calling) return;
+    setCalling(true);
+    const result = await sendTableRequest(tenant.slug, "call_waiter");
+    setCalling(false);
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: result.ok ? text.callStaffSent : text.callStaffFailed }]);
   }
 
   // "Ubah" opens the line the sheet made; the key finds it again if the cart merged or reordered lines since.
@@ -150,6 +184,12 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
             <h2 id="kak-servi-title">{text.title}</h2>
             <small>{text.badge}</small>
           </div>
+          {canCallStaff ? (
+            <button className="kak-servi__staff" type="button" onClick={() => void callStaff()} disabled={calling}>
+              <BellRing size={17} aria-hidden="true" />
+              {text.callStaff}
+            </button>
+          ) : null}
           <button className="icon-button" type="button" onClick={close} aria-label={text.close}>
             <X size={20} aria-hidden="true" />
           </button>
@@ -163,6 +203,14 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
               {message.dishes?.map((dish) => (
                 <DishCard key={dish.id} dish={dish} onCustomize={(item) => openSheet(item)} onOpenInMenu={onOpenInMenu} />
               ))}
+              {message.offer ? (
+                <OfferCard
+                  offer={message.offer}
+                  onCustomize={(item) => openSheet(item)}
+                  onDecline={() => answerOffer(message.id, message.offer!, "declined")}
+                  onNotFit={() => answerOffer(message.id, message.offer!, "not_fit")}
+                />
+              ) : null}
               {message.added ? (
                 <div className="kak-servi__actions">
                   <button type="button" onClick={() => changeChoices(message.added!)} aria-label={text.changeFor(message.added.item.name)}>
@@ -236,6 +284,29 @@ function DishCard({ dish, onCustomize, onOpenInMenu }: { dish: MenuItem; onCusto
       ) : (
         <DishAddControl menu={menu} menuItem={dish} onCustomize={onCustomize} />
       )}
+    </article>
+  );
+}
+
+/** An offer in the conversation: the dish, one reason line only when the data supports it, equal "add" and "no" buttons, and a small "tidak pas". */
+function OfferCard({ offer, onCustomize, onDecline, onNotFit }: { offer: Offer; onCustomize: (item: MenuItem) => void; onDecline: () => void; onNotFit: () => void }) {
+  const { menu, copy } = useOrder();
+  const text = copy.kakServi;
+  const { priceRupiah, from } = startingPrice(offer.dish);
+  const price = formatIdr(priceRupiah);
+  const reason = offerReason(offer.way) === "together" ? text.offerReasonTogether : null;
+  return (
+    <article className="kak-servi__dish kak-servi__offer">
+      <span>
+        <strong>{offer.dish.name}</strong>
+        <small>{from ? text.startingFrom(price) : price}</small>
+        {reason ? <small className="kak-servi__reason">{reason}</small> : null}
+      </span>
+      <div className="kak-servi__offer-actions">
+        <DishAddControl menu={menu} menuItem={offer.dish} onCustomize={onCustomize} />
+        <button type="button" onClick={onDecline}>{text.offerNo}</button>
+      </div>
+      <button type="button" className="kak-servi__not-fit" onClick={onNotFit}>{text.offerNotFit}</button>
     </article>
   );
 }

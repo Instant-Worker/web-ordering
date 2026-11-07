@@ -1,4 +1,5 @@
 import { dishPrice, isDishAvailable, type Catalog } from "@/server/counter/catalog";
+import { OFFERS_PER_CONVERSATION } from "@/lib/ordering/kak-servi-offer";
 import { waRupiah } from "@/server/order/wa/money";
 
 /*
@@ -40,7 +41,7 @@ export interface OfferContext {
   pick?: string | null;
 }
 
-export const OFFERS_PER_CONVERSATION = 2;
+export { OFFERS_PER_CONVERSATION };
 
 export interface Offer {
   dishId: string;

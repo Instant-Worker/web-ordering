@@ -73,6 +73,8 @@ export type EventCatalog = {
   "order.dish_add_blocked": { dish_id: string; missing_group_count: number };
   /** A dish with choices in Kak Servi's chat: its sheet opened, closed without adding, or added (ROB-03b). */
   "order.kak_servi_sheet": { dish_id: string; action: "opened" | "closed" | "added"; levels: number };
+  /** An offer card in Kak Servi's chat: shown, declined with "Tidak, terima kasih", or marked "Tawaran ini tidak pas". No guest text (ROB-08 R4). */
+  "order.kak_servi_offer": { way: "complement" | "together"; dish_id: string; action: "shown" | "declined" | "not_fit" };
   "order.cart_item_added": CartLineProps & { method: "quick" | "sheet" };
   "order.cart_item_removed": { dish_id: string; quantity: number; method: "quick" | "cart" };
   "order.cart_quantity_changed": { dish_id: string; from: number; to: number };
