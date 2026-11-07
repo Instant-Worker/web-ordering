@@ -71,9 +71,13 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const acceptedRef = useRef(new Set<string>());
   const [calling, setCalling] = useState(false);
   // The offer card that is leaving: it fades out first, then the chat says its one line.
-  const [leavingId, setLeavingId] = useState<number | null>(null);
-  const leaveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
+  const [leavingIds, setLeavingIds] = useState<number[]>([]);
+  // One timer per leaving card, all cleared when the chat closes.
+  const leaveTimers = useRef(new Set<number>());
+  useEffect(() => {
+    const timers = leaveTimers.current;
+    return () => timers.forEach((timer) => window.clearTimeout(timer));
+  }, []);
   // True while a message waits for the server, and after the model was unavailable (the chat then searches the menu by name).
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -183,13 +187,13 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
 
   // The card fades out, then the chat says one line. "Tidak pas" also stops this way for the rest of the session.
   function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
-    if (leavingId === messageId) return;
+    if (leavingIds.includes(messageId)) return;
     logOfferEvent(tenant.slug, offer.offerId, action);
     setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
-    setLeavingId(messageId);
-    if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
-    leaveTimer.current = window.setTimeout(() => {
-      setLeavingId(null);
+    setLeavingIds((current) => [...current, messageId]);
+    const timer = window.setTimeout(() => {
+      leaveTimers.current.delete(timer);
+      setLeavingIds((current) => current.filter((id) => id !== messageId));
       setMessages((current) => [
         ...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)),
         { id: current.length, from: "kak", text: action === "declined" ? text.offerNoReply : text.offerNotFitReply },
@@ -335,7 +339,7 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
               {message.offer ? (
                 <OfferCard
                   offer={message.offer}
-                  leaving={leavingId === message.id}
+                  leaving={leavingIds.includes(message.id)}
                   onCustomize={(item) => openSheet(item)}
                   onDecline={() => answerOffer(message.id, message.offer!, "declined")}
                   onNotFit={() => answerOffer(message.id, message.offer!, "not_fit")}
