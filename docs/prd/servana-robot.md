@@ -79,7 +79,7 @@ Rincian dan alasan: ADR-107.
 | ROB-01 | Menu Studio «Kak Servi» dan pengaturan | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-02 | Percakapan netral kanal dan route web | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
-| ROB-04 | Tab Uji coba di Studio | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-04 | Tab Uji coba di Studio | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
@@ -149,7 +149,8 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Issue #998 (04a) |
+| Progres kode | Sebagian | 04a: tab `/kak-servi/uji-coba`, pembaca model sungguhan terhadap menu satu cabang, hasil bacaan dan token, batas 50 per hari per merchant (migrasi 0147 `robot_test_runs`), tanpa pesanan dan tanpa kuota tamu. Belum: «Buat pesanan uji», kirim ke nomor uji, simulasi per kanal, kandidat tawaran dan biaya (menunggu ROB-02 dan ROB-05). |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
 **Pemilik.** Engineering.
