@@ -7,13 +7,13 @@ import { loadMenuIndex, type MenuIndex } from "@/server/crm-bridge";
 import { crmDb } from "@/server/crm/db";
 import { listOfferRules, recommendationPerformance, topPairs, type OfferRule } from "@/server/crm/recommendations";
 import { deleteOfferRuleAction, saveOfferRuleAction, toggleOfferRuleAction } from "@/app/admin/(app)/m/[merchant]/crm/actions";
-import { CountUp } from "@/app/admin/(app)/m/[merchant]/crm/_ui/CountUp";
+import { OfferResults } from "@/app/admin/(app)/m/[merchant]/crm/_ui/OfferResults";
+import { parseOfferPeriod } from "@/lib/crm/offer-results";
 import { SOURCE_LABELS, formatIdr, formatNumber, formatPercent } from "@/app/admin/(app)/m/[merchant]/crm/_ui/format";
 
 export const metadata = { title: "Saran tambahan · Servana Studio" };
 
-const PERIOD_DAYS = 30;
-const periodStart = () => new Date(new Date().getTime() - PERIOD_DAYS * 86_400_000);
+const periodStart = (days: number) => new Date(new Date().getTime() - days * 86_400_000);
 const OFFER_TYPES = [
   { value: "cross_sell", label: "Tawarkan menu lain" },
   { value: "add_on", label: "Tambahan kecil" },
@@ -26,12 +26,6 @@ const PLACEMENTS = [
   { value: "checkout", label: "Sebelum bayar" },
   { value: "kiosk_upsell", label: "Layar kiosk" },
 ];
-const RECO = [
-  { key: "rule", label: "Saran Anda", note: "saran yang Anda buat di bawah" },
-  { key: "habit", label: "Kebiasaan pelanggan", note: "menu yang sering dipesan atau dilihat pelanggan itu" },
-  { key: "pairing", label: "Sering dibeli bareng", note: "dihitung dari keranjang 180 hari terakhir" },
-  { key: "popular", label: "Paling laris", note: "30 hari terakhir di cabang itu" },
-] as const;
 
 function RuleForm({ slug, rule, menu }: { slug: string; rule: OfferRule | null; menu: MenuIndex }) {
   const trigger = rule?.triggerDishId ? `dish:${rule.triggerDishId}` : rule?.triggerCategoryId ? `category:${rule.triggerCategoryId}` : "any";
@@ -152,13 +146,18 @@ function RuleForm({ slug, rule, menu }: { slug: string; rule: OfferRule | null; 
   );
 }
 
-export default async function SuggestionsPage({ params }: { params: Promise<{ merchant: string }> }) {
+export default async function SuggestionsPage({ params, searchParams }: { params: Promise<{ merchant: string }>; searchParams: Promise<{ hari?: string }> }) {
   const { merchant: slug } = await params;
+  const period = parseOfferPeriod((await searchParams).hari);
   const { access, storeScope } = await requireCrmAccess(slug);
   const crm = crmDb(getDb());
-  const since = periodStart();
+  const since = periodStart(period);
   const [performance, rules, pairs, menu] = await Promise.all([
-    recommendationPerformance(crm, access.merchantId, since, storeScope),
+    // A failed read costs only the results card; the rules below still load and save.
+    recommendationPerformance(crm, access.merchantId, since, storeScope).catch((error: unknown) => {
+      console.error("recommendationPerformance failed", error);
+      return null;
+    }),
     listOfferRules(crm, access.merchantId, since, storeScope),
     topPairs(crm, access.merchantId, 8),
     loadMenuIndex(getDb(), access.merchantId),
@@ -168,10 +167,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ me
   const canWrite = hasPermission(access, "crm.write") && !storeScope;
   const dishName = new Map(menu.dishes.map((d) => [d.id, d.name]));
   const categoryName = new Map(menu.categories.map((c) => [c.id, c.name]));
-  const totalRevenue = performance.reduce((s, p) => s + p.revenue, 0);
-  // Guest pages do not show suggestions yet, so there is nothing to measure; the numbers come back
-  // once a suggestion has been shown to a guest (spec #400 §6, Saran tambahan).
-  const shownToGuests = performance.some((p) => p.shown > 0);
+  const shownToGuests = (performance ?? []).some((p) => p.shown > 0);
 
   return (
     <>
@@ -185,36 +181,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ me
         </div>
       </header>
 
-      {!shownToGuests && (
-        <p className="crm-hint crm-rise" style={{ "--i": 1, marginBottom: 12 } as CSSProperties}>
-          Saran belum tampil ke tamu. Anda sudah bisa menyiapkannya; angka hasilnya muncul di sini setelah saran tampil di halaman tamu.
-        </p>
-      )}
-
-      {shownToGuests && (
-        <>
-          <div className="crm-grid crm-kpis">
-            {RECO.map((r, i) => {
-              const p = performance.find((x) => x.source === r.key)!;
-              return (
-                <article key={r.key} className="crm-card crm-kpi crm-rise" style={{ "--i": i + 1 } as CSSProperties}>
-                  <span className="crm-kpi-label">{r.label}</span>
-                  <span className="crm-kpi-value">
-                    <CountUp value={p.revenue} format="rupiah" />
-                  </span>
-                  <span className="crm-kpi-note">
-                    {formatNumber(p.shown)} tampil · {formatPercent(p.purchaseRate, 1)} dibeli
-                  </span>
-                  <span className="crm-kpi-note">{r.note}</span>
-                </article>
-              );
-            })}
-          </div>
-          <p className="admin-muted crm-rise" style={{ "--i": 5, marginTop: 12 } as CSSProperties}>
-            Tambahan omzet {PERIOD_DAYS} hari terakhir dari saran yang dibeli: {formatIdr(totalRevenue)}.
-          </p>
-        </>
-      )}
+      <OfferResults slug={slug} period={period} rows={performance} failed={performance === null} unfeaturedHref={`/admin/m/${slug}/menu/highlights`} />
 
       <section className="crm-section crm-rise" style={{ "--i": 6 } as CSSProperties}>
         <header className="crm-head">
