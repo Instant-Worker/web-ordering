@@ -154,7 +154,10 @@ export default async function SuggestionsPage({ params, searchParams }: { params
   const since = periodStart(period);
   const [performance, rules, pairs, menu] = await Promise.all([
     // A failed read costs only the results card; the rules below still load and save.
-    recommendationPerformance(crm, access.merchantId, since, storeScope).catch(() => null),
+    recommendationPerformance(crm, access.merchantId, since, storeScope).catch((error: unknown) => {
+      console.error("recommendationPerformance failed", error);
+      return null;
+    }),
     listOfferRules(crm, access.merchantId, since, storeScope),
     topPairs(crm, access.merchantId, 8),
     loadMenuIndex(getDb(), access.merchantId),
