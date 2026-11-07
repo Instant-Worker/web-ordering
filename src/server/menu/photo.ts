@@ -99,13 +99,13 @@ export async function processDishPhoto(input: Uint8Array, options: { tidy: boole
   }
 }
 
-/** Brightness range below which stretching only amplifies noise or flattens the photo to grey (#939). */
-const MIN_STRETCH_RANGE = 40;
+/** Brightness spread (standard deviation, 0-255) below which stretching only amplifies noise or flattens the photo (#939). Min..max is not used: a few outlier pixels widen it on a flat photo. */
+const MIN_STRETCH_STDEV = 20;
 
 /** True when the photo's brightness spans enough of the scale for "tidy" to stretch it safely. */
 async function canStretch(image: Buffer): Promise<boolean> {
   const [luma] = (await sharp(image).greyscale().stats()).channels;
-  return !!luma && luma.max - luma.min >= MIN_STRETCH_RANGE;
+  return !!luma && luma.stdev >= MIN_STRETCH_STDEV;
 }
 
 async function processAnimation(input: Uint8Array, pages: number, framePixels: number, options: { tidy: boolean }): Promise<ProcessedPhoto> {
