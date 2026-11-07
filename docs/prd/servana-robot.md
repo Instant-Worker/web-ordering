@@ -138,7 +138,7 @@ Rincian dan alasan: ADR-107.
 | Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
-**ROB-03b (usulan).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu jujur, ringkasan pilihan di chat, bilah «Kurang n pilihan», porsi berbeda). Rekomendasi dan uji persona: `kak-servi-kustomisasi-web.md`; menunggu persetujuan owner, belum ada kode.
+**ROB-03b (disetujui owner 7 Nov 2026, issue #986).** Pilihan wajib dan kustomisasi berjenjang di dalam chat: pola hibrid (lembar yang sama, kartu «mulai dari», ringkasan pilihan di chat dengan «Ubah», porsi berbeda, item lebih dalam dari tiga tingkat dipilih di menu). Kode dan tes ada; rincian, penelusuran per persona (bukan uji pengguna), dan yang belum dikerjakan: `kak-servi-kustomisasi-web.md`. Belum diuji pada tamu sungguhan.
 
 **Pemilik.** Engineering.
 

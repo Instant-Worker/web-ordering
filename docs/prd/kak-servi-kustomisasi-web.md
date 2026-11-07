@@ -1,6 +1,6 @@
 # Kak Servi di web: pilihan wajib dan kustomisasi berjenjang
 
-Rekomendasi untuk ROB-03 (tombol dan chat di QR order, PRD `servana-robot.md`). Status: **usulan, menunggu persetujuan owner.** Belum ada kode untuk bagian ini. Desain: Figcraft, file «Refactor UI Order» (papan «Kustomisasi tingkat 1-2 dan 3-5» dan 20 frame «ROB»), tautan di `/mnt/project-files/servana-design/figcraft-tautan.md`. Bagian 6 memuat tiga frame baru yang masih harus dibuat Desain.
+Rekomendasi untuk ROB-03 (tombol dan chat di QR order, PRD `servana-robot.md`). Status: **disetujui owner 7 Nov 2026 ("setuju kerjakan"); dikerjakan sebagai ROB-03b, issue #986.** Pertanyaan 2 sampai 4 di bagian 7 belum dijawab satu per satu; yang dikerjakan mengikuti rekomendasi dokumen dan ditandai sebagai asumsi di bagian 10. Desain: Figcraft, file «Refactor UI Order» (papan «Kustomisasi tingkat 1-2 dan 3-5» dan 20 frame «ROB»), tautan di `/mnt/project-files/servana-design/figcraft-tautan.md`. Bagian 6 memuat tiga frame baru yang masih harus dibuat Desain.
 
 ## 1. Pertanyaan
 
@@ -61,8 +61,8 @@ Ringkasan: C menang di enam dari tujuh persona atau seri. B hanya unggul untuk P
 
 1. **Kartu menu yang jujur (G2, G3).** Item dengan pilihan wajib menampilkan «mulai dari Rp…» (harga terendah yang sah dari menu, bukan harga yang dikarang) dan tombol «Pilih» (sudah ada), dan balasan Kak Servi untuk item itu berbunyi «Pilih dulu ukuran dan tingkat pedasnya di sini», bukan «Atur jumlahnya».
 2. **Ringkasan pilihan di chat setelah Tambah (G1).** Satu baris dari server: «Mie Pedas · Level 3 · Telur · Rp28.000» dengan tombol «Ubah» (membuka lembar yang sama, memakai «Ubah pilihan» keranjang yang sudah ada). Teks dari templat tetap, harga dari menu.
-3. **Bilah «Kurang n pilihan».** Di lembar yang dibuka dari chat, pesan kurang dikelompokkan di satu bilah yang bisa diketuk dan memuat fokus ke grup pertama yang kurang (memakai `firstShortfall`; di lembar sekarang sudah jalan lewat tombol Tambah, bilah membuatnya terlihat sebelum ditekan).
-4. **Default pintar = default merchant, bukan tebakan.** Studio sudah punya «Langsung terpilih» per opsi (`is_default`, `isDefault` di tipe menu, #447) dan lembar memilihkannya saat dibuka. Yang kurang: tanda «Pilihan bawaan toko» agar tamu tahu itu bukan pilihannya sendiri dan bisa mengubahnya. Kak Servi tidak pernah memilihkan ukuran sendiri: sesuai keputusan owner 6 Nov, ukuran yang tidak disebut tamu tidak ditebak.
+3. **Bilah «Kurang n pilihan».** Tidak perlu kode baru: tombol Tambah di lembar sudah berubah menjadi «Pilih 1 lagi di Ukuran» selama ada grup wajib yang kurang, total tetap terlihat, dan mengetuknya memuat fokus ke grup itu (`firstShortfall`, `ItemSheet.tsx`). Saya mengusulkannya sebagai bilah terpisah sebelum membaca bagian ini di kode; itu keliru.
+4. **Default pintar = default merchant, bukan tebakan.** Studio sudah punya «Langsung terpilih» per opsi (`is_default`, `isDefault` di tipe menu, #447) dan lembar memilihkannya saat dibuka. Yang kurang: tanda «Pilihan cabang» agar tamu tahu itu bukan pilihannya sendiri dan bisa mengubahnya. Kak Servi tidak pernah memilihkan ukuran sendiri: sesuai keputusan owner 6 Nov, ukuran yang tidak disebut tamu tidak ditebak.
 5. **Kata tamu sebagai usulan, bukan keputusan (G5).** Setelah ROB-02, bila tamu menulis «es kopi susu large less ice», server mencocokkan kata itu ke opsi yang sah; lembar terbuka dengan opsi itu sudah terpilih dan bertanda «Dari obrolan»; tamu tetap menekan Tambah. Kata yang tidak cocok dibuang dan grupnya dibiarkan kosong (aturan ADR-090).
 6. **Porsi dengan pilihan berbeda (G6).** Setelah Tambah, chat menawarkan «Tambah satu lagi dengan pilihan lain» (membuka lembar kosong) di samping stepper jumlah untuk pilihan yang sama. Tanpa ini, lima porsi berbeda tetap lambat.
 7. **Lapisan dialog (G4).** Escape dan geser ke bawah menutup lapisan paling atas saja; tombol kembali di langkah tingkat 4 dan 5 menutup langkah dulu. Fokus kembali ke kartu menu yang tadi diketuk, bukan ke tombol mengambang.
@@ -70,7 +70,7 @@ Ringkasan: C menang di enam dari tujuh persona atau seri. B hanya unggul untuk P
 
 ## 6. Desain yang diminta dari Desain (Figcraft)
 
-Belum dibuat; saya tidak punya akses menulis ke Figcraft dari sesi ini. Tiga frame untuk papan «ROB» di file «Refactor UI Order»: (a) kartu menu dengan «mulai dari» dan tombol «Pilih», (b) ringkasan pilihan di chat dengan «Ubah» dan «Tambah satu lagi dengan pilihan lain», (c) lembar dari chat dengan bilah «Kurang n pilihan» dan tanda «Pilihan bawaan toko». Tautan file ada di `figcraft-tautan.md` bagian «Refactor UI Order».
+Belum dibuat; saya tidak punya akses menulis ke Figcraft dari sesi ini. Tiga frame untuk papan «ROB» di file «Refactor UI Order»: (a) kartu menu dengan «mulai dari» dan tombol «Pilih», (b) ringkasan pilihan di chat dengan «Ubah» dan «Tambah satu lagi dengan pilihan lain», (c) lembar dari chat dengan bilah «Kurang n pilihan» dan tanda «Pilihan cabang». Tautan file ada di `figcraft-tautan.md` bagian «Refactor UI Order».
 
 ## 7. Pertanyaan untuk owner
 
@@ -88,3 +88,11 @@ Tiga pertanyaan tambahan untuk wawancara: (1) «Tunjukkan bagaimana Kakak memesa
 ## 9. Dampak pada ROB-03
 
 ROB-03 (#982) bisa merge dengan lembar bawaan sebagai keadaannya sekarang karena saklar mati dan jawabannya masih contoh. Perbaikan di bagian 5 dikerjakan sebagai ROB-03b, PR kecil sendiri ke `main` setelah #982 merge dan setelah owner menyetujui dokumen ini. Tidak ada migrasi untuk butir 1, 2, 3, 6, 7; butir 4 hanya menambah tanda di lembar; butir 5 menunggu ROB-02.
+
+## 10. Yang dikerjakan di ROB-03b (7 Nov 2026)
+
+Dikerjakan, dengan tes: butir 1 (kartu «mulai dari» hanya bila harga memang bisa naik, balasan «perlu pilihan dulu»), butir 2 (ringkasan di chat dengan «Ubah», juga setelah mengubah), butir 6 («Tambah satu lagi dengan pilihan lain»), butir 7 (Escape menutup satu lapisan: langkah dulu, lalu lembar), butir 4 (tanda «Pilihan cabang», hanya di lembar yang dibuka dari chat; kata «toko» tidak dipakai di teks tamu, #428), dan pertanyaan 2 (item lebih dalam dari tiga tingkat menampilkan «Pilih di menu», yang menutup chat dan membuka lembar di menu). Event `order.kak_servi_sheet` (dibuka, ditutup tanpa menambah, ditambah, dengan jumlah tingkat) untuk bagian 8.
+
+Butir 3 tidak perlu kode (bagian 5). Butir 5 menunggu route model (ROB-02). «Mode berpandu» (pertanyaan 3) tidak dikerjakan sampai wawancara menunjukkan kebingungan. Pertanyaan 4 (siapa mewawancarai) tetap terbuka.
+
+Batas: dicek lewat tes DOM, belum diamati pada tamu atau di perangkat; kartu «mulai dari» menjumlahkan hanya grup wajib tingkat 1 (batas bawah, bukan penawaran harga).
