@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { dineInModeOf } from "@/lib/stores/channel-rules";
 
 /**
  * What a merchant sets for Kak Servi in Studio (ROB-01b, ADR-107): the name guests see, how far it may offer an
@@ -89,11 +90,16 @@ export interface StoreWeb {
   storeName: string;
   webEnabled: boolean;
   callStaffEnabled: boolean;
+  /**
+   * Whether guests at a table can send the call «Panggil staf» makes, from the branch's dine-in channel: "ready", "mode"
+   * (the channel is not QR meja), "service" («Panggil pelayan» is off) or "no_channel" (the branch has no dine-in channel). Studio says so, as the switch alone shows nothing.
+   */
+  tableCall: "ready" | "mode" | "service" | "no_channel";
 }
 
 /** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is on). */
 export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<StoreWeb[]> {
-  const [stores, rows] = await Promise.all([
+  const [stores, rows, channels] = await Promise.all([
     db
       .selectFrom("stores")
       .select(["id", "name"])
@@ -103,10 +109,25 @@ export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<
       .orderBy("name")
       .execute(),
     db.selectFrom("robot_store_settings").select(["store_id", "web_enabled", "call_staff_enabled"]).where("merchant_id", "=", merchantId).execute(),
+    db
+      .selectFrom("store_channels")
+      .innerJoin("stores", "stores.id", "store_channels.store_id")
+      .select(["store_channels.store_id", "store_channels.dine_in_mode", "store_channels.call_waiter_enabled"])
+      .where("stores.merchant_id", "=", merchantId)
+      .where("store_channels.channel", "=", "dine_in")
+      .execute(),
   ]);
-  return stores.map((s) => ({ storeId: s.id, storeName: s.name, webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
-    callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
-  }));
+  return stores.map((s) => {
+    const channel = channels.find((c) => c.store_id === s.id);
+    const tableCall = !channel ? "no_channel" : dineInModeOf(channel.dine_in_mode) !== "table_qr" ? "mode" : channel.call_waiter_enabled ? "ready" : "service";
+    return {
+      storeId: s.id,
+      storeName: s.name,
+      webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
+      callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
+      tableCall,
+    } satisfies StoreWeb;
+  });
 }
 
 export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
@@ -117,6 +138,17 @@ export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: 
     .where("store_id", "=", storeId)
     .executeTakeFirst();
   return row?.web_enabled ?? false;
+}
+
+/** Whether the «Panggil staf» button may show at this branch (ROB-01d): a branch with no row is on. The guest side also needs the branch's «Panggil pelayan» service. */
+export async function isCallStaffEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("robot_store_settings")
+    .select("call_staff_enabled")
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  return row?.call_staff_enabled ?? true;
 }
 
 /** Sets the web chat and «Panggil staf» switches of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
