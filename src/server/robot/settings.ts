@@ -78,7 +78,7 @@ export interface StoreWeb {
   callStaffEnabled: boolean;
 }
 
-/** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is off). */
+/** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is on). */
 export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<StoreWeb[]> {
   const [stores, rows] = await Promise.all([
     db
@@ -92,7 +92,7 @@ export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<
     db.selectFrom("robot_store_settings").select(["store_id", "web_enabled", "call_staff_enabled"]).where("merchant_id", "=", merchantId).execute(),
   ]);
   return stores.map((s) => ({ storeId: s.id, storeName: s.name, webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
-    callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? false,
+    callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
   }));
 }
 
@@ -114,7 +114,7 @@ export async function isCallStaffEnabled(db: Kysely<DB>, merchantId: string, sto
     .where("merchant_id", "=", merchantId)
     .where("store_id", "=", storeId)
     .executeTakeFirst();
-  return row?.call_staff_enabled ?? false;
+  return row?.call_staff_enabled ?? true;
 }
 
 /** Sets the web chat and «Panggil staf» switches of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
