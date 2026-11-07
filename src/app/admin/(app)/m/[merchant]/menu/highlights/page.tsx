@@ -14,6 +14,8 @@ import {
   getSchedule,
   listPairingRules,
 } from "@/server/menu/highlights";
+import { crmDb } from "@/server/crm/db";
+import { topSellingDishIds } from "@/server/crm/recommendations";
 import { getMenuOverview } from "@/server/menu/service";
 import { accessibleStoreIds } from "@/server/stores/access";
 import { listStores } from "@/server/stores/config";
@@ -74,7 +76,10 @@ export default async function HighlightsPage({
     (restricted ? activeStores[0] : undefined);
   const storeId = store?.id ?? null;
   const canEditScope = canWrite && (storeId !== null || !restricted);
-  const featured = await getFeatured(db, access.merchantId, storeId);
+  const [featured, bestSellers] = await Promise.all([
+    getFeatured(db, access.merchantId, storeId),
+    topSellingDishIds(crmDb(db), access.merchantId, storeId, FEATURED_MAX),
+  ]);
   const schedules = await Promise.all(
     menu.categories.map((c) =>
       getSchedule(db, access.merchantId, { categoryId: c.id }, storeId),
@@ -141,11 +146,13 @@ export default async function HighlightsPage({
           </span>
           <div>
             <h2 id="judul-unggulan">
-              Item unggulan {store ? `di ${store.name}` : "semua toko"}
+              Rekomendasi (tampil di menu tamu) {store ? `di ${store.name}` : "semua toko"}
             </h2>
             <p>
               Tampil paling depan di Servana Order dan jadi saran pertama di
-              keranjang. Paling banyak {FEATURED_MAX}.
+              keranjang. Paling banyak {FEATURED_MAX}. Tawaran saat keranjang
+              berisi menu tertentu diatur di{" "}
+              <Link href={`/admin/m/${slug}/saran-tambahan`}>Saran tambahan</Link>.
             </p>
           </div>
         </header>
@@ -157,6 +164,7 @@ export default async function HighlightsPage({
           initial={featured.dishIds}
           inherited={featured.inherited}
           max={FEATURED_MAX}
+          bestSellers={bestSellers}
           disabled={!canEditScope}
         />
       </section>

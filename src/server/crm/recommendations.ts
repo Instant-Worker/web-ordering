@@ -688,6 +688,24 @@ export async function recommendationPerformance(db: CrmConn, merchantId: string,
   });
 }
 
+/** Best-selling dishes over the last 30 days, for one store or (null) every store, most sold first. */
+export async function topSellingDishIds(db: CrmConn, merchantId: string, storeId: string | null, limit: number, now = new Date()): Promise<string[]> {
+  const rows = await db
+    .selectFrom("crm_order_items as i")
+    .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
+    .select(["i.dish_id", (eb) => eb.fn.sum<string>("i.qty").as("qty")])
+    .where("o.merchant_id", "=", merchantId)
+    .$if(Boolean(storeId), (q) => q.where("o.store_id", "=", storeId as string))
+    .where("i.depth", "=", 0)
+    .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
+    .where("o.ordered_at", ">", new Date(now.getTime() - 30 * 86_400_000))
+    .groupBy("i.dish_id")
+    .orderBy("qty", "desc")
+    .limit(limit)
+    .execute();
+  return rows.map((r) => r.dish_id);
+}
+
 /** Last known name of each dish, from order history, for screens that show CRM data without reading the menu. */
 export async function dishNames(db: CrmConn, merchantId: string, dishIds: string[]): Promise<Map<string, string>> {
   if (!dishIds.length) return new Map();
