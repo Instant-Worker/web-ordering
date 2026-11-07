@@ -768,7 +768,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const reader = (async (text: string) => {
         calls.push(text);
         return answer();
-      }) as unknown as import("@/server/order/wa/interpreter").Interpreter;
+      }) as unknown as import("@/server/robot/reading").Interpreter;
       reader.metered = true;
       return Object.assign(reader, { calls });
     };

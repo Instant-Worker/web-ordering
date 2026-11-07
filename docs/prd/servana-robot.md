@@ -121,10 +121,10 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Inti bersama dan aturan tawaran: PR untuk #981; route web belum |
 | Dokumen | Ada | Kartu ini, ADR-107 |
 
-**Pemilik.** Engineering.
+**Langkah berikutnya.** Route web dan sesi robot (migrasi 0147) setelah evaluasi 40 kalimat dijalankan ulang di kode baru. Evaluasi terakhir (6 Nov, 32 ok, 8 unclear, 0 gagal; `docs/qa/2026-11-06-ord12-eval-hasil2/`) memakai kode sebelum perubahan ini; perubahan ini hanya memindahkan kontrak tipe, jadi hasilnya tidak diharapkan berubah, tetapi itu belum dijalankan ulang. **Pemilik.** Engineering.
 
 ### ROB-03. Tombol mengambang dan lembar chat di QR order
 
