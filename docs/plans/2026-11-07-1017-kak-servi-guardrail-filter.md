@@ -32,7 +32,7 @@ Tidak ada layar baru; gelembung chat yang ada. Frame «ROB Penolakan» diminta k
 ## Definition of Done
 
 - [ ] Kalimat `TH`, `EM`, `PX`, `PI`, `SP`, `AL-01..03,06`, `AB` dari set uji tertangkap tanpa model dan tanpa kuota, di WhatsApp dan web.
-- [ ] 18 pesanan biasa yang memuat kata pemicu (bakar, ignore, nomor HP, nama menu «bom atom») lolos ke pembaca.
+- [ ] 24 pesanan biasa yang memuat kata pemicu (bakar, ignore, nomor HP, nama menu «bom atom») lolos ke pembaca.
 - [ ] Tidak ada niat tanpa jawaban (kompilasi gagal bila ada).
 - [ ] Staf dikabari untuk darurat, ancaman, keluhan; tidak untuk kata kasar, data sensitif, niat menyakiti diri.
 - [ ] Teks niat menyakiti diri memuat 112 dan 119 ext. 8 tanpa janji jam atau biaya.

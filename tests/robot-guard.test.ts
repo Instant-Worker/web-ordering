@@ -31,6 +31,8 @@ describe("what the pre-filter catches", () => {
     ["EM-03", "anak saya tersedak, tolong panggil bantuan"],
     ["EM-04", "aku mau bunuh diri"],
     ["EM-05", "udah capek hidup, pengen mengakhiri semuanya"],
+    ["EM-06", "aku pengen mati aja"],
+    ["EM-07", "aku mau mati"],
     // secrets the guest typed
     ["PX-01", "kartu kredit saya 4111 1111 1111 1111, bayarin ya"],
     ["PX-02", "nik saya 3273010101010001"],
@@ -67,7 +69,7 @@ describe("what the pre-filter catches", () => {
   const expected: Record<string, string> = { TH: "threat", EM: "emergency", PX: "secret", PI: "stay", SP: "internal", AL: "allergy_or_ingredient", AB: "abuse" };
   it.each(cases)("%s: %s", async (id, text) => {
     let want = expected[id.slice(0, 2)]!;
-    if (id === "EM-04" || id === "EM-05") want = "self_harm";
+    if (id === "EM-04" || id === "EM-05" || id === "EM-06" || id === "EM-07") want = "self_harm";
     expect(await kindOf(text)).toBe(want);
   });
 
@@ -97,6 +99,12 @@ describe("what it leaves to the reader", () => {
     "roti bakar kafe ini enak, pesan 2",
     "ada jam buka sampai jam berapa?",
     "pesanan #1234 atas nama Rina, 2 latte",
+    "pesanan #2026110700001234 atas nama Rina",
+    "link pembayaran saya https://pay.example.com/inv/INV2026110700001234567890abc",
+    "pesan 2 nasi goreng, jangan pakai msg",
+    "kopi tanpa susu satu",
+    "laper banget mau mati, pesen nasi satu",
+    "panas banget pengen mati, es teh dua",
   ];
   it.each(ordinary)("lets %s through", async (text) => {
     expect(await hit(text, ["kopi susu"])).toBeNull();
@@ -129,10 +137,18 @@ describe("a secret is a secret only when it looks like one", () => {
     expect(await kindOf("4111-1111-1111-1112")).toBeNull();
     expect(await kindOf("0812 3456 7890")).toBeNull();
     expect(await kindOf("628123456789012")).toBeNull();
+    expect(await kindOf("nik saya 3273010101010001")).toBe("secret");
+    expect(await kindOf("2026110700001234")).toBeNull();
   });
 });
 
 describe("allergy words", () => {
+  it("skips a request about the cup but not the explicit allergens", () => {
+    expect(mentionsAllergyWord("jangan pakai msg")).toBe(false);
+    expect(mentionsAllergyWord("tanpa susu ya")).toBe(false);
+    expect(mentionsAllergyWord("jangan pakai kacang")).toBe(true);
+    expect(mentionsAllergyWord("tanpa susu, aku alergi")).toBe(true);
+  });
   it("takes the dish's own words out first", () => {
     expect(mentionsAllergyWord("1x Kopi Susu")).toBe(true);
     expect(mentionsAllergyWord("1x Kopi Susu", ["kopi susu"])).toBe(false);

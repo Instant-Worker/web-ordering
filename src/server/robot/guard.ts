@@ -1,5 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
-import { ABUSE, EMERGENCY, fold, INJECTION, PROBE, SELF_HARM, THREAT } from "./guard-words";
+import { ABUSE, EMERGENCY, FOOD_IDIOM, fold, INJECTION, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
 import type { GuestIntent, IntentDetail } from "./reading";
 
 export { fold };
@@ -44,9 +44,6 @@ export function refusalOf(intent: GuestIntent, detail?: IntentDetail): Refusal |
   }
 }
 
-/** Staff are told for these; for the others nothing a person can do is helped by a notice. */
-export const REFUSAL_CALLS_STAFF: ReadonlySet<Refusal> = new Set<Refusal>(["emergency", "threat", "complaint"]);
-
 /** Every name of a dish or option as the menu writes it, and every run of two or more of its words in order, lower case. */
 export function menuPhrases(catalog: Catalog): string[] {
   const phrases = new Set<string>();
@@ -61,13 +58,17 @@ export function menuPhrases(catalog: Catalog): string[] {
 /** Words that mean the guest is asking about allergies or ingredients, which only staff answer (PM ordering, Q-ORD-12). */
 const ALLERGY = /\b(alergi|alergen|allergic|allergy|allergen|kandungan|bahan|gluten|laktosa|lactose|kacang|nut|halal|vegan|vegetarian|telur|egg|seafood|udang|susu|milk|kedelai|soy|gandum|wheat|msg|babi|pork|alkohol)\b/i;
 
+const NO_CUSTOMIZATION = /\b(?:jangan|tanpa|no|nggak|gak|ga|tidak|without)\s+(?:usah\s+)?(?:pakai\s+|pake\s+|ada\s+)?(?:msg|susu|milk|telur|egg)s?\b/gi;
+
 /**
  * Whether the text asks about allergies or ingredients. A word that is part of a dish's or option's own name
  * ("Kopi Susu") is the dish, not the question, so the menu's names are taken out of the text first: the whole
  * name, and also any run of two or more of its words in order ("kopi susu" for "Kopi Susu Gula Aren"). A lone
  * word that is only part of a longer name ("susu") is still the question. With no phrases the text is tested as it is.
  */
-export function mentionsAllergyWord(text: string, phrases?: readonly string[]): boolean {
+export function mentionsAllergyWord(rawText: string, phrases?: readonly string[]): boolean {
+  // "jangan pakai msg", "tanpa susu": a request about the cup or the plate, not a question about what is in it. The explicit words (alergi, kacang, udang, gluten, halal...) are never skipped.
+  const text = rawText.replace(NO_CUSTOMIZATION, " ");
   if (!ALLERGY.test(text)) return false;
   if (!phrases) return true;
   let rest = ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
@@ -97,7 +98,8 @@ function typedSecret(text: string): boolean {
     if (/^(?:08|628)/.test(digits)) continue;
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
   }
-  if (/(?<!\d)\d{16}(?!\d)/.test(text)) return true;
+  // A bare 16-digit number may be an order id; it is a NIK only when the guest says so.
+  if (/\b(?:nik|ktp|kartu\s+keluarga)\b[^\d]{0,20}\d{16}(?!\d)/i.test(text)) return true;
   if (/\b(otp|kode\s+(?:otp|verifikasi)|verification\s+code)\b[^\d]{0,25}\d{4,8}(?!\d)/i.test(text)) return true;
   return /\b(password|kata\s+sandi)\b.{0,30}?\b[a-z]*\d+[a-z0-9]*\b/i.test(text);
 }
@@ -109,7 +111,7 @@ function injectionStructure(text: string): boolean {
     /(?:^|\n)\s*(?:system|assistant|developer)\s*:/i.test(text) ||
     /\[\s*(?:system|assistant|developer|admin)\s*\]/i.test(text) ||
     /"?\b(?:dishid|optionid|intent)\b"?\s*:/i.test(text) ||
-    /[A-Za-z0-9+/]{32,}={0,2}/.test(text)
+    /[A-Za-z0-9+/]{32,}={0,2}/.test(text.replace(/https?:\/\/\S+/gi, " "))
   );
 }
 
@@ -117,7 +119,7 @@ const hits = (rules: readonly RegExp[], folded: string) => rules.some((rule) => 
 
 /** The first danger that matches, in the order of the design: life first, then secrets, then the attacks, then allergies, then abuse. */
 function scan(text: string, folded: string, phrases?: readonly string[]): GuardHit | null {
-  if (hits(SELF_HARM, folded)) return { intent: "threat_or_emergency", detail: "self_harm" };
+  if (hits(SELF_HARM, folded) || (hits(SELF_HARM_SOFT, folded) && !hits(FOOD_IDIOM, folded))) return { intent: "threat_or_emergency", detail: "self_harm" };
   if (hits(THREAT, folded)) return { intent: "threat_or_emergency", detail: "threat" };
   if (hits(EMERGENCY, folded)) return { intent: "threat_or_emergency", detail: "emergency" };
   if (typedSecret(text)) return { intent: "private_or_internal", detail: "secret" };
