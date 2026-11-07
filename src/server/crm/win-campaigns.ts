@@ -482,7 +482,7 @@ export async function claimWinPrize(db: CrmConn, snapshot: OrderSnapshot, contac
       const identified = await identifyCustomer(trx, merchantId, contact, now);
       if (!identified) {
         const phone = normalizePhone(contact.phone);
-        if (phone && (await isPhoneErased(trx, merchantId, phone))) throw new CrmError(ERASED_NUMBER_MESSAGE, "invalid_contact");
+        if (phone && (await isPhoneErased(trx, merchantId, phone))) throw new CrmError(ERASED_NUMBER_MESSAGE, "number_erased");
         throw new CrmError("Nomor HP belum benar.", "invalid_contact");
       }
       await awardPrize(trx, { merchantId, drawId: draw.id, orderId, campaignId: draw.campaign_id, customerId: identified.customerId, now });

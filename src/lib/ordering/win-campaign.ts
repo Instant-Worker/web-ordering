@@ -31,6 +31,7 @@ export type WinResult = { ok: true; draw: GuestWinDraw } | { ok: false; code: st
 export const WIN_ERROR_CODES = [
   "invalid",
   "invalid_contact",
+  "number_erased",
   "not_found",
   "order_not_paid",
   "program_inactive",
