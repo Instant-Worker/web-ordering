@@ -183,6 +183,50 @@ describe("Kak Servi chat", () => {
     expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Simpan");
   });
 
+  const chatInput = () => host.querySelector<HTMLInputElement>(".kak-servi__form input");
+
+  it("puts focus back in the input after Kirim, in the motion and reduced-motion modes alike", async () => {
+    for (const reduced of [false, true]) {
+      vi.stubGlobal("matchMedia", () => ({ matches: reduced, addEventListener() {}, removeEventListener() {} }));
+      await render(true);
+      await click(fab());
+      const send = host.querySelector<HTMLButtonElement>(".kak-servi__form button")!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(chatInput(), "mie");
+        chatInput()!.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      send.focus();
+      await click(send);
+      expect(document.activeElement).toBe(chatInput());
+      await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    }
+  });
+
+  it("leaves focus alone after Kirim when the guest moved it to another control", async () => {
+    await render(true);
+    await click(fab());
+    await type("mie");
+    const other = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    other.focus();
+    await type("mie");
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("puts focus back in the input when the item sheet closes after Tambah", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    // A tap focuses the card's button; once the dish is in the cart that button is gone, so the sheet has nothing to give focus back to.
+    const opener = host.querySelector<HTMLButtonElement>(".kak-servi__dish button")!;
+    opener.focus();
+    await click(opener);
+    const sheet = host.querySelector(".item-sheet[role=dialog]")!;
+    await click(sheet.querySelector(".item-sheet__footer .primary-button"));
+    await afterExit();
+    expect(host.querySelector(".item-sheet[role=dialog]")).toBeNull();
+    expect(document.activeElement).toBe(chatInput());
+  });
+
   it("offers another portion with different choices, which opens a fresh sheet", async () => {
     await render(true);
     await click(fab());
