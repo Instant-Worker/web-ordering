@@ -111,7 +111,7 @@ export function FeaturedPicker({ action, storeId, dishes, initial, inherited, ma
                   <li key={id}>{byId.get(id)?.name}</li>
                 ))}
               </ol>
-              <small className="admin-muted">Daftar sekarang diganti. Belum tersimpan sampai Anda menekan «Simpan unggulan».</small>
+              <small className="admin-muted">Daftar akan diganti setelah «Pakai daftar ini». Perubahan baru tersimpan setelah «Simpan unggulan».</small>
               <div className="studio-form-actions">
                 <button
                   type="button"

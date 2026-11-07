@@ -92,6 +92,7 @@ describe("the menu's recommendation row", () => {
     expect(heading()).toBe("Cocok dengan pesananmu");
     expect(names()).toEqual(["Roti Bakar"]);
     expect(host.querySelector(".featured-card__badge")?.textContent).toBe("Sering dipesan bareng");
+    expect(host.querySelector(".featured-card__open")?.getAttribute("aria-label")).toContain("Sering dipesan bareng");
   });
 
   it("falls back to the featured dishes when the server has no picks or fails, and when the cart is emptied", async () => {

@@ -191,7 +191,7 @@ export function MenuExperience({
               <div className="featured-rail">
                 {row.items.map(({ menuItem, reason }, index) => (
                   <article className="featured-card" key={menuItem.id} style={{ "--i": index } as CSSProperties}>
-                    <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={copy.openDish(menuItem.name)}>
+                    <button className="featured-card__open" type="button" onClick={() => openFeatured(menuItem)} aria-label={reason ? `${copy.openDish(menuItem.name)}. ${reason}` : copy.openDish(menuItem.name)}>
                       <PreviewArtwork menuItem={menuItem} variant="feature" playAnimation illustrativeLabel={copy.illustrative} sampleLabel={copy.sampleImage} priority={index < 2} />
                       {reason ? <span className="featured-card__badge">{reason}</span> : null}
                       <span className="featured-card__copy">
