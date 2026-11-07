@@ -188,14 +188,16 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153 |
+| Status keseluruhan | Berjalan | 06a (pembagian acak): issue #1062, migrasi 0153. 06b (laporan Hasil): issue #1072, PR terbuka, tanpa migrasi |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
-**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (belum).
+**Dibagi.** 06a pembagian acak (dikerjakan); 06b laporan Hasil di Studio (issue #1072, PR terbuka).
 
 **Sudah (06a, issue #1062).** Sesi web ditetapkan sekali ke pembanding, inti atau penuh dari hash berkunci sesi (rahasia `CRM_UNSUBSCRIBE_SECRET`), lewat `POST /order/<slug>/kak-servi/arm` sebelum tombol Kak Servi tampil; pembanding tidak melihat tombol atau tawaran, inti hanya cara 1, 2 dan 8 (pelengkap, sering bareng, konteks), penuh semua cara yang aktif. Penetapan ditulis sekali di `robot_arm_assignment`, jadi mengubah bobot tidak memindahkan tamu. Bobot per merchant dipilih di tab Aturan tawaran: tidak dibagi (bawaan, semua penuh), masa pembuktian (50 pembanding, 25 inti, 25 penuh) atau pembanding tetap (10, 45, 45). Tidak berlaku bila tingkat tawaran Mati. Lengan tercatat di `robot_offer_log.arm` dan di `orders.robot_arm` (id penetapan dikirim bersama pesanan, pola yang sama dengan tawaran diterima), supaya 06b bisa menghitung nilai per pesanan per lengan.
 
-**Belum.** 06b laporan Hasil (kenaikan nilai per pesanan dengan rentang 95 persen, tingkat diterima per cara, metrik pengaman); lengan untuk nomor WhatsApp (bersama ROB-05g); Nostro belum dinyalakan di produksi.
+**Sudah (06b, issue #1072).** Tab «Hasil» di menu Kak Servi (izin `wa_order.manage` yang sama, hanya untuk akses ke semua cabang), periode 7 atau 30 hari: sesi, pesanan dan pesanan lunas per kelompok; nilai rata-rata per pesanan (rupiah utuh); kenaikan inti dan penuh terhadap pembanding dengan rentang 95 persen (selisih dua rata-rata cara Welch, dihitung di `src/server/robot/results-stats.ts`, bukan bootstrap: hasil tetap sama tiap dimuat dan tidak butuh pesanan mentah); tingkat diterima per cara; metrik pengaman (tingkat «tidak pas», tawaran ditolak, pesanan batal, pesanan per sesi). Aturan R3 menampilkan «Belum cukup data», «Terbukti» atau «Tidak terbukti»: terbukti bila batas bawah rentang 95 persen di atas Rp0 dan pesanan per sesi tidak turun lebih dari 2 poin dari pembanding. **Ambang ukuran sampel: 250 pesanan lunas di tiap kelompok yang dibandingkan** (angka PRD untuk kenaikan 20 persen; asumsi bahwa angka yang sama dipakai sebagai syarat minimum, bukan hanya perkiraan daya). Pesanan uji tidak dihitung, semua kueri berskop `merchant_id`. Sekalian dari review #1069: tab Aturan tawaran menampilkan «Kustom» bila bobot di luar tiga pilihan (bobot tidak diubah). Pemeriksaan jalur «Panggil pelayan» untuk tamu pembanding: panel layanan meja (`TableServicePanel` di `MenuExperience`) tampil di menu terlepas dari Kak Servi, jadi tamu pembanding di meja bernomor tetap bisa memanggil pelayan; tidak ada jalur yang hilang.
+
+**Belum.** Filter cabang di laporan (penetapan lengan tidak punya `store_id`; butuh migrasi 0155 yang menambah kolom itu), laba kotor per pesanan, berhenti otomatis saat konversi turun, konversi keranjang ke pesanan sungguhan (sekarang pesanan per sesi sebagai pengganti); lengan untuk nomor WhatsApp (bersama ROB-05g); Nostro belum dinyalakan di produksi.
 
 **Pemilik.** Engineering; PM ordering untuk membaca hasil.
 

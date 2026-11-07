@@ -8,6 +8,7 @@ const TABS = [
   { slug: "/web", label: "Web" },
   { slug: "/karakter", label: "Karakter" },
   { slug: "/tawaran", label: "Aturan tawaran" },
+  { slug: "/hasil", label: "Hasil" },
   { slug: "/kuota", label: "Kuota" },
   { slug: "/uji-coba", label: "Uji coba" },
 ] as const;
