@@ -52,9 +52,29 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 
 **Pemilik.** Owner (teks), engineering (rilis).
 
+### SITE-04. Pangkas teks beranda dan buang klaim yang belum jalan (#963)
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Disetujui owner 7 Nov 2026; PR untuk #963 |
+| Progres kode | Selesai | `src/lib/marketing/content.ts`, `HomePage.tsx`, `marketing.css` |
+| Unit test | Selesai | `tests/marketing-site.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Sebagian | Gambar tidak berubah; papan Figcraft belum dibuat |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | `/mnt/project-files/servana-landing/audit-anti-slop-beranda.md` |
+
+**Keputusan produk.** Satu kalimat per kartu, tanpa kutipan masalah dan butir. Fitur yang belum jalan (Kiosk, bayar online) tidak ditulis sebagai sudah ada.
+
+**Pertanyaan terbuka.** Audit halaman produk, integrasi, dan demo (PR terpisah).
+
+**Pemilik.** Engineering, PM ordering.
+
 ## Riwayat
 
 | Tanggal | Perubahan | Oleh |
 | --- | --- | --- |
 | 6 Nov | SITE-02 dibuat | Claude |
 | 6 Nov | SITE-02 merged; SITE-03 dibuat | Claude |
+| 7 Nov | SITE-04 dibuat | Claude |
