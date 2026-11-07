@@ -11,6 +11,7 @@ export type RateKind =
   | "guest_order_store"
   | "guest_quote_ip"
   | "guest_quote_phone"
+  | "guest_offer_ip"
   | "loyalty_ip"
   | "otp_send_phone"
   | "otp_send_ip"
@@ -77,6 +78,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
   // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // One offer is asked for when the cart opens or changes, plus one answer per offer.
+  if (kind === "guest_offer_ip") return { limit: 1500, windowMs: 10 * 60 * 1000 };
   // Checkout prices again only when the guest leaves the phone field, so a real guest asks a few times;
   // this stops one phone being priced over and over to read its promo history (ADR-044).
   if (kind === "guest_quote_phone") return { limit: 20, windowMs: 10 * 60 * 1000 };

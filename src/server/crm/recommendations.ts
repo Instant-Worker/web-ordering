@@ -289,6 +289,8 @@ export interface RecommendationRequest {
   /** The dish being looked at, for placement "dish". */
   viewingDishId?: string | null;
   limit?: number;
+  /** A surface that adds a dish (not a choice on a dish in the cart) has no use for an upsize rule. */
+  skipUpsize?: boolean;
   now?: Date;
 }
 
@@ -344,6 +346,7 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
   for (const rule of rules) {
     const dish = available.get(rule.offer_dish_id);
     if (!dish) continue;
+    if (request.skipUpsize && rule.offer_type === "upsize") continue;
     const triggered = rule.trigger_dish_id
       ? focus.has(rule.trigger_dish_id)
       : rule.trigger_category_id
