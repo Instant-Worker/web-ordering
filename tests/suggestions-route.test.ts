@@ -79,4 +79,11 @@ describe("POST suggestions route (ORD2-18b)", () => {
     expect((await call({ placement: "cart", lines: [] })).status).toBe(429);
     expect(state.request).toBeUndefined();
   });
+
+  it("passes the dishes the menu row already counted to the dish placement only, valid ids only (#1050)", async () => {
+    await call({ placement: "dish", lines: [{ dishId: A, qty: 1 }], counted: [A, "x", 3] });
+    expect(state.request).toMatchObject({ placement: "dish", countedDishIds: [A] });
+    await call({ placement: "cart", lines: [{ dishId: A, qty: 1 }], counted: [A] });
+    expect(state.request).toMatchObject({ placement: "cart", countedDishIds: [] });
+  });
 });

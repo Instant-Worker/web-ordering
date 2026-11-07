@@ -146,4 +146,23 @@ describe.skipIf(!testDatabaseUrl)("tamu yang datanya dihapus tidak hidup lagi se
     expect(await isPhoneErased(crm, menu.merchantId, e164)).toBe(true);
     expect(await isPhoneErased(crm, menu.merchantId, "+6281200000000")).toBe(false);
   });
+
+  it("K8: hapus pelanggan mengosongkan sesi tamu dan kode OTP terpakai nomor itu saja (#748)", async () => {
+    const phone = nextPhone();
+    const other = nextPhone();
+    const r = await apply(orderSnapshot(menu, { phone, lines: [{ dish: "Kopi Susu" }], at: at(70) }), at(70));
+    const e164 = normalizePhone(phone)!;
+    const otherE164 = normalizePhone(other)!;
+    for (const p of [e164, otherE164]) {
+      await sql`insert into crm_guest_sessions (merchant_id, phone, token_hash, expires_at) values (${menu.merchantId}, ${p}, ${sha256(randomUUID())}, ${at(9999)})`.execute(crm);
+      await sql`insert into crm_phone_otps (merchant_id, phone, code_hash, expires_at, consumed_at) values (${menu.merchantId}, ${p}, ${sha256(randomUUID())}, ${at(9999)}, ${at(60)})`.execute(crm);
+    }
+    // A code still open for the erased number survives, so Counter can finish a check in progress (V8).
+    await sql`insert into crm_phone_otps (merchant_id, phone, code_hash, expires_at) values (${menu.merchantId}, ${e164}, ${sha256(randomUUID())}, ${at(9999)})`.execute(crm);
+    await eraseCustomer(crm, menu.merchantId, r.customerId!, null, at(71));
+    const left = async (table: "crm_guest_sessions" | "crm_phone_otps") =>
+      (await sql<{ phone: string }>`select phone from ${sql.table(table)} where merchant_id = ${menu.merchantId}`.execute(crm)).rows.map((x) => x.phone);
+    expect(await left("crm_guest_sessions")).toEqual([otherE164]);
+    expect((await left("crm_phone_otps")).sort()).toEqual([e164, otherE164].sort());
+  });
 });

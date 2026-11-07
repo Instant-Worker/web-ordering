@@ -1249,3 +1249,13 @@ Launch at one Nostro store with instrumentation, staff playbook, and an incident
 - **Not changed.** The reader contract of ADR-090, the checks of ADR-106, the cart and checkout, the quota rules of ADR-107 (a filtered message costs none). No migration for ROB-09b to ROB-09e: the refusal count uses the existing rate table. Word lists are data in `src/server/robot/guard-words.ts`, platform-wide; merchants do not edit them.
 - **Assumptions, unproven.** The thresholds (3 attempts, 15 minutes, 60 WhatsApp messages a day), the share of guests that trip the filter, and the false-refusal rate on real guests; the test set was written by the author, not collected from guests. The emergency number and the self-harm text wait for the owner (design section 10).
 - **Numbering.** Checked 2026-11-07 against `origin/main` (ADR-107 last) and the open PRs: none holds ADR-108. No migration.
+
+### ADR-109: An erased number can be released, and its raw copies are cleared except on orders (owner, 7 Nov 2026, issue #748)
+
+**Status:** accepted (owner, 2026-11-07, "pakai rekomendasi"). Amends ADR-087. Migration 0152 comes in the second part of the work; this first part has none.
+
+- **Release the marker.** Studio gets "Cabut penanda hapus" for the merchant's Owner: they type the number again, it is HMAC-hashed as in ADR-087 and matched to a marker of that merchant, and the marker is removed. Every release is written to an audit row (merchant, hash only, who, when, by Studio or by the guest's re-consent). There is no automatic expiry.
+- **Clear the raw copies.** "Hapus pelanggan" deletes the guest sessions and the spent or expired verification codes of the erased numbers in the same transaction; a code still open stays until it expires, because Counter may be checking it (V8). Both tables already purge themselves a day after expiry (`purge_guest_sessions`, `purge_guest_codes`), which is the automatic retention limit. `orders.customer_phone` and `table_sessions.customer_phone` stay: they are transaction records for the till, receipts and bookkeeping, and Studio screens only show them masked (`maskPhone`). Whether the law requires keeping transaction records for a set period is for legal counsel to confirm.
+- **A guest who agrees again.** A guest whose number was erased gets a new profile only after a new OTP and a new consent. A successful one releases the marker for that number only, at that merchant only.
+- **Not changed.** Counter's lookup on old orders (ADR-087, `tests/counter-member.test.ts` V8 and R7), email-only guests.
+- **Numbering.** ADR-108 is the last on `origin/main` (2026-11-07). Check the open PRs for 0152 before merging the migration part.

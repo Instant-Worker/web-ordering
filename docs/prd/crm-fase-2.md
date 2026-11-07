@@ -423,8 +423,8 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | Menunggu keputusan |
-| Progres kode | Belum | PR #767 (hash bergaram nomor yang dihapus) ditutup tanpa merge. Issue #748 dan #754 berlabel `needs-decision`. |
+| Status keseluruhan | Sebagian | Keputusan owner 7 Nov 2026 (ADR-109, #748). Dikerjakan dalam PR kecil: (1) hapus sesi tamu dan kode OTP saat hapus pelanggan, (2) cabut penanda di Studio + audit (migrasi 0152), (3) tamu setuju lagi lewat OTP dan persetujuan baru. |
+| Progres kode | Sebagian | Bagian 1 (sesi tamu dan OTP dikosongkan saat hapus pelanggan) dalam PR untuk #748. PR #767 (hash bergaram nomor yang dihapus) ditutup tanpa merge. Issue #748 dan #754 berlabel `needs-decision`. |
 | Unit test | Belum | Ada `crm-erase-panel-dom`, `crm-erased-guest-624` untuk perilaku sekarang. |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
@@ -435,6 +435,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 **Keputusan dan aturan produk**
 
 - Sekarang: data tamu yang dihapus menyisakan penanda berisi hash nomor; pesanan lama tidak menghidupkan profil lagi.
+- Keputusan owner 7 Nov 2026 (ADR-109): penanda bisa dicabut Owner dengan mengetik ulang nomor (tanpa kedaluwarsa otomatis), tercatat di audit; sesi tamu dan OTP dikosongkan; nomor di pesanan dan bill meja dipertahankan dan disamarkan di Studio; tamu yang setuju lagi wajib OTP dan persetujuan baru.
 
 **Risiko**
 
@@ -442,11 +443,11 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 
 **Pertanyaan terbuka**
 
-- Jawaban user atas #748 (belum ada).
+- Kewajiban simpan catatan transaksi (nomor di pesanan) perlu dikonfirmasi ke penasihat hukum.
 
 **Langkah berikutnya**
 
-- Tunggu keputusan user.
+- Bagian 2 dan 3 dari ADR-109 (cabut penanda, setuju lagi). Migrasi tambahan dan perubahan DB produksi butuh kartu owner.
 
 **Pemilik.** User/PM CRM.
 
@@ -496,7 +497,7 @@ Tautan hanya-lihat: `{{FIG:CRM}}` (penanda; nilainya ada di `/mnt/project-files/
 | --- | --- |
 | Google review: undang semua atau 4 sampai 5 bintang (dijawab owner 3 Nov: semua); Langkah 2 ditunda? | PM CRM |
 | Berbagi poin antar brand | Owner, PM CRM |
-| #748 dan #754 (penghapusan data) | User |
+| #754 (penghapusan data) | User |
 | #756 minor (selesai di PR #768) | PM CRM |
 | CRM-via-WA bagian c menyentuh jalur auth dan poin: perlu persetujuan owner | Owner |
 | Hasil tes API sesi sementara OpenWA dan pesan masuk (Hermes #168) | Hermes |
