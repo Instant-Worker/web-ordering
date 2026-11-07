@@ -33,7 +33,7 @@ const privacyId: LegalCopy = {
   metaDescription: "Data apa yang Servana kumpulkan dari tamu dan staf restoran, untuk apa, siapa yang memprosesnya, dan bagaimana Anda meminta penghapusan.",
   title: "Kebijakan privasi",
   updatedLabel: "Diperbarui",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro:
     "Servana terdiri dari Servana Order (menu dan pesanan untuk tamu), Servana Studio (pengaturan untuk pemilik dan admin), dan Servana Counter (aplikasi kasir Android). Halaman ini menjelaskan data yang kami proses di ketiganya.",
   sections: [
@@ -120,7 +120,7 @@ const privacyEn: LegalCopy = {
   metaDescription: "What data Servana collects from restaurant guests and staff, what for, who processes it, and how to ask for deletion.",
   title: "Privacy policy",
   updatedLabel: "Updated",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro:
     "Servana has three parts: Servana Order (menus and orders for guests), Servana Studio (settings for owners and admins) and Servana Counter (the Android cashier app). This page explains the data we process in all three.",
   sections: [
@@ -207,7 +207,7 @@ const termsId: LegalCopy = {
   metaDescription: "Aturan memakai Servana Order, Servana Studio, dan Servana Counter bagi tamu, staf, dan restoran.",
   title: "Syarat dan ketentuan",
   updatedLabel: "Diperbarui",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro: "Dengan memakai Servana Order, Servana Studio, atau Servana Counter, Anda menyetujui aturan di bawah ini.",
   sections: [
     {
@@ -265,7 +265,7 @@ const termsEn: LegalCopy = {
   metaDescription: "The rules for using Servana Order, Servana Studio and Servana Counter as a guest, staff member or restaurant.",
   title: "Terms of service",
   updatedLabel: "Updated",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro: "By using Servana Order, Servana Studio or Servana Counter you agree to the rules below.",
   sections: [
     {
@@ -323,7 +323,7 @@ const deleteId: LegalCopy = {
   metaDescription: "Cara meminta penghapusan akun staf atau data tamu di Servana, apa yang dihapus, dan apa yang tetap disimpan.",
   title: "Hapus akun dan data",
   updatedLabel: "Diperbarui",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro: "Halaman ini untuk staf dan pemilik yang ingin akunnya dihapus, dan untuk tamu yang ingin data pribadinya dihapus. Penghapusan dilakukan oleh tim Servana setelah Anda mengirim permintaan.",
   sections: [
     {
@@ -369,7 +369,7 @@ const deleteEn: LegalCopy = {
   metaDescription: "How to ask for a Servana staff account or guest data to be deleted, what is deleted, and what is kept.",
   title: "Delete account and data",
   updatedLabel: "Updated",
-  updated: "6 November 2026",
+  updated: "7 November 2026",
   intro: "This page is for staff and owners who want their account deleted, and for guests who want their personal data deleted. The Servana team carries out the deletion after you send a request.",
   sections: [
     {

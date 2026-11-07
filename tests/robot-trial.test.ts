@@ -62,6 +62,23 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi test tab against PostgreSQL", () =>
     await expect(runTrial(db, a.merchantId, a.storeIds[0]!, "kopi", broken, NOON)).rejects.toBeInstanceOf(ReaderError);
     expect(await trialsLeft(db, a.merchantId, NOON)).toBe(before);
   });
+
+  it("gives the try back and passes a menu database error on as it is, not as a model failure", async () => {
+    const before = await trialsLeft(db, a.merchantId, NOON);
+    let selects = 0;
+    // The first select is the branch check; the second is the menu load.
+    const flaky = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "selectFrom" && ++selects === 2) throw new Error("db down");
+        const value = Reflect.get(target, prop, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const error = await runTrial(flaky, a.merchantId, a.storeIds[0]!, "kopi", reading(a), NOON).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(ReaderError);
+    expect(await trialsLeft(db, a.merchantId, NOON)).toBe(before);
+  });
 });
 
 describe("describing a reading", () => {

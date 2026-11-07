@@ -91,10 +91,12 @@ export async function runTrial(db: Kysely<DB>, merchantId: string, storeId: stri
     await refundTrial(db, merchantId, now);
     throw error;
   }
+  let reading: Awaited<ReturnType<Interpreter>>;
   try {
-    return describeReading(await reader(text, { catalog, storeId }), catalog);
+    reading = await reader(text, { catalog, storeId });
   } catch (error) {
     await refundTrial(db, merchantId, now);
     throw new ReaderError(error instanceof Error ? error.message.slice(0, 200) : "failed");
   }
+  return describeReading(reading, catalog);
 }

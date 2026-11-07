@@ -91,7 +91,7 @@ export async function resetAiQuota(db: Kysely<DB>, adminId: string, merchantId: 
     const quota = newQuota ?? before.quota;
     const after = await trx
       .updateTable("wa_ai_quota")
-      .set({ period_start: month, quota, used: 0, warned_at: null, reset_seq: sql`reset_seq + 1`, updated_at: now })
+      .set({ period_start: sql`GREATEST(period_start, ${month})`, quota, used: 0, warned_at: null, reset_seq: sql`reset_seq + 1`, updated_at: now })
       .where("merchant_id", "=", merchantId)
       .returning("reset_seq")
       .executeTakeFirstOrThrow();

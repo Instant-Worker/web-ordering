@@ -49,9 +49,11 @@ android {
     if (uploadStore != null) {
         signingConfigs.create("upload") {
             storeFile = file(uploadStore)
-            storePassword = providers.gradleProperty("servana.uploadStorePassword").get()
-            keyAlias = providers.gradleProperty("servana.uploadKeyAlias").get()
-            keyPassword = providers.gradleProperty("servana.uploadKeyPassword").get()
+            fun required(name: String) = providers.gradleProperty(name).orNull
+                ?: throw GradleException("Set -Pservana.uploadStorePassword, -Pservana.uploadKeyAlias and -Pservana.uploadKeyPassword with -Pservana.uploadStoreFile")
+            storePassword = required("servana.uploadStorePassword")
+            keyAlias = required("servana.uploadKeyAlias")
+            keyPassword = required("servana.uploadKeyPassword")
         }
     }
 
