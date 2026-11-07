@@ -38,6 +38,12 @@ const privacyId: LegalCopy = {
     "Servana terdiri dari Servana Order (menu dan pesanan untuk tamu), Servana Studio (pengaturan untuk pemilik dan admin), dan Servana Counter (aplikasi kasir Android). Halaman ini menjelaskan data yang kami proses di ketiganya.",
   sections: [
     {
+      heading: "Siapa kami",
+      paragraphs: [
+        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: hello@jamalullail.id.",
+      ],
+    },
+    {
       heading: "Siapa yang menentukan penggunaan data tamu",
       paragraphs: [
         "Data tamu (nomor ponsel, pesanan, izin promo) dikumpulkan atas nama restoran tempat Anda memesan. Restoran yang menentukan untuk apa data itu dipakai, misalnya poin dan voucher. Servana menyimpan dan memprosesnya sesuai pengaturan restoran itu.",
@@ -119,6 +125,12 @@ const privacyEn: LegalCopy = {
     "Servana has three parts: Servana Order (menus and orders for guests), Servana Studio (settings for owners and admins) and Servana Counter (the Android cashier app). This page explains the data we process in all three.",
   sections: [
     {
+      heading: "Who we are",
+      paragraphs: [
+        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: hello@jamalullail.id.",
+      ],
+    },
+    {
       heading: "Who decides how guest data is used",
       paragraphs: [
         "Guest data (phone number, orders, promo permission) is collected on behalf of the restaurant where you order. The restaurant decides what it is used for, such as points and vouchers. Servana stores and processes it according to that restaurant's settings.",
@@ -199,6 +211,12 @@ const termsId: LegalCopy = {
   intro: "Dengan memakai Servana Order, Servana Studio, atau Servana Counter, Anda menyetujui aturan di bawah ini.",
   sections: [
     {
+      heading: "Siapa kami",
+      paragraphs: [
+        "Servana dikelola oleh PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, Jakarta Timur, DKI Jakarta 13340. Email: hello@jamalullail.id.",
+      ],
+    },
+    {
       heading: "Layanan",
       paragraphs: ["Servana menyediakan menu dan pemesanan lewat QR, aplikasi kasir, pengaturan toko, dan CRM untuk restoran. Fitur berlabel Segera belum tersedia dan dapat berubah."],
     },
@@ -250,6 +268,12 @@ const termsEn: LegalCopy = {
   updated: "6 November 2026",
   intro: "By using Servana Order, Servana Studio or Servana Counter you agree to the rules below.",
   sections: [
+    {
+      heading: "Who we are",
+      paragraphs: [
+        "Servana is operated by PT Sakina Sejahtera Sentosa, Jl. Kebon Nanas Utara No. 19, Cipinang Cempedak, Jatinegara, East Jakarta, DKI Jakarta 13340, Indonesia. Email: hello@jamalullail.id.",
+      ],
+    },
     {
       heading: "The service",
       paragraphs: ["Servana provides QR menus and ordering, a cashier app, store settings and CRM for restaurants. Features marked Coming soon are not available yet and may change."],
