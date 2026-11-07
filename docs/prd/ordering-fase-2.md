@@ -486,7 +486,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
 | Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
-| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
+| Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
@@ -519,7 +519,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | P1, belum direncanakan |
 | Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
-| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
+| Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
@@ -548,7 +548,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | P1, belum direncanakan |
 | Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
-| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
+| Unit test | Belum | - |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Belum | Belum ada papan. |
