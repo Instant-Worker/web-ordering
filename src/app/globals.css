@@ -4647,7 +4647,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 @keyframes kak-dot { 0%, 80%, 100% { opacity: .35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-4px); } }
 @keyframes kak-fab-in { from { opacity: 0; transform: translateY(16px) scale(.9); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .kak-servi-fab {
-  animation: kak-fab-in var(--motion-slow) var(--ease-pop) both;
+  animation: kak-fab-in var(--motion-slow) var(--ease-pop) backwards;
   transition: transform var(--motion-press) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
 }
 .kak-servi-fab:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgb(20 17 15 / 34%); }
@@ -4660,7 +4660,7 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__dish { animation: rise-in var(--motion-base) var(--ease-enter) both; animation-delay: calc(var(--i, 0) * var(--motion-stagger)); }
 .kak-servi__dish--leaving { animation: nudge-out var(--motion-base) var(--ease-exit) both; }
 .kak-servi__actions { animation: fade-in var(--motion-base) var(--ease-enter) var(--motion-base) both; }
-.kak-servi__chips button { animation: nudge-in var(--motion-base) var(--ease-enter) both; animation-delay: calc(var(--i, 0) * var(--motion-stagger)); }
+.kak-servi__chips button { animation: nudge-in var(--motion-base) var(--ease-enter) backwards; animation-delay: calc(var(--i, 0) * var(--motion-stagger)); }
 .kak-servi__sample { animation: rise-in var(--motion-base) var(--ease-enter) both; }
 .kak-servi__typing { display: inline-flex; align-items: center; gap: 8px; animation: fade-in var(--motion-fast) var(--ease-enter) both; }
 .kak-servi__dots { display: inline-flex; gap: 4px; }

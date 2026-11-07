@@ -35,6 +35,14 @@ describe("Kak Servi motion", () => {
     }
   });
 
+  it("does not let an entrance animation hold a control's transform (hover and press stay live)", () => {
+    for (const selector of [".kak-servi-fab", ".kak-servi__chips button"]) {
+      const rule = css.split("}").find((block) => block.trim().startsWith(`${selector} {`) && block.includes("animation:"));
+      expect(rule, selector).toBeDefined();
+      expect(rule, selector).not.toMatch(/animation:[^;]*\b(?:both|forwards)\b/);
+    }
+  });
+
   it("shows loading, error and success states in the chat", () => {
     expect(chat).toContain("kak-servi__dots");
     expect(chat).toContain("ServingSpinner");

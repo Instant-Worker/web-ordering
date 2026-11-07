@@ -72,6 +72,8 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const [calling, setCalling] = useState(false);
   // The offer card that is leaving: it fades out first, then the chat says its one line.
   const [leavingId, setLeavingId] = useState<number | null>(null);
+  const leaveTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(leaveTimer.current), []);
   // True while a message waits for the server, and after the model was unavailable (the chat then searches the menu by name).
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -181,11 +183,12 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
 
   // The card fades out, then the chat says one line. "Tidak pas" also stops this way for the rest of the session.
   function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
-    if (leavingId !== null) return;
+    if (leavingId === messageId) return;
     logOfferEvent(tenant.slug, offer.offerId, action);
     setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
     setLeavingId(messageId);
-    window.setTimeout(() => {
+    if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+    leaveTimer.current = window.setTimeout(() => {
       setLeavingId(null);
       setMessages((current) => [
         ...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)),
@@ -431,7 +434,7 @@ function OfferCard({ offer, leaving, onCustomize, onDecline, onNotFit }: { offer
   const price = formatIdr(priceRupiah);
   const reason = offerReason(offer.way) === "together" ? text.offerReasonTogether : null;
   return (
-    <article className={leaving ? "kak-servi__dish kak-servi__offer kak-servi__dish--leaving" : "kak-servi__dish kak-servi__offer"} aria-hidden={leaving || undefined}>
+    <article className={leaving ? "kak-servi__dish kak-servi__offer kak-servi__dish--leaving" : "kak-servi__dish kak-servi__offer"} inert={leaving || undefined}>
       <span>
         <strong>{offer.dish.name}</strong>
         <small>{from ? text.startingFrom(price) : price}</small>
