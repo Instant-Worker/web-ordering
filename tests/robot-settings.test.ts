@@ -78,6 +78,27 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect((await listStoreWeb(db, a.merchantId)).every((s) => !s.webEnabled && !s.callStaffEnabled)).toBe(true);
   });
 
+  it("reads whether a table can send the call «Panggil staf» makes, from the branch's dine-in channel, and only for its own merchant", async () => {
+    const [s1, s2] = a.storeIds;
+    const channel = (storeId: string, values: { dine_in_mode: string | null; call_waiter_enabled: boolean }) =>
+      db
+        .insertInto("store_channels")
+        .values({ store_id: storeId, channel: "dine_in", is_enabled: true, payment_timing: "pay_at_counter", ...values })
+        .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
+        .execute();
+    const call = async () => Object.fromEntries((await listStoreWeb(db, a.merchantId)).map((s) => [s.storeId, s.tableCall]));
+    // No dine-in channel row: the branch does not take dine in yet.
+    expect(await call()).toEqual({ [s1!]: "no_channel", [s2!]: "no_channel" });
+    await channel(s1!, { dine_in_mode: "table_qr", call_waiter_enabled: true });
+    await channel(s2!, { dine_in_mode: "counter", call_waiter_enabled: true });
+    expect(await call()).toEqual({ [s1!]: "ready", [s2!]: "mode" });
+    await channel(s1!, { dine_in_mode: null, call_waiter_enabled: false });
+    expect((await call())[s1!]).toBe("service");
+    // Another merchant's channels never show here.
+    await channel(b.storeIds[0]!, { dine_in_mode: "table_qr", call_waiter_enabled: true });
+    expect(Object.keys(await call()).sort()).toEqual([...a.storeIds].sort());
+  });
+
   it("divides the merchant total into caps that never pass it, for the merchant's own branches only", async () => {
     const [s1, s2] = a.storeIds;
     expect((await listStoreQuotas(db, a.merchantId)).map((s) => [s.used, s.cap])).toEqual([[0, null], [0, null]]);

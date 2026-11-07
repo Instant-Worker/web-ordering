@@ -179,7 +179,7 @@ const id = {
   offerNo: "Tidak, terima kasih",
   offerAdded: (name: string) => `${name} ditambahkan ke pesananmu`,
   offerReasons: {
-    rule: "Pilihan toko",
+    rule: "Pilihan cabang",
     habit: "Favoritmu",
     pairing: "Sering dipesan bareng",
     popular: "Paling laris",
