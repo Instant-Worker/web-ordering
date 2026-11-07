@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Search, ShoppingBag, X } from "lucide-react";
 import { channelOf } from "@/lib/ordering/guest-order";
 import { formatIdr, getCartQuantity, getCartTotal, getMenuItemQuantity } from "@/lib/ordering/cart";
+import { offerKey, readOffers, writeOffers } from "@/lib/ordering/offer-memory";
 import { motionDuration, prefersReducedMotion } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import { filterByTag, tagName } from "@/lib/ordering/tags";
@@ -366,34 +367,68 @@ function PairingNudge({ menu, onOpen }: { menu: MenuSnapshot; onOpen: (menuItem:
   );
 }
 
-type Pick = { dishId: string; recoSource: "rule" | "habit" | "pairing" | "popular" };
+type Pick = { dishId: string; recoSource: "rule" | "habit" | "pairing" | "popular"; impressionId: string | null };
 
-/** The server's picks for the dishes in the cart (up to 6); none while the cart is empty or the request fails. */
+/**
+ * The server's picks for the dishes in the cart (up to 6); none while the cart is empty or the request fails.
+ * Each dish is counted as shown once per visit (the tab remembers its impression), and the id is reported as accepted
+ * when that dish goes into the cart, so the sale is credited to the row like a cart offer (ORD2-18, #1050).
+ */
 function useCartPicks(): Pick[] {
   const { tenant, cart } = useOrder();
   const [picks, setPicks] = useState<Pick[]>([]);
+  const onScreen = useRef<Pick[]>([]);
+  useEffect(() => {
+    onScreen.current = picks;
+  }, [picks]);
   const lines = useMemo(
     () => cart.lines.map((line) => ({ dishId: line.menuItemId, qty: line.quantity, optionIds: line.selectedModifierOptions.map((o) => o.modifierOptionId) })),
     [cart.lines],
   );
   const dishKey = useMemo(() => [...new Set(lines.map((line) => line.dishId))].sort().join(","), [lines]);
+  // Quantities too: a rule's minimum cart total can be met, or lost, by quantity alone. The picks are asked again (the
+  // impressions are not counted again), and the row only changes if the answer does.
+  const cartKey = useMemo(() => lines.map((line) => `${line.dishId}:${line.qty}`).sort().join(","), [lines]);
   const channel = cart.serviceMode ? channelOf[cart.serviceMode] : undefined;
+  const url = `/order/${tenant.slug}/suggestions`;
+  const PICKED = offerKey(tenant.slug, "picked");
+  const ACCEPTED = offerKey(tenant.slug, "accepted");
+
+  // A dish of the row that is now in the cart: report it before the new picks replace the row.
+  useEffect(() => {
+    const inCart = new Set(dishKey.split(",").filter(Boolean));
+    for (const pick of onScreen.current) {
+      if (!pick.impressionId || !inCart.has(pick.dishId)) continue;
+      const done = readOffers(ACCEPTED);
+      if (done.includes(pick.impressionId)) continue;
+      writeOffers(ACCEPTED, [...done, pick.impressionId].slice(-5));
+      void fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ impressionId: pick.impressionId, outcome: "accepted" }) }).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dishKey]);
+
   useEffect(() => {
     if (!dishKey) return;
     let live = true;
     const timer = window.setTimeout(() => {
-      fetch(`/order/${tenant.slug}/suggestions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ placement: "dish", lines, channel }) })
+      const counted = new Map(readOffers(PICKED).map((entry) => [entry.slice(0, entry.indexOf(":")), entry.slice(entry.indexOf(":") + 1)]));
+      fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ placement: "dish", lines, channel, counted: [...counted.keys()] }) })
         .then((response) => (response.ok ? response.json() : null))
-        .then((data: { offers?: Pick[] } | null) => live && setPicks(data?.offers ?? []))
+        .then((data: { offers?: Pick[] } | null) => {
+          if (!live) return;
+          const offers = (data?.offers ?? []).map((offer) => ({ ...offer, impressionId: offer.impressionId ?? counted.get(offer.dishId) ?? null }));
+          for (const offer of offers) if (offer.impressionId && !counted.has(offer.dishId)) counted.set(offer.dishId, offer.impressionId);
+          writeOffers(PICKED, [...counted].map(([dishId, impressionId]) => `${dishId}:${impressionId}`));
+          setPicks((before) => (before.length === offers.length && before.every((pick, i) => pick.dishId === offers[i].dishId && pick.recoSource === offers[i].recoSource && pick.impressionId === offers[i].impressionId) ? before : offers));
+        })
         .catch(() => live && setPicks([]));
     }, 400);
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-    // Asked once per set of dishes in the cart; quantity changes do not change the picks.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dishKey, channel, tenant.slug]);
+  }, [cartKey, channel, tenant.slug]);
   // Picks of an emptied cart are not shown.
   return dishKey ? picks : [];
 }

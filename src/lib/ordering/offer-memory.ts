@@ -1,5 +1,5 @@
 /** What this tab remembers about the add-on offers of one visit (sessionStorage; gone when the tab closes). */
-export const offerKey = (slug: string, name: "shown" | "declined" | "accepted") => `servana.${slug}.offer.${name}`;
+export const offerKey = (slug: string, name: "shown" | "declined" | "accepted" | "picked") => `servana.${slug}.offer.${name}`;
 
 export function readOffers(key: string): string[] {
   try {

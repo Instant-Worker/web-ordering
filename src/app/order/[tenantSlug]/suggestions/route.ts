@@ -26,7 +26,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
   if (!(await consumeRate(db, "guest_offer_ip", clientIp((name) => request.headers.get(name)) ?? "unknown"))) {
     return problem(429, "rate_limited", "Terlalu banyak permintaan. Coba lagi sebentar lagi.");
   }
-  let body: { placement?: unknown; lines?: unknown; impressionId?: unknown; outcome?: unknown; channel?: unknown };
+  let body: { placement?: unknown; lines?: unknown; impressionId?: unknown; outcome?: unknown; channel?: unknown; counted?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -58,6 +58,8 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
         lineTotal: price.get(dishId)! * qty, optionIds }] : [];
     });
     if (!cart.length) return NextResponse.json({ offer: null });
+    // The menu row asks again as the cart changes; a dish it already counted gets no second impression.
+    const countedDishIds = placement === "dish" && Array.isArray(body.counted) ? body.counted.filter((id): id is string => typeof id === "string" && UUID.test(id)).slice(0, 12) : [];
     const offers = await getRecommendations(crm, {
       merchantId: merchant.id,
       storeId: entry.storeId,
@@ -67,6 +69,7 @@ export async function POST(request: NextRequest, ctx: { params: Promise<{ tenant
       cart,
       limit: placement === "dish" ? 6 : 1,
       skipUpsize: true,
+      countedDishIds,
     });
     if (placement === "dish") return NextResponse.json({ offers });
     return NextResponse.json({ offer: offers[0] ?? null });
