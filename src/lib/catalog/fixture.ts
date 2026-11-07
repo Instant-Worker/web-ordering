@@ -196,7 +196,3 @@ export const nostroFixtureMenu: MenuSnapshot = {
 export function getMenuForTenant(tenantId: string): MenuSnapshot | null {
   return nostroFixtureMenu.tenantId === tenantId ? nostroFixtureMenu : null;
 }
-
-export function getMenuItem(menuItemId: string) {
-  return nostroFixtureMenu.menuItems.find((menuItem) => menuItem.id === menuItemId) ?? null;
-}

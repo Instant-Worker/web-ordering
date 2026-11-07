@@ -53,7 +53,7 @@ Servana Order v2 (ORD2-12, ADR-101; the only guest UI since 6 Nov 2026, no flag)
 | rupiah amount changing | `motionV2.amount` | 300 ms |
 | `ease.out` | `--ease-enter` | `cubic-bezier(0.22, 1, 0.36, 1)` (same value, no new token) |
 | `ease.inOut` | `--ease-travel` | `cubic-bezier(0.65, 0, 0.35, 1)` (same value, no new token) |
-| `spring.gallery` | `gallerySpring`, `gallerySpringEasing` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
+| `spring.gallery` | `gallerySpring` | stiffness 260, damping 28, mass 1, about 400 ms; Web Animations gets it as a `linear()` curve from `springEasing` |
 | `distance.step` | `distanceV2.step` | 24 px: a step slides this far while it fades |
 | error shake | `motionV2.shakeDuration`, `shakeCount`, `distanceV2.shake` | 200 ms, 2 times, 4 px |
 | `motion.reduced` | `motionV2.reducedFade` | Every transition becomes a 120 ms linear fade with no movement; dish animations hold their still frame from the start; no shake. Not applied yet: `reducedFade` is only a token, and the v2 screens apply it as they are built (ORD2-12 parts b to e); until then `motion.css` turns v2 motion into an instant change like classic. |
