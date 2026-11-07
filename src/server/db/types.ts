@@ -2137,6 +2137,14 @@ export interface RobotTestRuns {
   used: Generated<number>;
 }
 
+export interface RobotWebQuota {
+  merchant_id: string;
+  period_start: Timestamp;
+  quota: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  used: Generated<number>;
+}
+
 export interface RolePermissions {
   permission_code: string;
   role_id: string;
@@ -2827,6 +2835,7 @@ export interface DB {
   robot_settings: RobotSettings;
   robot_store_settings: RobotStoreSettings;
   robot_test_runs: RobotTestRuns;
+  robot_web_quota: RobotWebQuota;
   role_permissions: RolePermissions;
   roles: Roles;
   settings_audit_log: SettingsAuditLog;

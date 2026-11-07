@@ -1,0 +1,129 @@
+import "server-only";
+import type { Kysely } from "kysely";
+import { loadCatalog, dishPrice, isDishAvailable, type Catalog } from "@/server/counter/catalog";
+import type { DB } from "@/server/db/types";
+import { consumeRate } from "@/server/limits";
+import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import type { KakServiAction, KakServiAnswer, KakServiReply } from "@/lib/ordering/kak-servi-chat";
+import type { GuestIntent, Interpretation, Interpreter } from "./reading";
+import { chargeWebReply, refundWebReply } from "./web-quota";
+import { isWebEnabled } from "./settings";
+
+/**
+ * The web chat of Kak Servi (ROB-02b, ADR-107). The reader of the order chat (`@/server/ai/order-agent`, the same one
+ * WhatsApp uses) reads one message against the branch's menu; this turns what it read into typed cart actions the
+ * browser applies to its one cart. The chat only adds, sets a quantity and points to checkout: it creates no order,
+ * confirms nothing and takes no payment, so the price and availability checks of checkout stay as they are. Names and
+ * prices come from the database menu here, never from the model. Every query is scoped by `merchant_id` and `store_id`.
+ */
+
+export const MAX_WEB_TEXT = 300;
+
+export type WebChatOutcome = KakServiAnswer | { kind: "limited"; scope: "session" | "ip" };
+
+export interface WebChatInput {
+  merchantId: string;
+  storeId: string;
+  /** The price channel of the guest's link: the dish's price and availability are read for it. */
+  channel: "dine_in" | "takeaway";
+  text: string;
+  /** The anonymous session cookie, random per browser. */
+  sessionId: string;
+  /** Null when the address is unknown (no trusted proxy): the address limit is skipped, the session limit still holds. */
+  ip: string | null;
+  /** Null when no model is configured; the chat then goes on without it. */
+  reader: Interpreter | null;
+  now?: Date;
+}
+
+const INTENT_REPLY: Record<GuestIntent, KakServiReply> = {
+  ask_staff: "staff",
+  allergy_or_ingredient: "allergy",
+  price_or_rule_change: "price",
+  off_topic: "off_topic",
+  greeting: "greeting",
+  other_language: "other_language",
+};
+
+/** Whether the merchant has left the model on (`wa_order_settings.ai_enabled`, the switch ADR-090 gave the merchant). */
+async function aiAllowed(db: Kysely<DB>, merchantId: string): Promise<boolean> {
+  const row = await db.selectFrom("wa_order_settings").select("ai_enabled").where("merchant_id", "=", merchantId).executeTakeFirst();
+  return row?.ai_enabled !== false;
+}
+
+/**
+ * Turns a reading into cart actions, checked against the menu now:
+ * - a dish that is sold out, off this branch's menu or sold only at the till goes to `unavailable` by its menu name;
+ * - a dish with any choice group, or a line where the guest named a size or variant, is `choose`: the customization
+ *   sheet opens and nothing is picked for the guest;
+ * - a quantity above the per-dish limit is `overLimit`, never trimmed;
+ * - `add` mode ("tambah") adds, `replace` mode sets the quantity of the dishes named (the cart stays the whole order,
+ *   so a dish the guest did not name is left alone);
+ * - what the reader could not place stays in `unmatched` so the chat asks about it by name.
+ * Exported for tests.
+ */
+export function actionsFrom(reading: Interpretation, catalog: Catalog, channel: "dine_in" | "takeaway"): KakServiAnswer {
+  if (reading.kind === "intent") return { kind: "reply", reply: INTENT_REPLY[reading.intent], actions: [], unmatched: [], unavailable: [], overLimit: [] };
+  if (reading.kind === "unclear") return { kind: "reply", reply: "unclear", actions: [], unmatched: reading.unmatched ?? [], unavailable: [], overLimit: [] };
+  const kind = reading.mode === "add" ? "add" : "set";
+  const quantities = new Map<string, number>();
+  const choose = new Set<string>();
+  const unavailable: string[] = [];
+  const overLimit: { name: string; max: number }[] = [];
+  for (const line of reading.lines) {
+    const dish = catalog.dishes.get(line.dishId);
+    if (!dish || dish.kind !== "item" || dish.openPrice || !isDishAvailable(dish, channel)) {
+      if (dish && !unavailable.includes(dish.name)) unavailable.push(dish.name);
+      continue;
+    }
+    if ((catalog.groupsByDish.get(dish.id) ?? []).length > 0 || line.options.length > 0) {
+      choose.add(dish.id);
+      continue;
+    }
+    // The same dish named twice is one quantity, so "2 kopi dan 1 kopi" is 3 and never silently the last.
+    quantities.set(dish.id, (quantities.get(dish.id) ?? 0) + line.qty);
+  }
+  const actions: KakServiAction[] = [];
+  for (const dishId of choose) actions.push({ type: "choose", dishId, name: catalog.dishes.get(dishId)!.name });
+  for (const [dishId, qty] of quantities) {
+    const dish = catalog.dishes.get(dishId)!;
+    if (qty > GUEST_MAX_QTY) overLimit.push({ name: dish.name, max: GUEST_MAX_QTY });
+    else actions.push({ type: kind, dishId, name: dish.name, qty, unitPriceRupiah: dishPrice(dish, channel) });
+  }
+  const unmatched = reading.unmatched ?? [];
+  return { kind: "reply", reply: actions.length ? "order" : "ask", actions, unmatched, unavailable, overLimit };
+}
+
+/**
+ * One guest message. The order of the checks is the order of cost: the switches (no cost), the quota charge, the session and address
+ * limits, then the menu; a limit or a failed model call gives the charge back.
+ */
+export async function answerWebChat(db: Kysely<DB>, input: WebChatInput): Promise<WebChatOutcome> {
+  const now = input.now ?? new Date();
+  const { merchantId, storeId } = input;
+  const text = input.text.trim();
+  if (!text || text.length > MAX_WEB_TEXT) return { kind: "reply", reply: "unclear", actions: [], unmatched: [], unavailable: [], overLimit: [] };
+  // The branch's switch is off by default; the model needs its environment and the merchant's own AI switch.
+  if (!input.reader || !(await isWebEnabled(db, merchantId, storeId)) || !(await aiAllowed(db, merchantId))) return { kind: "off", reason: "switch" };
+  // The quota comes first so a message that never reaches the model does not spend the guest's 30; a limit that stops it gives the charge back.
+  const period = await chargeWebReply(db, merchantId, storeId, now);
+  if (!period) return { kind: "off", reason: "quota" };
+  if (input.ip && !(await consumeRate(db, "kak_servi_ip", input.ip, undefined, now))) {
+    await refundWebReply(db, merchantId, storeId, period, now);
+    return { kind: "limited", scope: "ip" };
+  }
+  if (!(await consumeRate(db, "kak_servi_session", `${merchantId}:${input.sessionId}`, undefined, now))) {
+    await refundWebReply(db, merchantId, storeId, period, now);
+    return { kind: "limited", scope: "session" };
+  }
+  const catalog = await loadCatalog(db, merchantId, storeId);
+  let reading: Interpretation;
+  try {
+    reading = await input.reader(text, { catalog, storeId });
+  } catch (error) {
+    await refundWebReply(db, merchantId, storeId, period, now);
+    console.error("kak servi reader failed", error instanceof Error ? error.message.slice(0, 200) : "unknown");
+    return { kind: "off", reason: "error" };
+  }
+  return actionsFrom(reading, catalog, input.channel);
+}
