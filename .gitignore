@@ -11,6 +11,8 @@
 # local files
 .DS_Store
 *.pem
+*.jks
+*.keystore
 *.tsbuildinfo
 
 # environment files
