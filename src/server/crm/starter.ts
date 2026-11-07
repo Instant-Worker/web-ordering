@@ -1,4 +1,5 @@
 import { sql } from "kysely";
+import { topSellingDishIds } from "./recommendations";
 import { inTransaction, toInt, type CrmConn, type CrmTx } from "./db";
 import { CrmError } from "./errors";
 import { defaultSendBy, type AutomationTrigger } from "./messaging";
@@ -413,18 +414,5 @@ export async function starterNewTriggers(db: CrmConn, merchantId: string, preset
  * The merchant's most ordered dishes of the last 90 days, most first, for the card's reward chips. The
  * owner still picks; the first one is only what the card shows selected.
  */
-export async function popularDishIds(db: CrmConn, merchantId: string, now: Date, limit = STARTER_QUICK_PICKS): Promise<string[]> {
-  const rows = await db
-    .selectFrom("crm_order_items as i")
-    .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
-    .select(["i.dish_id", sql<string>`sum(i.qty)`.as("n")])
-    .where("o.merchant_id", "=", merchantId)
-    .where("i.depth", "=", 0)
-    .where("o.ordered_at", ">=", new Date(now.getTime() - 90 * 86_400_000))
-    .groupBy("i.dish_id")
-    .orderBy("n", "desc")
-    .orderBy("i.dish_id")
-    .limit(limit)
-    .execute();
-  return rows.map((r) => r.dish_id);
-}
+export const popularDishIds = (db: CrmConn, merchantId: string, now: Date, limit = STARTER_QUICK_PICKS): Promise<string[]> =>
+  topSellingDishIds(db, merchantId, { days: 90, limit, now });
