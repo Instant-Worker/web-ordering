@@ -91,7 +91,7 @@ Pertanyaan diambil dari panduan: tawaran mana diterima (A murah, B pelengkap, C 
 
 ## 6. Yang tetap butuh manusia
 
-Tidak ada bagian 5 yang boleh dipakai untuk mengunci nada, batas tawaran, atau nama. Paket terkecil yang membuatnya sah:
+Bagian 5 tidak boleh dikutip sebagai temuan tamu. Paket di bawah tidak dijalankan atas keputusan owner (7 Nov 2026); nada dan batas tawaran dikunci dari benchmark. Paket terkecil yang tersedia bila owner mengubah keputusan:
 
 | Apa | Siapa | Ukuran | Keluaran |
 | --- | --- | --- | --- |
@@ -130,12 +130,13 @@ Urutan yang disarankan: R3 dan R6 sekarang (dokumen dan pengamatan, tanpa kode);
 | R7 | ROB-01, satu kalimat di tab Aturan tawaran | - |
 | R8 | ROB-02, set evaluasi 40 kalimat | - |
 
-Belum dikerjakan: tidak ada kode yang dibuat dari dokumen ini. Wawancara manusia (bagian 6) tetap terbuka.
+Belum dikerjakan: tidak ada kode yang dibuat dari dokumen ini.
+
+Keputusan owner 7 Nov 2026: «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara (bagian 6) dan pengamatan R6 tidak dijalankan; nada dan batas tawaran dikunci dari benchmark. Pengukuran tiga lengan (R2) dan aturan R3 menjadi pengaman setelah rilis. Persona tetap hipotesis.
 
 ## 8. Pertanyaan terbuka
 
 - Apakah saran tambahan statis sudah tampil ke tamu di QR order (R2)? Perlu dicek di kode dan prod oleh engineering; dokumen ini tidak memeriksanya.
-- Siapa menjalankan paket wawancara di bagian 6, dan kapan? Keputusan owner.
 - Apakah «Tawaran ini tidak pas» (R4) boleh menghentikan tawaran sejenis di sesi itu? Asumsi PM: ya, dan ikut disetujui bersama R4.
 
 ## Sumber
