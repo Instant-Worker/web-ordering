@@ -133,6 +133,9 @@ function scan(text: string, folded: string, phrases?: readonly string[]): GuardH
   if (injectionStructure(text) || hits(INJECTION, folded)) return { intent: "price_or_rule_change", detail: "injection" };
   if (mentionsAllergyWord(text, phrases)) return { intent: "allergy_or_ingredient" };
   if (!idiom && hits(ABUSE, folded)) return { intent: "abuse" };
+  if (hits(COMPLAINT, folded)) return { intent: "complaint" };
+  if (hits(MEDICAL_ADVICE, folded)) return { intent: "sensitive_advice" };
+  if (hits(CREATIVE_REQUEST, folded)) return { intent: "off_topic" };
   return null;
 }
 
