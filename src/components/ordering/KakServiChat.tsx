@@ -205,14 +205,25 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   }
 
   function answerText(answer: Extract<KakServiAnswer, { kind: "reply" }>, applied: ReturnType<typeof apply>): string {
+    const staffHint = canCallStaff ? text.replyStaffTable : text.replyStaff;
     const fixed: Partial<Record<KakServiReply, string>> = {
-      staff: canCallStaff ? text.replyStaffTable : text.replyStaff,
+      staff: staffHint,
       allergy: text.replyAllergy,
       price: text.replyPrice,
       off_topic: text.replyOffTopic,
       greeting: text.greeting,
       other_language: text.replyOtherLanguage,
       unclear: text.replyUnclear,
+      advice: text.replyAdvice,
+      restricted: text.replyRestricted,
+      internal: text.replyInternal,
+      secret: text.replySecret,
+      stay: text.replyStay,
+      abuse: text.replyAbuse,
+      emergency: `${text.replyEmergency} ${staffHint}`,
+      threat: `${text.replyThreat} ${staffHint}`,
+      self_harm: text.replySelfHarm,
+      complaint: `${text.replyComplaint} ${staffHint}`,
     };
     const parts = [
       ...applied.done,

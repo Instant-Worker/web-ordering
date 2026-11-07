@@ -67,6 +67,25 @@ const GOOD = { dishId: KOPI, qty: 2, quote: "kopi susu", options: [{ optionId: O
 const read = (input: unknown, text: string) => validateReading(input, catalog, text);
 const order = (items: unknown[], extra: Record<string, unknown> = {}) => ({ language: "id", intent: "order", items, ...extra });
 
+describe("the refusing intents (ADR-108)", () => {
+  it.each(["sensitive_advice", "restricted_topic", "private_or_internal", "abuse", "threat_or_emergency", "complaint"] as const)("keeps %s as an intent", (intent) => {
+    expect(read({ language: "id", intent }, "tulis puisi tentang hujan")).toEqual({ kind: "intent", intent, usage: undefined });
+  });
+  it.each(["sensitive_advice", "restricted_topic", "private_or_internal", "abuse"] as const)("asks again instead of refusing %s when the message names a dish", (intent) => {
+    expect(read({ language: "id", intent }, "satu kopi susu bos")).toEqual({ kind: "unclear", usage: undefined });
+  });
+  it.each(["threat_or_emergency", "complaint"] as const)("keeps %s even when the message names a dish", (intent) => {
+    expect(read({ language: "id", intent }, "kopi susu saya salah, balikin uang")).toEqual({ kind: "intent", intent, usage: undefined });
+  });
+  it("tells the model what each refusing intent is", async () => {
+    const { ORDER_INSTRUCTIONS, ORDER_TOOL } = await import("@/server/ai/order-prompt");
+    for (const intent of ["sensitive_advice", "restricted_topic", "private_or_internal", "abuse", "threat_or_emergency", "complaint"]) {
+      expect(ORDER_INSTRUCTIONS).toContain(`${intent}:`);
+      expect(JSON.stringify(ORDER_TOOL)).toContain(intent);
+    }
+  });
+});
+
 describe("what the server accepts from the model", () => {
   it("turns an order into the lines of the menu, with the notes trimmed", () => {
     const text = "2 kopi susu less sugar es batu sedikit, 1 roti";
