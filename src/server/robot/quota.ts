@@ -69,7 +69,16 @@ export async function saveStoreQuotas(db: Kysely<DB>, merchantId: string, caps: 
     const stores = await trx.selectFrom("stores").select("id").where("merchant_id", "=", merchantId).where("deleted_at", "is", null).execute();
     const own = new Set(stores.map((s) => s.id));
     if ([...caps.keys()].some((id) => !own.has(id))) throw new RobotSettingsError("Cabang tidak ditemukan.");
-    const existing = await trx.selectFrom("robot_quota_store").select(["store_id", "quota"]).where("merchant_id", "=", merchantId).where("channel", "=", "wa").execute();
+    // Only branches the tab lists count: a deactivated branch's old cap would otherwise block saves with no way to clear it.
+    const existing = await trx
+      .selectFrom("robot_quota_store as q")
+      .innerJoin("stores as s", "s.id", "q.store_id")
+      .select(["q.store_id", "q.quota"])
+      .where("q.merchant_id", "=", merchantId)
+      .where("q.channel", "=", "wa")
+      .where("s.is_active", "=", true)
+      .where("s.deleted_at", "is", null)
+      .execute();
     const after = new Map(existing.map((r) => [r.store_id, r.quota]));
     for (const [id, cap] of caps) after.set(id, cap);
     const sum = [...after.values()].reduce<number>((acc, cap) => acc + (cap ?? 0), 0);

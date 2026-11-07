@@ -843,6 +843,14 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
         expect((await branchRow())?.used).toBe(3);
       });
 
+      it("never moves the month of a branch back when a worker's clock is behind", async () => {
+        const [a, b] = [await message(), await message()];
+        await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-12-01T00:00:30+07:00"));
+        await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-11-30T23:59:30+07:00"));
+        expect(String((await branchRow())?.period_start)).toContain("Dec");
+        expect((await branchRow())?.used).toBe(2);
+      });
+
       it("starts a new month at one, and a cap of zero stops the first reply of it", async () => {
         const a = await message();
         await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-11-30T10:00:00+07:00"));

@@ -87,6 +87,16 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect((await listStoreQuotas(db, a.merchantId)).every((s) => s.cap === null)).toBe(true);
   });
 
+  it("leaves a deactivated branch's cap out of the sum", async () => {
+    const [s1, s2] = b.storeIds;
+    await saveStoreQuotas(db, b.merchantId, new Map([[s1!, 4000], [s2!, 900]]));
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", s1!).execute();
+    await saveStoreQuotas(db, b.merchantId, new Map([[s2!, 4500]]));
+    expect((await listStoreQuotas(db, b.merchantId)).map((s) => s.cap)).toEqual([4500]);
+    await db.updateTable("stores").set({ is_active: true }).where("id", "=", s1!).execute();
+    await saveStoreQuotas(db, b.merchantId, new Map([[s1!, null], [s2!, null]]));
+  });
+
   it("reads a cap from the form: empty clears, digits only", () => {
     expect(parseCap("")).toBeNull();
     expect(parseCap(" 1.500 ")).toBe(1500);
@@ -105,6 +115,10 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     const admin = (await db.insertInto("users").values({ email: "admin.robot@servana.test", full_name: "Admin" }).returning("id").executeTakeFirstOrThrow()).id;
     await resetAiQuota(db, admin, a.merchantId, 8000);
     expect(await openQuotaRequest(db, a.merchantId)).toBeNull();
+    // The reset empties the branches' counts too, and keeps their caps.
+    await db.insertInto("robot_quota_store").values({ merchant_id: a.merchantId, store_id: a.storeIds[0]!, channel: "wa", period_start: "2026-11-01" as never, quota: 2, used: 2 }).onConflict((oc) => oc.columns(["merchant_id", "store_id", "channel"]).doUpdateSet({ quota: 2, used: 2 })).execute();
+    await resetAiQuota(db, admin, a.merchantId, null);
+    expect((await listStoreQuotas(db, a.merchantId)).find((x) => x.storeId === a.storeIds[0])).toMatchObject({ used: 0, cap: 2 });
     await requestMoreQuota(db, a.merchantId);
     expect(await openQuotaRequest(db, a.merchantId)).not.toBeNull();
   });

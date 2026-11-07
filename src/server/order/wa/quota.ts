@@ -84,7 +84,12 @@ async function charge(db: Db, merchantId: string, storeId: string, messageId: st
       .onConflict((oc) =>
         oc
           .columns(["merchant_id", "store_id", "channel"])
-          .doUpdateSet({ used: sql`CASE WHEN ${stale} THEN 1 ELSE robot_quota_store.used + 1 END`, period_start: sql`excluded.period_start`, updated_at: now })
+          .doUpdateSet({
+            used: sql`CASE WHEN ${stale} THEN 1 ELSE robot_quota_store.used + 1 END`,
+            // Only forward: a worker whose clock is a little behind must not move the month back.
+            period_start: sql`CASE WHEN ${stale} THEN excluded.period_start ELSE robot_quota_store.period_start END`,
+            updated_at: now,
+          })
           .where(sql<boolean>`robot_quota_store.quota IS NULL OR (CASE WHEN ${stale} THEN 0 ELSE robot_quota_store.used END) < robot_quota_store.quota`),
       )
       .returning("store_id")

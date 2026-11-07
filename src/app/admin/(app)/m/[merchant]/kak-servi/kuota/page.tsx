@@ -1,7 +1,7 @@
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { getDb } from "@/server/db/client";
-import { getQuotaStatus, quotaState } from "@/server/order/wa/quota-status";
+import { getQuotaStatus, quotaState, wholePercent } from "@/server/order/wa/quota-status";
 import { listStoreQuotas, openQuotaRequest } from "@/server/robot/quota";
 import { requireWaOrderAccess } from "../access";
 import { QuotaCard } from "../QuotaCard";
@@ -47,7 +47,7 @@ export default async function KakServiQuotaPage({ params }: { params: Promise<{ 
                     {s.cap !== null && (
                       <>
                         {" "}
-                        dari {number(s.cap)} · {STATE_LABEL[quotaState(s.used, s.cap)]}
+                        dari {number(s.cap)} ({s.cap > 0 ? Math.min(wholePercent(s.used, s.cap), 100) : 100}%) · {STATE_LABEL[quotaState(s.used, s.cap)]}
                       </>
                     )}
                   </span>
