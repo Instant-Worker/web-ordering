@@ -76,24 +76,29 @@ async function togetherPairs(db: Kysely<DB>, merchantId: string, cartDishIds: re
 }
 
 /** The dishes the store's paid, non-test orders of this order type most often hold at about this hour of the day, in the store's time zone. */
-async function dishesAtThisHour(db: Kysely<DB>, merchantId: string, storeId: string, channel: string, timezone: string, now: Date): Promise<string[]> {
+async function dishesAtThisHour(db: Kysely<DB>, merchantId: string, storeId: string, orderType: string, timezone: string, now: Date): Promise<string[]> {
   const hour = Number(new Intl.DateTimeFormat("en-GB", { timeZone: timezone, hour: "2-digit", hourCycle: "h23" }).format(now));
-  const rows = await sql<{ dish_id: string }>`
-    SELECT i.dish_id
-      FROM orders o
-      JOIN order_items i ON i.order_id = o.id AND i.depth = 0 AND i.voided_at IS NULL
-     WHERE o.merchant_id = ${merchantId}
-       AND o.store_id = ${storeId}
-       AND o.channel = ${channel}
-       AND o.is_test = false
-       AND o.payment_status = 'paid'
-       AND o.cancelled_at IS NULL
-       AND o.paid_at > ${now}::timestamptz - make_interval(days => ${CONTEXT_DAYS})
-       AND least(abs(extract(hour FROM o.paid_at AT TIME ZONE ${timezone}) - ${hour}), 24 - abs(extract(hour FROM o.paid_at AT TIME ZONE ${timezone}) - ${hour})) <= ${CONTEXT_HOUR_SPREAD}
-     GROUP BY i.dish_id
-    HAVING count(DISTINCT o.id) >= ${CONTEXT_MIN_ORDERS}
-     ORDER BY count(DISTINCT o.id) DESC, i.dish_id`.execute(db);
-  return rows.rows.map((r) => r.dish_id);
+  const since = new Date(now.getTime() - CONTEXT_DAYS * 86_400_000);
+  const paidHour = sql<number>`extract(hour FROM o.paid_at AT TIME ZONE ${timezone})`;
+  const rows = await db
+    .selectFrom("orders as o")
+    .innerJoin("order_items as i", (join) => join.onRef("i.order_id", "=", "o.id").on("i.depth", "=", 0).on("i.voided_at", "is", null))
+    .select("i.dish_id")
+    .where("o.merchant_id", "=", merchantId)
+    .where("o.store_id", "=", storeId)
+    .where("o.channel", "=", orderType)
+    .where("o.is_test", "=", false)
+    .where("o.payment_status", "=", "paid")
+    .where("o.cancelled_at", "is", null)
+    .where("o.paid_at", ">", since)
+    // Distance on the 24-hour clock, so 23:30 and 00:15 are close.
+    .where(sql<boolean>`least(abs(${paidHour} - ${hour}), 24 - abs(${paidHour} - ${hour})) <= ${CONTEXT_HOUR_SPREAD}`)
+    .groupBy("i.dish_id")
+    .having(sql<boolean>`count(DISTINCT o.id) >= ${CONTEXT_MIN_ORDERS}`)
+    .orderBy(sql`count(DISTINCT o.id)`, "desc")
+    .orderBy("i.dish_id")
+    .execute();
+  return rows.map((r) => r.dish_id);
 }
 
 async function toneFor(db: Kysely<DB>, merchantId: string, lang: "id" | "en"): Promise<OfferTone> {
