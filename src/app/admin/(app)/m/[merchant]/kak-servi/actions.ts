@@ -24,7 +24,7 @@ async function run(action: StudioAction, slug: string, change: (context: Context
     throw error;
   }
   trackStaffAction("studio", action, context);
-  revalidatePath(`/admin/m/${slug}/order-wa`);
+  revalidatePath(`/admin/m/${slug}/kak-servi`);
   return { saved: Date.now() };
 }
 
