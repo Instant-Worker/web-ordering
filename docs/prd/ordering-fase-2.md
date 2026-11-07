@@ -486,7 +486,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | Prioritas P1, belum direncanakan |
 | Progres kode | Belum | Belum ada issue atau rencana. Menu sudah punya impor CSV dan mode tabel (Fase 0). |
-| Unit test | Belum | - |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Sebagian | «Alur inti» / 3.4 Mode tabel (jaringan besar) |
@@ -519,7 +519,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | P1, belum direncanakan |
 | Progres kode | Belum | Brand per merchant lewat `--brand-*` sudah ada. |
-| Unit test | Belum | - |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Belum | Belum ada papan; buat langsung di Figcraft. |
@@ -548,7 +548,7 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 | --- | --- | --- |
 | Status keseluruhan | Belum | P1, belum direncanakan |
 | Progres kode | Belum | Pajak sudah dihitung per aturan (Fase 0). |
-| Unit test | Belum | - |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Belum | Belum ada papan. |
@@ -822,17 +822,18 @@ Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token ta
 
 | Irisan | Isi | Status |
 | --- | --- | --- |
-| 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Di PR |
-| 18b | Tawaran cross-sell/upsell di keranjang dan sebelum bayar (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat) | Belum, menunggu desain |
-| 18c | Komponen dasbor upselling di Studio: tayangan, ditambah, dipesan, pendapatan tambahan per pesanan, pembanding dengan kelompok tanpa tawaran | Belum, menunggu desain |
+| 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Selesai (#1027) |
+| 18b | Tawaran cross-sell/upsell di keranjang (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat); atribusi «dibeli» ke pesanan juga untuk tamu tanpa nomor | Selesai (#1030, #1032); indeks `source_order_id` di #1040; belum: kirim `channel` keranjang, tawaran di checkout |
+| 18c | Kartu «Hasil rekomendasi dan tawaran» di Saran tambahan: tampil, ditambah, dibeli, tambahan omzet, per sumber, 7/30/90 hari | Selesai (#1038); blok pembanding holdout menunggu sumber data (ADR-107) |
+| 18a-2 | Baris «Rekomendasi» di menu tamu dengan pilihan server dan dialog «Pakai daftar ini» | Belum |
 
 **Temuan.** Mesin tawaran dan halaman Saran tambahan sudah ada, tetapi halaman tamu belum memanggilnya, sehingga angka performa kosong. Baris «Rekomendasi» di menu tamu memakai daftar unggulan manual (`featured_dishes`, maksimal 12 per cabang).
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Berjalan | Issue #1026; 18a di PR |
-| Progres kode | Sebagian | 18a: `topSellingDishIds`, `FeaturedPicker`; 18b dan 18c belum |
-| Unit test | Belum | - |
+| Status keseluruhan | Berjalan | Issue #1026; 18a, 18b, 18c merged |
+| Progres kode | Sebagian | 18a: `topSellingDishIds`, `FeaturedPicker`; 18b: `CartOffer`, rute `suggestions`, `offer-link.ts`; 18c: `OfferResults`; 18a-2 belum |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
 | Automation / E2E | Belum | - |
 | QA manual | Belum | - |
 | Desain (Figcraft) | Dalam proses | Diminta ke Desain 7 Nov 2026: kartu rekomendasi, tawaran di keranjang, komponen dasbor. Tautan menyusul |
