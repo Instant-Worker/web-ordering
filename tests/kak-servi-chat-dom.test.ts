@@ -208,7 +208,27 @@ describe("Kak Servi chat", () => {
     menuItems: [{ ...sized, section: "Foods" }, { ...plain, section: "Drinks" }],
     pairingRules: [{ whenSection: "Foods", suggestSections: ["Drinks"] }],
   };
-  const addSized = async (offerEntry: OrderEntry = entry) => {
+  // The server's side of the offer route: the engine's answer, the requests the chat made and the events it logged (ROB-05a).
+  const offerRequests: Record<string, unknown>[] = [];
+  const offerEvents: Record<string, unknown>[] = [];
+  const serverOffer = { offerId: "11111111-1111-4111-8111-111111111111", dishId: "plain", way: "complement", name: "Es Teh Manis", priceRupiah: 8000, text: "Sekalian Es Teh Manis (Rp8.000), Kak? Kalau tidak, lanjut saja.", reason: null as string | null };
+  const stubOffers = (answer: typeof serverOffer | null = serverOffer) => {
+    offerRequests.length = 0;
+    offerEvents.length = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (!String(url).endsWith("/kak-servi/offer")) return new Response("{}", { status: 404 });
+      if (body.op === "event") {
+        offerEvents.push(body);
+        return new Response('{"ok":true}');
+      }
+      offerRequests.push(body);
+      // The engine offers less when the guest marked the way "tidak pas".
+      return new Response(JSON.stringify({ offer: answer && !body.notFit.includes(answer.way) ? answer : null }));
+    }));
+  };
+  const addSized = async (offerEntry: OrderEntry = entry, answer: typeof serverOffer | null = serverOffer) => {
+    stubOffers(answer);
     await render(true, { menu: offerMenu, entry: offerEntry });
     await click(fab());
     await type("kopi");
@@ -223,24 +243,118 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
     await act(async () => root.unmount());
     root = createRoot(host);
-    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, requestBill: false, openBill: false } };
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } };
     const calls: string[] = [];
+    let liveCallWaiter = false;
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
-      calls.push(String(init?.body));
+      // The chat reads the table first (the live switch), then posts the call.
+      if (init?.method !== "POST") return new Response(JSON.stringify({ service: { callWaiter: liveCallWaiter, callStaff: liveCallWaiter, requestBill: false, openBill: false, table: { code: "7", area: null }, pending: [] } }), { status: 200 });
+      calls.push(String(init.body));
       return new Response(JSON.stringify({ request: { requestedAt: "2026-11-07T00:00:00Z" } }), { status: 200 });
     }));
     // The branch's call-waiter switch is off: a table alone does not show the button.
-    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, requestBill: true, openBill: false } } });
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, callStaff: false, requestBill: true, openBill: false } } });
     await click(fab());
     expect(host.querySelector(".kak-servi__staff")).toBeNull();
     await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
     await act(async () => root.unmount());
     root = createRoot(host);
+    liveCallWaiter = true;
     await render(true, { entry: tableEntry });
     await click(fab());
     await click(host.querySelector(".kak-servi__staff"));
     expect(calls).toContain('{"type":"call_waiter"}');
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Staf sudah dipanggil");
+  });
+
+  it("reads the table's switch live, as the menu panel does, so a switch changed after the page loaded still counts", async () => {
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: false, callStaff: false, requestBill: false, openBill: false } };
+    const live = (callStaff: boolean, callWaiter = callStaff) =>
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ service: { callWaiter, callStaff, requestBill: false, openBill: false, table: { code: "1", area: null }, pending: [] } }), { status: 200 })));
+    // The page was built with the switch off; staff turned it on since.
+    live(true);
+    await render(true, { entry: tableEntry });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).not.toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // The page was built with the switch on; staff turned it off since.
+    live(false);
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // The call service is on but the Studio «Panggil staf» switch is off: no button, even though the table can call a waiter.
+    live(false, true);
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+  });
+
+  it("falls back to the page's own value while the live read is down, and shows no button without a table", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("down"); }));
+    const withStaff = (callStaff: boolean): OrderEntry => ({ ...entry, table: { id: "t1", code: "1", area: null }, tableService: { callWaiter: true, callStaff, requestBill: false, openBill: false } });
+    await render(true, { entry: withStaff(true) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).not.toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(true, { entry: withStaff(false) });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    // No table (a takeaway link): never, whatever the service says.
+    await render(true, { entry: { ...entry, tableService: { callWaiter: true, callStaff: true, requestBill: false, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+  });
+
+  it("keeps one «Masuk keranjang» row per cart line: Ubah replaces the old row instead of adding a second", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    const rows = () => [...host.querySelectorAll(".kak-servi__message--kak p")].filter((p) => p.textContent?.startsWith("Masuk keranjang"));
+    expect(rows()).toHaveLength(1);
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent === "Ubah")!);
+    await click(host.querySelector(".item-sheet input[type=radio]:not(:checked)"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(host.querySelector(".kak-servi__cart")?.textContent).toContain("1 item");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].textContent).toContain("Besar");
+    expect([...host.querySelectorAll(".kak-servi__actions button")].filter((button) => button.textContent === "Ubah")).toHaveLength(1);
+  });
+
+  it("keeps message ids unique when Ubah is saved while an offer is on screen", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    await addSized();
+    expect(host.querySelector(".kak-servi__offer")).not.toBeNull();
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent === "Ubah")!);
+    await click(host.querySelector(".item-sheet input[type=radio]:not(:checked)"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    await type("kopi");
+    expect(errors.mock.calls.some((call) => String(call[0]).includes("same key"))).toBe(false);
+    errors.mockRestore();
+  });
+
+  it("turns the «Perlu pilihan dulu» card into «di keranjang» once the dish is in the cart", async () => {
+    await render(true);
+    await click(fab());
+    await type("kopi");
+    const card = () => host.querySelector(".kak-servi__dish")!;
+    expect(card().textContent).toContain("Perlu pilihan dulu");
+    await click(card().querySelector("button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(card().textContent).not.toContain("Perlu pilihan dulu");
+    expect(card().textContent).toContain("1 di keranjang");
+    expect(card().querySelector("button")).toBeNull();
   });
 
   it("offers one pairing dish after an add, with equal «Tidak, terima kasih», no reason line, and no offer after a refusal", async () => {
@@ -251,9 +365,40 @@ describe("Kak Servi chat", () => {
     await click([...card.querySelectorAll("button")].find((button) => button.textContent === "Tidak, terima kasih")!);
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     // A second add finds no more offers after a "tidak".
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "declined" }]);
     await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    // The chat does not even ask after a "tidak".
+    expect(offerRequests).toHaveLength(1);
+  });
+
+  it("puts the server's text and price on the offer, sends only ids and the chat's state, and logs «accepted» once when the dish is added", async () => {
+    await addSized();
+    expect(host.textContent).toContain(serverOffer.text);
+    expect(offerRequests[0]).toMatchObject({ op: "next", cartDishIds: ["sized"], shown: [], stopped: false, notFit: [], lang: "id" });
+    await click(host.querySelector(".kak-servi__offer .primary-button, .kak-servi__offer button"));
+    expect(offerEvents.filter((e) => e.event === "accepted")).toHaveLength(1);
+  });
+
+  it("drops an offer whose price differs from the page's menu, and shows none when the server has none", async () => {
+    await addSized(entry, { ...serverOffer, priceRupiah: 9000 });
+    expect(offerRequests).toHaveLength(1);
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("shows no offer when the server has none", async () => {
+    await addSized(entry, null);
+    expect(offerRequests).toHaveLength(1);
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("a typed «tidak» stops offers for the conversation", async () => {
+    await addSized();
+    await type("tidak");
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(offerRequests).toHaveLength(1);
   });
 
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
@@ -261,6 +406,7 @@ describe("Kak Servi chat", () => {
     await click(host.querySelector(".kak-servi__not-fit"));
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("tidak saya munculkan lagi");
+    expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
     await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
     await click(host.querySelector(".item-sheet__footer .primary-button"));
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
@@ -375,18 +521,14 @@ describe("Kak Servi chat with the model route (ROB-02b)", () => {
   });
 });
 
-describe("offer rules", () => {
-  it("allows two offers per conversation, none after a refusal or a «tidak pas» on that way, and a reason only for «together»", async () => {
-    const { nextOffer, NO_OFFERS_YET, offerReason, OFFERS_PER_CONVERSATION } = await import("@/lib/ordering/kak-servi-offer");
-    const offerMenu = { ...menu, menuItems: [{ ...sized, section: "Foods" }, { ...plain, section: "Drinks" }], pairingRules: [{ whenSection: "Foods", suggestSections: ["Drinks"] }] };
-    const food = offerMenu.menuItems[0];
-    expect(nextOffer(offerMenu, [], food, NO_OFFERS_YET)?.dish.id).toBe("plain");
-    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, shown: OFFERS_PER_CONVERSATION })).toBeNull();
-    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, stopped: true })).toBeNull();
-    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, notFit: ["complement"] })).toBeNull();
-    // The dish is already in the cart: nothing left to offer.
-    expect(nextOffer(offerMenu, [{ menuItemId: "plain" }], food, NO_OFFERS_YET)).toBeNull();
+describe("offer rules in the browser", () => {
+  it("reads a whole short refusal, not an order or a note, and gives a reason line only for «together»", async () => {
+    const { declinesMore, offerReason } = await import("@/lib/ordering/kak-servi-offer");
+    for (const text of ["Tidak", "itu saja kak", "Udah, makasih!", "gak usah deh", "No thanks", "cukup"]) expect(declinesMore(text)).toBe(true);
+    for (const text of ["tidak pakai gula", "satu kopi susu", "sudah bayar belum", ""]) expect(declinesMore(text)).toBe(false);
     expect(offerReason("together")).toBe("together");
     expect(offerReason("complement")).toBeNull();
+    expect(offerReason("context")).toBeNull();
   });
 });
+

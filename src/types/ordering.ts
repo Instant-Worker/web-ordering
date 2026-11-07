@@ -113,6 +113,8 @@ export interface OrderEntry {
 
 export interface TableServiceOptions {
   callWaiter: boolean;
+  /** Kak Servi's «Panggil staf» may show: the call service above is on and the branch's Studio switch is on (ROB-01d). */
+  callStaff: boolean;
   requestBill: boolean;
   /** The store runs an open bill, so the guest can read the table's running bill. */
   openBill: boolean;

@@ -28,6 +28,7 @@ import {
   setUserDisabled,
 } from "@/server/platform/people";
 import { QuotaResetError, parseQuota, resetAiQuota } from "@/server/order/wa/quota-status";
+import { adjustWebQuota, parseReason } from "@/server/robot/web-quota";
 import { trackServer } from "@/server/telemetry/posthog";
 
 /*
@@ -183,7 +184,26 @@ export async function resetWaAiQuotaAction(merchantId: string, _state: ActionSta
       await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
     });
   } catch (error) {
-    if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
+    throw error;
+  }
+}
+
+/** Raises or resets the merchant's web pool (ROB-01e), with a reason kept in the audit row. Servana admin only. */
+export async function adjustWebAiQuotaAction(merchantId: string, _state: ActionState, formData: FormData): Promise<ActionState> {
+  let reason: string;
+  try {
+    reason = parseReason(formData.get("reason"));
+  } catch (error) {
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
+    throw error;
+  }
+  try {
+    return await platformForm("web_ai_quota_adjusted", async (adminId) => {
+      await adjustWebQuota(getDb(), adminId, merchantId, { quota: parseQuota(formData.get("quota")), resetUsed: formData.get("resetUsed") === "on", reason });
+    });
+  } catch (error) {
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
     throw error;
   }
 }

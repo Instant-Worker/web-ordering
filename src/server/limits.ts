@@ -11,6 +11,7 @@ export type RateKind =
   | "guest_order_store"
   | "guest_quote_ip"
   | "guest_quote_phone"
+  | "guest_offer_ip"
   | "loyalty_ip"
   | "otp_send_phone"
   | "otp_send_ip"
@@ -50,7 +51,9 @@ export type RateKind =
   | "style_test_user"
   | "short_link_miss_ip"
   | "kak_servi_session"
-  | "kak_servi_ip";
+  | "kak_servi_ip"
+  | "kak_servi_offer_session"
+  | "kak_servi_offer_ip";
 
 export interface RateRule {
   limit: number;
@@ -75,6 +78,8 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // Checkout asks for a quote on every cart change, and a whole cafe can share one Wi-Fi address, so
   // this only stops a flood: a busy lunch of many guests editing their carts stays well under it.
   if (kind === "guest_quote_ip") return { limit: 3000, windowMs: 10 * 60 * 1000 };
+  // One offer is asked for when the cart opens or changes, plus one answer per offer.
+  if (kind === "guest_offer_ip") return { limit: 1500, windowMs: 10 * 60 * 1000 };
   // Checkout prices again only when the guest leaves the phone field, so a real guest asks a few times;
   // this stops one phone being priced over and over to read its promo history (ADR-044).
   if (kind === "guest_quote_phone") return { limit: 20, windowMs: 10 * 60 * 1000 };
@@ -174,6 +179,9 @@ export function rateRule(kind: RateKind, env: Record<string, string | undefined>
   // model message and is never counted. Past either, the chat goes on without the model.
   if (kind === "kak_servi_session") return { limit: 30, windowMs: 24 * HOUR };
   if (kind === "kak_servi_ip") return { limit: 120, windowMs: HOUR };
+  // Asking for an offer and logging its answer make no model call but write the offer log: one session or address cannot flood it (ROB-05a).
+  if (kind === "kak_servi_offer_session") return { limit: 60, windowMs: 24 * HOUR };
+  if (kind === "kak_servi_offer_ip") return { limit: 300, windowMs: HOUR };
   // Guest loyalty (ADR-035). Looking up a number or buying a reward: loose, since a cafe shares one address.
   if (kind === "loyalty_ip") return { limit: 60, windowMs: 15 * 60 * 1000 };
   // A WhatsApp code costs the merchant money and lands on someone's phone, so one number gets 3 in 15

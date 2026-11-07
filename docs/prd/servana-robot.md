@@ -81,7 +81,7 @@ Rincian dan alasan: ADR-107.
 | ROB-02 | Percakapan netral kanal dan route web | Berjalan | Sebagian | Sebagian | Belum | Belum | - | Belum |
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
-| ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
@@ -113,11 +113,11 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #979 (01a) |
-| Progres kode | Sebagian | 01a merged lewat #980: entri nav «Kak Servi», `/admin/m/<slug>/kak-servi` (tab WhatsApp), `/order-wa` dialihkan permanen. 01b (issue #987): migrasi 0145 `robot_settings`, `robot_store_settings`, `robot_offer_excluded_categories`; tab Web (saklar per cabang, bawaan mati), Karakter (nama), Aturan tawaran (tingkat mati/halus/aktif, kategori yang tidak ditawarkan); `src/server/robot/settings.ts`. Pilihan avatar menunggu varian final (hanya opsi A yang ada); nada tetap di tab WhatsApp. 01b merged lewat #988. 01c (issue #990): migrasi 0146 `robot_quota_store`, `robot_quota_requests`; `chargeAiReply` dan `refundAiReply` menghitung per cabang (batas sendiri opsional, cabang penuh tidak menghentikan cabang lain); tab Kuota (per cabang, bagi total, «Minta tambah kuota»), permintaan tampil di halaman admin merchant dan ditutup saat reset. Kuota web menyusul bersama route web (ROB-02). |
+| Progres kode | Sebagian | 01a merged lewat #980: entri nav «Kak Servi», `/admin/m/<slug>/kak-servi` (tab WhatsApp), `/order-wa` dialihkan permanen. 01b (issue #987): migrasi 0145 `robot_settings`, `robot_store_settings`, `robot_offer_excluded_categories`; tab Web (saklar per cabang, bawaan mati), Karakter (nama), Aturan tawaran (tingkat mati/halus/aktif, kategori yang tidak ditawarkan); `src/server/robot/settings.ts`. Pilihan avatar menunggu varian final (hanya opsi A yang ada); nada tetap di tab WhatsApp. 01b merged lewat #988. 01c (issue #990): migrasi 0146 `robot_quota_store`, `robot_quota_requests`; `chargeAiReply` dan `refundAiReply` menghitung per cabang (batas sendiri opsional, cabang penuh tidak menghentikan cabang lain); tab Kuota (per cabang, bagi total, «Minta tambah kuota»), permintaan tampil di halaman admin merchant dan ditutup saat reset. 01e (issue #1020, tanpa migrasi): tab Kuota juga menampilkan channel Web (kolam `robot_web_quota`, batas per cabang channel `web`, peringatan 80 persen, «Minta tambah kuota» web); admin platform menaikkan atau mereset kolam web di halaman merchant dengan alasan wajib, dicatat di audit platform (`web_ai_quota_adjusted`); reset kuota WhatsApp tidak lagi menutup permintaan web. |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), kolom dibaca lewat `listStoreWeb` (fungsi `isCallStaffEnabled` dihapus di ROB-02b karena tidak dipakai); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), kolom dibaca lewat `listStoreWeb` (fungsi `isCallStaffEnabled` dihapus di ROB-02b karena tidak dipakai); tombol tetap hanya tampil di meja bernomor. 01d diperbaiki (keputusan owner R1, issue #1013, QA di produksi): saklar tadi tidak dibaca kode tamu, jadi tombol hanya bergantung pada «Panggil pelayan» cabang. Kini tombol tampil bila ada meja, «Panggil pelayan» menyala (kanal Makan di tempat mode QR meja), dan saklar «Panggil staf» cabang menyala (`isCallStaffEnabled`, dibawa lewat `entry.tableService.callStaff` dan pembacaan langsung meja); tab Web menjelaskan bila tombol belum tampil karena layanan meja mati atau mode bukan QR meja. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
@@ -139,7 +139,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #978 |
-| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02b (#1013): balasan model, aksi keranjang dari server, catatan «Asisten AI sedang tidak menjawab» saat model mati atau batas tercapai; pencarian menu tetap jalan |
+| Progres kode | Sebagian | R1, R4, R5 di chat web (#1008): «Panggil staf» hanya di meja dengan layanan meja dan saklar «Panggil staf» cabang menyala, kartu tawaran dengan «Tidak, terima kasih» dan «Tawaran ini tidak pas», baris alasan hanya bila datanya ada. Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02b (#1013): balasan model, aksi keranjang dari server, catatan «Asisten AI sedang tidak menjawab» saat model mati atau batas tercapai; pencarian menu tetap jalan |
 | Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
@@ -165,8 +165,20 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Issue #1022 (05a) |
+| Progres kode | Sebagian | 05a: tiga cara di chat web (pelengkap dari aturan pasangan menu, «sering dipesan bareng» dari `crm_item_affinities` dengan lift di atas 1, konteks jam dan jenis pesanan dari pesanan lunas cabang 90 hari); `src/server/robot/offers.ts` (aturan keras, kategori dikecualikan), `offer-service.ts`, route `POST /order/<slug>/kak-servi/offer`; migrasi 0150 (`robot_settings.offer_ways_off`, `robot_offer_log` dengan kanal, cara, dish, id sesi ter-hash, peristiwa shown/accepted/declined/not_fit); tingkat mati/halus/aktif dan saklar per cara di tab Aturan tawaran; teks dari templat tetap per nada. Tawaran di web mati sampai merchant memilih tingkat. WhatsApp tidak diubah. Model belum memilih di antara kandidat (urutan peringkat saja; pilihan model menunggu ROB-07). Rencana: `docs/plans/2026-11-07-1022-kak-servi-tawaran-v1.md`. |
 | Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Kartu lanjutan (belum dikerjakan, tiap cara punya saklar dan log sendiri di struktur 05a):**
+
+| ID | Cara | Catatan |
+| --- | --- | --- |
+| ROB-05b | Paket hemat buatan merchant | Butuh bentuk paket di Studio dan izin promo CRM (`promo: true` di kandidat). |
+| ROB-05c | Naik ukuran atau tingkat | Mengikuti grup pilihan ukuran; harga selisih dari DB. |
+| ROB-05d | Pendorong ambang (hadiah diatur merchant) | Hanya angka yang diatur merchant, tidak ada janji yang tidak ada di pengaturan. |
+| ROB-05e | Tanya jumlah orang | Mengubah kandidat porsi; bukan tawaran dish. |
+| ROB-05f | Favorit dan «coba menu baru» | Hanya nomor terverifikasi (OTP); butuh jalur WhatsApp dan cookie nomor. |
+| ROB-05g | Tawaran di WhatsApp | Memakai inti yang sama lewat `subjectHash("wa", ...)`; tanpa mengubah BENAR, GANTI, TAMBAH. |
 
 **Pemilik.** Engineering.
 

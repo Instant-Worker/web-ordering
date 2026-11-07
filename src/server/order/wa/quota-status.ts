@@ -52,12 +52,20 @@ export async function getQuotaStatus(db: Kysely<DB>, merchantId: string, now = n
   };
 }
 
-export class QuotaResetError extends Error {}
+export class QuotaResetError extends Error {
+  /** The `name` of the form field the message is about; without one the form shows it as a general error. */
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 export function parseQuota(value: unknown): number | null {
   if (value === null || value === undefined || String(value).trim() === "") return null;
   const text = String(value).trim().replace(/[.\s]/g, "");
-  if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`);
+  if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`, "quota");
   return Number(text);
 }
 
@@ -102,8 +110,8 @@ export async function resetAiQuota(db: Kysely<DB>, adminId: string, merchantId: 
       .execute();
     // The branches start the month again too, or a branch that was full would still refuse after the reset.
     await trx.updateTable("robot_quota_store").set({ used: 0, period_start: sql`GREATEST(period_start, ${month})`, updated_at: now }).where("merchant_id", "=", merchantId).where("channel", "=", "wa").execute();
-    // The merchant's request for more is answered by this reset or raise.
-    await trx.updateTable("robot_quota_requests").set({ resolved_at: now }).where("merchant_id", "=", merchantId).where("resolved_at", "is", null).execute();
+    // The merchant's request for more WhatsApp quota is answered by this reset or raise; the web request is not.
+    await trx.updateTable("robot_quota_requests").set({ resolved_at: now }).where("merchant_id", "=", merchantId).where("channel", "=", "wa").where("resolved_at", "is", null).execute();
     const reset = { usedBefore, quotaBefore: before.quota, quotaAfter: quota };
     // The platform audit row is written in this transaction too: a reset is never recorded in one place only.
     await platformAudit(trx, adminId, { action: "wa_ai_quota_reset", merchantId, detail: { ...reset } }, now);

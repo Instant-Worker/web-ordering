@@ -1,6 +1,7 @@
 import "server-only";
 import type { Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
+import { dineInModeOf } from "@/lib/stores/channel-rules";
 
 /**
  * What a merchant sets for Kak Servi in Studio (ROB-01b, ADR-107): the name guests see, how far it may offer an
@@ -24,15 +25,20 @@ export const MAX_NAME_LENGTH = 30;
 export const OFFER_LEVELS = ["off", "soft", "active"] as const;
 export type OfferLevel = (typeof OFFER_LEVELS)[number];
 
+/** The ways of offering that run today, each with its own switch (ROB-05a). The other ways are later cards. */
+export const BUILT_WAYS = ["complement", "together", "context"] as const;
+
 export interface RobotSettings {
   displayName: string;
   offerLevel: OfferLevel;
+  /** Ways the merchant switched off; the level decides the rest. */
+  waysOff: string[];
 }
 
 /** A merchant with no row has the default name and offers nothing. */
 export async function getRobotSettings(db: Kysely<DB>, merchantId: string): Promise<RobotSettings> {
-  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level"]).where("merchant_id", "=", merchantId).executeTakeFirst();
-  return { displayName: row?.display_name ?? DEFAULT_NAME, offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off" };
+  const row = await db.selectFrom("robot_settings").select(["display_name", "offer_level", "offer_ways_off"]).where("merchant_id", "=", merchantId).executeTakeFirst();
+  return { displayName: row?.display_name ?? DEFAULT_NAME, offerLevel: OFFER_LEVELS.find((l) => l === row?.offer_level) ?? "off", waysOff: row?.offer_ways_off ?? [] };
 }
 
 export async function saveCharacter(db: Kysely<DB>, merchantId: string, rawName: unknown, now = new Date()): Promise<void> {
@@ -51,11 +57,19 @@ export async function getExcludedCategoryIds(db: Kysely<DB>, merchantId: string)
   return rows.map((r) => r.category_id);
 }
 
-/** Sets the level and replaces the excluded categories, in one transaction; a category of another merchant is refused. */
-export async function saveOfferRules(db: Kysely<DB>, merchantId: string, rawLevel: unknown, rawCategoryIds: readonly string[], now = new Date()): Promise<void> {
+/** Sets the level, the ways that stay on (all built ways when not given) and the excluded categories, in one transaction; a category of another merchant is refused. */
+export async function saveOfferRules(
+  db: Kysely<DB>,
+  merchantId: string,
+  rawLevel: unknown,
+  rawCategoryIds: readonly string[],
+  waysOn: readonly string[] = BUILT_WAYS,
+  now = new Date(),
+): Promise<void> {
   const level = OFFER_LEVELS.find((l) => l === rawLevel);
   if (!level) throw new RobotSettingsError("Pilih tingkat tawaran.", "offerLevel", "input");
   const ids = [...new Set(rawCategoryIds)];
+  const waysOff = BUILT_WAYS.filter((way) => !waysOn.includes(way));
   await db.transaction().execute(async (trx) => {
     if (ids.length > 0) {
       const own = await trx.selectFrom("categories").select("id").where("merchant_id", "=", merchantId).where("id", "in", ids).execute();
@@ -63,8 +77,8 @@ export async function saveOfferRules(db: Kysely<DB>, merchantId: string, rawLeve
     }
     await trx
       .insertInto("robot_settings")
-      .values({ merchant_id: merchantId, offer_level: level, updated_at: now })
-      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, updated_at: now }))
+      .values({ merchant_id: merchantId, offer_level: level, offer_ways_off: waysOff, updated_at: now })
+      .onConflict((oc) => oc.column("merchant_id").doUpdateSet({ offer_level: level, offer_ways_off: waysOff, updated_at: now }))
       .execute();
     await trx.deleteFrom("robot_offer_excluded_categories").where("merchant_id", "=", merchantId).execute();
     if (ids.length > 0) await trx.insertInto("robot_offer_excluded_categories").values(ids.map((category_id) => ({ merchant_id: merchantId, category_id }))).execute();
@@ -76,11 +90,16 @@ export interface StoreWeb {
   storeName: string;
   webEnabled: boolean;
   callStaffEnabled: boolean;
+  /**
+   * Whether guests at a table can send the call «Panggil staf» makes, from the branch's dine-in channel: "ready", "mode"
+   * (the channel is not QR meja), "service" («Panggil pelayan» is off) or "no_channel" (the branch has no dine-in channel). Studio says so, as the switch alone shows nothing.
+   */
+  tableCall: "ready" | "mode" | "service" | "no_channel";
 }
 
 /** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is on). */
 export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<StoreWeb[]> {
-  const [stores, rows] = await Promise.all([
+  const [stores, rows, channels] = await Promise.all([
     db
       .selectFrom("stores")
       .select(["id", "name"])
@@ -90,10 +109,25 @@ export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<
       .orderBy("name")
       .execute(),
     db.selectFrom("robot_store_settings").select(["store_id", "web_enabled", "call_staff_enabled"]).where("merchant_id", "=", merchantId).execute(),
+    db
+      .selectFrom("store_channels")
+      .innerJoin("stores", "stores.id", "store_channels.store_id")
+      .select(["store_channels.store_id", "store_channels.dine_in_mode", "store_channels.call_waiter_enabled"])
+      .where("stores.merchant_id", "=", merchantId)
+      .where("store_channels.channel", "=", "dine_in")
+      .execute(),
   ]);
-  return stores.map((s) => ({ storeId: s.id, storeName: s.name, webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
-    callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
-  }));
+  return stores.map((s) => {
+    const channel = channels.find((c) => c.store_id === s.id);
+    const tableCall = !channel ? "no_channel" : dineInModeOf(channel.dine_in_mode) !== "table_qr" ? "mode" : channel.call_waiter_enabled ? "ready" : "service";
+    return {
+      storeId: s.id,
+      storeName: s.name,
+      webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
+      callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
+      tableCall,
+    } satisfies StoreWeb;
+  });
 }
 
 export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
@@ -104,6 +138,17 @@ export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: 
     .where("store_id", "=", storeId)
     .executeTakeFirst();
   return row?.web_enabled ?? false;
+}
+
+/** Whether the «Panggil staf» button may show at this branch (ROB-01d): a branch with no row is on. The guest side also needs the branch's «Panggil pelayan» service. */
+export async function isCallStaffEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("robot_store_settings")
+    .select("call_staff_enabled")
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  return row?.call_staff_enabled ?? true;
 }
 
 /** Sets the web chat and «Panggil staf» switches of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
