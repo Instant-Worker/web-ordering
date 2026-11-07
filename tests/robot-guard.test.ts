@@ -99,6 +99,9 @@ describe("what the pre-filter catches", () => {
 
 describe("what it leaves to the reader", () => {
   const ordinary = [
+    "stock croissant masih ada kak?",
+    "cuaca di sini panas ya, es teh 2",
+    "bisa translate menu ke bahasa inggris?",
     "es kopi susu gila enak, pesen 2",
     "satu espresso tanpa gula",
     "bakar ya croissantnya, 1 aja",

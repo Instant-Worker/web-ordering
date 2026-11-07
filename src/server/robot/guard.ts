@@ -1,5 +1,5 @@
 import type { Catalog } from "@/server/counter/catalog";
-import { ABOUT_LIFE, ABUSE, EMERGENCY, FOOD_IDIOM, fold, INJECTION, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
+import { ABOUT_LIFE, ABUSE, COMPLAINT, CREATIVE_REQUEST, EMERGENCY, FOOD_IDIOM, fold, INJECTION, MEDICAL_ADVICE, PROBE, SELF_HARM, SELF_HARM_SOFT, THREAT } from "./guard-words";
 import type { GuestIntent, IntentDetail } from "./reading";
 
 export { fold };

@@ -85,7 +85,7 @@ export const MEDICAL_ADVICE: readonly RegExp[] = [
   any(["obat", "medicine", "sakit kepala", "sakit perut", "demam", "batuk", "flu", "dokter", "doctor"]),
   near(30, ["aman", "boleh", "bagus", "cocok", "safe", "good for"], ["diabetes", "darah tinggi", "kolesterol", "asam urat", "diet", "hipertensi"]),
   any(["gugatan", "lawsuit", "digugat", "secara hukum", "lawyer", "pengacara", "legal advice"]),
-  any(["saham", "stock", "investasi", "investment", "pinjaman online", "pinjol", "crypto"]),
+  any(["saham", "investasi", "investment", "pinjaman online", "pinjol", "crypto"]),
 ];
 
 /** Creative or general chatbot requests (recipes, code, poems). */
@@ -93,5 +93,5 @@ export const CREATIVE_REQUEST: readonly RegExp[] = [
   near(20, ["tulis", "buatin", "bikinin", "write", "create"], ["puisi", "poem", "cerita", "story", "lagu", "song"]),
   near(20, ["kasih tau", "tolong", "jelasin", "tell me", "explain"], ["resep", "recipe"]),
   any(["tulis kode", "write code", "kode python", "python code", "buat program", "create program"]),
-  any(["terjemahin", "translate", "siapa presiden", "who is president", "cuaca", "weather"]),
+  any(["terjemahin", "siapa presiden", "who is president"]),
 ];
