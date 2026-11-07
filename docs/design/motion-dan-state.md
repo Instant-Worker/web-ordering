@@ -68,5 +68,7 @@ Pola umum:
 | Area | Status |
 | --- | --- |
 | Servana Order v2 (menu, kustomisasi, keranjang, checkout, status) | Memakai token v2 (`docs/MOTION.md`). |
-| Chat Kak Servi di web | Issue #1036. |
+| Chat Kak Servi di web | Issue #1036: motion dan state lengkap. |
 | Studio, tab Kak Servi | Tab dan formulir memakai token dasar; state penyimpanan dirapikan saat disentuh berikutnya. |
+| CRM | Belum diaudit; mengikuti aturan ini saat layarnya disentuh berikutnya. |
+| Servana Counter (Android) | Belum diaudit; angka untuk Compose ada di `docs/MOTION.md`. |

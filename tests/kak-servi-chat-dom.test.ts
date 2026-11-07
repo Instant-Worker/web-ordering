@@ -85,6 +85,8 @@ describe("Kak Servi chat", () => {
     await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi }))));
   }
   const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
+  // A declined offer card fades out first; the chat removes it once the exit animation is over.
+  const afterExit = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 350))));
   const fab = () => host.querySelector<HTMLButtonElement>(".kak-servi-fab");
   const type = async (value: string) => {
     const field = host.querySelector<HTMLInputElement>(".kak-servi__form input")!;
@@ -363,6 +365,7 @@ describe("Kak Servi chat", () => {
     expect(card.textContent).toContain("Es Teh Manis");
     expect(card.querySelector(".kak-servi__reason")).toBeNull();
     await click([...card.querySelectorAll("button")].find((button) => button.textContent === "Tidak, terima kasih")!);
+    await afterExit();
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     // A second add finds no more offers after a "tidak".
     expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "declined" }]);
@@ -404,6 +407,7 @@ describe("Kak Servi chat", () => {
   it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
     await addSized();
     await click(host.querySelector(".kak-servi__not-fit"));
+    await afterExit();
     expect(host.querySelector(".kak-servi__offer")).toBeNull();
     expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("tidak saya munculkan lagi");
     expect(offerEvents).toEqual([{ op: "event", offerId: serverOffer.offerId, event: "not_fit" }]);
