@@ -1,6 +1,7 @@
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { getDb } from "@/server/db/client";
+import { splitKeyOf, type SplitKey } from "@/server/robot/arms";
 import { BUILT_WAYS, getExcludedCategoryIds, getRobotSettings, type OfferLevel } from "@/server/robot/settings";
 import { requireWaOrderAccess } from "../access";
 import { saveOfferRulesAction } from "../robot-actions";
@@ -19,6 +20,13 @@ const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[
   { value: "complement", label: "Pelengkap setelah menu utama", hint: "Dari aturan pasangan menu di Saran tambahan." },
   { value: "together", label: "Sering dipesan bareng", hint: "Dari pesanan lunas di semua cabang dalam 180 hari terakhir." },
   { value: "context", label: "Konteks jam dan jenis pesanan", hint: "Menu yang sering dipesan di cabang ini pada jam dan jenis pesanan yang sama (90 hari terakhir)." },
+];
+
+/** The random split that proves the offers work: Kak Servi's guests are drawn once into three groups (ROB-06a). */
+const SPLITS: { value: SplitKey; label: string; hint: string }[] = [
+  { value: "none", label: "Tidak dibagi", hint: "Semua tamu mendapat tawaran penuh." },
+  { value: "proof", label: "Masa pembuktian", hint: "Separuh tamu tidak melihat Kak Servi sama sekali sebagai pembanding. Separuh lainnya dibagi rata: tawaran inti dan tawaran penuh." },
+  { value: "steady", label: "Pembanding tetap", hint: "Satu dari sepuluh tamu tetap menjadi pembanding. Sisanya dibagi rata: tawaran inti dan tawaran penuh." },
 ];
 
 export default async function KakServiOffersPage({ params }: { params: Promise<{ merchant: string }> }) {
@@ -48,6 +56,20 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
                 </span>
               </label>
             ))}
+          </fieldset>
+          <fieldset>
+            <legend>Pembuktian dengan pembagian acak</legend>
+            {SPLITS.map((split) => (
+              <label key={split.value} className="summary-switch">
+                <input type="radio" name="split" value={split.value} defaultChecked={splitKeyOf(settings.arms) === split.value} disabled={!wholeMerchant} />
+                <span>
+                  {split.label}. {split.hint}
+                </span>
+              </label>
+            ))}
+            <p className="admin-muted">
+              Tiap tamu dibagi sekali dan tetap di kelompoknya pada kunjungan berikutnya. Tawaran inti hanya pelengkap, sering dipesan bareng, dan konteks jam. Pembagian tidak berlaku selama tingkat tawaran Mati.
+            </p>
           </fieldset>
           <fieldset>
             <legend>Cara menawarkan</legend>

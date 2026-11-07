@@ -20,12 +20,8 @@ export const ACTORS = ["hermes", "claude", "codex", "jamal"] as const;
 export type Actor = (typeof ACTORS)[number];
 
 export const KINDS = ["ask", "answer", "handoff", "review", "decision", "note"] as const;
-export type EnvelopeKind = (typeof KINDS)[number];
 
 export const NEEDS = ["reply", "action", "none", "decision"] as const;
-export type EnvelopeNeed = (typeof NEEDS)[number];
-
-export type EnvelopeTurn = Actor | "none";
 
 export type Envelope = Partial<Record<EnvelopeField, string>> & {
   [key: string]: string | undefined;

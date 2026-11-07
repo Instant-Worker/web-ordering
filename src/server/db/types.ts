@@ -1670,6 +1670,7 @@ export interface Orders {
   payment_status: Generated<string>;
   placed_at: Generated<Timestamp>;
   queue_number: string | null;
+  robot_arm: string | null;
   rounding_amount: Generated<Int8>;
   rounding_mode: string;
   scheduled_at: Timestamp | null;
@@ -2092,12 +2093,22 @@ export interface Reservations {
   table_id: string | null;
 }
 
+export interface RobotArmAssignment {
+  arm: string;
+  assigned_at: Generated<Timestamp>;
+  channel: string;
+  id: Generated<string>;
+  merchant_id: string;
+  subject_hash: string;
+}
+
 export interface RobotOfferExcludedCategories {
   category_id: string;
   merchant_id: string;
 }
 
 export interface RobotOfferLog {
+  arm: string | null;
   channel: string;
   created_at: Generated<Timestamp>;
   dish_id: string;
@@ -2130,6 +2141,9 @@ export interface RobotQuotaStore {
 }
 
 export interface RobotSettings {
+  arm_control_pct: Generated<number>;
+  arm_core_pct: Generated<number>;
+  arm_full_pct: Generated<number>;
   created_at: Generated<Timestamp>;
   display_name: Generated<string>;
   merchant_id: string;
@@ -2844,6 +2858,7 @@ export interface DB {
   refund_items: RefundItems;
   refunds: Refunds;
   reservations: Reservations;
+  robot_arm_assignment: RobotArmAssignment;
   robot_offer_excluded_categories: RobotOfferExcludedCategories;
   robot_offer_log: RobotOfferLog;
   robot_quota_requests: RobotQuotaRequests;

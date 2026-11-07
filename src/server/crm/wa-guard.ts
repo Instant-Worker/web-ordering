@@ -156,11 +156,6 @@ export function isStopKeyword(text: string): boolean {
   return STOP_WORDS.has(words) || STOP_ALL_WORDS.has(words);
 }
 
-/** STOP SEMUA: promos and account messages stop; only a verification code the guest asks for still comes (#625). */
-export function isStopAllKeyword(text: string): boolean {
-  return STOP_ALL_WORDS.has(keywordOf(text));
-}
-
 /** The one reply to BERHENTI (system text), naming every merchant whose promos stopped. */
 export function stopReply(senders: string | readonly string[]): string {
   const names = typeof senders === "string" ? [senders] : [...senders];

@@ -32,7 +32,7 @@ export function MenuExperience({
   banners = [],
   reservationHref = null,
   kakServi = false,
-}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean } = {}) {
+}: { banners?: GuestBanner[]; reservationHref?: string | null; kakServi?: boolean | "split" } = {}) {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, locale, lastAddedMenuItemId, orderingBlock } = useOrder();
   const [search, setSearch] = useState("");
@@ -240,7 +240,7 @@ export function MenuExperience({
         </div>
       ) : null}
 
-      {kakServi && !orderingBlock ? <KakServiButton onOpenInMenu={setActiveItem} /> : null}
+      {kakServi && !orderingBlock ? <KakServiButton onOpenInMenu={setActiveItem} split={kakServi === "split"} /> : null}
 
       {activeItem ? (
         <ItemSheet key={activeItem.id} menu={menu} item={activeItem} playAnimation onClose={() => setActiveItem(null)} />

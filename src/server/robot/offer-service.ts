@@ -6,6 +6,7 @@ import type { DB } from "@/server/db/types";
 import { unsubscribeSecret } from "@/server/crm/unsubscribe-token";
 import { listPairingRules, loadStoreSchedules } from "@/server/menu/highlights";
 import { localClock, rangesContain } from "@/server/stores/hours";
+import { assignArm, splitActive, waysForArm, type Arm } from "./arms";
 import { OFFERS_PER_CONVERSATION, chooseOffer, complementCandidates, contextCandidates, enabledWays, offerText, togetherCandidates, type OfferCandidate, type OfferTone, type OfferWay } from "./offers";
 import { getExcludedCategoryIds, getRobotSettings, isWebEnabled } from "./settings";
 
@@ -142,11 +143,16 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
   const ways = enabledWays(settings.offerLevel, settings.waysOff, [...new Set([...history.notFit, ...req.notFit])]);
   // The cheap exits come first: a level of "off", a stop, the cap, or a branch whose chat is off cost no further query.
   if (req.stopped || shown.length >= OFFERS_PER_CONVERSATION || ways.size === 0 || !(await isWebEnabled(db, merchantId, storeId))) return null;
+  // The random split (ROB-06a): assigned once, here if the arm route has not done it. Control sees nothing; core only the supplementary ways. The browser has no say.
+  const arm: Arm | null = splitActive(settings.offerLevel, settings.arms) ? (await assignArm(db, { merchantId, channel: "web", subjectHash: subject, weights: settings.arms, now })).arm : null;
+  if (arm === "control") return null;
+  const armWays = arm ? waysForArm(arm, ways) : ways;
+  if (armWays.size === 0) return null;
 
   const [catalog, excluded, rules, schedules, store] = await Promise.all([
     loadCatalog(db, merchantId, storeId),
     getExcludedCategoryIds(db, merchantId),
-    ways.has("complement") ? listPairingRules(db, merchantId) : Promise.resolve([]),
+    armWays.has("complement") ? listPairingRules(db, merchantId) : Promise.resolve([]),
     loadStoreSchedules(db, merchantId, storeId),
     db.selectFrom("stores").select("timezone").where("id", "=", storeId).where("merchant_id", "=", merchantId).executeTakeFirst(),
   ]);
@@ -154,9 +160,9 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
   // Only dishes of this merchant count; an id from the browser that is not in the catalog is dropped here.
   const cartDishIds = new Set([...new Set(req.cartDishIds)].slice(0, MAX_CART_DISHES).filter((id) => catalog.dishes.has(id)));
   const candidates: OfferCandidate[] = [
-    ...(ways.has("complement") ? complementCandidates(rules, catalog, cartDishIds) : []),
-    ...(ways.has("together") ? togetherCandidates(await togetherPairs(db, merchantId, [...cartDishIds])) : []),
-    ...(ways.has("context") ? contextCandidates(await dishesAtThisHour(db, merchantId, storeId, req.channel, store.timezone, now)) : []),
+    ...(armWays.has("complement") ? complementCandidates(rules, catalog, cartDishIds) : []),
+    ...(armWays.has("together") ? togetherCandidates(await togetherPairs(db, merchantId, [...cartDishIds])) : []),
+    ...(armWays.has("context") ? contextCandidates(await dishesAtThisHour(db, merchantId, storeId, req.channel, store.timezone, now)) : []),
   ];
   const clock = localClock(now, store.timezone);
   const open = (ranges: Parameters<typeof rangesContain>[0] | undefined) => !ranges?.length || rangesContain(ranges, clock);
@@ -169,7 +175,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     closed: req.stopped,
     page: "chat",
     promoAllowed: false,
-    enabledWays: ways,
+    enabledWays: armWays,
     excludedCategoryIds: new Set(excluded),
     // As at placement: some category of the dish must be on schedule, and the dish itself.
     onSchedule: (dishId) => {
@@ -191,6 +197,7 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
       subject_hash: subject,
       event: "shown",
       price_rupiah: offer.price,
+      arm,
       created_at: now,
     })
     .execute();
@@ -203,6 +210,18 @@ export async function offerForWeb(db: Kysely<DB>, req: OfferRequest): Promise<Sh
     text: offerText(await toneFor(db, merchantId, req.lang), offer),
     reason: offer.way === "together" ? "together" : null,
   };
+}
+
+/**
+ * The arm of a web session for the page (ROB-06a): whether the split is in force, and if so the session's arm and the
+ * id of its assignment (which the order carries so its value counts for the arm). Assigns on the first call.
+ */
+export async function armForWeb(db: Kysely<DB>, input: { merchantId: string; storeId: string; sessionId: string; now?: Date }): Promise<{ split: false } | { split: true; arm: Arm; assignmentId: string }> {
+  const subject = subjectHash("web", input.merchantId, input.sessionId);
+  const settings = await getRobotSettings(db, input.merchantId);
+  if (!subject || !splitActive(settings.offerLevel, settings.arms) || !(await isWebEnabled(db, input.merchantId, input.storeId))) return { split: false };
+  const assignment = await assignArm(db, { merchantId: input.merchantId, channel: "web", subjectHash: subject, weights: settings.arms, now: input.now });
+  return { split: true, arm: assignment.arm, assignmentId: assignment.id };
 }
 
 /** Logs what the guest did with an offer the same session was shown. Returns false for an offer that is not this session's; repeating an event changes nothing. */
