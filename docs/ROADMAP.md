@@ -284,7 +284,7 @@ Keputusan teknis lengkap ada di ADR (`docs/DECISIONS.md`). Bagian ini mencatat k
 | 26 Sep  | Core Studio harus production-grade dan diuji pada data realistis                                                                             | Owner              |
 | 26 Sep  | Onboarding sesedikit mungkin langkah, dibantu AI. AI hanya membuat draf yang diperiksa owner, tidak menebak harga, dan tidak mengarang klaim | Owner              |
 | 26 Sep  | Foto asli milik merchant saja; AI boleh merapikan, tidak boleh membuat foto makanan                                                          | Owner              |
-| 26 Sep  | Semua layar menarik dengan animasi yang informatif; hormati reduced motion                                                                   | Owner              |
+| 26 Sep  | Semua layar menarik dengan animasi yang informatif; hormati reduced motion (aturan di `docs/design/motion-dan-state.md`)                  | Owner              |
 | -       | Nama dan brand: Servana Order, Servana Studio, Servana Counter                                                                               | Owner (ADR-011)    |
 | -       | UI tamu bahasa Indonesia bawaan dengan pilihan EN; brand per merchant lewat `--brand-*`                                                      | Owner              |
 | -       | Staf masuk dengan email dan password; Counter dipasangkan lewat kode                                                                         | Owner (ADR-010)    |

@@ -11,7 +11,7 @@ export function statusLine(state: UnsubscribeFormState, merchantName: string): s
   if (state.answered === "undo" && state.subscribed) return `Sudah aktif lagi. Kamu akan menerima email promo dari ${merchantName}.`;
   if (state.subscribed) return `Kamu masih menerima email promo dari ${merchantName}.`;
   if (state.answered === "withdraw") return `Sudah berhenti. Kamu tidak akan menerima email promo dari ${merchantName} lagi. Email soal akun tetap dikirim.`;
-  return `Kamu sudah berhenti. Kamu tidak menerima email promo dari ${merchantName}, dan tidak ada yang perlu kamu lakukan. Email soal akun tetap dikirim.`;
+  return `Kamu sudah berhenti. Kamu tidak akan menerima email promo dari ${merchantName} lagi. Email soal akun tetap dikirim.`;
 }
 
 /**

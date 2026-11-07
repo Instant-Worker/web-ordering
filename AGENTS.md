@@ -9,6 +9,15 @@ Read `CLAUDE.md` and the relevant file in `docs/` before implementation. If requ
 For any customer-facing page, component, visual system, or UX-flow work, use the installed `ui-ux-pro-max` skill before implementation. It is the project’s required UI/UX research and execution guide.
 
 For customer-facing copy, product prose, or documentation, use the installed `no-ai-slop` skill and follow `docs/CONTENT_STANDARDS.md`. Preserve merchant-provided wording where it carries brand voice or factual meaning. Never invent taste claims, ingredients, allergens, provenance, popularity, or urgency.
+## UI/UX standards
+
+Every customer-facing screen follows these rules:
+
+- **Motion informs.** Use tokens from `docs/MOTION.md` and `docs/design/motion-dan-state.md`. Reduced motion is mandatory, not optional.
+- **State is explicit.** Every interactive component shows loading, error, success, empty, disabled, and offline states clearly. No generic messages.
+- **Accessible by default.** Focus visible, keyboard navigable, contrast meets WCAG AA, one-hand mobile friendly.
+- **Merchant branding from config.** Colours, logo, name from `--brand-*` CSS variables (ADR-023). No hard-coded merchant names outside seeds.
+- **No invented food facts.** Never make up taste claims, ingredients, allergens, or prices the merchant did not supply.
 
 ## Product status
 
