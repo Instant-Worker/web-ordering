@@ -80,8 +80,8 @@ describe("Kak Servi chat", () => {
     vi.restoreAllMocks();
   });
 
-  async function render(kakServi: boolean) {
-    const props = { tenant, menu, entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
+  async function render(kakServi: boolean, overrides: { menu?: typeof menu; entry?: OrderEntry } = {}) {
+    const props = { tenant, menu: overrides.menu ?? menu, entry: overrides.entry ?? entry, ordering: { mode: "order", open: true } } as Parameters<typeof OrderProvider>[0];
     await act(async () => root.render(createElement(OrderProvider, props, createElement(MenuExperience as (props: { kakServi: boolean }) => ReactNode, { kakServi }))));
   }
   const click = (element: Element | null) => act(async () => void (element as HTMLElement).click());
@@ -201,5 +201,84 @@ describe("Kak Servi chat", () => {
     // The chat is gone and the dish's sheet is open on the menu itself.
     expect(host.querySelector(".kak-servi")).toBeNull();
     expect(host.querySelector(".item-sheet[role=dialog]")?.textContent).toContain("Paket Komplit");
+  });
+
+  const offerMenu = {
+    ...menu,
+    menuItems: [{ ...sized, section: "Foods" }, { ...plain, section: "Drinks" }],
+    pairingRules: [{ whenSection: "Foods", suggestSections: ["Drinks"] }],
+  };
+  const addSized = async (offerEntry: OrderEntry = entry) => {
+    await render(true, { menu: offerMenu, entry: offerEntry });
+    await click(fab());
+    await type("kopi");
+    await click(host.querySelector(".kak-servi__dish button"));
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+  };
+
+  it("shows «Panggil staf» only at a table whose call-waiter switch is on, and sends the waiter call", async () => {
+    await render(true);
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    const tableEntry: OrderEntry = { ...entry, table: { id: "t1", code: "7", area: null }, tableService: { callWaiter: true, requestBill: false, openBill: false } };
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      calls.push(String(init?.body));
+      return new Response(JSON.stringify({ request: { requestedAt: "2026-11-07T00:00:00Z" } }), { status: 200 });
+    }));
+    // The branch's call-waiter switch is off: a table alone does not show the button.
+    await render(true, { entry: { ...tableEntry, tableService: { callWaiter: false, requestBill: true, openBill: false } } });
+    await click(fab());
+    expect(host.querySelector(".kak-servi__staff")).toBeNull();
+    await click(host.querySelector("button[aria-label='Tutup Kak Servi']"));
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await render(true, { entry: tableEntry });
+    await click(fab());
+    await click(host.querySelector(".kak-servi__staff"));
+    expect(calls).toContain('{"type":"call_waiter"}');
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("Staf sudah dipanggil");
+  });
+
+  it("offers one pairing dish after an add, with equal «Tidak, terima kasih», no reason line, and no offer after a refusal", async () => {
+    await addSized();
+    const card = host.querySelector(".kak-servi__offer")!;
+    expect(card.textContent).toContain("Es Teh Manis");
+    expect(card.querySelector(".kak-servi__reason")).toBeNull();
+    await click([...card.querySelectorAll("button")].find((button) => button.textContent === "Tidak, terima kasih")!);
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    // A second add finds no more offers after a "tidak".
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+
+  it("«Tawaran ini tidak pas» removes the card, says so, and stops offers of that kind", async () => {
+    await addSized();
+    await click(host.querySelector(".kak-servi__not-fit"));
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+    expect(host.querySelector(".kak-servi__message--kak:last-child")?.textContent).toContain("tidak saya munculkan lagi");
+    await click([...host.querySelectorAll(".kak-servi__actions button")].find((button) => button.textContent?.includes("pilihan lain"))!);
+    await click(host.querySelector(".item-sheet__footer .primary-button"));
+    expect(host.querySelector(".kak-servi__offer")).toBeNull();
+  });
+});
+
+describe("offer rules", () => {
+  it("allows two offers per conversation, none after a refusal or a «tidak pas» on that way, and a reason only for «together»", async () => {
+    const { nextOffer, NO_OFFERS_YET, offerReason, OFFERS_PER_CONVERSATION } = await import("@/lib/ordering/kak-servi-offer");
+    const offerMenu = { ...menu, menuItems: [{ ...sized, section: "Foods" }, { ...plain, section: "Drinks" }], pairingRules: [{ whenSection: "Foods", suggestSections: ["Drinks"] }] };
+    const food = offerMenu.menuItems[0];
+    expect(nextOffer(offerMenu, [], food, NO_OFFERS_YET)?.dish.id).toBe("plain");
+    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, shown: OFFERS_PER_CONVERSATION })).toBeNull();
+    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, stopped: true })).toBeNull();
+    expect(nextOffer(offerMenu, [], food, { ...NO_OFFERS_YET, notFit: ["complement"] })).toBeNull();
+    // The dish is already in the cart: nothing left to offer.
+    expect(nextOffer(offerMenu, [{ menuItemId: "plain" }], food, NO_OFFERS_YET)).toBeNull();
+    expect(offerReason("together")).toBe("together");
+    expect(offerReason("complement")).toBeNull();
   });
 });

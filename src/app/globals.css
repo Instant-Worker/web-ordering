@@ -4633,3 +4633,9 @@ html[data-route-transition="leaving"] .app-shell > :not(.route-curtain) { opacit
 .kak-servi__form { padding: 8px 16px calc(12px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
 .kak-servi__form input { flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 20%); border-radius: 999px; font: inherit; }
 .kak-servi-backdrop { z-index: 90; }
+.kak-servi__staff { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 999px; background: white; font-weight: 700; font-size: .85rem; cursor: pointer; }
+.kak-servi__staff:disabled { opacity: .55; cursor: wait; }
+.kak-servi__offer { flex-wrap: wrap; }
+.kak-servi__offer-actions { display: flex; align-items: center; gap: 8px; }
+.kak-servi__offer-actions > button { min-height: 44px; padding: 0 14px; border: 1px solid rgb(20 17 15 / 18%); border-radius: 12px; background: white; font-weight: 700; cursor: pointer; }
+.kak-servi__not-fit { flex-basis: 100%; min-height: 44px; border: 0; background: none; color: var(--tenant-muted-ink, #6b5d55); font-size: .8rem; text-decoration: underline; cursor: pointer; }
