@@ -85,6 +85,7 @@ Rincian dan alasan: ADR-107.
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
+| ROB-09 | Guardrail: filter, niat diperluas, penolakan, eskalasi, log (dokumen) | Berjalan | Belum | Belum | Belum | Belum | - | - |
 
 ## 7. Desain di Figcraft
 
@@ -204,6 +205,19 @@ Rincian dan alasan: ADR-107.
 
 **Langkah berikutnya.** R1 sampai R8 final berdasarkan benchmark; wawancara dan pengamatan GoFood/GrabFood (R6) tidak dilakukan (owner, 7 Nov 2026). R3 (aturan keputusan uji) dan R2 (tiga lengan) masuk ROB-06 sebagai pengaman setelah rilis. **Pemilik.** PM ordering.
 
+### ROB-09. Guardrail agar Kak Servi tidak dipakai untuk hal sensitif
+
+**Tujuan.** Menjaga Kak Servi tetap pada urusan pesan: menolak dengan sopan topik di luar menu, data pribadi dan data merchant, injeksi prompt, nasihat medis atau hukum, politik dan SARA, kata kasar; memanggil staf untuk darurat, ancaman, dan keluhan; tidak menguras kuota. Dokumen: `kak-servi-guardrail.md`. ADR-108 (usulan). Issue #1015.
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1015, PR dokumen |
+| Dokumen | Ada | `kak-servi-guardrail.md`, 81 kalimat serangan dan 14 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
+| Kode | Belum | Disetujui owner (delegasi ke praktik terbaik, 7 Nov 2026); bagian ROB-09b sampai 09g di dokumen, belum dikerjakan |
+| Desain (Figcraft) | Diminta | Satu frame «ROB Penolakan» belum ada; memakai gelembung chat yang ada |
+
+**Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
+
 ## 9. Risiko dan pertanyaan terbuka
 
 - **Biaya.** Perkiraan sekitar Rp18 per panggilan model tanpa prompt caching (asumsi: 9.700 token masuk dan 230 keluar, harga resmi Haiku 5.5, kurs Rp16.500). Sesi 3, 6, 10 item sekitar Rp54, Rp90, Rp125. Kenari menagih lewat langganan, jadi biaya nyata mungkin berbeda.
@@ -233,3 +247,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
 | 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
+| 7 Nov 2026 | ROB-09: rancangan guardrail (dokumen), issue #1015, ADR-108 usulan; belum ada kode. |
