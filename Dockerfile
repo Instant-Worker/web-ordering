@@ -16,6 +16,8 @@ ARG NEXT_PUBLIC_SENTRY_DSN NEXT_PUBLIC_SENTRY_ENVIRONMENT NEXT_PUBLIC_SENTRY_TRA
     NEXT_PUBLIC_POSTHOG_KEY NEXT_PUBLIC_POSTHOG_HOST SENTRY_AUTH_TOKEN SENTRY_ORG SENTRY_PROJECT SENTRY_RELEASE
 # Where dish photos are served from, for next/image's allowlist (next.config.ts). Also runtime env.
 ARG STORAGE_PUBLIC_BASE_URL STORAGE_S3_ENDPOINT STORAGE_S3_BUCKET
+# Public site URL for metadata (canonical, og:image). Read at build time by src/lib/marketing/site-url.ts.
+ARG SITE_URL ORDER_BASE_URL
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
