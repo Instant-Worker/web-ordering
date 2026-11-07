@@ -13,14 +13,27 @@ export const DEFAULT_WA_AI_QUOTA = 5000;
 
 export type ChargeResult = "charged" | "already" | "exhausted";
 
+/** The branch's own cap is used up: thrown inside the charge so the merchant's count and the mark roll back with it. */
+class StoreFull extends Error {}
+
 /** The first day of the Jakarta month `now` falls in, as SQL, so the month never depends on the server's zone. */
 const monthOf = (now: Date) => sql<string>`date_trunc('month', ${now}::timestamptz AT TIME ZONE 'Asia/Jakarta')::date`;
 
 /**
  * Charges one inbound message to the merchant's quota, once. A message already charged (read again after a crash)
- * is "already" and costs nothing more. "exhausted" charges nothing and leaves the message uncharged.
+ * is "already" and costs nothing more. "exhausted" charges nothing and leaves the message uncharged: the merchant total
+ * is used up, or the branch has a cap of its own (ROB-01c) and has used it, which leaves the other branches untouched.
  */
-export async function chargeAiReply(db: Db, merchantId: string, messageId: string, now: Date): Promise<ChargeResult> {
+export async function chargeAiReply(db: Db, merchantId: string, storeId: string, messageId: string, now: Date): Promise<ChargeResult> {
+  try {
+    return await charge(db, merchantId, storeId, messageId, now);
+  } catch (error) {
+    if (error instanceof StoreFull) return "exhausted";
+    throw error;
+  }
+}
+
+async function charge(db: Db, merchantId: string, storeId: string, messageId: string, now: Date): Promise<ChargeResult> {
   return db.transaction().execute(async (trx) => {
     const marked = await trx
       .updateTable("wa_order_messages")
@@ -63,6 +76,25 @@ export async function chargeAiReply(db: Db, merchantId: string, messageId: strin
       }
       return "exhausted";
     }
+    // The branch's count, in the same transaction. No row or no cap: it only counts. A later month starts again at 1.
+    const stale = sql<boolean>`robot_quota_store.period_start < excluded.period_start`;
+    const branch = await trx
+      .insertInto("robot_quota_store")
+      .values({ merchant_id: merchantId, store_id: storeId, channel: "wa", period_start: month, used: 1, updated_at: now })
+      .onConflict((oc) =>
+        oc
+          .columns(["merchant_id", "store_id", "channel"])
+          .doUpdateSet({
+            used: sql`CASE WHEN ${stale} THEN 1 ELSE robot_quota_store.used + 1 END`,
+            // Only forward: a worker whose clock is a little behind must not move the month back.
+            period_start: sql`CASE WHEN ${stale} THEN excluded.period_start ELSE robot_quota_store.period_start END`,
+            updated_at: now,
+          })
+          .where(sql<boolean>`robot_quota_store.quota IS NULL OR (CASE WHEN ${stale} THEN 0 ELSE robot_quota_store.used END) < robot_quota_store.quota`),
+      )
+      .returning("store_id")
+      .execute();
+    if (branch.length === 0) throw new StoreFull();
     // The refund goes back to the period this charge was counted in, whatever month it is by then or by the caller's clock.
     await trx.updateTable("wa_order_messages").set({ ai_charged_period: used.rows[0].period_start as never }).where("id", "=", messageId).execute();
     return "charged";
@@ -70,7 +102,7 @@ export async function chargeAiReply(db: Db, merchantId: string, messageId: strin
 }
 
 /** Gives back the charge of a message whose model call failed. Once: a message not charged gives nothing back. */
-export async function refundAiReply(db: Db, merchantId: string, messageId: string, now: Date): Promise<boolean> {
+export async function refundAiReply(db: Db, merchantId: string, storeId: string, messageId: string, now: Date): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
     // The row is locked first: RETURNING would show the cleared value, and the period is what the refund needs.
     const charged = await sql<{ period: string | null }>`
@@ -81,6 +113,16 @@ export async function refundAiReply(db: Db, merchantId: string, messageId: strin
     // A quota row that has moved on to a later month no longer holds this charge: nothing to give back.
     const period = unmarked.rows[0].period;
     if (period) await sql`UPDATE wa_ai_quota SET used = used - 1, updated_at = ${now} WHERE merchant_id = ${merchantId} AND period_start = ${period}::date AND used > 0`.execute(trx);
+    if (period) {
+      await trx
+        .updateTable("robot_quota_store")
+        .set({ used: sql`used - 1`, updated_at: now })
+        .where("merchant_id", "=", merchantId)
+        .where("store_id", "=", storeId)
+        .where("channel", "=", "wa")
+        .where(sql<boolean>`period_start = ${period}::date AND used > 0`)
+        .execute();
+    }
     return true;
   });
 }

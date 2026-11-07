@@ -5,6 +5,7 @@ import type { ActionState } from "@/components/admin/action-state";
 import type { StudioAction } from "@/lib/telemetry/events";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
+import { parseCap, requestMoreQuota, saveStoreQuotas } from "@/server/robot/quota";
 import { RobotSettingsError, saveCharacter, saveOfferRules, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireWaOrderWrite } from "./access";
@@ -39,4 +40,23 @@ export async function saveOfferRulesAction(slug: string, _prev: ActionState, for
 export async function saveWebAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const ids = new Set(formData.getAll("store").filter((v): v is string => typeof v === "string" && isUuid(v)));
   return run("robot_web_saved", slug, "/web", ({ access }) => saveWebSwitches(getDb(), access.merchantId, ids));
+}
+
+export async function saveStoreQuotasAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const caps = new Map<string, number | null>();
+  for (const [key, value] of formData.entries()) {
+    const id = key.startsWith("cap-") ? key.slice(4) : "";
+    if (!isUuid(id)) continue;
+    try {
+      caps.set(id, parseCap(value));
+    } catch (error) {
+      if (error instanceof RobotSettingsError) return { error: error.message, field: key };
+      throw error;
+    }
+  }
+  return run("robot_quota_saved", slug, "/kuota", ({ access }) => saveStoreQuotas(getDb(), access.merchantId, caps));
+}
+
+export async function requestMoreQuotaAction(slug: string): Promise<ActionState> {
+  return run("robot_quota_requested", slug, "/kuota", ({ access }) => requestMoreQuota(getDb(), access.merchantId));
 }

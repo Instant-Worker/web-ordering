@@ -791,6 +791,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     beforeEach(async () => {
       await db.deleteFrom("wa_ai_quota_events").execute();
       await db.deleteFrom("wa_ai_quota").execute();
+      await db.deleteFrom("robot_quota_store").execute();
       await db.updateTable("wa_order_settings").set({ ai_enabled: true }).where("merchant_id", "=", MERCHANT).execute();
       await db.deleteFrom("wa_staff_contacts").where("merchant_id", "=", MERCHANT).execute();
       await db.deleteFrom("owner_summary_recipients").where("merchant_id", "=", MERCHANT).execute();
@@ -799,22 +800,76 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("charges one message once, gives it back once, and does not charge a message read again", async () => {
       const id = await message();
       const now = new Date(clock);
-      expect(await chargeAiReply(db, MERCHANT, id, now)).toBe("charged");
-      expect(await chargeAiReply(db, MERCHANT, id, now)).toBe("already");
+      expect(await chargeAiReply(db, MERCHANT, STORE, id, now)).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, id, now)).toBe("already");
       expect((await quotaRow())?.used).toBe(1);
-      expect(await refundAiReply(db, MERCHANT, id, now)).toBe(true);
-      expect(await refundAiReply(db, MERCHANT, id, now)).toBe(false);
+      expect(await refundAiReply(db, MERCHANT, STORE, id, now)).toBe(true);
+      expect(await refundAiReply(db, MERCHANT, STORE, id, now)).toBe(false);
       expect((await quotaRow())?.used).toBe(0);
       expect((await quotaRow())?.quota).toBe(5000);
     });
 
+    describe("a cap of its own for a branch (ROB-01c)", () => {
+      const branchRow = () => db.selectFrom("robot_quota_store").selectAll().where("merchant_id", "=", MERCHANT).where("store_id", "=", STORE).executeTakeFirst();
+      it("counts the branch while it has no cap, and gives the count back with the charge", async () => {
+        const id = await message();
+        expect(await chargeAiReply(db, MERCHANT, STORE, id, new Date(clock))).toBe("charged");
+        expect(await branchRow()).toMatchObject({ used: 1, quota: null });
+        expect(await refundAiReply(db, MERCHANT, STORE, id, new Date(clock))).toBe(true);
+        expect((await branchRow())?.used).toBe(0);
+      });
+
+      it("stops at the cap without touching the merchant total or the message mark", async () => {
+        await db.insertInto("robot_quota_store").values({ merchant_id: MERCHANT, store_id: STORE, channel: "wa", period_start: "2026-11-01" as never, quota: 2, used: 0 }).execute();
+        const [a, b, c] = [await message(), await message(), await message()];
+        expect(await chargeAiReply(db, MERCHANT, STORE, a, new Date(clock))).toBe("charged");
+        expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date(clock))).toBe("charged");
+        expect(await chargeAiReply(db, MERCHANT, STORE, c, new Date(clock))).toBe("exhausted");
+        expect((await quotaRow())?.used).toBe(2);
+        expect((await branchRow())?.used).toBe(2);
+        expect((await db.selectFrom("wa_order_messages").select("ai_charged_at").where("id", "=", c).executeTakeFirstOrThrow()).ai_charged_at).toBeNull();
+        // Give the cap room and the same message goes through: nothing was left half done.
+        await db.updateTable("robot_quota_store").set({ quota: 3 }).where("store_id", "=", STORE).execute();
+        expect(await chargeAiReply(db, MERCHANT, STORE, c, new Date(clock))).toBe("charged");
+      });
+
+      it("lets twenty messages at the same time pass a cap of three only three times", async () => {
+        await db.insertInto("robot_quota_store").values({ merchant_id: MERCHANT, store_id: STORE, channel: "wa", period_start: "2026-11-01" as never, quota: 3, used: 0 }).execute();
+        const ids: string[] = [];
+        for (let i = 0; i < 20; i++) ids.push(await message());
+        const results = await Promise.all(ids.map((id) => chargeAiReply(db, MERCHANT, STORE, id, new Date(clock))));
+        expect(results.filter((r) => r === "charged")).toHaveLength(3);
+        expect((await quotaRow())?.used).toBe(3);
+        expect((await branchRow())?.used).toBe(3);
+      });
+
+      it("never moves the month of a branch back when a worker's clock is behind", async () => {
+        const [a, b] = [await message(), await message()];
+        await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-12-01T00:00:30+07:00"));
+        await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-11-30T23:59:30+07:00"));
+        expect(String((await branchRow())?.period_start)).toContain("Dec");
+        expect((await branchRow())?.used).toBe(2);
+      });
+
+      it("starts a new month at one, and a cap of zero stops the first reply of it", async () => {
+        const a = await message();
+        await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-11-30T10:00:00+07:00"));
+        await db.updateTable("robot_quota_store").set({ quota: 0 }).where("store_id", "=", STORE).execute();
+        const b = await message();
+        expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-12-01T10:00:00+07:00"))).toBe("exhausted");
+        await db.updateTable("robot_quota_store").set({ quota: 5 }).where("store_id", "=", STORE).execute();
+        expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-12-01T10:00:00+07:00"))).toBe("charged");
+        expect(await branchRow()).toMatchObject({ used: 1 });
+      });
+    });
+
     it("gives one success to twenty messages at the same time on the last unit", async () => {
       const first = await message();
-      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await chargeAiReply(db, MERCHANT, STORE, first, new Date(clock));
       await db.updateTable("wa_ai_quota").set({ quota: 5, used: 4 }).where("merchant_id", "=", MERCHANT).execute();
       const ids: string[] = [];
       for (let i = 0; i < 20; i++) ids.push(await message());
-      const results = await Promise.all(ids.map((id) => chargeAiReply(db, MERCHANT, id, new Date(clock))));
+      const results = await Promise.all(ids.map((id) => chargeAiReply(db, MERCHANT, STORE, id, new Date(clock))));
       expect(results.filter((r) => r === "charged")).toHaveLength(1);
       expect(results.filter((r) => r === "exhausted")).toHaveLength(19);
       expect((await quotaRow())?.used).toBe(5);
@@ -827,10 +882,10 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("starts a new month at midnight in Jakarta, with nothing carried over", async () => {
       const a = await message();
       const b = await message();
-      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-11-30T16:59:59Z"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-11-30T16:59:59Z"))).toBe("charged");
       expect(String((await quotaRow())?.period_start)).toContain("Nov");
       await db.updateTable("wa_ai_quota").set({ used: 4000, warned_at: new Date("2026-11-20T00:00:00Z") }).where("merchant_id", "=", MERCHANT).execute();
-      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-11-30T17:00:00Z"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-11-30T17:00:00Z"))).toBe("charged");
       const row = await quotaRow();
       expect(String(row?.period_start)).toContain("Dec");
       expect(row).toMatchObject({ used: 1, warned_at: null });
@@ -840,9 +895,9 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("charges a message even when the quota row is already in a later month than the caller's clock", async () => {
       const a = await message();
       const b = await message();
-      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
       // A second worker whose clock is a minute behind the first: the row is in December, its "now" is November.
-      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-11-30T23:59:30+07:00"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-11-30T23:59:30+07:00"))).toBe("charged");
       expect(await quotaRow()).toMatchObject({ used: 2 });
     });
 
@@ -850,21 +905,21 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
       const a = await message();
       const b = await message();
       // No one else charged after midnight: the November count goes back down.
-      expect(await chargeAiReply(db, MERCHANT, a, new Date("2026-11-30T23:59:00+07:00"))).toBe("charged");
-      expect(await refundAiReply(db, MERCHANT, a, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
+      expect(await chargeAiReply(db, MERCHANT, STORE, a, new Date("2026-11-30T23:59:00+07:00"))).toBe("charged");
+      expect(await refundAiReply(db, MERCHANT, STORE, a, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
       expect(await quotaRow()).toMatchObject({ used: 0 });
       // Someone charged in December first: the December count must not lose a reply that was November's.
       const c = await message();
-      expect(await chargeAiReply(db, MERCHANT, c, new Date("2026-11-30T23:59:10+07:00"))).toBe("charged");
-      expect(await chargeAiReply(db, MERCHANT, b, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
-      expect(await refundAiReply(db, MERCHANT, c, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
+      expect(await chargeAiReply(db, MERCHANT, STORE, c, new Date("2026-11-30T23:59:10+07:00"))).toBe("charged");
+      expect(await chargeAiReply(db, MERCHANT, STORE, b, new Date("2026-12-01T00:00:30+07:00"))).toBe("charged");
+      expect(await refundAiReply(db, MERCHANT, STORE, c, new Date("2026-12-01T00:01:00+07:00"))).toBe(true);
       expect(await quotaRow()).toMatchObject({ used: 1 });
     });
 
     it("opens the 80 percent notice again when sending it fails", async () => {
       await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: OWNER, status: "active" }).execute();
       const first = await message();
-      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await chargeAiReply(db, MERCHANT, STORE, first, new Date(clock));
       await db.updateTable("wa_ai_quota").set({ quota: 10, used: 7 }).where("merchant_id", "=", MERCHANT).execute();
       const number = peer();
       await ready(number);
@@ -881,7 +936,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
 
     it("gives the 80 percent notice to one caller, and again after a new month or an admin reset", async () => {
       const id = await message();
-      await chargeAiReply(db, MERCHANT, id, new Date(clock));
+      await chargeAiReply(db, MERCHANT, STORE, id, new Date(clock));
       await db.updateTable("wa_ai_quota").set({ quota: 10, used: 7 }).where("merchant_id", "=", MERCHANT).execute();
       expect(await claimQuotaWarning(db, MERCHANT, new Date(clock))).toBeNull();
       await db.updateTable("wa_ai_quota").set({ used: 8 }).where("merchant_id", "=", MERCHANT).execute();
@@ -1020,7 +1075,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("sends free text to staff once, with the unavailable text, when the quota is used up", async () => {
       await db.insertInto("wa_staff_contacts").values({ merchant_id: MERCHANT, store_id: STORE, phone: STAFF }).execute();
       const first = await message();
-      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await chargeAiReply(db, MERCHANT, STORE, first, new Date(clock));
       await db.updateTable("wa_ai_quota").set({ used: 5000 }).where("merchant_id", "=", MERCHANT).execute();
       const number = peer();
       await ready(number);
@@ -1055,7 +1110,7 @@ describe.skipIf(!testDatabaseUrl)("Order by WhatsApp: the conversation against P
     it("tells the people who get the daily summary once when 80 percent is used", async () => {
       await db.insertInto("owner_summary_recipients").values({ merchant_id: MERCHANT, name: "Bu Rina", phone: OWNER, status: "active" }).execute();
       const first = await message();
-      await chargeAiReply(db, MERCHANT, first, new Date(clock));
+      await chargeAiReply(db, MERCHANT, STORE, first, new Date(clock));
       await db.updateTable("wa_ai_quota").set({ quota: 10, used: 6 }).where("merchant_id", "=", MERCHANT).execute();
       const number = peer();
       await ready(number);

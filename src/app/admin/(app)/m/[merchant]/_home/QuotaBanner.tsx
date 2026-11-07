@@ -15,7 +15,7 @@ export async function QuotaBanner({ slug, access }: { slug: string; access: Merc
   if (!banner) return null;
   return (
     <p className="quota-banner crm-rise" role="status">
-      <strong>{banner.title}.</strong> {banner.text} <Link href={`/admin/m/${slug}/kak-servi`}>Lihat kuota</Link>
+      <strong>{banner.title}.</strong> {banner.text} <Link href={`/admin/m/${slug}/kak-servi/kuota`}>Lihat kuota</Link>
     </p>
   );
 }
