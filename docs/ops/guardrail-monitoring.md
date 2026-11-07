@@ -26,7 +26,7 @@ CREATE TABLE guardrail_log (
 );
 
 CREATE INDEX idx_guardrail_log_created ON guardrail_log(created_at DESC);
-CREATE INDEX idx_guardrail_log_category ON guardrail_log(category, layer);
+CREATE INDEX idx_guardrail_log_category ON guardrail_log(category, created_at);
 ```
 
 ## Usage
@@ -48,9 +48,9 @@ Output:
 
 ### Alert Thresholds (from docs/qa/guardrail-analysis-edge-cases.md)
 
-#### 1. Lonjakan Kategori Gap >50%
+#### 1. Lonjakan Kategori Gap (dua kali lipat)
 
-Jika kategori gap (complaint, sensitive_advice, off_topic, restricted_topic) naik >50% minggu ini vs minggu lalu:
+Jika kategori gap (complaint, sensitive_advice, off_topic, restricted_topic) naik dua kali lipat atau lebih (dan minimal 10 pesan) minggu ini vs minggu lalu. Sumber ambang: PRD G6 (`docs/prd/kak-servi-guardrail.md`), asumsi:
 
 **Action:**
 1. Review sample pesan (dari merchant dashboard atau log redacted)
@@ -95,7 +95,7 @@ Top Categories:
 
 Gap Spike: ✓ semua
 
-Model Quota: 3200 / 10000 (32% used)
+Model Quota: 1600 / 5000 (32% used)
 ```
 
 **Artinya:** G1 tangkap 85%, model quota aman, tidak ada lonjakan.
@@ -118,22 +118,13 @@ Top Categories:
 Gap Spike:
   complaint | 300 | 50 | 25.0% | 5.0% | ⚠️  SPIKE
 
-Model Quota: 8500 / 10000 (85% used)  ← Hampir habis
+Model Quota: 4250 / 5000 (85% used)  ← Hampir habis
 ```
 
 **Action:**
 1. Pattern COMPLAINT sudah ada di PR #1033 → merge segera
 2. Review false positive complaint ("komplain rasa" vs "refund")
 3. Naikkan quota atau tambah pattern lain
-
-## Automation (Future - P3)
-
-P3 akan tambahkan:
-- Cron job run query setiap hari
-- Slack/Discord alert jika threshold trigger
-- Dashboard UI di `/admin/guardrail-stats`
-
-Untuk sekarang: manual review 1x/minggu.
 
 ## Related
 
@@ -143,10 +134,9 @@ Untuk sekarang: manual review 1x/minggu.
 
 ## Automation (Future - P3)
 
-P3 (PR coming) akan tambahkan:
-- Script TypeScript: run query otomatis, parse, check threshold
-- Discord webhook alert jika lonjakan >50% atau quota >80%
-- Cron setup: systemd timer / crontab / Heroku Scheduler
-- npm script: `npm run guardrail:alert` dan `guardrail:alert:dry`
+P3 (#1046) menambah:
+- Script TypeScript: jalankan query otomatis, parse, cek ambang
+- Discord webhook alert jika lonjakan 2x atau quota >80%
+- Cron: systemd timer atau crontab (jalankan dari root repo)
 
-Untuk sekarang: manual review 1x/minggu dengan query SQL.
+Sampai itu masuk: tinjau manual 1x/minggu dengan query SQL.

@@ -10,7 +10,7 @@ PR #1033 menambah 3 pattern G1 (COMPLAINT, MEDICAL_ADVICE, CREATIVE_REQUEST). Ta
 ## Research
 
 Dari `docs/qa/guardrail-analysis-edge-cases.md` baris 367-370:
-- Alert: lonjakan kategori gap >50% minggu ini vs minggu lalu → review
+- Alert: lonjakan kategori gap 2x minggu ini vs minggu lalu → review
 - Alert: model quota habis sebelum akhir bulan → tambah filter G1
 
 ## Principles that apply
@@ -48,7 +48,7 @@ psql $DATABASE_URL -f scripts/guardrail-alert.sql
 
 ## Rollout
 
-Tanpa migrasi. Tabel `guardrail_log` sudah ada (ROB-09d). Query langsung jalan.
+Tanpa migrasi. Tabel `guardrail_log` belum ada di main (ROB-09d belum masuk); query baru bisa jalan setelah itu.
 
 ## Plan review
 
