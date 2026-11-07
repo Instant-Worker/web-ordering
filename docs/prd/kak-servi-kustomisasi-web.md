@@ -77,7 +77,7 @@ Belum dibuat; saya tidak punya akses menulis ke Figcraft dari sesi ini. Tiga fra
 1. Setujui pola C sebagai arah ROB-03b? (Rekomendasi: ya.)
 2. Item dengan lebih dari 3 tingkat: tampilkan di Kak Servi, atau arahkan «Buka menu lengkap»? (Rekomendasi: arahkan, sampai ada data pemakaian.)
 3. «Mode berpandu» (satu grup per layar sejak tingkat 1, memakai komponen langkah yang sudah ada) untuk item dengan tiga grup wajib atau lebih: diuji A/B di Nostro dengan C polos? (Rekomendasi: ya, hanya bila wawancara Pak Hadi menunjukkan kebingungan.)
-4. Siapa mewawancarai 5 tamu dan 3 staf Nostro (panduan di `persona-wawancara.md`), dan boleh ditambah 3 pertanyaan khusus pilihan wajib (bagian 8)?
+4. Paket wawancara 5 tamu dan 3 staf Nostro (panduan di `persona-wawancara.md`) dibatalkan owner 7 Nov 2026; keputusan diambil dari benchmark. Tiga pertanyaan khusus pilihan wajib (bagian 8) ikut tidak ditanyakan.
 
 ## 8. Cara mengukur sungguhan (setelah disetujui dan dibangun)
 
@@ -93,6 +93,6 @@ ROB-03 (#982) bisa merge dengan lembar bawaan sebagai keadaannya sekarang karena
 
 Dikerjakan, dengan tes: butir 1 (kartu «mulai dari» hanya bila harga memang bisa naik, «Perlu pilihan dulu» per kartu), butir 2 (ringkasan di chat dengan «Ubah», juga setelah mengubah), butir 6 («Tambah satu lagi dengan pilihan lain»), butir 7 (Escape menutup satu lapisan: langkah dulu, lalu lembar; tes di `tests/item-sheet-customization-v2-dom.test.ts`), butir 4 (tanda «Pilihan cabang», hanya di lembar yang dibuka dari chat; kata «toko» tidak dipakai di teks tamu, #428), dan pertanyaan 2 (item lebih dalam dari tiga tingkat menampilkan «Pilih di menu», yang menutup chat dan membuka lembar di menu). Event `order.kak_servi_sheet` (dibuka, ditutup tanpa menambah, ditambah, dengan jumlah tingkat) untuk bagian 8.
 
-Butir 3 tidak perlu kode (bagian 5). Butir 5 menunggu route model (ROB-02). «Mode berpandu» (pertanyaan 3) tidak dikerjakan sampai wawancara menunjukkan kebingungan. Pertanyaan 4 (siapa mewawancarai) tetap terbuka.
+Butir 3 tidak perlu kode (bagian 5). Butir 5 menunggu route model (ROB-02). «Mode berpandu» (pertanyaan 3) tidak dikerjakan sampai data pemakaian setelah rilis menunjukkan kebingungan. Pertanyaan 4 (siapa mewawancarai) tidak dijalankan (owner, 7 Nov 2026).
 
 Batas: dicek lewat tes DOM, belum diamati pada tamu atau di perangkat; kartu «mulai dari» menjumlahkan hanya grup wajib tingkat 1 (batas bawah, bukan penawaran harga).
