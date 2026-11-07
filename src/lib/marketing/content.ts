@@ -125,24 +125,24 @@ const productsId: Record<ProductSlug, ProductCopy> = {
     status: "available",
     heroTitle: "Tamu memesan dari meja tanpa menunggu pelayan.",
     heroBody:
-      "Tamu memindai ServQR di meja atau di kasir, lalu memesan dari ponsel mereka. Tidak perlu unduh aplikasi dan tidak perlu akun. Menu tampil dengan brand restoran Anda.",
+      "Tamu memindai QR di meja, lalu memesan dari ponselnya. Tanpa aplikasi dan tanpa akun. Menu tampil dengan brand restoran Anda.",
     salesTitle: "Dari mana tambahan penjualannya",
     sales: [
       {
         title: "Pesanan masuk saat jam ramai",
-        body: "Tamu tidak perlu menunggu pelayan datang membawa menu. Mereka bisa pesan begitu duduk, dan bisa pesan lagi kapan saja dari meja yang sama.",
+        body: "Tamu memesan begitu duduk dan bisa memesan lagi dari meja yang sama.",
       },
       {
         title: "Rekomendasi di bagian atas menu",
-        body: "Anda memilih menu yang ingin ditonjolkan di Servana Studio. Menu itu tampil pertama, dengan foto besar dan tombol tambah satu ketuk.",
+        body: "Menu pilihan Anda tampil pertama, dengan foto besar dan tombol tambah.",
       },
       {
         title: "Saran di keranjang",
-        body: "Sebelum membayar, keranjang menampilkan menu yang cocok ditambah, seperti minuman untuk makanan yang sudah dipilih.",
+        body: "Keranjang menawarkan menu yang cocok, misalnya minuman untuk makanan yang dipilih.",
       },
       {
         title: "Pilihan tambahan dengan harga yang jelas",
-        body: "Ukuran, topping, dan level pedas tampil dengan harganya. Tamu melihat totalnya sebelum menambah ke keranjang.",
+        body: "Ukuran, topping, dan level pedas tampil dengan harganya.",
       },
     ],
     featuresTitle: "Yang ada di Servana Order",
@@ -193,22 +193,22 @@ const productsId: Record<ProductSlug, ProductCopy> = {
     name: "Servana Counter",
     tagline: "Aplikasi kasir Android dengan printer",
     status: "available",
-    heroTitle: "Kasir menerima pesanan dari QR, kiosk, dan meja kasir di satu layar.",
+    heroTitle: "Kasir menerima pesanan dari QR dan meja kasir di satu layar.",
     heroBody:
-      "Servana Counter berjalan di tablet atau perangkat kasir Android. Pesanan baru dari tamu langsung muncul, tiket dapur tercetak, dan kasir tetap bisa mencatat pesanan sendiri.",
+      "Counter berjalan di tablet atau perangkat kasir Android. Pesanan tamu muncul, tiket dapur tercetak, dan kasir tetap bisa mencatat pesanan sendiri.",
     salesTitle: "Dari mana tambahan penjualannya",
     sales: [
       {
         title: "Tidak ada pesanan yang terlewat",
-        body: "Pesanan dari QR muncul di Counter begitu dibuat, dan tiket dapur tercetak tanpa menunggu kasir menekan tombol.",
+        body: "Pesanan dari QR muncul di Counter dan tiket dapur tercetak otomatis.",
       },
       {
         title: "Meja cepat kosong untuk tamu berikutnya",
-        body: "Kasir melihat meja mana yang terbuka, menutup tagihan, dan mencetak QR meja baru dari layar yang sama.",
+        body: "Kasir melihat meja yang terbuka, menutup tagihan, dan mencetak QR meja dari layar yang sama.",
       },
       {
         title: "Poin untuk pesanan di kasir juga",
-        body: "Kasir bisa mencatat nomor ponsel tamu saat bayar, sehingga pesanan di kasir tetap masuk ke CRM.",
+        body: "Kasir mencatat nomor ponsel tamu saat bayar, jadi pesanan di kasir masuk ke CRM.",
       },
     ],
     featuresTitle: "Yang ada di Servana Counter",
@@ -227,14 +227,14 @@ const productsId: Record<ProductSlug, ProductCopy> = {
     name: "Servana Studio",
     tagline: "Menu, toko, brand, dan staf dalam satu tempat",
     status: "available",
-    heroTitle: "Ubah menu sekali, berlaku di QR, kiosk, dan kasir.",
+    heroTitle: "Ubah menu sekali, berlaku di QR dan kasir.",
     heroBody:
-      "Servana Studio adalah tempat pemilik dan admin restoran mengatur menu, harga, jam buka, cara bayar, brand, staf, dan perangkat untuk setiap toko.",
+      "Pemilik dan admin mengatur menu, harga, jam buka, cara bayar, brand, staf, dan perangkat tiap toko.",
     salesTitle: "Dari mana tambahan penjualannya",
     sales: [
       {
         title: "Menu baru tayang hari ini",
-        body: "Unggah foto atau PDF menu lama, AI membacanya menjadi draf menu, lalu Anda memeriksa dan menerbitkannya.",
+        body: "Unggah foto atau PDF menu lama. AI membuat drafnya, Anda memeriksa lalu menerbitkan.",
       },
       {
         title: "Menu yang ingin dijual ada di depan",
@@ -250,7 +250,7 @@ const productsId: Record<ProductSlug, ProductCopy> = {
       { title: "Menu per toko", body: "Kategori, menu, harga, foto, dan ketersediaan diatur untuk setiap toko." },
       { title: "Pilihan tambahan bertingkat", body: "Ukuran, topping, dan pilihan di dalam pilihan, dengan aturan wajib, minimal, dan maksimal." },
       { title: "Impor menu dengan AI", body: "Foto atau PDF menu dibaca menjadi draf yang Anda periksa sebelum terbit." },
-      { title: "Brand restoran", body: "Warna, logo, nama, font, dan media sosial tampil di menu tamu, kiosk, dan struk." },
+      { title: "Brand restoran", body: "Warna, logo, nama, font, dan media sosial tampil di menu tamu dan struk." },
       { title: "Pengaturan toko", body: "Jam buka, cara pesan, cara bayar, batas waktu bayar, pajak, dan biaya layanan beserta urutan hitungnya." },
       { title: "QR meja", body: "Buat dan cetak QR untuk setiap meja." },
       { title: "Staf dan peran", body: "Undang staf dengan email. Setiap peran hanya melihat yang perlu." },
@@ -264,7 +264,7 @@ const productsId: Record<ProductSlug, ProductCopy> = {
     status: "available",
     heroTitle: "Tamu yang sudah datang sekali diajak kembali.",
     heroBody:
-      "Servana CRM mengenali tamu dari nomor ponselnya di setiap pesanan, dari QR maupun kasir. Anda mengatur poin, tier, dan voucher, lalu mengirim pesan ke kelompok tamu yang tepat.",
+      "CRM mengenali tamu dari nomor ponselnya di setiap pesanan, dari QR maupun kasir. Anda mengatur poin, tier, dan voucher, lalu mengirim pesan ke kelompok tamu yang tepat.",
     salesTitle: "Dari mana tambahan penjualannya",
     sales: [
       {
@@ -277,7 +277,7 @@ const productsId: Record<ProductSlug, ProductCopy> = {
       },
       {
         title: "Rekomendasi per tamu",
-        body: "Servana mempelajari pesanan dan menu yang dilihat tamu, lalu menyarankan menu yang kemungkinan mereka pesan.",
+        body: "Aturan yang Anda buat menyarankan menu ke tamu yang cocok.",
       },
     ],
     featuresTitle: "Yang ada di Servana CRM",
@@ -300,7 +300,7 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
     status: "available",
     heroTitle: "Guests order from the table without waiting for a server.",
     heroBody:
-      "Guests scan the ServQR code on the table or at the counter and order from their own phone. No app to download and no account. The menu carries your restaurant's brand.",
+      "Guests scan the QR code on the table and order from their own phone. No app and no account. The menu carries your restaurant's brand.",
     salesTitle: "Where the extra sales come from",
     sales: [
       {
@@ -368,22 +368,22 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
     name: "Servana Counter",
     tagline: "Android cashier app with printing",
     status: "available",
-    heroTitle: "Orders from QR, kiosks and the counter on one screen.",
+    heroTitle: "Orders from QR and the counter on one screen.",
     heroBody:
-      "Servana Counter runs on Android tablets and cashier devices. New guest orders appear straight away, kitchen tickets print, and cashiers can still take orders themselves.",
+      "Counter runs on Android tablets and cashier devices. Guest orders appear, kitchen tickets print, and cashiers can still take orders themselves.",
     salesTitle: "Where the extra sales come from",
     sales: [
       {
         title: "No missed orders",
-        body: "QR orders appear in Counter as soon as they're placed, and kitchen tickets print without anyone pressing a button.",
+        body: "QR orders appear in Counter and kitchen tickets print automatically.",
       },
       {
         title: "Tables free up faster",
-        body: "Cashiers see which tables are open, close the bill and print a new table QR code from the same screen.",
+        body: "Cashiers see open tables, close bills and print table QR codes from the same screen.",
       },
       {
         title: "Points for counter orders too",
-        body: "Cashiers can record the guest's phone number at payment, so counter orders still reach the CRM.",
+        body: "Cashiers record the guest's phone number at payment, so counter orders reach the CRM.",
       },
     ],
     featuresTitle: "What's in Servana Counter",
@@ -402,14 +402,14 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
     name: "Servana Studio",
     tagline: "Menu, stores, brand and staff in one place",
     status: "available",
-    heroTitle: "Change the menu once. It updates on QR, kiosks and the counter.",
+    heroTitle: "Change the menu once. It updates on QR and the counter.",
     heroBody:
-      "Servana Studio is where restaurant owners and admins set the menu, prices, opening hours, payment options, brand, staff and devices for each store.",
+      "Owners and admins set the menu, prices, opening hours, payment options, brand, staff and devices for each store.",
     salesTitle: "Where the extra sales come from",
     sales: [
       {
         title: "A new menu live today",
-        body: "Upload photos or a PDF of your current menu. AI reads it into a draft, and you check it before publishing.",
+        body: "Upload photos or a PDF of your menu. AI makes a draft, you check it and publish.",
       },
       {
         title: "The dishes you want to sell up front",
@@ -425,7 +425,7 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
       { title: "A menu per store", body: "Categories, dishes, prices, photos and availability are set for each store." },
       { title: "Multi-level customizations", body: "Sizes, toppings and options within options, with required, minimum and maximum rules." },
       { title: "AI menu import", body: "Menu photos or PDFs become a draft you check before it goes live." },
-      { title: "Your brand", body: "Colours, logo, name, font and social links show on the guest menu, kiosks and receipts." },
+      { title: "Your brand", body: "Colours, logo, name, font and social links show on the guest menu and receipts." },
       { title: "Store settings", body: "Opening hours, ordering modes, payment options, payment time limit, tax and service charge, and the order they're calculated in." },
       { title: "Table QR codes", body: "Create and print a QR code for every table." },
       { title: "Staff and roles", body: "Invite staff by email. Each role sees only what it needs." },
@@ -439,7 +439,7 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
     status: "available",
     heroTitle: "Bring back guests who came once.",
     heroBody:
-      "Servana CRM recognises guests by phone number on every order, from QR or the counter. You set points, tiers and vouchers, then message the right group of guests.",
+      "CRM recognises guests by phone number on every order, from QR or the counter. You set points, tiers and vouchers, then message the right group of guests.",
     salesTitle: "Where the extra sales come from",
     sales: [
       {
@@ -452,7 +452,7 @@ const productsEn: Record<ProductSlug, ProductCopy> = {
       },
       {
         title: "Recommendations per guest",
-        body: "Servana learns from each guest's orders and the dishes they look at, then suggests dishes they're likely to order.",
+        body: "Rules you set suggest dishes to the guests they fit.",
       },
     ],
     featuresTitle: "What's in Servana CRM",
@@ -549,7 +549,7 @@ const siteId = {
     ],
     compareEyebrow: "Dibandingkan dengan yang lain",
     compareTitle: "Servana dibanding alat yang biasa dipakai restoran",
-    compareBody: "Kami membandingkan jenis alat, bukan merek. \"Tergantung produk\" berarti sebagian punya, sebagian tidak.",
+    compareBody: "Kami membandingkan jenis alat, bukan merek. \"Tergantung produk\" berarti sebagian punya, sebagian tidak. Tanyakan ke penyedianya sebelum memilih.",
     compareFeature: "Fitur",
     compareColumns: ["Servana", "Aplikasi kasir umum", "Aplikasi QR order saja"],
     compareLegend: { yes: "Ada", depends: "Tergantung produk", no: "Biasanya tidak ada", soon: "Segera" },
@@ -630,7 +630,7 @@ const siteId = {
     metaDescription: "Payment gateway, printer, dan kanal pesan yang terhubung dengan Servana.",
     eyebrow: "Integrasi",
     title: "Terhubung dengan pembayaran, printer, dan pesan Anda",
-    body: "Servana memakai adaptor untuk setiap sistem luar, jadi restoran memakai penyedia pembayaran, printer, dan pesan yang tersedia di halaman ini. Setiap restoran memakai akunnya sendiri.",
+    body: "Restoran memakai akun payment gateway, printer, dan kanal pesan miliknya sendiri. Yang berlabel Segera belum bisa dipakai.",
     categories: {
       payment: "Payment gateway",
       printer: "Printer",
@@ -760,7 +760,7 @@ const siteEn: SiteCopy = {
     ],
     compareEyebrow: "Compared with the rest",
     compareTitle: "Servana next to the tools restaurants usually use",
-    compareBody: "We compare kinds of tools, not brands. \"Depends on the product\" means some have it and some don't.",
+    compareBody: "We compare kinds of tools, not brands. \"Depends on the product\" means some have it and some don't. Ask the provider before you choose.",
     compareFeature: "Feature",
     compareColumns: ["Servana", "General POS app", "QR ordering app only"],
     compareLegend: { yes: "Yes", depends: "Depends on the product", no: "Usually not", soon: "Planned" },
@@ -841,7 +841,7 @@ const siteEn: SiteCopy = {
     metaDescription: "The payment gateways, printers and messaging channels Servana connects to.",
     eyebrow: "Integrations",
     title: "Connected to your payments, printers and messaging",
-    body: "Servana uses an adapter for each outside system, so restaurants use the payment, printer and messaging providers listed on this page. Every restaurant uses its own accounts.",
+    body: "Restaurants use their own payment gateway account, printers and messaging channels. Anything marked Coming soon cannot be used yet.",
     categories: {
       payment: "Payment gateways",
       printer: "Printers",

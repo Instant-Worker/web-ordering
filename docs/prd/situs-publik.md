@@ -71,6 +71,23 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 
 **Pemilik.** Engineering, PM ordering.
 
+### SITE-05. Audit anti-slop halaman produk dan integrasi (#965)
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Lanjutan SITE-04; PR menutup #965 |
+| Progres kode | Selesai | `src/lib/marketing/content.ts` |
+| Unit test | Selesai | `tests/marketing-site.test.ts` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | N/A | Hanya teks |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Selesai | Berkas ini |
+
+**Keputusan produk.** Halaman produk tidak lagi menyebut kiosk sebagai kanal yang jalan; hero dan kartu dipangkas; kalimat "tanyakan ke penyedianya" kembali di perbandingan.
+
+**Pemilik.** Engineering.
+
 ## Riwayat
 
 | Tanggal | Perubahan | Oleh |
@@ -78,3 +95,4 @@ Situs publik sudah ada sejak 27 Sep 2026 (PR #48, #52). SITE-02 memperbaikinya, 
 | 6 Nov | SITE-02 dibuat | Claude |
 | 6 Nov | SITE-02 merged; SITE-03 dibuat | Claude |
 | 7 Nov | SITE-04 dibuat | Claude |
+| 7 Nov | SITE-05 dibuat | Claude |
