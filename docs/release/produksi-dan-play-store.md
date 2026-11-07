@@ -21,7 +21,7 @@ Status per 6 Nov 2026, dari kode di main. **Ada** = terbukti di repo. **Perlu** 
 | --- | --- |
 | `applicationId` `id.servana.counter`, `targetSdk` 36, `compileSdk` 36, versi 0.1.0 | Ada |
 | Build rilis: minify aktif, `SERVER_URL` wajib | Ada |
-| Penandatanganan rilis (upload key + Play App Signing) dan keluaran AAB | Perlu, `release` belum punya `signingConfig` |
+| Penandatanganan rilis (upload key + Play App Signing) dan keluaran AAB | Kode siap: `release` memakai upload key bila properti `servana.uploadStoreFile` diberikan (android/README.md). Owner membuat keystore dan menyimpannya di luar repo |
 | Akun pengembang Play (jenis organisasi atau pribadi; akun pribadi baru wajib uji tertutup dengan penguji selama beberapa hari sebelum produksi) | Owner |
 | Formulir Data safety: data dikumpulkan = nomor ponsel, nama, email, pesanan, catatan kesalahan, ID perangkat/analitik; dikirim ke penyedia (lihat kebijakan privasi); enkripsi saat transit; jalur hapus = URL hapus akun | Perlu diisi owner dari kebijakan privasi |
 | Deklarasi layanan latar depan jenis `specialUse` (`FOREGROUND_SERVICE_SPECIAL_USE`) dengan penjelasan: menjaga koneksi pesanan masuk | Perlu |

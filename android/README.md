@@ -17,6 +17,14 @@ cd android
 
 Prefer `localhost` with `adb reverse` for a local server: the page is then a secure context, like the HTTPS server in production. Over plain HTTP to any other host (`10.0.2.2`, a LAN address) browser features such as `crypto.randomUUID` are missing; Counter works around the ones it uses, but a secure context is what it is tested in.
 
+To publish on Google Play, build the bundle signed with the upload key (Play App Signing keeps the app signing key). Keep the keystore and its passwords outside the repo:
+
+```
+./gradlew bundleRelease -Pservana.uploadStoreFile=/path/upload.jks -Pservana.uploadStorePassword=... -Pservana.uploadKeyAlias=... -Pservana.uploadKeyPassword=...
+```
+
+Without these properties the release build is unsigned. Raise `versionCode` in `app/build.gradle.kts` for every upload.
+
 The build stops with instructions when the Epson SDK is missing. To build without Epson support, add `-Pservana.withoutEpson=true`; the app then does not offer the `epson` driver.
 
 ## Epson ePOS SDK

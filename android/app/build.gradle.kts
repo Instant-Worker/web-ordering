@@ -44,6 +44,17 @@ android {
         buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
     }
 
+    // Upload key for Play App Signing. Unset, release builds stay unsigned (local and CI builds).
+    val uploadStore = providers.gradleProperty("servana.uploadStoreFile").orNull
+    if (uploadStore != null) {
+        signingConfigs.create("upload") {
+            storeFile = file(uploadStore)
+            storePassword = providers.gradleProperty("servana.uploadStorePassword").get()
+            keyAlias = providers.gradleProperty("servana.uploadKeyAlias").get()
+            keyPassword = providers.gradleProperty("servana.uploadKeyPassword").get()
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
@@ -51,6 +62,7 @@ android {
         release {
             buildConfigField("String", "SERVER_URL", "\"$serverUrl\"")
             isMinifyEnabled = true
+            signingConfigs.findByName("upload")?.let { signingConfig = it }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }

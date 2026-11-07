@@ -359,7 +359,7 @@ const deleteId: LegalCopy = {
     },
   ],
   contactTitle: "Kirim permintaan hapus",
-  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan hapus. Tambahkan nama restoran dan nomor atau email akun Anda.",
+  contactBody: "Pesan WhatsApp di bawah sudah berisi permintaan hapus. Tambahkan nama restoran dan nomor atau email akun Anda. Bisa juga lewat email ke hello@jamalullail.id.",
   contactCta: "Minta hapus lewat WhatsApp",
   contactMessage: "Halo Servana, saya ingin meminta penghapusan akun dan data saya. Nama restoran: … Nomor atau email akun: …",
 };
@@ -405,7 +405,7 @@ const deleteEn: LegalCopy = {
     },
   ],
   contactTitle: "Send a deletion request",
-  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name and your account number or email.",
+  contactBody: "The WhatsApp message below already holds the request. Add the restaurant name and your account number or email. You can also email hello@jamalullail.id.",
   contactCta: "Request deletion on WhatsApp",
   contactMessage: "Hello Servana, I want to request deletion of my account and data. Restaurant name: … Account number or email: …",
 };
