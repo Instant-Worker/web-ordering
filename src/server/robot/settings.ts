@@ -92,9 +92,9 @@ export interface StoreWeb {
   callStaffEnabled: boolean;
   /**
    * Whether guests at a table can send the call «Panggil staf» makes, from the branch's dine-in channel: "ready", "mode"
-   * (the channel is not QR meja) or "service" («Panggil pelayan» is off). Studio says so, as the switch alone shows nothing.
+   * (the channel is not QR meja), "service" («Panggil pelayan» is off) or "no_channel" (the branch has no dine-in channel). Studio says so, as the switch alone shows nothing.
    */
-  tableCall: "ready" | "mode" | "service";
+  tableCall: "ready" | "mode" | "service" | "no_channel";
 }
 
 /** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is on). */
@@ -119,7 +119,7 @@ export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<
   ]);
   return stores.map((s) => {
     const channel = channels.find((c) => c.store_id === s.id);
-    const tableCall = channel && dineInModeOf(channel.dine_in_mode) !== "table_qr" ? "mode" : channel?.call_waiter_enabled ? "ready" : "service";
+    const tableCall = !channel ? "no_channel" : dineInModeOf(channel.dine_in_mode) !== "table_qr" ? "mode" : channel.call_waiter_enabled ? "ready" : "service";
     return {
       storeId: s.id,
       storeName: s.name,

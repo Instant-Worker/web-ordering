@@ -39,7 +39,7 @@ export default async function KakServiWebPage({ params }: { params: Promise<{ me
                 </label>
                 {store.callStaffEnabled && store.tableCall !== "ready" && (
                   <p className="admin-muted" role="note">
-                    Tombol belum tampil di meja: {store.tableCall === "mode" ? "pilih «QR di meja» untuk Makan di tempat dan nyalakan «Panggil pelayan»" : "nyalakan «Panggil pelayan»"} di{" "}
+                    Tombol belum tampil di meja: {store.tableCall === "service" ? "nyalakan «Panggil pelayan»" : store.tableCall === "mode" ? "pilih «QR di meja» untuk Makan di tempat dan nyalakan «Panggil pelayan»" : "nyalakan Makan di tempat dengan «QR di meja» dan «Panggil pelayan»"} di{" "}
                     <Link href={`/admin/m/${slug}/stores/${store.storeId}#channel`}>Cabang {store.storeName} &gt; Cara pesan</Link>.
                   </p>
                 )}

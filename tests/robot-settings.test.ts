@@ -87,8 +87,8 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
         .onConflict((oc) => oc.columns(["store_id", "channel"]).doUpdateSet(values))
         .execute();
     const call = async () => Object.fromEntries((await listStoreWeb(db, a.merchantId)).map((s) => [s.storeId, s.tableCall]));
-    // No dine-in channel row: the service is not on.
-    expect(await call()).toEqual({ [s1!]: "service", [s2!]: "service" });
+    // No dine-in channel row: the branch does not take dine in yet.
+    expect(await call()).toEqual({ [s1!]: "no_channel", [s2!]: "no_channel" });
     await channel(s1!, { dine_in_mode: "table_qr", call_waiter_enabled: true });
     await channel(s2!, { dine_in_mode: "counter", call_waiter_enabled: true });
     expect(await call()).toEqual({ [s1!]: "ready", [s2!]: "mode" });

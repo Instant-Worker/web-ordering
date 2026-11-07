@@ -188,10 +188,13 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
             .values({ merchant_id: MERCHANT, store_id: STORE, call_staff_enabled: on })
             .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet({ call_staff_enabled: on }))
             .execute();
-    const read = async (qr: typeof TABLE_1) => ({
-      page: (await loadOrderPage(db, SLUG, qr))?.entry.tableService?.callStaff,
-      live: (await getTableService(db, SLUG, qr, minutes(Math.random() * 1000))).callStaff,
-    });
+    const read = async (qr: typeof TABLE_1 | typeof OTHER_TABLE) => {
+      const slug = qr === OTHER_TABLE ? "kopi-lain" : SLUG;
+      return {
+        page: (await loadOrderPage(db, slug, qr))?.entry.tableService?.callStaff,
+        live: (await getTableService(db, slug, qr, minutes(Math.random() * 1000))).callStaff,
+      };
+    };
     // (service on, switch on or no row) -> shown, from the page and from the live read the chat makes.
     for (const on of [true, null]) {
       await setSwitch(on);
@@ -208,12 +211,13 @@ describe.skipIf(!testDatabaseUrl)("table service requests against PostgreSQL", (
     // Switch on but not a table QR mode: no table service at all.
     await setDineIn({ call_waiter_enabled: true, request_bill_enabled: false, payment_timing: "pay_at_counter", dine_in_mode: "counter" });
     expect((await errorOf(getTableService(db, SLUG, TABLE_1, minutes(3000)))).code).toBe("disabled");
-    // A switch row of another store (or merchant) changes nothing here.
+    // Another merchant's store with its switch off changes nothing here, and its own table reads off.
     await setSwitch(null);
     await setDineIn({ dine_in_mode: "table_qr" });
-    await db.insertInto("robot_store_settings").values({ merchant_id: MERCHANT, store_id: STORE, call_staff_enabled: true }).execute();
-    expect((await read(TABLE_1)).live).toBe(true);
-    await setSwitch(null);
+    await db.insertInto("robot_store_settings").values({ merchant_id: otherMerchant, store_id: otherStore, call_staff_enabled: false }).execute();
+    expect(await read(TABLE_1)).toEqual({ page: true, live: true });
+    expect(await read(OTHER_TABLE)).toEqual({ page: false, live: false });
+    await db.deleteFrom("robot_store_settings").where("store_id", "=", otherStore).execute();
   });
 
   it("refuses a request without a table QR, with an unknown, switched-off or other merchant's QR", async () => {
