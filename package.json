@@ -20,7 +20,9 @@
     "jobs:build": "esbuild scripts/esb-menu-reset.mts --bundle --platform=node --format=esm --target=node24 --external:pg --external:pg-native --alias:server-only=./scripts/server-only-stub.mjs --outfile=jobs/esb-menu-reset.mjs",
     "e2e:prepare": "tsx scripts/e2e-prepare.mts",
     "test:e2e": "playwright test",
-    "test:e2e:live": "playwright test -c playwright.live.config.ts"
+    "test:e2e:live": "playwright test -c playwright.live.config.ts",
+    "guardrail:alert": "tsx --env-file-if-exists=.env.local scripts/guardrail-daily-alert.ts",
+    "guardrail:alert:dry": "tsx --env-file-if-exists=.env.local scripts/guardrail-daily-alert.ts --dry-run"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.128.0",
