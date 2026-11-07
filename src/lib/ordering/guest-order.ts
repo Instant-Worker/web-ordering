@@ -1,5 +1,5 @@
 import type { CartLine, OrderQuote, PaymentChannel, PlacedOrder, ServiceMode } from "@/types/ordering";
-import { acceptedOffers } from "./offer-memory";
+import { acceptedOffers, armAssignmentId } from "./offer-memory";
 import { optionTree } from "./customization";
 
 /*
@@ -143,6 +143,7 @@ export function sendOrder(
       buzzerNumber: input.buzzerNumber?.trim() || undefined,
       formAnswers: input.formAnswers,
       offerImpressionIds: acceptedOffers(merchantSlug),
+      robotArmAssignmentId: armAssignmentId(merchantSlug),
     },
     (json) => json.order as PlacedOrder,
   );

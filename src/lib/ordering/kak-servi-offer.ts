@@ -1,3 +1,5 @@
+import { readArm, writeArm } from "./offer-memory";
+
 /** At most this many offers in one conversation (ADR-107). The server's offer engine uses the same number. */
 export const OFFERS_PER_CONVERSATION = 2;
 
@@ -43,6 +45,25 @@ export interface ServerOffer {
   priceRupiah: number;
   text: string;
   reason: "together" | null;
+}
+
+/**
+ * The guest's arm of the random split (ROB-06a), settled once per tab: the server assigns it from the session and
+ * answers with the arm and the assignment id, which the order carries. Null when the lookup fails.
+ */
+export async function settleArm(merchantSlug: string): Promise<"control" | "core" | "full" | null> {
+  const known = readArm(merchantSlug);
+  if (known) return known.arm;
+  try {
+    const response = await fetch(`/order/${encodeURIComponent(merchantSlug)}/kak-servi/arm`, { method: "POST", cache: "no-store" });
+    if (!response.ok) return null;
+    const body = (await response.json()) as { arm?: unknown; assignmentId?: unknown };
+    const arm = body.arm === "control" || body.arm === "core" || body.arm === "full" ? body.arm : null;
+    if (arm && typeof body.assignmentId === "string") writeArm(merchantSlug, { arm, assignmentId: body.assignmentId });
+    return arm;
+  } catch {
+    return null;
+  }
 }
 
 /** Asks the server for the next offer after an add. Any failure is "no offer": the chat never waits on it. */

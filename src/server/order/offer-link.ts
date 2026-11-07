@@ -30,3 +30,15 @@ export async function linkAcceptedOffers(
     .execute();
   return rows.length;
 }
+
+/**
+ * Stamps the placed order with the guest's arm of Kak Servi's random split (ROB-06a), read from the assignment the
+ * browser carried. An id that is not this merchant's assignment stamps nothing; the order is never refused for it.
+ * Lets the Hasil report compare order value per arm, control included.
+ */
+export async function stampOrderArm(trx: Transaction<DB>, input: { merchantId: string; orderId: string; assignmentId: string | null | undefined }): Promise<void> {
+  if (!input.assignmentId) return;
+  const assignment = await trx.selectFrom("robot_arm_assignment").select("arm").where("merchant_id", "=", input.merchantId).where("id", "=", input.assignmentId).executeTakeFirst();
+  if (!assignment) return;
+  await trx.updateTable("orders").set({ robot_arm: assignment.arm }).where("merchant_id", "=", input.merchantId).where("id", "=", input.orderId).execute();
+}
