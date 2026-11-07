@@ -607,6 +607,8 @@ Gabungkan per tujuan. Tidak ada batas jumlah PR terbuka.
 
 ## 13. Rencana berikutnya
 
+**Keputusan owner 7 Nov 2026 (issue #1060):** prioritas berikutnya setelah Kak Servi adalah peluncuran Nostro lewat jalur bayar di kasir. Payment gateway belum disetujui (legalitas diurus), jadi rekonsiliasi (b/c) dan tes bayar nyata tetap ditunda. Daftar "harus beres" di bagian 12 ditulis 28 Okt dan banyak issue di dalamnya sudah tertutup; cocokkan dulu dengan GitHub sebelum dikerjakan. Pilihan lain yang dibahas dan belum diputuskan: edit menu massal (U1) dan tema (U14), laporan PB1 (B10), persiapan Fase 3 (KDS atau prediksi), dan kebersihan teknis (#902, #932, #304).
+
 Urutan ini berlaku setelah owner bilang lanjut. Setiap langkah dimulai dengan `/team-plan` bila belum punya rencana di `docs/plans/`.
 
 | Langkah | Isi                                                                                                                                   | Pemilik                       | Selesai bila                                     |
