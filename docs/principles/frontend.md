@@ -11,7 +11,7 @@ Enforced by: review only.
 **F3. Accessible by default.** Every control has an accessible name, works by keyboard, shows focus, and meets contrast. One-hand mobile first.
 Enforced by: review; Playwright where a journey has an e2e test.
 
-**F4. Motion informs and respects reduced motion.** Use the motion tokens (`docs/MOTION.md`) and the food-themed loaders (ADR-030).
+**F4. Motion informs and respects reduced motion.** Use the motion tokens (`docs/MOTION.md`) and the food-themed loaders (ADR-030). Every interactive component has its loading, error, success, empty and disabled states (`docs/design/motion-dan-state.md`).
 Enforced by: review only.
 
 **F5. Show it.** A UI change carries before and after screenshots at phone width in the PR.
