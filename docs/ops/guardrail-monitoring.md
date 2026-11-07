@@ -140,3 +140,13 @@ Untuk sekarang: manual review 1x/minggu.
 - PRD: `docs/prd/kak-servi-guardrail.md` (ADR-108)
 - Analysis: `docs/qa/guardrail-analysis-edge-cases.md`
 - Quick Win PR: #1033 (COMPLAINT, MEDICAL_ADVICE, CREATIVE_REQUEST)
+
+## Automation (Future - P3)
+
+P3 (PR coming) akan tambahkan:
+- Script TypeScript: run query otomatis, parse, check threshold
+- Discord webhook alert jika lonjakan >50% atau quota >80%
+- Cron setup: systemd timer / crontab / Heroku Scheduler
+- npm script: `npm run guardrail:alert` dan `guardrail:alert:dry`
+
+Untuk sekarang: manual review 1x/minggu dengan query SQL.
