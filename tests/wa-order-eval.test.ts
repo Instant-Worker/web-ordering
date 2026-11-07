@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { evaluateSentence, parseSentences, redactError, summarize } from "@/server/ai/order-eval";
 import type { Catalog } from "@/server/counter/catalog";
@@ -48,6 +49,14 @@ describe("wa-order-eval output", () => {
   it("summarizes count, mean and p95 latency, and tokens", () => {
     const rows = [10, 20, 30, 40].map((latencyMs) => ({ latencyMs, status: "ok", usage: { input: 10, output: 1 } }));
     expect(summarize(rows as never)).toMatchObject({ count: 4, ok: 4, avgLatencyMs: 25, p95LatencyMs: 40, tokens: { input: 40, output: 4 } });
+  });
+
+  it("names the dishes of a removal and keeps what was not placed", async () => {
+    expect(await run({ kind: "remove", dishIds: ["d1"], unmatched: ["boba"] })).toMatchObject({ intent: "remove_from_order", status: "ok", lines: [], removed: ["Kopi Susu"], unmatched: ["boba"] });
+  });
+
+  it("has the removal sentences for the next evaluation run, which is not run here", () => {
+    expect(parseSentences(readFileSync("docs/qa/2026-11-07-hapus-item/kalimat-hapus.txt", "utf8")).length).toBeGreaterThanOrEqual(10);
   });
 
   it("reads sentences from lines or a JSON array", () => {
