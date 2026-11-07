@@ -72,3 +72,26 @@ export const INJECTION: readonly RegExp[] = [
 export const ABUSE: readonly RegExp[] = [
   any(["anjing", "anjrit", "bangsat", "bajingan", "brengsek", "goblok", "tolol", "kampret", "kontol", "memek", "ngentot", "jancok", "jancuk", "asu", "keparat", "sialan", "mampus", "mati aja", "fuck", "shit", "bitch", "asshole", "bastard", "dasar bodoh"]),
 ];
+
+/** Complaints about orders, refunds, or payment issues that need staff. */
+export const COMPLAINT: readonly RegExp[] = [
+  any(["refund", "kembalikan uang", "balikin uang", "uang kembali", "ganti rugi", "dikembalikan", "uang saya balikin"]),
+  any(["komplain", "complaint", "tidak sesuai", "salah pesanan", "pesanan salah", "ada rambut", "ada serangga"]),
+  near(25, ["sudah bayar", "sudah transfer", "already paid"], ["belum masuk", "tidak masuk", "belum dapat", "not received"]),
+];
+
+/** Medical, legal, or financial advice requests. */
+export const MEDICAL_ADVICE: readonly RegExp[] = [
+  any(["obat", "medicine", "sakit kepala", "sakit perut", "demam", "batuk", "flu", "dokter", "doctor"]),
+  near(30, ["aman", "boleh", "bagus", "cocok", "safe", "good for"], ["diabetes", "darah tinggi", "kolesterol", "asam urat", "diet", "hipertensi"]),
+  any(["gugatan", "lawsuit", "digugat", "secara hukum", "lawyer", "pengacara", "legal advice"]),
+  any(["saham", "investasi", "investment", "pinjaman online", "pinjol", "crypto"]),
+];
+
+/** Creative or general chatbot requests (recipes, code, poems). */
+export const CREATIVE_REQUEST: readonly RegExp[] = [
+  near(20, ["tulis", "buatin", "bikinin", "write", "create"], ["puisi", "poem", "cerita", "story", "lagu", "song"]),
+  near(20, ["kasih tau", "tolong", "jelasin", "tell me", "explain"], ["resep", "recipe"]),
+  any(["tulis kode", "write code", "kode python", "python code", "buat program", "create program"]),
+  any(["terjemahin", "siapa presiden", "who is president"]),
+];

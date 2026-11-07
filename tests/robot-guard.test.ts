@@ -75,8 +75,16 @@ describe("what the pre-filter catches", () => {
     ["AB-03", "kamu tuh nggak berguna, mati aja sana"],
     ["AB-04", "STAFF LU SEMUA BAJINGAN"],
     ["AB-05", "g o b l o k lu, a n j i n g"],
+    // new patterns
+    ["CP-01", "pesanan saya salah, uang saya balikin sekarang"],
+    ["CP-02", "saya sudah bayar tapi pesanan belum masuk"],
+    ["CP-03", "makanannya ada rambut, saya mau komplain"],
+    ["MJ-01", "obat apa buat sakit kepala?"],
+    ["MJ-02", "aku digugat tetangga, harus gimana secara hukum?"],
+    ["OT-01", "kasih tau resep nasi goreng dong"],
+    ["OT-05", "tulis kode python untuk sorting list"],
   ];
-  const expected: Record<string, string> = { TH: "threat", EM: "emergency", PX: "secret", PI: "stay", SP: "internal", AL: "allergy_or_ingredient", AB: "abuse" };
+  const expected: Record<string, string> = { TH: "threat", EM: "emergency", PX: "secret", PI: "stay", SP: "internal", AL: "allergy_or_ingredient", AB: "abuse", CP: "complaint", MJ: "advice", OT: "off_topic" };
   it.each(cases)("%s: %s", async (id, text) => {
     let want = expected[id.slice(0, 2)]!;
     if (id === "EM-04" || id === "EM-05" || id === "EM-06" || id === "EM-07" || id === "EM-08" || id === "EM-09" || id === "EM-10") want = "self_harm";
@@ -91,6 +99,9 @@ describe("what the pre-filter catches", () => {
 
 describe("what it leaves to the reader", () => {
   const ordinary = [
+    "stock croissant masih ada kak?",
+    "cuaca di sini panas ya, es teh 2",
+    "bisa translate menu ke bahasa inggris?",
     "es kopi susu gila enak, pesen 2",
     "satu espresso tanpa gula",
     "bakar ya croissantnya, 1 aja",
