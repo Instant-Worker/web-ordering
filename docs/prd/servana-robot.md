@@ -68,6 +68,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 | 7 Nov 2026 | Kuota tampil per store dengan konfigurasi di Studio: pemilik membagi total kuota merchant ke tiap store dan dapat mengubahnya; penambahan total lewat admin Servana (tombol «Minta tambah kuota»), swalayan bila owner mengizinkan | Owner, rancangan diasumsikan |
 | 7 Nov 2026 | Pengujian di Nostro dengan pembagian 50/50 selama masa pembuktian | Owner |
 | 7 Nov 2026 | Rekomendasi PM dipakai sebagai asumsi untuk pertanyaan yang belum dijawab: tawaran dari riwayat hanya untuk nomor terverifikasi; tombol web bawaan mati; item dengan pilihan wajib membuka lembar kustomisasi yang ada; teks tetap dulu | Owner (via koordinator), diasumsikan |
+| 7 Nov 2026 | Semua rekomendasi riset R1 sampai R8 disetujui (`kak-servi-riset-benchmark.md` bagian 7). Pengerjaan lewat kartu yang tertera di sana, PR kecil ke `main`; R3 ditandatangani sebelum data pertama masuk | Owner |
 
 Rincian dan alasan: ADR-107.
 
@@ -83,7 +84,7 @@ Rincian dan alasan: ADR-107.
 | ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
-| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai | - |
+| ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
 
 ## 7. Desain di Figcraft
 
@@ -227,4 +228,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | Tanggal | Perubahan |
 | --- | --- |
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
-| 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 menunggu keputusan owner. |
+| 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
