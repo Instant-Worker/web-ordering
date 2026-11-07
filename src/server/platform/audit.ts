@@ -23,6 +23,7 @@ export const PLATFORM_ACTIONS = {
   password_reset_used: "Mengganti password lewat link",
   whatsapp_template_set: "Mengatur template WhatsApp",
   wa_ai_quota_reset: "Mereset kuota balasan AI order WhatsApp",
+  web_ai_quota_adjusted: "Menaikkan atau mereset kuota balasan AI chat web",
 } as const;
 
 export type PlatformAction = keyof typeof PLATFORM_ACTIONS;
