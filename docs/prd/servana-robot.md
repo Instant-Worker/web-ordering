@@ -24,7 +24,7 @@ Perkiraan awal (asumsi, nilai pesanan dasar Rp50.000): delapan cara upsell ditum
 
 ## 3. Persona
 
-Persona berasal dari hipotesis PM ordering (bukan wawancara sungguhan; simulasi tambahan dan pembanding di `kak-servi-riset-benchmark.md`, juga bukan wawancara; panduan wawancara 5 tamu dan 3 pemilik/staf ada di `/mnt/project-files/servana-robot/persona-wawancara.md` dan perlu dijalankan sebelum nada dan batas tawaran dikunci).
+Persona berasal dari hipotesis PM ordering, bukan data wawancara (simulasi tambahan dan pembanding di `kak-servi-riset-benchmark.md`, juga bukan wawancara). Wawancara 5 tamu dan 3 pemilik/staf tidak dijalankan (owner, 7 Nov 2026); nada dan batas tawaran dikunci dari benchmark. Panduan wawancara di `/mnt/project-files/servana-robot/persona-wawancara.md` tidak dipakai.
 
 | Persona | Kebutuhan |
 | --- | --- |
@@ -192,7 +192,7 @@ Rincian dan alasan: ADR-107.
 
 ### ROB-08. Riset praktik terbaik dan pembanding
 
-**Tujuan.** Membandingkan Kak Servi dengan praktik dan produk lain (Domino's, McDonald's, Starbucks, GoFood, GrabFood, Kopi Kenangan, vendor chat WhatsApp, studi kios versus kasir, survei konsumen Indonesia), menjalankan wawancara persona sebisa mungkin dengan sumber nyata dan label simulasi, dan memberi rekomendasi. Dokumen: `kak-servi-riset-benchmark.md`. Issue #1002.
+**Tujuan.** Membandingkan Kak Servi dengan praktik dan produk lain (Domino's, McDonald's, Starbucks, GoFood, GrabFood, Kopi Kenangan, vendor chat WhatsApp, studi kios versus kasir, survei konsumen Indonesia), membuat persona simulasi berlabel (wawancara sungguhan tidak dijalankan), dan memberi rekomendasi. Dokumen: `kak-servi-riset-benchmark.md`. Issue #1002.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
@@ -200,9 +200,9 @@ Rincian dan alasan: ADR-107.
 | Dokumen | Ada | `kak-servi-riset-benchmark.md` |
 | Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; disetujui owner 7 Nov 2026 (ditandai USULAN di frame sampai Desain menggantinya). R1 («Panggil staf» di kepala chat hanya bila ada nomor meja dan saklar Studio menyala; perlu varian frame tanpa tombol untuk tamu tanpa meja), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
 
-**Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara manusia tetap diperlukan; paket terkecil di bagian 6 dokumen riset.
+**Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara tidak dijalankan (owner, 7 Nov 2026); nada dan batas tawaran dikunci dari benchmark, dan pengukuran tiga lengan serta aturan R3 menjadi pengaman setelah rilis.
 
-**Langkah berikutnya.** Owner memutuskan siapa menjalankan paket wawancara; R3 (aturan keputusan uji) dan R2 (tiga lengan) masuk ROB-06; R6 pengamatan aplikasi lokal. **Pemilik.** PM ordering.
+**Langkah berikutnya.** R1 sampai R8 final berdasarkan benchmark; wawancara dan pengamatan GoFood/GrabFood (R6) tidak dilakukan (owner, 7 Nov 2026). R3 (aturan keputusan uji) dan R2 (tiga lengan) masuk ROB-06 sebagai pengaman setelah rilis. **Pemilik.** PM ordering.
 
 ## 9. Risiko dan pertanyaan terbuka
 
@@ -211,7 +211,7 @@ Rincian dan alasan: ADR-107.
 - **Nama.** Cek merek DJKI manual oleh owner dan bentrok dengan «ServAI» (AWS Marketplace); cadangan «Pramu». Nama induk Servana masih dibahas.
 - **Privasi (UU PDP).** Nomor tanpa OTP tidak membuka riwayat; kalimat persetujuan dan «Bukan saya»; pihak ketiga menerima ID turunan.
 - **Gateway.** Pembayaran online paused; web memakai checkout yang sudah ada.
-- **Persona belum tervalidasi.** Wawancara nyata belum dijalankan; simulasi di `kak-servi-riset-benchmark.md` bagian 5 bukan pengganti.
+- **Persona belum tervalidasi.** Wawancara tidak dijalankan atas keputusan owner (7 Nov 2026); persona tetap hipotesis. Pengaman: pengukuran tiga lengan dan aturan R3 setelah rilis, serta keluhan tamu.
 - **Target 20 sampai 30 persen lebih tinggi dari bukti independen** (13 sampai 16 persen untuk kios secara keseluruhan). Keputusan lanjut diusulkan memakai batas bawah rentang 95 persen di atas 0 (R3).
 - **Pertanyaan terbuka.** Ukuran kuota web (diasumsikan 5.000 per bulan, terpisah dari kuota WhatsApp); merchant boleh mengganti avatar (diasumsikan boleh); cek merek.
 
@@ -232,3 +232,4 @@ Jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo.
 | 7 Nov 2026 | PRD dibuat (ROB-00 sampai ROB-07), issue #972, ADR-107. |
 | 7 Nov 2026 | ROB-02b: route web Kak Servi memakai model sungguhan, kolam kuota web (migrasi 0149), batas sesi dan alamat; issue #1013. |
 | 7 Nov 2026 | ROB-08: riset pembanding dan persona simulasi, issue #1002; rekomendasi R1 sampai R8 disetujui owner (issue #1006). |
+| 7 Nov 2026 | Owner (jamal umkm): «Saya tidak punya waktu untuk wawancara, kamu langsung decide aja». Wawancara 5 tamu dan 3 pemilik/staf dan pengamatan GoFood/GrabFood tidak dijalankan; R1 sampai R8 final dari benchmark; nada dan batas tawaran dikunci dari benchmark; pengukuran tiga lengan (R2) dan aturan R3 tetap jadi pengaman setelah rilis; persona tetap hipotesis. |
