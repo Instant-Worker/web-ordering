@@ -6,7 +6,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 vi.mock("server-only", () => ({}));
 const { listStoreQuotas, openQuotaRequest, parseCap, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
 const { resetAiQuota } = await import("@/server/order/wa/quota-status");
-const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
+const { DEFAULT_NAME, getExcludedCategoryIds, getRobotSettings, isCallStaffEnabled, isWebEnabled, listStoreWeb, saveCharacter, saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
 
 /* Kak Servi settings (ROB-01b, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
 describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () => {
@@ -28,6 +28,9 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
     expect(await getExcludedCategoryIds(db, a.merchantId)).toEqual([]);
     for (const s of await listStoreWeb(db, a.merchantId)) expect(s.webEnabled).toBe(false);
     expect(await isWebEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(false);
+    // «Panggil staf» is the other way round: on until a merchant turns it off.
+    expect(await isCallStaffEnabled(db, a.merchantId, a.storeIds[0]!)).toBe(true);
+    for (const s of await listStoreWeb(db, a.merchantId)) expect(s.callStaffEnabled).toBe(true);
   });
 
   it("keeps a trimmed name of 1 to 30 characters and refuses the rest", async () => {
@@ -65,14 +68,16 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi settings against PostgreSQL", () =>
 
   it("switches the web chat per branch, and ignores branches that are not the merchant's", async () => {
     const [s1, s2] = a.storeIds;
-    await saveWebSwitches(db, a.merchantId, new Set([s1!, b.storeIds[0]!]));
+    await saveWebSwitches(db, a.merchantId, new Set([s1!, b.storeIds[0]!]), new Set([s1!]));
     expect(await isWebEnabled(db, a.merchantId, s1!)).toBe(true);
     expect(await isWebEnabled(db, a.merchantId, s2!)).toBe(false);
     expect((await listStoreWeb(db, a.merchantId)).filter((s) => s.webEnabled).map((s) => s.storeId)).toEqual([s1]);
+    expect(await isCallStaffEnabled(db, a.merchantId, s1!)).toBe(true);
+    expect(await isCallStaffEnabled(db, a.merchantId, s2!)).toBe(false);
     expect(await isWebEnabled(db, b.merchantId, b.storeIds[0]!)).toBe(false);
     expect(await db.selectFrom("robot_store_settings").select("store_id").where("merchant_id", "=", b.merchantId).execute()).toEqual([]);
-    await saveWebSwitches(db, a.merchantId, new Set());
-    expect((await listStoreWeb(db, a.merchantId)).every((s) => !s.webEnabled)).toBe(true);
+    await saveWebSwitches(db, a.merchantId, new Set(), new Set());
+    expect((await listStoreWeb(db, a.merchantId)).every((s) => !s.webEnabled && !s.callStaffEnabled)).toBe(true);
   });
 
   it("divides the merchant total into caps that never pass it, for the merchant's own branches only", async () => {

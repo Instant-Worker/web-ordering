@@ -20,15 +20,23 @@ export default async function KakServiWebPage({ params }: { params: Promise<{ me
       <section className="crm-card crm-section crm-rise" aria-labelledby="robot-web">
         <h2 id="robot-web">Chat di halaman pesan</h2>
         <p className="admin-muted">Cabang yang dinyalakan menampilkan tombol Kak Servi di halaman pesan tamu. Mati sampai Anda menyalakannya.</p>
+        <p className="admin-muted">«Panggil staf» ada di kepala chat supaya tamu yang bingung selalu punya jalan ke staf. Tombol hanya tampil bila tamu memesan dari meja bernomor. Menyala sampai Anda mematikannya.</p>
         {stores.length === 0 ? (
           <p className="admin-muted">Belum ada cabang aktif.</p>
         ) : (
           <ActionForm action={saveWebAction.bind(null, slug)} className="summary-form" aria-label="Cabang yang memakai Kak Servi di web">
             {stores.map((store) => (
-              <label key={store.storeId} className="summary-switch">
-                <input type="checkbox" name="store" value={store.storeId} defaultChecked={store.webEnabled} disabled={!wholeMerchant} />
-                <span>{store.storeName}</span>
-              </label>
+              <fieldset key={store.storeId} className="summary-form">
+                <legend>{store.storeName}</legend>
+                <label className="summary-switch">
+                  <input type="checkbox" name="store" value={store.storeId} defaultChecked={store.webEnabled} disabled={!wholeMerchant} />
+                  <span>Kak Servi di halaman pesan</span>
+                </label>
+                <label className="summary-switch">
+                  <input type="checkbox" name="staff" value={store.storeId} defaultChecked={store.callStaffEnabled} disabled={!wholeMerchant} />
+                  <span>Tombol «Panggil staf»</span>
+                </label>
+              </fieldset>
             ))}
             {wholeMerchant && (
               <div className="reports-actions">
