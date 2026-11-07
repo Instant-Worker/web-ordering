@@ -43,7 +43,7 @@ Nada bawaan santai sopan («Kak»); formal pilihan merchant; Inggris bila tamu m
 **Termasuk**
 
 - Menu Studio «Kak Servi» (pengaturan order WhatsApp dipindah ke sini), saklar web per cabang (bawaan mati), karakter, aturan tawaran, kuota dan hasil.
-- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis (dengan «Panggil staf» hanya bila tamu punya nomor meja).
+- Tombol mengambang dan lembar chat di QR order: tambah, kurangi, jumlah, kartu menu, kartu keranjang dengan «Lanjut ke checkout», kartu tawaran, kuota habis, dan tombol «Panggil staf» di kepala lembar chat (hanya bila tamu punya nomor meja dan saklar Studio per cabang menyala).
 - Percakapan netral kanal (kunci: kanal dan subjek). Nomor HP yang sudah dinormalkan (+62) menjadi ID tamu per merchant setelah diisi, disimpan di cookie.
 - Mesin tawaran dengan kandidat dari server dan teks tetap.
 - Tab Uji coba, pengukuran dengan pembagian acak, laporan Hasil.
@@ -196,7 +196,7 @@ Rincian dan alasan: ADR-107.
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1002, PR dokumen |
 | Dokumen | Ada | `kak-servi-riset-benchmark.md` |
-| Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; ditandai USULAN sampai owner setuju. R1 («Panggil staf» tetap di kepala chat), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
+| Desain (Figcraft) | Usulan selesai | 6 frame «ROB USULAN» (390 px, terang dan gelap) di baris paling bawah «Refactor UI Order»; disetujui owner 7 Nov 2026 (ditandai USULAN di frame sampai Desain menggantinya). R1 («Panggil staf» di kepala chat hanya bila ada nomor meja dan saklar Studio menyala; perlu varian frame tanpa tombol untuk tamu tanpa meja), R4 («Tawaran ini tidak pas»), R5 (baris alasan di kartu tawaran) |
 
 **Temuan utama.** Tidak ada bukti independen bahwa asisten chat menaikkan nilai pesanan; angka 15 sampai 38 persen berasal dari vendor. Satu-satunya observasi yang metodenya terbaca: kios 13 sampai 16 persen lebih tinggi daripada kasir, kemungkinan karena tamu tidak merasa dinilai, bukan karena tawarannya. Target 20 sampai 30 persen di atas angka itu. Wawancara manusia tetap diperlukan; paket terkecil di bagian 6 dokumen riset.
 
