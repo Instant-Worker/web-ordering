@@ -1,7 +1,8 @@
 import type { Catalog } from "@/server/counter/catalog";
-import type { GuestItemInput } from "../place";
+import type { GuestItemInput } from "@/server/order/place";
 
 /*
+
  * Reading what a guest wrote into lines of the menu (ADR-090). The reader only ever returns ids that exist in
  * the branch's menu and quantities; the server then checks them as it checks the web cart (`applyWaLines`), so a
  * reader can be wrong but never decides a price, a stock or an option rule. Part c adds the one that calls a

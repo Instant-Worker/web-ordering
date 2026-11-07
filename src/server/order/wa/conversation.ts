@@ -30,7 +30,7 @@ import {
   type WaDraftRefusal,
 } from "./draft";
 import { chargeAiReply, claimQuotaWarning, giveBackWarning, refundAiReply } from "./quota";
-import type { Interpretation, Interpreter } from "./interpreter";
+import type { Interpretation, Interpreter } from "@/server/robot/reading";
 import { waText, type TextKey, type TextVars, type Tone } from "./texts";
 
 /*
