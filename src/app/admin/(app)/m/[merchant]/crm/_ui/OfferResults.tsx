@@ -31,7 +31,7 @@ export function OfferResults({
 }) {
   const base = `/admin/m/${slug}/saran-tambahan`;
   const picker = (
-    <nav className="studio-segments" aria-label="Periode hasil">
+    <nav className="studio-segments studio-scope" aria-label="Periode hasil">
       {OFFER_PERIODS.map((days) => (
         <Link key={days} href={days === 30 ? base : `${base}?hari=${days}`} aria-current={days === period ? "page" : undefined}>
           <span>{days} hari</span>
@@ -73,7 +73,7 @@ export function OfferResults({
 
   const kpis = [
     { label: "Tampil", value: formatNumber(total.shown), note: total.acceptRate === null || total.sparse ? "kali ditawarkan" : `${formatPercent(total.acceptRate, 1)} diambil tamu` },
-    { label: "Ditambah", value: formatNumber(total.accepted), note: "tamu menekan Tambah" },
+    { label: "Ditambah", value: formatNumber(total.accepted), note: "tamu menambah atau membelinya" },
     { label: "Dibeli", value: formatNumber(total.purchased), note: "pesanan selesai yang memuatnya" },
     { label: "Tambahan omzet", value: null, note: total.revenuePerSale === null ? "dari tawaran yang dibeli" : `${formatIdr(total.revenuePerSale)} tiap penjualan` },
   ];
