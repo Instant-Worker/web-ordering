@@ -67,6 +67,18 @@ fi
 BUILT_ID=$(docker image inspect "$IMAGE" --format '{{.Id}}')
 echo "== image ${IMAGE} ${BUILT_ID:0:19}"
 
+# A dockerimage app pulls the name+tag stored ON THE APP, not the tag just pushed, so a pinned tag
+# deploys the previous image while this script reports success. That pin served a stale build for 45
+# minutes on 2026-11-07 and crash-looped on a migration the database had already applied, so a
+# mismatch stops the deploy here instead of at the healthcheck.
+APP_IMAGE=$(api GET "/applications/${APP_UUID}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s:%s" % (d["docker_registry_image_name"], d["docker_registry_image_tag"]))')
+if [ "$APP_IMAGE" != "$IMAGE" ]; then
+  echo "!! the app pulls ${APP_IMAGE} but this build pushes ${IMAGE}" >&2
+  echo "!! set the app's image tag to '${IMAGE##*:}' (Coolify UI, or PATCH /applications/${APP_UUID}) and deploy again" >&2
+  exit 1
+fi
+echo "== the app pulls ${APP_IMAGE}"
+
 # ---------------------------------------------------------------- deploy
 DEPLOYMENT=$(api POST "/deploy" "{\"uuid\":\"${APP_UUID}\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["deployments"][0]["deployment_uuid"])')
 echo "== deployment ${DEPLOYMENT}"
