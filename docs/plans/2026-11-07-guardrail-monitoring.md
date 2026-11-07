@@ -10,7 +10,7 @@ PR #1033 menambah 3 pattern G1 (COMPLAINT, MEDICAL_ADVICE, CREATIVE_REQUEST). Ta
 ## Research
 
 Dari `docs/qa/guardrail-analysis-edge-cases.md` baris 367-370:
-- Alert: lonjakan kategori gap >5% → review
+- Alert: lonjakan kategori gap >50% minggu ini vs minggu lalu → review
 - Alert: model quota habis sebelum akhir bulan → tambah filter G1
 
 ## Principles that apply
