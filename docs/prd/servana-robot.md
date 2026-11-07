@@ -134,7 +134,7 @@ Rincian dan alasan: ADR-107.
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #978 |
-| Progres kode | Sebagian | Tombol dan lembar chat dengan jawaban contoh (tanpa model); saklar `KAK_SERVI_WEB_PREVIEW=1` sementara, diganti saklar per cabang di ROB-01b; route model di ROB-02 |
+| Progres kode | Sebagian | Tombol dan lembar chat dengan jawaban contoh (tanpa model); tombol hanya muncul di cabang yang saklar webnya menyala di Studio (`robot_store_settings.web_enabled`, bawaan mati; env sementara dihapus); route model di ROB-02 |
 | Unit test | Sebagian | `tests/kak-servi-chat-dom.test.ts` |
 | Desain (Figcraft) | Selesai | Bagian 7 |
 
