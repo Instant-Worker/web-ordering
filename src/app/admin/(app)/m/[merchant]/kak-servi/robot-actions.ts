@@ -3,9 +3,11 @@
 import { revalidatePath } from "next/cache";
 import type { ActionState } from "@/components/admin/action-state";
 import type { StudioAction } from "@/lib/telemetry/events";
+import { getOrderInterpreter } from "@/server/ai/order-agent";
 import { getDb } from "@/server/db/client";
 import { isUuid } from "@/server/menu/validation";
 import { parseCap, requestMoreQuota, saveStoreQuotas } from "@/server/robot/quota";
+import { runTrial, trialsLeft, type TrialResult } from "@/server/robot/trial";
 import { RobotSettingsError, saveCharacter, saveOfferRules, saveWebSwitches } from "@/server/robot/settings";
 import { trackStaffAction, trackStaffActionRejected } from "@/server/telemetry/staff";
 import { requireWaOrderWrite } from "./access";
@@ -59,4 +61,33 @@ export async function saveStoreQuotasAction(slug: string, _prev: ActionState, fo
 
 export async function requestMoreQuotaAction(slug: string): Promise<ActionState> {
   return run("robot_quota_requested", slug, "/kuota", ({ access }) => requestMoreQuota(getDb(), access.merchantId));
+}
+
+export interface TrialState {
+  error?: string;
+  result?: TrialResult;
+  /** Tries left today, after this one. */
+  left?: number;
+}
+
+/** One message read by the real reader against one branch's menu. Orders nothing and spends no guest quota (ROB-04). */
+export async function runTrialAction(slug: string, _prev: TrialState, formData: FormData): Promise<TrialState> {
+  const context = await requireWaOrderWrite(slug);
+  const storeId = formData.get("storeId");
+  if (typeof storeId !== "string" || !isUuid(storeId)) return { error: "Pilih cabang." };
+  const reader = getOrderInterpreter(process.env);
+  if (!reader) return { error: "Pembaca model belum dinyalakan di server ini, jadi belum ada yang bisa dicoba." };
+  const db = getDb();
+  try {
+    const result = await runTrial(db, context.access.merchantId, storeId, formData.get("text"), reader);
+    trackStaffAction("studio", "robot_trial_run", context);
+    return { result, left: await trialsLeft(db, context.access.merchantId) };
+  } catch (error) {
+    if (error instanceof RobotSettingsError) {
+      trackStaffActionRejected("robot_trial_run", context, error.kind);
+      return { error: error.message };
+    }
+    // The model can fail for a moment (the try was given back); nothing of the guest-facing chat is touched.
+    return { error: "Model tidak menjawab. Coba lagi sebentar lagi." };
+  }
 }
