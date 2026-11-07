@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatIdr } from "@/lib/ordering/cart";
+import { offerKey, readOffers as read, writeOffers as write } from "@/lib/ordering/offer-memory";
 import type { MenuItem } from "@/types/ordering";
 import { DishAddControl } from "./OrderControls";
 import { useOrder } from "./OrderProvider";
@@ -15,25 +16,8 @@ interface Offer {
   headline: string;
 }
 
-const keyOf = (slug: string, name: string) => `servana.${slug}.offer.${name}`;
 // Kak Servi's rule: at most 2 offers per visit, and a declined dish is not offered again (ADR-107).
 const PER_VISIT = 2;
-
-const read = (key: string): string[] => {
-  try {
-    const parsed = JSON.parse(window.sessionStorage.getItem(key) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
-  } catch {
-    return [];
-  }
-};
-const write = (key: string, values: string[]) => {
-  try {
-    window.sessionStorage.setItem(key, JSON.stringify(values));
-  } catch {
-    // Without storage the offer simply may repeat.
-  }
-};
 
 /** One add-on offer under the cart lines, picked by the server. Never a pop-up; the guest can ignore it. */
 export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: MenuItem) => void; onShown: (shown: boolean) => void }) {
@@ -47,8 +31,8 @@ export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: Me
   );
   const dishKey = useMemo(() => [...new Set(lines.map((line) => line.dishId))].sort().join(","), [lines]);
   const url = `/order/${tenant.slug}/suggestions`;
-  const SHOWN = keyOf(tenant.slug, "shown");
-  const DECLINED = keyOf(tenant.slug, "declined");
+  const SHOWN = offerKey(tenant.slug, "shown");
+  const DECLINED = offerKey(tenant.slug, "declined");
   const post = (body: object) =>
     fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -77,6 +61,7 @@ export function CartOffer({ onCustomize, onShown }: { onCustomize: (menuItem: Me
   useEffect(() => {
     if (!offer || !item || !inCart || answered.current === offer.impressionId) return;
     answered.current = offer.impressionId;
+    write(offerKey(tenant.slug, "accepted"), [...read(offerKey(tenant.slug, "accepted")), offer.impressionId]);
     void post({ impressionId: offer.impressionId, outcome: "accepted" }).catch(() => undefined);
     setAdded(item);
     setOffer(null);

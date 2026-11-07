@@ -268,6 +268,8 @@ export async function applyOrderSnapshot(
     }
     for (const id of toRefresh) await refreshQueuedAccount(trx, merchantId, id);
 
+    // Offers the guest took in this very order count for a guest with no number too.
+    if (counted > 0) await markLinkedImpressions(trx, merchantId, snapshot);
     if (customerId && counted > 0 && !(existing && toInt(existing.counted_spend) > 0)) {
       await markPurchasedImpressions(trx, merchantId, customerId, snapshot);
     }
@@ -447,6 +449,34 @@ async function replaceItems(trx: CrmTx, crmOrderId: string, snapshot: OrderSnaps
       .returning("id")
       .executeTakeFirstOrThrow();
     idBySource.set(item.id, row.id);
+  }
+}
+
+/**
+ * Offers the guest accepted that were sent with this order (`source_order_id`): bought when the order has the
+ * dish. Works without a customer, which most guests are; the link was made when the order was placed.
+ */
+async function markLinkedImpressions(trx: CrmTx, merchantId: string, snapshot: OrderSnapshot) {
+  const revenue = new Map<string, number>();
+  for (const item of snapshot.items) {
+    const root = rootOf(item.id, snapshot.items);
+    if (root) revenue.set(root.dishId, (revenue.get(root.dishId) ?? 0) + item.lineTotal);
+  }
+  if (!revenue.size) return;
+  const linked = await trx
+    .selectFrom("crm_offer_impressions")
+    .select(["id", "dish_id"])
+    .where("merchant_id", "=", merchantId)
+    .where("source_order_id", "=", snapshot.orderId)
+    .where("outcome", "=", "accepted")
+    .where("dish_id", "in", [...revenue.keys()])
+    .execute();
+  for (const impression of linked) {
+    await trx
+      .updateTable("crm_offer_impressions")
+      .set({ outcome: "purchased", outcome_at: snapshot.orderedAt, added_revenue: revenue.get(impression.dish_id) ?? 0 })
+      .where("id", "=", impression.id)
+      .execute();
   }
 }
 
