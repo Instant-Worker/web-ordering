@@ -75,9 +75,10 @@ export interface StoreWeb {
   storeId: string;
   storeName: string;
   webEnabled: boolean;
+  callStaffEnabled: boolean;
 }
 
-/** Every active branch of the merchant with its web chat switch; a branch with no row is off. */
+/** Every active branch of the merchant with its web chat switch (a branch with no row is off) and its «Panggil staf» button switch (no row is on). */
 export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<StoreWeb[]> {
   const [stores, rows] = await Promise.all([
     db
@@ -88,9 +89,11 @@ export async function listStoreWeb(db: Kysely<DB>, merchantId: string): Promise<
       .where("deleted_at", "is", null)
       .orderBy("name")
       .execute(),
-    db.selectFrom("robot_store_settings").select(["store_id", "web_enabled"]).where("merchant_id", "=", merchantId).execute(),
+    db.selectFrom("robot_store_settings").select(["store_id", "web_enabled", "call_staff_enabled"]).where("merchant_id", "=", merchantId).execute(),
   ]);
-  return stores.map((s) => ({ storeId: s.id, storeName: s.name, webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false }));
+  return stores.map((s) => ({ storeId: s.id, storeName: s.name, webEnabled: rows.find((r) => r.store_id === s.id)?.web_enabled ?? false,
+    callStaffEnabled: rows.find((r) => r.store_id === s.id)?.call_staff_enabled ?? true,
+  }));
 }
 
 export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
@@ -103,13 +106,24 @@ export async function isWebEnabled(db: Kysely<DB>, merchantId: string, storeId: 
   return row?.web_enabled ?? false;
 }
 
-/** Sets the web chat switch of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
-export async function saveWebSwitches(db: Kysely<DB>, merchantId: string, enabledStoreIds: ReadonlySet<string>, now = new Date()): Promise<void> {
+/** Whether the chat of this branch shows «Panggil staf». The guest chat still shows it only at a table with a number. */
+export async function isCallStaffEnabled(db: Kysely<DB>, merchantId: string, storeId: string): Promise<boolean> {
+  const row = await db
+    .selectFrom("robot_store_settings")
+    .select("call_staff_enabled")
+    .where("merchant_id", "=", merchantId)
+    .where("store_id", "=", storeId)
+    .executeTakeFirst();
+  return row?.call_staff_enabled ?? true;
+}
+
+/** Sets the web chat and «Panggil staf» switches of every active branch in one go: on for the ids given, off for the rest. Ids that are not the merchant's own branches are ignored. */
+export async function saveWebSwitches(db: Kysely<DB>, merchantId: string, enabledStoreIds: ReadonlySet<string>, callStaffStoreIds: ReadonlySet<string>, now = new Date()): Promise<void> {
   const stores = await listStoreWeb(db, merchantId);
   if (stores.length === 0) return;
   await db
     .insertInto("robot_store_settings")
-    .values(stores.map((s) => ({ merchant_id: merchantId, store_id: s.storeId, web_enabled: enabledStoreIds.has(s.storeId), updated_at: now })))
-    .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet((eb) => ({ web_enabled: eb.ref("excluded.web_enabled"), updated_at: now })))
+    .values(stores.map((s) => ({ merchant_id: merchantId, store_id: s.storeId, web_enabled: enabledStoreIds.has(s.storeId), call_staff_enabled: callStaffStoreIds.has(s.storeId), updated_at: now })))
+    .onConflict((oc) => oc.columns(["merchant_id", "store_id"]).doUpdateSet((eb) => ({ web_enabled: eb.ref("excluded.web_enabled"), call_staff_enabled: eb.ref("excluded.call_staff_enabled"), updated_at: now })))
     .execute();
 }

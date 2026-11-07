@@ -2124,6 +2124,7 @@ export interface RobotSettings {
 }
 
 export interface RobotStoreSettings {
+  call_staff_enabled: Generated<boolean>;
   merchant_id: string;
   store_id: string;
   updated_at: Generated<Timestamp>;

@@ -40,8 +40,8 @@ export async function saveOfferRulesAction(slug: string, _prev: ActionState, for
 }
 
 export async function saveWebAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
-  const ids = new Set(formData.getAll("store").filter((v): v is string => typeof v === "string" && isUuid(v)));
-  return run("robot_web_saved", slug, "/web", ({ access }) => saveWebSwitches(getDb(), access.merchantId, ids));
+  const ids = (name: string) => new Set(formData.getAll(name).filter((v): v is string => typeof v === "string" && isUuid(v)));
+  return run("robot_web_saved", slug, "/web", ({ access }) => saveWebSwitches(getDb(), access.merchantId, ids("store"), ids("staff")));
 }
 
 export async function saveStoreQuotasAction(slug: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

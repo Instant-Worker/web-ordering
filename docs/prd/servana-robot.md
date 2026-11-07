@@ -116,7 +116,7 @@ Rincian dan alasan: ADR-107.
 | Desain (Figcraft) | Selesai | Bagian 7 |
 | Dokumen | Ada | Kartu ini, `docs/plans/2026-11-07-972-kak-servi.md` |
 
-**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. **Pemilik.** Engineering.
+**Langkah berikutnya.** tab Uji coba (ROB-04); PR kecil ke `main`. 01d (permintaan owner 7 Nov 2026, rekomendasi R1): saklar «Panggil staf» per cabang di tab Web, bawaan menyala, migrasi 0148 (`call_staff_enabled`), `isCallStaffEnabled` untuk sisi tamu (ROB-03); tombol tetap hanya tampil di meja bernomor. **Pemilik.** Engineering.
 
 ### ROB-02. Percakapan netral kanal dan route web
 
