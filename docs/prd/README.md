@@ -11,7 +11,7 @@ PRD per layanan dan fase. Dibaca dan diperbarui oleh owner, PM, dan semua agent 
 | [servana-robot.md](servana-robot.md) | Kak Servi: asisten AI order di QR order dan WhatsApp, menu Studio, tab Uji coba, upselling terukur | Direncanakan sejak 7 Nov 2026 |
 | [kak-servi-kustomisasi-web.md](kak-servi-kustomisasi-web.md) | Kak Servi web: pilihan wajib dan kustomisasi berjenjang, uji persona (penelusuran, bukan uji pengguna), rekomendasi pola | Disetujui owner, dikerjakan sebagai ROB-03b (7 Nov 2026) |
 | [kak-servi-riset-benchmark.md](kak-servi-riset-benchmark.md) | Kak Servi: riset praktik terbaik, pembanding, persona simulasi (bukan wawancara), rekomendasi R1 sampai R8 | Dokumen, 7 Nov 2026 (ROB-08) |
-| [kak-servi-guardrail.md](kak-servi-guardrail.md) | Kak Servi: guardrail (filter masukan, niat diperluas, teks penolakan, eskalasi, log, 86 kalimat uji), ADR-108 | Disetujui, 7 Nov 2026 (ROB-09) |
+| [kak-servi-guardrail.md](kak-servi-guardrail.md) | Kak Servi: guardrail (filter masukan, niat diperluas, teks penolakan, eskalasi, log, 90 kalimat uji), ADR-108 | Disetujui, 7 Nov 2026 (ROB-09) |
 | [crm-fase-2.md](crm-fase-2.md) | CRM lewat WhatsApp, `chooseSender`, ulasan Google, kanal ganda, undangan staf lewat email | Berjalan |
 | [ordering-fase-1.md](ordering-fase-1.md) | Resep, laba rugi, anomali, ringkasan WA, bayar di kasir, PIN manajer, onboarding, cabang; daftar sebelum peluncuran | Hampir selesai |
 | [crm-fase-1.md](crm-fase-1.md) | CRM 5 tab, struk WA, kasir cari pelanggan, stempel, OpenWA, email | Selesai, tinggal uji email dan prod |

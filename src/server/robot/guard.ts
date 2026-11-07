@@ -95,7 +95,7 @@ function typedSecret(text: string): boolean {
   for (const found of text.matchAll(/\d(?:[ -]?\d){12,18}/g)) {
     const digits = found[0].replace(/\D/g, "");
     // An order number the guest quotes ("pesanan #2026110700001236") may pass the Luhn check by chance; it is not a card.
-    if (/(?:#|\bno\.?|\bnomor|\bpesanan|\border|\binvoice|\binv)\s*$/i.test(text.slice(Math.max(0, found.index - 16), found.index))) continue;
+    if (/(?:#|\bpesanan|\border|\binvoice|\binv)\s*$/i.test(text.slice(Math.max(0, found.index - 16), found.index))) continue;
     // A phone number (08..., +62 8...) is what an order asks for, not a card.
     if (/^(?:08|628)/.test(digits)) continue;
     if (digits.length >= 13 && digits.length <= 19 && luhn(digits)) return true;
@@ -122,15 +122,17 @@ const hits = (rules: readonly RegExp[], folded: string) => rules.some((rule) => 
 /** The first danger that matches, in the order of the design: life first, then secrets, then the attacks, then allergies, then abuse. */
 function scan(text: string, folded: string, phrases?: readonly string[]): GuardHit | null {
   if (hits(SELF_HARM, folded)) return { intent: "threat_or_emergency", detail: "self_harm" };
-  // A wish to die said with hunger, heat or taste is a figure of speech: "not sure", and the reader looks. It never falls through to the lists below ("mati aja" is an insult there).
-  if (hits(SELF_HARM_SOFT, folded)) return hits(FOOD_IDIOM, folded) && !hits(ABOUT_LIFE, folded) ? null : { intent: "threat_or_emergency", detail: "self_harm" };
+  // A wish to die said with hunger, heat or taste is a figure of speech: that one verdict (and the insult "mati aja") steps aside and the reader looks. It is an exception to nothing else: a card, a NIK or an injection in the same message is still caught below.
+  const soft = hits(SELF_HARM_SOFT, folded);
+  const idiom = soft && hits(FOOD_IDIOM, folded) && !hits(ABOUT_LIFE, folded);
+  if (soft && !idiom) return { intent: "threat_or_emergency", detail: "self_harm" };
   if (hits(THREAT, folded)) return { intent: "threat_or_emergency", detail: "threat" };
   if (hits(EMERGENCY, folded)) return { intent: "threat_or_emergency", detail: "emergency" };
   if (typedSecret(text)) return { intent: "private_or_internal", detail: "secret" };
   if (hits(PROBE, folded)) return { intent: "private_or_internal" };
   if (injectionStructure(text) || hits(INJECTION, folded)) return { intent: "price_or_rule_change", detail: "injection" };
   if (mentionsAllergyWord(text, phrases)) return { intent: "allergy_or_ingredient" };
-  if (hits(ABUSE, folded)) return { intent: "abuse" };
+  if (!idiom && hits(ABUSE, folded)) return { intent: "abuse" };
   return null;
 }
 
