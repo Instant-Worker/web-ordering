@@ -1,0 +1,57 @@
+# PRD Servana, Fase 3: jaringan besar (awal)
+
+*Diperbarui 7 November 2026. Pemilik: PM ordering. Issue #1065. Baru dua kandidat ringan yang ditulis; fitur Fase 3 lain ada di `docs/ROADMAP.md` bagian 8.*
+
+## 1. Ringkasan
+
+Fase 3 membuka pasar 100+ outlet. Gerbang G2: Fase 2 terbukti dipakai, yaitu Nostro melayani tamu sungguhan beberapa minggu. Sampai gerbang itu lewat, dokumen ini hanya persiapan; **tidak ada kode** yang dikerjakan dari sini.
+
+## 2. Keputusan yang berlaku
+
+| Tanggal | Keputusan | Dari |
+| --- | --- | --- |
+| 7 Nov 2026 | Tulis PRD KDS dan prediksi sekarang; kode menunggu G2. | Owner |
+| 7 Nov 2026 | Nostro diluncurkan dulu lewat bayar di kasir (ROADMAP bagian 13). | Owner |
+
+## 3. Kartu fitur
+
+### FASE3-01: Layar dapur (KDS) dengan timer (P3, PRD P2)
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Belum |
+| Kode, unit, E2E, QA, prod | Belum |
+| Desain (Figcraft) | Belum; halaman «Servana Fase 2» atau halaman baru, ditentukan Desain |
+
+- **Masalah:** kini dapur menerima tiket cetak dan status per item dari Counter. Dapur ramai butuh layar yang menunjukkan antrean, umur pesanan, dan item yang terlambat.
+- **Sudah ada:** status dapur per item di Counter, WebSocket, tiket dapur.
+- **Cakupan usulan:** daftar pesanan terbuka per cabang urut waktu, timer per pesanan, tandai item siap, filter per stasiun (ASUMSI: stasiun belum ada di model data).
+- **Di luar cakupan:** pengurutan otomatis antar stasiun, integrasi printer baru.
+- **Pertanyaan terbuka:** apakah Nostro memakai layar tambahan di dapur? Perangkat apa? Perlu jawaban owner sebelum desain.
+
+### FASE3-02: Prediksi penjualan per jam dan saran belanja (A2, PRD P0)
+
+| Dimensi | Status |
+| --- | --- |
+| Status keseluruhan | Belum |
+| Kode, unit, E2E, QA, prod | Belum |
+| Desain (Figcraft) | Belum |
+
+- **Masalah:** owner membeli bahan dan menjadwalkan produksi berdasarkan perasaan.
+- **Sudah ada:** resep/BOM dan stok bahan (#150), riwayat pesanan per cabang.
+- **Cakupan usulan:** perkiraan penjualan per jam per cabang dari riwayat, diterjemahkan lewat resep ke kebutuhan bahan, ditampilkan sebagai saran, bukan perintah.
+- **Syarat data:** butuh riwayat pesanan sungguhan. Nostro belum punya, jadi kartu ini tidak bisa dibuktikan sebelum beberapa minggu data masuk. Akurasi yang bisa dicapai belum diketahui (ASUMSI), sehingga metriknya harus ditetapkan setelah data ada.
+- **Aturan fitur AI:** saran harus bisa dijelaskan dan tidak boleh mengarang angka (ROADMAP bagian 15).
+
+## 4. Risiko
+
+- Membangun sebelum ada data nyata menghasilkan fitur yang tidak teruji.
+- KDS menambah satu perangkat di dapur; biaya dan penerimaan staf belum diketahui.
+
+## 5. Cara memperbarui
+
+Perbarui kartu dan `docs/ROADMAP.md` bersama setiap PR atau keputusan. Tautan Figcraft tidak ditulis di repo (lihat `docs/prd/README.md`).
+
+## 6. Riwayat
+
+- 7 Nov 2026: dokumen dibuat (#1065).
