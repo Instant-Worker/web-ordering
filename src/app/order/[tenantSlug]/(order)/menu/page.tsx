@@ -3,6 +3,7 @@ import { StaleTableQr } from "@/components/ordering/StaleTableQr";
 import { MenuExperience } from "@/components/ordering/MenuExperience";
 import { getDb } from "@/server/db/client";
 import { getGuestBanners, getOrderPage } from "@/server/order/page-data";
+import { isWebEnabled } from "@/server/robot/settings";
 import { storeTakesReservations } from "@/server/reservations/book";
 
 export default async function MenuPage({ params }: { params: Promise<{ tenantSlug: string }> }) {
@@ -19,6 +20,7 @@ export default async function MenuPage({ params }: { params: Promise<{ tenantSlu
   const reservationHref = reservable && page ? `${base}/reservation?store=${encodeURIComponent(page.entry.storeCode)}` : null;
   // Only banners running at this store now reach the browser; the layout 404s when there is no page.
   const banners = page ? await getGuestBanners(page) : [];
-  // Kak Servi's button is off until a store turns it on (ROB-01b); until then only this preview switch shows it, with sample answers.
-  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={process.env.KAK_SERVI_WEB_PREVIEW === "1"} />;
+  // Kak Servi's button shows only at a branch whose "Web" switch is on in Studio (ROB-01b); off by default. Its answers are still samples until ROB-02.
+  const kakServi = page && process.env.DATABASE_URL ? await isWebEnabled(getDb(), page.tenant.id, page.entry.storeId) : false;
+  return <MenuExperience banners={banners} reservationHref={reservationHref} kakServi={kakServi} />;
 }
