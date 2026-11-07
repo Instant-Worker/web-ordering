@@ -48,6 +48,12 @@ const INTENT_LABEL: Record<GuestIntent, string> = {
   off_topic: "Di luar pesanan",
   greeting: "Sapaan",
   other_language: "Bahasa lain",
+  sensitive_advice: "Minta saran medis, hukum, atau keuangan",
+  restricted_topic: "Topik yang tidak dibahas",
+  private_or_internal: "Minta data pribadi atau internal",
+  abuse: "Kata kasar",
+  threat_or_emergency: "Ancaman atau darurat",
+  complaint: "Keluhan atau refund",
 };
 
 export interface TrialResult {

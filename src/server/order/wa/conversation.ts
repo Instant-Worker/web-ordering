@@ -12,6 +12,7 @@ import { classify } from "@/server/whatsapp/inbound/keywords";
 import { localClock } from "@/server/stores/hours";
 import { storeOrderingState } from "@/server/stores/availability";
 import { GUEST_MAX_QTY } from "@/lib/ordering/guest-order";
+import { menuPhrases, mentionsAllergyWord, refusalOf, screenGuestText } from "@/server/robot/guard";
 import type { GuestItemInput } from "../place";
 import {
   applyWaLines,
@@ -30,7 +31,7 @@ import {
   type WaDraftRefusal,
 } from "./draft";
 import { chargeAiReply, claimQuotaWarning, giveBackWarning, refundAiReply } from "./quota";
-import type { Interpretation, Interpreter } from "@/server/robot/reading";
+import type { GuestIntent, IntentDetail, Interpretation, Interpreter } from "@/server/robot/reading";
 import { waText, type TextKey, type TextVars, type Tone } from "./texts";
 
 /*
@@ -118,28 +119,11 @@ export function parseChannel(text: string, asked = false): { channel: "takeaway"
   return { channel: null, rest: text.trim() };
 }
 
-/** Words that mean the guest is asking about allergies or ingredients, which only staff answer (PM ordering, Q-ORD-12). */
-const ALLERGY = /\b(alergi|alergen|allergic|allergy|allergen|kandungan|bahan|gluten|laktosa|lactose|kacang|nut|halal|vegan|vegetarian|telur|egg|seafood|udang|susu|milk|kedelai|soy|gandum|wheat|msg|babi|pork|alkohol)\b/i;
-
-/**
- * Whether the text asks about allergies or ingredients. A word that is part of a dish's or option's own name
- * ("Kopi Susu") is the dish, not the question, so the menu's names are taken out of the text first: the whole
- * name, and also any run of two or more of its words in order ("kopi susu" for "Kopi Susu Gula Aren"). A lone
- * word that is only part of a longer name ("susu") is still the question.
- */
+/** Whether the text asks about allergies or ingredients (see `mentionsAllergyWord`: the menu's own names are taken out first). */
 export async function mentionsAllergy(db: Db, merchantId: string, storeId: string, text: string, getCatalog: () => Promise<Catalog> = () => loadCatalog(db, merchantId, storeId)): Promise<boolean> {
-  if (!ALLERGY.test(text)) return false;
+  if (!mentionsAllergyWord(text)) return false;
   // The caller's loader, so a message that needs the menu twice (here and for the reader) loads it once.
-  const catalog = await getCatalog();
-  const phrases = new Set<string>();
-  for (const dish of catalog.dishes.values()) {
-    const words = dish.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    if (words.length === 1) phrases.add(words[0]);
-    for (let from = 0; from < words.length; from++) for (let to = from + 2; to <= words.length; to++) phrases.add(words.slice(from, to).join(" "));
-  }
-  let rest = ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).join(" ")} `;
-  for (const phrase of [...phrases].sort((x, y) => y.length - x.length)) rest = rest.split(` ${phrase} `).join("  ");
-  return ALLERGY.test(rest);
+  return mentionsAllergyWord(text, menuPhrases(await getCatalog()));
 }
 
 /** A whole message that only cancels: "batal", "cancel aja", "gak jadi", "batalin pesanannya". Anything more ("cancel yang kopi") goes to the reader. */
@@ -404,6 +388,34 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     await reload();
   };
 
+  /**
+   * The fixed answer to what is not an order. A `Record` over every intent, so a new intent that has no answer is a type error
+   * and not a silent "next question" (review of #1016).
+   */
+  const INTENT_ANSWERS: Record<GuestIntent, (detail?: IntentDetail) => Promise<unknown>> = {
+    ask_staff: () => askStaff("guest", "staf"),
+    allergy_or_ingredient: async () => say("alergi"),
+    price_or_rule_change: async (detail) => say(refusalOf("price_or_rule_change", detail) === "stay" ? "tetap" : "manipulasi"),
+    off_topic: async () => say("luar"),
+    other_language: async () => say("bahasalain"),
+    greeting: () => promptNext(),
+    sensitive_advice: async () => say("saranahli"),
+    restricted_topic: async () => say("takikut"),
+    private_or_internal: async (detail) => say(refusalOf("private_or_internal", detail) === "secret" ? "pii" : "rahasia"),
+    abuse: async () => say("kasar"),
+    complaint: () => askStaff("guest", "keluhan"),
+    threat_or_emergency: async (detail) => {
+      const kind = refusalOf("threat_or_emergency", detail);
+      if (kind === "self_harm") say("darurat_diri");
+      else if (kind === "threat") await askStaff("guest", "ancaman");
+      else {
+        say("darurat");
+        await askStaff("guest", "staf");
+      }
+    },
+  };
+  const answerIntent = (intent: GuestIntent, detail?: IntentDetail) => INTENT_ANSWERS[intent](detail);
+
   if (staff) {
     await askStaff("guest", "staf");
     note.result = "staff";
@@ -579,9 +591,12 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     }
     // "cancel aja" is BATAL said in a sentence: the same cancel, with no reader in between (ADR-106).
     if (CANCEL_SENTENCE.test(text.trim())) return runCommand("order_cancel");
-    if (await mentionsAllergy(db, merchantId, storeId, text, catalogOnce)) {
-      say("alergi");
-      return "allergy";
+    // Before the model: an emergency, a threat, a secret the guest typed, an attack on the assistant's job, allergies and heavy abuse get a fixed text, cost no quota and reach no model (ADR-108).
+    const guard = await screenGuestText(text, async () => menuPhrases(await catalogOnce()));
+    if (guard) {
+      note.reading = { guard: guard.intent, ...(guard.detail ? { detail: guard.detail } : {}) };
+      await answerIntent(guard.intent, guard.detail);
+      return guard.intent === "allergy_or_ingredient" ? "allergy" : `guard_${guard.intent}`;
     }
 
     // The question that was asked is answered first.
@@ -648,12 +663,7 @@ export async function readMessage(db: Db, deps: ConvoDeps, job: InboundJob, now:
     if (reading.kind === "intent") {
       // What is not an order is answered from a fixed text; the model writes none of it.
       note.reading = { intent: reading.intent };
-      if (reading.intent === "ask_staff") await askStaff("guest", "staf");
-      else if (reading.intent === "allergy_or_ingredient") say("alergi");
-      else if (reading.intent === "price_or_rule_change") say("manipulasi");
-      else if (reading.intent === "off_topic") say("luar");
-      else if (reading.intent === "other_language") say("bahasalain");
-      else await promptNext();
+      await answerIntent(reading.intent, reading.detail);
       return `intent_${reading.intent}`;
     }
     note.reading = reading.kind === "order" ? { lines: reading.lines.length, mode: reading.mode, ...(reading.unmatched?.length ? { unmatched: reading.unmatched.length } : {}) } : { unclear: true };

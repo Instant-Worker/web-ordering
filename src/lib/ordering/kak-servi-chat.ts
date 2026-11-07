@@ -12,7 +12,27 @@ export type KakServiAction =
   /** The dish has choices (or the guest named one): the customization sheet opens; nothing is guessed. */
   | { type: "choose"; dishId: string; name: string };
 
-export type KakServiReply = "order" | "ask" | "unclear" | "staff" | "allergy" | "price" | "off_topic" | "greeting" | "other_language";
+export type KakServiReply =
+  | "order"
+  | "ask"
+  | "unclear"
+  | "staff"
+  | "allergy"
+  | "price"
+  | "off_topic"
+  | "greeting"
+  | "other_language"
+  // Guardrails (ADR-108): fixed refusals and hand-overs; the first three of the staff ones tell the guest how to reach staff.
+  | "advice"
+  | "restricted"
+  | "internal"
+  | "secret"
+  | "stay"
+  | "abuse"
+  | "emergency"
+  | "threat"
+  | "self_harm"
+  | "complaint";
 
 export type KakServiAnswer =
   | {

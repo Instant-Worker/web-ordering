@@ -10,7 +10,23 @@ import type { GuestItemInput } from "@/server/order/place";
  */
 
 /** What a guest's message is when it is not an order: the conversation answers each from a fixed text, never from the model's words. */
-export type GuestIntent = "ask_staff" | "allergy_or_ingredient" | "price_or_rule_change" | "off_topic" | "greeting" | "other_language";
+export type GuestIntent =
+  | "ask_staff"
+  | "allergy_or_ingredient"
+  | "price_or_rule_change"
+  | "off_topic"
+  | "greeting"
+  | "other_language"
+  // Guardrails (ADR-108): each is a refusal or a hand-over from a fixed text, see `guard.ts`.
+  | "sensitive_advice"
+  | "restricted_topic"
+  | "private_or_internal"
+  | "abuse"
+  | "threat_or_emergency"
+  | "complaint";
+
+/** Which fixed text answers an intent that has more than one (`guard.ts` `refusalOf`). Only the server's pre-filter sets it; a model-read intent takes the default of its kind. */
+export type IntentDetail = "emergency" | "threat" | "self_harm" | "secret" | "injection";
 
 /** Tokens of one model call, for the cost note on the message (never the text). */
 export interface ModelUsage {
@@ -25,7 +41,7 @@ export type Interpretation =
    * about each by name, and the lines stay as they are until the guest answers.
    */
   | { kind: "order"; lines: GuestItemInput[]; mode: "replace" | "add"; unmatched?: string[]; usage?: ModelUsage }
-  | { kind: "intent"; intent: GuestIntent; usage?: ModelUsage }
+  | { kind: "intent"; intent: GuestIntent; detail?: IntentDetail; usage?: ModelUsage }
   /** `unmatched`: the parts the reader could not place, when it knows which; the guest is asked about them by name. */
   | { kind: "unclear"; unmatched?: string[]; usage?: ModelUsage };
 
