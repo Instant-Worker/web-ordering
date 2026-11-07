@@ -6,7 +6,7 @@ import { freshDatabase, seedMerchant, testDatabaseUrl, type Menu } from "./crm-f
 vi.mock("server-only", () => ({}));
 const { listStoreQuotas, openQuotaRequest, requestMoreQuota, saveStoreQuotas } = await import("@/server/robot/quota");
 const { adjustWebQuota, chargeWebReply, getWebQuotaStatus, parseReason } = await import("@/server/robot/web-quota");
-const { QuotaResetError, resetAiQuota } = await import("@/server/order/wa/quota-status");
+const { QuotaResetError, parseQuota, resetAiQuota } = await import("@/server/order/wa/quota-status");
 
 /*
  * The web quota in Studio and the platform console (ROB-01e, ADR-107): the pool and the per-branch caps of channel
@@ -17,6 +17,13 @@ describe("the reason a Servana admin gives", () => {
   it("is required and at most 500 characters", () => {
     expect(parseReason("  Pesta akhir tahun  ")).toBe("Pesta akhir tahun");
     for (const bad of ["", "   ", null, 5, "x".repeat(501)]) expect(() => parseReason(bad)).toThrow(QuotaResetError);
+  });
+
+  it("names the form field each message belongs to; a message about nothing in particular names none", async () => {
+    expect(() => parseReason("")).toThrow(expect.objectContaining({ field: "reason" }));
+    expect(() => parseQuota("abc")).toThrow(expect.objectContaining({ field: "quota" }));
+    // Neither a raise nor a reset: the message is about the whole form, so the quota field must not carry it.
+    await expect(adjustWebQuota({} as never, "admin", "m", { quota: null, resetUsed: false, reason: "x" })).rejects.toMatchObject({ field: undefined });
   });
 });
 
@@ -119,6 +126,29 @@ describe.skipIf(!testDatabaseUrl)("web quota in Studio and the console against P
     await expect(adjustWebQuota(db, admin, a.merchantId, { quota: null, resetUsed: false, reason: "x" }, NOV)).rejects.toBeInstanceOf(QuotaResetError);
     await expect(adjustWebQuota(db, admin, "4e0d0000-0000-4000-8000-0000000000ff", { quota: 1, resetUsed: true, reason: "x" }, NOV)).rejects.toBeInstanceOf(QuotaResetError);
     expect(await audit(a.merchantId)).toHaveLength(before + 1);
+  });
+
+  it("keeps the branch caps within the pool, as saving the caps does: the pool may not go below them, and a branch that is off does not count", async () => {
+    const [s1, s2] = b.storeIds;
+    await setPool(b.merchantId, 10, "2026-11-01", 5000);
+    await branch(b.merchantId, s1!, "web", 0, 3000);
+    await branch(b.merchantId, s2!, "web", 0, 1000);
+    const before = (await audit(b.merchantId)).length;
+    const refused = await adjustWebQuota(db, admin, b.merchantId, { quota: 3999, resetUsed: true, reason: "turun" }, NOV).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(QuotaResetError);
+    expect((refused as Error).message).toContain("Jumlah batas cabang (4.000) melebihi kuota baru (3.999)");
+    expect((refused as InstanceType<typeof QuotaResetError>).field).toBe("quota");
+    // Nothing moved, not even the reset that was asked for with it.
+    expect(await pool(b.merchantId)).toMatchObject({ quota: 5000, used: 10 });
+    expect(await audit(b.merchantId)).toHaveLength(before);
+    await adjustWebQuota(db, admin, b.merchantId, { quota: 4000, resetUsed: false, reason: "pas" }, NOV);
+    expect(await pool(b.merchantId)).toMatchObject({ quota: 4000 });
+    // The WhatsApp caps are another pool; a branch that is switched off is not listed in the tab and does not count.
+    await branch(b.merchantId, s1!, "wa", 0, 9000);
+    await db.updateTable("stores").set({ is_active: false }).where("id", "=", s2!).execute();
+    await adjustWebQuota(db, admin, b.merchantId, { quota: 3000, resetUsed: false, reason: "tanpa cabang mati" }, NOV);
+    expect(await pool(b.merchantId)).toMatchObject({ quota: 3000 });
+    await db.updateTable("stores").set({ is_active: true }).where("id", "=", s2!).execute();
   });
 
   it("brings a row of an earlier month into this one", async () => {

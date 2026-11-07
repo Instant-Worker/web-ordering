@@ -59,6 +59,7 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
                 </span>
               </label>
             ))}
+            <p className="admin-muted">Tanpa centang, Kak Servi tidak menawarkan apa pun.</p>
           </fieldset>
           <fieldset>
             <legend>Kategori yang tidak pernah ditawarkan</legend>

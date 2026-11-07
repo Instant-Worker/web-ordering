@@ -110,7 +110,7 @@ const MAX_REASON = 500;
 /** The reason a Servana admin types: required, so every change to the pool says why. */
 export function parseReason(value: unknown): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (text === "" || text.length > MAX_REASON) throw new QuotaResetError(`Alasan wajib diisi, paling banyak ${MAX_REASON} karakter.`);
+  if (text === "" || text.length > MAX_REASON) throw new QuotaResetError(`Alasan wajib diisi, paling banyak ${MAX_REASON} karakter.`, "reason");
   return text;
 }
 
@@ -121,8 +121,25 @@ export function parseReason(value: unknown): string {
 export async function adjustWebQuota(db: Kysely<DB>, adminId: string, merchantId: string, change: WebQuotaChange, now = new Date()) {
   if (change.quota === null && !change.resetUsed) throw new QuotaResetError("Isi kuota baru atau pilih kosongkan pemakaian.");
   return db.transaction().execute(async (trx) => {
-    const merchant = await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).where("deleted_at", "is", null).executeTakeFirst();
+    // The same lock as saveStoreQuotas, so a branch cap saved at the same moment cannot pass the new pool.
+    const merchant = await trx.selectFrom("merchants").select("id").where("id", "=", merchantId).where("deleted_at", "is", null).forUpdate().executeTakeFirst();
     if (!merchant) throw new QuotaResetError("Merchant tidak ditemukan.");
+    if (change.quota !== null) {
+      // The branch caps may not pass the pool (saveStoreQuotas keeps this); the same branches count: active and not deleted.
+      const caps = await trx
+        .selectFrom("robot_quota_store as q")
+        .innerJoin("stores as s", "s.id", "q.store_id")
+        .select(sql<string>`COALESCE(SUM(q.quota), 0)`.as("sum"))
+        .where("q.merchant_id", "=", merchantId)
+        .where("q.channel", "=", "web")
+        .where("s.is_active", "=", true)
+        .where("s.deleted_at", "is", null)
+        .executeTakeFirstOrThrow();
+      const sum = Number(caps.sum);
+      if (sum > change.quota) {
+        throw new QuotaResetError(`Jumlah batas cabang (${sum.toLocaleString("id-ID")}) melebihi kuota baru (${change.quota.toLocaleString("id-ID")}). Turunkan batas cabang di Studio dulu.`, "quota");
+      }
+    }
     const month = monthOf(now);
     await sql`
       INSERT INTO robot_web_quota (merchant_id, period_start, quota, updated_at)

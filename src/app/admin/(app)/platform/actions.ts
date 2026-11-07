@@ -184,7 +184,7 @@ export async function resetWaAiQuotaAction(merchantId: string, _state: ActionSta
       await resetAiQuota(getDb(), adminId, merchantId, parseQuota(formData.get("quota")));
     });
   } catch (error) {
-    if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
     throw error;
   }
 }
@@ -195,7 +195,7 @@ export async function adjustWebAiQuotaAction(merchantId: string, _state: ActionS
   try {
     reason = parseReason(formData.get("reason"));
   } catch (error) {
-    if (error instanceof QuotaResetError) return { error: error.message, field: "reason" };
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
     throw error;
   }
   try {
@@ -203,7 +203,7 @@ export async function adjustWebAiQuotaAction(merchantId: string, _state: ActionS
       await adjustWebQuota(getDb(), adminId, merchantId, { quota: parseQuota(formData.get("quota")), resetUsed: formData.get("resetUsed") === "on", reason });
     });
   } catch (error) {
-    if (error instanceof QuotaResetError) return { error: error.message, field: "quota" };
+    if (error instanceof QuotaResetError) return { error: error.message, field: error.field };
     throw error;
   }
 }
