@@ -81,7 +81,7 @@ Rincian dan alasan: ADR-107.
 | ROB-02 | Percakapan netral kanal dan route web | Berjalan | Sebagian | Sebagian | Belum | Belum | - | Belum |
 | ROB-03 | Tombol mengambang dan lembar chat di QR order | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-04 | Tab Uji coba di Studio | Berjalan | Sebagian | Belum | Belum | Belum | Selesai | Belum |
-| ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
+| ROB-05 | Mesin tawaran v1 (kandidat server, teks tetap) | Berjalan | Sebagian | Sebagian | Belum | Belum | Selesai | Belum |
 | ROB-06 | Pengukuran, pembagian acak, laporan Hasil | Belum | Belum | Belum | Belum | Belum | Selesai | Belum |
 | ROB-07 | Kalimat tawaran ditulis model (divalidasi) | Belum | Belum | Belum | Belum | Belum | - | Belum |
 | ROB-08 | Riset praktik terbaik dan pembanding (dokumen) | Berjalan | Selesai | - | - | - | Usulan selesai, disetujui | - |
@@ -165,8 +165,20 @@ Rincian dan alasan: ADR-107.
 
 | Dimensi | Status | Bukti dan tautan |
 | --- | --- | --- |
-| Status keseluruhan | Belum | - |
+| Status keseluruhan | Berjalan | Issue #1022 (05a) |
+| Progres kode | Sebagian | 05a: tiga cara di chat web (pelengkap dari aturan pasangan menu, «sering dipesan bareng» dari `crm_item_affinities` dengan lift di atas 1, konteks jam dan jenis pesanan dari pesanan lunas cabang 90 hari); `src/server/robot/offers.ts` (aturan keras, kategori dikecualikan), `offer-service.ts`, route `POST /order/<slug>/kak-servi/offer`; migrasi 0150 (`robot_settings.offer_ways_off`, `robot_offer_log` dengan kanal, cara, dish, id sesi ter-hash, peristiwa shown/accepted/declined/not_fit); tingkat mati/halus/aktif dan saklar per cara di tab Aturan tawaran; teks dari templat tetap per nada. Tawaran di web mati sampai merchant memilih tingkat. WhatsApp tidak diubah. Model belum memilih di antara kandidat (urutan peringkat saja; pilihan model menunggu ROB-07). Rencana: `docs/plans/2026-11-07-1022-kak-servi-tawaran-v1.md`. |
 | Desain (Figcraft) | Selesai | Bagian 7 |
+
+**Kartu lanjutan (belum dikerjakan, tiap cara punya saklar dan log sendiri di struktur 05a):**
+
+| ID | Cara | Catatan |
+| --- | --- | --- |
+| ROB-05b | Paket hemat buatan merchant | Butuh bentuk paket di Studio dan izin promo CRM (`promo: true` di kandidat). |
+| ROB-05c | Naik ukuran atau tingkat | Mengikuti grup pilihan ukuran; harga selisih dari DB. |
+| ROB-05d | Pendorong ambang (hadiah diatur merchant) | Hanya angka yang diatur merchant, tidak ada janji yang tidak ada di pengaturan. |
+| ROB-05e | Tanya jumlah orang | Mengubah kandidat porsi; bukan tawaran dish. |
+| ROB-05f | Favorit dan «coba menu baru» | Hanya nomor terverifikasi (OTP); butuh jalur WhatsApp dan cookie nomor. |
+| ROB-05g | Tawaran di WhatsApp | Memakai inti yang sama lewat `subjectHash("wa", ...)`; tanpa mengubah BENAR, GANTI, TAMBAH. |
 
 **Pemilik.** Engineering.
 

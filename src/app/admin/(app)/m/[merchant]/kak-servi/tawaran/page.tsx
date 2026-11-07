@@ -1,7 +1,7 @@
 import { ActionForm, SubmitButton } from "@/components/admin/ActionForm";
 import { PermissionNotice } from "@/components/admin/PermissionNotice";
 import { getDb } from "@/server/db/client";
-import { getExcludedCategoryIds, getRobotSettings, type OfferLevel } from "@/server/robot/settings";
+import { BUILT_WAYS, getExcludedCategoryIds, getRobotSettings, type OfferLevel } from "@/server/robot/settings";
 import { requireWaOrderAccess } from "../access";
 import { saveOfferRulesAction } from "../robot-actions";
 
@@ -10,8 +10,15 @@ export const metadata = { title: "Kak Servi · Aturan tawaran · Servana Studio"
 
 const LEVELS: { value: OfferLevel; label: string; hint: string }[] = [
   { value: "off", label: "Mati", hint: "Kak Servi tidak menawarkan apa pun." },
-  { value: "soft", label: "Halus", hint: "Menawarkan satu hidangan pelengkap bila pas." },
-  { value: "active", label: "Aktif", hint: "Menawarkan lebih sering, tetap paling banyak satu tawaran per giliran." },
+  { value: "soft", label: "Halus", hint: "Menawarkan pelengkap dari aturan pasangan menu dan menu yang sering dipesan bareng." },
+  { value: "active", label: "Aktif", hint: "Menambah menu yang sering dipesan pada jam dan jenis pesanan itu. Tetap paling banyak satu tawaran per giliran dan dua per percakapan." },
+];
+
+/** The ways with their own switch. A way runs only when the level above allows it and its box is ticked. */
+const WAYS: { value: (typeof BUILT_WAYS)[number]; label: string; hint: string }[] = [
+  { value: "complement", label: "Pelengkap setelah menu utama", hint: "Dari aturan pasangan menu di Saran tambahan." },
+  { value: "together", label: "Sering dipesan bareng", hint: "Dari pesanan lunas di semua cabang dalam 180 hari terakhir." },
+  { value: "context", label: "Konteks jam dan jenis pesanan", hint: "Menu yang sering dipesan di cabang ini pada jam dan jenis pesanan yang sama (90 hari terakhir)." },
 ];
 
 export default async function KakServiOffersPage({ params }: { params: Promise<{ merchant: string }> }) {
@@ -38,6 +45,17 @@ export default async function KakServiOffersPage({ params }: { params: Promise<{
                 <input type="radio" name="offerLevel" value={level.value} defaultChecked={settings.offerLevel === level.value} disabled={!wholeMerchant} />
                 <span>
                   {level.label}. {level.hint}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+          <fieldset>
+            <legend>Cara menawarkan</legend>
+            {WAYS.map((way) => (
+              <label key={way.value} className="summary-switch">
+                <input type="checkbox" name="ways" value={way.value} defaultChecked={!settings.waysOff.includes(way.value)} disabled={!wholeMerchant} />
+                <span>
+                  {way.label}. {way.hint}
                 </span>
               </label>
             ))}

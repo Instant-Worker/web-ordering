@@ -78,7 +78,7 @@ export default async function HighlightsPage({
   const canEditScope = canWrite && (storeId !== null || !restricted);
   const [featured, bestSellers] = await Promise.all([
     getFeatured(db, access.merchantId, storeId),
-    topSellingDishIds(crmDb(db), access.merchantId, storeId, FEATURED_MAX),
+    topSellingDishIds(crmDb(db), access.merchantId, { storeId, limit: FEATURED_MAX }),
   ]);
   const schedules = await Promise.all(
     menu.categories.map((c) =>

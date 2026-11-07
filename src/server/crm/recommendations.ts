@@ -289,6 +289,8 @@ export interface RecommendationRequest {
   /** The dish being looked at, for placement "dish". */
   viewingDishId?: string | null;
   limit?: number;
+  /** A surface that adds a dish (not a choice on a dish in the cart) has no use for an upsize rule. */
+  skipUpsize?: boolean;
   now?: Date;
 }
 
@@ -344,6 +346,7 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
   for (const rule of rules) {
     const dish = available.get(rule.offer_dish_id);
     if (!dish) continue;
+    if (request.skipUpsize && rule.offer_type === "upsize") continue;
     const triggered = rule.trigger_dish_id
       ? focus.has(rule.trigger_dish_id)
       : rule.trigger_category_id
@@ -422,21 +425,9 @@ export async function getRecommendations(db: CrmConn, request: RecommendationReq
 
   // 4. Best sellers at this store over the last 30 days.
   if (picked.length < limit) {
-    const popular = await db
-      .selectFrom("crm_order_items as i")
-      .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
-      .select(["i.dish_id", (eb) => eb.fn.sum<string>("i.qty").as("qty")])
-      .where("o.merchant_id", "=", request.merchantId)
-      .where("o.store_id", "=", request.storeId)
-      .where("i.depth", "=", 0)
-      .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
-      .where("o.ordered_at", ">", new Date(now.getTime() - 30 * 86_400_000))
-      .groupBy("i.dish_id")
-      .orderBy("qty", "desc")
-      .limit(20)
-      .execute();
-    for (const row of popular) {
-      const dish = available.get(row.dish_id);
+    const popular = await topSellingDishIds(db, request.merchantId, { storeId: request.storeId, limit: 20, now });
+    for (const dishId of popular) {
+      const dish = available.get(dishId);
       if (!dish || focus.has(dish.id)) continue;
       push(plain(dish, "popular", "Paling laris di sini"));
     }
@@ -688,20 +679,29 @@ export async function recommendationPerformance(db: CrmConn, merchantId: string,
   });
 }
 
-/** Best-selling dishes over the last 30 days, for one store or (null) every store, most sold first. */
-export async function topSellingDishIds(db: CrmConn, merchantId: string, storeId: string | null, limit: number, now = new Date()): Promise<string[]> {
+/**
+ * Best-selling dishes of the last `days` days, most sold first, for one store or (null) every store. Orders
+ * that were cancelled, expired or never paid do not count. Ties go by dish id, so the order is stable.
+ */
+export async function topSellingDishIds(
+  db: CrmConn,
+  merchantId: string,
+  options: { storeId?: string | null; days?: number; limit: number; now?: Date },
+): Promise<string[]> {
+  const since = new Date((options.now ?? new Date()).getTime() - (options.days ?? 30) * 86_400_000);
   const rows = await db
     .selectFrom("crm_order_items as i")
     .innerJoin("crm_orders as o", "o.id", "i.crm_order_id")
     .select(["i.dish_id", (eb) => eb.fn.sum<string>("i.qty").as("qty")])
     .where("o.merchant_id", "=", merchantId)
-    .$if(Boolean(storeId), (q) => q.where("o.store_id", "=", storeId as string))
+    .$if(Boolean(options.storeId), (q) => q.where("o.store_id", "=", options.storeId as string))
     .where("i.depth", "=", 0)
     .where("o.status", "not in", ["cancelled", "expired", "pending_payment"])
-    .where("o.ordered_at", ">", new Date(now.getTime() - 30 * 86_400_000))
+    .where("o.ordered_at", ">", since)
     .groupBy("i.dish_id")
     .orderBy("qty", "desc")
-    .limit(limit)
+    .orderBy("i.dish_id")
+    .limit(options.limit)
     .execute();
   return rows.map((r) => r.dish_id);
 }

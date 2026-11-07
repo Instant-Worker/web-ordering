@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, BellRing, Send, ShoppingBag, X } from "lucide-react";
 import { findPlainLine, formatIdr, getCartQuantity, getCartTotal } from "@/lib/ordering/cart";
 import { sendTableRequest } from "@/lib/ordering/table-service";
-import { nextOffer, NO_OFFERS_YET, offerReason, type ChatOfferWay, type OfferState } from "@/lib/ordering/kak-servi-offer";
+import { askOffer, declinesMore, logOfferEvent, NO_OFFERS_YET, OFFERS_PER_CONVERSATION, offerReason, type ChatOfferWay, type OfferState, type ServerOffer } from "@/lib/ordering/kak-servi-offer";
 import { sampleMatches } from "@/lib/ordering/kak-servi-sample";
 import { askKakServi, type KakServiAnswer, type KakServiReply } from "@/lib/ordering/kak-servi-chat";
 import { choicesKey, hasRequiredChoice, isTooDeepForChat, pickedNames, startingPrice } from "@/lib/ordering/kak-servi-dish";
@@ -25,7 +25,7 @@ const AVATAR = "/brand/kak-servi-terang.svg";
 
 /** What the guest added from a sheet, kept so "Ubah" can find the line again even after the cart merged lines. */
 type Added = { item: MenuItem; key: string };
-type Offer = { dish: MenuItem; way: ChatOfferWay };
+type Offer = { offerId: string; dish: MenuItem; way: ChatOfferWay };
 type Message = { id: number; from: "kak" | "guest"; text: string; dishes?: MenuItem[]; added?: Added; offer?: Offer };
 
 /** The floating button on the menu page; it opens the chat and gives focus back when the chat closes. */
@@ -54,7 +54,7 @@ export function KakServiButton({ onOpenInMenu }: { onOpenInMenu?: (item: MenuIte
  * required choices opens the item sheet, and checkout is the existing page (ROB-03, ADR-107).
  */
 function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenInMenu: (item: MenuItem) => void }) {
-  const { tenant, menu, cart, copy, addCartLine, updateLineQuantity } = useOrder();
+  const { tenant, menu, cart, copy, locale, addCartLine, updateLineQuantity } = useOrder();
   const text = copy.kakServi;
   // Staff can be called only from a table, where they know where to walk (owner, 7 Nov 2026), and only where the branch's call-waiter switch is on.
   const canCallStaff = useCanCallStaff();
@@ -63,6 +63,11 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   const [messages, setMessages] = useState<Message[]>([{ id: 0, from: "kak", text: text.greeting }]);
   const [draft, setDraft] = useState("");
   const [offers, setOffers] = useState<OfferState>(NO_OFFERS_YET);
+  // The offer state as the last answer needs it, and whether a request for an offer is in flight (one at a time).
+  const offersRef = useRef(offers);
+  const askingRef = useRef(false);
+  // Offers already logged as accepted, so a guest who changes the quantity logs it once.
+  const acceptedRef = useRef(new Set<string>());
   const [calling, setCalling] = useState(false);
   // True while a message waits for the server, and after the model was unavailable (the chat then searches the menu by name).
   const [busy, setBusy] = useState(false);
@@ -81,7 +86,19 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
   useEffect(() => {
     closeRef.current = close;
     cartRef.current = { lines: cart.lines, addCartLine, updateLineQuantity };
+    offersRef.current = offers;
   });
+
+  // An offer whose dish is now in the cart was accepted, whether the guest used the card's button or its sheet.
+  useEffect(() => {
+    for (const message of messages) {
+      const offer = message.offer;
+      if (offer && !acceptedRef.current.has(offer.offerId) && cart.lines.some((line) => line.menuItemId === offer.dish.id)) {
+        acceptedRef.current.add(offer.offerId);
+        logOfferEvent(tenant.slug, offer.offerId, "accepted");
+      }
+    }
+  }, [cart.lines, messages, tenant.slug]);
   const quantity = getCartQuantity(cart.lines);
   const favorites = useMemo(
     () => menu.featuredMenuItemIds.map((id) => menu.menuItems.find((item) => item.id === id)).filter((item): item is MenuItem => Boolean(item?.available)),
@@ -129,7 +146,6 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     addedRef.current = true;
     if (!editLine) track("order.kak_servi_sheet", { dish_id: item.id, action: "added", levels: deepestLevel(item.modifierGroups) });
     const summary = [item.name, ...pickedNames(selected), formatIdr(unitPriceRupiah * quantityAdded)].join(" · ");
-    const offer = nextOffer(menu, cart.lines, item, offers);
     const key = choicesKey(selected);
     const editedRow = editingRowRef.current;
     editingRowRef.current = null;
@@ -139,20 +155,30 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
       const older = current.map((message) =>
         message.id === editedRow ? { ...message, text: row.text, added: row.added } : message.added?.item.id === item.id && message.added.key === key ? { ...message, added: undefined } : message,
       );
-      return [
-        ...(editedRow === null ? [...older, row] : older),
-        ...(offer ? [{ id: current.length + (editedRow === null ? 1 : 0), from: "kak" as const, text: text.offerIntro, offer }] : []),
-      ];
+      return editedRow === null ? [...older, row] : older;
     });
-    if (offer) {
-      setOffers((current) => ({ ...current, shown: current.shown + 1 }));
-      track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action: "shown" });
-    }
+    if (editedRow === null) void requestOffer(item);
+  }
+
+  // The server picks the offer from the database and logs it as shown; the chat only places it. An answer for a dish this page does not show at that price is dropped.
+  async function requestOffer(item: MenuItem) {
+    const state = offersRef.current;
+    if (askingRef.current || state.stopped || state.shown.length >= OFFERS_PER_CONVERSATION) return;
+    askingRef.current = true;
+    const cartDishIds = [...new Set([...cartRef.current.lines.map((line) => line.menuItemId), item.id])];
+    const answer: ServerOffer | null = await askOffer(tenant.slug, { channel: cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway", cartDishIds, state, lang: locale });
+    askingRef.current = false;
+    const dish = answer && menu.menuItems.find((candidate) => candidate.id === answer.dishId);
+    if (!answer || !dish?.available || (dish.modifierGroups.length === 0 && dish.priceRupiah !== answer.priceRupiah)) return;
+    // The guest may have said "tidak" while the answer was on its way.
+    if (offersRef.current.stopped) return;
+    setOffers((current) => ({ ...current, shown: [...current.shown, dish.id] }));
+    setMessages((current) => [...current, { id: current.length, from: "kak", text: answer.text, offer: { offerId: answer.offerId, dish, way: answer.way } }]);
   }
 
   // The card goes away and the chat says one line. "Tidak pas" also stops this way for the rest of the session.
   function answerOffer(messageId: number, offer: Offer, action: "declined" | "not_fit") {
-    track("order.kak_servi_offer", { way: offer.way, dish_id: offer.dish.id, action });
+    logOfferEvent(tenant.slug, offer.offerId, action);
     setOffers((current) => ({ ...current, stopped: action === "declined" ? true : current.stopped, notFit: action === "not_fit" ? [...current.notFit, offer.way] : current.notFit }));
     setMessages((current) => [
       ...current.map((message) => (message.id === messageId ? { ...message, offer: undefined } : message)),
@@ -242,6 +268,8 @@ function KakServiChat({ onClose, onOpenInMenu }: { onClose: () => void; onOpenIn
     const typed = draft.trim();
     if (!typed || busy) return;
     setDraft("");
+    // A typed "tidak" or "itu saja" ends offers for this conversation, like the card's «Tidak».
+    if (declinesMore(typed)) setOffers((current) => ({ ...current, stopped: true }));
     setBusy(true);
     const result = await askKakServi(tenant.slug, typed, cart.serviceMode === "DINE_IN" ? "dine_in" : "takeaway");
     setBusy(false);

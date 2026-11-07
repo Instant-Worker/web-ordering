@@ -23,7 +23,7 @@ import {
   saveTemplate,
   validateTemplate,
 } from "@/server/crm/messaging";
-import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule } from "@/server/crm/recommendations";
+import { computeAffinities, getRecommendations, identifySession, recordBehavior, recordOfferOutcome, saveOfferRule, topSellingDishIds } from "@/server/crm/recommendations";
 import { issueMemberToken, redeemMemberToken } from "@/server/crm/members";
 import { runCrmMaintenance } from "@/server/crm/maintenance";
 import { crmOverview } from "@/server/crm/reports";
@@ -717,6 +717,29 @@ describe.skipIf(!testDatabaseUrl)("CRM core against PostgreSQL", () => {
       await applyOrderSnapshot(c, orderSnapshot(merchant, { phone: "081355500002", lines: [{ dish: "Kopi Susu" }, { dish: "Croissant", qty: 2 }], at: new Date(at(31).getTime() + 10 * 60_000) }), at(31), { rewardOnSale: ALWAYS_ON_SALE });
       const impression = await c.selectFrom("crm_offer_impressions").select(["outcome", "added_revenue"]).where("id", "=", croissant.impressionId).executeTakeFirstOrThrow();
       expect(impression).toEqual({ outcome: "purchased", added_revenue: "54000" });
+    });
+
+    it("ranks the best sellers of the last days by quantity, by store, without orders that never happened (ORD2-18a)", async () => {
+      const merchant = await seedMerchant(db, "terlaris");
+      const c = crmDb(db);
+      const d = merchant.dishes;
+      const now = at(60);
+      const day = (n: number) => new Date(now.getTime() - n * 86_400_000);
+      const sell = async (i: number, dish: string, when: Date, extra: { qty?: number; status?: string; storeIndex?: number } = {}) =>
+        applyOrderSnapshot(c, orderSnapshot(merchant, { phone: `0813666${String(i).padStart(4, "0")}`, lines: [{ dish, qty: extra.qty ?? 1 }], at: when, status: extra.status, storeIndex: extra.storeIndex }), when, { rewardOnSale: ALWAYS_ON_SALE });
+      await sell(1, "Croissant", day(2), { qty: 3 });
+      await sell(2, "Kopi Susu", day(3), { qty: 2 });
+      await sell(3, "Es Teh Lemon", day(4), { qty: 2 });
+      await sell(4, "Kentang Goreng", day(5), { qty: 9, status: "cancelled" });
+      await sell(5, "Rice Bowl Beef Teriyaki", day(40), { qty: 9 });
+      await sell(6, "Americano", day(6), { qty: 1, storeIndex: 1 });
+      // Two dishes tied on quantity come out in dish-id order, every time.
+      const tied = [d["Kopi Susu"].id, d["Es Teh Lemon"].id].sort();
+      expect(await topSellingDishIds(c, merchant.merchantId, { limit: 4, now })).toEqual([d.Croissant.id, ...tied, d.Americano.id]);
+      // A longer window brings the old sale in; a store keeps only its own.
+      expect((await topSellingDishIds(c, merchant.merchantId, { days: 90, limit: 1, now }))[0]).toBe(d["Rice Bowl Beef Teriyaki"].id);
+      expect(await topSellingDishIds(c, merchant.merchantId, { storeId: merchant.storeIds[1], limit: 4, now })).toEqual([d.Americano.id]);
+      expect(await topSellingDishIds(c, merchant.merchantId, { limit: 0, now })).toEqual([]);
     });
 
     it("rejects rules that point at dishes outside the merchant's menu", async () => {
