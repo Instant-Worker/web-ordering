@@ -90,3 +90,21 @@ describe("the card's requests", () => {
     expect(JSON.parse(init.body as string)).toEqual({ action: "draw", campaignId: CAMPAIGN });
   });
 });
+
+describe("a guest whose number was erased reads why (#754)", () => {
+  it("has its own claim error code with copy in both languages, not the 'wrong number' sentence", () => {
+    expect(WIN_ERROR_CODES).toContain("number_erased");
+    for (const locale of ["id", "en"] as const) {
+      const errors = getOrderingCopy(locale).win.errors;
+      expect(winErrorText(errors, "number_erased")).not.toBe(errors.invalid_contact);
+      expect(winErrorText(errors, "number_erased")).toMatch(locale === "id" ? /sudah dihapus/ : /removed/);
+    }
+  });
+
+  it("is thrown by the claim for an erased number and read by checkout for a voucher", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("src/server/crm/win-campaigns.ts", "utf8")).toMatch(/ERASED_NUMBER_MESSAGE, "number_erased"/);
+    expect(readFileSync("src/components/ordering/CheckoutExperience.tsx", "utf8")).toMatch(/details\?\.reason === "number_erased"/);
+    expect(getOrderingCopy("en").orderError.voucher_number_erased).toMatch(/removed/);
+  });
+});
