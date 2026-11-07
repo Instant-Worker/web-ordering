@@ -293,6 +293,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ me
         {pairs.length === 0 ? (
           <p className="admin-muted">Muncul setelah ada cukup pesanan dengan lebih dari satu menu. Dihitung ulang tiap malam.</p>
         ) : (
+          <div className="crm-table-scroll">
           <table className="crm-table">
             <thead>
               <tr>
@@ -317,6 +318,7 @@ export default async function SuggestionsPage({ params }: { params: Promise<{ me
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </>
