@@ -82,12 +82,12 @@ function texts(fileName: string): { line: number; text: string; jsx?: true }[] {
 }
 
 /**
- * Text staff could read. Not copy: a key, column or class name ("channel", "o.channel", "dish-card"),
+ * Text staff could read. Not copy: a key, column, anchor or class name ("channel", "#channel", "o.channel", "dish-card"),
  * a table alias or SQL ("dishes as d", "WHERE d.merchant_id = "), or a route ("dishes/:id/availability").
  */
 function isCopy(text: string): boolean {
   const t = text.trim();
-  if (/^[a-z0-9_.:/&=?-]+$/.test(t)) return false;
+  if (/^[a-z0-9_.:/&=?#-]+$/.test(t)) return false;
   if (/^\w+ as \w+$/.test(t) || /\b(SELECT|FROM|WHERE|JOIN|ORDER BY|GROUP BY)\b/.test(text) || /^[a-z]+\.\w+\s*[=<>]/.test(t)) return false;
   if (/^\/?[\w-]+(\/[\w:-]+)+\/?$/.test(t)) return false;
   return true;

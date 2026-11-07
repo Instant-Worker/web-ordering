@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Kysely } from "kysely";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { DB } from "@/server/db/types";
@@ -8,6 +9,20 @@ const { offerForWeb, recordOfferEvent, subjectHash } = await import("@/server/ro
 const { saveOfferRules, saveWebSwitches } = await import("@/server/robot/settings");
 
 /* Kak Servi offer engine v1 (ROB-05a, ADR-107). Runs only with a disposable database: TEST_DATABASE_URL=postgres://... npm test */
+describe("the key of the offer log", () => {
+  const long = "k".repeat(32);
+  it("needs CRM_UNSUBSCRIBE_SECRET of 32 characters or more, except in the automated tests", () => {
+    expect(subjectHash("web", "m1", "s1", { CRM_UNSUBSCRIBE_SECRET: long, NODE_ENV: "production" })).toMatch(/^[0-9a-f]{64}$/);
+    for (const CRM_UNSUBSCRIBE_SECRET of [undefined, "", "   ", "k".repeat(31)]) {
+      expect(subjectHash("web", "m1", "s1", { CRM_UNSUBSCRIBE_SECRET, NODE_ENV: "production" })).toBeNull();
+      expect(subjectHash("web", "m1", "s1", { CRM_UNSUBSCRIBE_SECRET })).toBeNull();
+    }
+    expect(subjectHash("web", "m1", "s1", { NODE_ENV: "test" })).toMatch(/^[0-9a-f]{64}$/);
+    // A real secret wins over the test key.
+    expect(subjectHash("web", "m1", "s1", { CRM_UNSUBSCRIBE_SECRET: long, NODE_ENV: "test" })).not.toBe(subjectHash("web", "m1", "s1", { NODE_ENV: "test" }));
+  });
+});
+
 describe.skipIf(!testDatabaseUrl)("Kak Servi offers against PostgreSQL", () => {
   let db: Kysely<DB>;
   let a: Menu;
@@ -16,7 +31,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi offers against PostgreSQL", () => {
   const session = "0a1b2c3d-0000-4000-8000-00000000aaaa";
   const cat = (m: Menu, name: string) => m.dishes[name]!.categoryId;
   const ask = (m: Menu, over: Partial<Parameters<typeof offerForWeb>[1]> = {}) =>
-    offerForWeb(db, { merchantId: m.merchantId, storeId: m.storeIds[0]!, channel: "dine_in", sessionId: session, cartDishIds: [m.dishes["Nasi Ayam Sambal Matah"]!.id], shown: [], stopped: false, notFit: [], lang: "id", now, ...over });
+    offerForWeb(db, { merchantId: m.merchantId, storeId: m.storeIds[0]!, channel: "dine_in", sessionId: randomUUID(), cartDishIds: [m.dishes["Nasi Ayam Sambal Matah"]!.id], shown: [], stopped: false, notFit: [], lang: "id", now, ...over });
 
   beforeAll(async () => {
     db = await freshDatabase();
@@ -40,7 +55,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi offers against PostgreSQL", () => {
   });
 
   it("offers a pairing dish with its price from the database, text from the template, and logs it as shown with a hashed session", async () => {
-    const offer = await ask(a);
+    const offer = await ask(a, { sessionId: session });
     expect(offer).toMatchObject({ dishId: a.dishes["Matcha Latte"]!.id, way: "complement", name: "Matcha Latte", priceRupiah: 35_000, reason: null });
     expect(offer!.text).toBe("Sekalian Matcha Latte (Rp35.000), Kak? Kalau tidak, lanjut saja.");
     const rows = await db.selectFrom("robot_offer_log").selectAll().where("offer_id", "=", offer!.offerId).execute();
@@ -144,7 +159,7 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi offers against PostgreSQL", () => {
 
   it("logs «accepted», «declined» and «tidak pas» once each, only for the session that was shown the offer", async () => {
     await saveOfferRules(db, a.merchantId, "soft", []);
-    const offer = (await ask(a))!;
+    const offer = (await ask(a, { sessionId: session }))!;
     const base = { merchantId: a.merchantId, storeId: a.storeIds[0]!, sessionId: session, offerId: offer.offerId };
     expect(await recordOfferEvent(db, { ...base, event: "accepted" })).toBe(true);
     expect(await recordOfferEvent(db, { ...base, event: "accepted" })).toBe(true);
@@ -154,5 +169,43 @@ describe.skipIf(!testDatabaseUrl)("Kak Servi offers against PostgreSQL", () => {
     expect(await recordOfferEvent(db, { ...base, offerId: "0a1b2c3d-0000-4000-8000-00000000cccc", event: "declined" })).toBe(false);
     const events = await db.selectFrom("robot_offer_log").select("event").where("offer_id", "=", offer.offerId).orderBy("event").execute();
     expect(events.map((e) => e.event)).toEqual(["accepted", "not_fit", "shown"]);
+  });
+
+  it("counts the two per conversation and the «tidak pas» from its own log, so a browser that sends nothing gets nothing more", async () => {
+    await saveOfferRules(db, a.merchantId, "soft", [], ["complement"]);
+    const mine = randomUUID();
+    const first = (await ask(a, { sessionId: mine }))!;
+    const second = (await ask(a, { sessionId: mine, shown: [] }))!;
+    expect(second.dishId).not.toBe(first.dishId);
+    expect(await ask(a, { sessionId: mine, shown: [], notFit: [] })).toBeNull();
+    // Another session of the same branch starts again: the log of one never counts for the other.
+    expect(await ask(a, { sessionId: randomUUID(), shown: [] })).not.toBeNull();
+    // A way marked «tidak pas» stays off for the session, whatever the browser says afterwards.
+    const other = randomUUID();
+    const offer = (await ask(a, { sessionId: other }))!;
+    expect(await recordOfferEvent(db, { merchantId: a.merchantId, storeId: a.storeIds[0]!, sessionId: other, offerId: offer.offerId, event: "not_fit" })).toBe(true);
+    expect(await ask(a, { sessionId: other, shown: [], notFit: [] })).toBeNull();
+    // A log older than the cookie's day is another conversation.
+    const later = new Date(now.getTime() + 25 * 3_600_000);
+    expect(await ask(a, { sessionId: mine, shown: [], now: later })).not.toBeNull();
+  });
+
+  it("offers nothing and logs nothing without a secret of 32 characters or more, outside the tests", async () => {
+    await saveOfferRules(db, a.merchantId, "soft", []);
+    const rows = () => db.selectFrom("robot_offer_log").select("id").where("merchant_id", "=", a.merchantId).execute();
+    const before = (await rows()).length;
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      for (const secret of ["", "k".repeat(31)]) {
+        vi.stubEnv("CRM_UNSUBSCRIBE_SECRET", secret);
+        expect(await ask(a)).toBeNull();
+        expect(await recordOfferEvent(db, { merchantId: a.merchantId, storeId: a.storeIds[0]!, sessionId: session, offerId: randomUUID(), event: "declined" })).toBe(false);
+      }
+      expect(await rows()).toHaveLength(before);
+      vi.stubEnv("CRM_UNSUBSCRIBE_SECRET", "k".repeat(32));
+      expect(await ask(a)).not.toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

@@ -19,6 +19,19 @@ Every customer-facing screen follows these rules:
 - **Merchant branding from config.** Colours, logo, name from `--brand-*` CSS variables (ADR-023). No hard-coded merchant names outside seeds.
 - **No invented food facts.** Never make up taste claims, ingredients, allergens, or prices the merchant did not supply.
 
+## UI/UX: motion and state
+
+Full rules: `docs/design/motion-dan-state.md`; tokens: `docs/MOTION.md`. These are mandatory for every screen in Order, Studio, CRM and Counter.
+
+- Motion explains a change (arrive, leave, move, update, wait). No reason, no motion.
+- Every duration, delay and curve comes from a token (`var(--motion-*)`, `var(--ease-*)`, `@/lib/motion`). Never hard-code ms or `cubic-bezier`; `tests/motion-tokens.test.ts` fails the build.
+- Animate `transform` and `opacity` only. Arrive with `enter`, leave with `exit`, and leave faster than arrive.
+- Honour `prefers-reduced-motion`: CSS is handled by `motion.css`; scripted motion checks `prefersReducedMotion()` and jumps to the end state. Meaning never lives only in motion.
+- Nothing delays an order action. Cart, checkout and pay controls stay usable while anything animates.
+- Every interactive component has these states, or the PR says why one does not apply: default, focus-visible, pressed, disabled, loading, empty, error, success. Loading uses `ServingLoader` or `ServingSpinner` (ADR-030), a button that calls the server disables itself and shows the result in place, and an error says how to fix it.
+- Check a UI change at 390 px and with reduced motion on, and put the screenshot in the PR (F5).
+- Need a motion spec that Figcraft (https://figcraft.instantserver.dev/) does not have? Ask the Design thread through the coordinator before coding.
+
 ## Product status
 
 Feature status (code, tests, E2E, QA, design, production test) lives in `docs/prd/`; read `docs/prd/README.md` first. Update the feature card, with the ID (`ORD2-01`, `CRM1-03`, ...) in the issue and PR title, and `docs/ROADMAP.md` together when a PR opens, merges, or a decision changes. Record facts (PR number, open or merged with the merge commit, head SHA), not review labels.

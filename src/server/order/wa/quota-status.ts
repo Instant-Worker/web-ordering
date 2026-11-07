@@ -52,12 +52,20 @@ export async function getQuotaStatus(db: Kysely<DB>, merchantId: string, now = n
   };
 }
 
-export class QuotaResetError extends Error {}
+export class QuotaResetError extends Error {
+  /** The `name` of the form field the message is about; without one the form shows it as a general error. */
+  constructor(
+    message: string,
+    readonly field?: string,
+  ) {
+    super(message);
+  }
+}
 
 export function parseQuota(value: unknown): number | null {
   if (value === null || value === undefined || String(value).trim() === "") return null;
   const text = String(value).trim().replace(/[.\s]/g, "");
-  if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`);
+  if (!/^\d{1,7}$/.test(text) || Number(text) > MAX_QUOTA) throw new QuotaResetError(`Kuota: angka bulat 0 sampai ${MAX_QUOTA.toLocaleString("id-ID")}.`, "quota");
   return Number(text);
 }
 

@@ -2,6 +2,7 @@ import "server-only";
 import { sql, type Kysely } from "kysely";
 import type { DB } from "@/server/db/types";
 import { consumeRate } from "@/server/limits";
+import { isCallStaffEnabled } from "@/server/robot/settings";
 import { getTableSession } from "@/server/counter/tables";
 import type { GuestTableBill, GuestTableService, TableServiceOptions, TableServiceType } from "@/types/ordering";
 import { TABLE_UNAVAILABLE_MESSAGE, resolveEntry, tableServiceOptions, type EntryRequest } from "./menu";
@@ -82,7 +83,7 @@ async function findGuestTable(db: Kysely<DB>, merchantSlug: string, entry: Entry
     tableId: resolved.table.id,
     code: resolved.table.code,
     area: resolved.table.area,
-    options: tableServiceOptions(channel),
+    options: tableServiceOptions(channel, await isCallStaffEnabled(db, merchant.id, resolved.storeId)),
   };
 }
 

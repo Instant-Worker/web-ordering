@@ -814,10 +814,39 @@ Tautan hanya-lihat: `{{FIG:Alur inti}}` (penanda; nilainya ada di `/mnt/project-
 
 Aturan yang tetap berlaku: jangan menyalin rahasia atau token (termasuk token tautan Figcraft) ke repo, issue, atau chat; uji email boleh berjalan sejak keputusan owner 3 Nov 2026 21:28 UTC, hanya ke alamat uji owner; uji WhatsApp sungguhan hanya ke nomor uji owner; cek `origin/main` dan PR terbuka sebelum mengambil nomor migrasi atau ADR.
 
+### ORD2-18. Menu rekomendasi dan upselling
+
+**Tujuan.** Merchant membuat menu rekomendasi sendiri di Studio, tamu melihatnya tanpa terganggu, dan hasil upselling/cross-selling terlihat di dasbor Studio. Issue #1026.
+
+**Irisan.**
+
+| Irisan | Isi | Status |
+| --- | --- | --- |
+| 18a | Halaman «Rekomendasi (tampil di menu tamu)» di Studio: tombol «Isi dari yang paling laris» (penjualan 30 hari), petunjuk ke Saran tambahan | Selesai (#1027) |
+| 18b | Tawaran cross-sell/upsell di keranjang (mesin `getRecommendations` dipasang ke halaman tamu, tayangan dan hasil dicatat); atribusi «dibeli» ke pesanan juga untuk tamu tanpa nomor | Selesai (#1030, #1032); indeks `source_order_id` di #1040; belum: kirim `channel` keranjang, tawaran di checkout |
+| 18c | Kartu «Hasil rekomendasi dan tawaran» di Saran tambahan: tampil, ditambah, dibeli, tambahan omzet, per sumber, 7/30/90 hari | Selesai (#1038); blok pembanding holdout menunggu sumber data (ADR-107) |
+| 18a-2 | Baris «Rekomendasi» di menu tamu dengan pilihan server dan dialog «Pakai daftar ini» | Belum |
+
+**Temuan.** Mesin tawaran dan halaman Saran tambahan sudah ada, tetapi halaman tamu belum memanggilnya, sehingga angka performa kosong. Baris «Rekomendasi» di menu tamu memakai daftar unggulan manual (`featured_dishes`, maksimal 12 per cabang).
+
+| Dimensi | Status | Bukti dan tautan |
+| --- | --- | --- |
+| Status keseluruhan | Berjalan | Issue #1026; 18a, 18b, 18c merged |
+| Progres kode | Sebagian | 18a: `topSellingDishIds`, `FeaturedPicker`; 18b: `CartOffer`, rute `suggestions`, `offer-link.ts`; 18c: `OfferResults`; 18a-2 belum |
+| Unit test | Ada | `cart-offer-dom`, `suggestions-route`, `offer-attribution-parse`, `offer-link`, `offer-results`, `crm-core` |
+| Automation / E2E | Belum | - |
+| QA manual | Belum | - |
+| Desain (Figcraft) | Dalam proses | Diminta ke Desain 7 Nov 2026: kartu rekomendasi, tawaran di keranjang, komponen dasbor. Tautan menyusul |
+| Deploy dan uji prod | Belum | - |
+| Dokumen | Ada | Kartu ini |
+
+**Pemilik.** PM ordering; engineering; Desain.
+
 ## Riwayat perubahan
 
 | Tanggal | Perubahan |
 | --- | --- |
+| 7 Nov 2026 | Kartu baru ORD2-18: menu rekomendasi dan upselling, issue #1026; irisan 18a di PR. |
 | 6 Nov 2026 | ORD2-17: irisan 17a (PR #959) dan 17b (PR #960) merged; struk pindah ke 17c (Counter); 17d manual, belum. |
 | 6 Nov 2026 | Kartu baru ORD2-17: logo Servana «Lengkung»; irisan 17a (Studio, favicon, manifest, situs) di PR, issue #958. |
 | 6 Nov 2026 | Kartu baru ORD2-16: halaman setelah masuk Studio (langsung ke toko bila hanya satu), issue #951. |
