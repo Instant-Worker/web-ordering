@@ -19,8 +19,6 @@ export const LIVE_TOPICS = ["print", "orders", "tables", "reservations", "servic
  */
 export type LiveTopic = (typeof LIVE_TOPICS)[number];
 
-export type LiveClientMessage = { type: "auth"; deviceToken: string; sessionToken: string } | { type: "ping" };
-
 export type LiveServerMessage =
   | { type: "ready"; heartbeatMs: number }
   | { type: "event"; topic: LiveTopic }
