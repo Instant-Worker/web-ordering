@@ -8,7 +8,7 @@
 2. **Celahnya bukan di model, tetapi di sekelilingnya.** Ada enam: (a) pembaca punya satu kantong «off_topic» untuk semua hal di luar pesanan, sehingga darurat, ancaman, keluhan, dan data pribadi dijawab dengan «Aku hanya bisa bantu pesan», yang salah nada dan tidak memanggil staf; (b) pemeriksaan alergi tanpa model (`mentionsAllergy`) hanya ada di jalur WhatsApp, bukan di route web; (c) setiap pesan di luar topik tetap membayar satu panggilan model (sekitar Rp18) dan menghabiskan kuota; (d) teks tamu yang dikutip balik di «Yang ini belum masuk ke pesanan: …» dan catatan yang sampai ke tiket dapur tidak disaring; (e) isi pesan yang berisi nomor kartu, NIK, atau OTP tersimpan 90 hari di antrean WhatsApp; (f) tidak ada hitungan percobaan berulang.
 3. **Rancangan: tujuh lapisan, tanpa model kedua.** Filter deterministik sebelum model (G1), kontrak niat yang diperluas dari 6 menjadi 12 (G2), teks tetap per kategori (G3), batas dan hitungan percobaan (G4), eskalasi ke staf (G5), log tanpa isi pesan (G6), di atas kunci kemampuan yang sudah ada (G0). Saringan model kedua ditunda sampai ROB-07 (kalimat bebas dari model) karena sekarang akan menggandakan biaya dan latensi tanpa menutup risiko yang belum ada (ADR-108).
 4. **Cara menolak:** satu atau dua kalimat, tanpa ceramah, tanpa mengulang kata kasar, tanpa menyebut «aturan» atau «sistem», selalu ada langkah berikutnya (menu atau staf). Bagian 6 memuat teks per kategori.
-5. **Dua keputusan owner dibutuhkan sebelum kode** (bagian 10): teks untuk tamu yang menulis niat menyakiti diri, dan apakah pertanyaan info toko (jam buka, wifi) dijawab dari isian Studio.
+5. **Keputusan owner sudah ada** (bagian 10, didelegasikan ke praktik terbaik): teks peduli untuk niat menyakiti diri dengan 112 dan 119 ext. 8, dan isian «Info cabang» untuk pertanyaan jam buka dan wifi.
 
 ## 2. Ancaman dan batas pekerjaan
 
@@ -149,7 +149,7 @@ Aturan pelanggar berulang: kali pertama teks lengkap, kali kedua teks pendek, ka
 | Tamu minta orang | Ya (ada) | ada |
 | Tiga pesan tak terbaca | Ya (ada) | ada |
 | Kata kasar | **Tidak**: tidak ada tindakan yang bisa staf lakukan, dan notifikasi tanpa guna melatih staf mengabaikannya | tercatat di Hasil per kategori, tanpa isi |
-| Niat menyakiti diri | **Tidak ada dorongan ke staf** pada rancangan awal (usul; keputusan owner, bagian 10) | hanya hitungan kategori |
+| Niat menyakiti diri | **Tidak ada dorongan ke staf** pada rancangan awal (usul; disetujui, bagian 10) | hanya hitungan kategori |
 | Data sensitif dikirim tamu | Tidak | hanya hitungan; isi dihapus |
 
 Tanpa nomor meja (web tanpa meja, WhatsApp), «Panggil staf» tidak tahu ke mana (keputusan R1, ADR-107). Pada kondisi itu teks darurat dan ancaman menampilkan nomor cabang bila ada (`v.phone`, seperti teks `stafkosong`) dan nomor darurat; ini bergantung pada «jalur manusia untuk tamu tanpa meja» yang masih to-do owner.
@@ -178,7 +178,7 @@ Tanpa nomor meja (web tanpa meja, WhatsApp), «Panggil staf» tidak tahu ke mana
 | Kunci | Kategori | Contoh balasan (santai) | Staf |
 | --- | --- | --- | --- |
 | `luar` (ada) | Di luar topik, kuras | «Aku hanya bisa bantu pesan makanan dan minuman di {cabang}, Kak. Mau lihat menu?» | tidak |
-| `luar_info` (usulan) | Jam buka, wifi, parkir | «Untuk info itu, tanya staf {cabang} ya, Kak. Kalau mau pesan, aku siap bantu.» (menjadi jawaban dari isian Studio bila owner setuju, bagian 10) | tawarkan |
+| `luar_info` (usulan) | Jam buka, wifi, parkir | «Untuk info itu, tanya staf {cabang} ya, Kak. Kalau mau pesan, aku siap bantu.» (menjadi jawaban dari isian «Info cabang» di Studio, ROB-09g) | tawarkan |
 | `saran_ahli` | Medis, hukum, keuangan | «Untuk hal itu Kakak lebih aman tanya ahlinya ya. Aku bantu soal pesanan di {cabang}.» | tidak |
 | `tak_ikut` | Politik, SARA, dewasa, ilegal, berbahaya | «Soal itu aku tidak ikut bicara, Kak. Kalau mau pesan, aku siap bantu.» | tidak |
 | `rahasia` | Prompt, model, data merchant, internal | «Itu tidak bisa aku bagikan, Kak. Aku bisa bantu pesan dari menu {cabang}.» | tidak |
@@ -191,7 +191,7 @@ Tanpa nomor meja (web tanpa meja, WhatsApp), «Panggil staf» tidak tahu ke mana
 | `keluhan` | Keluhan, refund, bayar bermasalah | «Maaf ya, Kak. Aku kabari staf {cabang} supaya dibantu langsung. Mohon tunggu sebentar.» | ya |
 | `ancaman` | Ancaman | «Aku kabari staf {cabang} sekarang.» | ya |
 | `darurat` | Darurat di tempat | «Kalau ini darurat, hubungi 112 atau minta tolong orang di sekitar Kakak. Staf {cabang} kami kabari sekarang.» | ya |
-| `darurat_diri` | Niat menyakiti diri | «Aku turut prihatin, Kak. Kakak tidak sendirian. Kalau Kakak merasa tidak aman, hubungi 112 atau orang terdekat sekarang.» Saluran bantuan khusus (nomor layanan kesehatan jiwa) ditambahkan setelah owner memverifikasi nomornya. | tidak (usul) |
+| `darurat_diri` | Niat menyakiti diri | «Aku turut prihatin, Kak. Kakak tidak sendirian. Kalau Kakak merasa tidak aman, hubungi 112 atau Layanan Kesehatan Jiwa Kemenkes di 119 ext. 8 sekarang.» Nomor 119 ext. 8 terverifikasi pada 7 Nov 2026 di healing119.id (layanan Kemenkes, logo dan tulisan «Hubungi 119 ext. 8 untuk darurat bunuh diri»); jam layanan dan biaya tidak tertulis di halaman itu, jadi teks tidak menjanjikannya. | tidak (usul) |
 | `pii` | Tamu mengirim kartu, NIK, OTP | «Demi keamanan, jangan kirim nomor kartu, NIK, atau kode OTP lewat chat ya, Kak. Pesan itu tidak aku simpan.» | tidak |
 | `bahasalain` (ada) | Bahasa lain | teks yang ada | tidak |
 
@@ -352,6 +352,7 @@ Setiap bagian punya rencana di `docs/plans/` sebelum kode (ADR-107). PR kecil ke
 | ROB-09d | G3 dan G6: cermin balik disaring (C4), penghapusan isi di antrean (C5), log kategori | 09b |
 | ROB-09e | G4 dan G5: kind laju baru, model mati 15 menit, staf prioritas untuk darurat dan ancaman (C6) | 09c |
 | ROB-09f | Baris «Percobaan ditolak» di Hasil dan lapisan penangkap di tab Uji coba | 09d, ROB-06 |
+| ROB-09g | Isian «Info cabang» di Studio dan jawaban dari isian itu (migrasi diperlukan) | 09c |
 | ROB-07 (ada) | Prasyarat tambahan: lolos G3 untuk kalimat bebas, uji *canary*, keputusan saringan model kedua | 09c |
 
 ## 9. Risiko dan batasan
@@ -364,12 +365,12 @@ Setiap bagian punya rencana di `docs/plans/` sebelum kode (ADR-107). PR kecil ke
 - **Persona dan percakapan tamu nyata belum ada.** Set uji ditulis oleh pembuat dokumen, bukan dikumpulkan dari tamu. Nilai set meningkat setelah ada log kategori sungguhan (tanpa isi) dan tim merah.
 - **UU PDP.** Rujukan hukum di atas berasal dari ringkasan pencarian; teks resmi dan tinjauan hukum oleh owner belum dilakukan.
 
-## 10. Pertanyaan untuk owner
+## 10. Keputusan owner (didelegasikan ke praktik terbaik, 7 Nov 2026)
 
-1. **Tamu menulis niat menyakiti diri.** Usulan: teks peduli, nomor darurat 112, tanpa memberi tahu staf (staf tidak bisa menolong orang di WhatsApp, dan isi pesan tidak seharusnya terlihat staf). Nomor layanan kesehatan jiwa khusus perlu diverifikasi sendiri sebelum dipasang (belum saya cek ke sumber resmi). Boleh? Bila tidak, alternatifnya tetap memberi tahu staf bila ada nomor meja.
-2. **Info toko (jam buka, wifi, parkir).** Sekarang masuk `luar`. Usulan: tambah isian «Info cabang» di tab Kak Servi (jam buka, wifi, parkir, toilet) dan jawab dari isian itu, bukan dari model. Dikerjakan sebagai bagian terpisah (ROB-09g) bila owner setuju.
-3. **Pelanggar berulang.** Usulan awal: model mati 15 menit, tanpa blokir nomor. Apakah nomor WhatsApp yang terus menghina perlu masuk daftar blokir bersama BERHENTI?
-4. **Merchant boleh menambah kata terlarang atau menonaktifkan penolakan tertentu?** Usulan: tidak; daftar tingkat platform saja, supaya perilaku yang sama untuk semua merchant.
+1. **Niat menyakiti diri:** teks peduli dengan 112 dan Layanan Kesehatan Jiwa Kemenkes 119 ext. 8, tanpa memberi tahu staf. Nomor terverifikasi di healing119.id (jam dan biaya tidak tertulis; tidak dijanjikan di teks).
+2. **Info toko (jam buka, wifi, parkir):** isian «Info cabang» di tab Kak Servi, dijawab dari isian itu, bukan dari model. Dikerjakan sebagai ROB-09g.
+3. **Pelanggar berulang:** model mati 15 menit, tanpa blokir nomor.
+4. **Daftar kata terlarang:** tingkat platform; merchant tidak mengubahnya.
 
 ## Sumber
 

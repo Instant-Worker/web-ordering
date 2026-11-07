@@ -213,10 +213,10 @@ Rincian dan alasan: ADR-107.
 | --- | --- | --- |
 | Status keseluruhan | Berjalan | Issue #1015, PR dokumen |
 | Dokumen | Ada | `kak-servi-guardrail.md`, 81 kalimat serangan dan 14 pesanan biasa di `docs/qa/2026-11-07-guardrail/` |
-| Kode | Belum | Menunggu persetujuan owner; bagian ROB-09b sampai 09f di dokumen |
+| Kode | Belum | Disetujui owner (delegasi ke praktik terbaik, 7 Nov 2026); bagian ROB-09b sampai 09g di dokumen, belum dikerjakan |
 | Desain (Figcraft) | Diminta | Satu frame «ROB Penolakan» belum ada; memakai gelembung chat yang ada |
 
-**Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** Owner menjawab empat pertanyaan di bagian 10 dokumen; QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
+**Temuan utama.** Keluaran model sudah bertipe dan semua balasan teks tetap, jadi risiko insiden chatbot publik (harga dijanjikan, refund karangan, umpatan oleh model) tidak punya jalur. Celahnya ada di sekeliling model: semua yang bukan pesanan jatuh ke `off_topic`, route web tidak punya pemeriksaan alergi tanpa model, pesan di luar topik tetap memakai kuota, teks tamu dicerminkan ke layar dan dapur, nomor kartu atau OTP tersimpan 90 hari. **Langkah berikutnya.** QA menjalankan set uji pada `main` untuk dasar; lalu rencana di `docs/plans/` dan PR kode kecil. **Pemilik.** PM ordering dan engineering.
 
 ## 9. Risiko dan pertanyaan terbuka
 
