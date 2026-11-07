@@ -11,6 +11,7 @@ import { motionV2 } from "@/lib/motion";
 import { getPairingSuggestions } from "@/lib/ordering/pairing";
 import type { CartLine, MenuItem, OrderQuote } from "@/types/ordering";
 import { CartChoicesV2 } from "./CartChoicesV2";
+import { CartOffer } from "./CartOffer";
 import { ItemSheet } from "./ItemSheet";
 import { NoteField } from "./NoteField";
 import { AnimatedRupiah, prefersReducedMotion } from "./motion";
@@ -24,6 +25,8 @@ export function CartExperience() {
   const router = useMotionRouter();
   const { tenant, menu, cart, copy, entry, updateLineQuantity, updateLineNote, orderingBlock } = useOrder();
   const [activeItem, setActiveItem] = useState<MenuItem | null>(null);
+  // While an offer shows, the cart carries one block of suggestions, not two.
+  const [offerShown, setOfferShown] = useState(false);
   // The cart line whose choices the guest is changing, in the same sheet the dish opened in (ORD2-12e).
   const [editing, setEditing] = useState<{ line: CartLine; item: MenuItem } | null>(null);
   // Where focus goes when the sheet closes: the saved line, or the twin it merged into, whose button the opener is not (#905 review).
@@ -248,7 +251,9 @@ export function CartExperience() {
         )}
       </section>
 
-      {menu ? <PairingRail menu={menu} suggestions={suggestions} onOpen={openPairing} headingId="cart-pairing-heading" /> : null}
+      {menu && cart.lines.length ? <CartOffer onCustomize={openPairing} onShown={setOfferShown} /> : null}
+
+      {menu && !offerShown ? <PairingRail menu={menu} suggestions={suggestions} onOpen={openPairing} headingId="cart-pairing-heading" /> : null}
 
       {cart.lines.length ? (
         <>
